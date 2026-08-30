@@ -7,6 +7,7 @@
 | [commands.md](commands.md) | the pipeline, profiles, and what each command reads and writes |
 | [agents.md](agents.md) | the seven runtimes, tiers, model aliases, and how a result comes back |
 | [auth.md](auth.md) | `dkify auth`, credential storage, and CI |
+| [mcp.md](mcp.md) | `dkify mcp serve` — project state as MCP tools, and the fallback it replaces |
 | [mesh.md](mesh.md) | cross-project coordination: modes, handoffs, offline, migration |
 | [tags.md](tags.md) | principle tags that execute, and efficiency budgets |
 | [telemetry.md](telemetry.md) | the design, and why it is not switched on |

@@ -805,6 +805,14 @@ def init_command(
         extras = integration.scaffold_extras(project_root)
         files_created.extend(extras)
 
+    # Step 5c: Register dkify's own MCP server with every agent that has an MCP surface.
+    # Merge-aware, so this never clobbers a server the project already declared. Without
+    # it the server ships and no agent knows it exists — which is how `read-stage-status.sh`
+    # ended up with no callers.
+    from dkify.mcp import register as register_core_mcp
+
+    files_created.extend(register_core_mcp(project_root, agents))
+
     # Step 5d: Scaffold selected domain packs.
     if selected_packs:
         from dkify.scaffold.prompts import install_plan, render_install_plan

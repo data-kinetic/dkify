@@ -154,7 +154,8 @@ marker-spliced, and a half-present marker pair raises rather than truncating you
 
 [install](docs/install.md) · [migrating](docs/migrating.md) ·
 [commands](docs/commands.md) · [agents](docs/agents.md) · [auth](docs/auth.md) ·
-[mesh](docs/mesh.md) · [tags](docs/tags.md) · [telemetry](docs/telemetry.md)
+[mcp](docs/mcp.md) · [mesh](docs/mesh.md) · [tags](docs/tags.md) ·
+[telemetry](docs/telemetry.md)
 
 ## Relationship to `dk-cli`
 

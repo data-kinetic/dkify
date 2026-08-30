@@ -293,10 +293,18 @@ class GooseIntegration(AgentIntegration):
                 continue
             if spec.get("transport") == "stdio":
                 # goose resolves `cmd` against ITS OWN working directory, which is wherever the
-                # session was started — not the project root. So this one has to be absolute,
-                # and `rehome` knows to repair it when the repo moves (see rehome._LOCATORS).
+                # session was started — not the project root. So a command that IS a path has
+                # to be absolute, and `rehome` knows to repair it when the repo moves (see
+                # rehome._LOCATORS).
+                #
+                # A BARE BINARY NAME IS NOT A PATH. `dkify`, `python`, `npx` are resolved on
+                # PATH by the shell, and joining one to the project root produced
+                # `/…/project/dkify` — a file that does not exist, in a config that looks
+                # perfectly well-formed. Only a specifier with a separator gets absolutised.
                 command = spec["command"]
-                if not command.startswith("/"):
+                if "/" not in command:
+                    pass                      # on PATH; leave it for the shell to resolve
+                elif not command.startswith("/"):
                     command = str((project_root / command).resolve())
                 entry = {
                     "type": "stdio",
