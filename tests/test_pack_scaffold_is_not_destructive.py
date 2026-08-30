@@ -20,7 +20,7 @@ runner = CliRunner()
 
 def _init(tmp_path: Path, *packs: str) -> None:
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    args = ["init", "demo", "--ai", "claude", "--no-git"]
+    args = ["init", "demo", "--ai", "claude", "--profile", "full", "--no-git"]
     if packs:
         args += ["--packs", ",".join(packs)]
     result = runner.invoke(app, args)

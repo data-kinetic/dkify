@@ -1,3 +1,9 @@
+---
+name: dk.allocate
+summary: "Auto-allocate `[model:alias]` markers across an unmarked tasks.md by classifying each row (kind/complexity/risk) against the configurable rule table. Idempotent; never overwrites existing markers."
+profiles: [dev, full]
+---
+
 ## User Input
 
 ```text

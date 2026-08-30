@@ -1,3 +1,9 @@
+---
+name: dk.constitution
+summary: "Establish project context, conventions, and quality standards."
+profiles: [dev, full]
+---
+
 ## User Input
 
 ```text

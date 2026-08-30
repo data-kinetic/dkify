@@ -21,7 +21,7 @@ import pytest
 from typer.testing import CliRunner
 
 from dkify.cli import app
-from dkify.scaffold.init import COMMANDS
+from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
 from dkify.agents.base import SHARED_SKILLS
 
@@ -34,7 +34,7 @@ def _init(tmp_path, monkeypatch, agent: str, *extra: str):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     result = runner.invoke(
         app,
-        ["init", "demo", "--ai", agent, "--no-git", "--no-interactive", "--distributor", "off",
+        ["init", "demo", "--profile", "full", "--ai", agent, "--profile", "full", "--no-git", "--no-interactive", "--distributor", "off",
          *extra],
     )
     assert result.exit_code == 0, result.output
@@ -165,7 +165,7 @@ def test_check_names_who_receives_the_session_brief(tmp_path, monkeypatch):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     result = runner.invoke(
         app,
-        ["init", "demo", "--ai", "goose,codex", "--no-git", "--no-interactive",
+        ["init", "demo", "--profile", "full", "--ai", "goose,codex", "--no-git", "--no-interactive",
          "--distributor", "on"],
     )
     assert result.exit_code == 0, result.output

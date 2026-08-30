@@ -418,8 +418,21 @@ def collect(project_root: Path) -> list[Finding]:
                 )
 
     # ---- DK020 agents ------------------------------------------------------
-    from dkify.scaffold.init import COMMANDS
+    from dkify import commands as _cmds
     from dkify.agents import INTEGRATIONS
+    from dkify.config import resolve_profile
+    from dkify.scaffold.init import _find_templates_dir
+
+    _profile, _overrides = resolve_profile(config)
+    try:
+        expected_commands = [
+            s.name
+            for s in _cmds.resolve(
+                _cmds.load_catalog(_find_templates_dir()), _profile, _overrides
+            )
+        ]
+    except Exception:
+        expected_commands = []
 
     for agent in agents:
         integration_cls = INTEGRATIONS.get(agent)
@@ -437,7 +450,7 @@ def collect(project_root: Path) -> list[Finding]:
         integration = integration_cls()
         missing = [
             name
-            for name, _ in COMMANDS
+            for name in expected_commands
             if not integration.command_path(project_root, name).exists()
         ]
         if missing:

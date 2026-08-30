@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from dkify.agents.base import AgentIntegration
+from dkify.agents.base import command_body, AgentIntegration
 
 OPENCODE_CONFIG_SCHEMA = "https://opencode.ai/config.json"
 
@@ -49,6 +49,7 @@ class OpenCodeIntegration(AgentIntegration):
         return project_root / "AGENTS.md"
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
+        body = command_body(body)
         # opencode shares Claude's $ARGUMENTS / !`cmd` / @file conventions, so
         # the canonical template body needs no rewriting.
         return f"""---

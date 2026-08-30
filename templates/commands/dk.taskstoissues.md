@@ -1,3 +1,9 @@
+---
+name: dk.taskstoissues
+summary: "Convert tasks.md entries into GitHub issues."
+profiles: [dev, full]
+---
+
 ## User Input
 
 ```text

@@ -1,3 +1,10 @@
+---
+name: dk.implement
+summary: "Execute implementation tasks from the task list."
+profiles: [minimal, dev, full]
+stage: implement
+---
+
 ## User Input
 
 ```text

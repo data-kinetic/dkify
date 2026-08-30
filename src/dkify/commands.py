@@ -1,0 +1,202 @@
+"""The command catalog — what commands exist, and which install profile each belongs to.
+
+WHY THIS MODULE EXISTS
+
+Until v1.0 the answer to "what commands are there?" was a hardcoded list of
+`(name, description)` tuples in `scaffold/init.py`, and the only copy of a command's
+*body* was the file already rendered into some agent's directory. Three defects came
+out of that one arrangement:
+
+  * `dk.auto` could not delegate to `dk.plan`, because there was nothing agent-neutral
+    to point at — so it inlined a copy of five other command bodies, and a fix to
+    `dk.plan.md` never reached it.
+  * Headless invocation had to guess whether `/dk.plan` resolves in an agent's print
+    mode. For codex, gemini, qwen, cursor and opencode it does not; only the body does.
+  * A description lived in Python while the text it described lived in markdown, so the
+    two could drift with nothing to notice.
+
+So the frontmatter *is* the declaration now. `templates/commands/<name>.md` carries its
+own name, summary, and profile membership, and this module reads them. Adding a command
+is adding a file; it needs no edit here and no edit in `init.py`.
+
+The body is shipped into the project at `.dk/commands/<name>.md` as well as rendered per
+agent, which is what gives phase 2's headless runtime something agent-neutral to execute
+and phase 4's `dk.auto` something to delegate to.
+
+PROFILES
+
+A profile filters this catalog; it does not own files. `minimal` is the SDD spine,
+`dev` is the developer surface, `full` adds the commands that are inert without an
+external system to talk to (a Plane workspace, a mesh coordinator, a Grafana stack).
+Membership is declared per command, in the command, so a new command decides its own
+profiles rather than being added to a list somewhere else.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+#: Ordered widest-last. `minimal ⊂ dev ⊂ full` is a convention the templates keep, not
+#: something enforced here — a command is in a profile iff it says so.
+PROFILES: tuple[str, ...] = ("minimal", "dev", "full")
+
+DEFAULT_PROFILE = "dev"
+
+_FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\s*\n", re.S)
+
+
+class CatalogError(RuntimeError):
+    """A command template is missing, malformed, or contradicts its own filename."""
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    """One command, as declared by its own template."""
+
+    name: str
+    summary: str
+    body: str
+    #: Profiles this command is installed under. Never empty — a command in no profile
+    #: is unreachable, which is a template bug rather than a valid state.
+    profiles: tuple[str, ...]
+    #: Pipeline position, where the command has one (`specify`, `plan`, …). Phase 4's
+    #: orchestrator walks these; a command without one is not a pipeline phase.
+    stage: str | None = None
+    #: Artifacts the command is expected to produce, relative to the feature dir. Used by
+    #: phase 2's result protocol as the last-resort check that a headless run did
+    #: something, when neither a result file nor a parsable envelope came back.
+    writes: tuple[str, ...] = field(default_factory=tuple)
+    reads: tuple[str, ...] = field(default_factory=tuple)
+
+    def in_profile(self, profile: str) -> bool:
+        return profile in self.profiles
+
+
+def strip_frontmatter(text: str) -> tuple[dict, str]:
+    """Split a canonical body into its declaration and its prose.
+
+    Returns `({}, text)` when there is no frontmatter, so this is safe on a pack command
+    or a hand-written body that has not been migrated yet.
+    """
+    m = _FRONTMATTER.match(text)
+    if not m:
+        return {}, text
+    try:
+        data = yaml.safe_load(m.group(1)) or {}
+    except yaml.YAMLError as exc:
+        raise CatalogError(f"unparsable frontmatter: {exc}") from exc
+    if not isinstance(data, dict):
+        raise CatalogError("frontmatter must be a mapping")
+    return data, text[m.end():]
+
+
+def _spec_from(path: Path) -> CommandSpec:
+    data, body = strip_frontmatter(path.read_text())
+    stem = path.stem
+
+    if not data:
+        raise CatalogError(
+            f"{path}: no frontmatter. Every command template declares its own "
+            f"name, summary, and profiles — see templates/commands/dk.plan.md."
+        )
+
+    name = str(data.get("name") or stem)
+    if name != stem:
+        # A mismatch means the rendered file and the catalog entry disagree about what
+        # this command is called, and the agent-facing name would silently be the one
+        # nobody edited.
+        raise CatalogError(f"{path}: frontmatter name {name!r} does not match filename {stem!r}")
+
+    summary = str(data.get("summary") or "").strip()
+    if not summary:
+        raise CatalogError(f"{path}: frontmatter has no summary")
+
+    raw_profiles = data.get("profiles")
+    if not raw_profiles:
+        raise CatalogError(
+            f"{path}: frontmatter declares no profiles. A command in no profile is "
+            f"never installed; if that is intended, delete the template."
+        )
+    profiles = tuple(str(p) for p in raw_profiles)
+    unknown = [p for p in profiles if p not in PROFILES]
+    if unknown:
+        raise CatalogError(
+            f"{path}: unknown profile(s) {unknown}; valid profiles are {list(PROFILES)}"
+        )
+
+    return CommandSpec(
+        name=name,
+        summary=summary,
+        body=body.lstrip("\n"),
+        profiles=profiles,
+        stage=(str(data["stage"]) if data.get("stage") else None),
+        writes=tuple(str(w) for w in data.get("writes") or ()),
+        reads=tuple(str(r) for r in data.get("reads") or ()),
+    )
+
+
+def load_catalog(templates_dir: Path) -> tuple[CommandSpec, ...]:
+    """Every command declared under `templates_dir/commands`, in filename order.
+
+    DELIBERATELY NOT CACHED. The obvious optimisation here is an `lru_cache` keyed on
+    `templates_dir` — 21 files re-read on every call looks wasteful. It is also wrong:
+    `upgrade`'s entire job is noticing that a template CHANGED, and the suite tests that
+    by editing a template in place and re-running. A cache keyed on the path returns the
+    pre-edit parse, so the improved template reaches nothing and the test that exists to
+    catch exactly that failure passes. Twenty-one small reads cost under a millisecond;
+    a silently stale catalog costs a fleet-wide freeze.
+    """
+    d = Path(templates_dir) / "commands"
+    if not d.is_dir():
+        raise CatalogError(f"no commands directory under {templates_dir}")
+    specs = [_spec_from(p) for p in sorted(d.glob("*.md"))]
+    if not specs:
+        raise CatalogError(f"no command templates found in {d}")
+    return tuple(specs)
+
+
+def resolve(
+    specs: tuple[CommandSpec, ...],
+    profile: str = DEFAULT_PROFILE,
+    overrides: dict | None = None,
+) -> tuple[CommandSpec, ...]:
+    """The command set a project actually installs.
+
+    `overrides` is the escape hatch that stops a profile becoming a straitjacket:
+    `{"add": ["dk.mesh"], "remove": ["dk.debug"]}`. It is recorded in `.dk/config.yaml`
+    so `upgrade` respects it rather than reverting to the bare profile every run.
+
+    `remove` is applied after `add`, so listing a name in both removes it — a stated
+    order beats an arbitrary one.
+    """
+    if profile not in PROFILES:
+        raise CatalogError(f"unknown profile {profile!r}; valid profiles are {list(PROFILES)}")
+
+    overrides = overrides or {}
+    add = {str(n) for n in overrides.get("add") or ()}
+    remove = {str(n) for n in overrides.get("remove") or ()}
+
+    known = {s.name for s in specs}
+    for name in sorted(add | remove):
+        if name not in known:
+            raise CatalogError(
+                f"profile_overrides names {name!r}, which is not a command. "
+                f"Run `dkify profile show` for the catalog."
+            )
+
+    chosen = {s.name for s in specs if s.in_profile(profile)} | add
+    chosen -= remove
+    return tuple(s for s in specs if s.name in chosen)
+
+
+def catalog_for(project_root: Path, templates_dir: Path, config: dict | None = None):
+    """`resolve()` against a project's recorded profile. The common entry point."""
+    from dkify.config import read_config, resolve_profile
+
+    cfg = config if config is not None else read_config(project_root)
+    profile, overrides = resolve_profile(cfg)
+    return resolve(load_catalog(templates_dir), profile, overrides)

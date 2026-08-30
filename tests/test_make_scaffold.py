@@ -32,7 +32,7 @@ def _init(root: Path, monkeypatch, *args: str) -> None:
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", str(root)], capture_output=True)
     monkeypatch.chdir(root)
-    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", *args])
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--profile", "full", "--no-git", *args])
     assert result.exit_code == 0, result.output
 
 

@@ -8,7 +8,7 @@ import yaml
 from typer.testing import CliRunner
 
 from dkify.cli import app
-from dkify.scaffold.init import COMMANDS
+from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
 from dkify.agents.goose import GooseIntegration
 
@@ -25,8 +25,8 @@ def _init_with_goose(tmp_path, monkeypatch, *extra):
     result = runner.invoke(
         app,
         [
-            "init", "demo",
-            "--ai", "goose",
+            "init", "demo", "--profile", "full",
+            "--ai", "goose", "--profile", "full",
             "--no-git",
             "--no-interactive",
             "--distributor", "off",
@@ -111,7 +111,7 @@ def test_init_multi_agent_claude_and_goose(tmp_path, monkeypatch):
     result = runner.invoke(
         app,
         [
-            "init", "multi",
+            "init", "multi", "--profile", "full",
             "--ai", "claude,goose",
             "--no-git",
             "--no-interactive",
@@ -154,8 +154,8 @@ def test_upgrade_writes_goose_extras_when_agent_added_post_init(tmp_path, monkey
     init_result = runner.invoke(
         app,
         [
-            "init", "demo",
-            "--ai", "claude",
+            "init", "demo", "--profile", "full",
+            "--ai", "claude", "--profile", "full",
             "--no-git",
             "--no-interactive",
             "--distributor", "off",
@@ -212,7 +212,7 @@ def test_a_recipe_declares_the_developer_extension(tmp_path, monkeypatch):
     """
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
-    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+    runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "goose", "--profile", "full", "--no-git"])
 
     recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text())
     names = [e.get("name") for e in recipe.get("extensions") or []]
@@ -222,7 +222,7 @@ def test_a_recipe_declares_the_developer_extension(tmp_path, monkeypatch):
 def test_every_recipe_declares_the_developer_extension(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
-    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+    runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "goose", "--profile", "full", "--no-git"])
 
     without = []
     for path in sorted((tmp_path / ".goose" / "recipes").glob("*.yaml")):
@@ -237,7 +237,7 @@ def test_a_recipe_carries_activity_hints(tmp_path, monkeypatch):
     what it does and what arguments it takes."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
-    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+    runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "goose", "--profile", "full", "--no-git"])
 
     recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text())
     activities = recipe.get("activities") or []

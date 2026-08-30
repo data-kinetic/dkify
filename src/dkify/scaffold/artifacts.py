@@ -89,8 +89,9 @@ def build_core_plan(
     install_distributor: bool = False,
 ) -> list[Artifact]:
     """Every core (non-pack) file dkify manages for this project, in write order."""
+    from dkify import commands as _cmds
+    from dkify.config import resolve_profile
     from dkify.scaffold.init import (
-        COMMANDS,
         SCAFFOLD_TO_MEMORY,
         SCAFFOLD_TO_TEMPLATES,
         _read_template,
@@ -98,6 +99,14 @@ def build_core_plan(
     from dkify.agents import INTEGRATIONS
 
     plan: list[Artifact] = []
+
+    # The command set this project installs, per its recorded profile. A command that drops
+    # out of the profile drops out of the plan — and `refresh.classify` then reports it as a
+    # tracked file with no artifact, which is what lets `upgrade` remove it if it is untouched
+    # and leave it alone if the user edited it. Deleting an edited file because a profile
+    # changed is exactly the destruction the manifest engine exists to prevent.
+    profile, overrides = resolve_profile(config)
+    specs = _cmds.resolve(_cmds.load_catalog(templates_dir), profile, overrides)
     scaffold = templates_dir / "scaffold"
 
     # 1. Helper scripts — generated. They are dkify's code; a project that edits one has
@@ -205,6 +214,24 @@ def build_core_plan(
                 )
             )
 
+    # 6b. The canonical, agent-neutral bodies. These are what `dk.auto` delegates to and what
+    #     phase 2's headless runtime executes: an agent's print mode does not resolve
+    #     `/dk.plan`, but it will take the body as a prompt. Shipped verbatim from the
+    #     template, frontmatter included, because the frontmatter IS the declaration.
+    for spec in specs:
+        plan.append(
+            Artifact(
+                rel=f".dk/commands/{spec.name}.md",
+                kind="generated",
+                render=(
+                    lambda n=spec.name: (
+                        templates_dir / "commands" / f"{n}.md"
+                    ).read_bytes()
+                ),
+                source=f"templates/commands/{spec.name}.md",
+            )
+        )
+
     # 7. Per-agent command surface — the headline. These are pure renders of
     #    `templates/commands/*.md`, and they are the files that could not be improved before.
     for agent_name in agents:
@@ -212,21 +239,18 @@ def build_core_plan(
         if integration_cls is None:
             continue
         integration = integration_cls()
-        for cmd_name, description in COMMANDS:
-            template_file = templates_dir / "commands" / f"{cmd_name}.md"
-            if not template_file.exists():
-                continue
-            cmd_path = integration.command_path(project_root, cmd_name)
+        for spec in specs:
+            cmd_path = integration.command_path(project_root, spec.name)
             plan.append(
                 Artifact(
                     rel=str(cmd_path.relative_to(project_root)),
                     kind="generated",
                     render=(
-                        lambda i=integration, n=cmd_name, d=description: i.render_command(
-                            n, d, _read_template(templates_dir, n)
+                        lambda i=integration, s=spec: i.render_command(
+                            s.name, s.summary, s.body
                         ).encode()
                     ),
-                    source=f"templates/commands/{cmd_name}.md",
+                    source=f"templates/commands/{spec.name}.md",
                     agent=agent_name,
                 )
             )

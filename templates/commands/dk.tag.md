@@ -1,3 +1,9 @@
+---
+name: dk.tag
+summary: "Manage principle tags — add, remove, list, or activate constraint tags that enforce project standards."
+profiles: [dev, full]
+---
+
 ## User Input
 
 ```text

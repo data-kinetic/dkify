@@ -71,7 +71,7 @@ def test_init_with_pack_scaffolds_harness(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(
-        app, ["init", "myproj", "--ai", "claude", "--no-git", "--distributor", "off", "--packs", "demo"]
+        app, ["init", "myproj", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--packs", "demo"]
     )
     assert result.exit_code == 0, result.output
 
@@ -109,7 +109,7 @@ def test_init_unknown_pack_fails(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off", "--packs", "nope"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--packs", "nope"]
     )
     assert result.exit_code == 1
     # It must say the token is not a pack AND show what is, rather than the old bare
@@ -126,7 +126,7 @@ def test_a_mistyped_pack_gets_a_suggestion(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off", "--packs", "dmeo"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--packs", "dmeo"]
     )
     assert result.exit_code == 1
     assert "Did you mean" in result.output
@@ -137,7 +137,7 @@ def test_init_without_packs_unchanged(tmp_path, monkeypatch):
     _use_templates(monkeypatch, templates)
     monkeypatch.chdir(tmp_path)
 
-    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     assert result.exit_code == 0
     assert not list(tmp_path.glob(".dk-*"))
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
@@ -153,7 +153,7 @@ def test_pack_add_and_remove(tmp_path, monkeypatch):
     _use_templates(monkeypatch, templates)
     monkeypatch.chdir(tmp_path)
 
-    runner.invoke(app, ["init", "proj", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "proj", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     add = runner.invoke(app, ["pack", "add", "demo"])
     assert add.exit_code == 0, add.output
     # Nested: `init` created `.dk/packs/`, so `pack_dir()` resolves nested for a pack added
@@ -177,7 +177,7 @@ def test_check_reports_pack_env_and_services(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     runner.invoke(
-        app, ["init", "myproj", "--ai", "claude", "--no-git", "--distributor", "off", "--packs", "demo"]
+        app, ["init", "myproj", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--packs", "demo"]
     )
     result = runner.invoke(app, ["check"])
     assert result.exit_code in (0, 1)
@@ -197,7 +197,7 @@ def test_init_with_real_ci_pack(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(
-        app, ["init", "ciproj", "--ai", "claude", "--no-git", "--distributor", "off", "--packs", "ci"]
+        app, ["init", "ciproj", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--packs", "ci"]
     )
     assert result.exit_code == 0, result.output
 
@@ -258,7 +258,7 @@ def test_init_does_not_advise_starting_services_a_pack_does_not_need(tmp_path, m
     """
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--no-git", "--packs", "cf,pitch"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "cf,pitch"]
     )
     assert result.exit_code == 0, result.output
     assert "dkify services up" not in result.output
@@ -266,7 +266,7 @@ def test_init_does_not_advise_starting_services_a_pack_does_not_need(tmp_path, m
 
 def test_init_does_advise_services_when_a_pack_needs_them(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--packs", "gtm"])
+    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "gtm"])
     assert result.exit_code == 0, result.output
     assert "dkify services up" in result.output
     assert "provision p gtm" in result.output
@@ -274,7 +274,7 @@ def test_init_does_advise_services_when_a_pack_needs_them(tmp_path, monkeypatch)
 
 def test_packs_all_installs_every_pack(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--packs", "all"])
+    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "all"])
     assert result.exit_code == 0, result.output
     cfg = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert set(cfg["packs"]) == set(pack_mod.available_packs())
@@ -284,14 +284,14 @@ def test_packs_flag_rejects_an_index(tmp_path, monkeypatch):
     """The numbering only exists in the interactive table, so a number in the flag is
     meaningless — and silently installing the wrong pack is worse than refusing."""
     monkeypatch.chdir(tmp_path)
-    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--packs", "1"])
+    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "1"])
     assert result.exit_code == 1
     assert "not numbers" in result.output
 
 
 def test_pack_info_lists_every_command(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git"])
     result = runner.invoke(app, ["pack", "info", "cf"])
     assert result.exit_code == 0
     manifest = pack_mod.available_packs()["cf"]
@@ -301,7 +301,7 @@ def test_pack_info_lists_every_command(tmp_path, monkeypatch):
 
 def test_pack_info_suggests_a_near_miss(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git"])
     result = runner.invoke(app, ["pack", "info", "gtn"])
     assert result.exit_code == 1
     assert "gtm" in result.output

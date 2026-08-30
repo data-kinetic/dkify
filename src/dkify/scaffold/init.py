@@ -12,6 +12,7 @@ import yaml
 from rich.console import Console
 from rich.table import Table
 
+from dkify import commands
 from dkify.agents import INTEGRATIONS
 # Shipped mesh defaults live in `dkify.mesh` and are imported, never restated. `mesh_config()`
 # defaults every key it reads, so a config that omits them behaves identically — but the whole
@@ -23,29 +24,6 @@ from dkify.mesh import DEFAULT_GH_REMOTE, DEFAULT_HANDOFF_EXPIRY_DAYS
 console = Console()
 
 # Command template metadata: (name, description)
-COMMANDS = [
-    ("dk.constitution", "Establish project context, conventions, and quality standards."),
-    ("dk.specify", "Generate a feature specification from a brief or description."),
-    ("dk.clarify", "Detect and resolve ambiguities in a specification."),
-    ("dk.plan", "Create a technical implementation plan from a specification."),
-    ("dk.tasks", "Generate a dependency-ordered task breakdown from a plan."),
-    ("dk.stage", "Group a big tasks.md into atomic, PR-sized stages with entry/exit gates, and maintain a stage-status.md checkpoint file across sessions. Runs between /dk.tasks and /dk.implement."),
-    ("dk.implement", "Execute implementation tasks from the task list."),
-    ("dk.analyze", "Cross-artifact consistency audit for specs, plans, and tasks."),
-    ("dk.checklist", "Generate a pre-merge verification checklist."),
-    ("dk.taskstoissues", "Convert tasks.md entries into GitHub issues."),
-    ("dk.auto", "Autonomously run the full DK pipeline (specify -> clarify -> plan -> tasks -> analyze) from a markdown brief, making all decisions without user input."),
-    ("dk.debug", "End-to-end app audit — health checks, route discovery, user story generation, Chrome DevTools testing, GitHub issue filing, and fix loop until zero issues remain. Config-driven — works with any project."),
-    ("dk.swarm", "Parallel implementation orchestrator — launches worker sessions in git worktrees to execute tasks.md phases concurrently, then merges results back."),
-    ("dk.tag", "Manage principle tags — add, remove, list, or activate constraint tags that enforce project standards."),
-    ("dk.sweep", "Orchestrated observability-driven debug loop — queries logs and metrics from Grafana/Loki/Mimir, dispatches parallel sub-agent fixes in worktrees, merges PRs, verifies zero drift. Config-driven for any project."),
-    ("dk.mesh", "Cross-project agent-mesh coordinator — shared filesystem primitive for status, handoffs, and append-only decisions across DK repos. Routes intent to `dkify mesh ...` for all writes. Four modes: off / on-local / on-gh-default / on-gh-custom."),
-    ("dk.distribute", "Multi-model task dispatcher — invokes `dkify distributor run` to route tasks.md rows to LLM sub-agents (NVIDIA / OpenAI / OpenRouter) with verification gates (lint/type/test) + LLM-as-judge reviewer + auto-commit on green. Honors `[model:alias]` markers; falls back to route table."),
-    ("dk.allocate", "Auto-allocate `[model:alias]` markers across an unmarked tasks.md by classifying each row (kind/complexity/risk) against the configurable rule table. Idempotent; never overwrites existing markers."),
-    ("dk.plane", "Plane-to-dkify delivery orchestrator — the PM hub. Resolves an entity/domain/work-item to a bound Plane project + local repo, drives a durable Plane REST client for all Plane I/O, spawns headless dkify delivery agents (branch + PR, never merge), and reconciles .dk artifacts two-way. Modes: bind | pull | populate | run | sweep | watch | status | reconcile. Opt-in (plane.enabled); canonical client ships with the _dk-orchestrate scaffold."),
-    ("dk.business", "Cross-service adapter layer for the Plane PM hub — owns the MCP I/O for HubSpot/GitHub/Google/Slack and projects their state into Plane. Modes: sync crm | sync eng | sync comms | sync marketing | notify | react | sync all | status. Opt-in (plane.enabled + integrations.enabled)."),
-    ("dk.bind", "Binding-registry doctor for the Plane orchestrator — validates and scaffolds .dk/plane-bindings.yaml (entities↔workspaces, domains↔projects↔repos) with multi-entity safety. Modes: doctor | show | init. No Plane writes."),
-]
 
 VALID_MESH_MODES = ("off", "on-local", "on-gh-default", "on-gh-custom")
 VALID_DISTRIBUTOR_MODES = ("off", "on")
@@ -386,6 +364,13 @@ def init_command(
         help="Install .github/workflows/ci.yml (runs `make test` + a secret scan). Default: on when the build system was installed and no workflow exists.",
     ),
     interactive: bool = typer.Option(None, "--interactive/--no-interactive", help="Prompt for mesh/distributor/pack settings (defaults to auto: TTY=yes, non-TTY=no)"),
+    profile: str = typer.Option(
+        commands.DEFAULT_PROFILE,
+        "--profile",
+        help="Which command set to install: minimal (the SDD spine) | dev (the developer "
+             "surface) | full (everything, including the commands that need a Plane "
+             "workspace, a mesh coordinator, or a Grafana stack to do anything).",
+    ),
 ):
     """Initialize a DK spec-driven development project."""
     from dkify import BANNER
@@ -402,6 +387,11 @@ def init_command(
             console.print(f"[red]Unknown agent: {agent}[/red]")
             console.print(f"Available: {', '.join(INTEGRATIONS.keys())}")
             raise typer.Exit(1)
+
+    if profile not in commands.PROFILES:
+        console.print(f"[red]Unknown profile: {profile}[/red]")
+        console.print(f"Available: {', '.join(commands.PROFILES)}")
+        raise typer.Exit(1)
 
     # Check existing .dk/
     if dk_dir.exists() and not force:
@@ -567,6 +557,13 @@ def init_command(
         # upgrade run reported a config write it did not need to make.
         "version": __version__,
         "branch_numbering": branch_numbering,
+        # Which command set this project installs. Recorded explicitly, like the mesh keys
+        # below: a profile that only exists as a default inside a `.get()` is one nobody
+        # discovers and nobody can change. `profile_overrides` is the escape hatch that stops
+        # the profile becoming a straitjacket — `{add: [dk.mesh], remove: [dk.debug]}` — and
+        # it is recorded so `upgrade` respects it instead of reverting to the bare profile.
+        "profile": profile,
+        "profile_overrides": {"add": [], "remove": []},
         "packs": [],
         # Every key `mesh_config()` reads is written here, including the three it would have
         # defaulted anyway. Not redundancy — `.dk/config.yaml` is the file people edit, and a
@@ -723,18 +720,32 @@ def init_command(
         if not sweep_config_dst.exists():
             shutil.copy2(sweep_template_src, sweep_config_dst)
 
-    # Step 4: Generate agent command files
+    # Step 4: Generate agent command files.
+    #
+    # The catalog is resolved ONCE, here, and every agent renders the same set. Before v1.0
+    # the set was a hardcoded list of tuples in this module and the only copy of a body was
+    # whatever had already been rendered into some agent's directory — so there was nothing
+    # agent-neutral for `dk.auto` to delegate to, and it inlined five other command bodies
+    # instead. `.dk/commands/` is that missing neutral copy.
     console.print("[dim]Generating commands for each agent...[/dim]")
     files_created = []
+
+    specs = commands.resolve(commands.load_catalog(templates_dir), profile, {})
+
+    canonical_dir = project_root / ".dk" / "commands"
+    canonical_dir.mkdir(parents=True, exist_ok=True)
+    for spec in specs:
+        dest = canonical_dir / f"{spec.name}.md"
+        dest.write_text((templates_dir / "commands" / f"{spec.name}.md").read_text())
+        files_created.append(str(dest.relative_to(project_root)))
 
     for agent_name in agents:
         integration_cls = INTEGRATIONS[agent_name]
         integration = integration_cls()
 
-        for cmd_name, cmd_description in COMMANDS:
-            template_body = _read_template(templates_dir, cmd_name)
-            rendered = integration.render_command(cmd_name, cmd_description, template_body)
-            cmd_path = integration.command_path(project_root, cmd_name)
+        for spec in specs:
+            rendered = integration.render_command(spec.name, spec.summary, spec.body)
+            cmd_path = integration.command_path(project_root, spec.name)
             cmd_path.parent.mkdir(parents=True, exist_ok=True)
             cmd_path.write_text(rendered)
             files_created.append(str(cmd_path.relative_to(project_root)))
@@ -868,7 +879,8 @@ def init_command(
     table.add_row("Project", name)
     table.add_row("Agents", ", ".join(agents))
     table.add_row("Config", str(config_path.relative_to(project_root)))
-    table.add_row("Commands", f"{len(COMMANDS)} per agent ({len(COMMANDS) * len(agents)} total)")
+    table.add_row("Commands", f"{len(specs)} per agent ({len(specs) * len(agents)} total)")
+    table.add_row("Profile", profile)
     table.add_row("Branch Numbering", branch_numbering)
     table.add_row("Mesh", mesh_mode)
     table.add_row("Distributor", distributor)

@@ -34,7 +34,7 @@ import stat
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Iterable, Literal, Sequence
 
 from dkify.scaffold import manifest as mf
 
@@ -274,3 +274,78 @@ def _record(m: mf.Manifest, art: Artifact, sha: str | None, version: str) -> Non
         version=version,
         volatile=art.volatile,
     )
+
+
+# ---------- profile reconciliation ----------
+#
+# The decision table above answers "what should this file become?" for every artifact in the
+# plan. It has no opinion about a file that used to be in the plan and no longer is, because
+# until profiles existed that could not happen: the plan was the whole surface, always.
+#
+# A profile change makes it happen on purpose. `dkify profile set minimal` drops eleven
+# commands, and leaving their rendered files behind means an agent keeps a `/dk.swarm` that
+# the project no longer claims to have — while deleting them unconditionally would throw away
+# a file somebody edited, which is the one thing this module exists to prevent.
+#
+# So: same rule as everywhere else. Delete it only if it still is what dkify wrote.
+
+
+@dataclass
+class Orphan:
+    """A file dkify wrote that has dropped out of the plan."""
+
+    rel: str
+    #: "removed"  — matched the manifest, so deleting it loses nothing
+    #: "kept"     — edited since dkify wrote it; reported, never deleted
+    action: Literal["removed", "kept"]
+
+
+def reconcile_dropped(
+    plan: Iterable[Artifact],
+    m: mf.Manifest,
+    project_root: Path,
+    *,
+    prefixes: tuple[str, ...],
+    mode: Mode = Mode.UPGRADE,
+) -> list[Orphan]:
+    """Remove files under `prefixes` that dkify wrote and the plan no longer contains.
+
+    `prefixes` scopes this deliberately narrowly — the per-agent command directories and
+    `.dk/commands/`. A general "anything tracked but unplanned" sweep would also catch a
+    file that dropped out because a pack was uninstalled or a template was renamed, and
+    those have their own handling. Widening this is a decision, not a default.
+
+    `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
+    """
+    planned = {a.rel for a in plan}
+    orphans: list[Orphan] = []
+
+    for rel, entry in sorted(m.entries.items()):
+        if rel in planned or entry.cls != "generated":
+            continue
+        if not rel.startswith(prefixes):
+            continue
+
+        path = project_root / rel
+        on_disk = mf.sha256_file(path)
+        if on_disk is None:
+            # Already gone. Drop the record so the manifest stops describing a file that
+            # is not there; nothing to report to the user about it.
+            if mode is not Mode.CHECK:
+                del m.entries[rel]
+            continue
+
+        if on_disk == entry.sha256:
+            orphans.append(Orphan(rel, "removed"))
+            if mode is not Mode.CHECK:
+                path.unlink()
+                del m.entries[rel]
+                # Claude and Codex put each command in its own directory; leaving an empty
+                # one behind reads as a command that failed to render.
+                parent = path.parent
+                if parent != project_root and parent.is_dir() and not any(parent.iterdir()):
+                    parent.rmdir()
+        else:
+            orphans.append(Orphan(rel, "kept"))
+
+    return orphans

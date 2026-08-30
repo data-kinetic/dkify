@@ -1,3 +1,11 @@
+---
+name: dk.clarify
+summary: "Detect and resolve ambiguities in a specification."
+profiles: [dev, full]
+stage: clarify
+writes: ["spec.md"]
+---
+
 ## User Input
 
 ```text

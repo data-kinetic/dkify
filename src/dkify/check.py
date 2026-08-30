@@ -9,8 +9,8 @@ from rich.console import Console
 from rich.table import Table
 
 from dkify.agents import INTEGRATIONS
+from dkify.scaffold.init import _find_templates_dir
 from dkify.agents.base import SHARED_SKILLS
-from dkify.scaffold.init import COMMANDS
 
 console = Console()
 
@@ -112,6 +112,24 @@ def check_command(
                 console.print(f"  [red]MISSING[/red] .dk/{scaffold_file}")
 
     # Check agent command files
+    # What this project is SUPPOSED to have, which is its profile's set — not the whole
+    # catalog. A `dev` install is missing `dk.plane` on purpose; reporting that as a defect
+    # would make `check` cry wolf on every developer machine.
+    from dkify import commands
+    from dkify.config import resolve_profile
+
+    _profile, _overrides = resolve_profile(config)
+    try:
+        expected_commands = [
+            s.name
+            for s in commands.resolve(
+                commands.load_catalog(_find_templates_dir()), _profile, _overrides
+            )
+        ]
+    except Exception as exc:  # a broken catalog is reportable, not fatal
+        issues.append(f"command catalog unreadable: {exc}")
+        expected_commands = []
+
     for agent_name in agents:
         if agent_name not in INTEGRATIONS:
             issues.append(f"Unknown agent: {agent_name}")
@@ -119,7 +137,7 @@ def check_command(
 
         integration = INTEGRATIONS[agent_name]()
 
-        for cmd_name, _ in COMMANDS:
+        for cmd_name in expected_commands:
             checks_total += 1
             cmd_path = integration.command_path(project_root, cmd_name)
             if cmd_path.is_file():
@@ -133,7 +151,7 @@ def check_command(
 
         # Shared dk capabilities that are not `dk.*` commands — `lessons-learned`. Checked in
         # the same loop because they are rendered by the same path, and because their whole
-        # defect was being invisible outside Claude: a check that only looks at COMMANDS would
+        # defect was being invisible outside Claude: a check that only looks at the catalog would
         # not have noticed five agents missing them either.
         for skill_name, _, _ in SHARED_SKILLS:
             checks_total += 1

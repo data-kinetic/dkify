@@ -1,3 +1,9 @@
+---
+name: dk.debug
+summary: "End-to-end app audit — health checks, route discovery, user story generation, Chrome DevTools testing, GitHub issue filing, and fix loop until zero issues remain. Config-driven — works with any project."
+profiles: [dev, full]
+---
+
 ## User Input
 
 ```text

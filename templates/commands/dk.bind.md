@@ -1,3 +1,9 @@
+---
+name: dk.bind
+summary: "Binding-registry doctor for the Plane orchestrator — validates and scaffolds .dk/plane-bindings.yaml (entities↔workspaces, domains↔projects↔repos) with multi-entity safety. Modes: doctor | show | init. No Plane writes."
+profiles: [full]
+---
+
 ## User Input
 
 ```text

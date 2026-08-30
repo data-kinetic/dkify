@@ -4,7 +4,7 @@ from pathlib import Path
 
 import tomli_w
 
-from dkify.agents.base import AgentIntegration
+from dkify.agents.base import command_body, AgentIntegration
 
 
 class GeminiIntegration(AgentIntegration):
@@ -26,6 +26,7 @@ class GeminiIntegration(AgentIntegration):
         return project_root / "GEMINI.md"
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
+        body = command_body(body)
         # Convert $ARGUMENTS placeholder to Gemini's {{args}}
         body = body.replace("$ARGUMENTS", "{{args}}")
         data = {
