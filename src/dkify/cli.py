@@ -33,6 +33,7 @@ from dkify.scaffold.init import init_command  # noqa: E402
 from dkify.check import check_command  # noqa: E402
 from dkify.agents_cli import agents_app  # noqa: E402
 from dkify.auto_cli import auto_app  # noqa: E402
+from dkify.implement_cli import implement_app, swarm_app  # noqa: E402
 from dkify.context_cli import context_app  # noqa: E402
 from dkify.graph_cli import graph_app  # noqa: E402
 from dkify.profile import profile_app  # noqa: E402
@@ -49,6 +50,8 @@ app.command(name="doctor")(doctor_command)
 app.command(name="upgrade")(upgrade_command)
 app.add_typer(agents_app, name="agents")
 app.add_typer(auto_app, name="auto")
+app.add_typer(implement_app, name="implement")
+app.add_typer(swarm_app, name="swarm")
 app.add_typer(context_app, name="context")
 app.add_typer(graph_app, name="graph")
 app.add_typer(profile_app, name="profile")

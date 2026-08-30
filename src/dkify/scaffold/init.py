@@ -30,9 +30,19 @@ VALID_DISTRIBUTOR_MODES = ("off", "on")
 
 # Scaffold files routed into .dk/ root (alongside config.yaml). These ride
 # along with init/upgrade and are skipped if absent in the templates dir.
+#: Copied to `.dk/` only when the distributor is switched on — their presence is what
+#: `dkify check` reads as "the distributor is configured".
+#:
+#: `gates.yaml` is NOT here any more. It gates `dkify implement` on every project, not
+#: only on one with a model dispatcher configured, and its own header always claimed as
+#: much. It is copied unconditionally below.
 SCAFFOLD_TO_DK_ROOT = {
     "distributor.yaml",
     "prices.yaml",
+}
+
+#: Copied to `.dk/` always.
+SCAFFOLD_TO_DK_ROOT_ALWAYS = {
     "gates.yaml",
 }
 
@@ -654,6 +664,8 @@ def init_command(
                 elif scaffold_file.name == DISTRIBUTOR_MEMORY_FILE:
                     dest = dk_dir / "memory" / "distributor.md"
                 elif scaffold_file.name in SCAFFOLD_TO_DK_ROOT:
+                    dest = dk_dir / scaffold_file.name
+                elif scaffold_file.name in SCAFFOLD_TO_DK_ROOT_ALWAYS:
                     dest = dk_dir / scaffold_file.name
                 elif scaffold_file.name in SCAFFOLD_TO_SUBDIR:
                     subdir, destname = SCAFFOLD_TO_SUBDIR[scaffold_file.name]

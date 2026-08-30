@@ -39,12 +39,16 @@ SEEDED_MEMORY = ("lessons.md", "decisions.md", "stack.md", "tags.md")
 GENERATED_MEMORY = ("attribution.md", "mesh.md", "plane.md", "issue-label-system.md")
 
 #: Written once, then the project's: a live config whose values are the project's own.
-SEEDED_DK_ROOT = ("extensions.yml", "plane-bindings.yaml")
+#: `gates.yaml` moved here from SEEDED_DISTRIBUTOR_ROOT in v1.0. Its own header already
+#: claimed it was "consulted by `dkd run` … and by the /dk.implement skill" — the second
+#: half was never true, and it could not become true while the file only installed when
+#: the distributor was switched on. `dkify implement` reads it on every project now.
+SEEDED_DK_ROOT = ("extensions.yml", "plane-bindings.yaml", "gates.yaml")
 
 #: The same, but only when the distributor is switched on. Gated rather than always-installed
 #: because their presence is what `dkify check` reads as "the distributor is configured" — a
 #: `distributor.yaml` sitting in a project that opted out is a config nothing honours.
-SEEDED_DISTRIBUTOR_ROOT = ("distributor.yaml", "prices.yaml", "gates.yaml")
+SEEDED_DISTRIBUTOR_ROOT = ("distributor.yaml", "prices.yaml")
 
 
 def _source_label(src: Path, templates_dir: Path) -> str:
