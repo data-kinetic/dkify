@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/buyer_profile.schema.json",
+  "title": "Buyer engagement profile",
+  "description": "One buyer record (person or company) — every non-GAP trait CITED, never inferred psychology. Produced by buyerprofile.profile_for/company_profile (standalone, with 'sources') and by buyerprofile.enrich onto each entry of analysis/buyers.json (with 'profile_sources' + carried extraction/persona fields). Only 'tier' is universal across both shapes; the full trait block (level, primary_priority, background, communication_style, engagement_angle + sources/profile_sources) is present together on a fully-profiled record but absent on un-enriched named-buyer / role-based-persona entries (the 004 gate skips records lacking primary_priority). 004 / T010-T013.",
+  "type": "object",
+  "required": [
+    "tier"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "level": {
+      "type": "string",
+      "enum": [
+        "person",
+        "company"
+      ],
+      "description": "whether this profile describes a named individual ('person') or the company as a whole ('company')."
+    },
+    "name": {
+      "type": "string",
+      "description": "full name of the named exec; present only for named (person-level) buyers, absent for personas/company profiles. CITED from the SEC proxy/filing."
+    },
+    "role": {
+      "type": "string",
+      "description": "title — the named exec's exact title as written in the filing, or the role-based persona's parameterized role (e.g. 'Brand / Franchise Lead — {brand}' resolved to the molecule)."
+    },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "operational",
+        "strategic",
+        "economic",
+        "scientific"
+      ],
+      "description": "buying-influence tier — operational (brand/regional commercial lead, the entry point), strategic (senior officer), economic (the budget owner / sitting CEO), or scientific (R&D / Chief Scientific Officer, who owns the development organization; assigned by buyer.py for CSO/R&D-head titles)."
+    },
+    "primary_priority": {
+      "type": "string",
+      "enum": [
+        "revenue-growth",
+        "margin-efficiency",
+        "innovation-pipeline",
+        "shareholder-TSR",
+        "access-equity",
+        "GAP"
+      ],
+      "description": "the revealed incentive priority — what they are paid to deliver, derived from the proxy CD&A incentive metrics; 'GAP' when no incentive context is found (never inferred)."
+    },
+    "background": {
+      "type": "string",
+      "enum": [
+        "commercial",
+        "scientific",
+        "financial",
+        "operations",
+        "GAP"
+      ],
+      "description": "functional background — from the buyer's own role/title (strongest signal) or the proxy exec bio window; 'GAP' when not determinable."
+    },
+    "communication_style": {
+      "type": "string",
+      "enum": [
+        "data-driven",
+        "visionary",
+        "cautious",
+        "operator",
+        "GAP"
+      ],
+      "description": "dominant leadership communication style by keyword frequency over the company's own MD&A/proxy prose; 'GAP' when no signal."
+    },
+    "engagement_angle": {
+      "type": "string",
+      "minLength": 1,
+      "description": "how to open with this buyer — pulled from the capabilities.yaml buyer_engagement manifest for the primary_priority; falls back to the franchise-defense thesis."
+    },
+    "decision_driver": {
+      "type": "string",
+      "description": "what this buyer owns / is measured on (e.g. 'owns {brand}'s peak-sales defense at LOE'); carried from the buyer-extraction or role-based persona record. Present on buyers.json entries."
+    },
+    "named": {
+      "type": "boolean",
+      "description": "true for a real named individual extracted from a filing; false for a role-based persona (no fabricated name). Carried onto buyers.json entries."
+    },
+    "source": {
+      "type": "string",
+      "description": "provenance of the buyer record itself — the cited SEC filing (e.g. 'SEC 10-K 0001551152-26-000008') for named buyers, or the explicit 'role-based persona' label for personas. Carried onto buyers.json entries."
+    },
+    "linkedin": {
+      "type": "string",
+      "description": "LinkedIn people-search URL for the named buyer (people-data assist); present on named buyers.json entries."
+    },
+    "quote": {
+      "type": "string",
+      "description": "the named buyer's own verbatim name+title clause (raw single line) as extracted; carried onto buyers.json entries. The structured/cited form lives in 'quotes'."
+    },
+    "message": {
+      "type": "string",
+      "description": "outreach message hook for a role-based persona (e.g. 'protect the franchise: CI war-gaming + loyalty segmentation'); carried from the personas table onto buyers.json entries."
+    },
+    "bl_service": {
+      "type": "string",
+      "description": "the mapped Business Logic (BL) service for a persona (e.g. 'Competitive Intelligence'); carried from the personas table onto buyers.json entries."
+    },
+    "quotes": {
+      "type": "array",
+      "description": "1-3 verbatim CITED statements attributed to THIS buyer only (a named person carries only their own name+title line, never the shared company-level CD&A prose).",
+      "items": {
+        "type": "object",
+        "required": [
+          "text",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "the verbatim quoted statement."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "citation for the quote — the SEC filing it was lifted from (never empty)."
+          }
+        }
+      }
+    },
+    "company_statement": {
+      "type": "array",
+      "description": "company-level CD&A prose, explicitly labelled as the company's (NOT attributed to the individual). Present on enriched buyers.json entries — added by buyerprofile.enrich.",
+      "items": {
+        "type": "object",
+        "required": [
+          "text",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "the verbatim company-level statement."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "citation — the SEC filing (DEF 14A / 10-K) the statement was lifted from (never empty)."
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "description": "citation(s) for the profile traits (priority/style/quotes), e.g. 'SEC DEF 14A 0001104659-26-033387'. Emitted by the standalone profile_for/company_profile output; the enriched buyers.json carries the same data under 'profile_sources'.",
+      "items": {
+        "type": "string",
+        "description": "a single source citation string."
+      }
+    },
+    "profile_sources": {
+      "type": "array",
+      "description": "citation(s) for the profile traits on enriched buyers.json entries — the same content as 'sources', re-keyed by buyerprofile.enrich. A non-GAP primary_priority MUST carry at least one (the 004 gate fails an uncited non-GAP priority).",
+      "items": {
+        "type": "string",
+        "description": "a single source citation string."
+      }
+    }
+  }
+}

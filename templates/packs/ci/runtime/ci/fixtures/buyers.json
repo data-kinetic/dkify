@@ -1,0 +1,12 @@
+{
+  "_fixture": true,
+  "_note": "Buyer-group personas (B020, net-new vs BL) — OUR sales buyers inside a target. The OPERATIONAL tier (brand/franchise/regional commercial leads) is the real entry point: they own the specific brand P&L the cliff threatens and hold the analytics budget. SEC filings only name the C-suite, so this tier is role-based persona until a sales-intelligence source (LinkedIn/ZoomInfo) is wired — never a fabricated name. Keyed by therapeutic area; {brand} is parameterized to the molecule at materialize time.",
+  "personas": {
+    "_default": [
+      {"role": "Brand / Franchise Lead — {brand}", "tier": "operational", "decision_driver": "owns {brand}'s peak-sales defense at LOE", "message": "protect the franchise: CI war-gaming + loyalty segmentation", "bl_service": "Competitive Intelligence"},
+      {"role": "Regional Commercial Director — {brand}", "tier": "operational", "decision_driver": "owns the regional P&L; holds the analytics budget", "message": "segment & defend the prescriber base by region", "bl_service": "Synthetic Personas / Segmentation"},
+      {"role": "Market Access Director", "tier": "operational", "decision_driver": "payer/formulary risk pre-generic", "message": "value dossier + access strategy", "bl_service": "Messaging & Positioning"},
+      {"role": "Insights / Commercial Analytics Lead", "tier": "operational", "decision_driver": "evidence for the lifecycle decision", "message": "synthetic personas + concept evaluation, days not months", "bl_service": "Synthetic Personas / Segmentation"}
+    ]
+  }
+}

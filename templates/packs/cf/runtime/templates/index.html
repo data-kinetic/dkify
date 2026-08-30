@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>dk-cf · Connect a bank</title>
+  <!-- Plaid requires loading link-initialize.js always-latest from their CDN and does NOT
+       support Subresource Integrity on it: a pinned integrity hash breaks Link whenever Plaid
+       ships an update. HTTPS-only from the official Plaid CDN is the required integration. This
+       page is served on localhost to the operator and never deployed. -->
+  <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+           max-width: 640px; margin: 8vh auto; padding: 0 24px; }
+    h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+    .sub { opacity: .7; margin-top: 0; }
+    button { font-size: 1rem; padding: .7rem 1.4rem; border: 0; border-radius: 8px;
+             background: #111; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: progress; }
+    #linked { margin-top: 1.5rem; }
+    .item { border: 1px solid #8884; border-radius: 8px; padding: .75rem 1rem; margin: .5rem 0; }
+    .mask { font-variant-numeric: tabular-nums; opacity: .7; }
+    .err { color: #c0392b; }
+    code { background: #8881; padding: .1rem .3rem; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>dk-cf — Connect a bank</h1>
+  <p class="sub">Plaid Link runs locally. The access token is exchanged on this machine and
+     saved to <code>.dk-cf/secrets/tokens.json</code> (gitignored). No token reaches the browser.</p>
+
+  <button id="link">Connect a bank</button>
+  <div id="linked"></div>
+
+  <script>
+    const linkBtn = document.getElementById("link");
+    const linkedEl = document.getElementById("linked");
+
+    function show(html, cls) {
+      const div = document.createElement("div");
+      div.className = "item " + (cls || "");
+      div.innerHTML = html;
+      linkedEl.prepend(div);
+    }
+
+    async function start() {
+      linkBtn.disabled = true;
+      let linkToken;
+      try {
+        const r = await fetch("/api/create_link_token", { method: "POST" });
+        const j = await r.json();
+        if (!j.link_token) throw new Error(j.error || "no link_token");
+        linkToken = j.link_token;
+      } catch (e) {
+        show("Could not create a link token: " + e.message +
+             " — check PLAID_ENV and that the product is approved.", "err");
+        linkBtn.disabled = false;
+        return;
+      }
+
+      const handler = Plaid.create({
+        token: linkToken,
+        onSuccess: async (public_token) => {
+          const r = await fetch("/api/exchange_public_token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ public_token }),
+          });
+          const j = await r.json();
+          if (j.ok) {
+            const accts = (j.accounts || [])
+              .map(a => `${a.name} <span class="mask">····${a.mask} · ${a.subtype}</span>`)
+              .join("<br>");
+            show(`<strong>${j.institution}</strong> linked.<br>${accts}<br>` +
+                 `<em>Token saved. You can run /cf.sync now.</em>`);
+          } else {
+            show("Exchange failed: " + (j.error || "unknown"), "err");
+          }
+          linkBtn.disabled = false;
+        },
+        onExit: (err) => {
+          if (err) show("Link exited: " + (err.display_message || err.error_message || ""), "err");
+          linkBtn.disabled = false;
+        },
+      });
+      handler.open();
+    }
+
+    linkBtn.addEventListener("click", start);
+  </script>
+</body>
+</html>

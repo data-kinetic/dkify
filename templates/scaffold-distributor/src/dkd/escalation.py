@@ -1,0 +1,237 @@
+"""Escalation chain — retry coordinator wrapping `executor.execute_task`.
+
+Walks `escalation_chain.<kind>` cheap→premium on retryable failures, honors
+[FAMLY] (skips chain entries sharing reviewer family), and links each prior
+attempt's `Run.superseded_by` to the next attempt's run_id.
+
+Reviewer escalation is OUT OF SCOPE — the chain is implementer-only,
+validated at config load.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dkd.agent.executor import ExecuteResult, execute_task
+from dkd.config import DistributorConfig
+from dkd.registry import RegistryError
+from dkd.router import resolve_reviewer
+from dkd.tasks import Task
+from dkd.telemetry.recorder import open_recorder
+from dkd.telemetry.schema import PriorAttemptSummary
+
+
+def _summarize_attempt(idx: int, result: ExecuteResult) -> PriorAttemptSummary:
+    """Distill an ExecuteResult into the feedback the next attempt sees.
+
+    Reviewer score, nits, and raw_response_id are intentionally excluded —
+    only blockers survive (per FR-013, D from clarify session).
+    Top error pattern comes from the loop's streak detector when the prior
+    attempt halted via stuck_loop or model_error.
+    """
+    blockers: tuple[str, ...] = ()
+    if result.run.reviewer is not None:
+        blockers = tuple(result.run.reviewer.blockers)
+    return PriorAttemptSummary(
+        attempt_index=idx,
+        alias=result.run.model.alias,
+        outcome=result.outcome,
+        blockers=blockers,
+        # The loop's top_error_pattern would propagate here in v2 once we add
+        # it to the Run record. For v1, leave None when blockers exist;
+        # populate with a coarse hint when outcome is stuck_loop.
+        top_error_pattern=(
+            "see prior attempt's transcript" if result.outcome == "stuck_loop" else None
+        ),
+    )
+
+# Outcomes that should trigger a retry up the chain. Other failure modes
+# (sandbox_violation, conflict, budget_halt, reviewer_unavailable) indicate
+# the task itself or infrastructure is the issue, not the model.
+_RETRYABLE_OUTCOMES = frozenset(
+    {"gate_failed", "reviewer_rejected", "model_error", "timeout", "stuck_loop"}
+)
+
+
+@dataclass(frozen=True)
+class EscalationResult:
+    final: ExecuteResult            # the last attempt's result
+    attempts: tuple[ExecuteResult, ...] = field(default_factory=tuple)
+    exhausted: bool = False
+    skipped_aliases: tuple[str, ...] = ()  # chain entries skipped for [FAMLY]
+
+
+def _replace_marker(task: Task, alias: str) -> Task:
+    """Return a copy of `task` with `model_marker=alias`. Used to force the
+    next attempt to a specific chain alias without touching tasks.md."""
+    return Task(
+        task_id=task.task_id,
+        feature=task.feature,
+        kind=task.kind,
+        phase_label=task.phase_label,
+        parallelizable=task.parallelizable,
+        description=task.description,
+        file_paths=task.file_paths,
+        story_label=task.story_label,
+        model_marker=alias,
+        reviewer_marker=task.reviewer_marker,
+        done=task.done,
+    )
+
+
+def run_with_escalation(
+    *,
+    task: Task,
+    config: DistributorConfig,
+    repo_root: Path,
+    runs_dir: Path,
+    feature: str,
+    allow_self_review: bool = False,
+    do_commit: bool = True,
+    principles_path: Path | None = None,
+) -> EscalationResult:
+    """Execute `task`. On retryable failure, walk `escalation_chain.<kind>`
+    until success, exhaustion, or a non-retryable outcome.
+
+    Each successful retry updates each prior attempt's `Run.superseded_by`
+    file in `runs_dir/<prior_run_id>.json` so the audit trail is reachable
+    from telemetry alone.
+    """
+    chain = list(config.escalation_chain.get(task.kind, ()))
+    attempts: list[ExecuteResult] = []
+    skipped: list[str] = []
+    seen: set[str] = set()
+    current_task = task
+
+    # Determine the reviewer family up front (used to skip chain entries
+    # sharing it). If reviewer resolution fails, escalation cannot proceed
+    # — fall through to the single execute_task call which will surface
+    # the error in its own telemetry.
+    reviewer_family: str | None = None
+    try:
+        # Resolve reviewer based on the *original* task — even if the task's
+        # marker is replaced for retries, the reviewer choice doesn't escalate.
+        # (Reviewer chain is reserved for v2 per D010.)
+        from dkd.router import resolve as resolve_impl
+
+        impl_decision = resolve_impl(task, config)
+        rev = resolve_reviewer(
+            task, impl_decision, config, allow_self_review=allow_self_review
+        )
+        reviewer_family = config.registry.get(rev.alias).family
+    except RegistryError:
+        reviewer_family = None  # downstream call will surface a clearer error
+
+    # Run the first attempt as-is (honors any explicit [model:...] marker).
+    first = execute_task(
+        task=current_task,
+        config=config,
+        repo_root=repo_root,
+        runs_dir=runs_dir,
+        feature=feature,
+        allow_self_review=allow_self_review,
+        do_commit=do_commit,
+        principles_path=principles_path,
+    )
+    attempts.append(first)
+    if first.outcome == "done" or first.outcome not in _RETRYABLE_OUTCOMES:
+        return EscalationResult(final=first, attempts=tuple(attempts))
+
+    # Build the retry queue: chain entries that aren't the alias just used,
+    # honor [FAMLY], dedup.
+    used_alias = first.impl_decision.alias
+    seen.add(used_alias)
+    queue: list[str] = []
+    for cand in chain:
+        if cand in seen:
+            continue
+        seen.add(cand)
+        if reviewer_family is not None:
+            try:
+                cand_family = config.registry.get(cand).family
+            except RegistryError:
+                continue
+            if cand_family == reviewer_family:
+                skipped.append(cand)
+                continue
+        queue.append(cand)
+
+    for next_alias in queue:
+        prior = attempts[-1]
+        next_task = _replace_marker(task, next_alias)
+        attempt_num = len(attempts) + 1
+        prior_ids = tuple(a.run_id for a in attempts)
+        # 003: build prior_attempts for the next attempt's user prompt.
+        prior_attempts = tuple(
+            _summarize_attempt(idx + 1, a) for idx, a in enumerate(attempts)
+        )
+        result = execute_task(
+            task=next_task,
+            config=config,
+            repo_root=repo_root,
+            runs_dir=runs_dir,
+            feature=feature,
+            allow_self_review=allow_self_review,
+            do_commit=do_commit,
+            principles_path=principles_path,
+            escalation_attempt=attempt_num,
+            total_attempts=attempt_num,
+            prior_attempts=prior_attempts,
+            prior_run_ids=prior_ids,
+        )
+        attempts.append(result)
+
+        # Link prior -> this attempt's run_id and bump prior.escalation_attempt.
+        _patch_superseded_by(
+            runs_dir,
+            prior_run_id=prior.run_id,
+            superseded_by=result.run_id,
+        )
+
+        if result.outcome == "done" or result.outcome not in _RETRYABLE_OUTCOMES:
+            return EscalationResult(
+                final=result,
+                attempts=tuple(attempts),
+                skipped_aliases=tuple(skipped),
+            )
+
+    # Chain exhausted — final attempt's outcome is preserved as-is, but we
+    # report `exhausted=True` so downstream code (CLI) can surface it clearly.
+    final = attempts[-1]
+    return EscalationResult(
+        final=final,
+        attempts=tuple(attempts),
+        exhausted=True,
+        skipped_aliases=tuple(skipped),
+    )
+
+
+def _patch_superseded_by(
+    runs_dir: Path, *, prior_run_id: str, superseded_by: str
+) -> None:
+    """Update `<prior_run_id>.json` setting `superseded_by` and emit a
+    transcript event so the linkage is reachable from forensics alone.
+
+    Best-effort: if the prior file is missing or unreadable, we log to the
+    new attempt's transcript via open_recorder and move on.
+    """
+    import json
+
+    summary_path = runs_dir / f"{prior_run_id}.json"
+    if summary_path.is_file():
+        try:
+            data = json.loads(summary_path.read_text(encoding="utf-8"))
+            data["superseded_by"] = superseded_by
+            summary_path.write_text(
+                json.dumps(data, indent=2),
+                encoding="utf-8",
+            )
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    with open_recorder(runs_dir, prior_run_id) as rec:
+        rec.event(
+            "superseded",
+            superseded_by=superseded_by,
+        )

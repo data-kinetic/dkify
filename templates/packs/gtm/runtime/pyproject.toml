@@ -1,0 +1,30 @@
+[project]
+name = "dk-gtm"
+version = "0.1.0"
+description = "Growth-model / GTM / investment-case runtime for the dkify gtm pack"
+requires-python = ">=3.9"
+dependencies = [
+    "pandas>=2.0.0",
+    "PyYAML>=6.0",
+    "SQLAlchemy>=2.0.0",
+    "psycopg2-binary>=2.9.0",
+    # dk_runtime — the shared pack base. Vendored into projects at `.dk/runtime-base/` and installed
+    # from there (editable) by `dkify`; not pulled from an index. If you run this runtime standalone,
+    # install it from the path: `pip install -e <repo>/.dk/runtime-base`.
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["gtm"]
+
+# `make test-gtm` cds here and runs a bare `pytest`, so this file is the rootdir and `testpaths`
+# is what keeps the session to `tests/` instead of walking the `gtm/` package too.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[project.scripts]
+gtm = "gtm.__main__:main"

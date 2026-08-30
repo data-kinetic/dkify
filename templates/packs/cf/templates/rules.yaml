@@ -1,0 +1,57 @@
+# Spend categorization rules for /cf.spend and /cf.close.
+# A transaction whose name OR merchant_name contains a key (case-insensitive substring) is
+# assigned that category. Rules win over Plaid's personal_finance_category. First match wins
+# in file order, so put more specific needles first.
+#
+# Categories should match the keys in config.yaml: spend.budgets_usd
+# (payroll, infrastructure, software, contractors, travel, other).
+
+rules:
+  # ── internal transfers (money moving BETWEEN your own accounts) ──────────────
+  # Tagged FIRST so they win. These net to zero company-wide and must NOT count as
+  # spend/burn. Keep these patterns SPECIFIC to your own account-transfer memos so that
+  # revenue (where your company name appears as the beneficiary) is NOT caught here.
+  # TODO: replace the examples below with your own transfer memo patterns.
+  "opex refresh": transfer
+  "opex replenish": transfer
+  "online transfer to": transfer
+  "transfer to savings": transfer
+  "card payment": transfer            # paying a corporate-card bill (real spend is the card line items)
+
+  # payroll / benefits
+  gusto: payroll
+  rippling: payroll
+  adp: payroll
+  justworks: payroll
+  deel: contractors
+
+  # infrastructure / cloud
+  amazon web services: infrastructure
+  aws: infrastructure
+  google cloud: infrastructure
+  gcp: infrastructure
+  microsoft azure: infrastructure
+  vercel: infrastructure
+  cloudflare: infrastructure
+
+  # software / SaaS
+  github: software
+  openai: software
+  anthropic: software
+  notion: software
+  slack: software
+  linear: software
+  figma: software
+  google workspace: software
+  zoom: software
+
+  # travel
+  united: travel
+  delta: travel
+  airbnb: travel
+  uber: travel
+  lyft: travel
+
+  # bank fees
+  wire fee: fees
+  service charge: fees

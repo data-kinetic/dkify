@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/reimbursement.schema.json",
+  "title": "Reimbursement — HTA / market-access signal",
+  "description": "Public Health-Technology-Assessment / reimbursement posture for one drug across major ex-US markets, cited-or-GAP. Produced by the reimbursement-researcher agent via bin/reimburse.py, pinned to .ci/run/enrichment/reimbursement.json keyed by target_id, injected at the analysis layer (stages._inject_reimbursement) as the data behind the world-model 'payers' claim.",
+  "type": "object",
+  "required": [
+    "markets"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "markets": {
+      "type": "array",
+      "description": "One entry per major market that has a public HTA decision; empty array when no public HTA decision exists for the drug (never fabricate a status). Markets with no decision are omitted (GAP), never inferred from approval or another market.",
+      "items": {
+        "type": "object",
+        "required": [
+          "market",
+          "body",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "market": {
+            "type": "string",
+            "description": "Jurisdiction of the HTA decision, e.g. UK | Germany | France | US | Australia | Canada."
+          },
+          "body": {
+            "type": "string",
+            "description": "Named HTA body whose published decision is cited, e.g. NICE | G-BA | HAS | ICER | PBAC | CADTH."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "recommended",
+              "restricted",
+              "not-recommended",
+              "under-review"
+            ],
+            "description": "Reimbursement posture taken directly from the named body's published decision — never inferred from approval or another market."
+          },
+          "decision": {
+            "type": "string",
+            "description": "One-line gist of the published decision (indication / population / restriction)."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Year of the decision; null = GAP (year not recoverable from the cited source)."
+          },
+          "source": {
+            "type": "string",
+            "description": "Citation to the named body's decision, e.g. body + identifier (NICE TA125) or publication reference."
+          },
+          "url": {
+            "type": "string",
+            "description": "Public URL of the cited HTA decision (web provenance; retrieved at acquisition time)."
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "string",
+      "description": "One-line cross-market access read synthesizing the per-market decisions."
+    },
+    "label": {
+      "type": "string",
+      "description": "Provenance label per provenance-labels.md, e.g. ATTRIBUTED (the body's published decision)."
+    }
+  }
+}

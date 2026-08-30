@@ -1,0 +1,288 @@
+"""`.dk/manifest.json` — a record of what dkify wrote, so it can tell its work from yours.
+
+WHY THIS EXISTS. `dkify upgrade` was add-only: every generated file was installed if absent and
+skipped if present. That is a safe rule and a useless one. An improved `templates/commands/
+dk.plan.md` reached no existing project, ever — the fleet stayed frozen at whatever version
+each project was born at, and the only way to pick up a fix was `init --force`, which
+overwrites everything including the parts you wrote.
+
+The missing fact was never "did the template change?" — that is easy. It was "did the USER
+change this file?", and nothing on disk could answer it. A file is just bytes; without a record
+of what dkify put there, an unmodified generated file and a carefully hand-edited one look
+identical. So the tool had to assume the worst about every file, and assuming the worst about
+everything is the same as doing nothing.
+
+This module records the hash of what dkify wrote, at the moment it wrote it. That single fact
+turns one impossible question into three answerable ones:
+
+    disk == recorded  and  template moved   → refresh it, silently. Nobody's work is at stake.
+    disk != recorded  and  template moved   → conflict. Say so; write nothing.
+    disk != recorded  and  template same    → the user's file. Leave it alone.
+
+COMMITTED, NOT IGNORED. The manifest belongs in git. Ignoring it would make every clone re-run
+the adoption migration and every teammate see phantom conflicts. Which means it must not churn
+per machine — hence `volatile` entries, below.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Iterable, Literal
+
+SCHEMA_VERSION = 1
+MANIFEST_REL = ".dk/manifest.json"
+
+#: What dkify may do to a file on a later run. Declared as data, and consulted in one place, so
+#: that adding a scaffold file is a question about which list it joins rather than an invitation
+#: to invent a fourth policy inline.
+#:
+#:   generated  dkify owns the bytes. Refreshed when the template moves and the user did not
+#:              edit; a conflict when both moved.
+#:   seeded     dkify writes it once and then it is the user's. Never refreshed, never
+#:              diffed, never a conflict. `.dk/memory/lessons.md` is the archetype: we ship a
+#:              template with a heading, and everything after that belongs to the project.
+#:   merge      Co-owned. dkify contributes keys and the user contributes keys, and neither may
+#:              drop the other's. `.claude/settings.json` is the archetype — hashing the whole
+#:              file would put every project with one custom hook into permanent conflict, and
+#:              a permanent conflict is a thing people resolve with `--force`, which is how you
+#:              lose the custom hook. The recorded hash is of dkify's CONTRIBUTION, not the file.
+#:   user       dkify never writes it and never records it. Absent from every plan. Listed here
+#:              only so the vocabulary is complete; no entry ever carries this class.
+Klass = Literal["generated", "seeded", "merge", "user"]
+
+
+@dataclass
+class Entry:
+    """One recorded write.
+
+    `sha256` is what DKIFY WROTE, not what the template holds. The distinction is the whole
+    mechanism: comparing disk against the template tells you the file differs from current;
+    comparing disk against this tells you *who made it differ*.
+    """
+
+    sha256: str | None
+    cls: Klass
+    source: str
+    #: Hash of the template this was rendered from, when there is a single such file. Lets a
+    #: later run answer "did the template move?" without re-rendering.
+    source_sha256: str | None = None
+    #: "core", or "pack:<slug>" — so `pack remove` can forget exactly its own rows.
+    owner: str = "core"
+    #: Which agent's surface this belongs to, for per-agent renders.
+    agent: str | None = None
+    #: The dkify version that wrote it.
+    version: str = ""
+    #: Content is a function of the absolute checkout path, so it differs per machine BY
+    #: DESIGN and must never be hash-compared. `.goose/slash-commands.yaml` is the case:
+    #: goose requires absolute recipe paths. Without this flag a committed manifest would
+    #: report a conflict on every fresh clone, on a file nobody edited.
+    volatile: bool = False
+    #: A vendored directory recorded as one merkle hash rather than N rows. Per-file entries
+    #: for `.dk/plane/` + `.dk/distributor/` + `.dk/runtime-base/` would add ~2000 rows of
+    #: churn and duplicate a guard that already works better whole-tree: RuntimeBaseDivergence
+    #: catches DELETIONS, which per-file hashing does not.
+    tree: bool = False
+
+
+@dataclass
+class Manifest:
+    schema: int = SCHEMA_VERSION
+    dkify_version: str = ""
+    entries: dict[str, Entry] = field(default_factory=dict)
+    #: How `load` fared. Callers branch on this rather than on exceptions, because every
+    #: failure mode here has a sane conservative answer and none of them should stop an upgrade.
+    #:   ok       read and understood
+    #:   absent   no manifest — a project predating this feature, or a fresh one
+    #:   corrupt  unreadable; treated as absent, but the operator is told
+    #:   future   written by a newer dkify; refuse to interpret rather than rewrite it down
+    state: Literal["ok", "absent", "corrupt", "future"] = "absent"
+
+
+# ---------- hashing ----------
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str | None:
+    """Hash a file's bytes, or None when it is absent. Never raises for a missing file."""
+    try:
+        return sha256_bytes(path.read_bytes())
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return None
+
+
+#: Never part of a tree's identity — regenerated by any run, so including them would change the
+#: hash every time anyone imported the code. Mirrors `pack._VENDOR_IGNORE`, which excludes the
+#: same names from the divergence check; the two must agree or a tree could be "unchanged" to
+#: one and "diverged" to the other.
+TREE_IGNORE = ("__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".venv")
+
+
+def tree_hash(root: Path, ignore: tuple[str, ...] = TREE_IGNORE) -> str | None:
+    """A merkle hash over a directory: sorted (relative path, content hash) pairs.
+
+    Path-sensitive on purpose. Hashing contents alone would call two trees identical when a
+    file had been renamed, and a rename is exactly the kind of change a vendored tree has to
+    propagate.
+    """
+    if not root.is_dir():
+        return None
+    h = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.name.endswith(".pyc"):
+            continue
+        rel = path.relative_to(root)
+        if any(part in ignore or part.endswith(".egg-info") for part in rel.parts):
+            continue
+        h.update(rel.as_posix().encode())
+        h.update(b"\0")
+        h.update(sha256_bytes(path.read_bytes()).encode())
+        h.update(b"\0")
+    return "merkle:" + h.hexdigest()
+
+
+def contribution_hash(shaped: object) -> str:
+    """Hash dkify's CONTRIBUTION to a co-owned file, not the file.
+
+    For a MERGE artifact the file is a shared surface: `.claude/settings.json` holds our hook
+    entries and the user's. What we can meaningfully version is the set of keys we put there,
+    so that is what gets hashed — canonicalised JSON, sorted keys, so a reformat by an editor
+    does not read as a change.
+    """
+    return "contrib:" + sha256_bytes(
+        json.dumps(shaped, sort_keys=True, separators=(",", ":"), default=str).encode()
+    )
+
+
+# ---------- persistence ----------
+
+
+def manifest_path(project_root: Path) -> Path:
+    return project_root / MANIFEST_REL
+
+
+def load(project_root: Path) -> Manifest:
+    """Read the manifest. Never raises — every failure has a conservative answer.
+
+    A tool that dies because its bookkeeping file is malformed is worse than one that shrugs
+    and treats every file as user-owned: the second refuses to overwrite anything, which is
+    the correct behaviour when you have lost track of what you wrote.
+    """
+    path = manifest_path(project_root)
+    if not path.exists():
+        return Manifest(state="absent")
+    try:
+        raw = json.loads(path.read_text())
+    except (json.JSONDecodeError, OSError):
+        return Manifest(state="corrupt")
+    if not isinstance(raw, dict):
+        return Manifest(state="corrupt")
+
+    schema = raw.get("schema")
+    if not isinstance(schema, int):
+        return Manifest(state="corrupt")
+    if schema > SCHEMA_VERSION:
+        # Refuse to interpret, and — critically — refuse to rewrite. Downgrading the file to a
+        # schema we understand would silently discard whatever the newer version recorded.
+        return Manifest(schema=schema, state="future")
+
+    entries: dict[str, Entry] = {}
+    for rel, data in (raw.get("entries") or {}).items():
+        if not isinstance(data, dict):
+            continue
+        entries[rel] = Entry(
+            sha256=data.get("sha256"),
+            cls=data.get("class", "generated"),
+            source=data.get("source", ""),
+            source_sha256=data.get("source_sha256"),
+            owner=data.get("owner", "core"),
+            agent=data.get("agent"),
+            version=data.get("version", ""),
+            volatile=bool(data.get("volatile", False)),
+            tree=bool(data.get("tree", False)),
+        )
+    return Manifest(
+        schema=schema,
+        dkify_version=raw.get("dkify_version", ""),
+        entries=entries,
+        state="ok",
+    )
+
+
+def _serialize(m: Manifest, dkify_version: str) -> str:
+    payload = {
+        "schema": SCHEMA_VERSION,
+        "dkify_version": dkify_version or m.dkify_version,
+        "entries": {
+            rel: {
+                # `class` in the file, `cls` on the dataclass — `class` is a keyword.
+                **{k: v for k, v in asdict(e).items() if k != "cls" and v not in (None, False, "")},
+                "class": e.cls,
+            }
+            for rel, e in sorted(m.entries.items())
+        },
+    }
+    # Sorted keys and a trailing newline: this file is committed, so its diffs are read by
+    # people. An unstable serialisation would make every upgrade look like it touched
+    # everything. No timestamp, for the same reason — a `generated_at` field would guarantee
+    # a diff on every run even when nothing moved.
+    return json.dumps(payload, indent=2, sort_keys=True) + "\n"
+
+
+def save(project_root: Path, m: Manifest, *, dkify_version: str = "") -> bool:
+    """Write the manifest if its content changed. Returns whether it wrote.
+
+    The no-op return matters: `upgrade` reports what it did, and rewriting an identical file
+    every run would make "already up to date" untrue in its own summary.
+    """
+    path = manifest_path(project_root)
+    text = _serialize(m, dkify_version)
+    if path.exists() and path.read_text() == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return True
+
+
+# ---------- the small query surface other modules use ----------
+
+
+def is_unmodified(m: Manifest, project_root: Path, rel: str) -> bool:
+    """Does this file still hold exactly the bytes dkify wrote?
+
+    False when there is no record — the conservative answer. An unrecorded file might be the
+    user's, and treating an unknown as ours is the one mistake this whole module exists to
+    prevent.
+    """
+    entry = m.entries.get(rel)
+    if entry is None or entry.sha256 is None:
+        return False
+    if entry.tree:
+        return tree_hash(project_root / rel.rstrip("/")) == entry.sha256
+    return sha256_file(project_root / rel) == entry.sha256
+
+
+def record(m: Manifest, rel: str, entry: Entry) -> None:
+    m.entries[rel] = entry
+
+
+def record_many(m: Manifest, entries: Iterable[tuple[str, Entry]]) -> None:
+    for rel, entry in entries:
+        m.entries[rel] = entry
+
+
+def forget(m: Manifest, rel: str) -> None:
+    m.entries.pop(rel, None)
+
+
+def forget_owner(m: Manifest, owner: str) -> list[str]:
+    """Drop every row belonging to one owner (e.g. `pack:cf`). Returns what was dropped."""
+    dropped = [rel for rel, e in m.entries.items() if e.owner == owner]
+    for rel in dropped:
+        del m.entries[rel]
+    return dropped

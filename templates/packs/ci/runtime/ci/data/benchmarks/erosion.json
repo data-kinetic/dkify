@@ -1,0 +1,23 @@
+{
+  "_note": "Published brand-revenue erosion benchmarks (retained fraction of pre-LOE revenue at year 1/2/3 post-LOE), keyed by the number of generic/biosimilar filers. These are CONSENSUS inputs from the cited sources; the per-target projection that uses them is a reproducible ESTIMATED derivation (never CONFIRMED). No fabrication: the numbers below are the cited benchmark, not a target-specific forecast.",
+  "small_molecule": {
+    "citation": "[WCIT:fda_generic_competition_drug_prices]",
+    "source": "FDA, Generic Competition and Drug Prices; CBO 2022, Research and Development in the Pharmaceutical Industry — small-molecule brand volume/revenue erosion after multi-source generic entry",
+    "label": "CONSENSUS",
+    "retained_by_filers": {
+      "1": [0.55, 0.40, 0.32],
+      "2_3": [0.35, 0.22, 0.16],
+      "4_plus": [0.16, 0.10, 0.07]
+    }
+  },
+  "biologic": {
+    "citation": "[WCIT:iqvia_biosimilars_us]",
+    "source": "IQVIA Institute, Biosimilars in the United States — reference-product erosion over the first 3 years post-biosimilar entry",
+    "label": "CONSENSUS",
+    "retained_by_filers": {
+      "1": [0.85, 0.72, 0.62],
+      "2_3": [0.70, 0.52, 0.42],
+      "4_plus": [0.55, 0.38, 0.28]
+    }
+  }
+}

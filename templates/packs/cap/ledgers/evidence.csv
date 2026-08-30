@@ -1,0 +1,10 @@
+# Evidence manifest — one row per executed document.
+#
+# The document itself lives in `data/` and is GITIGNORED. This file carries its hash, so the
+# repo can prove which document backed a figure without carrying the document. A figure whose
+# evidence row is missing is a figure nobody can check.
+#
+# NO PERSONAL DATA. `holder` is the name on the instrument, which is unavoidable; do not add
+# email, address, or anything else about a private individual. A column that exists is a column
+# somebody will eventually fill in.
+document,instrument_id,holder,principal,signed_date,sha256

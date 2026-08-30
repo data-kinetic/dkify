@@ -1,0 +1,98 @@
+# .dk/packs/ops — corporate records: legal entities, insurance, vendors, HR.
+#
+# The paperwork that keeps the company a company: the entity register and its filings, the
+# insurance programme, the vendor and contract book, and the HR record. Everything here is
+# human-curated CSV under `ledgers/`; the runtime aggregates, it never invents.
+#
+# NOT the board pack. the `board` pack owns board governance — the operating review, the deck,
+# resolutions, OKRs — and nothing here restates any of it. The one place the two touch is
+# D&O: a directors-and-officers *policy* is an insurance record and belongs in
+# `ledgers/insurance.csv`; what the board decides while covered by it does not.
+#
+# ── On the name ──────────────────────────────────────────────────────────────
+# `ops` is short and therefore collidable. If your PROJECT is also called `ops`, the usual
+# `dk-<slug>` convention hands this pack the project's own name — one string meaning two things
+# in a registry that keys on it. Rename this `name:` (the pack's display name) if that happens;
+# the directory stays `.dk/packs/ops` and the slug stays `ops`.
+
+name: ops`, not `dk-ops`. The repo itself is `dk-ops` (`.dk/config.yaml`
+# `name: dk-ops`), so the usual `dk-<slug>` convention would hand this pack the repo's own
+# name — one string meaning two things in the same tree, in a registry that keys on it.
+# the `cf` pack already dodged the same collision by calling itself `dk-ops-cf`. The suffix here
+# is `-corp` rather than `-ops` because "dk-ops-ops" says nothing, and corporate records is
+# what the pack actually holds. The directory stays `.dk/packs/ops` and the pack slug stays `ops`;
+# only this display name is disambiguated.
+
+name: ops
+version: 0.1.0
+ai:
+  - claude
+  - codex
+
+company:
+  legal_names:
+    - Example Corp          # parent / contracting entity
+    - Example Labs           # operating sub / product brand
+  founder: Ada Founder
+  base_currency: USD
+
+# ── Scope ────────────────────────────────────────────────────────────────────
+# Written down because the boundary with .dk/packs/board and .dk/packs/cf is the whole reason this pack
+# is separate, and a boundary nobody can read is a boundary that moves.
+scope:
+  in_scope:
+    - Corporate entities, formation documents, jurisdictions, registered agents, annual filings
+    - Insurance programme — policies, carriers, limits, premiums, renewal dates
+    - Vendors and contracts — spend, term, renewal notice, auto-renew, DPA status
+    - HR records — offer letters, contractor agreements, policy acknowledgements, handbook
+  not_in_scope:
+    - Board governance — the operating review, board decks, resolutions, OKRs. That is the `board` pack.
+    - Cap table, SAFEs, equity grants. That is the `cap` pack; the option pool is an equity record.
+    - Bank activity, payroll cost, burn, runway. That is the `cf` pack; see `hr.payroll_cost` below.
+
+# ── Ledgers ──────────────────────────────────────────────────────────────────
+# Human-curated CSV. The runtime reads these and nothing else — there is no connector, no
+# API, no scrape. A figure this pack publishes is a figure somebody typed into a ledger and
+# committed, which is the only provenance a legal or insurance record can honestly have.
+#
+# NO SECRETS AND NO PII. These files are committed. Deliberately absent columns: EIN and any
+# other tax identifier, policy numbers, account numbers, certificate numbers, and anything
+# personal about an employee or contractor beyond the fact of a signed document. A column
+# that exists is a column somebody will eventually fill in.
+ledgers:
+  dir: ledgers
+  files:
+    vendors: vendors.csv
+    insurance: insurance.csv
+    entities: entities.csv
+
+# ── HR ───────────────────────────────────────────────────────────────────────
+hr:
+  # Headcount COST is not restated here. the `cf` pack reconciles payroll against the bank (its
+  # §7A payroll integrity stream), and a second annual-comp number sitting in an ops ledger
+  # would be a second source of truth for the same dollars — which is how two reports come to
+  # disagree about the same month. This pack tracks the DOCUMENTS, not the money.
+  payroll_cost: cf                     # authoritative elsewhere; do not duplicate
+  document_register: null                  # not yet curated; see memory/scope.md
+
+# ── Windows ──────────────────────────────────────────────────────────────────
+windows:
+  # "Expiring soon" for a contract or a policy. 90 days because the longest renewal-notice
+  # period in the vendor book is 60 — a window shorter than the notice period would surface a
+  # renewal only after the chance to cancel it had passed.
+  expiring_days: 90
+
+# ── Facts ledger ─────────────────────────────────────────────────────────────
+# Emitted by `ops facts`, on the same envelope every other pack uses, and read back through
+# `dk_runtime.facts` like any other feed.
+facts:
+  path: .dk/packs/ops/facts.json
+  # Quarterly-ish cadence: insurance renews annually and the vendor book moves slowly, so a
+  # month-old ledger is still current. Past this the reader WARNS (it never goes quiet).
+  max_age_days: 30
+
+# NO `outputs:` BLOCK, unlike the other packs. This one publishes `facts.json` and prints to
+# the terminal; it writes no reports, `outputs/ops` has never existed, and the accessor that
+# resolved the key created the directory on demand — turning a config nobody had wired into an
+# empty folder that looks like a practice with no output. Config that nothing reads is a claim
+# about the pack that is not true. Add the block back in the commit that adds the first report.

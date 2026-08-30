@@ -1,0 +1,48 @@
+"""DK — Spec-Driven Development CLI for multi-agent AI workflows."""
+
+import typer
+from rich.console import Console
+
+from dkify import BANNER, __version__
+
+app = typer.Typer(
+    name="dkify",
+    help="DK — Spec-Driven Development CLI. Initialize and manage spec-driven projects across Claude, Codex, Gemini, goose, opencode, and Qwen.",
+    no_args_is_help=True,
+)
+console = Console()
+
+
+
+@app.callback(invoke_without_command=True)
+def main(
+    ctx: typer.Context,
+    version: bool = typer.Option(False, "--version", "-v", help="Show version and exit."),
+):
+    if version:
+        console.print(f"[bold]dkify[/bold] v{__version__}")
+        raise typer.Exit()
+    if ctx.invoked_subcommand is None:
+        console.print(BANNER, style="bold cyan")
+        console.print(f"  dkify v{__version__}\n")
+        raise typer.Exit()
+
+
+# Import and register subcommands
+from dkify.scaffold.init import init_command  # noqa: E402
+from dkify.check import check_command  # noqa: E402
+from dkify.doctor import doctor_command  # noqa: E402
+from dkify.mesh import mesh_app  # noqa: E402
+from dkify.distributor import distributor_app  # noqa: E402
+from dkify.services import services_app  # noqa: E402
+from dkify.packs import pack_app  # noqa: E402
+from dkify.scaffold.upgrade import upgrade_command  # noqa: E402
+
+app.command(name="init")(init_command)
+app.command(name="check")(check_command)
+app.command(name="doctor")(doctor_command)
+app.command(name="upgrade")(upgrade_command)
+app.add_typer(mesh_app, name="mesh")
+app.add_typer(distributor_app, name="distributor")
+app.add_typer(services_app, name="services")
+app.add_typer(pack_app, name="pack")

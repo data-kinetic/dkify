@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/epi_metric.schema.json",
+  "title": "Epidemiology / addressable-population metric",
+  "description": "One epidemiology datum for a molecule's indication — the JSON mirror of the ci.epi_metric Postgres table (reserved 5th domain, D005). Revenue-anchor is today's reliable market signal; epi enters as a cited domain when a curated/paid source is wired. GAP-safe: value is null when label=GAP, never fabricated and never a multiplied funnel.",
+  "type": "object",
+  "required": [
+    "molecule",
+    "metric",
+    "geography",
+    "source",
+    "label"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "molecule": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Molecule (active ingredient) this datum is anchored to — joins to ci.molecule."
+    },
+    "indication": {
+      "type": "string",
+      "description": "The specific disease/condition the figure describes; the number must stay with this one disease (cited-or-GAP grammar). Optional — may be absent for a molecule-level figure."
+    },
+    "metric": {
+      "type": "string",
+      "enum": [
+        "prevalence",
+        "incidence",
+        "addressable_population",
+        "dx_rate",
+        "tx_rate",
+        "net_cost_of_therapy"
+      ],
+      "description": "Kind of epidemiology measure: prevalence (cases at a point in time), incidence (new cases/year), addressable_population (treatable patient pool), dx_rate (diagnosed fraction), tx_rate (treated fraction), or net_cost_of_therapy."
+    },
+    "value": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "The numeric figure for this metric (patient count, rate, or cost depending on metric/unit). Null when label=GAP — never an invented or multiplied estimate."
+    },
+    "unit": {
+      "type": "string",
+      "description": "Unit of value, e.g. 'patients' for population counts, a fraction/percent for dx_rate/tx_rate, or a currency amount for net_cost_of_therapy."
+    },
+    "geography": {
+      "type": "string",
+      "description": "Geography the figure applies to (e.g. 'US', 'EU', 'Japan', or 'stated'). One market's number is never reused for another."
+    },
+    "as_of_year": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Reference year of the figure as stated by the source; null when the source does not date it."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Named authoritative public source backing the figure (e.g. CDC/NIH/SEER/registry, or a cited 10-K business-section statement). Required even for GAP rows to record what was checked."
+    },
+    "label": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED",
+        "CONSENSUS",
+        "ESTIMATED",
+        "GAP"
+      ],
+      "description": "Provenance label: CONFIRMED (verbatim from a primary filing/source), CONSENSUS (cited public epidemiology), ESTIMATED (derived but disclosed), or GAP (no authoritative figure found; value is null)."
+    }
+  }
+}

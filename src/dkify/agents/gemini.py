@@ -1,0 +1,59 @@
+"""Gemini CLI integration — generates TOML command files in .gemini/commands/."""
+
+from pathlib import Path
+
+import tomli_w
+
+from dkify.agents.base import AgentIntegration
+
+
+class GeminiIntegration(AgentIntegration):
+    @property
+    def key(self) -> str:
+        return "gemini"
+
+    @property
+    def args_placeholder(self) -> str:
+        return "{{args}}"
+
+    def command_dir(self, project_root: Path) -> Path:
+        return project_root / ".gemini" / "commands"
+
+    def command_path(self, project_root: Path, command_name: str) -> Path:
+        return self.command_dir(project_root) / f"{command_name}.toml"
+
+    def context_file_path(self, project_root: Path) -> Path:
+        return project_root / "GEMINI.md"
+
+    def render_command(self, command_name: str, description: str, body: str) -> str:
+        # Convert $ARGUMENTS placeholder to Gemini's {{args}}
+        body = body.replace("$ARGUMENTS", "{{args}}")
+        data = {
+            "name": command_name,
+            "description": description,
+            "prompt": body,
+        }
+        return tomli_w.dumps(data)
+
+    def mcp_config_path(self, project_root: Path) -> Path | None:
+        return project_root / ".gemini" / "settings.json"
+
+    def scaffold_mcp(self, project_root: Path, servers: dict) -> list[str]:
+        """Merge servers into .gemini/settings.json mcpServers (httpUrl)."""
+        from dkify.agents.base import _rel, merge_json_mcp
+
+        shaped = {}
+        for n, s in servers.items():
+            if s.get("transport") == "stdio":
+                entry = {"command": _rel(s["command"], project_root)}
+                if s.get("args"):
+                    entry["args"] = s["args"]
+                if s.get("env"):
+                    entry["env"] = s["env"]
+            else:
+                entry = {"httpUrl": s["url"]}
+            shaped[n] = entry
+        path = project_root / ".gemini" / "settings.json"
+        if merge_json_mcp(path, "mcpServers", shaped):
+            return [str(path.relative_to(project_root))]
+        return []

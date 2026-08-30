@@ -1,0 +1,35 @@
+[project]
+name = "dk-cf"
+version = "0.1.0"
+description = "Plaid-powered corporate-finance runtime for the dkify cf pack (.dk/packs/cf/)"
+requires-python = ">=3.9"
+# Generic config/path/env/report plumbing comes from the shared `dk_runtime` base
+# (vendored into projects at `.dk/runtime-base/` and added to PYTHONPATH by the setup
+# script), so it is NOT listed as a PyPI dependency here. cf uses only its PackContext +
+# report helpers, but `import dk_runtime` pulls in the base's Database module, which needs
+# SQLAlchemy — hence it is listed below even though cf's own store is plain SQLite.
+dependencies = [
+    "plaid-python>=18.0.0",
+    "flask>=3.0.0",
+    "pandas>=2.0.0",
+    "openpyxl>=3.1.0",
+    "PyYAML>=6.0",
+    "SQLAlchemy>=2.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cf"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[project.scripts]
+cf = "cf.__main__:main"

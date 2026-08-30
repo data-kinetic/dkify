@@ -1,0 +1,916 @@
+"""dkd CLI entry point. Subcommands: route, run, gate, review, bench, report.
+
+Phase 3 ships `route` and `route --list-models`. Other subcommands ship in later phases.
+"""
+
+from __future__ import annotations
+
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import UTC
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from dkd import __version__
+from dkd.agent.executor import ExecuteResult, execute_task
+from dkd.agent.scheduler import Wave, plan_waves
+from dkd.config import DistributorConfig
+from dkd.dotenv import load_env_local
+from dkd.git.rollback import working_tree_clean
+from dkd.git.worktree import (
+    create_worktree,
+    merge_back,
+    preserve_rejected,
+    remove_worktree,
+)
+from dkd.providers import nvidia as nvidia_provider
+from dkd.providers import openai as openai_provider
+from dkd.providers import openrouter as openrouter_provider
+from dkd.registry import RegistryError
+from dkd.router import RouteDecision, resolve, resolve_reviewer
+from dkd.tasks import Task, load_tasks_md
+
+app = typer.Typer(
+    no_args_is_help=True,
+    add_completion=False,
+    help="dkd — multi-model task distributor",
+)
+route_app = typer.Typer(no_args_is_help=True, help="Routing inspection (no API calls).")
+app.add_typer(route_app, name="route")
+
+console = Console()
+
+
+def _repo_root() -> Path:
+    """Find repo root by walking up to the first .dk/ directory."""
+    here = Path.cwd().resolve()
+    for parent in [here, *here.parents]:
+        if (parent / ".dk").is_dir():
+            return parent
+    raise FileNotFoundError("could not locate .dk/ from cwd; run from inside a dk repo")
+
+
+def _find_tasks_file(repo_root: Path, feature: str | None) -> tuple[Path, str]:
+    specs = repo_root / ".dk" / "specs"
+    if feature:
+        f = specs / feature / "tasks.md"
+        if not f.is_file():
+            raise FileNotFoundError(f"no tasks.md at {f}")
+        return f, feature
+    candidates = sorted(specs.glob("*/tasks.md"))
+    if not candidates:
+        raise FileNotFoundError(f"no tasks.md found under {specs}/*/")
+    if len(candidates) > 1:
+        names = ", ".join(c.parent.name for c in candidates)
+        raise RuntimeError(f"multiple features found ({names}); pass --feature to disambiguate")
+    return candidates[0], candidates[0].parent.name
+
+
+def _load_config_and_env(repo_root: Path) -> DistributorConfig:
+    load_env_local(repo_root / ".env.local")
+    return DistributorConfig.load(repo_root / ".dk" / "distributor.yaml")
+
+
+def _emit_json(payload: object) -> None:
+    console.print_json(data=payload)
+
+
+@app.callback(invoke_without_command=True)
+def _root(
+    version: Annotated[
+        bool, typer.Option("--version", help="Print version and exit.")
+    ] = False,
+) -> None:
+    if version:
+        console.print(f"dkd {__version__}")
+        raise typer.Exit(0)
+
+
+@route_app.callback(invoke_without_command=True)
+def _route_callback(
+    ctx: typer.Context,
+    task_id: Annotated[str | None, typer.Argument()] = None,
+    feature: Annotated[str | None, typer.Option("--feature", "-f")] = None,
+    explain: Annotated[bool, typer.Option("--explain")] = False,
+    json_out: Annotated[bool, typer.Option("--json")] = False,
+    list_models: Annotated[bool, typer.Option("--list-models")] = False,
+    allow_self_review: Annotated[bool, typer.Option("--allow-self-review")] = False,
+) -> None:
+    """`dkd route <task_id>` shows the resolved alias; `--list-models` probes catalogs."""
+    if ctx.invoked_subcommand:
+        return  # subcommand will run instead
+
+    repo_root = _repo_root()
+    config = _load_config_and_env(repo_root)
+
+    if list_models:
+        _cmd_list_models(config, json_out=json_out)
+        return
+
+    if task_id is None:
+        console.print(
+            "[red]error:[/red] either pass a task id (e.g. T012) or --list-models"
+        )
+        raise typer.Exit(2)
+
+    _cmd_route_task(
+        repo_root,
+        config,
+        task_id=task_id,
+        feature=feature,
+        explain=explain,
+        json_out=json_out,
+        allow_self_review=allow_self_review,
+    )
+
+
+def _cmd_route_task(
+    repo_root: Path,
+    config: DistributorConfig,
+    *,
+    task_id: str,
+    feature: str | None,
+    explain: bool,
+    json_out: bool,
+    allow_self_review: bool,
+) -> None:
+    tasks_path, resolved_feature = _find_tasks_file(repo_root, feature)
+    tasks = load_tasks_md(tasks_path, feature=resolved_feature)
+    matches = [t for t in tasks if t.task_id == task_id]
+    if not matches:
+        try:
+            target_n = int(task_id[1:])
+            close = ", ".join(
+                t.task_id
+                for t in tasks
+                if t.task_id[0] == "T"
+                and t.task_id[1:].isdigit()
+                and abs(int(t.task_id[1:]) - target_n) <= 5
+            ) or "(none)"
+        except (ValueError, IndexError):
+            close = "(none)"
+        console.print(
+            f"[red]error:[/red] task {task_id!r} not found in {tasks_path}. "
+            f"nearby ids: {close}"
+        )
+        raise typer.Exit(2)
+    task = matches[0]
+
+    # Consult the leaderboard score table when routing.mode != static.
+    from collections.abc import Mapping
+    from typing import cast
+
+    from dkd.router import _ScoreLike
+
+    score_table: Mapping[tuple[str, str], _ScoreLike] | None = None
+    if config.routing.mode != "static":
+        from dkd.score import build_table, load_default_prices
+
+        runs_dir = repo_root / ".dk" / "telemetry" / "runs"
+        specs_dir = repo_root / ".dk" / "specs"
+        prices = load_default_prices(repo_root)
+        score_table = cast(
+            Mapping[tuple[str, str], _ScoreLike],
+            build_table(runs_dir, specs_dir, prices=prices),
+        )
+
+    try:
+        impl = resolve(task, config, score_table=score_table)
+    except RegistryError as e:
+        console.print(f"[red]routing error:[/red] {e}")
+        raise typer.Exit(2) from e
+
+    reviewer: RouteDecision | None = None
+    reviewer_error: str | None = None
+    try:
+        reviewer = resolve_reviewer(task, impl, config, allow_self_review=allow_self_review)
+    except RegistryError as e:
+        reviewer_error = str(e)
+
+    impl_alias = config.registry.get(impl.alias)
+    payload: dict[str, object] = {
+        "task_id": task.task_id,
+        "feature": task.feature,
+        "phase_label": task.phase_label,
+        "kind": task.kind,
+        "implementer": {
+            "alias": impl.alias,
+            "id": impl_alias.id,
+            "provider": impl_alias.provider,
+            "predicate": impl.predicate,
+            "matched_value": impl.matched_value,
+            "explanation": impl.explanation,
+            "chosen_alias_came_from": impl.chosen_alias_came_from,
+        },
+    }
+    if reviewer is not None:
+        rev_alias = config.registry.get(reviewer.alias)
+        payload["reviewer"] = {
+            "alias": reviewer.alias,
+            "id": rev_alias.id,
+            "provider": rev_alias.provider,
+            "predicate": reviewer.predicate,
+            "matched_value": reviewer.matched_value,
+            "explanation": reviewer.explanation,
+        }
+    elif reviewer_error:
+        payload["reviewer_error"] = reviewer_error
+
+    if json_out:
+        _emit_json(payload)
+        return
+
+    console.print(
+        f"[bold]{task.task_id}[/bold]  ({task.phase_label})\n"
+        f"  implementer: [cyan]{impl.alias}[/cyan] → "
+        f"{impl_alias.id} (provider: {impl_alias.provider})"
+    )
+    if explain:
+        console.print(f"    via {impl.explanation}")
+    if reviewer is not None:
+        rev_alias = config.registry.get(reviewer.alias)
+        console.print(
+            f"  reviewer:    [magenta]{reviewer.alias}[/magenta] → "
+            f"{rev_alias.id} (provider: {rev_alias.provider})"
+        )
+        if explain:
+            console.print(f"    via {reviewer.explanation}")
+    elif reviewer_error:
+        console.print(f"  [yellow]reviewer:[/yellow] (skipped — {reviewer_error})")
+
+
+def _cmd_list_models(config: DistributorConfig, *, json_out: bool) -> None:
+    """Probe each provider's /v1/models and report OK / NOT_FOUND per alias."""
+    by_provider: dict[str, list[str]] = {}
+    for alias in config.registry.aliases():
+        m = config.registry.get(alias)
+        by_provider.setdefault(m.provider, []).append(alias)
+
+    results: list[dict[str, object]] = []
+    any_missing = False
+
+    def _probe(provider_name: str) -> tuple[str, list[str] | str]:
+        provider = config.registry.provider(provider_name)
+        try:
+            if provider_name == "nvidia":
+                client = nvidia_provider.make_client(provider)
+                ids = nvidia_provider.list_models(client)
+            elif provider_name == "openrouter":
+                client = openrouter_provider.make_client(provider)
+                ids = openrouter_provider.list_models(client)
+            else:
+                client = openai_provider.make_client(provider)
+                ids = openai_provider.list_models(client)
+            return provider_name, ids
+        except Exception as e:
+            return provider_name, f"ERROR: {e}"
+
+    with ThreadPoolExecutor(max_workers=min(4, len(by_provider) or 1)) as ex:
+        futs = {ex.submit(_probe, p): p for p in by_provider}
+        catalog: dict[str, list[str] | str] = {}
+        for fut in as_completed(futs):
+            name, val = fut.result()
+            catalog[name] = val
+
+    for provider_name, aliases in by_provider.items():
+        cat = catalog.get(provider_name)
+        for alias in aliases:
+            m = config.registry.get(alias)
+            if cat is None or isinstance(cat, str):
+                status = "UNVERIFIED"
+                detail = cat or "no result"
+                any_missing = True
+            elif m.id in cat:
+                status = "OK"
+                detail = ""
+            else:
+                status = "NOT_FOUND"
+                detail = f"{m.id} not in /v1/models"
+                any_missing = True
+            results.append(
+                {
+                    "alias": alias,
+                    "provider": provider_name,
+                    "id": m.id,
+                    "status": status,
+                    "detail": detail,
+                }
+            )
+
+    if json_out:
+        _emit_json(results)
+    else:
+        table = Table(title="dkd route --list-models")
+        table.add_column("alias")
+        table.add_column("provider")
+        table.add_column("id")
+        table.add_column("status")
+        table.add_column("detail", overflow="fold")
+        for r in results:
+            colour = {"OK": "green", "NOT_FOUND": "red", "UNVERIFIED": "yellow"}[
+                str(r["status"])
+            ]
+            table.add_row(
+                str(r["alias"]),
+                str(r["provider"]),
+                str(r["id"]),
+                f"[{colour}]{r['status']}[/{colour}]",
+                str(r["detail"]),
+            )
+        console.print(table)
+
+    if any_missing:
+        raise typer.Exit(1)
+
+
+@app.command("run")
+def cmd_run(
+    task_id: Annotated[
+        str | None,
+        typer.Argument(help="Task id (e.g. T012). Omit with --feature."),
+    ] = None,
+    feature: Annotated[
+        str | None,
+        typer.Option("--feature", "-f", help="Walk all tasks in this feature."),
+    ] = None,
+    parallel: Annotated[
+        int,
+        typer.Option("--parallel", help="Max [P] tasks in flight when --feature is set."),
+    ] = 1,
+    model_override: Annotated[str | None, typer.Option("--model")] = None,
+    no_commit: Annotated[bool, typer.Option("--no-commit")] = False,
+    allow_dirty: Annotated[bool, typer.Option("--allow-dirty")] = False,
+    allow_self_review: Annotated[bool, typer.Option("--allow-self-review")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+) -> None:
+    """Execute one task or walk a feature."""
+    repo_root = _repo_root()
+    config = _load_config_and_env(repo_root)
+
+    if not allow_dirty and not working_tree_clean(repo_root):
+        console.print(
+            "[red]error:[/red] working tree has uncommitted changes. "
+            "Stash them or pass --allow-dirty."
+        )
+        raise typer.Exit(2)
+
+    tasks_path, resolved_feature = _find_tasks_file(repo_root, feature)
+    tasks = load_tasks_md(tasks_path, feature=resolved_feature)
+
+    if task_id is None:
+        if not feature:
+            console.print(
+                "[red]error:[/red] either pass a task id or --feature <name>"
+            )
+            raise typer.Exit(2)
+        _walk_feature(
+            repo_root=repo_root,
+            config=config,
+            feature=resolved_feature,
+            tasks=tasks,
+            parallel=parallel,
+            allow_self_review=allow_self_review,
+            no_commit=no_commit,
+            dry_run=dry_run,
+        )
+        return
+
+    matches = [t for t in tasks if t.task_id == task_id]
+    if not matches:
+        console.print(f"[red]error:[/red] task {task_id!r} not found in {tasks_path}.")
+        raise typer.Exit(2)
+    task = matches[0]
+    if model_override:
+        task = _replace_marker(task, model_override)
+
+    impl = resolve(task, config)
+    reviewer_decision = resolve_reviewer(
+        task, impl, config, allow_self_review=allow_self_review
+    )
+    console.print(
+        f"  [cyan]{task.task_id}[/cyan]  implementer=[cyan]{impl.alias}[/cyan] "
+        f"reviewer=[magenta]{reviewer_decision.alias}[/magenta]"
+    )
+
+    if dry_run:
+        console.print("[yellow](dry-run)[/yellow] no API calls, no file writes.")
+        return
+
+    runs_dir = repo_root / ".dk" / "telemetry" / "runs"
+    from dkd.escalation import run_with_escalation
+
+    esc = run_with_escalation(
+        task=task,
+        config=config,
+        repo_root=repo_root,
+        runs_dir=runs_dir,
+        feature=resolved_feature,
+        allow_self_review=allow_self_review,
+        do_commit=not no_commit,
+        principles_path=repo_root / ".dk" / "memory" / "principles.md",
+    )
+    n_attempts = len(esc.attempts)
+    if esc.final.outcome == "done":
+        suffix = f" (after {n_attempts} attempts)" if n_attempts > 1 else ""
+        console.print(
+            f"[green]✓[/green] {esc.final.run_id} done{suffix}. "
+            f"commit={esc.final.commit_sha or '(skipped)'}"
+        )
+    else:
+        if esc.exhausted:
+            console.print(
+                f"[red]✗[/red] escalation exhausted after {n_attempts} attempts; "
+                f"final outcome={esc.final.outcome}"
+            )
+        else:
+            console.print(f"[red]✗[/red] {esc.final.run_id} {esc.final.outcome}")
+        raise typer.Exit(1)
+
+
+_MERGE_LOCK = threading.Lock()
+
+
+def _walk_feature(
+    *,
+    repo_root: Path,
+    config: DistributorConfig,
+    feature: str,
+    tasks: list[Task],
+    parallel: int,
+    allow_self_review: bool,
+    no_commit: bool,
+    dry_run: bool,
+) -> None:
+    """Walk tasks.md respecting phase order and [P] markers.
+
+    Sequential tasks run in-place; parallel waves spawn one git worktree per
+    task, fan out across a thread pool, then fast-forward-merge back to the
+    parent branch under a serialization lock.
+    """
+    capped = min(parallel, config.policy.max_parallel)
+    if capped < parallel:
+        console.print(
+            f"[yellow]warn:[/yellow] --parallel={parallel} > policy.max_parallel="
+            f"{config.policy.max_parallel}; capping at {capped}"
+        )
+    waves = plan_waves(tasks, max_parallel=capped)
+    runs_dir = repo_root / ".dk" / "telemetry" / "runs"
+    principles = repo_root / ".dk" / "memory" / "principles.md"
+
+    if dry_run:
+        for w in waves:
+            kind = "PAR" if w.parallel else "SEQ"
+            ids = ", ".join(t.task_id for t in w.tasks)
+            console.print(f"  {kind}  {w.phase_label}  → {ids}")
+        return
+
+    halted = False
+    for wave in waves:
+        if halted:
+            break
+        if not wave.parallel:
+            t = wave.tasks[0]
+            res = _run_one_inplace(
+                t,
+                repo_root=repo_root,
+                config=config,
+                feature=feature,
+                runs_dir=runs_dir,
+                principles=principles,
+                allow_self_review=allow_self_review,
+                no_commit=no_commit,
+            )
+            if res.outcome != "done":
+                console.print(f"[red]wave halted on {t.task_id}: {res.outcome}[/red]")
+                halted = True
+        else:
+            results = _run_wave_parallel(
+                wave,
+                repo_root=repo_root,
+                config=config,
+                feature=feature,
+                runs_dir=runs_dir,
+                principles=principles,
+                allow_self_review=allow_self_review,
+                no_commit=no_commit,
+            )
+            if any(r.outcome != "done" for r in results):
+                halted = True
+                bad = [r for r in results if r.outcome != "done"]
+                console.print(
+                    "[red]wave halted on:"
+                    + "; ".join(f"{r.run.task_id}={r.outcome}" for r in bad)
+                    + "[/red]"
+                )
+
+    msg = "[green]feature walk complete[/green]" if not halted else "[red]feature walk halted[/red]"
+    console.print(msg)
+    if halted:
+        raise typer.Exit(1)
+
+
+def _run_one_inplace(
+    task: Task,
+    *,
+    repo_root: Path,
+    config: DistributorConfig,
+    feature: str,
+    runs_dir: Path,
+    principles: Path,
+    allow_self_review: bool,
+    no_commit: bool,
+) -> ExecuteResult:
+    res = execute_task(
+        task=task,
+        config=config,
+        repo_root=repo_root,
+        runs_dir=runs_dir,
+        feature=feature,
+        allow_self_review=allow_self_review,
+        do_commit=not no_commit,
+        principles_path=principles,
+    )
+    sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
+    console.print(f"  {sigil} {task.task_id} {res.outcome}  {res.commit_sha or ''}")
+    return res
+
+
+def _run_wave_parallel(
+    wave: Wave,
+    *,
+    repo_root: Path,
+    config: DistributorConfig,
+    feature: str,
+    runs_dir: Path,
+    principles: Path,
+    allow_self_review: bool,
+    no_commit: bool,
+) -> list[ExecuteResult]:
+    """Per-task git worktree + parallel execution + serialized merge-back."""
+    from dkd.telemetry.schema import make_run_id
+
+    def _per_task(task: Task) -> ExecuteResult:
+        run_id = make_run_id(task.task_id, "wt")  # placeholder; executor makes its own
+        wt = create_worktree(repo_root, run_id=run_id)
+        try:
+            res = execute_task(
+                task=task,
+                config=config,
+                repo_root=wt.path,
+                runs_dir=runs_dir,
+                feature=feature,
+                allow_self_review=allow_self_review,
+                do_commit=not no_commit,
+                principles_path=principles,
+            )
+            if res.outcome == "done" and res.commit_sha:
+                # Serialize merges so commits land in completion order.
+                with _MERGE_LOCK:
+                    try:
+                        merge_back(repo_root, wt)
+                        remove_worktree(repo_root, wt, force=True)
+                    except RuntimeError:
+                        # Conflict on merge — preserve worktree for forensics.
+                        preserve_rejected(repo_root, wt, res.run_id)
+                        # Demote to "conflict" so the wave halt path catches it.
+                        return ExecuteResult(
+                            run_id=res.run_id,
+                            run=res.run,
+                            outcome="conflict",
+                            commit_sha=None,
+                            impl_decision=res.impl_decision,
+                            reviewer_decision=res.reviewer_decision,
+                        )
+            else:
+                # Non-done: discard the worktree without merging.
+                remove_worktree(repo_root, wt, force=True)
+            return res
+        except Exception:
+            remove_worktree(repo_root, wt, force=True)
+            raise
+
+    results: list[ExecuteResult] = []
+    with ThreadPoolExecutor(max_workers=len(wave.tasks)) as ex:
+        futs = {ex.submit(_per_task, t): t for t in wave.tasks}
+        for fut in as_completed(futs):
+            res = fut.result()
+            sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
+            console.print(
+                f"  {sigil} {res.run.task_id} {res.outcome} (worktree)  "
+                f"{res.commit_sha or ''}"
+            )
+            results.append(res)
+    return results
+
+
+def _replace_marker(task: Task, alias: str) -> Task:
+    return Task(
+        task_id=task.task_id,
+        feature=task.feature,
+        kind=task.kind,
+        phase_label=task.phase_label,
+        parallelizable=task.parallelizable,
+        description=task.description,
+        file_paths=task.file_paths,
+        story_label=task.story_label,
+        model_marker=alias,
+        reviewer_marker=task.reviewer_marker,
+        done=task.done,
+    )
+
+
+@app.command("allocate")
+def cmd_allocate(
+    feature: Annotated[str, typer.Argument(help="Feature dir name under .dk/specs/")],
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite existing [model:...] markers"),
+    ] = False,
+    json_out: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Classify tasks and write [model:<alias>] markers (idempotent)."""
+    from dkd.allocator import allocate_feature
+
+    repo_root = _repo_root()
+    config = _load_config_and_env(repo_root)
+    tasks_path = repo_root / ".dk" / "specs" / feature / "tasks.md"
+    if not tasks_path.is_file():
+        console.print(f"[red]error:[/red] no tasks.md at {tasks_path}")
+        raise typer.Exit(2)
+
+    classifications, modified = allocate_feature(
+        tasks_path, config, feature=feature, force=force, dry_run=dry_run
+    )
+
+    if json_out:
+        payload = {
+            "feature": feature,
+            "proposals": [
+                {
+                    "task_id": c.task_id,
+                    "kind": c.kind,
+                    "complexity": c.complexity,
+                    "risk": c.risk,
+                    "proposed_alias": c.proposed_alias,
+                    "reason": c.reason,
+                    "would_modify": c.would_modify,
+                    "existing_marker": c.existing_marker,
+                }
+                for c in classifications
+            ],
+            "summary": {
+                "total": len(classifications),
+                "would_modify": sum(1 for c in classifications if c.would_modify),
+                "preserved": sum(1 for c in classifications if c.existing_marker is not None),
+                "skipped_unclassifiable": sum(
+                    1 for c in classifications if c.proposed_alias is None
+                ),
+            },
+        }
+        _emit_json(payload)
+        if not dry_run and modified == 0 and not force:
+            return
+        return
+
+    table = Table(title=f"dkd allocate {feature}{' (dry-run)' if dry_run else ''}")
+    table.add_column("task")
+    table.add_column("kind")
+    table.add_column("cplx")
+    table.add_column("risk")
+    table.add_column("propose")
+    table.add_column("reason", overflow="fold")
+    for c in classifications:
+        sigil = "[yellow]write[/yellow]" if c.would_modify else "[dim]keep[/dim]"
+        if c.proposed_alias is None:
+            sigil = "[red]skip[/red]"
+        table.add_row(
+            c.task_id,
+            c.kind,
+            c.complexity,
+            c.risk,
+            f"{c.proposed_alias or '—'} {sigil}",
+            c.reason,
+        )
+    console.print(table)
+    if dry_run:
+        console.print("[yellow](dry-run)[/yellow] no file changes")
+    else:
+        console.print(f"[green]wrote {modified} markers[/green]")
+
+
+@app.command("bench")
+def cmd_bench(
+    suite_path: Annotated[
+        Path | None,
+        typer.Option("--suite-path", help="Override path to bench cases dir."),
+    ] = None,
+    suite_kind: Annotated[
+        str, typer.Option("--suite", help="`quick` (first 2 cases) or `full`.")
+    ] = "full",
+    models: Annotated[
+        str | None,
+        typer.Option("--models", help="Comma-separated alias list. Default: implementers."),
+    ] = None,
+) -> None:
+    """Run the bench suite for each requested model and emit matrix.md / matrix.json."""
+    from datetime import datetime
+
+    from dkd.bench.matrix import write_matrix
+    from dkd.bench.runner import run_case
+    from dkd.bench.suite import load_suite
+
+    repo_root = _repo_root()
+    config = _load_config_and_env(repo_root)
+    suite_dir = suite_path or (repo_root / ".dk" / "bench" / "cases")
+    cases = load_suite(suite_dir)
+    if suite_kind == "quick":
+        cases = cases[:2]
+    if not cases:
+        console.print(f"[red]error:[/red] no bench cases found under {suite_dir}")
+        raise typer.Exit(2)
+
+    if models:
+        alias_list = [m.strip() for m in models.split(",") if m.strip()]
+    else:
+        alias_list = [
+            a
+            for a in config.registry.aliases()
+            if "review" not in config.registry.get(a).tags
+            and "judge" not in config.registry.get(a).tags
+        ]
+    for a in alias_list:
+        config.registry.get(a)  # validate
+    model_objs = [config.registry.get(a) for a in alias_list]
+
+    ts = datetime.now(tz=UTC).strftime("%Y-%m-%dT%H-%M-%SZ")
+    bench_root = repo_root / ".dk" / "telemetry" / "bench" / ts
+    runs_subdir = bench_root / "transcripts"
+    cells = []
+    total = len(cases) * len(model_objs)
+    i = 0
+    for m in model_objs:
+        for c in cases:
+            i += 1
+            console.print(f"  [{i}/{total}] {m.alias} x {c.id} ...")
+            cell = run_case(
+                case=c,
+                model=m,
+                config=config,
+                bench_root=bench_root,
+                runs_subdir=runs_subdir,
+            )
+            console.print(f"        → {cell.outcome} ({cell.latency_s:.1f}s)")
+            cells.append(cell)
+
+    md_path, json_path = write_matrix(bench_root, cells)
+    console.print(f"[green]wrote[/green] {md_path}")
+    console.print(f"[green]wrote[/green] {json_path}")
+
+
+@app.command("score")
+def cmd_score(
+    by: Annotated[
+        str,
+        typer.Option("--by", help="alias | kind | both (groups output)"),
+    ] = "both",
+    since: Annotated[
+        str | None,
+        typer.Option("--since", help="ISO date or datetime; older runs ignored"),
+    ] = None,
+    json_out: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Per-(alias, kind) leaderboard consumed by hybrid routing."""
+    from datetime import datetime
+
+    from dkd.score import build_table, load_default_prices
+
+    repo_root = _repo_root()
+    _config_and_env = _load_config_and_env(repo_root)  # validates yaml loads cleanly
+    runs_dir = repo_root / ".dk" / "telemetry" / "runs"
+    specs_dir = repo_root / ".dk" / "specs"
+
+    cutoff = None
+    if since:
+        try:
+            cutoff = datetime.fromisoformat(since)
+        except ValueError:
+            console.print(f"[red]error:[/red] could not parse --since={since!r}")
+            raise typer.Exit(2) from None
+
+    prices = load_default_prices(repo_root)
+    table = build_table(runs_dir, specs_dir, since=cutoff, prices=prices)
+    rows = sorted(table.values(), key=lambda r: (r.alias, r.kind))
+
+    if json_out:
+        payload = [
+            {
+                "alias": r.alias,
+                "kind": r.kind,
+                "n": r.n,
+                "pass_rate": round(r.pass_rate, 4),
+                "mean_cost_usd": (
+                    round(r.mean_cost_usd, 6) if r.mean_cost_usd is not None else None
+                ),
+                "mean_latency_s": round(r.mean_latency_s, 2),
+                "mean_review_score": (
+                    round(r.mean_review_score, 2)
+                    if r.mean_review_score is not None
+                    else None
+                ),
+                "last_seen_at": r.last_seen_at,
+            }
+            for r in rows
+        ]
+        _emit_json(payload)
+        return
+
+    if not rows:
+        console.print("[yellow]no telemetry yet — run some tasks first[/yellow]")
+        return
+
+    table_view = Table(title=f"dkd score (--by {by})")
+    table_view.add_column("alias")
+    table_view.add_column("kind")
+    table_view.add_column("n", justify="right")
+    table_view.add_column("pass", justify="right")
+    table_view.add_column("mean_lat (s)", justify="right")
+    table_view.add_column("$ mean", justify="right")
+    table_view.add_column("rev", justify="right")
+    for r in rows:
+        cost = f"${r.mean_cost_usd:.4f}" if r.mean_cost_usd is not None else "—"
+        rev = f"{r.mean_review_score:.2f}" if r.mean_review_score is not None else "—"
+        table_view.add_row(
+            f"`{r.alias}`",
+            r.kind,
+            str(r.n),
+            f"{r.pass_rate * 100:.0f}%",
+            f"{r.mean_latency_s:.1f}",
+            cost,
+            rev,
+        )
+    console.print(table_view)
+
+
+@app.command("report")
+def cmd_report(
+    feature: Annotated[str | None, typer.Option("--feature", "-f")] = None,
+    since: Annotated[
+        str | None,
+        typer.Option("--since", help="ISO date or datetime; runs ended before are dropped."),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Override output path; default .dk/telemetry/leaderboard.md"),
+    ] = None,
+) -> None:
+    """Aggregate .dk/telemetry/runs/*.json into a markdown leaderboard."""
+    from datetime import datetime
+
+    from dkd.telemetry.report import write_leaderboard
+
+    repo_root = _repo_root()
+    config = _load_config_and_env(repo_root)
+    runs_dir = repo_root / ".dk" / "telemetry" / "runs"
+    out_path = out or (repo_root / ".dk" / "telemetry" / "leaderboard.md")
+    prices_path = repo_root / ".dk" / "distributor" / "prices.yaml"
+
+    cutoff = None
+    if since:
+        try:
+            cutoff = datetime.fromisoformat(since)
+        except ValueError:
+            console.print(f"[red]error:[/red] could not parse --since={since!r} as ISO datetime.")
+            raise typer.Exit(2) from None
+
+    if feature is not None:
+        # Currently the recorder doesn't shard by feature; prefix-filter by reading.
+        # This is left as a future refinement; for now we report across all features.
+        console.print(
+            "[yellow]note:[/yellow] --feature filter not yet honored in v1; "
+            "reporting across all features."
+        )
+
+    known = set(config.registry.aliases())
+    written = write_leaderboard(
+        runs_dir,
+        out_path,
+        prices_path=prices_path,
+        known_aliases=known,
+        since=cutoff,
+    )
+    console.print(f"[green]wrote[/green] {written}")
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()
+
+
+# `dkd gate`, `dkd review`, `dkd bench`, `dkd report` are added in later phases.

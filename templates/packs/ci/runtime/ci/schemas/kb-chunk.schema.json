@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/kb-chunk.schema.json",
+  "title": "KB pitch chunk",
+  "description": "One retrievable, cited, confidence-scored pitch chunk per target molecule, emitted by stages.py stage_pitch to analysis/kb-chunks/pitch_<tid>.json.",
+  "type": "object",
+  "required": [
+    "chunk_id",
+    "headline",
+    "citations",
+    "use_cases",
+    "confidence"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "chunk_id": {
+      "type": "string",
+      "description": "stable id of the form pitch_<tid>; one per geo-allowed target molecule"
+    },
+    "headline": {
+      "type": "string",
+      "description": "lead pitch fact; carries an inline [m:revenue_at_risk_<molecule>] metric ref when revenue is cited, else states the revenue GAP explicitly"
+    },
+    "archetype": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "Innovator",
+        "Acquirer",
+        "Defender",
+        "Specialist",
+        "Diversified Major",
+        null
+      ],
+      "description": "the parent company's buyer archetype (from the companies analysis); null when the molecule's ticker has no archetype record"
+    },
+    "lead_narrative": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "per-archetype lead narrative framing for the pitch; null when no company archetype record exists (GAP)"
+    },
+    "entry_tier": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "operational",
+        "strategic",
+        "economic",
+        null
+      ],
+      "description": "buyer entry tier inherited from the company archetype; null when no company archetype record exists (GAP)"
+    },
+    "citations": {
+      "type": "array",
+      "description": "metric refs backing the headline; a single [m:revenue_at_risk_<molecule>] ref when revenue is cited, otherwise empty (revenue GAP)",
+      "items": {
+        "type": "string",
+        "description": "an [m:<metric_id>] reproducible-metric reference that must resolve in the metric ledger"
+      }
+    },
+    "use_cases": {
+      "type": "array",
+      "description": "the 3 service-fit pitch use-cases derived from the SWOT (exactly 3 expected by the pitch gate)",
+      "items": {
+        "type": "object",
+        "required": [
+          "use_case",
+          "bl_service",
+          "status",
+          "timing"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "use_case": {
+            "type": "string",
+            "description": "the buyer use-case this pitch line addresses"
+          },
+          "bl_service": {
+            "type": "string",
+            "description": "the BL service mapped to the use-case; must match a service name in the capabilities manifest"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "live",
+              "coming"
+            ],
+            "description": "whether the mapped BL service is live today or coming (drives the timing framing)"
+          },
+          "timing": {
+            "type": "string",
+            "description": "when to pitch, expressed relative to the molecule's months-to-LOE (e.g. now vs pre-LOE)"
+          }
+        }
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "description": "5-dimension confidence score; headline = sum(dims) * 4, banded /100 (the invariant the validate gate checks)",
+      "required": [
+        "dims",
+        "headline",
+        "band"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "dims": {
+          "type": "object",
+          "description": "the 5 confidence dimensions, each rated 1..5",
+          "required": [
+            "source_tier",
+            "recency",
+            "corroboration",
+            "specificity",
+            "derivation_strength"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source_tier": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "quality/authority of the underlying source"
+            },
+            "recency": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "how current the underlying data is"
+            },
+            "corroboration": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "degree of independent corroboration"
+            },
+            "specificity": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "how specific/granular the supporting evidence is"
+            },
+            "derivation_strength": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "strength of the derivation from source to claim"
+            }
+          }
+        },
+        "headline": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "rolled-up score = sum(dims) * 4; gate fails if it does not equal the dim sum times 4"
+        },
+        "band": {
+          "type": "string",
+          "enum": [
+            "Low",
+            "Moderate",
+            "High"
+          ],
+          "description": "qualitative band: High >= 76, Moderate >= 56, else Low"
+        }
+      }
+    }
+  }
+}

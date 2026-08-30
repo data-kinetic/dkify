@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/buyer.schema.json",
+  "title": "buyer — named commercial decision-makers + role-based personas (the sell-to graph)",
+  "description": "Array of buyer records per target_id in analysis/buyers.json. Each record is either a SEC-cited NAMED exec (buyer.py) or a role-based PERSONA (fixtures/buyers.json), optionally layered with a cited engagement profile (buyerprofile.enrich). Cited-or-GAP: a name needs a source, every trait is enum-valid or GAP.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "role",
+      "tier",
+      "decision_driver",
+      "source",
+      "named"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "full name of the named exec (First [M.] Last) — present only when named=true; substring-verified against the SEC filing. Personas carry no name (never fabricated)."
+      },
+      "role": {
+        "type": "string",
+        "description": "the person's title/role as written, or the persona role label with {brand} resolved (e.g. 'Brand / Franchise Lead — Nuplazid'). Always present."
+      },
+      "tier": {
+        "type": "string",
+        "enum": [
+          "operational",
+          "strategic",
+          "economic",
+          "scientific"
+        ],
+        "description": "buyer tier by decision scope: operational (brand/region P&L owner — the reachable entry point), strategic (company-wide franchise-defense owner), economic (CEO; aggregate cliff earnings impact), scientific (R&D / development-organization owner)."
+      },
+      "decision_driver": {
+        "type": "string",
+        "description": "one-line reason this seat cares about a cliff-defense (what they own / are motivated by). Always present."
+      },
+      "source": {
+        "type": "string",
+        "description": "citation for the record: a SEC accession (e.g. 'SEC 10-K 0001551152-26-000008'), a leadership-page URL, or the persona disclaimer 'role-based persona (operational tier — needs a people-data source for names)'. Always present."
+      },
+      "named": {
+        "type": "boolean",
+        "description": "true for a real cited person; false for a role-based persona (no fabricated name). Always present."
+      },
+      "linkedin": {
+        "type": "string",
+        "description": "constructed LinkedIn people-SEARCH URL (keywords=<name>+<company>) — never a guessed profile id. Present for named buyers."
+      },
+      "via": {
+        "type": "string",
+        "description": "provenance of a named buyer sourced from a company leadership page (e.g. 'leadership-page'); absent for SEC-extracted buyers and personas."
+      },
+      "quote": {
+        "type": "string",
+        "description": "verbatim substring from the filing containing the person's own name + title (the name+title clause only, never shared company CD&A prose). GAP -> field absent."
+      },
+      "quotes": {
+        "type": "array",
+        "description": "1-3 verbatim cited statements attributed ONLY to this person (named) or the shared company line (persona/company level). Each entry is substring-grounded.",
+        "items": {
+          "type": "object",
+          "required": [
+            "text",
+            "source"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "the verbatim quoted text"
+            },
+            "source": {
+              "type": "string",
+              "description": "citation for the quote (SEC accession / source label)"
+            }
+          }
+        }
+      },
+      "bl_service": {
+        "type": "string",
+        "description": "the BehaviorLabs service this persona maps to (e.g. 'Competitive Intelligence'); persona records only."
+      },
+      "message": {
+        "type": "string",
+        "description": "the pitch angle for this persona (how to open with this role); persona records only."
+      },
+      "level": {
+        "type": "string",
+        "enum": [
+          "person",
+          "company"
+        ],
+        "description": "scope of the enriched engagement profile: 'person' (a named exec) or 'company' (the shared company-level profile). Added by buyerprofile.enrich."
+      },
+      "primary_priority": {
+        "type": "string",
+        "enum": [
+          "revenue-growth",
+          "margin-efficiency",
+          "innovation-pipeline",
+          "shareholder-TSR",
+          "access-equity",
+          "GAP"
+        ],
+        "description": "the revealed incentive priority from the proxy CD&A incentive metrics (what they're paid to deliver); GAP if not cited. Added by buyerprofile.enrich."
+      },
+      "background": {
+        "type": "string",
+        "enum": [
+          "commercial",
+          "scientific",
+          "financial",
+          "operations",
+          "GAP"
+        ],
+        "description": "functional background inferred from the buyer's own role/title (commercial/scientific/financial/operations), or GAP. Added by buyerprofile.enrich."
+      },
+      "communication_style": {
+        "type": "string",
+        "enum": [
+          "data-driven",
+          "visionary",
+          "cautious",
+          "operator",
+          "GAP"
+        ],
+        "description": "dominant leadership communication style by keyword frequency over the company's cited statements; GAP if no signal. Added by buyerprofile.enrich."
+      },
+      "engagement_angle": {
+        "type": "string",
+        "description": "manifest-driven opening angle for the buyer's priority (capabilities.yaml buyer_engagement); must be one of the manifest angles. Added by buyerprofile.enrich."
+      },
+      "company_statement": {
+        "type": "array",
+        "description": "company-level CD&A statements, explicitly labelled as the company line (NOT attributed to the individual). Added by buyerprofile.enrich.",
+        "items": {
+          "type": "object",
+          "required": [
+            "text",
+            "source"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "the verbatim company-level statement"
+            },
+            "source": {
+              "type": "string",
+              "description": "citation for the statement (SEC accession)"
+            }
+          }
+        }
+      },
+      "profile_sources": {
+        "type": "array",
+        "description": "citations backing the enriched engagement profile (proxy/10-K accessions); required to be non-empty when primary_priority is not GAP. Added by buyerprofile.enrich.",
+        "items": {
+          "type": "string",
+          "description": "a source citation (SEC accession / source label)"
+        }
+      }
+    }
+  }
+}

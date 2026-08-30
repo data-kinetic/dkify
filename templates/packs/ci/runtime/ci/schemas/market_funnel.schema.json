@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/market_funnel.schema.json",
+  "title": "Market funnel (TAM / SAM / SOM)",
+  "description": "Per-molecule TAM/SAM/SOM funnel emitted by bin/market_funnel.py funnel(); every input is cited or DISCLOSED-ESTIMATED, and a missing population yields a GAP funnel rather than a fabricated TAM/SAM.",
+  "type": "object",
+  "required": [
+    "som_musd",
+    "label",
+    "inputs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "tam_musd": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Total addressable market in $M = addressable_population x net_annual_price; null on a GAP funnel (no cited population)."
+    },
+    "sam_musd": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Serviceable addressable market in $M = TAM x dx_rate x tx_rate x indication_filter; null on a GAP funnel."
+    },
+    "som_musd": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Serviceable obtainable market in $M — the CONFIRMED revenue-at-risk anchor (the molecule's obtained share from the 10-K); null only when no revenue anchor exists."
+    },
+    "share": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Obtained share = som_musd / sam_musd (rounded to 3dp); null when SOM or SAM is unavailable."
+    },
+    "reconciles": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "True when the obtained share sits inside the serviceable market (som_musd <= sam_musd x 1.2); null on a GAP funnel."
+    },
+    "label": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED",
+        "CONSENSUS",
+        "ATTRIBUTED",
+        "ESTIMATED",
+        "UNVERIFIED",
+        "GAP"
+      ],
+      "description": "Six-label provenance for the funnel as a whole: ESTIMATED when the modelled TAM/SAM stands, GAP when the addressable population is missing."
+    },
+    "note": {
+      "type": "string",
+      "description": "Human-readable provenance/reconciliation note explaining the funnel state (e.g. SOM reconciles within SAM, or population GAP — TAM/SAM need a cited epi input)."
+    },
+    "inputs": {
+      "type": "array",
+      "description": "The funnel's driver inputs, each cited or labelled — price bracket, revenue anchor, addressable population, and the disclosed dx/tx/indication rates.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Input identifier, e.g. net_annual_price_usd, revenue_at_risk_musd, addressable_population, dx_rate, tx_rate, indication_filter."
+          },
+          "value": {
+            "type": [
+              "number",
+              "integer"
+            ],
+            "description": "The input's numeric value (price/revenue/rate as a number, population as an integer)."
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "CONSENSUS",
+              "ATTRIBUTED",
+              "ESTIMATED",
+              "UNVERIFIED",
+              "GAP"
+            ],
+            "description": "Six-label provenance for this single input — CONFIRMED for the cited revenue anchor/population, ESTIMATED for the disclosed manifest rates and TA price bracket."
+          },
+          "source": {
+            "type": "string",
+            "description": "Citation or disclosure for the value — e.g. the 10-K filing form (anchor), epi.py source, or manifest TA bracket / manifest default (disclosed)."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/swot.schema.json",
+  "title": "Per-target SWOT",
+  "description": "Deterministic 4-quadrant SWOT for one molecule — every bullet cites a real datum (0 hallucination) — plus exactly 3 SWOT-driven BL service-fits. One object per target_id in run/analysis/swot.json, written by bin/stages.py::swot (stage 22).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "S",
+    "W",
+    "O",
+    "T",
+    "service_fit"
+  ],
+  "properties": {
+    "S": {
+      "$ref": "#/$defs/bullets",
+      "description": "Strengths — non-empty list of cited bullets (e.g. large revenue at risk, on-market or Ph3 successor, marketed brand)."
+    },
+    "W": {
+      "$ref": "#/$defs/bullets",
+      "description": "Weaknesses — non-empty list of cited bullets (e.g. revenue not disclosed = GAP, no successor detected, imminent LOE, single-asset exposure)."
+    },
+    "O": {
+      "$ref": "#/$defs/bullets",
+      "description": "Opportunities — non-empty list of cited bullets (e.g. defend the franchise pre-LOE, migrate to / sequence the successor launch)."
+    },
+    "T": {
+      "$ref": "#/$defs/bullets",
+      "description": "Threats — non-empty list of cited bullets (e.g. competitor molecules in Ph2/3, biosimilar/generic threat, LOE countdown)."
+    },
+    "service_fit": {
+      "type": "array",
+      "description": "Exactly 3 SWOT-driven BL service recommendations — the deterministic top-3 from the capability manifest, evaluated against the target's facts (ties break by id).",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "$ref": "service_fit.schema.json",
+        "description": "One BL service recommendation: a use-case mapped to a real BL service, with delivery status (live | coming). See service_fit.schema.json."
+      }
+    }
+  },
+  "$defs": {
+    "bullets": {
+      "type": "array",
+      "description": "A SWOT quadrant — a non-empty list of cited bullets; each bullet is a point backed by a source (cited-or-GAP).",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "point",
+          "source"
+        ],
+        "properties": {
+          "point": {
+            "type": "string",
+            "description": "The SWOT assertion, stated for this molecule; GAP-flagged in-text when the underlying datum is undisclosed (e.g. 'Per-product revenue not disclosed (GAP)').",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "description": "Provenance for the point — the underlying datum's citation (e.g. a filing form, ClinicalTrials.gov, the LOE source), or the pending-acquisition note for a GAP bullet.",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

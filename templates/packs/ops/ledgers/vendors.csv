@@ -1,0 +1,41 @@
+# vendors.csv — the vendor and contract book. Human-curated; nothing writes this file.
+#
+# One row per contracted vendor. The point of the ledger is the three things a spreadsheet of
+# invoices cannot tell you: when the term ends, how much notice cancelling needs, and whether
+# it renews itself if nobody acts. An auto-renewing contract with a 60-day notice period is a
+# decision that has to be made 60 days before anyone thinks about it.
+#
+# vendor              legal or trading name of the counterparty
+# category            saas | infrastructure | legal | accounting | insurance-broker |
+#                     payroll | contractor | other
+# service             what we buy, in a few words
+# owner               who inside the company owns the relationship
+# status              active | cancelled | pending      (spend figures count `active` only)
+# record_status       example | live   — see below
+# annual_cost_usd     annualised contract cost; blank when genuinely unknown, never 0
+# billing_period      monthly | annual | quarterly | usage
+# contract_start      ISO date, blank if unknown
+# contract_end        ISO date of term end; drives the renewal window
+# renewal_notice_days days of notice required to cancel. 0 and blank are DIFFERENT answers and
+#                     the runtime reads them that way: 0 is a contract cancellable up to the day
+#                     it renews, blank is a notice period nobody has looked up. `ops renewals`
+#                     prints `0d notice` for the first and nothing at all for the second — see
+#                     processes/renewals.md, which says to go and look it up.
+# auto_renew          yes | no
+# dpa_signed          yes | no | n/a   (data processing agreement — n/a where no data flows)
+# note                why the row reads the way it does; write it for a stranger
+#
+# COMMENT LINES: a `#` followed by a SPACE starts a comment; that is what every line in this
+# preamble is. `#` alone does not — a value like `#1 Supplier Ltd` in the first column is a
+# record, not a marker, and needs no quoting. See `runtime/ops/ledgers.py::_is_noise`.
+#
+# RECORD_STATUS IS LOAD-BEARING. `example` marks a row that is here to show the shape of the
+# ledger, not to state a fact about this company. Every figure computed from a set of rows
+# that includes an example is emitted with confidence ASSUMPTION and a display suffixed
+# "(example data)" — see runtime/ops/facts.py. Flip a row to `live` only when it is a real
+# contract, and delete the example rows once the register is genuinely curated.
+#
+vendor,category,service,owner,status,record_status,annual_cost_usd,billing_period,contract_start,contract_end,renewal_notice_days,auto_renew,dpa_signed,note
+EXAMPLE — Cloud Infrastructure Co,infrastructure,Compute and object storage for the model workloads,Ada Founder,active,example,24000,monthly,2025-10-01,2026-09-30,30,yes,yes,"EXAMPLE ROW — not a Example Corp contract. Shows an auto-renewing infrastructure commitment with a short notice period."
+EXAMPLE — Corporate Counsel LLP,legal,Outside counsel — corporate and financing work,Ada Founder,active,example,18000,quarterly,2026-03-01,2027-02-28,60,no,n/a,"EXAMPLE ROW — not a Example Corp engagement. Shows the longest notice period in the book, which is what sets windows.expiring_days in config.yaml."
+EXAMPLE — Retired Analytics Tool,saas,Product analytics; replaced in-house,Ada Founder,cancelled,example,,annual,2024-06-01,2025-05-31,30,no,yes,"EXAMPLE ROW — not a Example Corp contract. A cancelled row is kept, not deleted: the DPA and the term still matter for a data-deletion request. Cost is blank because a cancelled contract has no forward spend, and 0 would read as free."

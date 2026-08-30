@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/deck.schema.json",
+  "title": "Client deck spec",
+  "description": "The outward-facing client intelligence read-out for one drug — the inner `deck` object emitted by agentic_deck.synthesize() (an LLM) plus the deterministic `wow` graft. Stored at run/analysis/decks/AGENTIC_<id>.json under {\"deck\": <this>, \"archetype\": \"...\"} and rendered by render_agentic_deck.py / render_agentic_pptx.py.",
+  "type": "object",
+  "required": [
+    "slides"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "deck_title": {
+      "type": "string",
+      "description": "the deck's cover title — drug + cliff framing, no internal jargon"
+    },
+    "intro": {
+      "type": "object",
+      "description": "the cover read-out — the single most important finding plus three cited headline stats",
+      "additionalProperties": true,
+      "properties": {
+        "headline": {
+          "type": "string",
+          "description": "the one-line lede: the single most important finding (cited)"
+        },
+        "key_stats": {
+          "type": "array",
+          "description": "three short value/label pairs from cited data (revenue-at-risk, time-to-cliff, concentration); the renderer shows the first three. Each label must name its subject so the number is unambiguous (cited-or-omit).",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "value": {
+                "type": "string",
+                "description": "the cited figure with its unit, e.g. \"$9.4B\" or \"14 months\""
+              },
+              "label": {
+                "type": "string",
+                "description": "the subject the value measures, named so it reads unambiguously (e.g. \"Eliquis = 31% of all BMS revenue\")"
+              }
+            }
+          }
+        }
+      }
+    },
+    "opening_quote": {
+      "type": "object",
+      "description": "a real verbatim management/earnings sentence from the dossier that drives cliff urgency, or EMPTY ({quote:\"\",attribution:\"\"}) — never a fabricated sentence or a number dump (GAP: omit rather than invent)",
+      "additionalProperties": true,
+      "properties": {
+        "quote": {
+          "type": "string",
+          "description": "the verbatim management sentence, or \"\" if the dossier has none"
+        },
+        "attribution": {
+          "type": "string",
+          "description": "speaker + source for the quote, or \"\" when the quote is empty"
+        }
+      }
+    },
+    "slides": {
+      "type": "array",
+      "description": "the 7 contract sections in fixed order: wow, economics, competitive, decision, platform, programs, reality — one slide each, every slide drug-specific and cited",
+      "items": {
+        "type": "object",
+        "required": [
+          "section"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "wow",
+              "economics",
+              "competitive",
+              "decision",
+              "platform",
+              "programs",
+              "reality"
+            ],
+            "description": "the contract section tag the renderer whitelists and the 008 gate expects; the retired tags situation/how/trust/limitations are never emitted"
+          },
+          "title": {
+            "type": "string",
+            "description": "an assertion the slide proves (not a label)"
+          },
+          "kicker": {
+            "type": "string",
+            "description": "the short eyebrow above the title; falls back to the section name when absent"
+          },
+          "headline_metric": {
+            "type": "string",
+            "description": "an optional hero figure for the slide (rendered large on the economics/programs slides), cited"
+          },
+          "bullets": {
+            "type": "array",
+            "description": "2-4 drug-specific points, each a finished ≤20-word sentence carrying its own cited evidence (generic or evidence-less bullets are stripped by the red-team pass)",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "the point — one complete, self-contained ≤20-word sentence, true only of this drug"
+                },
+                "evidence": {
+                  "type": "string",
+                  "description": "the exact dossier datum the text rests on (a number+unit, date, quote, or source id); cited-or-strip"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "wow": {
+      "type": "object",
+      "description": "the single exclusive hook insight, grafted deterministically onto the deck by agentic_deck.generate() (read by the render hero); never trusted to the synthesizer",
+      "additionalProperties": true,
+      "properties": {
+        "insight": {
+          "type": "string",
+          "description": "the ONE exclusive non-obvious insight, ≤20 words, never a 10-K restatement (the WOW lens headline)"
+        },
+        "data_basis": {
+          "type": "string",
+          "description": "the exact dossier datum or named precedent the insight rests on"
+        },
+        "mechanism": {
+          "type": "string",
+          "description": "the WOW generator used, hyphenated: two-dates | cross-signal | comparable-cliff"
+        }
+      }
+    },
+    "bottom_line": {
+      "type": "string",
+      "description": "the one-paragraph takeaway closing the read-out (cited)"
+    },
+    "closing_ask": {
+      "type": "string",
+      "description": "the working-session ask — a finished ≤20-word sentence that never names the client's executives"
+    },
+    "credibility_line": {
+      "type": "string",
+      "description": "the anti-hallucination one-liner (every figure traces to a primary filing); rendered with a fallback to anti_generic_statement"
+    },
+    "anti_generic_statement": {
+      "type": "string",
+      "description": "legacy alias the renderer reads as a fallback for credibility_line; not emitted by the current synthesizer but tolerated on existing/older decks"
+    },
+    "proof_points": {
+      "type": "array",
+      "description": "OPTIONAL — only REAL, citable prior-engagement proof present in the dossier; EMPTY when none (never invent a \"$X preserved\" case study — the renderer falls back to the methodology proof). GAP: omit rather than fabricate.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "claim": {
+            "type": "string",
+            "description": "an anonymised, real result (cited)"
+          },
+          "source": {
+            "type": "string",
+            "description": "the citation backing the claim"
+          }
+        }
+      }
+    }
+  }
+}

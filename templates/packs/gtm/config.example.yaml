@@ -1,0 +1,328 @@
+# .dk-gtm — growth-model / GTM / investment-case harness configuration (EXAMPLE)
+#
+# Copy this to `.dk/packs/gtm/config.yaml` and replace the placeholders / `# TODO:` values with your own.
+# This file is the CANONICAL business model: pricing, scenarios, assumptions, use of funds, the raise.
+# Every figure should trace to a source (your CRM, your pricing model, your deck) — cite it.
+#
+# The example numbers below are illustrative only (so the model runs as a worked example). They are NOT
+# real figures for any company. Tune everything to your business.
+
+# PATHS IN THIS FILE ARE RESOLVED FROM THE REPO ROOT, not from the pack directory — see
+# `runtime/<pkg>/_ctx.py:resolve`. They name the nested layout (`.dk/packs/<slug>/`) because that
+# is where packs resolve from. A project still on the older sibling layout (`.dk-<slug>/`) keeps
+# whatever its own config.yaml already says: this file is the SEED, written once per project and
+# never refreshed, so correcting it here cannot move an existing project's store out from under it.
+
+name: my-gtm
+version: 0.1.0
+ai:
+  - claude
+
+company:
+  legal_names:
+    - Example Co Inc            # TODO: your raise entity (used as the confidential report header)
+    - Example Product           # TODO: operating sub / product brand (optional)
+  founder: Founder Name         # TODO
+  product: One-line product description   # TODO
+  base_currency: USD
+  as_of: '2026-01-01'           # TODO: model as-of date
+
+# ── External data sources ────────────────────────────────────────────────────
+sources:
+  # CRM pipeline (the example runtime is tuned for HubSpot but adapts to any CRM deals/opportunities export).
+  # Pull is read-only. Either the HubSpot Agent CLI (token) or the claude_ai_HubSpot MCP.
+  hubspot:
+    enabled: true
+    portal_id: '000000'         # TODO: your CRM portal/account id (label only)
+    cli:
+      bin: ~/.hubspot/bin/hubspot
+      object_type: deals
+      properties:
+        - dealname
+        - dealstage
+        - amount
+        - closedate
+        - createdate
+        - pipeline
+        - hs_deal_stage_probability
+        - dealtype
+        - deal_currency_code
+        - hs_is_closed_won
+        - hs_is_closed
+    mcp: claude_ai_HubSpot       # fallback for ad-hoc agent queries (no install/auth)
+    # Optional portal-specific label maps so the snapshot is human-readable. Open/won logic uses the
+    # hs_is_closed / hs_is_closed_won booleans, independent of these labels.
+    stage_labels: {}            # TODO: { '<stage_id>': 'Readable Stage', ... }
+    pipeline_labels:
+      default: Sales Pipeline
+
+  # Optional bank/spend store for CAC + burn (e.g. the .dk-cf Plaid harness). Disable if you don't have one.
+  cf_spend:
+    enabled: false
+    path: .dk/packs/cf/data/store.db  # TODO: path to a sqlite store with a `transactions(amount, pending, date)` table
+
+  # Optional cap-table / forecast / valuation engine (reuse; don't reimplement). Referenced in narrative.
+  cap_table_engine:
+    path: ''                    # TODO: absolute path to your cap-table repo, or leave blank
+
+  # OPTIONAL named target universe behind the key-account (FDE) motion. Set enabled: true and point it at
+  # your intelligence backend (an HTTP API and/or on-disk artifact JSON) to ground key accounts in real
+  # data. Left disabled, the forecast falls back to config.forecast.motions.fde and still runs.
+  customer_intelligence:
+    enabled: false
+    repo: ''                    # TODO: absolute path to the intelligence repo (for the artifact fallback)
+    api:
+      enabled: true
+      base_url: http://localhost:8000   # /companies, /targets, /buyers (DB-only, read-only)
+    artifacts_dir: .ci/run/analysis     # fallback: materialized {companies,targets,buyers}.json on disk
+    limit: 1000
+    viable_tiers: [A, B]        # best_tier worth a key-account play (C is watch-list)
+    tier_by_archetype: {}       # override the default Tier-1 pricing per archetype if needed
+
+# ── Pricing model ────────────────────────────────────────────────────────────
+# Two delivery tiers: Tier 1 = large enterprise, private/customer-funded infra (higher margin);
+# Tier 2 = smaller / multi-tenant SaaS, you fund infra. ARR per use case per year. EXAMPLE numbers.
+pricing:
+  tiers:
+    tier1:
+      name: Tier 1 — Private deployment (customer-funded infra)
+      gross_margin: 0.78        # TODO
+      infra_model: customer-funded
+    tier2:
+      name: Tier 2 — Multi-tenant SaaS (we fund infra)
+      gross_margin: 0.70        # TODO
+      infra_model: we-fund
+  use_cases:                    # tier1_arr / tier2_arr / infra_cost (USD/year) — TODO: your real use cases
+    - { id: UC_001, name: Use case 1, tier1_arr: 120000, tier2_arr: 60000, infra_cost: 80000 }
+    - { id: UC_002, name: Use case 2, tier1_arr: 95000,  tier2_arr: 50000, infra_cost: 65000 }
+    - { id: UC_003, name: Use case 3, tier1_arr: 85000,  tier2_arr: 45000, infra_cost: 60000 }
+  platform_subscription:        # enterprise platform license band (optional, narrative only)
+    tier1_low: 400000
+    tier1_high: 500000
+    tier2_low: 200000
+    tier2_high: 250000
+  entry_offer:
+    name: Entry offer
+    price: 15000
+    note: Productized assessment that lands ahead of a larger consulting/services equivalent.
+
+# ── Growth scenarios (RE-BASED: computed bottoms-up from the forecast engine) ─
+# Each scenario is the same two-motion engine run with raise-funded growth levers. `total_arr` is
+# COMPUTED by `gtm.forecast` per scenario, not hardcoded. Key-account expansion is bounded by the target
+# universe's addressable count (when one is configured).
+scenarios:
+  blended_gross_margin: 0.72    # TODO
+  anchor: base                  # the recommended case the valuation/memo reconcile against
+  legacy_app_targets: {}        # optional: prior top-down targets kept for reference only
+  list:
+    - id: conservative
+      label: Conservative
+      confidence: 0.80
+      risk: low
+      drivers:
+        fde_headcount: 2        # → key accounts (× fde_capacity_accounts)
+        modeled_molecules_per_account: 3
+        partners_m24: 10
+    - id: base
+      label: Base (recommended)
+      recommended: true
+      confidence: 0.60
+      risk: medium
+      drivers:
+        fde_headcount: 4
+        modeled_molecules_per_account: 4
+        partners_m24: 18
+    - id: aggressive
+      label: Aggressive
+      confidence: 0.35
+      risk: high
+      drivers:
+        fde_headcount: 8
+        modeled_molecules_per_account: 5
+        partners_m24: 28
+
+# ── Modeling assumptions ─────────────────────────────────────────────────────
+assumptions:
+  arr_ramp_quarters: 8           # quarters to model (M24)
+  arr_ramp_shape: s-curve
+  partner_channel_share: 0.60
+  use_cases_per_customer: 1.8
+  gross_retention: 0.90
+  net_revenue_retention: 1.15
+  sales_cycle_months: 6
+  cac_source: cf_spend           # CAC denominator = sales+marketing spend from the spend store
+  assumed_cac_usd: 25000         # [ASSUMPTION] fallback when no spend store is configured
+  # Valuation basis: price on NTM forward-ARR (small trailing base; M24×10× often breaks the reconcile
+  # band). Multiples come from the comp set (`valuation_comps`); gtm.valuation leads the band floor.
+  valuation_basis: ntm           # ntm | m24
+  ntm_multiple: 12               # TODO: chosen NTM multiple (e.g. the floor of your comp band)
+  m24_multiple: 9                # reference multiple on the M24 build
+  forward_multiple: 12           # legacy alias (== ntm_multiple)
+  m24_arr_target: 5000000
+
+# ── Valuation comp set — source for gtm.valuation's band + the gtm.compset skill ─────────────
+# Replace with your researched comps. Flags: reported = disclosed; derived = computed; estimate = modeled.
+valuation_comps:
+  basis_note: "TODO: how the band was derived; what lifts/discounts it for this company."
+  ntm_multiple_band: { low: 12, median: 17, high: 24 }   # forward (NTM) ARR multiples for the peer set
+  m24_multiple_band: { low: 6, median: 9, high: 13 }
+  median_series_a_post_usd: 40000000
+  public: []                     # [{ name, ticker, ev_rev_ttm, note, flag }]
+  private: []                    # [{ name, last_valuation_usd, rev_multiple, note, flag }]
+  premium_benchmarks: []         # ceiling-setters, NOT comps
+
+# ── Forecast (bottoms-up, grounded in CRM actuals) ───────────────────────────
+forecast:
+  base_arr_usd: 1000000          # TODO: confirmed ARR base (CRM won, TTM) — from /gtm.crm, don't invent
+  win_rate: 0.29                 # TODO: from CRM actuals (won / (won + lost))
+  avg_won_deal_usd: 49000        # historical services avg; go-forward pricing comes from `pricing`
+  horizon_quarters: 8            # M24
+  partner_accounts: ['agency', 'partner']   # account-name terms treated as the PARTNER channel
+  motions:
+    partner:                     # channel/agency-led — Tier-2 SaaS pricing, higher volume
+      label: Partner-led
+      tier: tier2
+      partners_start: 2
+      partners_m24: 18
+      logos_per_partner_per_quarter: 1.4
+      use_cases_per_logo: 1.6
+      ramp_win_rate: 0.35
+    fde:                         # Forward-Deployed / key-account — land-and-expand on enterprise accounts
+      label: Key accounts (Forward Deployed)
+      tier: tier1
+      # When ci_grounded and a target-universe snapshot exists, key_accounts_m24 and
+      # molecules_per_account_m24 are taken from the universe (addressable accounts + their expansion-unit
+      # counts), bounded by team capacity. The values below are the fallback when no universe is present.
+      ci_grounded: true
+      key_accounts_start: 4
+      key_accounts_m24: 12       # capacity ceiling: fde_headcount × fde_capacity_accounts
+      molecules_per_account_start: 1
+      molecules_per_account_m24: 3
+      modeled_molecules_per_account: 4   # portfolio-average expansion depth at M24
+      use_cases_per_molecule: 2.0
+      fde_capacity_accounts: 3   # accounts a single key-account hire can support
+  series_a_mapping_note: >
+    Decompose each scenario into partner logos + key accounts × expansion units × use-cases at `pricing`,
+    and check feasibility vs current pipeline (win rate, velocity, coverage).
+
+# ── Use of funds (the raise allocation, tied to the growth plan) ─────────────
+use_of_funds:
+  bridge_split:                  # proven growth allocation (% of an early bridge/seed) — TODO
+    tier1_growth: 0.20
+    tier2_growth: 0.60
+    shared_platform: 0.20
+  categories:
+    - sales_acceleration
+    - partner_ecosystem
+    - engineering_platform
+    - geographic_expansion
+    - key_hires
+    - runway_gna
+  hires:                         # TODO: your key hires
+    - { role: GTM General Manager, count: 1 }
+    - { role: Solution Engineer,   count: 2 }
+    - { role: Sales,               count: 2 }
+  # OPTIONAL bottoms-up allocation (preferred over bridge_split when present — e.g. adopted from
+  # /gtm.allocate). Explicit category amounts that sum to raise.canonical.amount_usd:
+  # allocations:
+  #   - { category: sales_acceleration, amount_usd: 2880000, basis: 'direct GTM heads, 24mo' }
+  #   - { category: partner_ecosystem,  amount_usd: 400000,  basis: 'programmatic enablement' }
+  #   - ...
+
+# ── Capital-planning harness (gtm.allocate) — read-only inputs for evaluating SPEND PATTERNS ──
+# Maps dollars → motion capacity → the forecast engine → ARR + capital efficiency, to challenge a
+# top-down use_of_funds split. All ASSUMPTION inputs (tunable); the harness is report-only.
+capital_planning:
+  direct_head_loaded_usd_year: 240000   # a direct GTM head (funding-only proxy; reuses round.costs.fde rate)
+  partner_programmatic_24mo_usd: 400000 # fixed programmatic/sell-through enablement (replaces headcount spend)
+  platform_rnd_24mo_usd: 1300000        # engineering/platform (a split of non_gtm)
+  gna_runway_24mo_usd: 900000           # finance/compliance/buffer (a split of non_gtm)
+  demand_gen_24mo_usd: 1200000          # first paid GTM
+  buffer_pct: 0.07
+  raise_round_to_usd: 100000
+  legacy_raise_usd: 5000000             # pre-adoption raise — anchors the bridge-split "published" baseline
+  key_hires:                            # leadership funded as an explicit 24mo line
+    - { role: GTM General Manager, count: 1, loaded_usd_year: 250000 }
+    - { role: CTO,                 count: 1, loaded_usd_year: 290000 }
+  optimizer:
+    direct_heads_min: 2
+    arr_floor_usd: 8000000
+    raise_ceiling_usd: 10000000
+    objective: efficiency
+  archetypes:
+    - { id: legacy,   label: 'Legacy bridge-split (pre-adoption)', direct_heads: 4, partners_m24: 18, partner_mode: managers,     modeled_molecules_per_account: 4, fund_key_hires: false }
+    - { id: thesis,   label: 'Direct-led, programmatic partners',  direct_heads: 8, partners_m24: 18, partner_mode: programmatic, modeled_molecules_per_account: 4, fund_key_hires: true }
+    - { id: balanced, label: 'Balanced (direct-tilted, lean partner)', direct_heads: 6, partners_m24: 18, partner_mode: programmatic, modeled_molecules_per_account: 4, fund_key_hires: true }
+
+# ── The raise (canonical) ────────────────────────────────────────────────────
+raise:
+  canonical:
+    entity: Example Co Inc       # TODO
+    amount_usd: 5000000          # TODO: raise size
+    dilution_pct: 0.10           # TODO
+    post_money_usd: 50000000     # TODO: amount / dilution
+    scenario_id: ''              # TODO: cap-table scenario id, if you reconcile against one
+  other_figures_seen: []         # optional: conflicting figures to reconcile in gtm.validate (do NOT use)
+
+# ── Round options (financing structures against the re-based ladder) ─────────
+round:
+  founder_pct_pre: 0.75          # TODO: pre-round founder ownership (from your pro-forma cap table)
+  costs:
+    fde_loaded_usd_year: 240000          # fully-loaded forward-deployed / senior solution engineer
+    partner_mgr_loaded_usd_year: 190000  # channel/partner manager
+    partners_per_manager: 9
+    non_gtm_24mo_usd: 2200000    # platform R&D + G&A + buffer over 24mo (scenario-independent)
+    demand_gen_24mo_usd: 1200000 # first paid GTM: outbound/marketing/demand-gen over 24mo (often $0 to
+                                 # date when traction is inbound — this is what the raise unlocks)
+  options:                       # TODO: your real financing structures
+    - { id: hold,                label: "Hold — current round",        raise_usd: 5000000, post_money_usd: 50000000, funds: base }
+    - { id: raise_to_aggressive, label: "Raise to fund Aggressive",    raise_usd: 8500000, post_money_usd: 60000000, funds: aggressive }
+    - { id: up_price,            label: "Up-price (premium multiple)",  raise_usd: 5000000, post_money_usd: 75000000, funds: base }
+    - { id: stage,               label: "Stage — bridge now, up-round at M24", raise_usd: 3000000, post_money_usd: 40000000, funds: conservative, note: "then up-round at M24 on proven traction" }
+
+# ── TAM / market (narrative only) ────────────────────────────────────────────
+market:
+  example_segment: Your target segment   # TODO
+  tam_2025_usd: 40000000000              # TODO
+  tam_2031_usd: 58000000000              # TODO
+  cagr: 0.06                             # TODO
+  catalyst: A market catalyst / why-now  # TODO
+  positioning: Your differentiated positioning   # TODO
+
+# ── Database + dashboard ─────────────────────────────────────────────────────
+# Postgres + Metabase are now MACHINE-GLOBAL services managed by `dkify services` — there is NO
+# per-harness docker-compose. The runtime resolves the connection from env (GTM_DB_*), then DK_PG_*,
+# then ~/.dk/services/services.yaml, then this block; it falls back to SQLite if Postgres is unreachable.
+db:
+  engine: postgres
+  name: gtm                      # overridden by the provisioned db / env at runtime
+  user: gtm
+  password_env: GTM_DB_PASSWORD
+  sqlite_fallback: .dk/packs/gtm/data/gtm.db
+  # How Metabase (a container) reaches the central Postgres. Adjust for your machine-global service.
+  metabase_host: host.docker.internal
+  metabase_port: 5432
+
+dashboard:
+  tool: metabase
+  url: http://localhost:3000
+  site_name: GTM                 # Metabase site + dashboard title prefix
+  admin_email: admin@example.com # TODO: Metabase admin email (or set METABASE_ADMIN_EMAIL in .env.local)
+
+outputs:
+  dir: outputs
+  practices:
+    growth:          outputs/gtm/growth
+    targets:         outputs/gtm/targets
+    unit-economics:  outputs/gtm/unit-economics
+    use-of-funds:    outputs/gtm/use-of-funds
+    scenarios:       outputs/gtm/scenarios
+    valuation:       outputs/gtm/valuation
+    investment-memo: outputs/gtm/investment-memo
+    allocation:      outputs/gtm/allocation
+    sensitivity:     outputs/gtm/sensitivity
+    data-room:       outputs/gtm/data-room
+
+privacy:
+  commit_outputs: true           # derived reports committed (private repo)
+  commit_raw_data: false         # CRM / universe snapshots in data/ are gitignored

@@ -1,0 +1,27 @@
+name: cap
+slug: cap
+summary: Cap table — SAFE conversion, option pool, priced rounds
+description: >-
+  Cap-table harness — a dependency-free engine for the arithmetic a financing round turns on:
+  SAFE and convertible-note conversion (pre- and post-money, cap and discount), the option-pool
+  shuffle, priced-round pricing, secondary transfers, and the resulting ownership and dilution
+  tables. It reconciles against whatever system of record you use (Eqvista, Carta, a
+  spreadsheet); it does not replace one, and it never writes to it.
+
+commands:
+  - { name: cap.setup,     description: "One-time setup — build the runtime and write a first scenario from the config." }
+  - { name: cap.scenarios, description: "List every scenario in the store, with its date and headline terms." }
+  - { name: cap.run,       description: "Build one scenario and print the resulting cap table — ownership, dilution, price per share." }
+  - { name: cap.reconcile, description: "Check the modelled instruments against the system of record and the financing ledger; report every disagreement." }
+
+requires:
+  services: []              # pure arithmetic over scenario JSON — no database, no network
+  env: []
+  mcp: []
+  # A cap table is a claim about money that arrived. `cf` is where the bank side lives, so if
+  # both are installed the reconciliation has something to check against; without it, cap.run
+  # still works and cap.reconcile says what it cannot verify.
+  consumes: [cf]
+
+runtime:
+  package: cap

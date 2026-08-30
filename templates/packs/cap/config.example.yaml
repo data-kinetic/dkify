@@ -1,0 +1,55 @@
+# .dk/packs/cap — cap table, SAFEs and equity.
+#
+# Owns the share arithmetic and the equity record. Your registrar (Eqvista, Carta, a lawyer's
+# spreadsheet) is the SYSTEM OF RECORD; this pack reconciles against it and never writes to it.
+#
+# The engine is dependency-free arithmetic over the scenario files under `scenarios/`. Nothing
+# here reaches the network or a database, which is why a cap table computed by it can be
+# re-derived from the committed inputs by anyone, including a reviewer who does not trust it.
+
+name: cap
+version: 0.1.0
+ai:
+  - claude
+
+company:
+  # The entity that issues the shares. Often not the operating brand.
+  raise_entity: Example Corp
+  product_brand: Example Labs
+  founder: Ada Founder
+
+# ── Scenario store ───────────────────────────────────────────────────────────
+# One JSON file per modelled state of the world, under the `dk-cap-table/scenario@1` envelope.
+# `canonical` is the one other packs quote from — a pitch deck's dilution table and a board
+# pack's ownership summary must not each pick their own.
+scenarios:
+  dir: scenarios
+  schema: dk-cap-table/scenario@1
+  canonical: baseline
+
+# ── System of record ─────────────────────────────────────────────────────────
+system_of_record:
+  name: TODO                # Eqvista | Carta | spreadsheet | …
+  access: read-only         # This pack READS and RECONCILES. It does not write.
+  migration_notes: null
+
+# ── Cross-pack reconciliation ────────────────────────────────────────────────
+# Every source that independently states the same principal. All of them must agree, and
+# `runtime/tests/test_safe_reconciliation.py` is what holds them to it.
+#
+# The expected totals are deliberately explicit rather than derived. A total computed from the
+# same instruments it is checking cannot disagree with them — it would be a test of the
+# arithmetic, not of the data. Type in what the paperwork says, and let the check fail.
+reconciles_against:
+  cf_register: null              # e.g. ../cf/config.yaml — financing rows matched to deposits
+  investor_roster: null          # a CSV of who holds what, if you keep one
+  expected_safe_total: null      # the principal your executed documents add up to
+  expected_safe_instruments: null
+
+# ── Evidence ─────────────────────────────────────────────────────────────────
+# Executed originals stay in `data/` (gitignored). The committed manifest carries a sha256 per
+# document, so the repo can prove WHICH document backed a figure without carrying the document
+# — which is the only way to have both provenance and a repo you can share.
+evidence:
+  dir: data
+  manifest: ledgers/evidence.csv

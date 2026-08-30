@@ -1,0 +1,40 @@
+[project]
+# `dk-ops-corp`, not `dk-ops`: `ops` is a short and therefore collidable name, and a project
+# whose own name is `ops` would otherwise hand this distribution the project's name — one string
+# meaning two things in a registry that keys on it. The import package stays `ops`; only the
+# distribution name is disambiguated.
+name = "dk-ops-corp"
+version = "0.1.0"
+description = "Corporate-records runtime for the dkify .dk/packs/ops pack — entities, insurance, vendors, HR"
+requires-python = ">=3.9"
+# PyYAML only. The pack reads hand-curated CSV with the standard library and writes JSON with
+# it; there is no database, no network and no dataframe here, and there should not be one —
+# the moment a legal or insurance figure comes from somewhere other than a committed ledger,
+# the provenance story this pack rests on stops being true.
+dependencies = [
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# The import package is `ops`, which is short and therefore collidable — PyPI has an unrelated
+# `ops`. CI does install this: `.github/workflows/ci.yml` runs `pip install -e ".dk/packs/ops/runtime"`
+# alongside every other pack's runtime into the single venv `make test` uses, so on a runner
+# `import ops` resolves through site-packages and this list is what decides what got put there
+# — `ops`, and nothing else that happens to sit in this directory. Locally the tests and the CLI
+# still reach it off `sys.path`. Two routes to one name is the thing to watch: if a third-party
+# `ops` ever lands in that venv, the runner and the laptop stop agreeing about what `ops` means.
+packages = ["ops"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[project.scripts]
+ops = "ops.__main__:main"

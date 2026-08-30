@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/incentive_metric.schema.json",
+  "title": "Executive incentive metric",
+  "description": "One executive-incentive metric parsed from the proxy CD&A — the exec's revealed, on-the-record mandate (what they are paid to deliver).",
+  "type": "object",
+  "required": [
+    "metric",
+    "source"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "metric": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Verbatim incentive-metric name as it appears in the CD&A annual-incentive / performance-measure context (e.g. 'Total Revenue', 'Non-GAAP EPS', 'Relative TSR')."
+    },
+    "weight": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Fraction of the annual-incentive scorecard tied to this metric, as cited in the CD&A; null when the weighting is not disclosed (GAP)."
+    },
+    "maps_to": {
+      "type": "string",
+      "enum": [
+        "revenue-growth",
+        "margin-efficiency",
+        "innovation-pipeline",
+        "shareholder-TSR",
+        "access-equity"
+      ],
+      "description": "Normalized buyer-priority bucket this metric reveals (matches buyerprofile.py PRIORITY_KW labels), used to pick the engagement angle."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Citation for the metric — the public on-the-record proxy/10-K reference it was parsed from (e.g. 'SEC DEF 14A 0001-23-456789'); never inferred."
+    }
+  }
+}

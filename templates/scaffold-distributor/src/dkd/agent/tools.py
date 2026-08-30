@@ -1,0 +1,251 @@
+"""Tools surfaced to the model: read_file, apply_patch, list_dir, grep, run_bash.
+
+[NOPSH] enforced via sandbox denylist.
+[NOLOG] handled at the recorder layer; tools may receive secrets in args.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from dkd.config import Sandbox
+
+# OpenAI-style tool schemas — the literal `tools` array passed to chat.completions.create.
+TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read a file from the repo. Optional 1-indexed start/end line range.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start": {"type": "integer", "minimum": 1},
+                    "end": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "apply_patch",
+            "description": "Apply a unified diff to the working tree using `git apply --3way`.",
+            "parameters": {
+                "type": "object",
+                "properties": {"diff": {"type": "string"}},
+                "required": ["diff"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_dir",
+            "description": "List entries in a repo-relative directory, one per line.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep",
+            "description": "Recursive ripgrep-style search. Returns up to 200 matching lines.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string"},
+                    "path": {"type": "string"},
+                    "glob": {"type": "string"},
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "str_replace_editor",
+            "description": (
+                "Replace the unique occurrence of `old_str` with `new_str` in `path`. "
+                "Use this for single-line / block replacements where exact quoting is "
+                "easier than producing a unified diff. For multi-line / structural "
+                "edits prefer apply_patch. Errors when old_str is missing or appears "
+                "more than once — provide more context to make the match unique."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "old_str": {"type": "string"},
+                    "new_str": {"type": "string"},
+                },
+                "required": ["path", "old_str", "new_str"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_bash",
+            "description": (
+                "Run a bash command from the repo root. Subject to the sandbox denylist. "
+                "Returns combined stdout+stderr (last 8 KB) and exit code."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cmd": {"type": "string"},
+                    "timeout_s": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["cmd"],
+            },
+        },
+    },
+]
+
+
+class SandboxViolation(RuntimeError):
+    pass
+
+
+@dataclass
+class ToolContext:
+    repo_root: Path
+    sandbox: Sandbox
+
+    def _resolve(self, path: str) -> Path:
+        p = (self.repo_root / path).resolve()
+        try:
+            p.relative_to(self.repo_root.resolve())
+        except ValueError as e:
+            raise SandboxViolation(f"path escapes repo root: {path}") from e
+        return p
+
+    def read_file(self, path: str, start: int | None = None, end: int | None = None) -> str:
+        p = self._resolve(path)
+        text = p.read_text(encoding="utf-8")
+        if start is None and end is None:
+            return text
+        lines = text.splitlines(keepends=True)
+        s = (start or 1) - 1
+        e = end if end is not None else len(lines)
+        return "".join(lines[s:e])
+
+    def list_dir(self, path: str) -> str:
+        p = self._resolve(path)
+        if not p.is_dir():
+            raise FileNotFoundError(f"not a directory: {path}")
+        return "\n".join(sorted(entry.name for entry in p.iterdir()))
+
+    def grep(self, pattern: str, path: str = ".", glob: str | None = None) -> str:
+        cmd = ["grep", "-rn", "-E", pattern]
+        if glob:
+            cmd.extend(["--include", glob])
+        cmd.append(str(self._resolve(path)))
+        proc = subprocess.run(  # noqa: S603 — args are list, no shell
+            cmd, capture_output=True, text=True, cwd=self.repo_root, timeout=30, check=False
+        )
+        out = proc.stdout.splitlines()[:200]
+        return "\n".join(out) if out else "(no matches)"
+
+    def apply_patch(self, diff: str) -> str:
+        # 003: --recount forgives off-by-one hunk counts; --ignore-whitespace
+        # forgives trailing-newline / extra-whitespace differences. Cheap models
+        # frequently produce diffs with these defects; the underlying change
+        # is correct — the diff syntax just needs to be lenient.
+        # --3way (preserved) surfaces partial conflicts as merge markers.
+        # --whitespace=fix (preserved) normalizes indentation differences.
+        proc = subprocess.run(
+            [
+                "git",
+                "apply",
+                "--3way",
+                "--whitespace=fix",
+                "--recount",
+                "--ignore-whitespace",
+                "-",
+            ],
+            input=diff,
+            capture_output=True,
+            text=True,
+            cwd=self.repo_root,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return f"PATCH_FAILED exit={proc.returncode}\n{proc.stderr}"
+        return "PATCH_APPLIED"
+
+    def str_replace_editor(self, path: str, old_str: str, new_str: str) -> str:
+        """Replace the unique occurrence of `old_str` with `new_str` in `path`.
+
+        Returns:
+          - `OLD_STR_NOT_FOUND: pattern not present in <path>` when count == 0
+          - `OLD_STR_AMBIGUOUS: pattern occurred N times in <path>; ...` when count > 1
+          - `STR_REPLACED` on success.
+
+        Per FR-002, the error messages do NOT include surrounding file content;
+        the model can call read_file for context. This is defense in depth for
+        [NOLOG] — file content could echo a secret pattern.
+        """
+        p = self._resolve(path)
+        if not p.is_file():
+            return f"FILE_NOT_FOUND: {path}"
+        text = p.read_text(encoding="utf-8")
+        count = text.count(old_str)
+        if count == 0:
+            return f"OLD_STR_NOT_FOUND: pattern not present in {path}"
+        if count > 1:
+            return (
+                f"OLD_STR_AMBIGUOUS: pattern occurred {count} times in {path}; "
+                "provide more context to make the match unique"
+            )
+        # Exactly one occurrence — substitute via str.replace with count=1.
+        new_text = text.replace(old_str, new_str, 1)
+        p.write_text(new_text, encoding="utf-8")
+        return "STR_REPLACED"
+
+    def run_bash(self, cmd: str, timeout_s: int | None = None) -> str:
+        for pat in self.sandbox.denylist_patterns:
+            if re.search(pat, cmd):
+                raise SandboxViolation(f"command matched denylist /{pat}/: {cmd!r}")
+        timeout = timeout_s or 60
+        proc = subprocess.run(  # noqa: S602 — shell=True needed for user-provided cmd
+            cmd,
+            shell=True,
+            capture_output=True,
+            text=True,
+            cwd=self.repo_root,
+            timeout=timeout,
+            check=False,
+        )
+        combined = (proc.stdout + proc.stderr)[-8192:]
+        return f"EXIT {proc.returncode}\n{combined}"
+
+
+def dispatch(ctx: ToolContext, name: str, args: dict[str, Any]) -> str:
+    """Invoke a tool by name. Returns the string the model will see."""
+    if name == "read_file":
+        return ctx.read_file(**args)
+    if name == "list_dir":
+        return ctx.list_dir(**args)
+    if name == "grep":
+        return ctx.grep(**args)
+    if name == "apply_patch":
+        return ctx.apply_patch(**args)
+    if name == "str_replace_editor":
+        return ctx.str_replace_editor(**args)
+    if name == "run_bash":
+        return ctx.run_bash(**args)
+    raise ValueError(f"unknown tool {name!r}")

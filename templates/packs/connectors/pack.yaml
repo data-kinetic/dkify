@@ -1,0 +1,21 @@
+name: connectors
+slug: connectors
+description: >
+  Shared CLI transports for every harness — gog (Gmail) and the HubSpot Agent CLI.
+  One place that owns: binary resolution, OAuth/service-key environment, read-only
+  gating, idempotent invocation, and end-state verification helpers. Packs consume
+  these transports; they never re-invent a subprocess call.
+commands:
+- name: connectors.setup
+  description: Install/sanity-check the shared CLI binaries (gog, hubspot) and authenticate.
+requires:
+  services: []
+  env:
+  - HUBSPOT_SERVICE_KEY
+  - GOG_ACCOUNT
+  mcp: []
+runtime:
+  package: connectors
+  tests:
+    command: make test-connectors
+    validate: make validate-connectors

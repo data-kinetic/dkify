@@ -1,0 +1,276 @@
+"""The refresh engine — deciding, per file, whether dkify may write it.
+
+This is the machinery that turns `dkify upgrade` from add-only into an actual upgrade. The
+whole design is one table (`classify`, below); everything else is plumbing around it.
+
+THE RULE IT ENCODES. Three facts decide every file: what dkify recorded writing, what is on
+disk now, and what dkify would write today. Their agreement pattern names the situation
+exactly, with no judgement call left over:
+
+    on disk          vs recorded   vs would-write     →  what that means
+    absent           —             —                     never installed        → ADD
+    matches record   same          —                     nothing moved          → UP-TO-DATE
+    matches record   —             differs               template moved, file untouched → UPDATE
+    differs          —             same as record        the user's edit        → LOCAL, leave it
+    differs          —             equals would-write     they made our edit already → CONVERGED
+    differs          —             differs               both moved             → CONFLICT
+
+CONVERGED is the row that stops this being annoying. Someone who hand-applied the fix that
+later shipped upstream would otherwise be told they have a conflict forever, on a file that
+already says the right thing. We re-record the hash and go quiet.
+
+UNTRACKED is the migration row: a project that predates the manifest has no record at all, so
+every file looks unknown. Unknown is treated as the user's (the conservative answer), which
+would mean an existing project could never be upgraded — hence `--adopt`, which records the
+hash dkify WOULD write, not the hash on disk. Recording the on-disk bytes would relabel the
+user's edits as dkify's content and let the next template change eat them silently, which is
+the precise failure this module exists to prevent.
+"""
+
+from __future__ import annotations
+
+import difflib
+import stat
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Callable, Sequence
+
+from dkify.scaffold import manifest as mf
+
+
+class Status(str, Enum):
+    ADD = "add"
+    UPDATE = "update"
+    UPTODATE = "uptodate"
+    LOCAL = "local"
+    CONVERGED = "converged"
+    CONFLICT = "conflict"
+    UNTRACKED = "untracked"
+    SEEDED_PRESENT = "seeded-present"
+    MERGED = "merged"
+    BLOCKED = "blocked"
+
+
+#: Statuses that mean a byte hit the disk. Used for the summary counts and for deciding
+#: whether "already up to date" is an honest thing to print.
+WROTE = {Status.ADD, Status.UPDATE, Status.MERGED}
+#: Statuses that should make `--check` exit non-zero: work is pending or attention is needed.
+DRIFT = {Status.ADD, Status.UPDATE, Status.CONFLICT, Status.UNTRACKED, Status.BLOCKED}
+
+
+class Mode(str, Enum):
+    #: First write. Everything is an ADD; nothing can conflict because nothing existed.
+    INIT = "init"
+    #: The real decision table.
+    UPGRADE = "upgrade"
+    #: Decide, report, write nothing at all — not the files, not the manifest.
+    CHECK = "check"
+
+
+@dataclass(frozen=True)
+class Artifact:
+    """One file dkify is responsible for, and how it is allowed to treat it."""
+
+    rel: str
+    kind: str  # "generated" | "seeded" | "merge" — see manifest.Klass
+    #: Lazy on purpose: rendering reads a template off disk, and a plan names far more files
+    #: than any single run will write.
+    render: Callable[[], bytes]
+    source: str
+    owner: str = "core"
+    agent: str | None = None
+    executable: bool = False
+    #: Content derives from the absolute checkout path, so it differs per machine by design.
+    #: Always rewritten, never hash-compared, never a conflict.
+    volatile: bool = False
+    #: `render` returns dkify's contribution for a co-owned file; `merge` folds it into what
+    #: is already there. Only meaningful when kind == "merge".
+    merge: Callable[[bytes | None], bytes] | None = None
+
+
+@dataclass
+class Outcome:
+    artifact: Artifact
+    status: Status
+    diff: str | None = None
+    note: str = ""
+
+
+@dataclass
+class Report:
+    outcomes: list[Outcome] = field(default_factory=list)
+    #: Refusals that are not about a single file — a diverged vendored tree, say.
+    blocked: list[str] = field(default_factory=list)
+
+    def of(self, *statuses: Status) -> list[Outcome]:
+        s = set(statuses)
+        return [o for o in self.outcomes if o.status in s]
+
+    @property
+    def wrote_anything(self) -> bool:
+        return any(o.status in WROTE for o in self.outcomes)
+
+    @property
+    def has_drift(self) -> bool:
+        return bool(self.blocked) or any(o.status in DRIFT for o in self.outcomes)
+
+
+def _unified(rel: str, current: bytes, proposed: bytes, dkify_version: str) -> str:
+    """A diff a human can act on, or a plain statement when the bytes are not text."""
+    try:
+        a = current.decode().splitlines(keepends=True)
+        b = proposed.decode().splitlines(keepends=True)
+    except UnicodeDecodeError:
+        return f"{rel}: binary, {len(current)} bytes on disk vs {len(proposed)} from dkify\n"
+    return "".join(
+        difflib.unified_diff(
+            a, b, fromfile=f"{rel} (yours)", tofile=f"{rel} (dkify {dkify_version})"
+        )
+    )
+
+
+def classify(
+    art: Artifact,
+    m: mf.Manifest,
+    project_root: Path,
+) -> tuple[Status, bytes | None]:
+    """Decide what may happen to one artifact. Returns the status and the bytes to write.
+
+    Pure apart from reading the file and rendering the template — no writes, so `--check` and
+    the real run share one implementation and cannot disagree about what would happen.
+    """
+    path = project_root / art.rel
+    entry = m.entries.get(art.rel)
+
+    # MERGE files are co-owned; the merge function is add-only by construction, so it is
+    # always safe to run and there is no conflict state to be in.
+    if art.kind == "merge":
+        assert art.merge is not None, f"{art.rel} declared merge with no merge function"
+        current = path.read_bytes() if path.exists() else None
+        merged = art.merge(current)
+        if current == merged:
+            return Status.UPTODATE, None
+        return Status.MERGED, merged
+
+    if not path.exists():
+        return Status.ADD, art.render()
+
+    # SEEDED: written once, then the user's. Present means done, forever. Deliberately checked
+    # after the absence test so a deleted seed file is restored.
+    if art.kind == "seeded":
+        return Status.SEEDED_PRESENT, None
+
+    # Volatile: the bytes are a function of where the repo happens to live, so "did it change?"
+    # is not a meaningful question. Rewrite, and never call it a conflict.
+    if art.volatile:
+        proposed = art.render()
+        if path.read_bytes() == proposed:
+            return Status.UPTODATE, None
+        return Status.UPDATE, proposed
+
+    proposed = art.render()
+    on_disk = path.read_bytes()
+    disk_hash = mf.sha256_bytes(on_disk)
+
+    if entry is None or entry.sha256 is None:
+        # No history — a project that predates the manifest. If the file already equals what we
+        # would write, nothing is at stake: record it and move on rather than making the
+        # operator adjudicate a non-difference. This row is what makes the migration bearable,
+        # since most files in a recently-upgraded project are byte-identical to current.
+        if on_disk == proposed:
+            return Status.CONVERGED, None
+        return Status.UNTRACKED, proposed
+
+    unmodified = disk_hash == entry.sha256
+    template_moved = mf.sha256_bytes(proposed) != entry.sha256
+
+    if unmodified and not template_moved:
+        return Status.UPTODATE, None
+    if unmodified and template_moved:
+        return Status.UPDATE, proposed
+    if not unmodified and not template_moved:
+        return Status.LOCAL, None
+    if on_disk == proposed:
+        # They made the same edit we later shipped. Re-record so this goes quiet.
+        return Status.CONVERGED, None
+    return Status.CONFLICT, proposed
+
+
+def apply(
+    plan: Sequence[Artifact],
+    m: mf.Manifest,
+    project_root: Path,
+    *,
+    mode: Mode = Mode.UPGRADE,
+    force: bool = False,
+    adopt: bool = False,
+    want_diff: bool = False,
+    dkify_version: str = "",
+    backup_dir: Path | None = None,
+) -> Report:
+    """Run the plan. Writes only what its status permits, and records every write.
+
+    `backup_dir`, when given, receives a copy of anything `--force` is about to overwrite. It
+    is the one irreversible action in the tool, aimed straight at the failure mode where a
+    project loses work it never upstreamed — and a copy costs nothing.
+    """
+    report = Report()
+
+    for art in plan:
+        status, payload = classify(art, m, project_root)
+        path = project_root / art.rel
+        diff = None
+
+        if status is Status.CONFLICT and want_diff and payload is not None:
+            diff = _unified(art.rel, path.read_bytes(), payload, dkify_version)
+
+        if mode is Mode.CHECK:
+            report.outcomes.append(Outcome(art, status, diff))
+            continue
+
+        # --adopt records what dkify WOULD write, then leaves the file alone. See the module
+        # docstring for why it must not be the on-disk hash.
+        if adopt and status in (Status.UNTRACKED, Status.CONFLICT, Status.LOCAL):
+            rendered = payload if payload is not None else art.render()
+            _record(m, art, mf.sha256_bytes(rendered), dkify_version)
+            report.outcomes.append(Outcome(art, Status.LOCAL, note="adopted"))
+            continue
+
+        write = status in (Status.ADD, Status.UPDATE, Status.MERGED)
+        if status in (Status.CONFLICT, Status.UNTRACKED) and force:
+            write = True
+            if backup_dir is not None and path.exists():
+                dest = backup_dir / art.rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(path.read_bytes())
+
+        if write and payload is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(payload)
+            if art.executable:
+                path.chmod(path.stat().st_mode | stat.S_IEXEC)
+            _record(m, art, mf.sha256_bytes(payload), dkify_version)
+        elif status is Status.CONVERGED:
+            # Nothing to write; record so the next run is quiet.
+            _record(m, art, mf.sha256_file(path), dkify_version)
+        elif status in (Status.UPTODATE, Status.SEEDED_PRESENT) and art.rel not in m.entries:
+            # Backfill a row for a file that is already correct, so a project that predates the
+            # manifest converges over time rather than staying permanently unknown.
+            _record(m, art, None if art.volatile else mf.sha256_file(path), dkify_version)
+
+        report.outcomes.append(Outcome(art, status, diff))
+
+    return report
+
+
+def _record(m: mf.Manifest, art: Artifact, sha: str | None, version: str) -> None:
+    m.entries[art.rel] = mf.Entry(
+        sha256=None if art.volatile else sha,
+        cls=art.kind,  # type: ignore[arg-type]
+        source=art.source,
+        owner=art.owner,
+        agent=art.agent,
+        version=version,
+        volatile=art.volatile,
+    )

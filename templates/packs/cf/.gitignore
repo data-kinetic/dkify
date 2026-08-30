@@ -1,0 +1,12 @@
+# Secrets — Plaid access tokens + per-item cursors. NEVER commit.
+secrets/tokens.json
+
+# Raw bank data — local SQLite cache of accounts + transactions.
+data/store.db
+
+# Python runtime artifacts.
+runtime/.venv/
+runtime/**/__pycache__/
+runtime/*.egg-info/
+**/__pycache__/
+*.pyc

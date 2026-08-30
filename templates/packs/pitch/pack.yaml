@@ -1,0 +1,29 @@
+name: pitch
+slug: pitch
+summary: Investor deck, exec summary, teaser, data room
+description: >-
+  Pitch / investor-materials harness — generates a fundraising deck (self-contained branded HTML +
+  editable PPTX with native charts) and the supporting documents (exec summary, teaser, FAQ, board pack,
+  data-room index, team, term sheet) from a reconciled deck spec. Computes no numbers of its own: it
+  consumes the `gtm` pack's canonical ledger (`.dk-gtm/facts.json`) so every figure traces to one source.
+
+commands:
+  - { name: pitch.deck,      description: "The pitch deck — branded HTML (16:9, print-to-PDF) + editable PPTX + spec.json, from one reconciled spec." }
+  - { name: pitch.exec,      description: "Executive summary — the 2-page investor summary." }
+  - { name: pitch.teaser,    description: "One-page investor teaser — short, forwardable." }
+  - { name: pitch.faq,       description: "Investor FAQ — objection handling, reconciled to the ledger." }
+  - { name: pitch.board,     description: "Board pack + two-scenario one-pager." }
+  - { name: pitch.dataroom,  description: "Data-room index — a diligence map of every model + investor artifact." }
+  - { name: pitch.team,      description: "Team page — leadership + funded hires + advisors (gaps flagged)." }
+  - { name: pitch.termsheet, description: "Term-sheet skeleton — economics from the ledger, legal terms bracketed." }
+  - { name: pitch.all,       description: "Regenerate the entire asset set from the ledger, in order." }
+  - { name: pitch.validate,  description: "Reconcile every output to the ledger + a logo export gate (--export)." }
+
+requires:
+  services: []
+  env: []
+  consumes:
+    - gtm   # reads the gtm pack's `.dk-gtm/facts.json` ledger feed (run /gtm.validate first)
+
+runtime:
+  package: pitch

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/transcript-extract.schema.json",
+  "title": "transcript-extract — raw sales-intelligence read-out lifted from an earnings exhibit",
+  "description": "The raw EXTRACTION the Transcript Analyzer (.ci/agents/transcript-analyzer.md) emits via cowork.run over the latest SEC 8-K item 2.02 earnings exhibit in bin/transcripts.claude_extract: the period, guidance, strategic priorities, voiced challenges, LOE commentary, strategic moves, and verbatim management quotes a DataKinetic rep would approach the company with. This is the pre-validation shape — every item carries a verbatim `quote`, and the deterministic producer validate() keeps only items whose quote is a literal substring of the filing (>= 10 chars; LOE > 12), transforms loss_of_exclusivity into loe_commentary, and stamps ticker/company/date/source/label before pinning (earnings.schema.json). Anything not groundable is dropped; a read-out with no surviving item becomes label GAP.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "period": {
+      "type": "string",
+      "description": "the fiscal period the read-out covers, e.g. 'Q1 2026', as stated; empty when not stated."
+    },
+    "guidance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "revenue_outlook": { "type": "string", "description": "the company's stated revenue outlook, or empty." },
+        "eps_outlook": { "type": "string", "description": "the company's stated EPS outlook, or empty." },
+        "quote": { "type": "string", "description": "verbatim substring grounding the guidance; the producer drops the guidance if this is not found in the filing." }
+      },
+      "description": "forward guidance, included ONLY when the company states it; omit/empty otherwise — never modelled."
+    },
+    "strategic_priorities": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["priority", "quote"],
+        "additionalProperties": false,
+        "properties": {
+          "priority": { "type": "string", "description": "a short label for the stated strategic priority." },
+          "quote": { "type": "string", "description": "verbatim substring grounding it; dropped by the producer if not a literal substring of the filing." }
+        }
+      },
+      "description": "management's stated strategic priorities for the period."
+    },
+    "loss_of_exclusivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mentioned": { "type": "boolean", "description": "true when management voices LOE/patent-cliff exposure." },
+        "quote": { "type": "string", "description": "verbatim LOE sentence, or empty; the producer keeps it only when found in the filing and > 12 normalized chars, reshaping it into loe_commentary." }
+      },
+      "description": "whether and how management addresses loss of exclusivity (the producer renames this to loe_commentary)."
+    },
+    "strategic_moves": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["type", "detail", "quote"],
+        "additionalProperties": false,
+        "properties": {
+          "type": { "type": "string", "enum": ["M&A", "pipeline", "restructuring", "buyback", "divestiture", "launch", "cost-cut"], "description": "the move category." },
+          "detail": { "type": "string", "description": "a short description of the move." },
+          "quote": { "type": "string", "description": "verbatim substring grounding it; dropped if not found." }
+        }
+      },
+      "description": "named corporate moves (M&A, pipeline, restructuring, …) management discloses."
+    },
+    "challenges": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["point", "quote"],
+        "additionalProperties": false,
+        "properties": {
+          "point": { "type": "string", "description": "a short label for the voiced challenge / pressure — the rep's pitch hook." },
+          "quote": { "type": "string", "description": "verbatim substring grounding it; dropped if not found." }
+        }
+      },
+      "description": "the problems/pressures management voices — the rep's pitch hooks."
+    },
+    "management_quotes": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["quote"],
+        "additionalProperties": false,
+        "properties": {
+          "speaker": { "type": "string", "description": "the speaker's name/title if given, else 'management'." },
+          "quote": { "type": "string", "description": "a real verbatim management SENTENCE — never a revenue-table fragment or number dump; dropped if not a literal substring of the filing." }
+        }
+      },
+      "description": "verbatim management sentences the deck's opening quote + 'why now' draw on."
+    }
+  }
+}

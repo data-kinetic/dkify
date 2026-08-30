@@ -1,0 +1,122 @@
+"""Tests for dkify check command."""
+
+import subprocess
+
+from typer.testing import CliRunner
+
+from dkify.cli import app
+
+runner = CliRunner()
+
+
+def _git_init(path):
+    subprocess.run(["git", "init", str(path)], capture_output=True)
+
+
+def test_check_no_dk_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 1
+    assert ".dk/" in result.output
+
+
+def test_check_after_init(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 0
+    assert "checks passed" in result.output
+
+
+def test_check_verbose(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    result = runner.invoke(app, ["check", "--verbose"])
+    assert result.exit_code == 0
+    assert "OK" in result.output
+
+
+def test_check_flags_stale_mesh_project(tmp_path, monkeypatch):
+    """When mesh.mode is enabled, check reports stale peer statuses."""
+    import os
+    from dkify.mesh import write_status
+
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    runner.invoke(app, [
+        "init", "test-project", "--ai", "claude", "--no-git",
+        "--no-interactive", "--mesh-mode", "on-local",
+    ])
+
+    mesh_dir = tmp_path / "mesh"
+    monkeypatch.setenv("DK_MESH_DIR", str(mesh_dir))
+
+    # Create a stale peer
+    p = write_status(mesh_dir, "default", "peer", {"updated": "2000-01-01T00:00:00Z"})
+    os.utime(p, (946684800, 946684800))
+
+    r = runner.invoke(app, ["check"])
+    assert "STALE" in r.output
+    assert "peer" in r.output
+
+
+def test_check_ok_when_mesh_off(tmp_path, monkeypatch):
+    """Default mesh.mode=off produces no mesh lines in check output."""
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+
+    r = runner.invoke(app, ["check"])
+    assert "STALE" not in r.output
+    assert "mesh/" not in r.output.lower() or "mesh-" in r.output.lower()
+
+
+def test_check_finds_a_nested_layout_pack(tmp_path, monkeypatch):
+    """THE BUG: check resolved packs as `.dk-{slug}` only.
+
+    Packs have resolved from `.dk/packs/<slug>/` since the layout moved, and `pack.pack_dir()`
+    has supported both all along — but `check` spelled one layout inline. So every project on
+    the current layout was told all of its packs were missing, and a check that reports a false
+    failure on a correct project is a check people learn to scroll past.
+    """
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"])
+
+    # `init` now creates `.dk/packs/`, so the pack is born nested and there is nothing to
+    # migrate. This block used to rename `.dk-cf/` here, "exactly as the real consolidation
+    # did" — necessary only because a fresh project always landed on the legacy layout.
+    nested = tmp_path / ".dk" / "packs" / "cf"
+    assert nested.is_dir()
+    assert not (tmp_path / ".dk-cf").exists()
+
+    result = runner.invoke(app, ["check"])
+    # No "in config but ... missing" warning: the pack was resolved where it actually is.
+    assert "missing" not in result.output.lower(), result.output
+    # And it was resolved well enough to read its requirements — cf declares PLAID_*, which are
+    # unset in a test environment, so those warnings are the positive evidence that the pack's
+    # manifest was found. (The `OK ... installed` line is suppressed while env vars are unset.)
+    assert "pack 'cf': env var unset: PLAID_CLIENT_ID" in result.output
+
+
+def test_check_reports_a_pack_in_both_layouts_without_crashing(tmp_path, monkeypatch):
+    """`pack_dir` refuses to guess between two copies; `check` must surface that, not raise."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"])
+
+    # `init` installs nested now, so the *second* copy is the legacy sibling. (This used to
+    # plant the nested copy alongside an init that produced a sibling — same half-migrated
+    # state, opposite direction.)
+    assert (tmp_path / ".dk" / "packs" / "cf").is_dir()
+    legacy = tmp_path / ".dk-cf"
+    legacy.mkdir(parents=True, exist_ok=True)
+    (legacy / "config.yaml").write_text("name: cf\n")
+
+    result = runner.invoke(app, ["check"])
+    assert result.exception is None, f"check raised: {result.exception!r}"
+    assert "both layouts" in result.output

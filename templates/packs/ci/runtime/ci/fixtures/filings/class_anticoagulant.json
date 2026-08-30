@@ -1,0 +1,10 @@
+{
+  "_fixture": true,
+  "_note": "ILLUSTRATIVE class-revenue fixture for the market-share denominator. Each member value is a separately-cited filing figure in the real pipeline.",
+  "class": "oral anticoagulants (Factor Xa inhibitors)",
+  "members": [
+    {"molecule": "apixaban",    "value_musd": 13338, "source": "BMY 10-K FY2024 (Eliquis worldwide)"},
+    {"molecule": "rivaroxaban", "value_musd": 4900,  "source": "JNJ 10-K FY2024 (Xarelto US)"},
+    {"molecule": "edoxaban",    "value_musd": 1600,  "source": "Daiichi Sankyo Annual Report FY2024 (Lixiana)"}
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/classify.schema.json",
+  "title": "classify — therapeutic area + queryable condition",
+  "description": "One molecule's therapeutic area, CT.gov-queryable condition, and pharmacologic class, cited to the live openFDA drug label. Emitted by the Classifier agent (.ci/agents/classifier.md) and the openFDA path in .ci/bin/classify.py (ta_and_condition); consumed by successor/competitor detection. A bare {} is the honest GAP when openFDA has no label.",
+  "type": "object",
+  "required": [
+    "therapeutic_area"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "therapeutic_area": {
+      "type": "string",
+      "description": "primary therapeutic area mapped from the label's pharmacologic class + indication (e.g. Oncology, Cardiometabolic, Immunology); 'Unclassified' when the label maps to no rule — never invented"
+    },
+    "condition": {
+      "type": "string",
+      "description": "a specific CT.gov-queryable disease named in the indication (the disease, not the mechanism); GAP/omitted when the indication names no known condition"
+    },
+    "drug_class": {
+      "type": "string",
+      "description": "openFDA EPC+MoA pharmacologic class, de-duped and noise-filtered (e.g. 'Factor Xa Inhibitor; Anticoagulant'); used to judge competitor mechanistic relevance"
+    },
+    "source": {
+      "type": "string",
+      "description": "provenance — the openFDA label (e.g. 'openFDA label <spl_id>') the classification is cited to"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+# example-populate.yaml — generic Plane population manifest (consumed by
+# `plane-cli populate`). This is a placeholder example; edit it to describe the
+# projects, cycles, modules and work items you want mirrored into Plane.
+#
+# The `profile` + `workspace` resolve to a base_url + workspace + token env via
+# .dk/plane-bindings.yaml (define an entity there and point `profile` at it).
+# Community-safe primitives only: projects, labels, cycles, modules, work items
+# (+ cycle/module membership). No milestones/epics (use `seed`/`lifecycle` for
+# Epic-bearing Cloud workspaces).
+#
+# Idempotent: every object is stamped external_source="dkplane" + a stable
+# external_id from its `key` (cy:<projkey>/<key>, mod:<projkey>/<key>,
+# wi:<projkey>/<key>), so re-running is a no-op. Apply:
+#   plane-cli populate --profile <profile> \
+#     --manifest .dk/integrations/plane/example-populate.yaml --dry-run
+#   plane-cli populate --profile <profile> \
+#     --manifest .dk/integrations/plane/example-populate.yaml
+
+profile: plane-example
+workspace: example-workspace
+
+projects:
+  - key: example-project
+    name: Example Project
+    identifier: EXMPL
+    description: Replace with your project — populated idempotently by dkplane.
+    labels:
+      - dk:seed
+      - dk:managed
+    cycles:
+      - { key: mvp, name: MVP, start: "2026-07-01", end: "2026-07-31" }
+      - { key: hardening, name: Hardening }
+    modules:
+      - { key: workstream-a, name: Workstream A }
+      - { key: workstream-b, name: Workstream B }
+    work_items:
+      - key: first-item
+        name: First example work item
+        state: In Progress
+        priority: high
+        cycle: mvp
+        module: workstream-a
+        description_html: "<p>Replace with a real work item.</p>"
+      - key: second-item
+        name: Second example work item
+        state: Backlog
+        priority: medium
+        cycle: mvp
+        module: workstream-a
+      - key: third-item
+        name: Third example work item
+        state: Backlog
+        priority: low
+        cycle: hardening
+        module: workstream-b

@@ -1,0 +1,38 @@
+[project]
+name = "dk-ci"
+version = "0.1.0"
+description = "Customer-Intelligence (cliff / commercial-intelligence) runtime for the dkify ci pack"
+requires-python = ">=3.12"
+dependencies = [
+    "PyYAML>=6.0",
+    "psycopg[binary]>=3.1",   # materialize / decks_to_db DB writes (lazy-imported)
+    "requests>=2.28",         # live acquisition stages (discontinued / ob_exclusivity / hta_ingest)
+    "python-pptx>=0.6",       # editable PPTX deck rendering (deck.py / render_agentic_pptx.py)
+    "pandas>=2.0",            # hta_ingest spreadsheet parsing
+    "jsonschema>=4.0",        # cowork agentic-output validation (optional at runtime, structural fallback)
+    # dk_runtime — the shared pack base. Vendored into projects at `.dk/runtime-base/` and installed
+    # from there (editable) by `dkify`; not pulled from an index. If you run this runtime standalone,
+    # install it from the path: `pip install -e <repo>/.dk/runtime-base`.
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["ci"]
+
+[tool.setuptools.package-data]
+ci = [
+    "schemas/*.json",
+    "fixtures/*.json",
+    "fixtures/**/*.json",
+    "sql/*.sql",
+    "agents/*.md",
+    "data/*.json",
+    "data/**/*.json",
+    "reference/*",
+]
+
+[project.scripts]
+ci = "ci.__main__:main"

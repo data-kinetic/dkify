@@ -1,0 +1,19 @@
+name: cf
+slug: cf
+summary: Bank sync, reconciliation, close, cash runway
+description: Corporate-finance harness — Plaid bank sync, deposit/SAFE reconciliation, month-end close, spend categorization, and cash-runway forecasting.
+commands:
+  - { name: cf.setup,     description: "One-time setup — build the shared runtime and install the Plaid SDK." }
+  - { name: cf.link,      description: "Connect a bank account via Plaid Link and store the access token (gitignored)." }
+  - { name: cf.sync,      description: "Pull balances + transactions from Plaid into the local store (incremental, idempotent)." }
+  - { name: cf.reconcile, description: "Match bank deposits to expected financing inflows and resolve open items." }
+  - { name: cf.validate,  description: "Check finance key numbers (cash, burn, inflows) against live bank actuals." }
+  - { name: cf.close,     description: "Run a month-end close — opening/closing cash, categorized outflows, tie-out, checklist." }
+  - { name: cf.spend,     description: "Categorize a period's spend, roll up by category/vendor vs budget, flag duplicates." }
+  - { name: cf.runway,    description: "Forecast cash runway from actual burn and balances." }
+requires:
+  services: []                              # cf uses a local SQLite store + a token file; no central Postgres
+  env: [PLAID_CLIENT_ID, PLAID_SECRET, PLAID_ENV]
+  mcp: []
+runtime:
+  package: cf

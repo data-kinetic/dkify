@@ -1,0 +1,59 @@
+# Verification gates — run after each dispatched task before commit/review.
+#
+# Gates fail the run if the command exits non-zero. Failure triggers retry up
+# the escalation_chain (see distributor.yaml). All commands run from repo_root.
+#
+# This file is consulted by `dkd run` (when distributor is enabled) and by the
+# /dk.implement skill (when running unprotected).
+#
+# Customize per project: add/remove gates, swap commands for the project's
+# language. The defaults assume a Python project with ruff/mypy/pytest, but
+# stubs for other ecosystems are provided below.
+
+gates:
+  # --- Python (default, uncomment if applicable) ---
+  - name: ruff
+    command: "ruff check ."
+    must_exit: 0
+    timeout_s: 60
+  - name: mypy
+    command: "mypy --strict src/"
+    must_exit: 0
+    timeout_s: 120
+  - name: pytest
+    command: "pytest -x -q"
+    must_exit: 0
+    timeout_s: 180
+
+  # --- TypeScript / Node (uncomment for TS projects) ---
+  # - name: eslint
+  #   command: "pnpm lint"
+  #   must_exit: 0
+  #   timeout_s: 60
+  # - name: tsc
+  #   command: "pnpm tsc --noEmit"
+  #   must_exit: 0
+  #   timeout_s: 120
+  # - name: vitest
+  #   command: "pnpm test --run"
+  #   must_exit: 0
+  #   timeout_s: 180
+
+  # --- Go (uncomment for Go projects) ---
+  # - name: vet
+  #   command: "go vet ./..."
+  #   must_exit: 0
+  #   timeout_s: 60
+  # - name: gotest
+  #   command: "go test ./..."
+  #   must_exit: 0
+  #   timeout_s: 180
+
+# Reviewer pass — runs after gates succeed.
+# The reviewer LLM (chosen via routes.by_task_kind.review in distributor.yaml)
+# reads the diff and emits a verdict. Reviewer family MUST differ from
+# implementer per [FAMLY] unless --allow-self-review is set.
+reviewer:
+  enabled: true
+  allow_self_review: false
+  prompt_template: ".dk/templates/reviewer-prompt.md"  # optional override

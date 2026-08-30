@@ -1,0 +1,15 @@
+[project]
+name = "dk-connectors"
+version = "0.1.0"
+description = "Shared CLI transports (gog + HubSpot Agent CLI) for harness packs"
+requires-python = ">=3.10"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["connectors"]
+
+[project.scripts]
+connectors = "connectors.__main__:main"

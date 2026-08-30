@@ -1,0 +1,84 @@
+"""T033 — tasks.md parser coverage."""
+
+from __future__ import annotations
+
+import pytest
+
+from dkd.tasks import TasksParseError, parse_tasks_md
+
+
+def test_parses_minimal_row() -> None:
+    text = "## Phase 1 — Setup\n- [ ] T001 Do a thing — `src/foo.py`.\n"
+    tasks = parse_tasks_md(text, feature="x")
+    assert len(tasks) == 1
+    t = tasks[0]
+    assert t.task_id == "T001"
+    assert "Do a thing" in t.description
+    assert "src/foo.py" in t.file_paths
+    assert not t.parallelizable
+    assert t.kind == "setup"
+    assert t.done is False
+
+
+def test_extracts_all_marker_types() -> None:
+    text = (
+        "## Phase 3 — US-1 Routing CLI (P1)\n"
+        "- [ ] T010 [P] [US1] [model:qwen-coder-480b] [reviewer:gpt-5.4-reviewer] "
+        "Implement `src/dkd/foo.py`.\n"
+    )
+    tasks = parse_tasks_md(text, feature="x")
+    t = tasks[0]
+    assert t.parallelizable is True
+    assert t.story_label == "US1"
+    assert t.model_marker == "qwen-coder-480b"
+    assert t.reviewer_marker == "gpt-5.4-reviewer"
+    assert "src/dkd/foo.py" in t.file_paths
+
+
+def test_done_checkbox_recognized() -> None:
+    text = "## Phase 1 — Setup\n- [x] T001 Already done — `a.py`.\n"
+    tasks = parse_tasks_md(text, feature="x")
+    assert tasks[0].done is True
+
+
+def test_two_model_markers_rejected() -> None:
+    text = "## Phase 1 — Setup\n- [ ] T001 [model:a] [model:b] Ambiguous — `a.py`.\n"
+    with pytest.raises(TasksParseError, match="ambiguous"):
+        parse_tasks_md(text, feature="x")
+
+
+def test_duplicate_task_id_rejected() -> None:
+    text = (
+        "## Phase 1 — Setup\n"
+        "- [ ] T001 First — `a.py`.\n"
+        "- [ ] T001 Second — `b.py`.\n"
+    )
+    with pytest.raises(TasksParseError, match="duplicate"):
+        parse_tasks_md(text, feature="x")
+
+
+def test_phase_kind_inference() -> None:
+    text = (
+        "## Phase 1 — Setup\n"
+        "- [ ] T001 Bootstrap — `a.py`.\n"
+        "## Phase 10 — Polish & Cross-Cutting\n"
+        "- [ ] T010 Author README — `README.md`.\n"
+        "## Phase 3 — US-1 Stuff (P1)\n"
+        "- [ ] T020 Refactor the parser — `parser.py`.\n"
+        "- [ ] T021 Implement tests for foo — `tests/test_foo.py`.\n"
+    )
+    tasks = {t.task_id: t for t in parse_tasks_md(text, feature="x")}
+    assert tasks["T001"].kind == "setup"
+    assert tasks["T010"].kind == "docs"
+    assert tasks["T020"].kind == "refactor"
+    assert tasks["T021"].kind == "test"
+
+
+def test_lines_without_task_id_ignored() -> None:
+    text = (
+        "## Phase 1 — Setup\n"
+        "- [ ] regular bullet without an id\n"
+        "- [ ] T001 Real task — `a.py`.\n"
+    )
+    tasks = parse_tasks_md(text, feature="x")
+    assert [t.task_id for t in tasks] == ["T001"]

@@ -1,0 +1,88 @@
+# dk-pitch — pitch harness configuration (EXAMPLE — copy to config.yaml and edit).
+#
+# Numbers are NOT stored here. Every figure is read from the gtm canonical ledger
+# (.dk/packs/gtm/facts.json) via bridge.py. This config carries identity, qualitative narrative,
+# brand, the logo gate, and the output-path map. Change the model in .dk-gtm, not here.
+
+name: example-pitch
+brand: example                      # → design/<brand>.tokens.yaml (ships design/example.tokens.yaml)
+
+# ── The cross-pack feed (the single read of upstream truth) ──────────────────
+bridge:
+  gtm_facts: .dk/packs/gtm/facts.json     # emitted by /gtm.validate; figures + series + tables
+  max_age_days: 7                   # WARN if older than the last gtm.validate
+
+# ── Identity ─────────────────────────────────────────────────────────────────
+company:
+  raise_entity: Example Corp                 # the financing entity (must match the ledger's entity)
+  product_brand: Example Product
+  display_name: Example                       # deck cover wordmark
+  founder: Jane Founder
+  founder_title: Founder & CEO
+  one_liner: One sentence on what you do and for whom.
+  contact_email: founder@example.com
+  confidentiality: confidential · draft
+  round_name: Series A
+
+# ── Customer logos — named, gated behind permission ──────────────────────────
+logos:
+  permission_status: pending        # 'pending' → export gate blocks external send; 'cleared' → released
+  named:
+    - {name: Customer A, note: "context"}
+    - {name: Customer B, note: ""}
+  caption_pending: "Customer work includes — logos named with permission pending."
+
+# ── Qualitative narrative (the non-numeric deck copy; numbers come from bridge) ─
+# Inline <b>…</b> / <em>…</em> are honored by the HTML renderer and stripped for the PPTX.
+narrative:
+  problem:
+    title: "The headline problem your buyer feels"
+    points: ["A sourced market stat.", "A second proof point.", "A third."]
+    source: "Source A · Source B"
+  solution:
+    title: "Your platform thesis in one line"
+    lede: "A supporting sentence."
+    points: ["A capability.", "Another capability.", "A third."]
+    cards:   # the 4 platform pillars (deck slide 3)
+      - {h: "Pillar one", d: "What it does in one sentence."}
+      - {h: "Pillar two", d: "What it does."}
+      - {h: "Pillar three", d: "What it does."}
+      - {h: "Pillar four", d: "What it does."}
+  why_buy:
+    title: "Customers buy outcomes — name them"
+    points: ["Outcome one.", "Outcome two.", "Outcome three."]
+  proof:
+    title: "Traction — paid work, with the win rate to match"
+    points: ["Named customer work (permission pending): <b>Customer A, Customer B</b>."]
+    callout: "Customer logos named with permission pending — internal/data-room until cleared."
+  why_now:
+    title: "Why this is the moment"
+    points: ["A catalyst.", "A category claim.", "An urgency driver."]
+    source: "Source"
+  moat:
+    title: "Why it compounds / defends"
+    points: ["Moat one.", "Moat two.", "Moat three."]
+  gtm:
+    title: "How you reach the market"
+    points: ["Motion one.", "Motion two.", "Grounding."]
+  close:
+    title: "The one-line vision to close on"
+    cta: "Let's talk — founder@example.com"
+
+# ── Team (leadership is derived from the funded hires; advisors are listed here) ─
+team:
+  advisors:
+    - {name: "Advisor One", note: "[bio; clearance pending]"}
+
+# ── Output paths (point these wherever your fundraise materials live) ─────────
+outputs:
+  dir: outputs
+  practices:
+    pitch-deck:   outputs/pitch/pitch-deck
+    exec-summary: outputs/pitch
+    one-pager:    outputs/pitch/one-pager
+    faq:          outputs/pitch
+    board:        outputs/pitch/board
+    data-room:    outputs/pitch/data-room
+    team:         outputs/pitch/team
+    term-sheet:   outputs/pitch/term-sheet

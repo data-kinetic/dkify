@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/ta.schema.json",
+  "title": "Therapeutic-area classification",
+  "description": "One molecule's therapeutic-area + indication classification, derived from its live openFDA drug label (classify.py); cited and GAP-safe — label=GAP when openFDA returns no label.",
+  "type": "object",
+  "required": [
+    "molecule",
+    "therapeutic_area",
+    "source"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "molecule": {
+      "type": "string",
+      "minLength": 1,
+      "description": "INN / generic molecule name being classified, exactly as supplied to the classifier."
+    },
+    "therapeutic_area": {
+      "type": "string",
+      "description": "Resolved primary therapeutic area (e.g. Oncology, Cardiometabolic, Immunology); 'Unclassified' when no openFDA label resolves or no TA rule matches (GAP-safe fallback)."
+    },
+    "condition": {
+      "type": "string",
+      "description": "CT.gov-queryable disease/condition extracted from the label indication (first known disease keyword, else an 'indicated for ...' phrase); omitted when none is found."
+    },
+    "indication": {
+      "type": "string",
+      "description": "Indication text drawn from the openFDA label's indications_and_usage that the therapeutic area and condition were derived from; cited via source, omitted when GAP."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Citation for the classification: the openFDA label reference (e.g. 'openFDA label <spl_id>') when CONFIRMED, or 'GAP — no openFDA label' when no label was resolved."
+    },
+    "label": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED",
+        "GAP"
+      ],
+      "description": "Provenance status: CONFIRMED when an openFDA label was resolved and cited in source, GAP when no label was found (honest no-fabrication marker)."
+    }
+  }
+}

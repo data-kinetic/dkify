@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/drug-revenue.schema.json",
+  "title": "Drug revenue — worldwide product revenue, substring-verified",
+  "description": "Output of the drug-revenue-extractor agent: a map from drug brand name to its most-recent-year worldwide product revenue, each figure a verbatim substring of the company's 10-K/20-F revenue table. Cited-or-GAP — a drug not separately disclosed is omitted, never fabricated.",
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "description": "One drug's revenue record. The enclosing object's KEY is the drug brand name exactly as it was supplied to the extractor (dynamic — one entry per disclosed drug); a drug whose revenue is not separately disclosed is omitted entirely (GAP).",
+    "required": [
+      "value_musd",
+      "quote"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "value_musd": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100000,
+        "description": "Most-recent-fiscal-year WORLDWIDE product revenue in millions of the reporting currency (cited — the figure must appear inside `quote`). Capped at 100000 because no single product out-earns ~$32B/yr; a larger value signals a patent-number/ID mis-parse."
+      },
+      "quote": {
+        "type": "string",
+        "minLength": 4,
+        "description": "Verbatim substring lifted character-for-character from the filing's revenue table, containing both the drug name and the figure used for `value_musd` (cited). The consumer re-verifies that this substring exists in the filing and that the figure matches; a record with no matching quote is dropped."
+      }
+    }
+  }
+}

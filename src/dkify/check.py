@@ -1,0 +1,363 @@
+"""dkify check — Validate DK project setup."""
+
+import shutil
+from pathlib import Path
+
+import typer
+import yaml
+from rich.console import Console
+from rich.table import Table
+
+from dkify.agents import INTEGRATIONS
+from dkify.agents.base import SHARED_SKILLS
+from dkify.scaffold.init import COMMANDS
+
+console = Console()
+
+
+def _installed_manifest(pack_path: Path) -> dict | None:
+    """The `pack.yaml` a pack was installed with, if it carries one.
+
+    Packs installed before the CLI started writing their manifest out have none, hence the
+    None return and the caller's fallback to the template registry.
+    """
+    manifest_path = pack_path / "pack.yaml"
+    if not manifest_path.exists():
+        return None
+    try:
+        return yaml.safe_load(manifest_path.read_text()) or None
+    except yaml.YAMLError:
+        return None
+
+
+def check_command(
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show detailed check results"),
+):
+    """Validate the DK project setup and agent command files."""
+    project_root = Path.cwd()
+    dk_dir = project_root / ".dk"
+
+    if not dk_dir.exists():
+        console.print("[red]No .dk/ directory found. Run 'dkify init <name>' first.[/red]")
+        raise typer.Exit(1)
+
+    config_path = dk_dir / "config.yaml"
+    if not config_path.exists():
+        console.print("[red].dk/config.yaml not found.[/red]")
+        raise typer.Exit(1)
+
+    with open(config_path) as f:
+        config = yaml.safe_load(f)
+
+    project_name = config.get("name", "unknown")
+    agents = config.get("ai", [])
+    if isinstance(agents, str):
+        agents = [agents]
+
+    console.print(f"[bold]Checking DK project:[/bold] {project_name}\n")
+
+    issues = []
+    checks_passed = 0
+    checks_total = 0
+
+    # Check .dk/ subdirectories
+    for subdir in ["memory", "specs", "scripts/bash", "templates"]:
+        checks_total += 1
+        path = dk_dir / subdir
+        if path.is_dir():
+            checks_passed += 1
+            if verbose:
+                console.print(f"  [green]OK[/green] .dk/{subdir}/")
+        else:
+            issues.append(f".dk/{subdir}/ missing")
+            if verbose:
+                console.print(f"  [red]MISSING[/red] .dk/{subdir}/")
+
+    # Check scripts
+    for script in ["create-new-feature.sh", "check-prerequisites.sh", "setup-plan.sh", "update-agent-context.sh"]:
+        checks_total += 1
+        path = dk_dir / "scripts" / "bash" / script
+        if path.is_file():
+            checks_passed += 1
+            if verbose:
+                console.print(f"  [green]OK[/green] .dk/scripts/bash/{script}")
+        else:
+            issues.append(f".dk/scripts/bash/{script} missing")
+            if verbose:
+                console.print(f"  [red]MISSING[/red] .dk/scripts/bash/{script}")
+
+    # Check scaffold files
+    for scaffold_file in [
+        "templates/spec-template.md",
+        "templates/plan-template.md",
+        "templates/tasks-template.md",
+        "templates/constitution-template.md",
+        "templates/checklist-template.md",
+        "templates/agent-file-template.md",
+        "memory/tags.md",
+        "memory/decisions.md",
+        "memory/stack.md",
+        "extensions.yml",
+        "debug-e2e-config.template.json",
+    ]:
+        checks_total += 1
+        path = dk_dir / scaffold_file
+        if path.is_file():
+            checks_passed += 1
+            if verbose:
+                console.print(f"  [green]OK[/green] .dk/{scaffold_file}")
+        else:
+            issues.append(f".dk/{scaffold_file} missing")
+            if verbose:
+                console.print(f"  [red]MISSING[/red] .dk/{scaffold_file}")
+
+    # Check agent command files
+    for agent_name in agents:
+        if agent_name not in INTEGRATIONS:
+            issues.append(f"Unknown agent: {agent_name}")
+            continue
+
+        integration = INTEGRATIONS[agent_name]()
+
+        for cmd_name, _ in COMMANDS:
+            checks_total += 1
+            cmd_path = integration.command_path(project_root, cmd_name)
+            if cmd_path.is_file():
+                checks_passed += 1
+                if verbose:
+                    console.print(f"  [green]OK[/green] {cmd_path.relative_to(project_root)}")
+            else:
+                issues.append(f"{cmd_path.relative_to(project_root)} missing")
+                if verbose:
+                    console.print(f"  [red]MISSING[/red] {cmd_path.relative_to(project_root)}")
+
+        # Shared dk capabilities that are not `dk.*` commands — `lessons-learned`. Checked in
+        # the same loop because they are rendered by the same path, and because their whole
+        # defect was being invisible outside Claude: a check that only looks at COMMANDS would
+        # not have noticed five agents missing them either.
+        for skill_name, _, _ in SHARED_SKILLS:
+            checks_total += 1
+            skill_path = integration.command_path(project_root, skill_name)
+            if skill_path.is_file():
+                checks_passed += 1
+                if verbose:
+                    console.print(f"  [green]OK[/green] {skill_path.relative_to(project_root)}")
+            else:
+                issues.append(f"{skill_path.relative_to(project_root)} missing")
+                if verbose:
+                    console.print(f"  [red]MISSING[/red] {skill_path.relative_to(project_root)}")
+
+        # Check context file
+        checks_total += 1
+        ctx_path = integration.context_file_path(project_root)
+        if ctx_path.is_file():
+            checks_passed += 1
+            if verbose:
+                console.print(f"  [green]OK[/green] {ctx_path.relative_to(project_root)}")
+        else:
+            issues.append(f"{ctx_path.relative_to(project_root)} missing")
+
+    # Context files: is the generated block spliceable?
+    #
+    # A file carrying one marker of the pair cannot be regenerated — `context.splice` refuses,
+    # because writing there would truncate everything below the opening marker. That refusal is
+    # silent from `upgrade`'s side (it leaves the file alone and moves on, rather than aborting
+    # the run), so this is where the operator finds out. Reported once per PATH: codex and
+    # opencode share AGENTS.md, and the same warning twice reads like two problems.
+    from dkify.scaffold.context import ContextBlockError, splice
+
+    seen_context: set[Path] = set()
+    for agent_name in agents:
+        if agent_name not in INTEGRATIONS:
+            continue
+        ctx_path = INTEGRATIONS[agent_name]().context_file_path(project_root)
+        if ctx_path in seen_context or not ctx_path.is_file():
+            continue
+        seen_context.add(ctx_path)
+        try:
+            splice(ctx_path.read_text(), "")
+        except ContextBlockError as e:
+            issues.append(f"{ctx_path.relative_to(project_root)}: {e}")
+            console.print(f"  [red]BROKEN[/red] {ctx_path.relative_to(project_root)} — {e}")
+
+    # Agent CLIs — reported, NOT scored.
+    #
+    # This used to increment `checks_total` for an outcome its own message calls optional, so a
+    # laptop without the goose binary showed "58/59 checks passed" on a project with nothing
+    # wrong with it. A ratio that drops for a non-failure teaches people the ratio means
+    # nothing. The binary name now comes from the integration (`cli_binary`) rather than a
+    # hand-maintained map in this file that had already lost `opencode`.
+    console.print()
+    for agent_name in agents:
+        if agent_name not in INTEGRATIONS:
+            continue
+        tool_name = INTEGRATIONS[agent_name]().cli_binary
+        if shutil.which(tool_name):
+            console.print(f"  [green]FOUND[/green]   {tool_name} CLI")
+        else:
+            console.print(f"  [yellow]NOT FOUND[/yellow] {tool_name} CLI (optional — commands will still be generated)")
+
+    # Distributor check (non-fatal — warnings only)
+    distributor_cfg = (config.get("distributor") or {})
+    distributor_mode = distributor_cfg.get("mode", "off")
+    if distributor_mode == "on":
+        from dkify.distributor import (
+            configured_aliases,
+            configured_providers,
+            missing_env_vars,
+        )
+
+        console.print()
+        dist_yaml = dk_dir / "distributor.yaml"
+        if not dist_yaml.exists():
+            console.print("  [yellow]WARN[/yellow]  distributor.mode='on' but .dk/distributor.yaml missing")
+            console.print("        [dim]run `dkify upgrade --distributor=on` to install[/dim]")
+        else:
+            try:
+                providers = configured_providers(project_root)
+                aliases = configured_aliases(project_root)
+                missing = missing_env_vars(project_root)
+                venv = dk_dir / "distributor" / ".venv"
+                if not providers:
+                    console.print("  [yellow]WARN[/yellow]  distributor.yaml: no providers configured")
+                if not aliases:
+                    console.print("  [yellow]WARN[/yellow]  distributor.yaml: no models configured")
+                for env_var in missing:
+                    console.print(f"  [yellow]WARN[/yellow]  env var unset: {env_var}")
+                if not venv.exists():
+                    console.print("  [yellow]WARN[/yellow]  distributor venv not bootstrapped at .dk/distributor/.venv")
+                    console.print("        [dim]run `bash .dk/scripts/bash/distributor-bootstrap.sh`[/dim]")
+                if providers and aliases and not missing and venv.exists():
+                    console.print(
+                        f"  [green]OK[/green]    distributor — {len(aliases)} aliases across {len(providers)} providers"
+                    )
+            except Exception as e:  # noqa: BLE001 — non-fatal diagnostic
+                console.print(f"  [yellow]WARN[/yellow]  distributor.yaml unreadable: {e}")
+
+    # Mesh check (non-fatal — warnings only)
+    mesh_cfg = (config.get("mesh") or {})
+    mesh_mode = mesh_cfg.get("mode", "off")
+    if mesh_mode != "off":
+        from dkify.mesh import list_handoffs, list_projects, mesh_root
+
+        root = mesh_root()
+        console.print()
+        if not root.exists():
+            console.print(f"  [yellow]WARN[/yellow]  mesh.mode='{mesh_mode}' but mesh dir missing at {root}")
+            console.print("        [dim]run `dkify mesh init` to create it[/dim]")
+        else:
+            tag = mesh_cfg.get("tag", "default")
+            stale_days = int(mesh_cfg.get("stale_days", 7))
+            stale = [p for p in list_projects(root, tag, stale_days) if p["stale"]]
+            for p in stale:
+                console.print(f"  [yellow]STALE[/yellow] mesh/{tag}/{p['name']} — {p['age_days']:.1f}d since last update")
+            open_for_me = list_handoffs(root, tag, state="open", project=project_name)
+            for path in open_for_me:
+                console.print(f"  [yellow]OPEN[/yellow]  handoff {path.name}")
+            if not stale and not open_for_me:
+                console.print(f"  [green]OK[/green]    mesh[{tag}] — no stale statuses or open handoffs")
+
+    # Who actually RECEIVES the session brief (non-fatal — reporting only).
+    #
+    # `mesh.session_start_hook` / `distributor.session_start_hook` were reported as flags, and a
+    # flag is not a delivery. Both inject a script into `.claude/settings.json` and nothing else,
+    # so on a `--ai goose,codex` project the flag was true, this command said "configured", and
+    # no agent ever saw a line of the brief. Name the agents instead of the flag.
+    if mesh_cfg.get("session_start_hook") or distributor_cfg.get("session_start_hook"):
+        console.print()
+        for agent_name in agents:
+            if agent_name not in INTEGRATIONS:
+                continue
+            if agent_name == "claude":
+                hooked = (project_root / ".claude" / "settings.json").is_file()
+                if hooked:
+                    console.print("  [green]OK[/green]    brief — claude (SessionStart hook)")
+                else:
+                    console.print(
+                        "  [yellow]WARN[/yellow]  brief — claude: hook enabled but "
+                        ".claude/settings.json missing"
+                    )
+            elif agent_name == "goose":
+                recipe = project_root / ".goose" / "recipes" / "dk.status.yaml"
+                if recipe.is_file():
+                    console.print("  [green]OK[/green]    brief — goose (`/dk.status` recipe)")
+                else:
+                    console.print(
+                        "  [yellow]WARN[/yellow]  brief — goose: no .goose/recipes/dk.status.yaml"
+                        " (run `dkify upgrade`)"
+                    )
+            else:
+                console.print(
+                    f"  [dim]note[/dim]  brief — {agent_name}: no session-hook surface; the "
+                    "generated context block tells it to run the status commands itself"
+                )
+
+    # Packs check (non-fatal — warnings only): per-pack dir, required env, services.
+    installed_packs = config.get("packs") or []
+    if installed_packs:
+        from dkify.scaffold.env import env_set, read_env_local
+        from dkify.packs import available_packs, pack_dir as resolve_pack_dir
+        from dkify.services import read_state
+
+        # Resolve env from process + the project's .env.local (shared with `dkify doctor`).
+        env_local = read_env_local(project_root)
+
+        def _env_set(var: str) -> bool:
+            return env_set(var, env_local)
+
+        registry = available_packs()
+        svc_state = read_state()
+        provisioned = svc_state.get("provisioned") or {}
+        console.print()
+        for slug in installed_packs:
+            # Resolve through the same function `pack add`/`pack remove` use, rather than
+            # spelling one layout here. This was `project_root / f".dk-{slug}"`, which knows
+            # only the sibling layout — so every project on the nested `.dk/packs/<slug>/`
+            # layout was told all of its packs were missing. A check that reports a false
+            # failure on a correct project is a check people learn to scroll past.
+            try:
+                pack_path = resolve_pack_dir(project_root, slug)
+            except RuntimeError as e:
+                # Both layouts present. `pack_dir` refuses to guess, and neither should this.
+                console.print(f"  [yellow]WARN[/yellow]  pack '{slug}': {e}")
+                continue
+            if not pack_path.is_dir():
+                console.print(
+                    f"  [yellow]WARN[/yellow]  pack '{slug}' in config but "
+                    f"{pack_path.relative_to(project_root)}/ missing"
+                )
+                continue
+            # Prefer the manifest the pack was INSTALLED with; fall back to the template
+            # registry. A project may carry a pack this CLI no longer ships, and reporting
+            # "no requirements" for it would read as "nothing to configure".
+            manifest = _installed_manifest(pack_path) or registry.get(slug) or {}
+            requires = manifest.get("requires") or {}
+            missing_env = [v for v in (requires.get("env") or []) if not _env_set(v)]
+            for var in missing_env:
+                console.print(f"  [yellow]WARN[/yellow]  pack '{slug}': env var unset: {var}")
+            if missing_env:
+                console.print(
+                    "        [dim]set them in .env.local (`cp .env.example .env.local`)[/dim]"
+                )
+            if "postgres" in (requires.get("services") or []):
+                key = f"{project_name}/{slug}"
+                if key not in provisioned:
+                    console.print(
+                        f"  [yellow]WARN[/yellow]  pack '{slug}': database not provisioned"
+                    )
+                    console.print(
+                        f"        [dim]run `dkify services provision {project_name} {slug}`[/dim]"
+                    )
+            if not missing_env:
+                console.print(f"  [green]OK[/green]    pack '{slug}' installed")
+
+    # Summary
+    console.print()
+    if issues:
+        console.print(f"[yellow]{checks_passed}/{checks_total} checks passed[/yellow]")
+        console.print("\n[red]Issues found:[/red]")
+        for issue in issues:
+            console.print(f"  - {issue}")
+        console.print("\n[dim]Run 'dkify init <name> --force' to regenerate.[/dim]")
+    else:
+        console.print(f"[green]{checks_passed}/{checks_total} checks passed — all good![/green]")

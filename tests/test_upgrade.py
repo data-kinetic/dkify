@@ -1,0 +1,238 @@
+"""Tests for dkify upgrade — non-destructive retrofit."""
+
+import json
+import subprocess
+from pathlib import Path
+
+import yaml
+from typer.testing import CliRunner
+
+from dkify.cli import app
+
+runner = CliRunner()
+
+
+def _git_init(path: Path) -> None:
+    subprocess.run(["git", "init", str(path)], capture_output=True)
+
+
+def _init_project(tmp_path: Path) -> None:
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+
+
+def test_upgrade_requires_existing_dk(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code != 0
+    assert ".dk" in result.output
+
+
+def test_upgrade_preserves_user_content(tmp_path, monkeypatch):
+    """User-authored content in lessons.md stays byte-identical after upgrade."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    lessons_path = tmp_path / ".dk" / "memory" / "lessons.md"
+    user_content = "## 2026-04-15 — my custom lesson\n**Context**: testing\n"
+    lessons_path.write_text(user_content)
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert lessons_path.read_text() == user_content
+
+
+def test_upgrade_preserves_user_claude_md(tmp_path, monkeypatch):
+    """CLAUDE.md with user additions stays untouched."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    claude_md = tmp_path / "CLAUDE.md"
+    original = claude_md.read_text()
+    custom = original + "\n## My custom section\nSome important notes.\n"
+    claude_md.write_text(custom)
+
+    runner.invoke(app, ["upgrade"])
+    assert claude_md.read_text() == custom
+
+
+def test_upgrade_adds_missing_command(tmp_path, monkeypatch):
+    """Deleting a command SKILL and running upgrade restores it."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    mesh_skill = tmp_path / ".claude" / "skills" / "dk.mesh" / "SKILL.md"
+    assert mesh_skill.is_file()
+    mesh_skill.unlink()
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert mesh_skill.is_file()
+
+
+def test_upgrade_preserves_custom_settings_entries(tmp_path, monkeypatch):
+    """Custom entries in settings.json stay; only missing dkify entries are added."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    settings_path = tmp_path / ".claude" / "settings.json"
+    # Add a user-custom hook
+    settings = json.loads(settings_path.read_text())
+    settings["hooks"].setdefault("PreToolUse", []).append({
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "echo custom"}],
+    })
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+
+    merged = json.loads(settings_path.read_text())
+    matchers = [e["matcher"] for e in merged["hooks"]["PreToolUse"]]
+    assert "Bash" in matchers
+    assert "Edit|Write" in matchers
+
+
+def test_upgrade_adds_session_start_hook_when_mesh_enabled(tmp_path, monkeypatch):
+    """If mesh.session_start_hook is true and no SessionStart entry exists, upgrade adds it."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    # Flip the flag and disable distributor's own hook to keep the assertion narrow
+    config_path = tmp_path / ".dk" / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg["mesh"]["session_start_hook"] = True
+    cfg.setdefault("distributor", {})["session_start_hook"] = False
+    config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+
+    # Drop any existing SessionStart entries (from the default-on distributor hook)
+    settings_path = tmp_path / ".claude" / "settings.json"
+    settings = json.loads(settings_path.read_text())
+    settings.get("hooks", {}).pop("SessionStart", None)
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+
+    settings = json.loads(settings_path.read_text())
+    assert "SessionStart" in settings["hooks"]
+    commands = [
+        h["command"]
+        for entry in settings["hooks"]["SessionStart"]
+        for h in entry["hooks"]
+    ]
+    assert any("mesh-status-brief.sh" in c for c in commands)
+
+
+def test_upgrade_adds_mesh_block_when_missing(tmp_path, monkeypatch):
+    """Old projects without a mesh block get one added with defaults."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    # Simulate an old config without mesh block
+    config_path = tmp_path / ".dk" / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg.pop("mesh", None)
+    config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+
+    cfg_after = yaml.safe_load(config_path.read_text())
+    assert "mesh" in cfg_after
+    assert cfg_after["mesh"]["mode"] == "off"
+    assert cfg_after["mesh"]["stale_days"] == 7
+
+
+def test_upgrade_backfills_the_newer_mesh_keys_without_clobbering_the_old_ones(tmp_path, monkeypatch):
+    """An existing `mesh:` block gains default_remote / read_only / handoff_expiry_days.
+
+    `_ensure_mesh_block` used to return early the moment a `mesh:` block existed, so a project
+    scaffolded before those keys were added could never learn they exist — it worked (they are
+    all defaulted in `mesh_config()`) but the only way to discover them was to read the source.
+
+    Backfill, never replace: `mode`/`tag`/`remote` below are a decision somebody made, and an
+    upgrade that reset them to `off` would silently unenrol that project from the mesh.
+    """
+    from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
+
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    config_path = tmp_path / ".dk" / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text())
+    # A pre-existing block exactly as an older dkify wrote it: no newer keys at all.
+    cfg["mesh"] = {
+        "mode": "on-gh-custom",
+        "tag": "tumeke",
+        "remote": "https://example.invalid/team/coordinator.git",
+        "stale_days": 3,
+        "session_start_hook": True,
+    }
+    config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+
+    mesh = yaml.safe_load(config_path.read_text())["mesh"]
+    assert mesh["default_remote"] is None  # null ⇒ "use the shipped coordinator"
+    assert mesh["read_only"] is False
+    assert mesh["handoff_expiry_days"] == DEFAULT_HANDOFF_EXPIRY_DAYS
+    # Untouched:
+    assert mesh["mode"] == "on-gh-custom"
+    assert mesh["tag"] == "tumeke"
+    assert mesh["remote"] == "https://example.invalid/team/coordinator.git"
+    assert mesh["stale_days"] == 3
+    assert mesh["session_start_hook"] is True
+
+
+def test_upgrade_does_not_overwrite_user_set_mesh_keys(tmp_path, monkeypatch):
+    """A project that already set the three keys keeps its own values across an upgrade."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    config_path = tmp_path / ".dk" / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg["mesh"].update(
+        default_remote="https://example.invalid/mine.git",
+        read_only=True,
+        handoff_expiry_days=90,
+    )
+    config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+
+    mesh = yaml.safe_load(config_path.read_text())["mesh"]
+    assert mesh["default_remote"] == "https://example.invalid/mine.git"
+    assert mesh["read_only"] is True
+    assert mesh["handoff_expiry_days"] == 90
+
+
+def test_upgrade_bumps_version(tmp_path, monkeypatch):
+    """Upgrade bumps config.yaml:version to current __version__."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    config_path = tmp_path / ".dk" / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg["version"] = "0.0.1"
+    config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+
+    from dkify import __version__
+    cfg_after = yaml.safe_load(config_path.read_text())
+    assert cfg_after["version"] == __version__
+
+
+def test_upgrade_is_idempotent(tmp_path, monkeypatch):
+    """Running upgrade twice in a row is safe; second run adds nothing."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    r1 = runner.invoke(app, ["upgrade"])
+    assert r1.exit_code == 0
+    r2 = runner.invoke(app, ["upgrade"])
+    assert r2.exit_code == 0
+    # Second run should be a no-op / "already up to date"
+    assert "up to date" in r2.output.lower() or "added" in r2.output.lower()

@@ -1,0 +1,220 @@
+"""PlaneClient — typed resource methods built on the HTTP + pagination layers.
+
+Read methods are trusted. Write methods (create_*/patch_*/attach_*) route through
+_guarded_write(), which refuses to execute unless writes are confirmed for the binding
+(endpoints confirmed at `bind`). This keeps the Epic/work-item write path gated until
+the open API questions are resolved (see .dk/memory/plane-schema-mapping.md).
+"""
+
+from __future__ import annotations
+
+from . import endpoints as ep
+from .errors import ConfigError
+from .pagination import collect, paginate
+
+
+class PlaneClient:
+    def __init__(self, http, config, *, writes_confirmed=False):
+        self.http = http
+        self.config = config
+        self.writes_confirmed = writes_confirmed
+
+    # -- workspace reads ------------------------------------------------------
+    def current_user(self):
+        return self.http.get(ep.CURRENT_USER)
+
+    def list_projects(self):
+        path = ep.fill(ep.PROJECTS, ws=self.config.workspace_slug)
+        return collect(self.http, path, fields=["id", "name", "identifier"],
+                       per_page=self.config.per_page)
+
+    def list_members(self):
+        path = ep.fill(ep.WORKSPACE_MEMBERS, ws=self.config.workspace_slug)
+        return collect(self.http, path, per_page=self.config.per_page)
+
+    # -- project reads --------------------------------------------------------
+    def _proj(self, template, **kw):
+        return ep.fill(template, ws=self.config.workspace_slug,
+                       proj=self.config.project_id, **kw)
+
+    def list_work_items(self, *, fields=None, expand=None):
+        fields = fields or ["id", "name", "state", "labels", "updated_at"]
+        return collect(self.http, self._proj(ep.WORK_ITEMS),
+                       fields=fields, expand=expand, per_page=self.config.per_page)
+
+    def iter_work_items(self, *, fields=None, expand=None):
+        fields = fields or ["id", "name", "state", "labels", "updated_at"]
+        return paginate(self.http, self._proj(ep.WORK_ITEMS),
+                        fields=fields, expand=expand, per_page=self.config.per_page)
+
+    def list_states(self):
+        return collect(self.http, self._proj(ep.STATES), per_page=self.config.per_page)
+
+    def list_labels(self):
+        return collect(self.http, self._proj(ep.LABELS), per_page=self.config.per_page)
+
+    def list_work_item_types(self):
+        return collect(self.http, self._proj(ep.WORK_ITEM_TYPES),
+                       per_page=self.config.per_page)
+
+    def get_work_item_type(self, type_id):
+        return self.http.get(self._proj(ep.WORK_ITEM_TYPE_SCHEMA, type_id=type_id))
+
+    def list_custom_properties(self):
+        return collect(self.http, self._proj(ep.CUSTOM_PROPERTIES),
+                       per_page=self.config.per_page)
+
+    def list_cycles(self):
+        return collect(self.http, self._proj(ep.CYCLES), per_page=self.config.per_page)
+
+    def list_modules(self):
+        return collect(self.http, self._proj(ep.MODULES), per_page=self.config.per_page)
+
+    def list_intake_issues(self):
+        return collect(self.http, self._proj(ep.INTAKE_ISSUES),
+                       per_page=self.config.per_page)
+
+    # -- guarded writes -------------------------------------------------------
+    def _guarded_write(self, fn):
+        if not self.writes_confirmed:
+            raise ConfigError(
+                "Plane writes are gated for this binding: run `plane bind` to confirm "
+                "the Epic/work-item endpoints against live Plane (open API questions). "
+                "Until confirmed, only read-only verbs (pull/status/schema) are trusted."
+            )
+        return fn()
+
+    def create_work_item(self, body):
+        return self._guarded_write(
+            lambda: self.http.post(self._proj(ep.WORK_ITEMS), body))
+
+    def patch_work_item(self, work_item_id, body):
+        return self._guarded_write(
+            lambda: self.http.patch(self._proj(ep.WORK_ITEM, id=work_item_id), body))
+
+    def create_epic(self, body):
+        return self._guarded_write(
+            lambda: self.http.post(self._proj(ep.EPICS), body))
+
+    def patch_epic(self, epic_id, body):
+        return self._guarded_write(
+            lambda: self.http.patch(self._proj(ep.EPIC, id=epic_id), body))
+
+    def add_comment(self, work_item_id, body):
+        return self._guarded_write(
+            lambda: self.http.post(self._proj(ep.WORK_ITEM_COMMENTS, id=work_item_id), body))
+
+    def add_link(self, work_item_id, body):
+        return self._guarded_write(
+            lambda: self.http.post(self._proj(ep.WORK_ITEM_LINKS, id=work_item_id), body))
+
+    def get_features(self):
+        return self.http.get(self._proj(ep.PROJECT_FEATURES))
+
+    def enable_epics(self):
+        """Turn on the per-project Epics feature (PATCH features {epics: true})."""
+        return self._guarded_write(
+            lambda: self.http.patch(self._proj(ep.PROJECT_FEATURES), {"epics": True}))
+
+    def list_epics(self):
+        return collect(self.http, self._proj(ep.EPICS), per_page=self.config.per_page)
+
+    # -- project metadata (overview) ------------------------------------------
+    def get_project(self):
+        return self.http.get(self._proj(ep.PROJECT))
+
+    def patch_project(self, body):
+        """Update project metadata. NOTE: only plaintext `description` + metadata
+        (project_lead, cover_image, emoji, logo_props, ...) are writable — there is
+        NO writable `description_html`, so the Overview rich body cannot be set here
+        (it is a collaborative editor doc; fill it via the browser instead)."""
+        return self._guarded_write(lambda: self.http.patch(self._proj(ep.PROJECT), body))
+
+    # -- project pages (rich brief) -------------------------------------------
+    def list_pages(self):
+        return collect(self.http, self._proj(ep.PROJECT_PAGES), per_page=self.config.per_page)
+
+    def create_page(self, body):
+        return self._guarded_write(
+            lambda: self.http.post(self._proj(ep.PROJECT_PAGES), body))
+
+    def delete_page(self, page_id):
+        return self._guarded_write(
+            lambda: self.http.delete(self._proj(ep.PROJECT_PAGE, id=page_id)))
+
+    # -- milestones (overview timeline / lifecycle gates) ---------------------
+    def list_milestones(self):
+        return collect(self.http, self._proj(ep.MILESTONES), per_page=self.config.per_page)
+
+    def create_milestone(self, body):
+        return self._guarded_write(
+            lambda: self.http.post(self._proj(ep.MILESTONES), body))
+
+    def patch_milestone(self, milestone_id, body):
+        return self._guarded_write(
+            lambda: self.http.patch(self._proj(ep.MILESTONE, id=milestone_id), body))
+
+    def enable_features(self, flags):
+        """Turn on per-project features (e.g. {'modules': True, 'cycles': True}).
+        Self-hosted projects ship with some features off (modules in particular)."""
+        return self._guarded_write(
+            lambda: self.http.patch(self._proj(ep.PROJECT_FEATURES), flags))
+
+    # -- cycles / modules / labels (Community-safe population primitives) ------
+    # Plane's cycle/module create serializer requires `project_id` IN THE BODY (the URL
+    # path alone is not enough — confirmed live on Community v1.3.1). Inject it from the
+    # bound config; an explicit body value still wins.
+    def create_cycle(self, body):
+        return self._guarded_write(lambda: self.http.post(
+            self._proj(ep.CYCLES), {"project_id": self.config.project_id, **body}))
+
+    def patch_cycle(self, cycle_id, body):
+        return self._guarded_write(
+            lambda: self.http.patch(self._proj(ep.CYCLE, id=cycle_id), body))
+
+    def delete_cycle(self, cycle_id):
+        return self._guarded_write(
+            lambda: self.http.delete(self._proj(ep.CYCLE, id=cycle_id)))
+
+    def attach_cycle_work_items(self, cycle_id, work_item_ids):
+        return self._guarded_write(
+            lambda: self.http.post(self._proj(ep.CYCLE_WORK_ITEMS, id=cycle_id),
+                                   {"issues": list(work_item_ids)}))
+
+    def create_module(self, body):
+        return self._guarded_write(lambda: self.http.post(
+            self._proj(ep.MODULES), {"project_id": self.config.project_id, **body}))
+
+    def patch_module(self, module_id, body):
+        return self._guarded_write(
+            lambda: self.http.patch(self._proj(ep.MODULE, id=module_id), body))
+
+    def delete_module(self, module_id):
+        return self._guarded_write(
+            lambda: self.http.delete(self._proj(ep.MODULE, id=module_id)))
+
+    def attach_module_work_items(self, module_id, work_item_ids):
+        return self._guarded_write(
+            lambda: self.http.post(self._proj(ep.MODULE_WORK_ITEMS, id=module_id),
+                                   {"issues": list(work_item_ids)}))
+
+    def create_label(self, body):
+        return self._guarded_write(lambda: self.http.post(self._proj(ep.LABELS), body))
+
+    # -- workspace-scoped writes (project create) -----------------------------
+    def create_project(self, body):
+        path = ep.fill(ep.PROJECTS, ws=self.config.workspace_slug)
+        return self._guarded_write(lambda: self.http.post(path, body))
+
+    # -- deletes (cleanup / reversibility) ------------------------------------
+    def delete_work_item(self, work_item_id):
+        return self._guarded_write(
+            lambda: self.http.delete(self._proj(ep.WORK_ITEM, id=work_item_id)))
+
+    def delete_epic(self, epic_id):
+        return self._guarded_write(
+            lambda: self.http.delete(self._proj(ep.EPIC, id=epic_id)))
+
+    def delete_project(self, project_id):
+        path = ep.fill(ep.PROJECTS, ws=self.config.workspace_slug) + f"{project_id}/"
+        return self._guarded_write(lambda: self.http.delete(path))

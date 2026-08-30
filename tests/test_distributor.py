@@ -1,0 +1,999 @@
+"""Tests for the distributor scaffold integration (init + upgrade + sub-app)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from dkify.cli import app
+from dkify import distributor as dist
+from dkify.distributor import (
+    DEFAULT_DISTRIBUTOR_BLOCK,
+    PRICES_STALE_AFTER_DAYS,
+    EstimateUnavailable,
+    TokenAssumption,
+    configured_aliases,
+    configured_providers,
+    distributor_config,
+    ensure_distributor_block,
+    estimate_run,
+    missing_env_vars,
+    prices_age_days,
+    prices_path,
+    prices_stamp,
+    stamp_prices_synced,
+)
+
+runner = CliRunner()
+
+
+def _git_init(path):
+    subprocess.run(["git", "init", str(path)], capture_output=True)
+
+
+def _init_with_distributor_on(tmp_path, monkeypatch, *extra):
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    result = runner.invoke(
+        app,
+        [
+            "init", "test-proj",
+            "--ai", "claude",
+            "--no-git",
+            "--no-interactive",
+            "--distributor", "on",
+            *extra,
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    return result
+
+
+def _init_with_distributor_off(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    result = runner.invoke(
+        app,
+        [
+            "init", "test-proj",
+            "--ai", "claude",
+            "--no-git",
+            "--no-interactive",
+            "--distributor", "off",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    return result
+
+
+# ---------- init: distributor=on ----------
+
+
+def test_init_with_distributor_on_writes_config_block(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
+    assert "distributor" in config
+    assert config["distributor"]["mode"] == "on"
+    assert config["distributor"]["session_start_hook"] is True
+    assert config["distributor"]["config_path"] == ".dk/distributor.yaml"
+
+
+def test_init_with_distributor_on_installs_yaml_files(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    assert (tmp_path / ".dk" / "distributor.yaml").is_file()
+    assert (tmp_path / ".dk" / "prices.yaml").is_file()
+    assert (tmp_path / ".dk" / "gates.yaml").is_file()
+    assert (tmp_path / ".dk" / "memory" / "distributor.md").is_file()
+
+
+def test_init_with_distributor_on_vendors_runtime_tree(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist = tmp_path / ".dk" / "distributor"
+    assert dist.is_dir()
+    assert (dist / "pyproject.toml").is_file()
+    assert (dist / "src" / "dkd" / "router.py").is_file()
+    assert (dist / "src" / "dkd" / "providers" / "openrouter.py").is_file()
+    # Caches must NOT be vendored
+    for cache in (".venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"):
+        assert not (dist / cache).exists(), f"{cache} should be excluded from vendor"
+
+
+def test_init_with_distributor_on_creates_telemetry_dir(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    assert (tmp_path / ".dk" / "telemetry" / "runs").is_dir()
+
+
+def test_init_with_distributor_on_injects_session_start_hook(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
+    commands = [
+        h["command"]
+        for entry in settings["hooks"].get("SessionStart", [])
+        for h in entry["hooks"]
+    ]
+    assert any("distributor-status-brief.sh" in c for c in commands)
+
+
+def test_init_with_distributor_on_installs_scripts(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    bash_dir = tmp_path / ".dk" / "scripts" / "bash"
+    assert (bash_dir / "distributor-status-brief.sh").is_file()
+    assert (bash_dir / "distributor-bootstrap.sh").is_file()
+
+
+# ---------- upgrade: the vendored tree is not frozen ----------
+#
+# `.dk/distributor/` was `if src.is_dir() and not dst.exists()` — install-if-absent, never
+# refreshed — while `.dk/plane/` was re-vendored every run and `.dk/runtime-base/` was
+# re-vendored behind an orphan guard. The frozen one is the largest: a provider layer talking to
+# three paid APIs, the router, the gates and the price table. Every project ran whatever version
+# it was born at, and a provider fix or a pricing correction reached nobody at all.
+
+
+def _templates_copy(tmp_path, monkeypatch):
+    """A private copy of templates/ so a test can change the template and upgrade against it."""
+    import shutil
+    from pathlib import Path
+
+    dest = tmp_path / "templates-copy"
+    shutil.copytree(
+        Path(__file__).parent.parent / "templates",
+        dest,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    monkeypatch.setenv("DK_TEMPLATES_DIR", str(dest))
+    return dest
+
+
+def test_upgrade_refreshes_the_vendored_distributor_tree(tmp_path, monkeypatch):
+    """The 3.1 defect, pinned: a fix to the provider layer must reach an existing project."""
+    templates = _templates_copy(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    _init_with_distributor_on(proj, monkeypatch)
+
+    router = templates / "scaffold-distributor" / "src" / "dkd" / "router.py"
+    router.write_text(router.read_text() + "\n# MARKER-provider-fix\n")
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert "MARKER-provider-fix" in (
+        proj / ".dk" / "distributor" / "src" / "dkd" / "router.py"
+    ).read_text(), "the vendored tree is still frozen at the version the project was born at"
+
+
+def test_upgrade_never_reseeds_the_projects_own_distributor_config(tmp_path, monkeypatch):
+    """`distributor.yaml`, `prices.yaml` and `gates.yaml` hold a project's own routes, budgets
+    and gate policy. They live at `.dk/` root and are classified SEEDED. Only the code tree
+    refreshes — a re-vendor that put the shipped routes back over somebody's tuned ones would
+    be a data loss dressed as an upgrade."""
+    _templates_copy(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    _init_with_distributor_on(proj, monkeypatch)
+    mine = (proj / ".dk" / "distributor.yaml").read_text() + "\n# my routes\n"
+    (proj / ".dk" / "distributor.yaml").write_text(mine)
+
+    runner.invoke(app, ["upgrade"])
+    assert (proj / ".dk" / "distributor.yaml").read_text() == mine
+
+
+def test_a_diverged_distributor_blocks_the_vendor_without_ending_the_upgrade(tmp_path, monkeypatch):
+    """Divergence is an expected state for any project that patched the vendored tree and has
+    not upstreamed it. Raising would end the whole upgrade in a traceback, so the project could
+    not pick up any of the other changes until it was resolved — it is one finding among many."""
+    _templates_copy(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    _init_with_distributor_on(proj, monkeypatch)
+    orphan = proj / ".dk" / "distributor" / "src" / "dkd" / "providers" / "local_patch.py"
+    orphan.write_text("# never upstreamed\n")
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert "Blocked" in result.output
+    assert "local_patch.py" in result.output
+    assert orphan.is_file(), "the upgrade deleted the file it was reporting"
+
+
+def test_upgrade_does_not_delete_the_bootstrapped_distributor_venv(tmp_path, monkeypatch):
+    """`distributor-bootstrap.sh` builds `.dk/distributor/.venv` INSIDE the tree being vendored.
+    Re-vendoring with rmtree would un-bootstrap it on every upgrade, and the symptom — an
+    import error out of `dkd` days later — points at anything but the upgrade that caused it."""
+    _templates_copy(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    _init_with_distributor_on(proj, monkeypatch)
+    marker = proj / ".dk" / "distributor" / ".venv" / "bin" / "dkd"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("#!/bin/sh\n")
+
+    runner.invoke(app, ["upgrade"])
+    assert marker.is_file()
+
+
+# ---------- init: distributor=off ----------
+
+
+def test_init_with_distributor_off_skips_yaml_files(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    assert not (tmp_path / ".dk" / "distributor.yaml").exists()
+    assert not (tmp_path / ".dk" / "prices.yaml").exists()
+    assert not (tmp_path / ".dk" / "gates.yaml").exists()
+    assert not (tmp_path / ".dk" / "memory" / "distributor.md").exists()
+
+
+def test_init_with_distributor_off_skips_runtime_tree(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    assert not (tmp_path / ".dk" / "distributor").exists()
+
+
+def test_init_with_distributor_off_no_session_start_hook(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
+    commands = [
+        h["command"]
+        for entry in settings["hooks"].get("SessionStart", [])
+        for h in entry["hooks"]
+    ]
+    assert not any("distributor-status-brief.sh" in c for c in commands)
+
+
+def test_init_with_distributor_off_records_in_config(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
+    assert config["distributor"]["mode"] == "off"
+    assert config["distributor"]["session_start_hook"] is False
+
+
+# ---------- distributor.yaml schema ----------
+
+
+def test_distributor_yaml_has_three_providers(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+    providers = data["providers"]
+    assert "nvidia" in providers
+    assert "openai" in providers
+    assert "openrouter" in providers
+    assert providers["openrouter"]["api_key_env"] == "OPENROUTER_API_KEY"
+    assert providers["openrouter"]["base_url"] == "https://openrouter.ai/api/v1"
+    assert "default_headers" in providers["openrouter"]
+
+
+def test_distributor_yaml_models_resolve_to_known_providers(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+    providers = set(data["providers"].keys())
+    for alias, body in data["models"].items():
+        assert body["provider"] in providers, f"{alias} references unknown provider {body['provider']!r}"
+
+
+def test_distributor_yaml_every_alias_has_family_tag(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+    for alias, body in data["models"].items():
+        family_tags = [t for t in body["tags"] if t.startswith("family:")]
+        assert len(family_tags) == 1, f"{alias} must have exactly one family:* tag, got {family_tags!r}"
+
+
+def test_distributor_yaml_default_route_is_cheap(tmp_path, monkeypatch):
+    """[CHEAP] — routes.default and by_task_kind.code resolve to a cheap-tagged alias."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+    default_alias = data["routes"]["default"]
+    code_alias = data["routes"]["by_task_kind"]["code"]
+    for alias in (default_alias, code_alias):
+        tags = data["models"][alias]["tags"]
+        assert "cheap" in tags, f"{alias} (route default) must carry the 'cheap' tag"
+
+
+def test_prices_yaml_covers_all_aliases(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    config = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+    prices = yaml.safe_load((tmp_path / ".dk" / "prices.yaml").read_text())
+    missing = set(config["models"].keys()) - set(prices.keys())
+    assert not missing, f"prices.yaml missing rows for: {missing}"
+
+
+# ---------- helpers ----------
+
+
+def test_distributor_config_returns_defaults_when_block_missing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.yaml").write_text(yaml.dump({"name": "x"}))
+    block = distributor_config(tmp_path)
+    assert block["mode"] == "off"
+    assert block == DEFAULT_DISTRIBUTOR_BLOCK
+
+
+def test_ensure_distributor_block_idempotent():
+    cfg = {"distributor": {"mode": "on"}}
+    assert ensure_distributor_block(cfg) is False  # already present
+    assert cfg["distributor"]["mode"] == "on"
+
+    cfg2 = {}
+    assert ensure_distributor_block(cfg2) is True
+    assert cfg2["distributor"]["mode"] == "off"
+
+
+def test_missing_env_vars_lists_unset(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    missing = missing_env_vars(tmp_path)
+    assert "NVIDIA_API_KEY" in missing
+    assert "OPENAI_API_KEY" in missing
+    assert "OPENROUTER_API_KEY" in missing
+
+
+def test_missing_env_vars_empty_when_all_set(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    monkeypatch.chdir(tmp_path)
+    assert missing_env_vars(tmp_path) == []
+
+
+def test_configured_providers_and_aliases(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    providers = configured_providers(tmp_path)
+    aliases = configured_aliases(tmp_path)
+    assert set(providers) == {"nvidia", "openai", "openrouter"}
+    # Spot-check a few expected aliases
+    assert "deepseek-flash" in aliases
+    assert "claude-opus-reviewer" in aliases
+    assert "qwen-coder-or" in aliases
+
+
+# ---------- distributor sub-app ----------
+
+
+def test_distributor_status_brief_off_silent(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["distributor", "status", "--brief"])
+    assert result.exit_code == 0
+    assert result.output.strip() == ""
+
+
+def test_distributor_status_brief_on_summary(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["distributor", "status", "--brief"])
+    assert result.exit_code == 0
+    assert "distributor: on" in result.output
+    assert "aliases" in result.output
+
+
+def test_distributor_disable_flips_config(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["distributor", "disable"])
+    assert result.exit_code == 0
+    config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
+    assert config["distributor"]["mode"] == "off"
+    assert config["distributor"]["session_start_hook"] is False
+
+
+def test_distributor_enable_flips_config(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["distributor", "enable"])
+    assert result.exit_code == 0
+    config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
+    assert config["distributor"]["mode"] == "on"
+    assert config["distributor"]["session_start_hook"] is True
+
+
+def test_distributor_check_with_on_warns_when_no_envs(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    result = runner.invoke(app, ["distributor", "check"])
+    assert result.exit_code == 0  # non-fatal warnings
+    assert "env var unset" in result.output
+
+
+# ---------- upgrade --distributor retrofit ----------
+
+
+def test_upgrade_distributor_on_installs_files(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    assert not (tmp_path / ".dk" / "distributor.yaml").exists()
+
+    result = runner.invoke(app, ["upgrade", "--distributor", "on"])
+    assert result.exit_code == 0, result.output
+
+    assert (tmp_path / ".dk" / "distributor.yaml").is_file()
+    assert (tmp_path / ".dk" / "prices.yaml").is_file()
+    assert (tmp_path / ".dk" / "gates.yaml").is_file()
+    assert (tmp_path / ".dk" / "distributor" / "pyproject.toml").is_file()
+
+    config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
+    assert config["distributor"]["mode"] == "on"
+
+
+def test_upgrade_distributor_on_is_idempotent(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["upgrade", "--distributor", "on"])
+    result2 = runner.invoke(app, ["upgrade", "--distributor", "on"])
+    assert result2.exit_code == 0
+
+
+def test_upgrade_default_does_not_touch_distributor_state(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert not (tmp_path / ".dk" / "distributor.yaml").exists()
+    config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
+    # Block was added with mode=off (since pre-existing config had off)
+    assert config.get("distributor", {}).get("mode") == "off"
+
+
+# ---------- check.py distributor section ----------
+
+
+def test_check_warns_when_distributor_on_but_yaml_missing(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    # Delete distributor.yaml to simulate corruption
+    (tmp_path / ".dk" / "distributor.yaml").unlink()
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 0  # non-fatal
+    assert "distributor.yaml missing" in result.output or "WARN" in result.output
+
+
+def test_check_quiet_when_distributor_off(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 0
+    # No distributor warnings should appear
+    assert "distributor" not in result.output.lower() or "WARN" not in result.output
+
+
+# ---------- COMMANDS registration ----------
+
+
+def test_dk_distribute_and_dk_allocate_commands_registered(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    skills = tmp_path / ".claude" / "skills"
+    assert (skills / "dk.distribute" / "SKILL.md").is_file()
+    assert (skills / "dk.allocate" / "SKILL.md").is_file()
+
+
+# ---------- bootstrap on demand ----------
+#
+# The defect: every passthrough dead-ended at "run bash .dk/scripts/bash/distributor-
+# bootstrap.sh" while knowing the exact command. These pin the new behaviour AND the
+# non-interactive half of it, which must stay exactly as unhelpful as before — a CI job that
+# silently spends two minutes building a venv is worse than an error.
+
+
+class _FakeRun:
+    """Records every subprocess the distributor sub-app launches.
+
+    `bootstrap_code` is what the bash script "returns"; on 0 it materialises the dkd binary the
+    way a real bootstrap would, so the retry-after-bootstrap path is exercised for real.
+    """
+
+    def __init__(self, *, bootstrap_code: int = 0, dkd_code: int = 0):
+        self.calls: list[list[str]] = []
+        self.bootstrap_code = bootstrap_code
+        self.dkd_code = dkd_code
+
+    def __call__(self, cmd, **kwargs):
+        cmd = [str(c) for c in cmd]
+        self.calls.append(cmd)
+        cwd = Path(kwargs.get("cwd") or Path.cwd())
+        if cmd[0] == "bash":
+            if self.bootstrap_code == 0:
+                binary = cwd / ".dk" / "distributor" / ".venv" / "bin" / "dkd"
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.write_text("#!/bin/sh\n")
+                binary.chmod(0o755)
+            return subprocess.CompletedProcess(cmd, self.bootstrap_code)
+        return subprocess.CompletedProcess(cmd, self.dkd_code)
+
+    @property
+    def bootstraps(self) -> list[list[str]]:
+        return [c for c in self.calls if c[0] == "bash"]
+
+
+def _fake_subprocess(monkeypatch, **kw) -> _FakeRun:
+    fake = _FakeRun(**kw)
+    monkeypatch.setattr(dist.subprocess, "run", fake)
+    return fake
+
+
+def test_run_without_venv_in_non_tty_fails_with_the_command_rather_than_bootstrapping(
+    tmp_path, monkeypatch
+):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dist, "_is_interactive", lambda: False)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "run", "--task", "T001"])
+
+    assert result.exit_code == 1
+    assert "distributor-bootstrap.sh" in result.output
+    assert "--bootstrap" in result.output  # how to opt in without a prompt
+    assert fake.calls == [], "no venv may be built in a non-TTY without an explicit flag"
+
+
+def test_run_with_bootstrap_flag_builds_the_venv_then_runs_without_asking(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dist, "_is_interactive", lambda: False)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "run", "--task", "T001", "--bootstrap"])
+
+    assert result.exit_code == 0, result.output
+    assert len(fake.bootstraps) == 1
+    assert fake.bootstraps[0][1].endswith("distributor-bootstrap.sh")
+    # And it went on to run the thing that was asked for.
+    assert fake.calls[-1][0].endswith("/bin/dkd")
+    assert fake.calls[-1][1:] == ["run", "--task", "T001"]
+
+
+def test_no_bootstrap_flag_refuses_to_build_even_with_a_tty(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dist, "_is_interactive", lambda: True)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "report", "--no-bootstrap"])
+
+    assert result.exit_code == 1
+    assert fake.calls == []
+    assert "distributor-bootstrap.sh" in result.output
+
+
+def test_interactive_prompt_declined_builds_nothing_and_still_prints_the_command(
+    tmp_path, monkeypatch
+):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dist, "_is_interactive", lambda: True)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "report"], input="n\n")
+
+    assert result.exit_code == 1
+    assert fake.calls == []
+    assert "distributor-bootstrap.sh" in result.output
+
+
+def test_interactive_prompt_accepted_bootstraps_once(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dist, "_is_interactive", lambda: True)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "report"], input="y\n")
+
+    assert result.exit_code == 0, result.output
+    assert len(fake.bootstraps) == 1
+
+
+def test_failed_bootstrap_does_not_then_invoke_dkd(tmp_path, monkeypatch):
+    """A venv build that failed leaves no binary; running anyway would produce a second,
+    unrelated-looking error."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch, bootstrap_code=1)
+
+    result = runner.invoke(app, ["distributor", "route", "--task", "T001", "--bootstrap"])
+
+    assert result.exit_code == 1
+    assert len(fake.calls) == 1  # the bash script, and nothing after it
+    assert "bootstrap failed" in result.output
+
+
+def test_bootstrap_script_resolves_the_project_root_from_its_own_location(tmp_path, monkeypatch):
+    """The script's paths were relative to $PWD, so running it from a subdirectory reported
+    '.dk/distributor not found' — a missing-scaffold message for a wrong-cwd problem."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    script = tmp_path / ".dk" / "scripts" / "bash" / "distributor-bootstrap.sh"
+    # Remove the manifest so the script stops before doing any venv work.
+    (tmp_path / ".dk" / "distributor" / "pyproject.toml").unlink()
+    subdir = tmp_path / "src" / "deep"
+    subdir.mkdir(parents=True)
+
+    proc = subprocess.run(
+        ["bash", str(script)], cwd=subdir, capture_output=True, text=True
+    )
+
+    assert proc.returncode == 1
+    assert "pyproject.toml missing" in proc.stderr, proc.stderr
+
+
+# ---------- prices.yaml freshness ----------
+
+
+def test_prices_age_days_is_none_when_there_is_no_price_table(tmp_path, monkeypatch):
+    _init_with_distributor_off(tmp_path, monkeypatch)
+    assert prices_path(tmp_path) is None
+    assert prices_age_days(tmp_path) is None
+
+
+def test_prices_age_days_falls_back_to_last_verified_when_nobody_has_ever_synced(
+    tmp_path, monkeypatch
+):
+    """A never-synced table is not an unknown-age table: the hand-typed row dates bound it."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    stamp = prices_stamp(tmp_path)
+    assert stamp.source == "last_verified"
+    assert stamp.age_days == (date.today() - stamp.when).days
+
+
+def test_sync_models_stamps_last_synced_so_the_table_cannot_drift_unrecorded(
+    tmp_path, monkeypatch
+):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "sync-models", "--bootstrap"])
+
+    assert result.exit_code == 0, result.output
+    stamp = prices_stamp(tmp_path)
+    assert stamp.source == "last_synced"
+    assert stamp.when == date.today()
+    assert prices_age_days(tmp_path) == 0
+
+
+def test_sync_models_failure_does_not_stamp_a_sync_that_did_not_happen(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    _fake_subprocess(monkeypatch, dkd_code=2)
+
+    result = runner.invoke(app, ["distributor", "sync-models", "--bootstrap"])
+
+    assert result.exit_code == 2
+    assert prices_stamp(tmp_path).source == "last_verified"
+
+
+def test_stamping_preserves_the_header_that_says_where_to_refresh_prices(tmp_path, monkeypatch):
+    """A yaml round-trip would drop the comment block naming the three pricing pages."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    before = (tmp_path / ".dk" / "prices.yaml").read_text()
+    stamp_prices_synced(tmp_path)
+    after = (tmp_path / ".dk" / "prices.yaml").read_text()
+
+    assert "openrouter.ai/{slug} provider pages" in after
+    assert after.count("last_synced:") == 1
+    # Only the stamp line moved.
+    changed = [
+        (a, b) for a, b in zip(before.splitlines(), after.splitlines()) if a != b
+    ]
+    assert len(changed) == 1 and "last_synced" in changed[0][1]
+
+
+def test_stamping_is_idempotent_and_never_appends_a_second_meta_block(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    stamp_prices_synced(tmp_path)
+    stamp_prices_synced(tmp_path)
+    text = (tmp_path / ".dk" / "prices.yaml").read_text()
+    assert text.count("_meta:") == 1
+    assert text.count("last_synced:") == 1
+
+
+def test_stale_prices_surface_in_status_and_check(tmp_path, monkeypatch):
+    """`sync-models` used to leave no trace, so nothing on any screen said the rates were old."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    old = date.today() - timedelta(days=PRICES_STALE_AFTER_DAYS + 5)
+    stamp_prices_synced(tmp_path, when=old)
+
+    status = runner.invoke(app, ["distributor", "status"])
+    assert "stale" in status.output
+
+    brief = runner.invoke(app, ["distributor", "status", "--brief"])
+    assert "prices" in brief.output
+
+    check = runner.invoke(app, ["distributor", "check"])
+    assert "sync-models" in check.output
+
+
+def test_fresh_prices_stay_out_of_the_session_start_line(tmp_path, monkeypatch):
+    """A freshness number that is fine is noise on a line people read every session."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    stamp_prices_synced(tmp_path)
+
+    brief = runner.invoke(app, ["distributor", "status", "--brief"])
+
+    assert "prices" not in brief.output
+
+
+# ---------- dry-run cost estimate ----------
+
+_TASKS_MD = """# Tasks — demo
+
+## Phase 1 — Setup
+- [x] T001 Create the package skeleton
+- [ ] T002 Wire the CLI entry point
+
+## Phase 2 — Core
+- [ ] T003 Add the loader module
+- [ ] T004 [model:qwen-coder-or] Add the parser module
+"""
+
+
+def _with_tasks(tmp_path, body: str = _TASKS_MD, feature: str = "001-demo") -> Path:
+    path = tmp_path / ".dk" / "specs" / feature / "tasks.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body)
+    return path
+
+
+def test_estimate_prices_undone_rows_through_the_real_router_and_skips_done_ones(
+    tmp_path, monkeypatch
+):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+
+    est = estimate_run(tmp_path, feature="001-demo")
+
+    assert [r.task_id for r in est.rows] == ["T002", "T003", "T004"]
+    assert est.skipped_done == 1
+    # Route table: setup + code both land on the cheap default; T004 carries a marker.
+    assert [r.impl_alias for r in est.rows] == [
+        "deepseek-flash",
+        "deepseek-flash",
+        "qwen-coder-or",
+    ]
+    assert est.total_usd > 0
+    assert est.unpriced_aliases == (), "every routed alias must have a price row"
+
+
+def test_estimate_honours_an_explicit_model_marker_over_the_route_table(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+
+    est = estimate_run(tmp_path, feature="001-demo")
+    marked = [r for r in est.rows if r.task_id == "T004"][0]
+
+    assert marked.impl_alias == "qwen-coder-or"
+    assert marked.predicate == "marker"
+
+
+def test_estimate_needs_no_venv_and_makes_no_subprocess_call(tmp_path, monkeypatch):
+    """An estimate you can only get after a two-minute pip install is an estimate nobody runs."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--estimate"])
+
+    assert result.exit_code == 0, result.output
+    assert fake.calls == []
+    assert not (tmp_path / ".dk" / "distributor" / ".venv").exists()
+
+
+def test_estimate_states_the_token_assumption_beside_the_number(tmp_path, monkeypatch):
+    """The count is a stipulation, not a measurement; printing the total without it would make
+    a guess look like an invoice."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app,
+        ["distributor", "run", "--feature", "001-demo", "--estimate", "--prompt-tokens", "1234"],
+    )
+
+    assert result.exit_code == 0, result.output
+    out = " ".join(result.output.split())
+    assert "estimate, not a measurement" in out
+    assert "1,234 prompt" in out
+    assert "ASSUMED" in out
+    assert "floor, not a ceiling" in out
+
+
+def test_estimate_scales_linearly_with_assumed_attempts(tmp_path, monkeypatch):
+    """Escalation retries are the difference between the quote and the invoice; they have to be
+    expressible."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+
+    once = estimate_run(tmp_path, feature="001-demo")
+    thrice = estimate_run(tmp_path, feature="001-demo", assumption=TokenAssumption(attempts=3))
+
+    assert thrice.total_usd == pytest.approx(once.total_usd * 3)
+
+
+def test_estimate_without_a_reviewer_is_cheaper_than_with_one(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+
+    with_rev = estimate_run(tmp_path, feature="001-demo")
+    without = estimate_run(
+        tmp_path, feature="001-demo", assumption=TokenAssumption(include_reviewer=False)
+    )
+
+    assert without.total_usd < with_rev.total_usd
+    assert all(r.reviewer_alias is None for r in without.rows)
+
+
+def test_estimate_charges_reasoning_tokens_on_thinking_capable_aliases(tmp_path, monkeypatch):
+    """Assuming zero hidden reasoning tokens is the easiest way to under-quote a run by half."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+
+    default = estimate_run(tmp_path, feature="001-demo")
+    zeroed = estimate_run(tmp_path, feature="001-demo", assumption=TokenAssumption(thinking=0))
+
+    assert default.total_usd > zeroed.total_usd
+
+
+def test_estimate_flags_a_same_family_reviewer_instead_of_pricing_a_review_that_cannot_run(
+    tmp_path, monkeypatch
+):
+    """[FAMLY] makes the real run refuse the task; charging for its review would invent spend."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(
+        tmp_path,
+        "## Phase 1 — Core\n"
+        "- [ ] T010 [model:claude-sonnet-impl] [reviewer:claude-opus-reviewer] Add the loader\n",
+    )
+
+    est = estimate_run(tmp_path, feature="001-demo")
+    row = est.rows[0]
+
+    assert row.impl_alias == "claude-sonnet-impl"
+    assert row.reviewer_alias is None
+    assert row.reviewer_usd is None
+    assert "FAMLY" in (row.error or "")
+
+
+def test_estimate_records_an_unknown_marker_as_a_row_error_instead_of_dying(tmp_path, monkeypatch):
+    """One typo'd alias on row 40 must not throw away the other 39 rows' answer."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(
+        tmp_path,
+        "## Phase 1 — Core\n"
+        "- [ ] T010 Add the loader module\n"
+        "- [ ] T011 [model:no-such-model] Add the parser module\n",
+    )
+
+    est = estimate_run(tmp_path, feature="001-demo")
+
+    assert est.rows[0].impl_usd is not None
+    assert est.rows[1].impl_alias is None
+    assert "no-such-model" in (est.rows[1].error or "")
+
+
+def test_estimate_compares_the_total_against_the_configured_budget(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--estimate"])
+
+    assert "budget_usd_per_run" in result.output
+
+
+def test_estimate_says_so_when_the_prices_it_used_are_stale(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    stamp_prices_synced(tmp_path, when=date.today() - timedelta(days=400))
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--estimate"])
+
+    out = " ".join(result.output.split())
+    assert "stale rates" in out
+    assert "sync-models" in out
+
+
+def test_estimate_refuses_to_guess_between_two_features(tmp_path, monkeypatch):
+    """Pricing the wrong feature's run is worse than an error."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path, feature="001-demo")
+    _with_tasks(tmp_path, feature="002-other")
+
+    with pytest.raises(EstimateUnavailable) as e:
+        estimate_run(tmp_path)
+    assert "--feature" in str(e.value)
+
+
+def test_estimate_without_the_vendored_runtime_names_the_command_that_installs_it(
+    tmp_path, monkeypatch
+):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    import shutil as _shutil
+
+    _shutil.rmtree(tmp_path / ".dk" / "distributor")
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--estimate"])
+
+    assert result.exit_code == 1
+    # Rich soft-wraps the console; compare on collapsed whitespace.
+    assert "dkify upgrade --distributor on" in " ".join(result.output.split())
+
+
+def test_shipped_escalation_chains_contain_no_reviewer_eligible_alias(tmp_path, monkeypatch):
+    """D010: one reviewer alias in an implementer chain makes DistributorConfig.load() raise,
+    which takes route/run/allocate down with it. `refactor` shipped with exactly that, so no
+    generated project's distributor config had ever loaded."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+
+    for kind, chain in (data.get("escalation_chain") or {}).items():
+        for alias in chain:
+            tags = set(data["models"][alias]["tags"])
+            assert not tags & {"review", "judge"}, (
+                f"escalation_chain.{kind} names reviewer-eligible {alias!r}"
+            )
+
+
+def test_no_shipped_route_target_shares_a_family_with_the_shipped_reviewer(tmp_path, monkeypatch):
+    """[FAMLY] is checked at dispatch, so a reviewer sharing a family with a routed implementer
+    is not a warning — it refuses the task. `refactor` and the "User Story" phase both routed to
+    claude-sonnet-impl while the default judge was claude-opus-reviewer: anthropic on both
+    sides, every such task dead on arrival."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+
+    def family(alias):
+        return next(t for t in data["models"][alias]["tags"] if t.startswith("family:"))
+
+    routes = data["routes"]
+    reviewer = routes["by_task_kind"]["review"]
+    implementers = {
+        *(v for k, v in routes["by_task_kind"].items() if k != "review"),
+        *routes["by_phase_label"].values(),
+        routes["default"],
+    }
+    for alias in implementers:
+        assert family(alias) != family(reviewer), (
+            f"route target {alias!r} shares {family(alias)} with reviewer {reviewer!r}"
+        )
+
+
+def test_shipped_distributor_yaml_loads_in_the_vendored_runtime(tmp_path, monkeypatch):
+    """The end of that same defect: a config the vendored loader rejects is a dead scaffold."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+
+    # Raises EstimateUnavailable if the vendored loader rejects the shipped config.
+    est = estimate_run(tmp_path, feature="001-demo")
+
+    assert est.rows
+
+
+def test_tasks_flag_is_rejected_outside_estimate_rather_than_forwarded(tmp_path, monkeypatch):
+    """`dkd run` has no --tasks; forwarding it would surface as an opaque usage error."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "run", "--tasks", "x/tasks.md"])
+
+    assert result.exit_code == 2
+    assert fake.calls == []

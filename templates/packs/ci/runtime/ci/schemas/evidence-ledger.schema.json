@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/evidence-ledger.schema.json",
+  "title": "Evidence ledger entry",
+  "description": "One cited revenue-evidence row of the market stage. run/analysis/evidence-ledger.jsonl, one object per line, written by bin/stages.py:extract_revenue and validated in bin/validate.py.",
+  "type": "object",
+  "required": [
+    "cit_id",
+    "claim",
+    "value",
+    "unit",
+    "quote",
+    "source",
+    "label",
+    "verified"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "cit_id": {
+      "type": "string",
+      "description": "stable citation id, e.g. rev_<molecule> with '/' replaced by '_'; referenced as [cit:<cit_id>] from the metric ledger"
+    },
+    "claim": {
+      "type": "string",
+      "description": "human-readable claim this evidence supports, e.g. '<brand> (<molecule>) net_product_revenue FY<year>'"
+    },
+    "value": {
+      "type": "number",
+      "description": "extracted numeric value of the claim (revenue magnitude in the stated unit)"
+    },
+    "unit": {
+      "type": "string",
+      "description": "unit of value, e.g. USD_millions"
+    },
+    "quote": {
+      "type": "string",
+      "description": "verbatim source excerpt substantiating the value; for CONFIRMED rows it must be a substring of the filing source_excerpt and contain the value (anti-hallucination check)"
+    },
+    "source": {
+      "type": "string",
+      "description": "provenance of the quote, e.g. '<ticker> <form> <accession>'; GAP rows cite no source"
+    },
+    "label": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED",
+        "CONSENSUS",
+        "ATTRIBUTED",
+        "ESTIMATED",
+        "UNVERIFIED",
+        "GAP"
+      ],
+      "description": "evidence tier: CONFIRMED (quote verified as substring of source + value present), CONSENSUS/ATTRIBUTED/ESTIMATED (cited but weaker), UNVERIFIED (quote failed substring/value check), GAP (no citable source)"
+    },
+    "verified": {
+      "type": "boolean",
+      "description": "true only when the quote is a substring of the filing source_excerpt and the formatted value appears in the quote; must be true for CONFIRMED rows"
+    }
+  }
+}

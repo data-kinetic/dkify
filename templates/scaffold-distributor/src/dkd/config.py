@@ -1,0 +1,255 @@
+"""Loader for `.dk/distributor.yaml` + commit-policy + gates + sandbox."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from dkd.registry import Registry, RegistryError
+
+__all__ = [
+    "Allocator",
+    "AllocatorRule",
+    "CommitIdentity",
+    "DistributorConfig",
+    "GateSpec",
+    "Policy",
+    "RetryPolicy",
+    "Routes",
+    "Routing",
+    "Sandbox",
+]
+
+
+@dataclass(frozen=True)
+class GateSpec:
+    name: str
+    command: str
+    must_exit: int = 0
+    timeout_s: int = 120
+
+
+@dataclass(frozen=True)
+class CommitIdentity:
+    author: str
+    trailer_lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    on: tuple[str, ...]
+    max_attempts: int
+    backoff: str
+
+
+@dataclass(frozen=True)
+class Policy:
+    max_parallel: int
+    per_task_timeout_s: int
+    auto_commit: bool
+    commit_identity: CommitIdentity
+    budget_usd_per_run: float | None = None
+    retry: RetryPolicy | None = None
+    # 003: halt the loop after N consecutive identical (tool, error_signature) pairs.
+    # Default 3; minimum 1 (which fires on first error — debug only).
+    stuck_loop_streak_threshold: int = 3
+
+
+@dataclass(frozen=True)
+class Routes:
+    default: str
+    by_task_kind: dict[str, str] = field(default_factory=dict)
+    by_phase_label: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Sandbox:
+    denylist_patterns: tuple[str, ...] = ()
+
+
+# --- 002-allocator additions ---
+
+
+@dataclass(frozen=True)
+class AllocatorRule:
+    """One row of the planning-time classifier rule table."""
+
+    alias: str
+    when_kind: str | None = None
+    when_complexity: str | None = None
+    when_risk: str | None = None
+    when_description_contains: tuple[str, ...] = ()
+    when_path_contains: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Allocator:
+    rules: tuple[AllocatorRule, ...] = ()
+    min_description_chars: int = 8
+    fallback_chars: int = 20
+
+
+@dataclass(frozen=True)
+class Routing:
+    mode: str = "static"  # static | leaderboard | hybrid
+    pass_rate_floor: float = 0.80
+    cold_start_min_runs: int = 5
+    cost_preference: str = "cheapest"  # cheapest | fastest | balanced
+
+
+@dataclass(frozen=True)
+class DistributorConfig:
+    registry: Registry
+    routes: Routes
+    policy: Policy
+    gates: tuple[GateSpec, ...]
+    sandbox: Sandbox
+    allocator: Allocator = Allocator()
+    routing: Routing = Routing()
+    escalation_chain: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+    @classmethod
+    def load(cls, path: Path | str = ".dk/distributor.yaml") -> DistributorConfig:
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise RegistryError(f"{path}: top level must be a mapping")
+        return cls.from_dict(raw)
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> DistributorConfig:
+        registry = Registry.from_dict(raw)
+
+        routes_raw = raw.get("routes") or {}
+        if "default" not in routes_raw:
+            raise RegistryError("routes.default is required")
+        default_alias = str(routes_raw["default"])
+        registry.get(default_alias)  # validate exists
+        routes = Routes(
+            default=default_alias,
+            by_task_kind={k: str(v) for k, v in (routes_raw.get("by_task_kind") or {}).items()},
+            by_phase_label={
+                k: str(v) for k, v in (routes_raw.get("by_phase_label") or {}).items()
+            },
+        )
+        for tgt in (
+            *routes.by_task_kind.values(),
+            *routes.by_phase_label.values(),
+        ):
+            registry.get(tgt)  # validate every target alias exists
+
+        policy_raw = raw.get("policy") or {}
+        for k in ("max_parallel", "per_task_timeout_s", "auto_commit", "commit_identity"):
+            if k not in policy_raw:
+                raise RegistryError(f"policy.{k} is required")
+        ci_raw = policy_raw["commit_identity"]
+        commit_identity = CommitIdentity(
+            author=str(ci_raw["author"]),
+            trailer_lines=tuple(str(line) for line in ci_raw["trailer_lines"]),
+        )
+        retry = None
+        if "retry" in policy_raw:
+            r = policy_raw["retry"]
+            retry = RetryPolicy(
+                on=tuple(r.get("on") or ()),
+                max_attempts=int(r.get("max_attempts", 3)),
+                backoff=str(r.get("backoff", "exponential")),
+            )
+        policy = Policy(
+            max_parallel=int(policy_raw["max_parallel"]),
+            per_task_timeout_s=int(policy_raw["per_task_timeout_s"]),
+            auto_commit=bool(policy_raw["auto_commit"]),
+            commit_identity=commit_identity,
+            budget_usd_per_run=(
+                float(policy_raw["budget_usd_per_run"])
+                if "budget_usd_per_run" in policy_raw
+                else None
+            ),
+            retry=retry,
+            stuck_loop_streak_threshold=max(
+                1, int(policy_raw.get("stuck_loop_streak_threshold", 3))
+            ),
+        )
+
+        gates_raw = raw.get("gates") or []
+        gates = tuple(
+            GateSpec(
+                name=str(g["name"]),
+                command=str(g["command"]),
+                must_exit=int(g.get("must_exit", 0)),
+                timeout_s=int(g.get("timeout_s", 120)),
+            )
+            for g in gates_raw
+        )
+
+        sandbox_raw = raw.get("sandbox") or {}
+        sandbox = Sandbox(
+            denylist_patterns=tuple(str(p) for p in sandbox_raw.get("denylist_patterns") or ())
+        )
+
+        # --- 002-allocator: allocator + routing + escalation_chain ---
+        allocator_raw = raw.get("allocator") or {}
+        rules: list[AllocatorRule] = []
+        for rule_raw in allocator_raw.get("rules") or []:
+            if "alias" not in rule_raw:
+                raise RegistryError("allocator.rules[]: missing alias")
+            target_alias = str(rule_raw["alias"])
+            registry.get(target_alias)  # validate exists
+            when = rule_raw.get("when") or {}
+            rules.append(
+                AllocatorRule(
+                    alias=target_alias,
+                    when_kind=when.get("kind"),
+                    when_complexity=when.get("complexity"),
+                    when_risk=when.get("risk"),
+                    when_description_contains=tuple(when.get("description_contains") or ()),
+                    when_path_contains=tuple(when.get("path_contains") or ()),
+                )
+            )
+        allocator = Allocator(
+            rules=tuple(rules),
+            min_description_chars=int(allocator_raw.get("min_description_chars", 8)),
+            fallback_chars=int(allocator_raw.get("fallback_chars", 20)),
+        )
+
+        routing_raw = raw.get("routing") or {}
+        mode = str(routing_raw.get("mode", "static"))
+        if mode not in {"static", "leaderboard", "hybrid"}:
+            raise RegistryError(
+                f"routing.mode must be one of static|leaderboard|hybrid, got {mode!r}"
+            )
+        routing = Routing(
+            mode=mode,
+            pass_rate_floor=float(routing_raw.get("pass_rate_floor", 0.80)),
+            cold_start_min_runs=int(routing_raw.get("cold_start_min_runs", 5)),
+            cost_preference=str(routing_raw.get("cost_preference", "cheapest")),
+        )
+
+        chains_raw = raw.get("escalation_chain") or {}
+        escalation_chain: dict[str, tuple[str, ...]] = {}
+        for kind, alias_list in chains_raw.items():
+            kind_s = str(kind)
+            chain_aliases = tuple(str(a) for a in alias_list or ())
+            for a in chain_aliases:
+                model = registry.get(a)  # validate alias exists
+                # Implementer-only validation per FR-013, D010
+                if any(t in {"review", "judge"} for t in model.tags):
+                    raise RegistryError(
+                        f"escalation_chain.{kind_s}: alias {a!r} carries review/judge tag; "
+                        "implementer chains MUST NOT contain reviewer-eligible aliases. "
+                        "(Reviewer escalation is reserved for v2 reviewer_chain.)"
+                    )
+            escalation_chain[kind_s] = chain_aliases
+
+        return cls(
+            registry=registry,
+            routes=routes,
+            policy=policy,
+            gates=gates,
+            sandbox=sandbox,
+            allocator=allocator,
+            routing=routing,
+            escalation_chain=escalation_chain,
+        )

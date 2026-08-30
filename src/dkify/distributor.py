@@ -1,0 +1,1100 @@
+"""dkify distributor — multi-model task dispatcher control surface.
+
+This module is a thin Typer sub-app over the vendored `dkd` runtime that lives
+in `<project>/.dk/distributor/`. The sub-app reads/writes the `distributor:`
+block in `.dk/config.yaml`, validates env vars, and forwards heavy operations
+(allocate, route, run, report) to the bootstrapped venv's `dkd` binary.
+
+Mirrors the structural pattern of `dkify/mesh.py`.
+
+THREE THINGS THIS FILE DOES BEYOND FORWARDING
+---------------------------------------------
+
+1. BOOTSTRAP ON DEMAND. Every passthrough used to dead-end at "run
+   `bash .dk/scripts/bash/distributor-bootstrap.sh`" when the venv was absent.
+   The command knew the exact string to run and made the operator paste it
+   back. It now offers to run it — but only when someone is there to answer.
+   In a non-TTY the old message is still what happens, because silently
+   spending two minutes building a venv inside somebody's CI job is a worse
+   failure than a clear error. `--bootstrap` / `--no-bootstrap` decide it for
+   the non-interactive case.
+
+2. PRICE STALENESS. `sync-models` probed the providers and left no trace, so
+   `.dk/prices.yaml` could be a year old with nothing on any screen saying so
+   — and a cost estimate quoted off it would look exactly as confident as a
+   correct one. `sync-models` now stamps `_meta.last_synced`, and
+   `prices_age_days()` is the predicate `doctor`/`status`/`check` read to
+   surface it. See `stamp_prices_synced` for why the stamp is written by text
+   surgery rather than a YAML round-trip.
+
+3. `run --estimate`. What a run would cost before any money leaves. It routes
+   through the VENDORED `dkd` router (imported from source, not from the venv
+   — an estimate you cannot get until after a two-minute install is an
+   estimate nobody runs), so the routing rules are the real ones rather than a
+   second implementation of them that drifts. Token counts, however, are an
+   ASSUMPTION, and every rendering of the number says so beside it. A
+   confident wrong number here costs real money.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Optional
+
+import typer
+import yaml
+from rich.console import Console
+from rich.table import Table
+
+console = Console()
+
+distributor_app = typer.Typer(help="Multi-model task dispatcher (routing, gates, telemetry).")
+
+VALID_MODES = ("off", "on")
+VALID_ROUTING_MODES = ("static", "leaderboard", "hybrid")
+
+#: Where `init`/`upgrade` install the venv builder. Relative to the project root, and quoted
+#: verbatim in error text so the operator can paste it.
+BOOTSTRAP_SCRIPT_REL = ".dk/scripts/bash/distributor-bootstrap.sh"
+
+#: The vendored `dkd` sources, importable WITHOUT the venv: `dkd.config`, `dkd.tasks`,
+#: `dkd.router`, `dkd.registry` and `dkd.telemetry.report` are pure stdlib + pyyaml. The rest of
+#: the package (providers, agent loop) pulls `openai`/`tiktoken` and is not touched here.
+VENDORED_SRC_REL = ".dk/distributor/src"
+
+#: Past this, prices are old enough that a quote off them is a guess about last quarter.
+#: 90 days, not the 30 that `dkd report` uses per row: that one flags an individual row's
+#: `last_verified`; this one asks whether anyone has swept the file at all.
+PRICES_STALE_AFTER_DAYS = 90
+
+DEFAULT_DISTRIBUTOR_BLOCK = {
+    "mode": "off",
+    "session_start_hook": False,
+    "config_path": ".dk/distributor.yaml",
+    "prices_path": ".dk/prices.yaml",
+    "gates_path": ".dk/gates.yaml",
+    "telemetry_dir": ".dk/telemetry",
+    "venv_path": ".dk/distributor/.venv",
+    "last_bootstrapped": None,
+}
+
+PROVIDER_ENV_VARS = {
+    "nvidia": "NVIDIA_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+}
+
+
+# ---------- config I/O ----------
+
+
+def _config_path(project_root: Optional[Path] = None) -> Path:
+    return (project_root or Path.cwd()) / ".dk" / "config.yaml"
+
+
+def _read_project_config(project_root: Optional[Path] = None) -> dict:
+    path = _config_path(project_root)
+    if not path.exists():
+        return {}
+    return yaml.safe_load(path.read_text()) or {}
+
+
+def _write_project_config(config: dict, project_root: Optional[Path] = None) -> None:
+    path = _config_path(project_root)
+    path.write_text(yaml.dump(config, default_flow_style=False, sort_keys=False))
+
+
+def distributor_config(project_root: Optional[Path] = None) -> dict:
+    """Return the `distributor:` block of `.dk/config.yaml` with defaults applied."""
+    cfg = _read_project_config(project_root)
+    block = dict(DEFAULT_DISTRIBUTOR_BLOCK)
+    user_block = cfg.get("distributor") or {}
+    if isinstance(user_block, dict):
+        block.update(user_block)
+    return block
+
+
+def set_distributor_config(project_root: Path, **updates) -> None:
+    """Merge keys into the `distributor:` block of `.dk/config.yaml`."""
+    cfg = _read_project_config(project_root)
+    block = dict(cfg.get("distributor") or {})
+    block.update(updates)
+    cfg["distributor"] = block
+    _write_project_config(cfg, project_root)
+
+
+def ensure_distributor_block(config: dict) -> bool:
+    """Add a default `distributor:` block to the config if missing.
+
+    Returns True if the config was modified.
+    """
+    if "distributor" in config and isinstance(config["distributor"], dict):
+        return False
+    config["distributor"] = dict(DEFAULT_DISTRIBUTOR_BLOCK)
+    return True
+
+
+# ---------- distributor.yaml introspection ----------
+
+
+def _read_distributor_yaml(project_root: Optional[Path] = None) -> dict:
+    block = distributor_config(project_root)
+    path = (project_root or Path.cwd()) / block["config_path"]
+    if not path.exists():
+        return {}
+    return yaml.safe_load(path.read_text()) or {}
+
+
+def configured_providers(project_root: Optional[Path] = None) -> list[str]:
+    return sorted((_read_distributor_yaml(project_root).get("providers") or {}).keys())
+
+
+def configured_aliases(project_root: Optional[Path] = None) -> list[str]:
+    return sorted((_read_distributor_yaml(project_root).get("models") or {}).keys())
+
+
+def missing_env_vars(project_root: Optional[Path] = None) -> list[str]:
+    """Return the list of provider env vars that are configured but unset."""
+    missing: list[str] = []
+    yaml_data = _read_distributor_yaml(project_root)
+    for provider_name, body in (yaml_data.get("providers") or {}).items():
+        if not isinstance(body, dict):
+            continue
+        env_var = body.get("api_key_env") or PROVIDER_ENV_VARS.get(provider_name)
+        if env_var and not os.environ.get(env_var):
+            missing.append(env_var)
+    return missing
+
+
+# ---------- price-table freshness ----------
+#
+# WHY. `sync-models` probes each provider's /v1/models endpoint and prints coverage. It left
+# nothing behind. So the only dates in the system were the per-row `last_verified` stamps a
+# human typed, and nothing anywhere answered "when did anyone last look at this file?" — which
+# is exactly the question a cost estimate depends on. A quote off year-old prices renders
+# identically to a correct one.
+
+
+@dataclass(frozen=True)
+class PricesStamp:
+    """When the price table was last known to be true, and how we know.
+
+    `source` matters as much as `when`:
+
+        "last_synced"    an actual `dkify distributor sync-models` run stamped it.
+        "last_verified"  nobody has ever synced; this is the newest hand-typed row date, which
+                         is the honest upper bound on freshness for a file written by hand.
+        "missing"        there is no price table, or no date anywhere in it.
+    """
+
+    path: Optional[Path]
+    when: Optional[date]
+    source: str
+
+    @property
+    def age_days(self) -> Optional[int]:
+        return None if self.when is None else (date.today() - self.when).days
+
+    @property
+    def stale(self) -> bool:
+        age = self.age_days
+        return age is not None and age > PRICES_STALE_AFTER_DAYS
+
+
+def prices_path(project_root: Optional[Path] = None) -> Optional[Path]:
+    """The price table this project actually uses.
+
+    Two files can exist and they are not the same file: `distributor.prices_path` (default
+    `.dk/prices.yaml`, installed by `init`) and `.dk/distributor/prices.yaml`, which is what the
+    vendored `dkd` reads via `score.load_default_prices`. The configured one wins when present;
+    the vendored one is the fallback so a project that only has the vendored copy still gets a
+    freshness answer rather than silence.
+    """
+    root = project_root or Path.cwd()
+    configured = root / distributor_config(root)["prices_path"]
+    if configured.is_file():
+        return configured
+    vendored = root / ".dk" / "distributor" / "prices.yaml"
+    return vendored if vendored.is_file() else None
+
+
+def _as_date(value) -> Optional[date]:
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def prices_stamp(project_root: Optional[Path] = None) -> PricesStamp:
+    """Read the freshness of the price table without loading prices themselves."""
+    path = prices_path(project_root)
+    if path is None:
+        return PricesStamp(None, None, "missing")
+    try:
+        raw = yaml.safe_load(path.read_text()) or {}
+    except (yaml.YAMLError, OSError):
+        return PricesStamp(path, None, "missing")
+    if not isinstance(raw, dict):
+        return PricesStamp(path, None, "missing")
+
+    meta = raw.get("_meta")
+    synced = _as_date(meta.get("last_synced")) if isinstance(meta, dict) else None
+    if synced is not None:
+        return PricesStamp(path, synced, "last_synced")
+
+    # Never synced. The newest hand-typed row date is the most generous defensible answer:
+    # taking the OLDEST would report a file as ancient forever because of one stale row, and
+    # taking the newest still under-claims nothing — no row is fresher than this.
+    verified = [
+        d
+        for body in raw.values()
+        if isinstance(body, dict)
+        for d in (_as_date(body.get("last_verified")),)
+        if d is not None
+    ]
+    if verified:
+        return PricesStamp(path, max(verified), "last_verified")
+    return PricesStamp(path, None, "missing")
+
+
+def prices_age_days(project_root: Optional[Path] = None) -> Optional[int]:
+    """Days since the price table was last confirmed; None when nothing dates it.
+
+    THE INTERFACE `doctor` CONSUMES. Deliberately a plain int so a finding can be phrased
+    however `doctor` phrases findings, without importing this module's rendering.
+    """
+    return prices_stamp(project_root).age_days
+
+
+def prices_staleness_note(project_root: Optional[Path] = None) -> Optional[str]:
+    """One sentence when the prices are too old to quote from, else None."""
+    stamp = prices_stamp(project_root)
+    if not stamp.stale:
+        return None
+    origin = "synced" if stamp.source == "last_synced" else "hand-verified"
+    return (
+        f"prices last {origin} {stamp.when.isoformat()} ({stamp.age_days} days ago) — "
+        f"cost figures are quoted off stale rates"
+    )
+
+
+_LAST_SYNCED_LINE = re.compile(r"^(?P<indent>[ \t]*)last_synced:.*$", re.MULTILINE)
+
+_META_BLOCK = """
+# Written by `dkify distributor sync-models`. Read by `prices_age_days()`; anything past
+# {days} days is reported as stale wherever prices are used.
+_meta:
+  last_synced: {when}
+"""
+
+
+def stamp_prices_synced(
+    project_root: Optional[Path] = None, *, when: Optional[date] = None
+) -> Optional[Path]:
+    """Record that the price table was just synced. Returns the file written, or None.
+
+    Text surgery, not a YAML round-trip. `prices.yaml` is a hand-maintained file whose header
+    comment tells you which three pricing pages to refresh it from, with the pools separated by
+    comment banners. `yaml.safe_dump` would silently delete all of that the first time anyone
+    ran `sync-models`, which is a bad trade for one date field.
+    """
+    path = prices_path(project_root)
+    if path is None:
+        return None
+    stamp = (when or date.today()).isoformat()
+    text = path.read_text()
+    if _LAST_SYNCED_LINE.search(text):
+        text = _LAST_SYNCED_LINE.sub(
+            lambda m: f"{m.group('indent')}last_synced: {stamp}", text, count=1
+        )
+    else:
+        block = _META_BLOCK.format(days=PRICES_STALE_AFTER_DAYS, when=stamp)
+        text = text.rstrip("\n") + "\n" + block
+    path.write_text(text)
+    return path
+
+
+# ---------- dkd venv passthrough ----------
+
+
+def _dkd_binary(project_root: Optional[Path] = None) -> Optional[Path]:
+    block = distributor_config(project_root)
+    venv = (project_root or Path.cwd()) / block["venv_path"]
+    candidate = venv / "bin" / "dkd"
+    if candidate.exists():
+        return candidate
+    fallback = shutil.which("dkd")
+    return Path(fallback) if fallback else None
+
+
+def bootstrap_script(project_root: Optional[Path] = None) -> Path:
+    return (project_root or Path.cwd()) / BOOTSTRAP_SCRIPT_REL
+
+
+def _is_interactive() -> bool:
+    """Is a human present to answer a prompt?
+
+    A single seam so the offer-to-bootstrap branch is testable. `typer.confirm` on a closed or
+    piped stdin raises `Abort`, which would turn "no venv" into a stack trace in CI.
+    """
+    try:
+        return sys.stdin.isatty()
+    except (AttributeError, ValueError):  # detached or closed stream
+        return False
+
+
+def run_bootstrap(project_root: Optional[Path] = None) -> int:
+    """Run the vendored bootstrap script. Returns its exit code.
+
+    Output is NOT captured: the script builds a venv and pip-installs, which takes minutes, and
+    a silent minutes-long pause is indistinguishable from a hang.
+    """
+    root = project_root or Path.cwd()
+    script = bootstrap_script(root)
+    if not script.is_file():
+        console.print(
+            f"[red]{BOOTSTRAP_SCRIPT_REL} not found.[/red] "
+            "Run [cyan]dkify upgrade --distributor on[/cyan] to install it."
+        )
+        return 1
+    console.print(f"[cyan]bootstrapping[/cyan] {BOOTSTRAP_SCRIPT_REL} (this takes a minute) …")
+    return subprocess.run(["bash", str(script)], cwd=root).returncode
+
+
+def _bootstrap_hint(bootstrap: Optional[bool]) -> None:
+    """The failure that was the ONLY behaviour before bootstrap-on-demand existed."""
+    console.print(
+        "[red]dkd binary not found.[/red] "
+        f"Run [cyan]bash {BOOTSTRAP_SCRIPT_REL}[/cyan] to install the venv."
+    )
+    if bootstrap is None:
+        # Reached only in a non-TTY with no flag. Say how to ask for it without a prompt, so
+        # the next CI run can opt in rather than rediscovering this message.
+        console.print(
+            "[dim]non-interactive: pass --bootstrap to build it as part of this command.[/dim]"
+        )
+
+
+def ensure_dkd(
+    project_root: Optional[Path] = None, *, bootstrap: Optional[bool] = None
+) -> Optional[Path]:
+    """Resolve the `dkd` binary, bootstrapping first if that is wanted and possible.
+
+    `bootstrap` is deliberately tri-state:
+
+        True   build it, no questions — the non-interactive opt-in.
+        False  never build it; fail with the command, as before.
+        None   ask, if there is a TTY. Otherwise fail with the command. NOT "build it
+               anyway": a CI job that suddenly spends two minutes compiling a venv it never
+               asked for is a regression, however convenient it is on a laptop.
+    """
+    root = project_root or Path.cwd()
+    binary = _dkd_binary(root)
+    if binary:
+        return binary
+
+    if bootstrap is None:
+        if not _is_interactive():
+            _bootstrap_hint(bootstrap)
+            return None
+        console.print(f"[yellow]dkd venv is not bootstrapped[/yellow] ({BOOTSTRAP_SCRIPT_REL})")
+        bootstrap = typer.confirm("Build it now?", default=True)
+
+    if not bootstrap:
+        _bootstrap_hint(bootstrap)
+        return None
+
+    if run_bootstrap(root) != 0:
+        console.print("[red]bootstrap failed.[/red] Run the script by hand to see why.")
+        return None
+
+    binary = _dkd_binary(root)
+    if not binary:
+        # The script exited 0 and the binary still is not there — a broken vendored tree, not
+        # a missing venv. Naming the venv path is what separates those two for the reader.
+        block = distributor_config(root)
+        console.print(
+            f"[red]bootstrap reported success but no dkd binary is at {block['venv_path']}.[/red]"
+        )
+    return binary
+
+
+def _passthrough(
+    args: list[str],
+    project_root: Optional[Path] = None,
+    *,
+    bootstrap: Optional[bool] = None,
+) -> int:
+    binary = ensure_dkd(project_root, bootstrap=bootstrap)
+    if not binary:
+        return 1
+    proc = subprocess.run([str(binary), *args], cwd=project_root or Path.cwd())
+    return proc.returncode
+
+
+#: Shared by every command that forwards to the venv, so the flag reads the same everywhere.
+_BOOTSTRAP_OPTION = typer.Option(
+    None,
+    "--bootstrap/--no-bootstrap",
+    help="Build the dkd venv if absent (default: ask when interactive, fail otherwise).",
+)
+
+
+# ---------- dry-run cost estimate ----------
+#
+# WHAT THIS IS NOT. It is not a measurement. Nothing here has seen the task, the repository, or
+# a tokenizer; the token counts are an assumption stated on screen next to the number so the
+# figure is checkable rather than authoritative. What it IS is exact about everything it can be
+# exact about: the row set, the routing decision per row, and the price per alias all come from
+# the same code and the same files the real run uses.
+
+
+class EstimateUnavailable(RuntimeError):
+    """The estimate cannot be produced. The message is the sentence shown to the operator."""
+
+
+@dataclass(frozen=True)
+class TokenAssumption:
+    """Every guess in one object, so the renderer can print exactly what it used.
+
+    Defaults are a deliberately ordinary coding task: a few files of context in, a patch out.
+    They are round numbers because a round number reads as a stipulation and `7,431` reads as a
+    measurement.
+    """
+
+    prompt: int = 8_000
+    completion: int = 2_000
+    #: None → mirror `completion` on aliases declared `thinking: true`, 0 elsewhere. Reasoning
+    #: models bill hidden tokens nobody sees in the output; assuming zero of them is the single
+    #: easiest way to under-quote a run by half.
+    thinking: Optional[int] = None
+    attempts: int = 1
+    include_reviewer: bool = True
+
+    def for_alias(self, thinking_capable: bool) -> dict:
+        thinking = self.thinking
+        if thinking is None:
+            thinking = self.completion if thinking_capable else 0
+        return {"prompt": self.prompt, "completion": self.completion, "thinking": thinking}
+
+
+@dataclass(frozen=True)
+class TaskEstimate:
+    task_id: str
+    kind: str
+    predicate: str
+    impl_alias: Optional[str]
+    impl_usd: Optional[float]
+    reviewer_alias: Optional[str]
+    reviewer_usd: Optional[float]
+    #: Routing or reviewer-eligibility failure on THIS row. Recorded rather than raised: an
+    #: estimate that dies on row 40 because of one typo'd `[model:]` marker tells you less than
+    #: one that prices 39 rows and names the typo.
+    error: Optional[str] = None
+
+    @property
+    def total_usd(self) -> float:
+        return (self.impl_usd or 0.0) + (self.reviewer_usd or 0.0)
+
+
+@dataclass(frozen=True)
+class RunEstimate:
+    tasks_path: Path
+    rows: tuple
+    skipped_done: int
+    unpriced_aliases: tuple
+    stale_rows: tuple
+    routing_mode: str
+    budget_usd: Optional[float]
+    prices: PricesStamp
+    assumption: TokenAssumption
+
+    @property
+    def total_usd(self) -> float:
+        return sum(r.total_usd for r in self.rows)
+
+
+def _vendored_dkd(project_root: Path) -> SimpleNamespace:
+    """Import the routing/pricing modules straight out of the vendored source tree.
+
+    NOT out of the venv. The whole point of `--estimate` is to answer "what will this cost"
+    before committing to the run, and requiring a two-minute pip install first would put the
+    answer on the far side of the decision it informs. The modules reached here (`config`,
+    `tasks`, `router`, `registry`, `telemetry.report`) are stdlib + pyyaml only; `dkd.cli` and
+    `dkd.providers` are not, which is why they are imported one by one rather than via `dkd.cli`.
+    """
+    src = (project_root / VENDORED_SRC_REL).resolve()
+    if not (src / "dkd" / "router.py").is_file():
+        raise EstimateUnavailable(
+            f"no vendored dkd runtime at {VENDORED_SRC_REL} — "
+            "run `dkify upgrade --distributor on` first"
+        )
+
+    # A `dkd` left in sys.modules by an earlier project in this process would be imported again
+    # regardless of sys.path, and would estimate THIS project with THAT project's router. One
+    # CLI invocation never hits it; a test session or any long-lived host does.
+    cached = sys.modules.get("dkd")
+    if cached is not None:
+        cached_file = getattr(cached, "__file__", None)
+        cached_src = Path(cached_file).resolve().parent.parent if cached_file else None
+        if cached_src != src:
+            for name in [n for n in sys.modules if n == "dkd" or n.startswith("dkd.")]:
+                del sys.modules[name]
+
+    if str(src) not in sys.path:
+        sys.path.insert(0, str(src))
+    try:
+        from importlib import import_module
+
+        return SimpleNamespace(
+            config=import_module("dkd.config"),
+            tasks=import_module("dkd.tasks"),
+            router=import_module("dkd.router"),
+            registry=import_module("dkd.registry"),
+            report=import_module("dkd.telemetry.report"),
+        )
+    except ImportError as e:  # a half-vendored or newer-python-only tree
+        raise EstimateUnavailable(f"vendored dkd runtime is not importable: {e}") from e
+
+
+def _resolve_tasks_file(
+    project_root: Path, feature: Optional[str], tasks_file: Optional[Path]
+) -> tuple[Path, str]:
+    """Locate the tasks.md to price. Mirrors `dkd.cli._find_tasks_file`, including its refusal
+    to guess between two features — pricing the wrong feature's run is worse than an error."""
+    if tasks_file:
+        path = tasks_file if tasks_file.is_absolute() else project_root / tasks_file
+        if not path.is_file():
+            raise EstimateUnavailable(f"no tasks file at {path}")
+        return path, path.parent.name
+    specs = project_root / ".dk" / "specs"
+    if feature:
+        path = specs / feature / "tasks.md"
+        if not path.is_file():
+            raise EstimateUnavailable(f"no tasks.md at {path}")
+        return path, feature
+    candidates = sorted(specs.glob("*/tasks.md"))
+    if not candidates:
+        raise EstimateUnavailable(f"no tasks.md found under {specs}/*/")
+    if len(candidates) > 1:
+        names = ", ".join(c.parent.name for c in candidates)
+        raise EstimateUnavailable(
+            f"multiple features found ({names}); pass --feature to pick one"
+        )
+    return candidates[0], candidates[0].parent.name
+
+
+def estimate_run(
+    project_root: Path,
+    *,
+    feature: Optional[str] = None,
+    tasks_file: Optional[Path] = None,
+    assumption: Optional[TokenAssumption] = None,
+) -> RunEstimate:
+    """Price a `tasks.md` row by row through the real router and the real price table.
+
+    Skips rows already marked done, exactly as `dkd.agent.scheduler.plan_waves` does — the
+    estimate must describe the run you would actually get, not the one you would have got had
+    you started from scratch.
+    """
+    assumption = assumption or TokenAssumption()
+    dkd = _vendored_dkd(project_root)
+    block = distributor_config(project_root)
+
+    config_file = project_root / block["config_path"]
+    if not config_file.is_file():
+        raise EstimateUnavailable(f"no distributor config at {block['config_path']}")
+    try:
+        config = dkd.config.DistributorConfig.load(config_file)
+    except (dkd.registry.RegistryError, yaml.YAMLError) as e:
+        raise EstimateUnavailable(f"{block['config_path']}: {e}") from e
+
+    tasks_path, resolved_feature = _resolve_tasks_file(project_root, feature, tasks_file)
+    try:
+        tasks = dkd.tasks.load_tasks_md(tasks_path, feature=resolved_feature)
+    except dkd.tasks.TasksParseError as e:
+        raise EstimateUnavailable(f"{tasks_path}: {e}") from e
+
+    prices_file = prices_path(project_root)
+    prices = dkd.report.load_prices(prices_file) if prices_file else {}
+
+    rows: list[TaskEstimate] = []
+    unpriced: list[str] = []
+    stale: list[str] = []
+    skipped_done = 0
+
+    def _price(alias: str) -> Optional[float]:
+        """Cost of one call to `alias` under the assumption, or None when it has no price row."""
+        row = prices.get(alias)
+        if row is None:
+            if alias not in unpriced:
+                unpriced.append(alias)
+            return None
+        try:
+            thinking_capable = bool(config.registry.get(alias).thinking)
+        except dkd.registry.RegistryError:
+            thinking_capable = False
+        cost, is_stale = dkd.report.estimate_cost(
+            assumption.for_alias(thinking_capable), row
+        )
+        if is_stale and alias not in stale:
+            stale.append(alias)
+        return None if cost is None else cost * assumption.attempts
+
+    for task in tasks:
+        if task.done:
+            skipped_done += 1
+            continue
+        try:
+            decision = dkd.router.resolve(task, config)
+        except dkd.registry.RegistryError as e:
+            # Unknown alias in a `[model:...]` marker. Priced as zero and named in the table.
+            rows.append(
+                TaskEstimate(task.task_id, task.kind, "marker", None, None, None, None, str(e))
+            )
+            continue
+
+        reviewer_alias: Optional[str] = None
+        reviewer_usd: Optional[float] = None
+        error: Optional[str] = None
+        if assumption.include_reviewer:
+            try:
+                reviewer = dkd.router.resolve_reviewer(task, decision, config)
+                reviewer_alias = reviewer.alias
+                reviewer_usd = _price(reviewer_alias)
+            except dkd.registry.RegistryError as e:
+                # [FAMLY] or a missing reviewer route. The real run would REFUSE this task, so
+                # pricing a review here would invent spend on a call that cannot happen.
+                error = str(e)
+
+        rows.append(
+            TaskEstimate(
+                task_id=task.task_id,
+                kind=task.kind,
+                predicate=decision.predicate,
+                impl_alias=decision.alias,
+                impl_usd=_price(decision.alias),
+                reviewer_alias=reviewer_alias,
+                reviewer_usd=reviewer_usd,
+                error=error,
+            )
+        )
+
+    return RunEstimate(
+        tasks_path=tasks_path,
+        rows=tuple(rows),
+        skipped_done=skipped_done,
+        unpriced_aliases=tuple(unpriced),
+        stale_rows=tuple(stale),
+        routing_mode=config.routing.mode,
+        budget_usd=config.policy.budget_usd_per_run,
+        prices=prices_stamp(project_root),
+        assumption=assumption,
+    )
+
+
+def _fmt_usd(value: Optional[float]) -> str:
+    return "—" if value is None else f"${value:,.4f}"
+
+
+def render_estimate(estimate: RunEstimate, project_root: Path) -> None:
+    """Print the estimate, then everything it cannot know, in that order."""
+    a = estimate.assumption
+    try:
+        where = estimate.tasks_path.relative_to(project_root)
+    except ValueError:
+        where = estimate.tasks_path
+
+    table = Table(title=f"Estimated cost — {where}", show_lines=False)
+    table.add_column("Task", style="bold")
+    table.add_column("Kind")
+    table.add_column("Implementer")
+    table.add_column("Reviewer")
+    table.add_column("Est. USD", justify="right")
+    for row in estimate.rows:
+        if row.impl_alias is None:
+            reviewer = "[dim]—[/dim]"
+        elif row.reviewer_alias:
+            reviewer = row.reviewer_alias
+        elif row.error:
+            # The full message goes below the table. Inlining it reflows every column to
+            # accommodate a paragraph and the costs stop being readable at a glance.
+            reviewer = "[red]blocked[/red]"
+        else:
+            reviewer = "[dim]none[/dim]"
+        table.add_row(
+            row.task_id,
+            row.kind,
+            row.impl_alias or "[red]unroutable[/red]",
+            reviewer,
+            _fmt_usd(row.total_usd),
+        )
+    console.print(table)
+
+    console.print(f"[bold]Estimated total: {_fmt_usd(estimate.total_usd)}[/bold] "
+                  f"over {len(estimate.rows)} task(s)"
+                  + (f", {estimate.skipped_done} already done and skipped"
+                     if estimate.skipped_done else ""))
+    if estimate.budget_usd is not None:
+        verdict = (
+            "[green]within[/green]" if estimate.total_usd <= estimate.budget_usd
+            else "[red]OVER[/red]"
+        )
+        console.print(
+            f"policy.budget_usd_per_run = ${estimate.budget_usd:,.2f} → estimate is {verdict}"
+        )
+
+    blocked = [r for r in estimate.rows if r.error]
+    if blocked:
+        console.print(
+            "\n[bold red]These rows would not execute as configured[/bold red] "
+            "(their cost is understated — the blocked call is not priced):"
+        )
+        for row in blocked:
+            console.print(f"  [red]{row.task_id}[/red]  {row.error}")
+
+    # The honesty block. Every line here is a thing the number above does not know.
+    console.print("\n[bold]This is an estimate, not a measurement:[/bold]")
+    lines = [
+        f"token counts are ASSUMED, not counted: {a.prompt:,} prompt + {a.completion:,} "
+        f"completion per model call",
+        (
+            f"thinking-capable aliases are assumed to add {a.completion:,} reasoning tokens "
+            "per call"
+            if a.thinking is None
+            else f"{a.thinking:,} thinking tokens per call (--thinking-tokens)"
+        ),
+        (
+            f"one implementer call + one reviewer call per task, ×{a.attempts} attempt(s)"
+            if a.include_reviewer
+            else f"one implementer call per task, ×{a.attempts} attempt(s); reviewer excluded"
+        ),
+        "a real run takes SEVERAL tool-use turns per task and may escalate to a pricier "
+        "alias on failure — treat this as a floor, not a ceiling",
+    ]
+    if estimate.routing_mode != "static":
+        lines.append(
+            f"routing.mode is {estimate.routing_mode!r}: the live run consults the telemetry "
+            "leaderboard and may pick a different alias than shown here"
+        )
+    if estimate.unpriced_aliases:
+        lines.append(
+            "no price row (counted as $0): " + ", ".join(estimate.unpriced_aliases)
+        )
+    if estimate.stale_rows:
+        lines.append(
+            "price rows last verified >30 days ago: " + ", ".join(estimate.stale_rows)
+        )
+    note = prices_staleness_note(project_root)
+    if note:
+        lines.append(f"{note}; run `dkify distributor sync-models`")
+    elif estimate.prices.when:
+        lines.append(
+            f"prices {'synced' if estimate.prices.source == 'last_synced' else 'hand-verified'} "
+            f"{estimate.prices.when.isoformat()} ({estimate.prices.age_days} days ago)"
+        )
+    for line in lines:
+        console.print(f"  [dim]·[/dim] {line}")
+
+
+# ---------- commands ----------
+
+
+@distributor_app.command("enable")
+def cmd_enable(
+    session_start_hook: bool = typer.Option(
+        True,
+        "--session-start-hook/--no-session-start-hook",
+        help="Inject SessionStart hook into Claude settings on next upgrade.",
+    ),
+):
+    """Set distributor.mode=on in .dk/config.yaml."""
+    project_root = Path.cwd()
+    if not _config_path(project_root).exists():
+        console.print("[red].dk/config.yaml not found. Run dkify init first.[/red]")
+        raise typer.Exit(1)
+    set_distributor_config(
+        project_root,
+        mode="on",
+        session_start_hook=session_start_hook,
+    )
+    console.print("[green]distributor: on[/green]")
+
+
+@distributor_app.command("disable")
+def cmd_disable():
+    """Set distributor.mode=off (preserves config files)."""
+    project_root = Path.cwd()
+    if not _config_path(project_root).exists():
+        console.print("[red].dk/config.yaml not found.[/red]")
+        raise typer.Exit(1)
+    set_distributor_config(project_root, mode="off", session_start_hook=False)
+    console.print("[yellow]distributor: off[/yellow]")
+
+
+@distributor_app.command("status")
+def cmd_status(
+    brief: bool = typer.Option(False, "--brief", help="One-line digest (for SessionStart)."),
+):
+    """Show distributor configuration and runtime status."""
+    project_root = Path.cwd()
+    block = distributor_config(project_root)
+    mode = block.get("mode", "off")
+
+    if mode == "off":
+        if not brief:
+            console.print("[yellow]distributor: off[/yellow]")
+        return
+
+    providers = configured_providers(project_root)
+    aliases = configured_aliases(project_root)
+    missing = missing_env_vars(project_root)
+    binary = _dkd_binary(project_root)
+
+    stamp = prices_stamp(project_root)
+
+    if brief:
+        bits = [f"distributor: on ({len(aliases)} aliases, {len(providers)} providers)"]
+        if missing:
+            bits.append(f"missing env: {', '.join(missing)}")
+        if not binary:
+            bits.append("venv not bootstrapped")
+        if stamp.stale:
+            # Only when stale: the SessionStart line is read every session, and a freshness
+            # number that is fine is noise that trains people to skip the line.
+            bits.append(f"prices {stamp.age_days}d old")
+        console.print(" · ".join(bits))
+        return
+
+    table = Table(title="Distributor", show_lines=False)
+    table.add_column("Property", style="bold")
+    table.add_column("Value")
+    table.add_row("Mode", mode)
+    table.add_row("Providers", ", ".join(providers) or "(none)")
+    table.add_row("Aliases", str(len(aliases)))
+    table.add_row("Config", block["config_path"])
+    table.add_row("Venv", str(binary) if binary else "[red]not bootstrapped[/red]")
+    table.add_row(
+        "Missing env vars",
+        ", ".join(missing) if missing else "[green]all set[/green]",
+    )
+    table.add_row("Prices", _prices_cell(stamp))
+    console.print(table)
+    if not binary:
+        console.print(
+            f"[dim]bootstrap with[/dim] bash {BOOTSTRAP_SCRIPT_REL} "
+            "[dim]or[/dim] dkify distributor run --bootstrap"
+        )
+
+
+def _prices_cell(stamp: PricesStamp) -> str:
+    """The one-cell rendering of price freshness. Names the SOURCE, because "hand-verified" and
+    "synced" are different levels of trust and the operator should not have to guess which."""
+    if stamp.when is None:
+        return "[yellow]never synced[/yellow]"
+    origin = "synced" if stamp.source == "last_synced" else "hand-verified"
+    body = f"{origin} {stamp.when.isoformat()} ({stamp.age_days}d ago)"
+    if stamp.stale:
+        return f"[red]{body} — stale[/red]"
+    return body
+
+
+@distributor_app.command("check")
+def cmd_check():
+    """Validate distributor configuration and runtime."""
+    project_root = Path.cwd()
+    block = distributor_config(project_root)
+    issues: list[str] = []
+
+    if block.get("mode") == "off":
+        console.print("[dim]distributor mode is off — skipping checks[/dim]")
+        return
+
+    config_path = project_root / block["config_path"]
+    if not config_path.exists():
+        issues.append(f"missing {block['config_path']}")
+    else:
+        try:
+            data = yaml.safe_load(config_path.read_text()) or {}
+            if not data.get("providers"):
+                issues.append(f"{block['config_path']}: no providers configured")
+            if not data.get("models"):
+                issues.append(f"{block['config_path']}: no models configured")
+        except yaml.YAMLError as e:
+            issues.append(f"{block['config_path']}: invalid YAML ({e})")
+
+    venv_path = project_root / block["venv_path"]
+    if not venv_path.exists():
+        issues.append(f"venv not bootstrapped at {block['venv_path']}")
+
+    for env_var in missing_env_vars(project_root):
+        issues.append(f"env var unset: {env_var}")
+
+    note = prices_staleness_note(project_root)
+    if note:
+        issues.append(f"{note} — run `dkify distributor sync-models`")
+
+    if issues:
+        console.print("[yellow]distributor warnings:[/yellow]")
+        for issue in issues:
+            console.print(f"  · {issue}")
+        # Non-fatal — exit 0, mirrors mesh check semantics
+        return
+
+    console.print("[green]distributor: healthy[/green]")
+
+
+@distributor_app.command("route")
+def cmd_route(
+    task: str = typer.Option(..., "--task", "-t", help="Task description or [model:..] marker text."),
+    bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
+):
+    """Resolve which model would execute a task (no execution)."""
+    raise typer.Exit(_passthrough(["route", "--task", task], bootstrap=bootstrap))
+
+
+@distributor_app.command("allocate")
+def cmd_allocate(
+    feature: Optional[str] = typer.Option(None, "--feature", "-f", help="Feature directory under .dk/specs/"),
+    tasks_file: Optional[Path] = typer.Option(None, "--tasks", help="Path to tasks.md (overrides --feature)"),
+    bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
+):
+    """Auto-fill [model:..] markers across a tasks.md."""
+    args = ["allocate"]
+    if feature:
+        args.extend(["--feature", feature])
+    if tasks_file:
+        args.extend(["--tasks", str(tasks_file)])
+    raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
+
+
+@distributor_app.command("run")
+def cmd_run(
+    task_id: Optional[str] = typer.Option(None, "--task", "-t", help="Single task ID (e.g. T0042)"),
+    feature: Optional[str] = typer.Option(None, "--feature", "-f", help="Feature directory under .dk/specs/"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Print the plan without executing."),
+    estimate: bool = typer.Option(
+        False, "--estimate", help="Price the run through the router before spending anything."
+    ),
+    tasks_file: Optional[Path] = typer.Option(
+        None, "--tasks", help="Path to tasks.md (--estimate only)."
+    ),
+    prompt_tokens: int = typer.Option(
+        TokenAssumption.prompt, "--prompt-tokens", help="Assumed prompt tokens per call."
+    ),
+    completion_tokens: int = typer.Option(
+        TokenAssumption.completion,
+        "--completion-tokens",
+        help="Assumed completion tokens per call.",
+    ),
+    thinking_tokens: Optional[int] = typer.Option(
+        None,
+        "--thinking-tokens",
+        help="Assumed reasoning tokens per call (default: mirror completion on thinking models).",
+    ),
+    attempts: int = typer.Option(
+        1, "--attempts", help="Assumed attempts per task; escalation retries multiply cost."
+    ),
+    reviewer: bool = typer.Option(
+        True, "--reviewer/--no-reviewer", help="Include the reviewer pass in the estimate."
+    ),
+    bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
+):
+    """Dispatch a task or feature through the router."""
+    project_root = Path.cwd()
+    if estimate:
+        # Handled entirely in-process: no venv, no network, no spend. `--task` is ignored on
+        # purpose — pricing a single row is `route`'s job, and silently pricing the whole
+        # feature when someone asked for one task would be the wrong number.
+        try:
+            result = estimate_run(
+                project_root,
+                feature=feature,
+                tasks_file=tasks_file,
+                assumption=TokenAssumption(
+                    prompt=prompt_tokens,
+                    completion=completion_tokens,
+                    thinking=thinking_tokens,
+                    attempts=attempts,
+                    include_reviewer=reviewer,
+                ),
+            )
+        except EstimateUnavailable as e:
+            console.print(f"[red]cannot estimate:[/red] {e}")
+            raise typer.Exit(1) from e
+        render_estimate(result, project_root)
+        raise typer.Exit(0)
+
+    if tasks_file:
+        console.print("[red]--tasks is only supported with --estimate.[/red] Use --feature.")
+        raise typer.Exit(2)
+
+    args = ["run"]
+    if task_id:
+        args.extend(["--task", task_id])
+    if feature:
+        args.extend(["--feature", feature])
+    if dry_run:
+        args.append("--dry-run")
+    raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
+
+
+@distributor_app.command("report")
+def cmd_report(bootstrap: Optional[bool] = _BOOTSTRAP_OPTION):
+    """Show telemetry leaderboard and recent run cost summary."""
+    raise typer.Exit(_passthrough(["report"], bootstrap=bootstrap))
+
+
+@distributor_app.command("sync-models")
+def cmd_sync_models(
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON for tooling."),
+    bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
+):
+    """Probe each provider's /v1/models endpoint and report alias coverage."""
+    args = ["list-models"]
+    if json_out:
+        args.append("--json")
+    project_root = Path.cwd()
+    code = _passthrough(args, bootstrap=bootstrap)
+    if code == 0:
+        # Stamp only on success. A sync that failed against one provider leaves the table no
+        # fresher than it was, and a stamp is a claim that somebody looked.
+        stamped = stamp_prices_synced(project_root)
+        if stamped and not json_out:
+            # Silent under --json: that stream is parsed by tooling.
+            console.print(f"[dim]stamped last_synced in {stamped.name}[/dim]")
+    raise typer.Exit(code)
+
+
+@distributor_app.command("prune-telemetry")
+def cmd_prune_telemetry(
+    keep_days: int = typer.Option(30, "--keep-days", help="Keep run records newer than N days."),
+):
+    """Delete telemetry run records older than --keep-days."""
+    project_root = Path.cwd()
+    block = distributor_config(project_root)
+    runs_dir = project_root / block["telemetry_dir"] / "runs"
+    if not runs_dir.exists():
+        console.print(f"[dim]no telemetry dir at {runs_dir.relative_to(project_root)}[/dim]")
+        return
+    import time
+
+    cutoff = time.time() - (keep_days * 86400)
+    pruned = 0
+    for entry in runs_dir.iterdir():
+        if entry.is_file() and entry.stat().st_mtime < cutoff:
+            entry.unlink()
+            pruned += 1
+    console.print(f"[green]pruned {pruned} run records older than {keep_days} days[/green]")

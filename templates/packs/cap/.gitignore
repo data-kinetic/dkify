@@ -1,0 +1,4 @@
+# Executed originals — signed PDFs and their scans. Kept LOCAL: they carry signatures and
+# personal details, and the committed `ledgers/evidence.csv` proves which document backed a
+# figure without the document itself needing to be in the repo.
+data/

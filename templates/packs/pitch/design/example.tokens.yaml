@@ -1,0 +1,21 @@
+# Brand tokens — the single source for both renderers (pitchkit HTML + render_pptx).
+# The filename must match `config.yaml: brand` → `design/<brand>.tokens.yaml`.
+# Replace these with your confirmed brand values. Document-first, flat, board-ready is a safe default.
+
+colors:
+  primary:   "#1A2B4A"   # headings, table headers, cover (a deep, authoritative tone)
+  secondary: "#5B6B8C"   # sub-labels, metadata
+  accent:    "#C8702D"   # the SOLE emphasis driver (one per page)
+  neutral:   "#F6F7F9"   # page rests, table stripes
+  ink:       "#11151C"   # body text
+  surface:   "#FFFFFF"   # page
+  line:      "#E2E5EA"   # hairlines / borders
+
+fonts:
+  sans: "Public Sans"    # falls back to a clean system sans if not installed
+  mono: "IBM Plex Mono"  # falls back to a system monospace
+
+rounded: {sm: 4, md: 8, lg: 16}
+spacing: {2: 8, 4: 16, 6: 24, 8: 32}
+
+deck: {width: 1280, height: 720}   # 16:9 canvas

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/epi.schema.json",
+  "title": "Epi — addressable patient population (cited)",
+  "description": "One drug's addressable patient population for its primary treated indication, cited to a named authoritative public source (cited-or-GAP). Emitted by the epi-researcher agent contract via bin/cowork.py and consumed by bin/epi.py:population_agentic.",
+  "type": "object",
+  "required": [
+    "value",
+    "unit",
+    "source"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "indication": {
+      "type": "string",
+      "description": "the specific disease the population is for (cited) — the molecule's PRIMARY treated indication, or its largest single approved indication for a broad agent."
+    },
+    "value": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 2000000000,
+      "description": "addressable patients for the indication in the stated geography (cited). Plausible-count guard: >=1000 and <=2e9 — rejects both noise and an over-multiplied funnel."
+    },
+    "unit": {
+      "type": "string",
+      "enum": [
+        "patients"
+      ],
+      "description": "unit of `value`; always \"patients\" (the contract returns a patient count, never a dollar or rate figure)."
+    },
+    "basis": {
+      "type": "string",
+      "enum": [
+        "prevalence",
+        "annual incidence",
+        "diagnosed",
+        "treated"
+      ],
+      "description": "what the count measures (cited) — prefer diagnosed/treated over raw prevalence where the source distinguishes them. Consumer defaults to \"prevalence\" if omitted (GAP)."
+    },
+    "geography": {
+      "type": "string",
+      "description": "market the figure applies to (cited), e.g. \"US\" — never reuse one market's number for another. Consumer defaults to the requested market if omitted (GAP)."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 12,
+      "description": "named authoritative public source plus the figure as it states it (cited) — e.g. CDC/SEER/NCI/ACS/NIH for US, ECIS/Eurostat/IARC for EU. Named-source guard: >=12 chars; doubles as the displayed quote (truncated to 240 chars by the consumer)."
+    },
+    "year": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "year the source states the figure for (cited), or null/GAP when the source gives no year."
+    },
+    "label": {
+      "type": "string",
+      "enum": [
+        "CONSENSUS",
+        "CONFIRMED",
+        "ATTRIBUTED"
+      ],
+      "description": "provenance label (.ci/reference/provenance-labels.md). The agent uses CONSENSUS (cited public epidemiology); the filing substring path (epi.py:population_for) uses CONFIRMED; ATTRIBUTED for stated-but-unverified. Consumer defaults to CONSENSUS if omitted."
+    }
+  }
+}

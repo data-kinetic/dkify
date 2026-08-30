@@ -1,0 +1,114 @@
+# .dk-kw — Knowledge-work harness configuration
+# Read by the kw.* commands and the harness bash helpers. Edit freely;
+# changes take effect immediately. Replace every example value below with your
+# own (look for the `# TODO:` markers).
+
+name: kw-harness
+version: 0.1.0
+ai:
+  - claude
+
+# Identity used in document chrome (cover pages, headers).
+org:
+  name: Example Org
+  owner: Example Owner
+  owner_email: owner@example.com
+  as_of: '2026-01-01'
+
+# Optional: a local dataset copied into a track (self-contained, never linked
+# at runtime). Use this when a track is built from structured data you keep on
+# disk (a spreadsheet, an export, a model). Leave empty if you have none.
+# TODO: point `path` at your dataset directory, or delete this block.
+dataset:
+  path: ./data/example-dataset
+  files_glob: '*.csv'
+  notes_glob: '*.md'
+
+# Tracks = the output document folders this harness populates.
+# Each track is built from `templates/` and references one `brand` (below).
+# TODO: replace these two example tracks with your own. Add as many as you need.
+tracks:
+  - id: handbook
+    dir: handbook
+    title: Team handbook (reference docs)
+    brand: primary
+  - id: dataset-report
+    dir: dataset-report
+    title: Dataset report (structured-data track)
+    brand: primary
+    # `kw.captable` refreshes a structured-data track like this one from `dataset`.
+
+# Source systems searched by kw.discover (via connected MCP servers).
+# All access is READ-ONLY. Set `enabled: false` to skip a system.
+sources:
+  gmail:
+    enabled: true
+    mcp: gmail        # logical MCP server (wired by the pack manifest `requires.mcp`)
+  gdrive:
+    enabled: true
+    mcp: gdrive
+  # TODO: add other read-only sources here (e.g. an exported folder on disk):
+  # local:
+  #   enabled: true
+  #   note: Files already on disk under data/.
+
+# Canonical figures — the numbers that recur across tracks live ONCE here and
+# in design/FACTS.md, reconciled by the design lint's `drift` rule so the tracks
+# can never quietly disagree. Use this for any shared, must-match values
+# (totals, counts, key dates). Leave empty if your tracks share no figures.
+# TODO: replace with your own canonical figures (and mirror them in FACTS.md).
+figures:
+  example:
+    headline_count: 100
+    target_total_usd: 1000000
+
+# Design layer — DESIGN.md format (github.com/google-labs-code/design.md).
+# Multi-brand: each brand is its own visual system; tracks pick one by id.
+# `facts` = the canonical-figures ledger reconciled against `figures:` above.
+design:
+  brands:
+    primary: design/brands/primary.DESIGN.md   # the one example brand shipped with the pack
+    # TODO: add more brands as needed, e.g.:
+    # secondary: design/brands/secondary.DESIGN.md
+  default_brand: primary
+  facts_file: design/FACTS.md
+  export_dir: design/dist
+  section_order:   # canonical order enforced on each brand file
+    - Overview
+    - Colors
+    - Typography
+    - Layout
+    - Elevation & Depth
+    - Shapes
+    - Components
+    - Do's and Don'ts
+  # FACTS token -> config.yaml key the `drift` rule reconciles it against.
+  # TODO: map each shared figure in FACTS.md to its source key under `figures:`.
+  reconcile:
+    - example.headline_count <- figures.example.headline_count
+    - example.target_total_usd <- figures.example.target_total_usd
+
+# Contact-tracking roster — the INPUT to kw.contacts + kw.comms.
+# One entry per person/entity you correspond with. `search_terms` are Gmail
+# queries. Unknown details = [] (kw.comms may discover them). category is free
+# text you group by (e.g. partner | customer | vendor | advisor).
+# TODO: replace these two examples with your real contacts.
+contacts:
+  - slug: example-contact
+    name: Example Contact
+    category: partner
+    entity: Example Partner Co
+    emails: [contact@example.com]
+    search_terms:
+      - '"Example Contact" OR "Example Partner Co"'
+      - from:contact@example.com
+  - slug: another-contact
+    name: Another Contact
+    category: vendor
+    entity: Example Vendor Inc
+    emails: []                 # [NEEDS SOURCE] — kw.comms may surface from threads
+    search_terms: ['"Another Contact" OR "Example Vendor"']
+
+privacy:
+  commit_data: true   # whether to commit populated docs + copied data (private repo)
+  commit_comms: true  # commit comms summaries + contact details; NEVER raw email bodies (cite thread IDs)

@@ -1,0 +1,151 @@
+"""Dataclasses for telemetry records (Run, GateResult, ReviewerVerdict, BenchCell).
+
+Mirror of contracts/run-record-schema.json and contracts/reviewer-verdict-schema.json.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+Outcome = Literal[
+    "done",
+    "gate_failed",
+    "reviewer_rejected",
+    "budget_halt",
+    "timeout",
+    "reviewer_unavailable",
+    "model_error",
+    "sandbox_violation",
+    "conflict",
+    "stuck_loop",  # 003: streak detector fired before max_turns
+]
+
+
+@dataclass(frozen=True)
+class ModelRef:
+    alias: str
+    id: str
+    provider: str
+
+
+@dataclass
+class ToolCallRecord:
+    name: str
+    ms: int
+    ok: bool
+
+
+@dataclass
+class TokenUsage:
+    prompt: int = 0
+    completion: int = 0
+    thinking: int = 0
+    total: int = 0
+
+
+@dataclass
+class GateResult:
+    name: str
+    command: str
+    exit_code: int
+    elapsed_ms: int
+    stdout_tail: str = ""
+    stderr_tail: str = ""
+
+
+@dataclass
+class ReviewerVerdict:
+    model: str
+    score: int
+    approved: bool
+    blockers: list[str] = field(default_factory=list)
+    nits: list[str] = field(default_factory=list)
+    raw_response_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.score <= 5:
+            raise ValueError(f"score must be 1..5, got {self.score}")
+        if self.approved and (self.blockers or self.score <= 2):
+            raise ValueError("approved=True requires no blockers and score>=3")
+
+
+@dataclass
+class Run:
+    run_id: str
+    task_id: str
+    feature: str
+    model: ModelRef
+    started_at: datetime
+    ended_at: datetime
+    turns: int
+    tool_calls: list[ToolCallRecord]
+    tokens: TokenUsage
+    files_touched: list[str]
+    gates: list[GateResult]
+    outcome: Outcome
+    cost_estimate_usd: float | None = None
+    cost_is_stale: bool = False
+    reviewer: ReviewerVerdict | None = None
+    commit_sha: str | None = None
+    # 002-allocator: escalation linkage. Defaults keep 001 records valid.
+    escalation_attempt: int = 0  # 0 = first/only attempt; 1+ = retry
+    superseded_by: str | None = None  # run_id of the next attempt, if any
+
+    def to_json_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        d["started_at"] = self.started_at.isoformat()
+        d["ended_at"] = self.ended_at.isoformat()
+        return d
+
+
+@dataclass
+class BenchCell:
+    case_id: str
+    model_alias: str
+    outcome: Literal["pass", "partial", "fail", "error", "unrunnable"]
+    latency_s: float
+    tokens: TokenUsage
+    transcript_path: str
+    worktree_path: str
+    cost_estimate_usd: float | None = None
+
+
+def utc_now() -> datetime:
+    return datetime.now(tz=UTC)
+
+
+def make_run_id(task_id: str, alias: str, *, when: datetime | None = None) -> str:
+    """Build a slash-safe run_id like '2026-04-29T20-00-11Z-T012-7f3a2c1b'.
+
+    Encodes the alias as a short SHA-256 hash so [NOMDL] holds even when the
+    run_id appears in commit messages / filenames. The full alias still lives
+    in the `model` field of the run record.
+    """
+    import hashlib
+
+    ts = (when or utc_now()).strftime("%Y-%m-%dT%H-%M-%SZ")
+    alias_hash = hashlib.sha256(alias.encode("utf-8")).hexdigest()[:8]
+    return f"{ts}-{task_id}-{alias_hash}"
+
+
+# --- 003-cheap-success additions ---
+
+
+@dataclass(frozen=True)
+class PriorAttemptSummary:
+    """Distilled feedback from one prior escalation attempt, passed forward
+    so the next attempt's user prompt can include 'What went wrong'.
+
+    `blockers` carries the reviewer's blocker list when the attempt was
+    `reviewer_rejected`; otherwise empty.
+    `top_error_pattern` is the most-frequent canonical signature from the
+    stuck-loop or model_error path; None when not applicable.
+    """
+
+    attempt_index: int  # 1-indexed; chronological
+    alias: str
+    outcome: Outcome
+    blockers: tuple[str, ...] = ()
+    top_error_pattern: str | None = None

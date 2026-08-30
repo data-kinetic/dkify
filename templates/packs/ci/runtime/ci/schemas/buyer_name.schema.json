@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/buyer_name.schema.json",
+  "title": "Named buyer record",
+  "description": "One named commercial decision-maker in a target's sell-to graph (analysis/buyers.json), as emitted by buyer.py and consumed by validate.check_buyers + stages.buyers.",
+  "type": "object",
+  "required": [
+    "name",
+    "role",
+    "source"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Full name of the decision-maker, substring-verified against the cited filing/page (cited-or-GAP; never fabricated)."
+    },
+    "role": {
+      "type": "string",
+      "description": "Exact title as written in the source (e.g. Chief Commercial Officer); for an unnamed operational persona this is the parameterized role label."
+    },
+    "tier": {
+      "type": "string",
+      "description": "Buying tier — operational (brand/regional commercial lead, most reachable), strategic (senior officer), or economic (sitting CEO). Drives sell-to ordering."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Public source that names this person (SEC filing/accession or IR leadership page), or the persona-basis string when named is false (GAP rather than an invented citation)."
+    },
+    "linkedin": {
+      "type": "string",
+      "description": "LinkedIn people-SEARCH URL constructed from name + company (never a guessed profile id); GAP if no basis."
+    },
+    "named": {
+      "type": "boolean",
+      "description": "True when the person is a real cited individual; false for a role-based persona standing in where no public people-data source names the operational lead."
+    }
+  }
+}

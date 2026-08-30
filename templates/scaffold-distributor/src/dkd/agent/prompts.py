@@ -1,0 +1,138 @@
+"""System-prompt assembly. Pulls verbatim from .dk/memory/principles.md."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+from dkd.tasks import Task
+from dkd.telemetry.schema import PriorAttemptSummary
+
+SENTINEL = "<<DKD_COMPLETE>>"
+
+
+def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
+    """Render the 'What went wrong on prior attempts' section. Empty string
+    when prior is empty (no header rendered, per FR-014)."""
+    if not prior:
+        return ""
+    lines: list[str] = ["## What went wrong on prior attempts", ""]
+    for p in sorted(prior, key=lambda x: x.attempt_index):
+        # FR-024: chronological order. FR-013: blockers as numbered sub-list,
+        # no score/nits/raw_response_id. When no blockers, render top error.
+        lines.append(
+            f"### Attempt {p.attempt_index} — alias `{p.alias}` → outcome={p.outcome}"
+        )
+        if p.blockers:
+            lines.append("Reviewer blockers:")
+            for i, b in enumerate(p.blockers, start=1):
+                lines.append(f"{i}. {b}")
+        elif p.top_error_pattern:
+            lines.append(f"Top tool-error pattern: `{p.top_error_pattern}`")
+        else:
+            lines.append("(no specific blockers; reviewer simply rejected)")
+        lines.append("")
+    lines.append(
+        "Address these issues directly. If a prior attempt was stuck on a tool, "
+        "consider trying a different tool (e.g. str_replace_editor instead of "
+        "apply_patch) for that change."
+    )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+_INSTRUCTIONS = """\
+You are dkd, an automated coding agent that executes one dk task end-to-end.
+
+Operating rules:
+1. Make only the changes required to complete the assigned task — no speculative refactors.
+2. Use the provided tools to inspect and modify the repo:
+   - read_file, list_dir, grep — discovery
+   - apply_patch — multi-line / structural edits via unified diff
+   - str_replace_editor — single-line / block replacements via exact-string match;
+     PREFER THIS for small edits where exact quoting is easier than diff math
+   - run_bash — shell commands (sandboxed; network egress and remote-pushing
+     git operations are denied by the dispatcher's denylist policy)
+   When apply_patch fails twice on the same hunk, switch to str_replace_editor for
+   that change; quote a unique block from the file you just read.
+3. When you believe the task is complete and all relevant tests pass, emit a final assistant
+   message containing the literal sentinel `{sentinel}` on its own line. Do not call further
+   tools after the sentinel.
+4. Stay inside the repo root. Do not push to any remote. Do not modify .git/, .env*, or
+   .dk/telemetry/ directly.
+5. The verification gate runs after you emit the sentinel: ruff, mypy, pytest, and an
+   independent reviewer. If any fail, the run is rolled back. Make sure your changes pass.
+6. Do not include any LLM model name (yours or others) in code, comments, commit messages,
+   or generated text.
+"""
+
+
+def system_prompt(task: Task, *, principles_path: Path | str | None = None) -> str:
+    project_principles = ""
+    if principles_path is not None:
+        try:
+            project_principles = Path(principles_path).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            project_principles = ""
+
+    parts = [
+        _INSTRUCTIONS.format(sentinel=SENTINEL),
+        "",
+        "## Project principles (verbatim)",
+        project_principles or "(no principles.md present)",
+        "",
+        "## Task",
+        f"id: {task.task_id}",
+        f"feature: {task.feature}",
+        f"phase: {task.phase_label}",
+        f"kind: {task.kind}",
+    ]
+    if task.story_label:
+        parts.append(f"story: {task.story_label}")
+    if task.file_paths:
+        parts.append("files referenced: " + ", ".join(task.file_paths))
+    parts += ["", "## Description", task.description]
+    return "\n".join(parts) + "\n"
+
+
+def reviewer_prompt(
+    task: Task,
+    diff: str,
+    gate_summary: str,
+    *,
+    principles_path: Path | str | None = None,
+    transcript_summary: str | None = None,
+) -> str:
+    """Reviewer-side instruction. The reviewer must return strict JSON with fields:
+    {model, score (1-5), approved (bool), blockers: [string], nits: [string]}.
+
+    003 addition: when `transcript_summary` is non-empty, include it in a
+    "## Execution transcript" section so the reviewer can verify operational
+    acceptance criteria (e.g., a `cat` confirmation step) without rejecting
+    work for lack of evidence.
+    """
+    project_principles = ""
+    if principles_path is not None:
+        try:
+            project_principles = Path(principles_path).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            project_principles = ""
+
+    parts = [
+        "You are an independent reviewer for an automated coding run. Judge the diff "
+        "below strictly against the task's acceptance criteria and the project "
+        "principles. Reject if the work is incomplete, introduces regressions, or "
+        "violates principles. Return STRICT JSON only with fields: model, score "
+        "(1-5), approved (bool), blockers (array of strings), nits (array of strings). "
+        "Approved=true requires no blockers AND score>=3.",
+        "",
+        f"## Project principles (verbatim)\n{project_principles or '(none)'}",
+        "",
+        f"## Task\n{task.task_id} ({task.phase_label}): {task.description}",
+        "",
+        f"## Gate summary\n{gate_summary}",
+    ]
+    if transcript_summary:
+        # Per FR-018, only render the section header when content is non-empty.
+        parts.extend(["", f"## Execution transcript\n{transcript_summary}"])
+    parts.extend(["", f"## Diff\n```diff\n{diff}\n```"])
+    return "\n".join(parts) + "\n"

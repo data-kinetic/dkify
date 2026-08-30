@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dk-runtime"
+version = "0.1.0"
+description = "Shared runtime base for dkify domain packs — config, DB, facts ledger, report, paths, services resolution."
+requires-python = ">=3.9"
+dependencies = [
+    "PyYAML>=6.0",
+    "SQLAlchemy>=2.0",
+    "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg2-binary>=2.9"]
+
+# `dk_shared` is the compatibility shim for the previous package name — see its docstring.
+# Shipped so an editable install keeps a project's existing `from dk_shared...` imports
+# working through one release; drop it from this list when the shim is removed.
+[tool.hatch.build.targets.wheel]
+packages = ["dk_runtime", "dk_shared"]

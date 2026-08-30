@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/loe-settlement.schema.json",
+  "title": "loe-settlement — settlement-adjusted US generic-entry dates (per drug, batch map)",
+  "description": "Batch map: each KEY is a drug brand exactly as supplied to the extractor; each value is that drug's settlement-adjusted US generic/biosimilar entry date + a verbatim filing substring. Emitted by the LOE Settlement Extractor (.ci/agents/loe-settlement-extractor.md) via cowork.run over the routed 10-K/20-F window in bin/loesettle.py; the caller re-verifies each quote (substring + year-in-quote) and stamps the source/label before pinning to enrichment/loe_settlements.json. A drug whose settled US date is not disclosed is omitted entirely (GAP).",
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "required": ["date", "quote"],
+    "additionalProperties": false,
+    "properties": {
+      "date": {
+        "type": "string",
+        "pattern": "^20[2-4]\\d-\\d{2}$",
+        "description": "the US minimum-market-exclusivity / settled generic-entry date as YYYY-MM (YYYY-01 when only a year is disclosed); the 4-digit year MUST appear verbatim inside `quote`. Only used downstream when later than the Orange-Book patent expiry."
+      },
+      "quote": {
+        "type": "string",
+        "minLength": 4,
+        "description": "verbatim substring lifted character-for-character from the filing window, containing BOTH the drug name and that US exclusivity year (the table row or the prose sentence); the caller re-verifies it is a literal substring of the filing and >= 10 normalized chars (bin/loesettle._verify). source + label (CONFIRMED) are stamped by the caller, not the model."
+      }
+    }
+  }
+}

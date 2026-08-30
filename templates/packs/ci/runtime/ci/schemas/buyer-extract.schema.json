@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/buyer-extract.schema.json",
+  "title": "buyer-extract — named executives lifted from a filing's officer section",
+  "description": "The raw EXTRACTION the Buyer Finder (.ci/agents/buyer-finder.md) emits via cowork.run over the executive-officers window of a 10-K/20-F/DEF 14A in bin/buyer.buyers_agentic: the named executive officers and senior commercial/medical leaders a vendor would sell decision-intelligence to, each grounded in a verbatim quote carrying BOTH the person's name AND title. This is the candidate list, NOT the final buyer record — the deterministic producer substring-verifies each name + quote, runs the denylist, assigns tier/decision_driver, dedupes the CEO, and builds the LinkedIn search URL (buyer_name.schema.json). A window naming no qualifying officer yields an empty list (GAP).",
+  "type": "object",
+  "required": ["people"],
+  "additionalProperties": false,
+  "properties": {
+    "people": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["name", "title", "quote"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "the person's full name copied as written; the caller re-verifies it is a substring of the filing and that the surname appears inside `quote`. Include the CEO, a President of a division/region/business, and any Chief Commercial/Marketing/Medical/Strategy/Operating/Scientific Officer or commercial EVP/SVP; exclude non-officer directors, lawyers/secretaries, and the CFO unless no commercial officer is named."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "the person's exact title as written in the filing (e.g. 'Chief Commercial Officer', 'President, U.S.'); never paraphrased or inferred."
+          },
+          "quote": {
+            "type": "string",
+            "minLength": 1,
+            "description": "verbatim substring lifted character-for-character from the filing that contains BOTH the full name AND the title; the caller reduces it to the clause naming THIS person and drops anyone it cannot ground (bin/buyer.buyers_agentic). source + tier + linkedin are stamped by the caller."
+          }
+        }
+      }
+    }
+  }
+}

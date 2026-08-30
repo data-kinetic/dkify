@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/successor.schema.json",
+  "title": "Successor record",
+  "description": "One same-sponsor next-generation molecule advancing to carry a target's franchise past its loss-of-exclusivity cliff. Structurally a competitor record with kind=successor; produced by .ci/bin/successor.py find() (10-K/20-F + ClinicalTrials.gov, cross-confirmed, every record cited), pinned to .ci/run/enrichment/successors.json, merged into competitors.jsonl, and validated by .ci/bin/validate.py.",
+  "type": "object",
+  "required": [
+    "phase",
+    "source"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "molecule": {
+      "type": "string",
+      "description": "Successor molecule name in the fixture/legacy competitor shape; consumers read comp_molecule OR molecule. Live successor.py output uses comp_molecule instead."
+    },
+    "comp_molecule": {
+      "type": "string",
+      "description": "Successor molecule / compound name as emitted by the live producer (e.g. 'milvexian'). Capped at 60 chars by the producer."
+    },
+    "kind": {
+      "const": "successor",
+      "description": "Record discriminator; always the literal 'successor' (distinguishes from kind=competitor in the merged competitor set)."
+    },
+    "sponsor": {
+      "type": "string",
+      "description": "Originator company, with a ' (co-dev w/ <lead>)' suffix appended when the CT.gov role is collaborator (a co-developed JV rather than wholly owned)."
+    },
+    "phase": {
+      "type": "string",
+      "description": "Clinical phase as stated in the filing or derived from the confirming CT.gov trial (e.g. 'Ph3', 'Approved / on-market', 'pipeline'). Required."
+    },
+    "moa": {
+      "type": "string",
+      "description": "Mechanism of action if stated in the filing, else empty string (GAP)."
+    },
+    "indication": {
+      "type": "string",
+      "description": "Indication / conditions as stated in the filing, falling back to the CT.gov trial conditions, else empty string (GAP)."
+    },
+    "trial_ids": {
+      "type": "string",
+      "description": "Confirming ClinicalTrials.gov NCT id when CT.gov corroborated the asset, else empty string (filing-only, GAP)."
+    },
+    "threat": {
+      "type": "string",
+      "enum": [
+        "H",
+        "M",
+        "L"
+      ],
+      "description": "Threat level derived from phase: H for Ph3/filed/approved, otherwise M (L is only used in the competitor pass)."
+    },
+    "relevance": {
+      "type": "string",
+      "description": "Human-readable ownership + scope label, e.g. 'own pipeline / same class/indication' or 'co-developed pipeline (JV) / same indication (different class)'; class/indication agreement is data-driven and GAP-flagged when unverifiable."
+    },
+    "same_class_indication": {
+      "type": "boolean",
+      "description": "True only when the candidate is a verified same-class AND same-indication successor (both MoA-class and indication agreement confirmed against the target). Emitted by the live producer."
+    },
+    "codev_jv": {
+      "type": "boolean",
+      "description": "True when the asset is co-developed (CT.gov role=collaborator with a different lead sponsor) rather than wholly owned. Emitted by the live producer."
+    },
+    "confirmed_by": {
+      "type": "array",
+      "description": "Sources that confirmed this successor; '10-K/20-F' and/or 'CT.gov'. A record confirmed by BOTH is highest-confidence and ranked first.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "10-K/20-F",
+          "CT.gov"
+        ]
+      }
+    },
+    "sponsor_role": {
+      "type": "string",
+      "enum": [
+        "lead",
+        "collaborator",
+        "filing-only"
+      ],
+      "description": "Originator's role in the confirming CT.gov trial: 'lead' or 'collaborator', or 'filing-only' when only the filing named the asset (no CT.gov confirmation)."
+    },
+    "filing_quote": {
+      "type": "string",
+      "description": "Verbatim substring lifted character-for-character from the 10-K/20-F that names the compound (substring-verified; HTML entities stripped; truncated to 240 chars). The citation backing a filing-sourced successor."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Citation string, ' + '-joined when multi-sourced (e.g. '<TICKER> SEC 10-K <accession> + ClinicalTrials.gov <NCT>'). Required and never empty (0 uncited claims)."
+    },
+    "label": {
+      "const": "CONFIRMED",
+      "description": "Provenance label; always 'CONFIRMED' — an unverifiable name is dropped by the producer rather than emitted."
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "molecule"
+      ]
+    },
+    {
+      "required": [
+        "comp_molecule"
+      ]
+    }
+  ]
+}

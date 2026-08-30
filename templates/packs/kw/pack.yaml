@@ -1,0 +1,18 @@
+name: kw
+slug: kw
+summary: Source discovery, design system, documents
+description: Knowledge-work harness — source discovery, multi-brand design system, and template-driven document population.
+commands:
+  - { name: kw.discover, description: "Discover source documents across connected systems (Gmail/Drive) and record where each lives — or that it's missing." }
+  - { name: kw.design, description: "Build, lint, and export the multi-brand design system: per-brand DESIGN.md visual systems + a canonical-figures FACTS ledger." }
+  - { name: kw.populate, description: "Populate a document track's folder from templates plus discovered data. Idempotent; every doc derives from a template." }
+  - { name: kw.captable, description: "Refresh a structured-data track — re-copy its source dataset and regenerate its snapshot/summary docs. A focused wrapper over kw.populate." }
+  - { name: kw.validate, description: "The consistency gate — check every populated doc against its template, lint the design system, reconcile figures, confirm provenance." }
+  - { name: kw.swarm, description: "Populate all tracks in parallel (one worker per track, disjoint folders), then run the validation gate." }
+  - { name: kw.contacts, description: "Build/refresh a master contact list from the config roster, enriched with per-contact data and last-contact dates." }
+  - { name: kw.comms, description: "Review a contact's correspondence in Gmail (read-only) and maintain a comms log with extracted commitments and action items." }
+requires:
+  services: []
+  env: []
+  mcp: [gmail, gdrive]   # source discovery uses Gmail + Drive (read-only)
+runtime: {}

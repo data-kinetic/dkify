@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/universe-entry.schema.json",
+  "title": "Universe entry — the admission record appended to universe.pipeline.json",
+  "description": "The admission contract target_add guarantees for a molecule it adds to run/discovered/universe.pipeline.json. Permissive on extra properties (downstream stages add many fields); asserts the identity + admission fields. Cited-or-GAP: a molecule with no substring-verified revenue is admission='gap_unranked' with a gap_reason and carries no fabricated revenue figure. Idempotency key = (ticker upper, molecule normalized).",
+  "type": "object",
+  "required": [
+    "company",
+    "ticker",
+    "molecule",
+    "brand",
+    "admission"
+  ],
+  "properties": {
+    "company": {
+      "type": "string",
+      "description": "Presentable parent company name."
+    },
+    "ticker": {
+      "type": "string",
+      "description": "SEC ticker (uppercase) — part of the idempotency key. Empty for an unlisted company (admitted GAP/unranked)."
+    },
+    "molecule": {
+      "type": "string",
+      "description": "INN (normalized) — part of the idempotency key."
+    },
+    "brand": {
+      "type": "string",
+      "description": "Trade name."
+    },
+    "hq_country": {
+      "type": "string",
+      "description": "Headquarters country (drives the geo filter)."
+    },
+    "therapeutic_area": {
+      "type": "string",
+      "description": "Therapeutic area; 'Unclassified' until classify backfills it."
+    },
+    "loe_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Absolute cliff month (YYYY-MM) from the Orange-Book Drug-Substance patent; null when GAP (e.g. biologic/Purple Book or unresolved)."
+    },
+    "loe_months": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Months to LOE recomputed from loe_date against as_of; null when GAP."
+    },
+    "loe_source": {
+      "type": "string",
+      "description": "Provenance of the cliff date (e.g. 'FDA Orange Book DS patent 2026-11-01')."
+    },
+    "filing": {
+      "type": "object",
+      "description": "The SEC filing the revenue was substring-verified from. Empty object {} when revenue is GAP — never carries a fabricated extraction.",
+      "properties": {
+        "form": {
+          "type": "string"
+        },
+        "accession": {
+          "type": "string"
+        },
+        "fiscal_year": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source_excerpt": {
+          "type": "string"
+        },
+        "extraction": {
+          "type": "object",
+          "required": [
+            "value_musd",
+            "quote"
+          ],
+          "properties": {
+            "value_musd": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000,
+              "description": "Worldwide product revenue in $M — must appear inside quote (substring-verified)."
+            },
+            "unit": {
+              "type": "string"
+            },
+            "quote": {
+              "type": "string",
+              "minLength": 4,
+              "description": "Verbatim substring from the filing containing the figure."
+            }
+          }
+        }
+      }
+    },
+    "competitors": {
+      "type": "array",
+      "description": "Competitor/successor rows (cited); may be empty.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "admission": {
+      "type": "string",
+      "enum": [
+        "ranked",
+        "gap_unranked"
+      ],
+      "description": "ranked = substring-verified revenue present, eligible for ranking; gap_unranked = no verifiable revenue, carries gap_reason and is NOT ranked (never fabricated)."
+    },
+    "gap_reason": {
+      "type": "string",
+      "description": "Required when admission='gap_unranked': why revenue could not be verified (e.g. 'revenue not separately disclosed in 20-F', 'private / non-SEC-filer')."
+    }
+  }
+}

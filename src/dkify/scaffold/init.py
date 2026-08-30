@@ -1,0 +1,906 @@
+"""dkify init — Initialize a DK project."""
+
+import os
+import shutil
+import stat
+import subprocess
+from importlib import resources
+from pathlib import Path
+
+import typer
+import yaml
+from rich.console import Console
+from rich.table import Table
+
+from dkify.agents import INTEGRATIONS
+# Shipped mesh defaults live in `dkify.mesh` and are imported, never restated. `mesh_config()`
+# defaults every key it reads, so a config that omits them behaves identically — but the whole
+# point of writing them into the scaffolded `mesh:` block is discoverability, and a block that
+# advertised a *different* default from the one the code applies would be worse than silence.
+# `dkify.mesh` imports nothing from `dkify`, so this cannot cycle.
+from dkify.mesh import DEFAULT_GH_REMOTE, DEFAULT_HANDOFF_EXPIRY_DAYS
+
+console = Console()
+
+# Command template metadata: (name, description)
+COMMANDS = [
+    ("dk.constitution", "Establish project context, conventions, and quality standards."),
+    ("dk.specify", "Generate a feature specification from a brief or description."),
+    ("dk.clarify", "Detect and resolve ambiguities in a specification."),
+    ("dk.plan", "Create a technical implementation plan from a specification."),
+    ("dk.tasks", "Generate a dependency-ordered task breakdown from a plan."),
+    ("dk.stage", "Group a big tasks.md into atomic, PR-sized stages with entry/exit gates, and maintain a stage-status.md checkpoint file across sessions. Runs between /dk.tasks and /dk.implement."),
+    ("dk.implement", "Execute implementation tasks from the task list."),
+    ("dk.analyze", "Cross-artifact consistency audit for specs, plans, and tasks."),
+    ("dk.checklist", "Generate a pre-merge verification checklist."),
+    ("dk.taskstoissues", "Convert tasks.md entries into GitHub issues."),
+    ("dk.auto", "Autonomously run the full DK pipeline (specify -> clarify -> plan -> tasks -> analyze) from a markdown brief, making all decisions without user input."),
+    ("dk.debug", "End-to-end app audit — health checks, route discovery, user story generation, Chrome DevTools testing, GitHub issue filing, and fix loop until zero issues remain. Config-driven — works with any project."),
+    ("dk.swarm", "Parallel implementation orchestrator — launches worker sessions in git worktrees to execute tasks.md phases concurrently, then merges results back."),
+    ("dk.tag", "Manage principle tags — add, remove, list, or activate constraint tags that enforce project standards."),
+    ("dk.sweep", "Orchestrated observability-driven debug loop — queries logs and metrics from Grafana/Loki/Mimir, dispatches parallel sub-agent fixes in worktrees, merges PRs, verifies zero drift. Config-driven for any project."),
+    ("dk.mesh", "Cross-project agent-mesh coordinator — shared filesystem primitive for status, handoffs, and append-only decisions across DK repos. Routes intent to `dkify mesh ...` for all writes. Four modes: off / on-local / on-gh-default / on-gh-custom."),
+    ("dk.distribute", "Multi-model task dispatcher — invokes `dkify distributor run` to route tasks.md rows to LLM sub-agents (NVIDIA / OpenAI / OpenRouter) with verification gates (lint/type/test) + LLM-as-judge reviewer + auto-commit on green. Honors `[model:alias]` markers; falls back to route table."),
+    ("dk.allocate", "Auto-allocate `[model:alias]` markers across an unmarked tasks.md by classifying each row (kind/complexity/risk) against the configurable rule table. Idempotent; never overwrites existing markers."),
+    ("dk.plane", "Plane-to-dkify delivery orchestrator — the PM hub. Resolves an entity/domain/work-item to a bound Plane project + local repo, drives a durable Plane REST client for all Plane I/O, spawns headless dkify delivery agents (branch + PR, never merge), and reconciles .dk artifacts two-way. Modes: bind | pull | populate | run | sweep | watch | status | reconcile. Opt-in (plane.enabled); canonical client ships with the _dk-orchestrate scaffold."),
+    ("dk.business", "Cross-service adapter layer for the Plane PM hub — owns the MCP I/O for HubSpot/GitHub/Google/Slack and projects their state into Plane. Modes: sync crm | sync eng | sync comms | sync marketing | notify | react | sync all | status. Opt-in (plane.enabled + integrations.enabled)."),
+    ("dk.bind", "Binding-registry doctor for the Plane orchestrator — validates and scaffolds .dk/plane-bindings.yaml (entities↔workspaces, domains↔projects↔repos) with multi-entity safety. Modes: doctor | show | init. No Plane writes."),
+]
+
+VALID_MESH_MODES = ("off", "on-local", "on-gh-default", "on-gh-custom")
+VALID_DISTRIBUTOR_MODES = ("off", "on")
+
+# Scaffold files routed into .dk/ root (alongside config.yaml). These ride
+# along with init/upgrade and are skipped if absent in the templates dir.
+SCAFFOLD_TO_DK_ROOT = {
+    "distributor.yaml",
+    "prices.yaml",
+    "gates.yaml",
+}
+
+# distributor.md memory file routed into .dk/memory/distributor.md.
+DISTRIBUTOR_MEMORY_FILE = "distributor-readme.md"
+
+# Source directory (relative to templates_dir) that holds the vendored dkd
+# Python sub-package. Copied verbatim to <project>/.dk/distributor/ when
+# distributor mode is on.
+SCAFFOLD_DISTRIBUTOR_DIR = "scaffold-distributor"
+
+# Source directory (relative to templates_dir) that holds the vendored dkplane
+# Python package (Plane REST client + sync engine). Copied verbatim to
+# <project>/.dk/plane/ when the Plane orchestrator is enabled.
+SCAFFOLD_ORCHESTRATE_DIR = "scaffold-orchestrate"
+
+# Plane scaffold assets that live in templates/scaffold/ but are routed to
+# Plane-specific subdirs (and only when plane is enabled). Skipped by the generic
+# scaffold copy loop so they never land in non-Plane projects or the .dk/ root.
+PLANE_SCAFFOLD_ASSETS = {
+    "plane-lifecycle-template.yaml",  # -> .dk/templates/
+    "example-populate.yaml",          # -> .dk/integrations/plane/
+}
+
+# Scaffold file routing. Shared with `dkify upgrade`.
+SCAFFOLD_TO_TEMPLATES = {
+    "spec-template.md",
+    "plan-template.md",
+    "tasks-template.md",
+    "constitution-template.md",
+    "checklist-template.md",
+    "agent-file-template.md",
+    "contract-api-template.md",
+    "contract-webhook-template.md",
+    "contract-schema-template.md",
+    "bug-report-template.md",
+    "spec-context-template.md",
+    "stage-status-template.md",
+    "example-stage-status.md",
+    "gate-vocabulary.md",
+}
+SCAFFOLD_TO_MEMORY = {
+    "tags.md",
+    "decisions.md",
+    "stack.md",
+    "principles.md",
+    "lessons.md",
+    "attribution.md",
+    "mesh.md",
+    "plane.md",
+    "issue-label-system.md",
+}
+
+
+def default_plane_block(*, enabled: bool = False, spawn_cmd: str = "claude -p") -> dict:
+    """Build the canonical `plane:` config block.
+
+    Single source of truth shared by `dkify init` and `dkify upgrade` so the two
+    paths never drift. Ships dormant (`enabled=False`) by default; the dk.plane /
+    dk.business / dk.bind commands self-gate until the user flips `enabled`, fills
+    `.dk/plane-bindings.yaml`, and bootstraps the vendored client at `.dk/plane/`.
+    """
+    return {
+        "enabled": enabled,
+        "orchestrator": "_dk-orchestrate",
+        "bindings_path": ".dk/plane-bindings.yaml",
+        "map_path": ".dk/integrations/plane/map.yaml",
+        "base_url": "https://api.plane.so/",
+        "auth_mode": "api_key",
+        "api_key_env": "PLANE_API_KEY",
+        "client_path": ".dk/plane/plane-cli",
+        "rate_limit_per_min": 60,
+        "per_page": 100,
+        "labels": {
+            "ready": "dk:ready",
+            "in_flight": "dk:in-flight",
+            "review": "dk:review",
+            "blocked": "dk:blocked",
+            "delivered": "dk:delivered",
+            "hold": "dk:hold",
+        },
+        "state_map": {
+            "in_progress": "In Progress",
+            "review": "In Review",
+            "review_label_fallback": True,
+        },
+        "feature_maps_to": "epic",
+        "stage_maps_to": "cycle",
+        "profiles": {},
+        "populate": {
+            "default_manifest": ".dk/integrations/plane/example-populate.yaml",
+        },
+        "lifecycle": {
+            "template": ".dk/templates/plane-lifecycle-template.yaml",
+            "stages": ["Initiation", "Validation", "Delivery", "Handoff"],
+        },
+        "overview": {
+            "content_dir": "_discovery/overview",
+        },
+        "model": "sonnet",
+        "max_budget_usd": 10,
+        "max_concurrent": 2,
+        "distribute": "auto",
+        "spawn_cmd": spawn_cmd,
+        "poll_interval_s": 300,
+        "autonomy": "branch-pr",
+    }
+
+
+def _find_templates_dir() -> Path:
+    """Find the templates directory, checking multiple locations.
+
+    The explicit override is checked FIRST, and that ordering is load-bearing. It used to come
+    second, behind the repo tree — which meant that inside this checkout (the only place the
+    repo tree exists) `DK_TEMPLATES_DIR` was dead. Nothing could point the CLI at a mutated
+    template tree, so no test could ask the one question that matters for `dkify upgrade`:
+    "when a template changes, does the change reach an existing project?" A knob that is
+    ignored exactly where it would be used is worse than no knob — it reads as supported.
+    """
+    # 1. Explicit override.
+    override = os.environ.get("DK_TEMPLATES_DIR")
+    if override and Path(override).is_dir():
+        return Path(override)
+
+    # 2. Relative to this file (development / editable install — repo tree wins over the wheel).
+    #    Walk up rather than counting directories. The depth from this module to the repo root
+    #    is not a stable fact: this file moved from `src/dk_cli/init.py` to
+    #    `src/dkify/scaffold/init.py` in v1.0, and a hardcoded `.parent.parent.parent` silently
+    #    resolved to `src/templates` — a directory that does not exist, so the override-less
+    #    dev path fell through to the wheel copy and every template edit stopped reaching tests.
+    #    The marker is `templates/commands`, which only the real tree has.
+    for ancestor in Path(__file__).resolve().parents:
+        candidate = ancestor / "templates"
+        if (candidate / "commands").is_dir():
+            return candidate
+
+    # 3. Packaged data: templates ship inside the dkify package
+    #    (see pyproject [tool.hatch.build.targets.wheel.force-include]).
+    try:
+        pkg_templates = Path(str(resources.files("dkify"))) / "templates"
+        if pkg_templates.is_dir():
+            return pkg_templates
+    except (ModuleNotFoundError, TypeError):
+        pass
+
+    raise FileNotFoundError(
+        "Cannot find dk templates directory. "
+        "Set DK_TEMPLATES_DIR environment variable or reinstall dkify."
+    )
+
+
+# What a dk project must never stage. Each line is matched against the existing .gitignore
+# before being appended, so this is safe to re-run and safe to grow.
+#
+# TWO LEAKS THIS LIST WAS WRITTEN TO CLOSE, both found by diffing a real deployment against
+# what the generator actually emits:
+#
+#   1. NOTHING covered the nested pack layout. Every pack rule was `.dk-*/`-shaped, from back
+#      when a pack was a sibling of `.dk/`. Packs have resolved from `.dk/packs/<slug>/` since
+#      the layout moved (see `pack.pack_dir`), so a project on the current layout had its pack
+#      `data/` and `secrets/` fully stageable — `git add -A` would take a Plaid access token,
+#      a QBO refresh token and a pack's SQLite store in one go.
+#   2. `secrets/` was absent for BOTH layouts. Not an oversight in the migration — it was never
+#      there. `templates/packs/cf/secrets/` ships in the scaffold and is where the token file
+#      lands, so this list was one `dkify init --packs cf` away from a committed credential
+#      from the day packs were introduced.
+#
+# `.env.*` rather than just `.env.local`, because `.env.local` alone does not cover
+# `.env.local.bak-20260810`, which is what an editor, a migration script or a careful human
+# writes before touching a credentials file. It deliberately does not match `.envrc` — direnv
+# files are commonly committed.
+GITIGNORE_ENTRIES: list[str] = [
+    "\n# DK - local state files",
+    ".dk/debug-e2e-state.json",
+    ".dk/debug-sweep-state.json",
+    ".dk/debug-sweep-config.json",
+    ".dk/specs/*/swarm-state.json",
+    ".dk/specs/*/auto-decisions.json",
+    ".dk/distributor/.venv/",
+    ".dk/distributor/.mypy_cache/",
+    ".dk/distributor/.pytest_cache/",
+    ".dk/distributor/.ruff_cache/",
+    ".dk/distributor/**/__pycache__/",
+    ".dk/telemetry/runs/",
+    "\n# DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);",
+    "# it does not match .envrc, which is commonly committed.",
+    ".env",
+    ".env.*",
+    "\n# DK - the shared interpreter. Named explicitly: `python -m venv` happens to drop a",
+    "# .gitignore containing `*` inside it, but `virtualenv` and older Pythons do not, and",
+    "# a few hundred MB of site-packages would then be staged by the next `git add -A`.",
+    ".dk/.venv/",
+    ".dk/runtime-base/**/__pycache__/",
+    ".dk/runtime-base/**/.venv/",
+    "\n# DK - packs, nested layout (.dk/packs/<slug>/)",
+    ".dk/packs/*/runtime/**/__pycache__/",
+    ".dk/packs/*/runtime/**/.venv/",
+    ".dk/packs/*/data/",
+    ".dk/packs/*/secrets/",
+    "\n# DK - packs, sibling layout (.dk-<slug>/). Kept for projects on the older layout,",
+    "# and for half-migrated ones: a pack left behind by a partial move must not become",
+    "# visible just because the rules that covered it were tidied away.",
+    ".dk-*/runtime/**/__pycache__/",
+    ".dk-*/runtime/**/.venv/",
+    ".dk-*/data/",
+    ".dk-*/secrets/",
+]
+
+
+def _record_initial_manifest(
+    project_root: Path,
+    config: dict,
+    templates_dir: Path,
+    agents: list[str],
+    install_distributor: bool,
+) -> None:
+    """Hash everything the core plan owns and write `.dk/manifest.json`. Best-effort.
+
+    Wrapped broadly on purpose: bookkeeping must never be the reason a scaffold fails. A
+    project without a manifest still works — `upgrade` rebuilds it on the next run — so the
+    worst case of a failure here is one deferred write, not a broken project.
+    """
+    try:
+        from dkify import __version__
+        from dkify.scaffold import manifest as mf
+        from dkify.scaffold.artifacts import build_core_plan
+
+        plan = build_core_plan(
+            project_root,
+            config,
+            templates_dir,
+            agents=agents,
+            install_distributor=install_distributor,
+        )
+        # LOAD, don't create. `scaffold_pack` runs earlier in init and records the pack's own
+        # rows; starting from a fresh Manifest here silently dropped every one of them, so
+        # `dkify pack refresh` had no history for any pack file and could never refresh one.
+        m = mf.load(project_root)
+        if m.state in ("future", "corrupt"):
+            return
+        m.state = "ok"
+        for art in plan:
+            sha = mf.sha256_file(project_root / art.rel)
+            if sha is None:
+                continue
+            m.entries[art.rel] = mf.Entry(
+                sha256=None if art.volatile else sha,
+                cls=art.kind,  # type: ignore[arg-type]
+                source=art.source,
+                owner=art.owner,
+                agent=art.agent,
+                version=__version__,
+                volatile=art.volatile,
+            )
+        mf.save(project_root, m, dkify_version=__version__)
+    except Exception:  # pragma: no cover — never fail an init over bookkeeping
+        pass
+
+
+def ensure_gitignore(project_root: Path) -> list[str]:
+    """Append any missing `GITIGNORE_ENTRIES` to the project's .gitignore. Returns what it added.
+
+    Idempotent, append-only, and never reorders or removes what is already there — a
+    .gitignore is user-owned, and the one thing worse than a missing rule is a tool that
+    drops the rule somebody added by hand.
+    """
+    gitignore = project_root / ".gitignore"
+    existing = gitignore.read_text() if gitignore.exists() else ""
+    # Match on whitespace-split TOKENS, not substrings. The old check was `entry not in text`,
+    # which reports `.env` as already present the moment `.env.local` appears anywhere in the
+    # file — a rule silently skipped because a longer rule contains it.
+    present = set(existing.split())
+
+    out: list[str] = []
+    pending: list[str] = []  # comment/blank lines awaiting a rule that actually gets written
+    added: list[str] = []
+    for entry in GITIGNORE_ENTRIES:
+        stripped = entry.strip()
+        if not stripped or stripped.startswith("#"):
+            pending.append(entry)
+            continue
+        if stripped in present:
+            continue  # keep `pending` — the heading still belongs to the next missing rule
+        out.extend(pending)
+        pending.clear()
+        out.append(entry)
+        added.append(stripped)
+
+    if not out:
+        return []
+    with open(gitignore, "a") as f:
+        f.write("\n".join(out) + "\n")
+    return added
+
+
+def _read_template(templates_dir: Path, command_name: str) -> str:
+    """Read a command template file."""
+    template_path = templates_dir / "commands" / f"{command_name}.md"
+    if not template_path.exists():
+        raise FileNotFoundError(f"Template not found: {template_path}")
+    return template_path.read_text()
+
+
+def init_command(
+    name: str = typer.Argument(help="Project name"),
+    ai: str = typer.Option("claude", "--ai", "-a", help="AI agent(s), comma-separated: claude,codex,gemini,goose,opencode,qwen"),
+    force: bool = typer.Option(False, "--force", "-f", help="Overwrite existing .dk/ directory"),
+    no_git: bool = typer.Option(False, "--no-git", help="Skip git initialization"),
+    branch_numbering: str = typer.Option("sequential", "--branch-numbering", help="Branch numbering: sequential or timestamp"),
+    mesh_mode: str = typer.Option("off", "--mesh-mode", help="Mesh mode: off | on-local | on-gh-default | on-gh-custom. Default is off; enable later with `dkify mesh init` + `dkify mesh enroll`."),
+    mesh_tag: str = typer.Option("default", "--mesh-tag", help="Mesh tag (path-prefix scope for multi-team coordinator repos)"),
+    mesh_remote: str = typer.Option("", "--mesh-remote", help="Git remote URL for on-gh-custom mode"),
+    mesh_stale_days: int = typer.Option(7, "--mesh-stale-days", help="Days before a peer status is considered stale"),
+    mesh_default_remote: str = typer.Option("", "--mesh-default-remote", help=f"Coordinator repo `on-gh-default` clones. Empty means the shipped one ({DEFAULT_GH_REMOTE})."),
+    # Read-only is a FLAG, not a fifth mesh mode — `VALID_MESH_MODES` stays four long. It
+    # composes with any mode: a project can be on-gh-default *and* silent. Making it a mode
+    # would have forced every mode check in the codebase to grow an "…or the read-only variant"
+    # arm, and enrolling would have had to guess which mode to switch back to.
+    mesh_read_only: bool = typer.Option(False, "--mesh-read-only/--no-mesh-read-only", help="Read peer state but publish nothing until `dkify mesh enroll`."),
+    mesh_handoff_expiry_days: int = typer.Option(DEFAULT_HANDOFF_EXPIRY_DAYS, "--mesh-handoff-expiry-days", help="Days of silence after which an open handoff is reported expired."),
+    distributor: str = typer.Option("on", "--distributor", help="Distributor mode: off | on. Default is on; controls multi-model task dispatch."),
+    distributor_session_start_hook: bool = typer.Option(True, "--distributor-session-start-hook/--no-distributor-session-start-hook", help="Inject the distributor brief into Claude SessionStart (default: on when distributor=on)."),
+    plane: bool = typer.Option(False, "--plane/--no-plane", "--orchestrate/--no-orchestrate", help="Enable the Plane-to-dkify orchestrator (dk.plane/dk.business/dk.bind) and vendor the dkplane client + sync engine into .dk/plane/. Opt-in. Default off (block scaffolds dormant, client not installed)."),
+    plane_spawn_cmd: str = typer.Option("claude -p", "--plane-spawn-cmd", help="Headless delivery driver for dk.plane run/sweep/watch (default: 'claude -p')."),
+    packs: str = typer.Option("", "--packs", "--work-types", help="Domain packs to install (comma-separated, e.g. gtm,cf,kw). Choose which types of work this project supports."),
+    github_ci: bool = typer.Option(
+        None,
+        "--github-ci/--no-github-ci",
+        help="Install .github/workflows/ci.yml (runs `make test` + a secret scan). Default: on when the build system was installed and no workflow exists.",
+    ),
+    interactive: bool = typer.Option(None, "--interactive/--no-interactive", help="Prompt for mesh/distributor/pack settings (defaults to auto: TTY=yes, non-TTY=no)"),
+):
+    """Initialize a DK spec-driven development project."""
+    from dkify import BANNER
+
+    console.print(BANNER, style="bold cyan")
+
+    project_root = Path.cwd()
+    dk_dir = project_root / ".dk"
+
+    # Parse AI agents
+    agents = [a.strip().lower() for a in ai.split(",")]
+    for agent in agents:
+        if agent not in INTEGRATIONS:
+            console.print(f"[red]Unknown agent: {agent}[/red]")
+            console.print(f"Available: {', '.join(INTEGRATIONS.keys())}")
+            raise typer.Exit(1)
+
+    # Check existing .dk/
+    if dk_dir.exists() and not force:
+        console.print("[red].dk/ already exists. Use --force to overwrite.[/red]")
+        raise typer.Exit(1)
+
+    templates_dir = _find_templates_dir()
+
+    # Parse + validate requested packs against the available pack registry.
+    from dkify.packs import available_packs, ensure_env_example, scaffold_pack
+
+    from dkify.scaffold.prompts import SelectionError, build_choices, parse_selection, render_choice_table
+
+    pack_registry = available_packs(templates_dir)
+    pack_choices = build_choices(pack_registry)
+    selected_packs: list[str] = []
+    if packs.strip():
+        try:
+            selected_packs = parse_selection(packs, pack_choices)
+        except SelectionError as e:
+            # Print the table rather than a bare "Unknown pack". Someone who mistyped a slug
+            # needs to see the slugs, and this is the one moment we know we have their attention.
+            console.print(f"[red]{e}[/red]\n")
+            render_choice_table(pack_choices)
+            raise typer.Exit(1)
+        # Indices are meaningless from a flag — the numbering only exists in the interactive
+        # table — and silently installing the wrong pack is worse than refusing.
+        if any(tok.strip().isdigit() for tok in packs.replace(",", " ").split()):
+            console.print(
+                "[red]--packs takes pack names, not numbers.[/red] "
+                "The numbering only exists in the interactive picker."
+            )
+            raise typer.Exit(1)
+    console.print(f"Initializing [bold]{name}[/bold] with agents: [cyan]{', '.join(agents)}[/cyan]\n")
+
+    # Resolve mesh settings (interactive prompt overrides flags when --interactive)
+    if mesh_mode not in VALID_MESH_MODES:
+        console.print(f"[red]Invalid --mesh-mode: {mesh_mode}. Must be one of {', '.join(VALID_MESH_MODES)}.[/red]")
+        raise typer.Exit(1)
+    if distributor not in VALID_DISTRIBUTOR_MODES:
+        console.print(f"[red]Invalid --distributor: {distributor}. Must be one of {', '.join(VALID_DISTRIBUTOR_MODES)}.[/red]")
+        raise typer.Exit(1)
+
+    import sys
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+
+    if interactive:
+        console.print(
+            "\n[bold]Cross-project mesh setup[/bold] "
+            "(dk.mesh — coordinates status/handoffs/decisions across DK repos)"
+        )
+        # The `on-gh-default` line used to name `data-kinetic-projects/dk-mesh-coordinator`
+        # outright — one organisation's private repo, hardcoded into the prompt every user of
+        # this tool reads. `mesh.py` already turned that remote into data (`mesh.default_remote`);
+        # a prompt that kept quoting the literal would send anyone who overrode it to the wrong
+        # repository, and would go stale the moment the shipped default moved.
+        effective_default_remote = mesh_default_remote or DEFAULT_GH_REMOTE
+        default_remote_line = (
+            f"  [dim]on-gh-default[/dim]  — clone of the configured default remote "
+            f"(shipped: {DEFAULT_GH_REMOTE})"
+            if effective_default_remote == DEFAULT_GH_REMOTE
+            else f"  [dim]on-gh-default[/dim]  — clone of the configured default remote "
+            f"({effective_default_remote}; shipped: {DEFAULT_GH_REMOTE})"
+        )
+        console.print(
+            "  [dim]off[/dim]            — disable the mesh (default; enable later)\n"
+            "  [dim]on-local[/dim]       — ~/.dk-mesh/ on this machine only\n"
+            f"{default_remote_line}\n"
+            "  [dim]on-gh-custom[/dim]   — clone of a custom git remote"
+        )
+        mesh_mode = typer.prompt("mesh mode", default=mesh_mode, show_default=True).strip()
+        if mesh_mode not in VALID_MESH_MODES:
+            console.print(f"[red]Invalid mode: {mesh_mode}.[/red]")
+            raise typer.Exit(1)
+        if mesh_mode != "off":
+            mesh_tag = typer.prompt("mesh tag (path-prefix scope)", default=mesh_tag, show_default=True).strip()
+            if mesh_mode == "on-gh-custom" and not mesh_remote:
+                mesh_remote = typer.prompt("git remote URL").strip()
+
+        console.print(
+            "\n[bold]Multi-model distributor[/bold] "
+            "(dkd — routes tasks to NVIDIA/OpenAI/OpenRouter, gates with lint+type+test+review)"
+        )
+        console.print(
+            "  [dim]on[/dim]   — vendor .dk/distributor/ runtime + config (recommended)\n"
+            "  [dim]off[/dim]  — skip; enable later with `dkify upgrade --distributor`"
+        )
+        distributor = typer.prompt("distributor mode", default=distributor, show_default=True).strip()
+        if distributor not in VALID_DISTRIBUTOR_MODES:
+            console.print(f"[red]Invalid distributor mode: {distributor}.[/red]")
+            raise typer.Exit(1)
+
+        if pack_registry and not selected_packs:
+            from dkify.scaffold.prompts import PromptAborted, select_many
+
+            try:
+                selected_packs = select_many(pack_choices)
+            except PromptAborted:
+                # Deliberately not fatal. `init` has already resolved everything else; throwing
+                # away a scaffold because pack selection could not be read would be a strange
+                # thing to do to someone piping input, and packs retrofit cleanly afterwards.
+                console.print(
+                    "[dim]No packs selected — add them later with [cyan]dkify pack add[/cyan].[/dim]"
+                )
+                selected_packs = []
+
+    if mesh_mode == "on-gh-custom" and not mesh_remote:
+        console.print("[red]--mesh-remote URL is required for on-gh-custom[/red]")
+        raise typer.Exit(1)
+
+    # Step 1: Create .dk/ scaffold
+    console.print("[dim]Creating .dk/ scaffold...[/dim]")
+    for subdir in ["memory", "specs", "plans", "bugs", "scripts/bash", "templates"]:
+        (dk_dir / subdir).mkdir(parents=True, exist_ok=True)
+
+    # Step 1b: `.dk/packs/` — the one line that makes NESTED the default for new projects.
+    #
+    # `pack.pack_dir()` resolves nested when `.dk/packs/` exists and falls back to the legacy
+    # sibling `.dk-<slug>/` otherwise. On a fresh project that directory never existed, so the
+    # fallback fired every single time and every new project was born on the legacy layout —
+    # while the `.gitignore` rules lead with the nested paths, `dk_runtime.config.find_pack_root`
+    # is tested against nested, and the ported pack suites had to be written layout-agnostic to
+    # cope with the contradiction.
+    #
+    # The fix is here rather than in `pack_dir()` deliberately. `pack_dir()`'s rule — "a
+    # project's layout is a fact already written on disk" — is correct and existing projects
+    # depend on it; flipping its fallback would relocate the packs of every project that has one
+    # in `.dk-<slug>/`. Creating the directory states the fact for a NEW project and leaves the
+    # rule alone.
+    #
+    # NOT created when a legacy pack is already on disk. This path also runs under
+    # `init --force` over an existing project, and a project with `.dk-cf/` has already stated
+    # its layout. Creating `.dk/packs/` there would send the NEXT `pack add` nested while the
+    # installed packs stayed siblings — a half-migrated project, which is the state `pack_dir()`
+    # rule 2 refuses to guess about.
+    #
+    # `.gitkeep` because git does not track empty directories. Without it the marker is a purely
+    # local fact: clone the repo and `.dk/packs/` is gone, so the first `pack add` in the clone
+    # lands in `.dk-<slug>/` and the two checkouts of one project disagree about their layout.
+    # The glob is deliberately broad — any `.dk-*` directory, not just a slug this dkify happens
+    # to ship — and it errs on the safe side of the two ways it can be wrong. A stray `.dk-foo`
+    # keeping a project on the legacy layout is an off default that still works and is undone by
+    # `mkdir .dk/packs`; missing a real legacy pack produces the half-migrated project.
+    legacy_packs = [d for d in project_root.glob(".dk-*") if d.is_dir()]
+    if not legacy_packs:
+        packs_dir = dk_dir / "packs"
+        packs_dir.mkdir(parents=True, exist_ok=True)
+        gitkeep = packs_dir / ".gitkeep"
+        if not gitkeep.exists():
+            gitkeep.write_text("")
+
+    # Write config
+    distributor_on = distributor == "on"
+    from dkify import __version__
+
+    config = {
+        "name": name,
+        "ai": agents,
+        # The version that BUILT this scaffold, not a literal. It was hardcoded "0.1.0", so
+        # every project ever created claimed to be pre-mesh — and `upgrade` compares this key
+        # against `__version__` to decide whether the config changed, which meant every single
+        # upgrade run reported a config write it did not need to make.
+        "version": __version__,
+        "branch_numbering": branch_numbering,
+        "packs": [],
+        # Every key `mesh_config()` reads is written here, including the three it would have
+        # defaulted anyway. Not redundancy — `.dk/config.yaml` is the file people edit, and a
+        # key that only exists inside a `.get()` call is a key nobody discovers. Writing them
+        # changes no behaviour: each value below is the default `mesh_config()` applies.
+        "mesh": {
+            "mode": mesh_mode,
+            "tag": mesh_tag,
+            "remote": mesh_remote or None,
+            # `None`, not the literal URL: null means "whatever this dkify ships", so a project
+            # scaffolded today keeps tracking the shipped remote if it ever moves. Pinning the
+            # string here would freeze every new project to today's URL forever.
+            "default_remote": mesh_default_remote or None,
+            "read_only": mesh_read_only,
+            "stale_days": mesh_stale_days,
+            "handoff_expiry_days": mesh_handoff_expiry_days,
+            "session_start_hook": False,
+        },
+        "distributor": {
+            "mode": distributor,
+            "session_start_hook": distributor_on and distributor_session_start_hook,
+            "config_path": ".dk/distributor.yaml",
+            "prices_path": ".dk/prices.yaml",
+            "gates_path": ".dk/gates.yaml",
+            "telemetry_dir": ".dk/telemetry",
+            "venv_path": ".dk/distributor/.venv",
+            "last_bootstrapped": None,
+        },
+        "plane": default_plane_block(enabled=plane, spawn_cmd=plane_spawn_cmd),
+    }
+    config_path = dk_dir / "config.yaml"
+    with open(config_path, "w") as f:
+        yaml.dump(config, f, default_flow_style=False, sort_keys=False)
+
+    # Step 2: Copy shell scripts
+    console.print("[dim]Installing scripts...[/dim]")
+    scripts_src = templates_dir / "scripts"
+    scripts_dst = dk_dir / "scripts" / "bash"
+    if scripts_src.is_dir():
+        for script in scripts_src.glob("*.sh"):
+            dest = scripts_dst / script.name
+            shutil.copy2(script, dest)
+            dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
+        # Mirror each subdirectory (e.g. scripts/linear/) into
+        # .dk/scripts/<sub>/ so feature script bundles land intact.
+        for sub in scripts_src.iterdir():
+            if not sub.is_dir():
+                continue
+            sub_dst = dk_dir / "scripts" / sub.name
+            sub_dst.mkdir(parents=True, exist_ok=True)
+            for script in sub.glob("*.sh"):
+                dest = sub_dst / script.name
+                shutil.copy2(script, dest)
+                dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
+
+    # Step 3: Copy scaffold files (templates, extensions.yml, debug config template)
+    console.print("[dim]Installing scaffold files...[/dim]")
+    scaffold_src = templates_dir / "scaffold"
+
+    # Files routed to a specific subdir with a renamed destination.
+    # Maps source filename -> (subdir, destination filename).
+    SCAFFOLD_TO_SUBDIR = {
+        "plans-README.md": ("plans", "README.md"),
+        "bugs-README.md": ("bugs", "README.md"),
+    }
+
+    if scaffold_src.is_dir():
+        for scaffold_file in scaffold_src.iterdir():
+            if scaffold_file.is_file():
+                # Distributor scaffold files only land in opted-in projects.
+                if scaffold_file.name in SCAFFOLD_TO_DK_ROOT and not distributor_on:
+                    continue
+                if scaffold_file.name == DISTRIBUTOR_MEMORY_FILE and not distributor_on:
+                    continue
+                # Plane assets are routed to Plane-specific subdirs in the plane
+                # branch below (only when enabled); never via the generic loop.
+                if scaffold_file.name in PLANE_SCAFFOLD_ASSETS:
+                    continue
+
+                if scaffold_file.name in SCAFFOLD_TO_TEMPLATES:
+                    dest = dk_dir / "templates" / scaffold_file.name
+                elif scaffold_file.name in SCAFFOLD_TO_MEMORY:
+                    dest = dk_dir / "memory" / scaffold_file.name
+                elif scaffold_file.name == DISTRIBUTOR_MEMORY_FILE:
+                    dest = dk_dir / "memory" / "distributor.md"
+                elif scaffold_file.name in SCAFFOLD_TO_DK_ROOT:
+                    dest = dk_dir / scaffold_file.name
+                elif scaffold_file.name in SCAFFOLD_TO_SUBDIR:
+                    subdir, destname = SCAFFOLD_TO_SUBDIR[scaffold_file.name]
+                    dest = dk_dir / subdir / destname
+                else:
+                    dest = dk_dir / scaffold_file.name
+                shutil.copy2(scaffold_file, dest)
+
+    # Distributor runtime: vendor the entire scaffold-distributor/ tree as
+    # <project>/.dk/distributor/ (Python sub-package with src/dkd/, pyproject,
+    # tests, scripts). Skipped if --distributor=off.
+    if distributor_on:
+        dist_src = templates_dir / SCAFFOLD_DISTRIBUTOR_DIR
+        dist_dst = dk_dir / "distributor"
+        if dist_src.is_dir():
+            console.print("[dim]Vendoring distributor runtime (.dk/distributor/)...[/dim]")
+            # copytree fails if dest exists; only init runs this path so safe.
+            if dist_dst.exists():
+                shutil.rmtree(dist_dst)
+            shutil.copytree(dist_src, dist_dst, ignore=shutil.ignore_patterns(
+                "__pycache__", ".venv", ".mypy_cache", ".pytest_cache", ".ruff_cache", "*.pyc"
+            ))
+            (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
+
+    # Plane orchestrator: vendor the entire scaffold-orchestrate/ tree as
+    # <project>/.dk/plane/ (the dkplane package — Plane REST client + sync engine,
+    # with plane-cli launcher, pyproject, tests). Also seed the link-table dir and
+    # the Plane-specific scaffold assets (lifecycle template + example manifest).
+    # Skipped unless --plane.
+    if plane:
+        plane_src = templates_dir / SCAFFOLD_ORCHESTRATE_DIR
+        plane_dst = dk_dir / "plane"
+        if plane_src.is_dir():
+            console.print("[dim]Vendoring Plane client (.dk/plane/)...[/dim]")
+            if plane_dst.exists():
+                shutil.rmtree(plane_dst)
+            shutil.copytree(plane_src, plane_dst, ignore=shutil.ignore_patterns(
+                "__pycache__", ".venv", ".mypy_cache", ".pytest_cache", ".ruff_cache", "*.pyc"
+            ))
+            # Link table lives under .dk/integrations/plane/; seed the dir + manifest.
+            integ_dir = dk_dir / "integrations" / "plane"
+            integ_dir.mkdir(parents=True, exist_ok=True)
+            manifest_src = scaffold_src / "example-populate.yaml"
+            if manifest_src.is_file():
+                shutil.copy2(manifest_src, integ_dir / "example-populate.yaml")
+            # Delivery lifecycle template lives under .dk/templates/.
+            lifecycle_src = scaffold_src / "plane-lifecycle-template.yaml"
+            if lifecycle_src.is_file():
+                shutil.copy2(lifecycle_src, dk_dir / "templates" / "plane-lifecycle-template.yaml")
+
+    # Brand asset — Dkify avatar/logo, agent-agnostic copy at .dk/dk-blk.png
+    asset_src = templates_dir / "assets" / "dk-blk.png"
+    if asset_src.exists():
+        shutil.copy2(asset_src, dk_dir / "dk-blk.png")
+
+    debug_template_src = templates_dir / "debug-e2e-config.template.json"
+    if debug_template_src.exists():
+        shutil.copy2(debug_template_src, dk_dir / "debug-e2e-config.template.json")
+
+    sweep_template_src = templates_dir / "debug-sweep-config.template.json"
+    if sweep_template_src.exists():
+        # Copy the committed reference template
+        shutil.copy2(sweep_template_src, dk_dir / "debug-sweep-config.template.json")
+        # Also bootstrap the working config (gitignored) from the template so
+        # /dk.sweep can run without a manual copy step. Users edit this file
+        # to fill in their Grafana URL, datasource UIDs, and service list.
+        sweep_config_dst = dk_dir / "debug-sweep-config.json"
+        if not sweep_config_dst.exists():
+            shutil.copy2(sweep_template_src, sweep_config_dst)
+
+    # Step 4: Generate agent command files
+    console.print("[dim]Generating commands for each agent...[/dim]")
+    files_created = []
+
+    for agent_name in agents:
+        integration_cls = INTEGRATIONS[agent_name]
+        integration = integration_cls()
+
+        for cmd_name, cmd_description in COMMANDS:
+            template_body = _read_template(templates_dir, cmd_name)
+            rendered = integration.render_command(cmd_name, cmd_description, template_body)
+            cmd_path = integration.command_path(project_root, cmd_name)
+            cmd_path.parent.mkdir(parents=True, exist_ok=True)
+            cmd_path.write_text(rendered)
+            files_created.append(str(cmd_path.relative_to(project_root)))
+
+        # Step 5: dk capabilities that are not `dk.*` pipeline commands but belong to every
+        # agent all the same. `lessons-learned` shipped as `.claude/skills/lessons-learned/` and
+        # nowhere else, so five of six agents had no route to `.dk/memory/lessons.md` — a dk
+        # file, governed by a dk rule, reachable only from Claude. Rendered through the same
+        # `render_command` path as everything else, it lands in each agent's native shape.
+        from dkify.agents.base import SHARED_SKILLS
+
+        for skill_name, skill_description, skill_body in SHARED_SKILLS:
+            skill_path = integration.command_path(project_root, skill_name)
+            skill_path.parent.mkdir(parents=True, exist_ok=True)
+            skill_path.write_text(
+                integration.render_command(skill_name, skill_description, skill_body)
+            )
+            files_created.append(str(skill_path.relative_to(project_root)))
+
+        # Step 5b: Generate agent-specific extras (hooks, settings, goose's /dk.status recipe)
+        extras = integration.scaffold_extras(project_root)
+        files_created.extend(extras)
+
+    # Step 5d: Scaffold selected domain packs.
+    if selected_packs:
+        from dkify.scaffold.prompts import install_plan, render_install_plan
+
+        # State the cost before writing: which services must be up, which env vars land in
+        # .env.example, which agent configs get an MCP server, and the follow-up commands.
+        # All of that used to be discovered afterwards, one `dkify check` warning at a time.
+        render_install_plan(
+            install_plan(
+                [pack_registry[p] for p in selected_packs if p in pack_registry],
+                project_root=project_root,
+                project_name=name,
+                agents=agents,
+            )
+        )
+    for pack_name in selected_packs:
+        files_created.extend(scaffold_pack(project_root, pack_name, agents, templates_dir))
+
+    # Step 5d2: the context files — CLAUDE.md / AGENTS.md / GEMINI.md / QWEN.md / .goosehints.
+    #
+    # AFTER the packs, deliberately. The generated block lists each installed pack's commands,
+    # read from the `pack.yaml` the pack was installed with; written before step 5d there is no
+    # pack on disk to read, and a fresh project's context file would describe a project without
+    # packs — which is precisely the staleness this block was built to end, reintroduced by
+    # ordering.
+    #
+    # `refresh_context` is marker-aware, so this is also the right call on a `--force` re-init
+    # over an existing project: the block is replaced, and any prose the project wrote around it
+    # survives. The previous code wrote the whole file, so a re-init silently discarded it.
+    for agent_name in agents:
+        integration = INTEGRATIONS[agent_name]()
+        from dkify.scaffold.context import refresh_context
+
+        refresh_context(
+            project_root,
+            integration,
+            project_name=name,
+            agents=agents,
+            packs=selected_packs,
+            config=config,
+        )
+        files_created.append(
+            str(integration.context_file_path(project_root).relative_to(project_root))
+        )
+
+    # Step 5e: Ensure the committed `.env.example` template exists (each pack's required vars were
+    # appended above; this guarantees the header + a template even when no packs were selected).
+    env_example = ensure_env_example(project_root)
+    files_created.append(str(env_example.relative_to(project_root)))
+
+    # Step 6: Git init
+    if not no_git:
+        git_dir = project_root / ".git"
+        if not git_dir.exists():
+            console.print("[dim]Initializing git repository...[/dim]")
+            subprocess.run(["git", "init"], cwd=project_root, capture_output=True)
+
+    # Step 5f: the build system. After the packs, so each one can register itself.
+    from dkify.scaffold import makefiles
+
+    files_created.extend(makefiles.install(project_root, templates_dir, project_name=name))
+    for pack_name in selected_packs:
+        registered = makefiles.install_pack(project_root, pack_registry[pack_name]["slug"], pack_registry[pack_name])
+        if registered:
+            files_created.append(registered)
+
+    # Step 5g: the CI workflow. Opt-out rather than opt-in, but only when there is something
+    # for it to run: a workflow that lands and immediately fails because `make test` does not
+    # exist is worse than no workflow. Never overwrites an existing one — someone else's CI is
+    # not ours to replace.
+    ci_src = templates_dir / "scaffold" / "github-ci.yml"
+    ci_dst = project_root / ".github" / "workflows" / "ci.yml"
+    want_ci = github_ci
+    if want_ci is None:
+        want_ci = (project_root / ".dk" / "make" / "common.mk").exists() and not ci_dst.exists()
+    if want_ci and ci_src.exists() and not ci_dst.exists():
+        ci_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ci_src, ci_dst)
+        files_created.append(str(ci_dst.relative_to(project_root)))
+
+    # Step 6a: record what we just wrote, so the project is born with a manifest.
+    #
+    # `upgrade` can rebuild this on its first run (everything is byte-identical to the
+    # templates, so it records and stays quiet), but relying on that means a fresh project has
+    # nothing to commit until someone happens to upgrade it — and the manifest is meant to be
+    # committed, so that every clone starts from the same record of what dkify wrote.
+    #
+    # Recorded from what is ON DISK rather than from a second render: the files were written
+    # moments ago by the code above, and hashing the artefact is the only way to be sure the
+    # record matches the bytes rather than matching a re-render that might differ.
+    _record_initial_manifest(project_root, config, templates_dir, agents, distributor_on)
+
+    # Step 6b: the ignore rules — OUTSIDE the `--no-git` guard, deliberately.
+    #
+    # These used to be written only when we ran `git init` ourselves. But `--no-git` does not
+    # mean "not a git repo" — it means "do not initialise one", which is exactly what you pass
+    # when scaffolding into a repository that already exists. That project then got no ignore
+    # rules at all, and the rules below are the ones keeping Plaid tokens, QBO tokens and pack
+    # databases out of a commit. Writing an ignore file into a non-git directory is inert;
+    # withholding one from a git directory is a credential leak.
+    ensure_gitignore(project_root)
+
+    # Summary
+    console.print()
+    table = Table(title="DK Project Initialized", show_lines=False)
+    table.add_column("Property", style="bold")
+    table.add_column("Value")
+    table.add_row("Project", name)
+    table.add_row("Agents", ", ".join(agents))
+    table.add_row("Config", str(config_path.relative_to(project_root)))
+    table.add_row("Commands", f"{len(COMMANDS)} per agent ({len(COMMANDS) * len(agents)} total)")
+    table.add_row("Branch Numbering", branch_numbering)
+    table.add_row("Mesh", mesh_mode)
+    table.add_row("Distributor", distributor)
+    table.add_row("Plane", "on" if plane else "off (dormant)")
+    table.add_row("Packs", ", ".join(selected_packs) if selected_packs else "(none)")
+    console.print(table)
+
+    # Only when a pack actually declares a service. The unconditional version told someone who
+    # installed cf and pitch — neither of which touches Postgres — to start Docker and
+    # provision databases that nothing would ever connect to. Advice that does not apply is how
+    # a "next steps" block stops being read.
+    needs_services = [
+        pack_registry[p]["slug"]
+        for p in selected_packs
+        if (pack_registry[p].get("requires") or {}).get("services")
+    ]
+    if needs_services:
+        console.print(
+            "\n[dim]Start shared services + provision each pack's database:[/dim]"
+            "\n  [cyan]dkify services up[/cyan]"
+        )
+        for slug in needs_services:
+            console.print(f"  [cyan]dkify services provision {name} {slug}[/cyan]")
+
+    if distributor_on:
+        console.print(
+            "\n[dim]Distributor enabled. Bootstrap the runtime with:[/dim]"
+            "\n  [cyan]bash .dk/scripts/bash/distributor-bootstrap.sh[/cyan]"
+        )
+
+    console.print(f"\n[dim]Created {len(files_created)} files.[/dim]")
+    console.print("\n[bold green]Next steps:[/bold green]")
+    console.print("  1. Run [cyan]/dk.constitution[/cyan] to establish project conventions")
+    console.print("  2. Run [cyan]/dk.specify[/cyan] to create your first feature spec")
+    console.print("  3. Or run [cyan]/dk.auto <brief.md>[/cyan] for autonomous pipeline\n")
