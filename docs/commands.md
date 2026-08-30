@@ -1,0 +1,122 @@
+# Commands
+
+Each command has one canonical body at `.dk/commands/<name>.md`, rendered into every
+agent's native format. The frontmatter is the declaration — name, summary, profiles, and
+what it reads and writes:
+
+```yaml
+---
+name: dk.plan
+summary: "Create a technical implementation plan from a specification."
+profiles: [minimal, dev, full]
+stage: plan
+writes: ["plan.md", "research.md", "data-model.md", "contracts/"]
+---
+```
+
+Adding a command is adding a file. Nothing else needs editing.
+
+## The pipeline
+
+```
+/dk.constitution  →  conventions and active tags
+/dk.specify       →  spec.md, on a new feature branch
+/dk.clarify       →  resolve ambiguities, max 5 questions
+/dk.plan          →  plan.md, research.md, data-model.md, contracts/
+/dk.tasks         →  tasks.md
+/dk.graph         →  the dependency DAG
+/dk.stage         →  stage-status.md, PR-sized stages with gates
+/dk.implement     →  code, each task gated and committed or rolled back
+/dk.analyze       →  cross-artifact audit
+/dk.checklist     →  pre-merge checklist
+```
+
+## Profiles
+
+A profile **filters** the catalog. It owns no files and there is one per project — which
+is why it is not a pack. A pack is many, additive, and owns everything it brings; making
+an exclusive selector a member of an additive set would make `dkify pack remove dev` a
+legal command that deletes half the pipeline.
+
+| profile | commands | |
+|---|---|---|
+| `minimal` | 5 | the SDD spine |
+| **`dev`** | 17 | the developer surface — the default |
+| `full` | 22 | everything |
+
+`dev` is not "fewer commands", it is "no command that cannot do anything here":
+`dk.plane`, `dk.business` and `dk.bind` need a Plane workspace, `dk.mesh` a coordinator,
+`dk.sweep` a Grafana stack.
+
+```bash
+dkify profile show
+dkify profile set full
+dkify profile add dk.mesh        # keep dev, but add one
+```
+
+Switching goes through the same manifest/refresh table as every other write: a command
+that leaves the profile is removed **only if it still matches what dkify wrote**. Edited,
+it is reported and kept.
+
+## Running them without an agent session
+
+```bash
+dkify auto run brief.md          # specify → clarify → plan → tasks → graph → analyze
+dkify auto status                # phase by phase
+dkify auto resume <run_id>       # from the first incomplete phase
+
+dkify implement run              # each task: pre-sha → agent → gates → commit or roll back
+dkify implement run --stage      # only the current stage, per stage-status.md
+
+dkify graph build                # from tasks.md
+dkify graph waves                # safe parallel waves
+dkify graph blast-radius <path>  # what breaks if I touch this
+
+dkify swarm plan                 # the waves, spends nothing
+dkify swarm run --max-workers 4  # isolated worktrees; your tree is stashed, not committed
+```
+
+`dkify auto` is resumable because a phase boundary is a process boundary with a ledger
+record on both sides.
+
+## Verification
+
+`.dk/gates.yaml` holds the gates each task passes before it is committed. A task whose
+gates fail is **rolled back**, not left in the tree with a tick beside it.
+
+```yaml
+gates:
+  - {name: ruff,   command: "ruff check .",   must_exit: 0, timeout_s: 60}
+  - {name: pytest, command: "pytest -x -q",   must_exit: 0, timeout_s: 180}
+```
+
+A project with no gates is told so before tasks are committed unverified.
+
+## The dependency graph
+
+`tasks.md` carries two ordering signals, both already in the template:
+
+```
+- [ ] T012 [P] [US1] [needs:T004,T007] Add auth middleware — `src/auth/mw.ts`
+```
+
+`[needs:]` is a **declared** dependency. The backtick path gives an **inferred** one: two
+tasks writing the same file cannot share a wave regardless of `[P]` — and `[P]` is a claim
+by whoever wrote the row.
+
+Every edge records whether it was declared or inferred, so `dkify graph why T012` explains
+a plan rather than asserting it.
+
+## Packs
+
+A pack is an additive domain bundle — commands, a runtime, processes, memory.
+
+```bash
+dkify pack list
+dkify pack add gtm
+dkify pack validate --all
+```
+
+`pack.yaml` is `dk.pack.v1` with `additionalProperties: false`, so `require:` instead of
+`requires:` is a hard error naming the fix — rather than installing cleanly and silently
+dropping every service, env var and MCP server it declared.
