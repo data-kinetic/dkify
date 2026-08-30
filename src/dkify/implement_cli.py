@@ -1,0 +1,217 @@
+"""`dkify implement` and `dkify swarm` — the gated task engines."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from dkify.ledger import Ledger
+from dkify.pipeline.gates import GATES_REL, load_gates
+from dkify.pipeline.implement import implement_feature, pending_tasks
+from dkify.pipeline.swarm import DEFAULT_MAX_WORKERS, plan_waves, run_swarm
+
+implement_app = typer.Typer(help="Execute tasks with verification gates.", no_args_is_help=True)
+swarm_app = typer.Typer(help="Execute tasks in parallel worktrees.", no_args_is_help=True)
+console = Console()
+
+_MARK = {"done": "[green]✓[/green]", "merged": "[green]✓[/green]",
+         "gate_failed": "[yellow]⊘[/yellow]", "conflict": "[yellow]≠[/yellow]",
+         "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]"}
+
+
+def _root() -> Path:
+    root = Path.cwd()
+    if not (root / ".dk").is_dir():
+        console.print("[red]No .dk/ here. Run `dkify init` first.[/red]")
+        raise typer.Exit(1)
+    return root
+
+
+def _agent(root: Path, override: str | None) -> str:
+    if override:
+        return override
+    from dkify.auto_cli import _default_agent
+
+    return _default_agent(root)
+
+
+def _feature(root: Path, override: str | None) -> str:
+    """The feature to work on.
+
+    Resolved from the branch, then from a single unambiguous spec dir. NOT from
+    `ls -td … | head -1`, which is what `check-prerequisites.sh` falls back to and which
+    silently targets whichever directory was touched most recently.
+    """
+    if override:
+        return override
+    from dkify.pipeline import gitops
+
+    branch = gitops.current_branch(root) or ""
+    name = branch.removeprefix("feature/")
+    if name and (root / ".dk" / "specs" / name).is_dir():
+        return name
+    dirs = sorted(p.name for p in (root / ".dk" / "specs").glob("*/") if (p / "tasks.md").exists())
+    if len(dirs) == 1:
+        return dirs[0]
+    console.print(
+        "[red]Cannot tell which feature to work on.[/red]\n"
+        f"  branch is {branch or '(none)'}; candidates: {', '.join(dirs) or 'none'}\n"
+        "  pass --feature <dir>"
+    )
+    raise typer.Exit(1)
+
+
+def _warn_if_ungated(root: Path) -> None:
+    if not load_gates(root):
+        console.print(
+            f"[yellow]No gates configured[/yellow] ({GATES_REL} is absent or empty).\n"
+            "  Tasks will be committed without verification. Add gates for this project's\n"
+            "  toolchain — a gate that cannot fail is not a gate.\n"
+        )
+
+
+@implement_app.command("run")
+def cmd_implement(
+    feature: str = typer.Option(None, "--feature", "-f"),
+    task: list[str] = typer.Option(None, "--task", "-t", help="Only these task ids. Repeatable."),
+    agent: str = typer.Option(None, "--agent"),
+    model: str = typer.Option(None, "--model", "-m"),
+    budget: float = typer.Option(None, "--budget"),
+    keep_going: bool = typer.Option(False, "--keep-going", help="Do not stop at the first failure."),
+    stage: bool = typer.Option(False, "--stage", help="Only the current stage's tasks, per stage-status.md."),
+) -> None:
+    """Run each pending task through: pre-sha → agent → gates → commit, or roll back.
+
+    Work that fails its gates is REMOVED, not left in the tree with a tick beside it in
+    tasks.md — which is what happened before, because the old command's verification was
+    "run available validation, if configured" with no consequence attached.
+    """
+    root = _root()
+    name = _feature(root, feature)
+    _warn_if_ungated(root)
+
+    remaining = pending_tasks(root, name)
+    if not remaining:
+        console.print(f"[dim]No pending tasks in {name}.[/dim]")
+        return
+
+    _rid, outcomes = implement_feature(
+        root, agent=_agent(root, agent), feature=name, only=list(task) if task else None,
+        model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
+        on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}") if s == "start" else None,
+    )
+
+    console.print()
+    table = Table(show_header=True, header_style="dim")
+    table.add_column("", width=2)
+    table.add_column("task")
+    table.add_column("commit", style="dim")
+    table.add_column("note", style="dim")
+    for o in outcomes:
+        table.add_row(_MARK.get(o.status, "?"), o.task_id,
+                      (o.commit_sha or "")[:8], o.detail)
+    console.print(table)
+
+    failed = [o for o in outcomes if o.status != "done"]
+    if failed:
+        console.print(f"\n[yellow]{len(failed)} task(s) did not land.[/yellow]  "
+                      f"Rolled back; tasks.md is unchanged for them.\n")
+        raise typer.Exit(1)
+    console.print(f"\n  {len(outcomes)} task(s) committed.\n")
+
+
+@implement_app.command("status")
+def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -> None:
+    """Pending tasks, and what the ledger says about recent attempts."""
+    root = _root()
+    name = _feature(root, feature)
+    pending = pending_tasks(root, name)
+    console.print(f"\n  [bold]{name}[/bold] — {len(pending)} pending task(s)\n")
+
+    ledger = Ledger(root)
+    recent = [r for r in ledger.index() if r.get("kind") in ("task", "worker")][-10:]
+    if recent:
+        table = Table(show_header=True, header_style="dim")
+        table.add_column("run", style="dim")
+        table.add_column("outcome")
+        for row in recent:
+            table.add_row(row.get("run_id", "")[:32], row.get("outcome", ""))
+        console.print(table)
+    console.print()
+
+
+@swarm_app.command("plan")
+def cmd_swarm_plan(
+    feature: str = typer.Option(None, "--feature", "-f"),
+    max_workers: int = typer.Option(DEFAULT_MAX_WORKERS, "--max-workers"),
+    stage: bool = typer.Option(False, "--stage", help="Only the current stage's tasks."),
+) -> None:
+    """The waves, from the graph. Spends nothing."""
+    root = _root()
+    name = _feature(root, feature)
+    try:
+        waves = plan_waves(root, feature=name, max_workers=max_workers, stage_scoped=stage)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    if not waves:
+        console.print("[dim]Nothing to schedule.[/dim]")
+        return
+    for i, wave in enumerate(waves, 1):
+        console.print(f"  wave {i}:  {', '.join(wave)}")
+    console.print(f"\n  [dim]{sum(len(w) for w in waves)} task(s) in {len(waves)} wave(s)[/dim]\n")
+
+
+@swarm_app.command("run")
+def cmd_swarm(
+    feature: str = typer.Option(None, "--feature", "-f"),
+    agent: str = typer.Option(None, "--agent"),
+    model: str = typer.Option(None, "--model", "-m"),
+    budget: float = typer.Option(None, "--budget"),
+    max_workers: int = typer.Option(DEFAULT_MAX_WORKERS, "--max-workers"),
+    stage: bool = typer.Option(False, "--stage", help="Only the current stage's tasks."),
+) -> None:
+    """Run each wave in isolated worktrees and merge the results back.
+
+    Your uncommitted work is STASHED, not committed. The previous command force-committed
+    it without asking; a named stash is recoverable by hand even if this process dies.
+    """
+    root = _root()
+    name = _feature(root, feature)
+    _warn_if_ungated(root)
+
+    try:
+        _rid, waves = run_swarm(
+            root, agent=_agent(root, agent), feature=name, max_workers=max_workers,
+            model=model, budget_usd=budget, stage_scoped=stage,
+            on_event=lambda kind, msg: console.print(f"  [dim]{kind:6}[/dim] {msg}"),
+        )
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+    console.print()
+    table = Table(show_header=True, header_style="dim")
+    table.add_column("wave", justify="right")
+    table.add_column("task")
+    table.add_column("", width=2)
+    table.add_column("note", style="dim")
+    for wave in waves:
+        for w in wave.workers:
+            table.add_row(str(wave.index), w.task_id, _MARK.get(w.status, "?"), w.detail)
+    console.print(table)
+
+    conflicts = [p for w in waves for p in w.conflicts]
+    if conflicts:
+        console.print(
+            f"\n[yellow]{len(conflicts)} conflicted path(s) — merge aborted, nothing "
+            f"was auto-resolved:[/yellow]"
+        )
+        for path in sorted(set(conflicts)):
+            console.print(f"    {path}")
+        console.print()
+        raise typer.Exit(1)
+    console.print()

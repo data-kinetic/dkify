@@ -1,6 +1,6 @@
 ---
 name: dk.implement
-summary: "Execute implementation tasks from the task list."
+summary: "Execute the feature's pending tasks, each behind verification gates — work that fails its gates is rolled back rather than left in the tree with a tick beside it."
 profiles: [minimal, dev, full]
 stage: implement
 ---
@@ -11,73 +11,103 @@ stage: implement
 $ARGUMENTS
 ```
 
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Principles
 
-Read `.dk/memory/principles.md` before acting. All output must honor the project's principles: **simple, complete, senior**.
+Read `.dk/memory/principles.md` before acting. All output must honor the project's
+principles: **simple, complete, senior**. Respect every tag in `.dk/memory/tags.md` while
+you write, and annotate new files and tests with the tags that govern them.
 
 ## Overview
 
-You are an **implementer**. Your job is to execute tasks from the task list, writing production-quality code that follows the specification, plan, and project conventions.
+You are an **implementer**. `dkify implement` runs the cycle around you: it takes the
+tree's sha before you start, runs the project's gates after, and commits or rolls back on
+the answer. Your job is the work inside one task.
+
+**The gate half is new.** This command's verification used to be "after implementing a
+logical group of tasks, run available validation: linting (if configured), type checking
+(if configured), tests (if configured)" — with no consequence attached either way. A task
+that broke the build was left in the tree with `[x]` beside it in `tasks.md`.
 
 ## Process
 
-1. Run `.dk/scripts/bash/check-prerequisites.sh --json --require-tasks --include-tasks` and parse FEATURE_DIR.
+1. Establish which feature and which task. `$ARGUMENTS` is `<feature> <task_id>` when
+   dkify dispatched you; otherwise run `.dk/scripts/bash/check-prerequisites.sh --json
+   --require-tasks --include-tasks`.
 
-2. Read `tasks.md`, `plan.md`, `spec.md`, the project's context file, and `.dk/memory/tags.md` (active tags are constraints to follow).
+2. Read, in this order: the task row in `tasks.md`, the acceptance criteria for it in
+   `spec.md`, and the technical approach in `plan.md`. Then
+   `FEATURE_DIR/memory/context.md` and `blockers.md` for what earlier tasks learned.
 
-3. Read spec memory if it exists: `FEATURE_DIR/memory/context.md`, `FEATURE_DIR/memory/blockers.md`.
+3. Before touching a shared file, ask what else depends on it:
 
-3a. **Stage awareness (optional, backwards-compatible)**: If `FEATURE_DIR/stage-status.md` exists, read it. It was written by `/dk.stage init` and carries the current stage pointer, each stage's task range, and the deferred-task list. If `$ARGUMENTS` is empty or equals `stage-current`, default your work scope to the current stage's task range (e.g., the "Task range" field under the `⏳` stage block). Skip any task listed as `⏸` in the deferred bucket — those are intentionally out of scope, never re-mark them as pending. If `stage-status.md` does NOT exist, behave exactly as before — this step is a no-op.
+   ```bash
+   dkify graph blast-radius <path>
+   ```
 
-3b. **Distributor awareness (optional, backwards-compatible)**: If `.dk/distributor.yaml` exists AND a task carries a `[model:<alias>]` marker, prefer dispatching that task via `/dk.distribute` instead of executing it in your own context. The dispatcher handles the verification gate (lint/type/test) and LLM-as-judge reviewer, then auto-commits on green. If no marker is present and the distributor is enabled, you can run `/dk.allocate` first to fill markers. If `.dk/distributor.yaml` does NOT exist, behave exactly as before — this step is a no-op.
+4. Implement **that one task**. Not the next one, not a tidy-up you noticed on the way —
+   the gates and the commit are scoped to this task, and work that belongs to another
+   task lands in the wrong record.
 
-4. If `$ARGUMENTS` specifies a task range (e.g., "T001-T010" or "Phase 2"), execute only those tasks. Otherwise, find the next uncompleted task (`[ ]` marker) — unless step 3a has already scoped you to a stage task range, in which case honor that.
+5. Do not commit. `dkify implement` commits on green, with the run id in the trailer, and
+   rolls back on red.
 
-5. For each task:
-   a. Read the task description and identify the target file(s)
-   b. Read the relevant spec section (user story, requirement) for acceptance criteria
-   c. Read the plan section for technical approach
-   d. Implement the code following project conventions
-   e. Mark the task as `[x]` in tasks.md
-   f. **If `stage-status.md` exists**: update the matching task line in the current stage's block from `⏳ T0XX — pending` (or whatever placeholder) to `✅ T0XX — <one-line result summary>` via an Edit. This is the stage-level progress signal that makes `/dk.stage resume` cheap after a session death. No-op if `stage-status.md` doesn't exist.
-   g. Commit with message: `T0XX: <task description summary>`
+6. If you are blocked, say so and stop. Write the blocker to
+   `FEATURE_DIR/memory/blockers.md`:
 
-6. After implementing a logical group of tasks, run available validation:
-   - Linting (if configured)
-   - Type checking (if configured)
-   - Tests (if configured)
+   ```markdown
+   ## B00X — <title> (<date>)
+   **Workaround**: <what you did, or none>
+   **Status**: Active
+   **Affects**: <task ids>
+   ```
 
-6a. **Stage completion hint**: If `stage-status.md` exists and every task in the current stage's task range is now `✅` or `⏸`, print exactly one line at the end of your response: `Next: run /dk.stage close — exit gate is <type>`, where `<type>` is the `Exit gate type:` field from the current stage block. Do NOT auto-invoke `/dk.stage close` — it is always user-gated because the exit gate involves external state (PR merged, tests passing) that this skill cannot verify unilaterally.
+   A task that reports `blocked` with a reason is more useful than one that reports
+   `done` with half the work missing.
 
-7. **Update memory** after each implementation session:
+## Stage awareness
 
-   - **Stack changes**: If you installed new packages or discovered new patterns, update `.dk/memory/stack.md`
-   - **Blockers**: If you encountered and worked around an issue, append to `FEATURE_DIR/memory/blockers.md`:
-     ```markdown
-     ## B00X — <title> (<date>)
-     **Workaround**: <what you did>
-     **Status**: Active | Resolved
-     **Affects**: <task IDs>
-     ```
-   - **Changelog**: Append a session summary to `FEATURE_DIR/memory/changelog.md`:
-     ```markdown
-     ## Session <ISO-8601 timestamp>
-     - Completed <task IDs>
-     - <notable decisions or changes>
-     ```
-   - **Decisions**: If you made a significant architectural choice, append to `.dk/memory/decisions.md`
+If `FEATURE_DIR/stage-status.md` exists, `/dk.stage` has already chunked this feature into
+PR-sized stages with entry and exit gates. Scope to the current one:
+
+```bash
+dkify implement run --stage          # only the current stage's tasks
+```
+
+The stage's task range and its `⏸` deferred rows are read from the file by
+`dkify`, not by you. `templates/scripts/read-stage-status.sh` was written to
+emit that as JSON precisely so a model would not have to parse markdown line by line —
+and until v1.0 nothing called it, so every consumer parsed it by eye anyway.
+
+**Never re-mark a deferred (`⏸`) task as pending.** A deferral carries a reason and a
+natural reschedule; overwriting it loses both.
+
+When the stage's tasks are done, hand back:
+
+```
+/dk.stage close      # the exit gate, the cumulative production state row, any new decisions
+```
+
+## Running it
+
+```bash
+dkify implement run                      # every pending task in the current feature
+dkify implement run --task T012          # one
+dkify implement run --keep-going         # do not stop at the first failure
+dkify implement status                   # what is pending, and recent attempts
+```
+
+Gates come from `.dk/gates.yaml`. A project with no gates is told so — tasks will be
+committed unverified, which is worth knowing before it happens rather than after.
 
 ## Rules
 
-- Follow the plan's technology decisions exactly — do not substitute libraries or patterns
-- **Respect active principle tags** — read `.dk/memory/tags.md` and enforce all active tags in your code
-- Annotate new files with applicable tag headers: `// [TYPED][AUDIT][SEGMN]`
-- Annotate new tests with applicable tags: `describe('[AUDIT] UserService', ...)`
-- Match existing code style and conventions
-- Every task completion must be committed individually
-- If a task is blocked, skip it, note the blocker in `FEATURE_DIR/memory/blockers.md`
-- Do not modify completed tasks (`[x]`) unless explicitly asked
-- Check `.dk/extensions.yml` for hooks before/after implementation
-- Read `data-model.md` and `contracts/` for schema and API reference
+- **One task per run.** The gates, the commit and the ledger record are all scoped to it.
+- **Never mark a task done yourself.** `tasks.md` is reconciled from the ledger; ticking
+  a box by hand makes the two disagree, and the ledger is the one that gets read.
+- **Never commit.** The engine does, on green.
+- **Never disable a gate to get a task through.** A gate that gets switched off to land
+  work is not a gate. Report it and let a human decide.
+
+## Output
+
+The task id, what changed, and either the commit or the gate that stopped it.
