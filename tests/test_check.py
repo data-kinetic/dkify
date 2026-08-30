@@ -42,8 +42,11 @@ def test_check_verbose(tmp_path, monkeypatch):
 
 def test_check_flags_stale_mesh_project(tmp_path, monkeypatch):
     """When mesh.mode is enabled, check reports stale peer statuses."""
-    import os
-    from dkify.mesh import write_status
+    import re
+    from datetime import timedelta
+
+    from dkify.mesh.backends import LocalBackend
+    from dkify.mesh.records import MeshProject, MeshStatus, utc_now
 
     monkeypatch.chdir(tmp_path)
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
@@ -55,13 +58,42 @@ def test_check_flags_stale_mesh_project(tmp_path, monkeypatch):
     mesh_dir = tmp_path / "mesh"
     monkeypatch.setenv("DK_MESH_DIR", str(mesh_dir))
 
-    # Create a stale peer
-    p = write_status(mesh_dir, "default", "peer", {"updated": "2000-01-01T00:00:00Z"})
-    os.utime(p, (946684800, 946684800))
+    # A stale peer — aged by BACKDATING THE RECORD, not by touching the file's mtime.
+    # `check` used to read staleness off mtime, which is unrecoverable on a git-backed
+    # mesh: the clone rewrites every timestamp, so the fixture and the field disagree.
+    backend = LocalBackend(mesh_dir)
+    backend.ensure()
+    backend.enroll(MeshProject(name="peer"))
+    backend.put_status(MeshStatus(project="peer", branch="main"))
+    status_file = mesh_dir / "projects" / "default" / "peer.md"
+    stamp = (utc_now() - timedelta(days=400)).isoformat()
+    status_file.write_text(
+        re.sub(r"^updated_at:.*$", f"updated_at: '{stamp}'", status_file.read_text(), flags=re.M)
+    )
 
     r = runner.invoke(app, ["check"])
     assert "STALE" in r.output
     assert "peer" in r.output
+
+
+def test_the_mesh_tag_is_not_eaten_by_rich(tmp_path, monkeypatch):
+    """`mesh[default]` is a rich style tag as far as rich is concerned.
+
+    The unescaped form renders as the word `mesh` with the tag silently gone, which is how
+    the same line already shipped broken once in `mesh status --brief`. Twice is a pattern,
+    so it gets a test.
+    """
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    runner.invoke(app, [
+        "init", "test-project", "--ai", "claude", "--profile", "full", "--no-git",
+        "--no-interactive", "--mesh-mode", "on-local",
+    ])
+    monkeypatch.setenv("DK_MESH_DIR", str(tmp_path / "mesh"))
+    runner.invoke(app, ["mesh", "enroll"])
+    runner.invoke(app, ["mesh", "publish"])
+
+    assert "mesh[default]" in runner.invoke(app, ["check"]).output
 
 
 def test_check_ok_when_mesh_off(tmp_path, monkeypatch):

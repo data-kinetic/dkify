@@ -2,7 +2,7 @@
 
 import re
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -12,31 +12,17 @@ from typer.testing import CliRunner
 from dataclasses import replace
 
 from dkify import mesh
-from dkify.mesh.backends import LocalBackend
-from dkify.mesh import (
-    ATTRIBUTION_TRAILER,
-    DEFAULT_GH_REMOTE,
-    DEFAULT_HANDOFF_EXPIRY_DAYS,
-    MeshRemoteError,
-    create_decision,
-    close_handoff,
-    describe_handoff,
-    ensure_mesh,
-    list_handoffs,
-    list_open_handoffs,
-    list_projects,
-    mesh_app,
-    mesh_config,
-    open_handoff,
-    read_registry,
-    read_status,
-    remote_failure_message,
-    respond_handoff,
-    set_mesh_config,
-    status_path,
-    upsert_project,
-    write_registry,
-    write_status,
+from dkify.mesh import DEFAULT_GH_REMOTE, DEFAULT_HANDOFF_EXPIRY_DAYS, mesh_app, mesh_config, set_mesh_config
+from dkify.mesh.backends import GitBackend, LocalBackend
+from dkify.mesh.backends.local import TRAILER
+from dkify.mesh.records import (
+    MeshDecision,
+    MeshHandoff,
+    MeshProject,
+    MeshStatus,
+    decision_slug,
+    is_stale,
+    utc_now,
 )
 
 runner = CliRunner()
@@ -92,136 +78,167 @@ def mesh_env(tmp_path, monkeypatch):
     return {"project": project, "mesh_dir": mesh_dir}
 
 
-# ---------- pure function tests ----------
+# ---------- the storage layer ----------
+#
+# These were written against twelve module-level functions in `dkify/mesh/__init__.py`.
+# Those are gone: they were a second implementation of reads the backends already did,
+# they could only ever see a filesystem mesh, and one of them dated a status by the
+# status file's MTIME. Each behaviour worth keeping is re-asserted here against
+# `LocalBackend`, and the mtime one is now asserted the way it actually breaks — across
+# a clone.
+
+
+def _local(tmp_path, tag="default") -> LocalBackend:
+    backend = LocalBackend(tmp_path / "mesh")
+    backend.ensure(tag)
+    return backend
+
+
+def _publish(backend, name, *, days_ago=0, tag="default") -> MeshProject:
+    """Enroll and publish, optionally as though it happened `days_ago`.
+
+    The backdating is done to the FILE rather than passed to `put_status`, because
+    `put_status` stamps `updated_at` itself — a project must not be able to backdate its
+    own status. What is on disk here is exactly what a publish that long ago left behind.
+    """
+    project = MeshProject(name=name, tag=tag)
+    backend.enroll(project)
+    backend.put_status(MeshStatus(project=name, tag=tag, branch="main"))
+    if days_ago:
+        path = backend.root / "projects" / tag / f"{name}.md"
+        stamp = (utc_now() - timedelta(days=days_ago)).isoformat()
+        path.write_text(
+            re.sub(r"^updated_at:.*$", f"updated_at: '{stamp}'", path.read_text(), flags=re.M)
+        )
+    return project
+
 
 def test_mesh_root_respects_env(tmp_path, monkeypatch):
     monkeypatch.setenv("DK_MESH_DIR", str(tmp_path / "custom"))
     assert mesh.mesh_root() == tmp_path / "custom"
 
 
-def test_ensure_mesh_is_idempotent(tmp_path):
+def test_ensure_is_idempotent(tmp_path):
+    backend = LocalBackend(tmp_path / "mesh")
+    backend.ensure("t1")
+    backend.ensure("t1")  # second call must not raise
     root = tmp_path / "mesh"
-    ensure_mesh(root, "t1")
-    ensure_mesh(root, "t1")  # second call must not raise
     assert (root / "projects" / "t1").is_dir()
     assert (root / "handoffs" / "t1" / "open").is_dir()
     assert (root / "handoffs" / "t1" / "closed").is_dir()
     assert (root / "decisions" / "t1").is_dir()
     assert (root / "mesh.yaml").is_file()
-    assert (root / "README.md").is_file()
-
-
-def test_write_and_read_status_round_trip(tmp_path):
-    root = tmp_path / "mesh"
-    data = {
-        "updated": "2026-04-16T01:00:00Z",
-        "repo": "/repo",
-        "branch": "main",
-        "active_spec": ".dk/specs/001-foo/",
-        "stage": "Stage 2 of foo",
-        "notes": "some notes",
-    }
-    path = write_status(root, "default", "proj", data)
-    assert path.exists()
-    status = read_status(root, "default", "proj")
-    assert status is not None
-    assert "Stage 2 of foo" in status["body"]
-    assert ATTRIBUTION_TRAILER in status["body"]
 
 
 def test_attribution_trailer_on_every_write(tmp_path):
-    root = tmp_path / "mesh"
-    # status
-    s = write_status(root, "default", "p", {"updated": "2026-04-16T00:00:00Z"})
-    assert ATTRIBUTION_TRAILER in s.read_text()
-    # handoff
-    h = open_handoff(root, "default", "p", "q", "topic", "body")
-    assert ATTRIBUTION_TRAILER in h.read_text()
-    # decision
-    d = create_decision(root, "default", "Title", "body", ["p"])
-    assert ATTRIBUTION_TRAILER in d.read_text()
-    # trailer appears exactly once
-    assert h.read_text().count(ATTRIBUTION_TRAILER) == 1
+    backend = _local(tmp_path)
+    _publish(backend, "p")
+    handoff = backend.open_handoff(MeshHandoff(id="", frm="p", to="q", topic="topic", body="b"))
+    decision = MeshDecision(
+        slug=decision_slug(date.today(), "Title"), title="Title", decided_on=date.today()
+    )
+    backend.create_decision(decision)
+
+    written = [
+        tmp_path / "mesh" / "projects" / "default" / "p.md",
+        tmp_path / "mesh" / "handoffs" / "default" / "open" / f"{handoff.id}.md",
+        tmp_path / "mesh" / "decisions" / "default" / f"{decision.slug}.md",
+    ]
+    for path in written:
+        assert TRAILER in path.read_text(), path
+        assert path.read_text().count(TRAILER) == 1, path
 
 
 def test_tag_isolation(tmp_path):
-    root = tmp_path / "mesh"
-    write_status(root, "tumeke", "dkify", {"updated": "2026-04-16T00:00:00Z"})
-    write_status(root, "alchemy", "dk-core", {"updated": "2026-04-16T00:00:00Z"})
+    backend = LocalBackend(tmp_path / "mesh")
+    for tag in ("tumeke", "alchemy"):
+        backend.ensure(tag)
+    _publish(backend, "dkify", tag="tumeke")
+    _publish(backend, "dk-core", tag="alchemy")
 
-    tumeke_projects = [p["name"] for p in list_projects(root, "tumeke")]
-    alchemy_projects = [p["name"] for p in list_projects(root, "alchemy")]
-    assert tumeke_projects == ["dkify"]
-    assert alchemy_projects == ["dk-core"]
-
-
-def test_stale_detection(tmp_path):
-    root = tmp_path / "mesh"
-    path = write_status(root, "default", "old", {"updated": "2000-01-01T00:00:00Z"})
-    # force mtime way in the past
-    old_epoch = 946684800  # 2000-01-01
-    import os
-    os.utime(path, (old_epoch, old_epoch))
-
-    entries = list_projects(root, "default", stale_days=7)
-    assert len(entries) == 1
-    assert entries[0]["stale"] is True
+    assert [p.name for p in backend.list_projects("tumeke")] == ["dkify"]
+    assert [p.name for p in backend.list_projects("alchemy")] == ["dk-core"]
 
 
-def test_open_and_close_handoff(tmp_path):
-    root = tmp_path / "mesh"
-    opened = open_handoff(root, "default", "dkify", "dk-alchemy", "auth-contract", "need X")
-    assert opened.exists()
-    assert opened.parent.name == "open"
-    assert "**Status**: open" in opened.read_text()
+def test_re_enrolling_replaces_the_record_but_keeps_enrolled_at(tmp_path):
+    """Re-enrolment is how a stale remote gets corrected, so it replaces.
 
-    closed = close_handoff(root, "default", opened, "auth shipped in #42")
-    assert closed.exists()
-    assert closed.parent.name == "closed"
-    assert not opened.exists()
-    body = closed.read_text()
-    assert "**Status**: closed" in body
-    assert "auth shipped in #42" in body
-
-
-def test_respond_appends_before_trailer(tmp_path):
-    root = tmp_path / "mesh"
-    opened = open_handoff(root, "default", "a", "b", "topic", "need X")
-    respond_handoff(opened, "b", "started looking into it")
-    body = opened.read_text()
-    assert "started looking into it" in body
-    # Response must appear before the attribution trailer
-    resp_idx = body.find("started looking into it")
-    trailer_idx = body.find(ATTRIBUTION_TRAILER)
-    assert 0 < resp_idx < trailer_idx
+    `enrolled_at` is the exception: `records.is_stale` falls back to it when a project has
+    never published, so a project that re-enrolled every morning would look permanently
+    fresh without ever saying anything.
+    """
+    backend = _local(tmp_path)
+    first = backend.enroll(
+        MeshProject(name="proj", repo_remote="git@example.com:o/old.git", agents=("claude",))
+    )
+    second = backend.enroll(
+        MeshProject(name="proj", repo_remote="git@example.com:o/new.git", agents=("goose",))
+    )
+    assert second.repo_remote == "git@example.com:o/new.git"
+    assert second.agents == ("goose",)
+    assert second.enrolled_at == first.enrolled_at
 
 
-def test_list_handoffs_filter_by_project(tmp_path):
-    root = tmp_path / "mesh"
-    open_handoff(root, "default", "a", "b", "x", "")
-    open_handoff(root, "default", "c", "d", "y", "")
-    involving_b = list_handoffs(root, "default", project="b")
-    assert len(involving_b) == 1
-    assert "x" in involving_b[0].name
+def test_a_handoff_moves_from_open_to_closed(tmp_path):
+    backend = _local(tmp_path)
+    opened = backend.open_handoff(
+        MeshHandoff(id="", frm="dkify", to="dk-alchemy", topic="auth-contract", body="need X")
+    )
+    closed = backend.close_handoff(opened.id, "dk-alchemy", "auth shipped in #42")
+    assert closed.state == "closed"
+    assert closed.close_reason == "auth shipped in #42"
+    root = tmp_path / "mesh" / "handoffs" / "default"
+    assert not (root / "open" / f"{opened.id}.md").exists()
+    assert (root / "closed" / f"{opened.id}.md").exists()
 
 
-def test_decision_is_append_only(tmp_path):
-    root = tmp_path / "mesh"
-    create_decision(root, "default", "shared auth v2", "body", ["a", "b"])
-    with pytest.raises(FileExistsError):
-        create_decision(root, "default", "shared auth v2", "other body", ["a", "b"])
+# ---------- the bug this file exists to pin ----------
 
 
-def test_upsert_project_merges(tmp_path):
-    root = tmp_path / "mesh"
-    ensure_mesh(root, "default")
-    upsert_project(root, "default", "proj", {"path": "/a", "enrolled_at": "t1"})
-    upsert_project(root, "default", "proj", {"last_published": "t2"})
-    reg = read_registry(root)
-    proj = reg["tags"]["default"]["projects"]["proj"]
-    assert proj["path"] == "/a"
-    assert proj["enrolled_at"] == "t1"
-    assert proj["last_published"] == "t2"
+def test_staleness_survives_a_clone(tmp_path):
+    """A clone resets every mtime. Staleness must not notice.
+
+    This is the whole reason the legacy readers were deleted. `list_projects` aged a
+    status by its FILE mtime, and `on-git` means the mesh IS a clone — git writes every
+    file at checkout time. So the first `doctor` run on a new machine looked at a mesh
+    full of current work and reported every project in it as stale on the same morning,
+    which is precisely when the diagnostic most needed to be believed.
+    """
+    origin = tmp_path / "origin"
+    backend = LocalBackend(origin)
+    backend.ensure()
+    _publish(backend, "fresh", days_ago=0)
+    _publish(backend, "ancient", days_ago=40)
+
+    def _stale_names(b) -> set[str]:
+        return {
+            p.name
+            for p in b.list_projects()
+            if is_stale(p, b.get_status(p.name), stale_days=7)
+        }
+
+    before = _stale_names(backend)
+    assert before == {"ancient"}
+
+    subprocess.run(["git", "init", "-q", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "-C", str(origin), "add", "-A"], check=True)
+    subprocess.run(
+        ["git", "-C", str(origin), "-c", "user.email=t@t", "-c", "user.name=t",
+         "commit", "-qm", "mesh"],
+        check=True,
+    )
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+
+    # The premise: the clone's files are all brand new on disk.
+    ages = {
+        p.stat().st_mtime for p in (clone / "projects" / "default").glob("*.md")
+    }
+    assert len(ages) >= 1
+    assert min(ages) > (datetime.now(timezone.utc) - timedelta(minutes=5)).timestamp()
+
+    assert _stale_names(GitBackend(clone, project="fresh")) == before
+
 
 # ---------- CLI tests ----------
 #

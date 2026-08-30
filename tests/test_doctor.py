@@ -9,6 +9,7 @@ passing by never running. Each test here names the quiet failure it surfaces.
 import re
 import shutil
 import subprocess
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -586,12 +587,34 @@ def _mesh_at(tmp_path, monkeypatch) -> Path:
     return root
 
 
-def _age(path: Path, days: float) -> None:
-    import os
-    import time
+def _backend(root: Path, tag: str = "default"):
+    from dkify.mesh.backends import LocalBackend
 
-    when = time.time() - days * 86400
-    os.utime(path, (when, when))
+    backend = LocalBackend(root)
+    backend.ensure(tag)
+    return backend
+
+
+def _publish(root: Path, name: str, *, days_ago: int = 0, tag: str = "default"):
+    """Enroll `name` and publish a status, optionally as though it happened `days_ago`.
+
+    NOT BY TOUCHING THE MTIME, which is how this helper used to age a status and is the
+    bug these tests now pin. `on-git` means the mesh is a clone and git stamps every file
+    at checkout, so an mtime-aged fixture passes here and reports the entire mesh as stale
+    on a colleague's machine. Age the RECORD, which is what travels.
+    """
+    from dkify.mesh.records import MeshProject, MeshStatus, utc_now
+
+    backend = _backend(root, tag)
+    backend.enroll(MeshProject(name=name, tag=tag))
+    backend.put_status(MeshStatus(project=name, tag=tag, branch="main"))
+    if days_ago:
+        path = root / "projects" / tag / f"{name}.md"
+        stamp = (utc_now() - timedelta(days=days_ago)).isoformat()
+        path.write_text(
+            re.sub(r"^updated_at:.*$", f"updated_at: '{stamp}'", path.read_text(), flags=re.M)
+        )
+    return backend
 
 
 def test_it_flags_a_mesh_enabled_project_whose_mesh_did_not_travel(tmp_path, monkeypatch):
@@ -627,13 +650,11 @@ def test_the_remedy_for_a_missing_mesh_names_the_configured_remote(tmp_path, mon
 def test_it_flags_a_project_that_is_in_the_mesh_but_not_visible_in_it(tmp_path, monkeypatch):
     """The mesh exists and reads fine, so nothing looks broken from here — but no peer can see
     this project, and a handoff addressed to it lands where nobody is listening."""
-    from dkify.mesh import ensure_mesh
-
     root = _mesh_at(tmp_path, monkeypatch)
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     _edit_config(proj, mesh={"mode": "on-local"})
-    ensure_mesh(root, "default")
+    _backend(root)
 
     finding = _finding(proj, "DK041")
     assert finding.remedy == "dkify mesh enroll && dkify mesh publish"
@@ -642,15 +663,11 @@ def test_it_flags_a_project_that_is_in_the_mesh_but_not_visible_in_it(tmp_path, 
 
 def test_it_flags_this_projects_own_stale_status(tmp_path, monkeypatch):
     """A stale status is worse than none: peers still believe it."""
-    from dkify.mesh import upsert_project, write_status
-
     root = _mesh_at(tmp_path, monkeypatch)
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     _edit_config(proj, mesh={"mode": "on-local", "stale_days": 7})
-    path = write_status(root, "default", "demo", {})
-    upsert_project(root, "default", "demo", {"path": str(proj)})
-    _age(path, 30)
+    _publish(root, "demo", days_ago=30)
 
     findings = [f for f in collect(proj) if f.code == "DK042"]
     assert [f for f in findings if f.level == "warn" and f.remedy == "dkify mesh publish"]
@@ -658,15 +675,12 @@ def test_it_flags_this_projects_own_stale_status(tmp_path, monkeypatch):
 
 
 def test_stale_peers_are_reported_as_information_not_as_our_fault(tmp_path, monkeypatch):
-    from dkify.mesh import upsert_project, write_status
-
     root = _mesh_at(tmp_path, monkeypatch)
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     _edit_config(proj, mesh={"mode": "on-local", "stale_days": 7})
-    write_status(root, "default", "demo", {})
-    upsert_project(root, "default", "demo", {"path": str(proj)})
-    _age(write_status(root, "default", "otherproj", {}), 40)
+    _publish(root, "demo")
+    _publish(root, "otherproj", days_ago=40)
 
     info = [f for f in collect(proj) if f.code == "DK042" and f.level == "info"]
     assert info and "otherproj" in info[0].detail
@@ -676,41 +690,47 @@ def test_stale_peers_are_reported_as_information_not_as_our_fault(tmp_path, monk
 def test_it_flags_an_expired_handoff_and_leaves_a_live_one_alone(tmp_path, monkeypatch):
     """The distinction is the whole point: an open handoff nobody answered six weeks ago still
     blocks whoever filed it, and in `open/` it is indistinguishable from this morning's."""
-    from dkify.mesh import open_handoff, upsert_project, write_status
+    from dkify.mesh.records import MeshHandoff
 
     root = _mesh_at(tmp_path, monkeypatch)
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     _edit_config(proj, mesh={"mode": "on-local", "handoff_expiry_days": 30})
-    write_status(root, "default", "demo", {})
-    upsert_project(root, "default", "demo", {"path": str(proj)})
+    backend = _publish(root, "demo")
 
-    live = open_handoff(root, "default", "demo", "peer", "live-ask", "still warm")
+    live = backend.open_handoff(
+        MeshHandoff(id="", frm="demo", to="peer", topic="live-ask", body="still warm")
+    )
     assert not [f for f in collect(proj) if f.code == "DK043"]
 
-    old = open_handoff(root, "default", "demo", "peer", "cold-ask", "nobody answered")
+    cold = backend.open_handoff(
+        MeshHandoff(id="", frm="demo", to="peer", topic="cold-ask", body="nobody answered")
+    )
     # Expiry is derived from the content stamp, never from mtime — git does not preserve mtimes
     # and a fresh clone of the coordinator would otherwise look brand new.
-    old.write_text(re.sub(r"^\*\*Opened\*\*: .*$", "**Opened**: 2020-01-01T00:00:00Z",
-                          old.read_text(), count=1, flags=re.M))
+    open_dir = root / "handoffs" / "default" / "open"
+    cold_path = open_dir / f"{cold.id}.md"
+    cold_path.write_text(
+        re.sub(r"^opened_at:.*$", "opened_at: '2020-01-01T00:00:00+00:00'",
+               cold_path.read_text(), count=1, flags=re.M)
+    )
 
     finding = _finding(proj, "DK043")
     assert finding.level == "warn"
     assert "cold-ask" in finding.detail and "live-ask" not in finding.detail
-    assert str(old) in finding.remedy
-    assert live.exists() and old.exists()  # reported, never moved or stamped
+    assert cold.id in finding.remedy
+    # Reported, never moved or stamped: both are still exactly where they were opened.
+    assert (open_dir / f"{live.id}.md").exists() and cold_path.exists()
 
 
 def test_read_only_participation_is_stated_not_scolded(tmp_path, monkeypatch):
     """Read-only is a deliberate way station — orient on a new machine, then enroll. Reporting a
     chosen state as a fault is how people learn to scroll past a diagnostic."""
-    from dkify.mesh import ensure_mesh
-
     root = _mesh_at(tmp_path, monkeypatch)
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     _edit_config(proj, mesh={"mode": "on-local", "read_only": True})
-    ensure_mesh(root, "default")
+    _backend(root)
 
     finding = _finding(proj, "DK044")
     assert finding.level == "info"

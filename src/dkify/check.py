@@ -256,24 +256,52 @@ def check_command(
     mesh_cfg = (config.get("mesh") or {})
     mesh_mode = mesh_cfg.get("mode", "off")
     if mesh_mode != "off":
-        from dkify.mesh import list_handoffs, list_projects, mesh_root
+        # THROUGH THE BACKEND, NOT THE 0.6.x HELPERS. `list_projects` dated a status by the
+        # status FILE'S mtime, and on `on-git` the mesh is a clone — git stamps every file at
+        # checkout time, so the first `check` on a new machine called every peer stale at once
+        # and the one place that should have said "you are not connected to anything" instead
+        # said "everyone stopped working". Staleness is now read off record content
+        # (`records.is_stale`), which is the same answer on every machine.
+        #
+        # `digest()` is one call for the whole summary. `check` deliberately does NOT expand
+        # the ages here: that costs a read per project and the detail already has two homes —
+        # `dkify doctor` (DK042, with ages) and `dkify mesh status --tag <tag>`.
+        from dkify.mesh import mesh_root
+        from dkify.mesh.backends import MeshError, resolve_backend
 
-        root = mesh_root()
+        tag = mesh_cfg.get("tag", "default")
         console.print()
-        if not root.exists():
-            console.print(f"  [yellow]WARN[/yellow]  mesh.mode='{mesh_mode}' but mesh dir missing at {root}")
+        try:
+            backend = resolve_backend(config, mesh_root=mesh_root(), project=project_name)
+            health = backend.health()
+        except MeshError as e:
+            backend, health = None, str(e)
+
+        if backend is None or health != "ok":
+            console.print(f"  [yellow]WARN[/yellow]  mesh.mode='{mesh_mode}' — {health}")
             console.print("        [dim]run `dkify mesh init` to create it[/dim]")
         else:
-            tag = mesh_cfg.get("tag", "default")
-            stale_days = int(mesh_cfg.get("stale_days", 7))
-            stale = [p for p in list_projects(root, tag, stale_days) if p["stale"]]
-            for p in stale:
-                console.print(f"  [yellow]STALE[/yellow] mesh/{tag}/{p['name']} — {p['age_days']:.1f}d since last update")
-            open_for_me = list_handoffs(root, tag, state="open", project=project_name)
-            for path in open_for_me:
-                console.print(f"  [yellow]OPEN[/yellow]  handoff {path.name}")
-            if not stale and not open_for_me:
-                console.print(f"  [green]OK[/green]    mesh[{tag}] — no stale statuses or open handoffs")
+            try:
+                digest = backend.digest(
+                    tag,
+                    project=project_name,
+                    stale_days=int(mesh_cfg.get("stale_days", 7)),
+                    expiry_days=int(mesh_cfg.get("handoff_expiry_days", 30)),
+                )
+            except MeshError as e:
+                console.print(f"  [yellow]WARN[/yellow]  mesh\\[{tag}] unreadable: {e}")
+            else:
+                if digest.stale_read:
+                    console.print(f"  [yellow]WARN[/yellow]  mesh\\[{tag}] answered from cache — {digest.stale_read}")
+                for name in digest.stale_projects:
+                    console.print(f"  [yellow]STALE[/yellow] mesh/{tag}/{name} — no update in {mesh_cfg.get('stale_days', 7)}d")
+                if digest.handoffs_to_me:
+                    console.print(
+                        f"  [yellow]OPEN[/yellow]  {digest.handoffs_to_me} handoff(s) addressed to {project_name}"
+                    )
+                    console.print(f"        [dim]dkify mesh status --tag {tag}[/dim]")
+                if not digest.stale_projects and not digest.handoffs_to_me:
+                    console.print(f"  [green]OK[/green]    mesh\\[{tag}] — no stale statuses or open handoffs")
 
     # Who actually RECEIVES the session brief (non-fatal — reporting only).
     #
