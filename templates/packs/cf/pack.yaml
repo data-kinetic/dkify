@@ -1,4 +1,7 @@
+schema: dk.pack.v1
 name: cf
+version: 1.0.0
+dkify: '>=1.0'
 slug: cf
 summary: Bank sync, reconciliation, close, cash runway
 description: Corporate-finance harness — Plaid bank sync, deposit/SAFE reconciliation, month-end close, spend categorization, and cash-runway forecasting.

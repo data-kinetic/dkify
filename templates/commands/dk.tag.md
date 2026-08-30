@@ -30,7 +30,7 @@ Parse `$ARGUMENTS` to determine the action:
 4. Add to the **Active Tags** table
 5. Suggest a CI enforcement approach if none provided
 6. Save the file
-7. Run `.dk/scripts/bash/update-agent-context.sh`
+7. Run `dkify context refresh`
 
 ### `remove [TAG]`
 
@@ -38,7 +38,7 @@ Parse `$ARGUMENTS` to determine the action:
 2. Find the tag in Active Tags
 3. Move it back to Available Tags (don't delete — it might be reactivated)
 4. Save the file
-5. Run `.dk/scripts/bash/update-agent-context.sh`
+5. Run `dkify context refresh`
 
 ### `activate [TAG]`
 
@@ -46,7 +46,7 @@ Parse `$ARGUMENTS` to determine the action:
 2. Find the tag in Available Tags
 3. Move it to Active Tags
 4. Save the file
-5. Run `.dk/scripts/bash/update-agent-context.sh`
+5. Run `dkify context refresh`
 
 ### `list`
 
@@ -83,4 +83,4 @@ Parse `$ARGUMENTS` to determine the action:
 - One constraint per tag — never compound meanings
 - Every tag must have both a principle (what) and enforcement (how to test)
 - Active tags are project commitments — only activate what you'll enforce
-- After any change, always run `update-agent-context.sh` to propagate
+- After any change, always run `dkify context refresh` to propagate

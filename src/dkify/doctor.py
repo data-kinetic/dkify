@@ -417,6 +417,27 @@ def collect(project_root: Path) -> list[Finding]:
                     )
                 )
 
+    # ---- DK018/DK019 pack manifests ---------------------------------------
+    #
+    # An installed manifest is reported, never raised on: it may have been written by a
+    # dkify that had no schema, and a typo somebody inherited should not make the project
+    # unusable. But it must be VISIBLE — the whole defect this replaces was a `require:`
+    # that installed cleanly and dropped every requirement it declared.
+    from dkify.packs import installed_manifest_errors
+
+    for slug in config.get("packs") or []:
+        errs = installed_manifest_errors(project_root, slug)
+        if errs:
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK018",
+                    f"pack '{slug}' has a malformed manifest ({len(errs)} problem(s))",
+                    "; ".join(str(e) for e in errs[:3]),
+                    f"edit .dk/packs/{slug}/pack.yaml — declared requirements are being ignored",
+                )
+            )
+
     # ---- DK020 agents ------------------------------------------------------
     from dkify import commands as _cmds
     from dkify.agents import INTEGRATIONS

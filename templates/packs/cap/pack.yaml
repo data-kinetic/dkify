@@ -1,4 +1,7 @@
+schema: dk.pack.v1
 name: cap
+version: 1.0.0
+dkify: '>=1.0'
 slug: cap
 summary: Cap table — SAFE conversion, option pool, priced rounds
 description: >-

@@ -1,0 +1,205 @@
+"""`dkify context refresh` — the replacement for update-agent-context.sh.
+
+The shell script it replaces did `generate_context "$agent" > "$context_file"`: a
+truncate-and-rewrite with no marker awareness, invoked by four command templates. These
+tests pin the four things it got wrong.
+"""
+
+import subprocess
+
+import pytest
+from typer.testing import CliRunner
+
+from dkify.cli import app
+from dkify.scaffold.context import BEGIN_MARKER, END_MARKER, active_tags
+
+runner = CliRunner()
+
+TAGS_MD = """# Principle Tags
+
+## Active Tags
+
+| Tag | Principle | Enforcement |
+|-----|-----------|-------------|
+{rows}
+
+## Available Tags
+
+| Tag | Principle | Enforcement |
+|-----|-----------|-------------|
+| `[LATER]` | Not activated yet | nothing |
+"""
+
+
+def _project(tmp_path, monkeypatch, ai="claude,goose"):
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "demo", "--ai", ai, "--no-git", "--profile", "dev"])
+    assert result.exit_code == 0, result.output
+    return tmp_path
+
+
+def _write_tags(root, count):
+    rows = "\n".join(
+        f"| `[TAG{i:02d}]` | Principle number {i} | grep for pattern {i} |" for i in range(count)
+    )
+    (root / ".dk" / "memory" / "tags.md").write_text(TAGS_MD.format(rows=rows))
+
+
+# ---------- the truncation defect ----------
+
+def test_hand_written_prose_survives_a_refresh(tmp_path, monkeypatch):
+    """THE DEFECT. The script wrote with `>`, so everything a human had put in CLAUDE.md
+    was gone the first time /dk.plan told the agent to run it.
+    """
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    claude = root / "CLAUDE.md"
+    claude.write_text("# House rules\n\nNever touch billing/.\n\n" + claude.read_text())
+
+    result = runner.invoke(app, ["context", "refresh"])
+    assert result.exit_code == 0, result.output
+
+    body = claude.read_text()
+    assert "Never touch billing/." in body
+    assert body.count(BEGIN_MARKER) == 1
+    assert body.count(END_MARKER) == 1
+
+
+def test_a_note_below_the_block_survives_too(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    claude = root / "CLAUDE.md"
+    claude.write_text(claude.read_text() + "\n## Appendix\n\nMine, not dkify's.\n")
+
+    assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
+    assert "Mine, not dkify's." in claude.read_text()
+
+
+def test_a_lone_marker_is_refused_rather_than_truncating(tmp_path, monkeypatch):
+    """The one unrecoverable failure. Splicing from an opening marker with no end would
+    cut everything below it, so the refusal is the feature.
+    """
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    claude = root / "CLAUDE.md"
+    claude.write_text(f"# Mine\n\nImportant.\n\n{BEGIN_MARKER}\nhalf a block\n")
+    before = claude.read_text()
+
+    result = runner.invoke(app, ["context", "refresh"])
+    assert result.exit_code == 1
+    assert claude.read_text() == before, "a half-marked file was written to"
+    assert "marker" in result.output.lower()
+
+
+# ---------- the agent-coverage defect ----------
+
+def test_goose_gets_refreshed(tmp_path, monkeypatch):
+    """The script's `case` fell through to "Unknown agent, skipping" for goose, so
+    `.goosehints` had never been updated after init on a claude,goose project.
+    """
+    root = _project(tmp_path, monkeypatch, ai="claude,goose")
+    _write_tags(root, 3)
+
+    result = runner.invoke(app, ["context", "refresh"])
+    assert result.exit_code == 0, result.output
+
+    hints = (root / ".goosehints").read_text()
+    assert "[TAG00]" in hints, ".goosehints did not receive the active tags"
+    assert "[TAG02]" in hints
+
+
+def test_agents_sharing_one_file_are_reported_once(tmp_path, monkeypatch):
+    """codex and opencode both write AGENTS.md; reporting per agent claims it twice."""
+    _project(tmp_path, monkeypatch, ai="codex,opencode")
+    result = runner.invoke(app, ["context", "refresh"])
+    assert result.exit_code == 0, result.output
+    assert result.output.count("AGENTS.md") == 1, result.output
+
+
+# ---------- the truncated-tags defect ----------
+
+def test_every_active_tag_reaches_the_context_file(tmp_path, monkeypatch):
+    """`awk ... | head -20` silently dropped every tag past about the fifteenth — no error,
+    no warning, and nothing in the output that looks cut off.
+    """
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    _write_tags(root, 30)
+
+    assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
+    body = (root / "CLAUDE.md").read_text()
+    for i in range(30):
+        assert f"[TAG{i:02d}]" in body, f"tag {i} was dropped"
+
+
+def test_available_tags_are_not_presented_as_constraints(tmp_path, monkeypatch):
+    """A tag the project chose NOT to activate must not be listed as one it enforces."""
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    _write_tags(root, 2)
+
+    assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
+    body = (root / "CLAUDE.md").read_text()
+    assert "[TAG00]" in body
+    assert "[LATER]" not in body
+
+
+def test_active_tags_reads_nothing_when_there_is_no_tags_file(tmp_path):
+    assert active_tags(tmp_path) == []
+    assert active_tags(None) == []
+
+
+# ---------- the block stays stable ----------
+
+def test_a_second_refresh_writes_nothing(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    _write_tags(root, 4)
+    runner.invoke(app, ["context", "refresh"])
+    before = (root / "CLAUDE.md").read_text()
+
+    result = runner.invoke(app, ["context", "refresh"])
+    assert result.exit_code == 0
+    assert (root / "CLAUDE.md").read_text() == before
+    assert "unchanged" in result.output
+
+
+def test_the_block_does_not_churn_per_branch(tmp_path, monkeypatch):
+    """The block is committed. Putting the current feature in it would rewrite CLAUDE.md on
+    every branch switch and invalidate the cache prefix the stable part earns — so the
+    per-branch facts stay out, discovered at run time by check-prerequisites.sh instead.
+    """
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    runner.invoke(app, ["context", "refresh"])
+    before = (root / "CLAUDE.md").read_text()
+
+    specs = root / ".dk" / "specs" / "003-a-feature"
+    (specs / "memory").mkdir(parents=True)
+    (specs / "memory" / "context.md").write_text("branch-local scratch notes\n")
+    subprocess.run(["git", "checkout", "-b", "feature/003-a-feature"], cwd=root, capture_output=True)
+
+    runner.invoke(app, ["context", "refresh"])
+    assert (root / "CLAUDE.md").read_text() == before
+    assert "branch-local scratch notes" not in before
+
+
+# ---------- the shim ----------
+
+def test_the_shell_script_is_now_a_shim_that_cannot_truncate(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    script = (root / ".dk" / "scripts" / "bash" / "update-agent-context.sh").read_text()
+    # Executable lines only — the header explains what it used to do, and naming the old
+    # writer there is the point of the comment.
+    code = [
+        line for line in script.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert not [line for line in code if "generate_context" in line], \
+        "the truncating writer is still shipping"
+    assert not [line for line in code if '> "$context_file"' in line], \
+        "the truncating redirect is still shipping"
+    assert any("dkify context refresh" in line for line in code)
+    assert "deprecated" in script
+
+
+@pytest.mark.parametrize("cmd", ["dk.plan", "dk.tag", "dk.constitution", "dk.auto"])
+def test_no_command_still_tells_an_agent_to_run_the_old_script(tmp_path, monkeypatch, cmd):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    body = (root / ".dk" / "commands" / f"{cmd}.md").read_text()
+    assert "update-agent-context.sh" not in body, f"{cmd} still calls the deprecated script"
+    assert "dkify context refresh" in body

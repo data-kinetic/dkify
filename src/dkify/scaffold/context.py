@@ -207,6 +207,49 @@ def _discipline_lines(owners: Sequence[str]) -> list[str]:
     return lines
 
 
+
+def active_tags(project_root: Path | None) -> list[str]:
+    """The rows of the `## Active Tags` table in `.dk/memory/tags.md`.
+
+    THE DEFECT THIS REPLACES. `templates/scripts/update-agent-context.sh` extracted this
+    same table with `awk ... | head -20` and pasted it into CLAUDE.md. Two things were
+    wrong with that. The `head -20` silently dropped every tag past about the fifteenth,
+    so a project that activated enough constraints stopped telling the agent about the
+    later ones — and there is no error, no warning, and nothing in the output that looks
+    truncated. And it reached four agents: the script's `case` handled claude, codex,
+    gemini and qwen, and fell through to "Unknown agent, skipping" for goose, which is why
+    `.goosehints` on a `claude,goose` project had never received a tag since init.
+
+    Read here instead, in full, and rendered into the block every agent gets.
+
+    Tags are the one piece of `.dk/memory/` that belongs INLINE rather than as a pointer:
+    they are constraints the model applies while writing each line, not background it can
+    look up. The constitution, the stack and the decision log stay pointers — they are long,
+    they go stale in a copy, and the block already says where they are.
+    """
+    if project_root is None:
+        return []
+    path = Path(project_root) / ".dk" / "memory" / "tags.md"
+    try:
+        text = path.read_text()
+    except OSError:
+        return []
+
+    rows: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            # Only the Active table. A tag in `## Available Tags` is one the project chose
+            # NOT to enforce, and listing it as a constraint would be a lie.
+            inside = line.strip().lower().startswith("## active tags")
+            continue
+        if inside and line.startswith("|"):
+            rows.append(line.rstrip())
+    # Drop the header and its separator, keeping every data row — no cap.
+    body = [r for r in rows if not set(r) <= set("|-: ")]
+    return body[1:] if len(body) > 1 and "Tag" in body[0] and "Principle" in body[0] else body
+
+
 def render_generated_block(
     project_name: str,
     agents: Iterable[str],
@@ -214,6 +257,7 @@ def render_generated_block(
     *,
     config: dict | None = None,
     owners: Iterable[str] | None = None,
+    project_root: Path | None = None,
 ) -> str:
     """The marker-delimited body: every command, every pack, the layout, the state.
 
@@ -320,6 +364,20 @@ def render_generated_block(
             "- `.dk/.venv/` — the ONE interpreter for every pack runtime; `make test` uses it",
         ]
     )
+
+    tags = active_tags(project_root)
+    if tags:
+        out.append("")
+        out.append("## Active principle tags")
+        out.append("")
+        out.append(
+            "Constraints this project enforces. Apply them while writing code, not after — "
+            "and annotate new files and tests with the tags that govern them."
+        )
+        out.append("")
+        out.append("| Tag | Principle | Enforcement |")
+        out.append("|-----|-----------|-------------|")
+        out.extend(tags)
 
     out.append("")
     out.append("## Discipline")
@@ -495,7 +553,12 @@ def refresh_context(
     agent_list = list(agents)
     owners = context_owners(project_root, integration, agent_list)
     block = render_generated_block(
-        project_name, agent_list, resolved, config=cfg, owners=owners or None
+        project_name,
+        agent_list,
+        resolved,
+        config=cfg,
+        owners=owners or None,
+        project_root=project_root,
     )
 
     path = integration.context_file_path(project_root)

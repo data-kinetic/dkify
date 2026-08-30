@@ -1,4 +1,7 @@
+schema: dk.pack.v1
 name: pitch
+version: 1.0.0
+dkify: '>=1.0'
 slug: pitch
 summary: Investor deck, exec summary, teaser, data room
 description: >-

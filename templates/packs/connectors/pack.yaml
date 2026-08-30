@@ -1,5 +1,9 @@
+schema: dk.pack.v1
 name: connectors
+version: 1.0.0
+dkify: '>=1.0'
 slug: connectors
+summary: Shared CLI transports — Gmail (gog) and the HubSpot Agent CLI
 description: >
   Shared CLI transports for every harness — gog (Gmail) and the HubSpot Agent CLI.
   One place that owns: binary resolution, OAuth/service-key environment, read-only

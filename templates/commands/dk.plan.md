@@ -108,7 +108,7 @@ You are a **technical architect**. Your job is to take a specification and produ
    - [ ] <any unresolved items>
    ```
 
-7. Run `.dk/scripts/bash/update-agent-context.sh` to propagate memory to agent context files.
+7. Run `dkify context refresh` to propagate memory to agent context files.
 
 ## Output
 

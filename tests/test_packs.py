@@ -33,8 +33,12 @@ def _make_templates_with_pack(tmp_path: Path) -> Path:
     (pack_dir / "pack.yaml").write_text(
         yaml.dump(
             {
+                "schema": "dk.pack.v1",
                 "name": "demo",
+                "version": "1.0.0",
+                "dkify": ">=1.0",
                 "slug": "demo",
+                "summary": "A demo pack.",
                 "description": "A demo pack.",
                 "commands": [{"name": "demo.setup", "description": "Set up demo."}],
                 "requires": {"services": ["postgres"], "env": ["DEMO_API_KEY"], "mcp": ["hubspot"]},
