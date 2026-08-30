@@ -860,52 +860,90 @@ def collect(project_root: Path) -> list[Finding]:
     # indistinguishable from a quiet week. This is precisely the class of thing `doctor` exists
     # for and it was the one coordination primitive it said nothing about.
     if mesh_cfg_raw.get("mode", "off") != "off":
-        from dkify.mesh import (
-            handoff_label,
-            list_open_handoffs,
-            list_projects,
-            mesh_config,
-            mesh_root,
-            read_registry,
-        )
+        # ONE READER, THE BACKEND. This block used to call the 0.6.x module-level helpers,
+        # which pre-date `MeshBackend` and only ever understood a filesystem mesh — so on
+        # `on-http` they read an empty `~/.dk-mesh` and reported a healthy hosted mesh as
+        # completely unenrolled. Worse, `list_projects` aged a status by its FILE MTIME, and
+        # `on-git` clones the mesh: git stamps every file at checkout, so DK042 fired for
+        # every peer at once on a fresh machine and stopped meaning anything.
+        from dkify.mesh import mesh_config, mesh_root
+        from dkify.mesh.backends import MeshError, resolve_backend
+        from dkify.mesh.records import age_days as mesh_age_days
+        from dkify.mesh.records import is_stale as mesh_is_stale
+        from dkify.mesh.records import utc_now as mesh_now
 
         m = mesh_config(project_root)  # defaults every key, including the ones added later
         root = mesh_root()
         tag = m["tag"]
 
-        if not root.exists():
-            init_cmd = f"dkify mesh init --mode {m['mode']}"
-            if m["mode"] == "on-gh-custom" and m["remote"]:
-                init_cmd += f" --remote {m['remote']}"
+        try:
+            backend = resolve_backend(config, mesh_root=root, project=project_name)
+            health = backend.health()
+        except MeshError as exc:
+            backend, health = None, str(exc)
+
+        if backend is None or health != "ok":
+            # `on-http` has nothing to initialise — its unreachability is a credential or
+            # a network, so pointing at `mesh init` would send the user to the wrong place.
+            if m["mode"] == "on-http":
+                fix = "dkify auth login   # then: dkify mesh check"
+            else:
+                fix = f"dkify mesh init --mode {m['mode']}"
+                if m["mode"] == "on-gh-custom" and m["remote"]:
+                    fix += f" --remote {m['remote']}"
+                fix += " && dkify mesh enroll"
             findings.append(
                 Finding(
                     "error",
                     "DK040",
-                    f"mesh.mode is '{m['mode']}' but there is no mesh at {root}",
+                    f"mesh.mode is '{m['mode']}' but the mesh is not reachable — {health}",
                     "The mesh lives outside the repository, so it does not arrive with a clone. "
                     "Every mesh read returns nothing and every write has nowhere to go — "
                     "`/dk.mesh` reports no peers, no handoffs and no decisions, which reads as "
                     "'nothing is happening' rather than 'you are not connected to anything'. "
                     "On an on-gh-* mode this also means the coordinator has never been cloned "
                     "here.",
-                    f"{init_cmd} && dkify mesh enroll",
+                    fix,
                 )
             )
         else:
-            registry = read_registry(root)
-            enrolled = ((registry.get("tags") or {}).get(tag) or {}).get("projects") or {}
-            statuses = list_projects(root, tag, m["stale_days"])
-            ours = next((p for p in statuses if p["name"] == project_name), None)
+            now = mesh_now()
+            try:
+                enrolled_projects = backend.list_projects(tag)
+                statuses = {p.name: backend.get_status(p.name, tag) for p in enrolled_projects}
+                open_handoffs = backend.list_handoffs(tag, state="open", project=project_name)
+            except MeshError as exc:
+                enrolled_projects, statuses, open_handoffs = [], {}, []
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK040",
+                        f"the mesh at tag '{tag}' could not be read",
+                        str(exc),
+                        "dkify mesh check",
+                    )
+                )
+            enrolled = {p.name: p for p in enrolled_projects}
+            ours = enrolled.get(project_name)
+            our_status = statuses.get(project_name)
+
+            def _stale(p) -> bool:
+                return mesh_is_stale(p, statuses.get(p.name), m["stale_days"], now)
+
+            def _age(p) -> int:
+                st = statuses.get(p.name)
+                last = (st.updated_at if st else None) or p.last_seen_at or p.enrolled_at
+                return mesh_age_days(last, now)
 
             # Both of the next two are suppressed under read_only: a project that deliberately
             # participates without publishing is not failing to publish. See `_require_writable`
-            # in mesh.py for why read-only is a flag orthogonal to mode.
-            if not m["read_only"] and (project_name not in enrolled or ours is None):
+            # in mesh/backends/local.py for why read-only is a flag orthogonal to mode.
+            if not m["read_only"] and (ours is None or our_status is None):
                 missing_bits = []
-                if project_name not in enrolled:
-                    missing_bits.append(f"absent from {root.name}/mesh.yaml under tag '{tag}'")
                 if ours is None:
-                    missing_bits.append(f"no status file at projects/{tag}/{project_name}.md")
+                    missing_bits.append(f"not registered in the mesh under tag '{tag}'")
+                if our_status is None:
+                    missing_bits.append("has never published a status")
                 findings.append(
                     Finding(
                         "warn",
@@ -918,12 +956,12 @@ def collect(project_root: Path) -> list[Finding]:
                         "dkify mesh enroll && dkify mesh publish",
                     )
                 )
-            elif not m["read_only"] and ours is not None and ours["stale"]:
+            elif not m["read_only"] and ours is not None and _stale(ours):
                 findings.append(
                     Finding(
                         "warn",
                         "DK042",
-                        f"this project's mesh status is {ours['age_days']:.0f} days old",
+                        f"this project's mesh status is {_age(ours)} days old",
                         f"mesh.stale_days is {m['stale_days']}. Peers reading this project's "
                         "status are being told about a branch and a stage that may have moved "
                         "on — a stale status is worse than none, because it is still believed.",
@@ -931,14 +969,16 @@ def collect(project_root: Path) -> list[Finding]:
                     )
                 )
 
-            stale_peers = [p for p in statuses if p["stale"] and p["name"] != project_name]
+            stale_peers = [
+                p for p in enrolled_projects if p.name != project_name and _stale(p)
+            ]
             if stale_peers:
                 findings.append(
                     Finding(
                         "info",
                         "DK042",
                         f"{len(stale_peers)} peer status(es) in tag '{tag}' are stale",
-                        ", ".join(f"{p['name']} ({p['age_days']:.0f}d)" for p in stale_peers[:8])
+                        ", ".join(f"{p.name} ({_age(p)}d)" for p in stale_peers[:8])
                         + (" …" if len(stale_peers) > 8 else "")
                         + f" — older than mesh.stale_days={m['stale_days']}. Not this "
                         "checkout's problem to fix, but it is the reason the mesh looks quiet.",
@@ -949,26 +989,23 @@ def collect(project_root: Path) -> list[Finding]:
             # DK043 — EXPIRED handoffs, which is the whole distinction. An open handoff nobody
             # answered six weeks ago still blocks whoever filed it, and it is indistinguishable
             # in `open/` from the one filed this morning. Expiry is derived at read time and
-            # nothing is ever stamped or moved (see mesh.describe_handoff): the request stays
+            # nothing is ever stamped or moved (see records.MeshHandoff.is_expired): the request stays
             # exactly where it is, it is only reported differently.
             expired = [
-                h
-                for h in list_open_handoffs(
-                    root, tag, project=project_name, expiry_days=m["handoff_expiry_days"]
-                )
-                if h["expired"]
+                h for h in open_handoffs
+                if h.is_expired(m["handoff_expiry_days"], now)
             ]
             if expired:
-                first = expired[0]["path"]
+                first = expired[0].id
                 findings.append(
                     Finding(
                         "warn",
                         "DK043",
                         f"{len(expired)} open handoff(s) involving this project have expired",
-                        "; ".join(handoff_label(h) for h in expired[:4])
+                        "; ".join(h.label(now) for h in expired[:4])
                         + (" …" if len(expired) > 4 else ""),
                         f'dkify mesh close {first} --reason "…"   '
-                        "# or: dkify mesh respond <file> -m \"…\"",
+                        "# or: dkify mesh respond <handoff-id> -m \"…\"",
                     )
                 )
 

@@ -180,6 +180,15 @@ class LocalBackend:
             entry = tags.setdefault(project.tag, {}).setdefault("projects", {})
             record = project.to_dict()
             record["last_seen_at"] = utc_now().isoformat()
+            # ENROLMENT IS A PUT, WITH ONE EXCEPTION. Re-enrolling replaces the record —
+            # that is what makes `mesh enroll` the way to correct a stale remote or a
+            # changed agent list. `enrolled_at` is carried over because it is a fact about
+            # history rather than a field the client owns, and because `records.is_stale`
+            # falls back to it: a project that re-enrolled would otherwise reset its own
+            # staleness clock without publishing anything.
+            existing = entry.get(project.name) or {}
+            if existing.get("enrolled_at"):
+                record["enrolled_at"] = existing["enrolled_at"]
             entry[project.name] = record
             _atomic_write(
                 self._registry,
