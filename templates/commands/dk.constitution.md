@@ -77,7 +77,7 @@ You are establishing the **project constitution** — the foundational context d
    - Add project-specific tags for non-negotiables not covered by available tags
    - Save `.dk/memory/tags.md`
 
-7. Run `.dk/scripts/bash/update-agent-context.sh` to propagate the constitution and activated tags to all configured AI agent context files.
+7. Run `dkify context refresh` to propagate the constitution and activated tags to all configured AI agent context files.
 
 ## Output
 

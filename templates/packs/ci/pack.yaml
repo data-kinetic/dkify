@@ -1,4 +1,7 @@
+schema: dk.pack.v1
 name: ci
+version: 1.0.0
+dkify: '>=1.0'
 slug: ci
 summary: Pharma patent-cliff customer intelligence
 description: "Pharma patent-cliff customer-intelligence harness — a cited World Model of at-risk drugs (LOE cliffs, erosion, buyers, competitive threats, archetype-specific BehaviorLabs defense plays), per-drug client decks (HTML), and Metabase boards. Agent-driven via skills; anti-fabrication: every figure is cited-or-GAP."

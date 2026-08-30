@@ -1,4 +1,7 @@
+schema: dk.pack.v1
 name: gtm
+version: 1.0.0
+dkify: '>=1.0'
 slug: gtm
 summary: ARR model, unit economics, valuation, memo
 description: Growth-model / GTM / investment-case harness — bottoms-up ARR model, unit economics, scenarios, valuation, and an investor memo, persisted to a DB + Metabase dashboard.

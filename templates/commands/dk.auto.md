@@ -166,7 +166,7 @@ Update it after each phase. Write it to `FEATURE_DIR/auto-decisions.json` at the
    - **`.dk/memory/decisions.md`**: Append each significant tech decision and tag activation
    - **`SPECS_DIR/memory/context.md`**: Initialize with feature name, active tags, and key context from planning
 
-6. Run `.dk/scripts/bash/update-agent-context.sh` to update AI context files.
+6. Run `dkify context refresh` to update AI context files.
 
 7. Record any autonomous research decisions and tag activations in audit trail:
     ```json

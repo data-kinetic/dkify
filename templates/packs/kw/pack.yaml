@@ -1,4 +1,7 @@
+schema: dk.pack.v1
 name: kw
+version: 1.0.0
+dkify: '>=1.0'
 slug: kw
 summary: Source discovery, design system, documents
 description: Knowledge-work harness — source discovery, multi-brand design system, and template-driven document population.

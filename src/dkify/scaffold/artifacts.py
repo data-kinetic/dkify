@@ -332,6 +332,7 @@ def _context_merge(project_root: Path, integration, config: dict, *, agents: Ite
             resolve_pack_manifests(project_root, packs),
             config=config,
             owners=owners or None,
+            project_root=project_root,
         )
         existing = current.decode() if current is not None else ""
         try:

@@ -88,6 +88,13 @@ def _dkify_version() -> str:
     return __version__
 
 
+from dkify.packs.validate import (  # noqa: E402
+    PackError,
+    PackManifestError,
+    assert_valid,
+    validate_manifest,
+)
+
 def _packs_dir(templates_dir: Optional[Path] = None) -> Path:
     return (templates_dir or _find_templates_dir()) / "packs"
 
@@ -102,10 +109,32 @@ def available_packs(templates_dir: Optional[Path] = None) -> dict[str, dict]:
         manifest = child / "pack.yaml"
         if child.is_dir() and manifest.exists():
             data = yaml.safe_load(manifest.read_text()) or {}
+            # Validated here, and raising, because this is the tree dkify SHIPS: a bad
+            # manifest in `templates/packs/` is a release defect, and the alternative is
+            # what this replaces — `.get()`-with-fallback that installed a manifest whose
+            # `require:` typo silently dropped every service, env var and MCP server it
+            # declared. dkify's own suite validates all of them, so this should never fire
+            # in a release; it fires for whoever is editing a pack right now.
+            assert_valid(data, dirname=child.name, source=str(manifest))
             data.setdefault("name", child.name)
             data.setdefault("slug", data["name"])
             packs[data["name"]] = data
     return packs
+
+
+def installed_manifest_errors(project_root: Path, slug: str) -> list:
+    """Problems with a pack manifest already on disk in a project.
+
+    Reported, never raised. An installed `pack.yaml` may have been written by a dkify that
+    had no schema, and making a project unusable over a manifest it did not choose is the
+    wrong trade — `doctor` says so instead (DK018/DK019).
+    """
+    try:
+        path = pack_dir(project_root, slug) / "pack.yaml"
+        data = yaml.safe_load(path.read_text()) or {}
+    except (OSError, RuntimeError, yaml.YAMLError) as exc:
+        return [PackError("pack.yaml", f"unreadable: {exc}")]
+    return validate_manifest(data, dirname=slug, source=str(path))
 
 
 # ---------- project config helpers ----------
@@ -942,14 +971,24 @@ def new_pack(
         raise typer.Exit(1)
     for sub in ("memory", "processes", "templates", "commands", f"runtime/{name}"):
         (dest / sub).mkdir(parents=True, exist_ok=True)
+    from dkify.packs.validate import SCHEMA, assert_valid
+
     manifest = {
+        "schema": SCHEMA,
         "name": name,
+        "version": "0.1.0",
+        "dkify": ">=1.0",
         "slug": name,
+        "summary": f"TODO: one line, under 100 chars — this is the picker row.",
         "description": f"TODO: describe the {name} domain harness.",
         "commands": [{"name": f"{name}.setup", "description": "Set up the pack runtime."}],
         "requires": {"services": [], "env": [], "mcp": []},
         "runtime": {"package": name},
     }
+    # The skeleton must pass the gate it will be measured against, or `pack new` hands the
+    # author a manifest that `pack add` refuses — which is the worst possible first
+    # experience of a schema.
+    assert_valid(manifest, dirname=name, source=f"templates/packs/{name}/pack.yaml")
     (dest / "pack.yaml").write_text(yaml.dump(manifest, default_flow_style=False, sort_keys=False))
     (dest / "config.example.yaml").write_text(f"name: {name}\n# Pack config — placeholder values.\n")
     (dest / "bootstrap.md").write_text(f"# .dk-{name} — bootstrap\n\nTODO.\n")

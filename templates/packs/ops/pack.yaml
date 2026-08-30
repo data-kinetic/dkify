@@ -1,4 +1,7 @@
+schema: dk.pack.v1
 name: ops
+version: 1.0.0
+dkify: '>=1.0'
 slug: ops
 summary: Corporate records — entities, insurance, vendors, renewals
 description: >-

@@ -103,4 +103,4 @@ fix(auth): remove localStorage token cache [NCMPL]
 2. Define it — one sentence, unambiguous
 3. Write the CI check first — enforcement before usage
 4. Add to Active Tags above
-5. Run `.dk/scripts/bash/update-agent-context.sh` to propagate
+5. Run `dkify context refresh` to propagate
