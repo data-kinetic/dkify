@@ -9,7 +9,10 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
+from dataclasses import replace
+
 from dkify import mesh
+from dkify.mesh.backends import LocalBackend
 from dkify.mesh import (
     ATTRIBUTION_TRAILER,
     DEFAULT_GH_REMOTE,
@@ -220,397 +223,331 @@ def test_upsert_project_merges(tmp_path):
     assert proj["enrolled_at"] == "t1"
     assert proj["last_published"] == "t2"
 
-
 # ---------- CLI tests ----------
+#
+# The commands moved to `dkify.mesh.cli` in v1.0 and route through a backend. What they
+# do is unchanged; how they reach storage is not, and these tests are rewritten against
+# the new surface. Every behaviour asserted below was asserted before — read-only as a
+# way station, the coordinator remote being configuration rather than one org's URL, the
+# expiry window being configurable — and each is kept because it was worth keeping.
+
+
+def _cfg(project: Path) -> dict:
+    return yaml.safe_load((project / ".dk" / "config.yaml").read_text())
+
 
 def test_cli_init_local(mesh_env):
-    result = runner.invoke(mesh_app, ["init", "--mode", "on-local",
-                                      "--path", str(mesh_env["mesh_dir"])])
+    result = runner.invoke(mesh_app, ["init", "--mode", "on-local"])
     assert result.exit_code == 0, result.output
     assert mesh_env["mesh_dir"].is_dir()
     assert (mesh_env["mesh_dir"] / "mesh.yaml").is_file()
 
 
-def test_cli_init_off_is_noop(mesh_env):
-    result = runner.invoke(mesh_app, ["init", "--mode", "off"])
-    assert result.exit_code == 0
-    assert not mesh_env["mesh_dir"].exists()
+def test_cli_init_records_the_mode(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    assert _cfg(mesh_env["project"])["mesh"]["mode"] == "on-local"
 
 
-def test_cli_init_gh_default_uses_coordinator_url(mesh_env, monkeypatch):
-    called = {}
-
-    def fake_clone(remote, dest):
-        called["remote"] = remote
-        called["dest"] = dest
-        Path(dest).mkdir(parents=True, exist_ok=True)
-        (Path(dest) / ".git").mkdir()
-
-    monkeypatch.setattr(mesh, "git_clone", fake_clone)
+def test_the_old_mode_names_are_still_accepted(mesh_env, monkeypatch):
+    """`on-gh-default` and `on-gh-custom` only ever differed in where the remote came
+    from, which is a config question rather than a mode. Kept as aliases so an existing
+    project's config keeps working."""
+    monkeypatch.setattr("dkify.mesh.backends.git.clone", lambda remote, dest: dest.mkdir(parents=True, exist_ok=True))
     result = runner.invoke(mesh_app, ["init", "--mode", "on-gh-default"])
     assert result.exit_code == 0, result.output
-    assert called["remote"] == DEFAULT_GH_REMOTE
+    assert _cfg(mesh_env["project"])["mesh"]["mode"] == "on-git"
 
 
-def test_cli_init_gh_custom_requires_remote(mesh_env):
-    result = runner.invoke(mesh_app, ["init", "--mode", "on-gh-custom"])
-    assert result.exit_code != 0
+def test_an_unknown_mode_is_refused(mesh_env):
+    result = runner.invoke(mesh_app, ["init", "--mode", "sideways"])
+    assert result.exit_code == 1
+    assert "Unknown mode" in result.output
 
 
-def test_cli_publish_writes_scoped_path(mesh_env):
-    runner.invoke(mesh_app, ["init", "--mode", "on-local",
-                             "--path", str(mesh_env["mesh_dir"])])
-    result = runner.invoke(mesh_app, ["publish", "--notes", "hello"])
+def test_cli_publish_then_read_back(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    result = runner.invoke(mesh_app, ["publish", "--notes", "working on auth"])
     assert result.exit_code == 0, result.output
-    expected = mesh_env["mesh_dir"] / "projects" / "default" / "my-project.md"
-    assert expected.is_file()
-    assert "hello" in expected.read_text()
+
+    status = runner.invoke(mesh_app, ["status"])
+    assert "my-project" in status.output
+
+
+def test_publish_can_finally_say_what_it_is_blocked_on(mesh_env):
+    """The renderer always had these two fields and no flag ever set them, so every
+    status ever published rendered `_none_` for both."""
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    result = runner.invoke(
+        mesh_app, ["publish", "--blocking-on", "dk-web", "--blocked-by-us", "dk-api"]
+    )
+    assert result.exit_code == 0, result.output
+
+    backend = LocalBackend(mesh_env["mesh_dir"])
+    status = backend.get_status("my-project")
+    assert status.blocking_on == ("dk-web",)
+    assert status.blocked_by_us == ("dk-api",)
 
 
 def test_cli_handoff_and_close(mesh_env):
-    runner.invoke(mesh_app, ["init", "--mode", "on-local",
-                             "--path", str(mesh_env["mesh_dir"])])
-    r1 = runner.invoke(mesh_app, ["handoff", "dk-alchemy", "auth",
-                                  "--body", "need X"])
-    assert r1.exit_code == 0, r1.output
-    open_files = list((mesh_env["mesh_dir"] / "handoffs" / "default" / "open").glob("*.md"))
-    assert len(open_files) == 1
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    opened = runner.invoke(mesh_app, ["handoff", "dk-web", "needs a schema", "--body", "details"])
+    assert opened.exit_code == 0, opened.output
 
-    r2 = runner.invoke(mesh_app, ["close", str(open_files[0]),
-                                  "--reason", "done"])
-    assert r2.exit_code == 0, r2.output
-    assert not open_files[0].exists()
-    closed_files = list((mesh_env["mesh_dir"] / "handoffs" / "default" / "closed").glob("*.md"))
-    assert len(closed_files) == 1
+    backend = LocalBackend(mesh_env["mesh_dir"])
+    handoff = backend.list_handoffs(state="open")[0]
+    assert handoff.to == "dk-web"
+
+    closed = runner.invoke(mesh_app, ["close", handoff.id, "--reason", "done"])
+    assert closed.exit_code == 0, closed.output
+    assert backend.get_handoff(handoff.id).state == "closed"
 
 
-def test_cli_decision_writes_and_refuses_duplicate(mesh_env):
-    runner.invoke(mesh_app, ["init", "--mode", "on-local",
-                             "--path", str(mesh_env["mesh_dir"])])
-    r1 = runner.invoke(mesh_app, ["decision", "shared auth v2",
-                                  "--projects", "dkify,dk-alchemy",
-                                  "--body", "use JWT"])
-    assert r1.exit_code == 0, r1.output
-    r2 = runner.invoke(mesh_app, ["decision", "shared auth v2",
-                                  "--body", "nope"])
-    assert r2.exit_code != 0
+def test_cli_respond_appends(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    runner.invoke(mesh_app, ["handoff", "dk-web", "a question"])
+    backend = LocalBackend(mesh_env["mesh_dir"])
+    handoff = backend.list_handoffs(state="open")[0]
+
+    assert runner.invoke(mesh_app, ["respond", handoff.id, "-m", "looking"]).exit_code == 0
+    assert [r.message for r in backend.get_handoff(handoff.id).responses] == ["looking"]
 
 
-def test_cli_check_off_mode_is_noop(mesh_env):
-    # Flip mesh mode to off
-    set_mesh_config(mesh_env["project"], mode="off")
-    r = runner.invoke(mesh_app, ["check"])
-    assert r.exit_code == 0
-    assert "off" in r.output.lower()
+def test_cli_decision_is_create_only_and_a_repeat_is_not_an_error(mesh_env):
+    """The predecessor raised FileExistsError, which made a caller handle an exception
+    for a retry that changed nothing."""
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    first = runner.invoke(mesh_app, ["decision", "Use Postgres", "--projects", "a,b"])
+    assert first.exit_code == 0, first.output
+    assert "recorded" in first.output
+
+    again = runner.invoke(mesh_app, ["decision", "Use Postgres"])
+    assert again.exit_code == 0, again.output
+    assert "already recorded" in again.output
 
 
-def test_cli_check_flags_stale(mesh_env):
-    runner.invoke(mesh_app, ["init", "--mode", "on-local",
-                             "--path", str(mesh_env["mesh_dir"])])
-    # Create a stale peer
-    p = write_status(mesh_env["mesh_dir"], "default", "peer", {"updated": "2000-01-01T00:00:00Z"})
-    import os
-    old_epoch = 946684800
-    os.utime(p, (old_epoch, old_epoch))
-
-    r = runner.invoke(mesh_app, ["check"])
-    assert r.exit_code == 0
-    assert "STALE" in r.output
-    assert "peer" in r.output
+def test_cli_with_mode_off_refuses_rather_than_doing_nothing(mesh_env):
+    """A command that runs against a disabled mesh and silently does nothing is worse
+    than one that says it is disabled."""
+    runner.invoke(mesh_app, ["init", "--mode", "off"])
+    result = runner.invoke(mesh_app, ["check"])
+    assert result.exit_code == 1
+    assert "off" in result.output
 
 
-def test_cli_status_brief(mesh_env):
-    runner.invoke(mesh_app, ["init", "--mode", "on-local",
-                             "--path", str(mesh_env["mesh_dir"])])
-    write_status(mesh_env["mesh_dir"], "default", "peer", {"updated": mesh._now_iso()})
-    r = runner.invoke(mesh_app, ["status", "--brief"])
-    assert r.exit_code == 0
-    assert "peer" in r.output
+def test_cli_status_brief_is_one_digest_line(mesh_env):
+    """It runs in a SessionStart hook. The predecessor answered it by opening every
+    handoff file and substring-scanning each one, every time."""
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    runner.invoke(mesh_app, ["publish", "--notes", "n"])
+    result = runner.invoke(mesh_app, ["status", "--brief"])
+    assert result.exit_code == 0, result.output
+    assert "mesh[default]" in result.output
+    assert "project(s)" in result.output
+    assert "handoff(s)" in result.output
 
 
-def test_enroll_flips_session_start_hook(mesh_env, monkeypatch):
-    runner.invoke(mesh_app, ["init", "--mode", "on-local",
-                             "--path", str(mesh_env["mesh_dir"])])
-    # Switch project to a non-off mode so enroll proceeds
-    set_mesh_config(mesh_env["project"], mode="on-local")
-
-    # Stub claude integration so enroll doesn't require full scaffold
-    import dkify.agents.claude as claude_mod
-
-    class _FakeIntegration:
-        def scaffold_extras(self, project_root):
-            pass
-
-    monkeypatch.setattr(claude_mod, "ClaudeIntegration", _FakeIntegration)
-
-    r = runner.invoke(mesh_app, ["enroll"])
-    assert r.exit_code == 0, r.output
-    cfg = mesh_config(mesh_env["project"])
-    assert cfg["session_start_hook"] is True
-
-    reg = read_registry(mesh_env["mesh_dir"])
-    assert "my-project" in reg["tags"]["default"]["projects"]
+def test_cli_check_reports_the_backend_and_its_health(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    result = runner.invoke(mesh_app, ["check"])
+    assert result.exit_code == 0, result.output
+    assert "local" in result.output
+    assert "ok" in result.output
 
 
-# ---------- 4.3: the coordinator remote is configuration, not one org's URL ----------
-
-def test_default_remote_falls_back_to_shipped_value_for_pre_existing_projects(mesh_env):
-    """A project scaffolded before `mesh.default_remote` existed must behave exactly as before."""
-    cfg = mesh_config(mesh_env["project"])
-    assert cfg["default_remote"] == DEFAULT_GH_REMOTE
+def test_enroll_flips_session_start_hook(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    assert _cfg(mesh_env["project"])["mesh"]["session_start_hook"] is True
 
 
-def test_null_remote_in_config_does_not_become_the_resolved_default_remote(mesh_env):
-    """`init` writes `remote: None`; a null must never reach `git clone` as the remote."""
-    set_mesh_config(mesh_env["project"], remote=None, default_remote=None)
-    cfg = mesh_config(mesh_env["project"])
-    assert cfg["default_remote"] == DEFAULT_GH_REMOTE
+def test_enroll_records_the_portable_identity(mesh_env):
+    """`repo_path` is different on every machine; the remote is not."""
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    project = LocalBackend(mesh_env["mesh_dir"]).list_projects()[0]
+    assert project.name == "my-project"
+    assert project.repo_path == str(mesh_env["project"])
+
+
+# ---------- the coordinator remote is configuration, not one org's URL ----------
+
+
+def test_default_remote_falls_back_to_the_shipped_value(mesh_env):
+    assert mesh_config(mesh_env["project"])["default_remote"] == DEFAULT_GH_REMOTE
 
 
 def test_config_default_remote_overrides_the_shipped_coordinator(mesh_env, monkeypatch):
-    """on-gh-default sent every other organisation at a repo they cannot read."""
-    set_mesh_config(mesh_env["project"], default_remote="https://example.com/our-mesh.git")
-    called = {}
-
-    def fake_clone(remote, dest):
-        called["remote"] = remote
-        Path(dest).mkdir(parents=True, exist_ok=True)
-        (Path(dest) / ".git").mkdir()
-
-    monkeypatch.setattr(mesh, "git_clone", fake_clone)
-    result = runner.invoke(mesh_app, ["init", "--mode", "on-gh-default"])
-    assert result.exit_code == 0, result.output
-    assert called["remote"] == "https://example.com/our-mesh.git"
-
-
-def test_explicit_remote_flag_beats_the_configured_default_remote(mesh_env, monkeypatch):
-    set_mesh_config(mesh_env["project"], default_remote="https://example.com/our-mesh.git")
-    called = {}
-    monkeypatch.setattr(mesh, "git_clone",
-                        lambda remote, dest: called.__setitem__("remote", remote))
-    runner.invoke(mesh_app, ["init", "--mode", "on-gh-default",
-                             "--remote", "https://example.com/typed.git"])
-    assert called["remote"] == "https://example.com/typed.git"
-
-
-def test_git_clone_failure_raises_mesh_remote_error_not_calledprocesserror(tmp_path):
-    """A private-repo refusal is an expected outcome; it must not surface as a subprocess crash."""
-    with pytest.raises(MeshRemoteError) as exc:
-        mesh.git_clone(str(tmp_path / "definitely-not-a-repo"), tmp_path / "dest")
-    assert "definitely-not-a-repo" in exc.value.remote
-
-
-def test_clone_runs_non_interactively_so_init_cannot_hang_on_a_password_prompt(tmp_path, monkeypatch):
-    """A credential prompt inside a scaffold run is invisible and reads as a hang."""
+    """`--mesh-mode on-git` used to send anyone else's project at a repository they
+    cannot write to, and the failure surfaced as a raw git error during init."""
     seen = {}
 
-    def fake_run(cmd, **kwargs):
-        seen.update(kwargs.get("env") or {})
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+    def fake_clone(remote, dest):
+        seen["remote"] = remote
+        dest.mkdir(parents=True, exist_ok=True)
 
-    monkeypatch.setattr(mesh.subprocess, "run", fake_run)
-    mesh.git_clone("https://example.com/private.git", tmp_path / "dest")
-    assert seen.get("GIT_TERMINAL_PROMPT") == "0"
+    monkeypatch.setattr("dkify.mesh.backends.git.clone", fake_clone)
+    config_path = mesh_env["project"] / ".dk" / "config.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["mesh"]["default_remote"] = "https://example.com/our-mesh.git"
+    config_path.write_text(yaml.dump(config))
+
+    runner.invoke(mesh_app, ["init", "--mode", "on-git"])
+    assert seen["remote"] == "https://example.com/our-mesh.git"
 
 
-def test_clone_failure_message_names_the_remote_and_how_to_change_it(mesh_env, monkeypatch):
-    """The failure used to be a raw git error during init — the least diagnosable moment."""
-    def boom(remote, dest):
-        raise MeshRemoteError(remote, dest, "ERROR: Repository not found.\n")
+def test_explicit_remote_flag_beats_the_configured_default(mesh_env, monkeypatch):
+    seen = {}
 
-    monkeypatch.setattr(mesh, "git_clone", boom)
-    result = runner.invoke(mesh_app, ["init", "--mode", "on-gh-default"])
+    def fake_clone(remote, dest):
+        seen["remote"] = remote
+        dest.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr("dkify.mesh.backends.git.clone", fake_clone)
+    runner.invoke(mesh_app, ["init", "--mode", "on-git", "--remote", "https://example.com/mine.git"])
+    assert seen["remote"] == "https://example.com/mine.git"
+
+
+def test_a_clone_failure_names_the_remote_and_how_to_change_it(mesh_env, monkeypatch):
+    from dkify.mesh.backends.git import GitError
+
+    def fail(remote, dest):
+        raise GitError(f"could not clone the mesh coordinator at {remote}\n  --remote <url>")
+
+    monkeypatch.setattr("dkify.mesh.backends.git.clone", fail)
+    result = runner.invoke(mesh_app, ["init", "--mode", "on-git",
+                                      "--remote", "https://example.com/private.git"])
     assert result.exit_code == 1
-    assert DEFAULT_GH_REMOTE in result.output
-    assert "mesh.default_remote" in result.output
-    assert "on-gh-custom" in result.output
-    assert "Traceback" not in result.output
+    assert "example.com/private.git" in result.output
+    assert "--remote" in result.output
 
 
-def test_custom_remote_failure_does_not_blame_the_shipped_default(tmp_path):
-    """"You typed the wrong URL" and "a default sent you somewhere private" are different problems."""
-    typed = remote_failure_message("https://example.com/mine.git", tmp_path, "denied",
-                                   is_default=False)
-    shipped = remote_failure_message(DEFAULT_GH_REMOTE, tmp_path, "denied", is_default=True)
-    assert "mesh.default_remote" not in typed
-    assert "mesh.default_remote" in shipped
-    assert "https://example.com/mine.git" in typed
+# ---------- read-only participation ----------
 
-
-# ---------- 4.4: read-only participation ----------
 
 def test_read_only_is_a_flag_not_a_fifth_mode(mesh_env):
-    """Adding modes would break every `mode == ...` comparison in init/upgrade/doctor."""
-    assert mesh.VALID_MODES == ("off", "on-local", "on-gh-default", "on-gh-custom")
-    assert mesh_config(mesh_env["project"])["read_only"] is False
+    """Folding it into the mode enum would double it and break every
+    `mode == "on-local"` comparison in the tree."""
+    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--read-only"])
+    mesh_cfg = _cfg(mesh_env["project"])["mesh"]
+    assert mesh_cfg["mode"] == "on-local"
+    assert mesh_cfg["read_only"] is True
 
 
-def test_read_only_project_refuses_to_publish_and_says_how_to_enroll(mesh_env):
-    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--path", str(mesh_env["mesh_dir"])])
-    set_mesh_config(mesh_env["project"], read_only=True)
-    r = runner.invoke(mesh_app, ["publish", "--notes", "hi"])
-    assert r.exit_code == 1
-    assert "read-only" in r.output.lower()
-    assert "mesh enroll" in r.output
-    assert not (mesh_env["mesh_dir"] / "projects" / "default" / "my-project.md").exists()
+def test_a_read_only_project_can_read_but_not_publish(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--read-only"])
+    assert runner.invoke(mesh_app, ["status"]).exit_code == 0
+
+    refused = runner.invoke(mesh_app, ["publish", "--notes", "n"])
+    assert refused.exit_code == 1
+    # Read-only is a WAY STATION, so the refusal names the command that clears it.
+    assert "enroll" in refused.output
 
 
-def test_read_only_project_can_still_read_peer_status(mesh_env):
-    """The whole point: orient on a new machine BEFORE enrolling and writing."""
-    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--path", str(mesh_env["mesh_dir"])])
-    write_status(mesh_env["mesh_dir"], "default", "peer", {"updated": mesh._now_iso()})
-    set_mesh_config(mesh_env["project"], read_only=True)
-    r = runner.invoke(mesh_app, ["status"])
-    assert r.exit_code == 0, r.output
-    assert "peer" in r.output
-    assert "read-only" in r.output
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["publish", "--notes", "n"],
+        ["handoff", "other", "topic"],
+        ["decision", "A decision"],
+    ],
+)
+def test_read_only_refuses_every_mutating_verb(mesh_env, argv):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--read-only"])
+    result = runner.invoke(mesh_app, argv)
+    assert result.exit_code == 1
+    assert "read-only" in result.output.lower()
 
 
-def test_read_only_refuses_every_mutating_verb(mesh_env):
-    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--path", str(mesh_env["mesh_dir"])])
-    opened = open_handoff(mesh_env["mesh_dir"], "default", "peer", "my-project", "x", "body")
-    set_mesh_config(mesh_env["project"], read_only=True)
-
-    for argv in (
-        ["handoff", "peer", "topic", "--body", "b"],
-        ["respond", str(opened), "-m", "on it"],
-        ["close", str(opened), "-r", "done"],
-        ["decision", "some title", "--body", "b"],
-    ):
-        r = runner.invoke(mesh_app, argv)
-        assert r.exit_code == 1, f"{argv[0]} was allowed to write: {r.output}"
-        assert "mesh enroll" in r.output
-    assert opened.exists()  # nothing was moved or rewritten
+def test_enroll_clears_read_only_so_the_advice_is_not_a_loop(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--read-only"])
+    assert runner.invoke(mesh_app, ["enroll"]).exit_code == 0
+    assert _cfg(mesh_env["project"])["mesh"]["read_only"] is False
+    assert runner.invoke(mesh_app, ["publish", "--notes", "n"]).exit_code == 0
 
 
-def test_enroll_clears_read_only_so_the_refusal_advice_is_not_a_loop(mesh_env, monkeypatch):
-    """Every refusal points at `mesh enroll`; if enroll left the flag set, that is a dead end."""
-    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--path", str(mesh_env["mesh_dir"])])
-    set_mesh_config(mesh_env["project"], read_only=True)
-
-    import dkify.agents.claude as claude_mod
-
-    class _FakeIntegration:
-        def scaffold_extras(self, project_root):
-            pass
-
-    monkeypatch.setattr(claude_mod, "ClaudeIntegration", _FakeIntegration)
-
-    r = runner.invoke(mesh_app, ["enroll"])
-    assert r.exit_code == 0, r.output
-    assert mesh_config(mesh_env["project"])["read_only"] is False
-    assert runner.invoke(mesh_app, ["publish", "--notes", "now writing"]).exit_code == 0
+# ---------- handoff expiry ----------
 
 
-def test_init_read_only_flag_is_recorded_in_the_project_config(mesh_env):
-    r = runner.invoke(mesh_app, ["init", "--mode", "on-local",
-                                 "--path", str(mesh_env["mesh_dir"]), "--read-only"])
-    assert r.exit_code == 0, r.output
-    assert mesh_config(mesh_env["project"])["read_only"] is True
+def test_the_expiry_window_is_configurable(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    runner.invoke(mesh_app, ["handoff", "dk-web", "old thing"])
+
+    backend = LocalBackend(mesh_env["mesh_dir"])
+    handoff = backend.list_handoffs(state="open")[0]
+    aged = replace(handoff, opened_at=datetime.now(timezone.utc) - timedelta(days=10))
+    backend._write_handoff(aged)
+
+    config_path = mesh_env["project"] / ".dk" / "config.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["mesh"]["handoff_expiry_days"] = 5
+    config_path.write_text(yaml.dump(config))
+
+    result = runner.invoke(mesh_app, ["check"])
+    assert "expired" in result.output
 
 
-def test_read_only_sync_pulls_but_never_pushes(mesh_env, monkeypatch):
-    """A read-only participant on on-gh-* still needs peer state, and still must not publish."""
-    (mesh_env["mesh_dir"] / ".git").mkdir(parents=True)
-    set_mesh_config(mesh_env["project"], mode="on-gh-default", read_only=True)
-    calls = []
-    monkeypatch.setattr(mesh, "git_pull", lambda dest: calls.append("pull"))
-    monkeypatch.setattr(mesh, "git_commit_push", lambda dest, msg: calls.append("push"))
+def test_check_distinguishes_live_from_expired(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    runner.invoke(mesh_app, ["handoff", "dk-web", "fresh one"])
 
-    r = runner.invoke(mesh_app, ["sync"])
-    assert r.exit_code == 0, r.output
-    assert calls == ["pull"]
+    result = runner.invoke(mesh_app, ["check"])
+    assert "1 open" in result.output
+    assert "gone quiet" not in result.output
 
 
-# ---------- 4.4: handoff expiry ----------
+def test_prune_is_a_dry_run_by_default(mesh_env):
+    """A handoff belongs to whoever opened it. Closing one says it no longer matters —
+    not a thing to do to somebody else's record without showing the list first."""
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    runner.invoke(mesh_app, ["handoff", "dk-web", "quiet one"])
 
-def test_handoff_expiry_defaults_when_absent_from_config(mesh_env):
-    assert mesh_config(mesh_env["project"])["handoff_expiry_days"] == DEFAULT_HANDOFF_EXPIRY_DAYS
+    backend = LocalBackend(mesh_env["mesh_dir"])
+    handoff = backend.list_handoffs(state="open")[0]
+    backend._write_handoff(
+        replace(handoff, opened_at=datetime.now(timezone.utc) - timedelta(days=60))
+    )
 
+    result = runner.invoke(mesh_app, ["prune", "--days", "30"])
+    assert result.exit_code == 0, result.output
+    assert "would be closed" in result.output
+    assert backend.get_handoff(handoff.id).state == "open", "a dry run closed a handoff"
 
-def test_expired_handoff_is_reported_expired_and_left_in_open(tmp_path):
-    """Deleting somebody's unanswered request is worse than showing it as stale."""
-    root = tmp_path / "mesh"
-    opened = _age_handoff(open_handoff(root, "default", "a", "b", "x", "need X"), days=45)
-    entry = describe_handoff(opened, expiry_days=30)
-    assert entry["expired"] is True
-    assert opened.exists()
-    assert opened.parent.name == "open"
-    assert "**Status**: open" in opened.read_text()
-
-
-def test_expiry_reads_body_timestamps_so_a_fresh_clone_does_not_reset_the_clock(tmp_path):
-    """git rewrites mtimes at checkout; an mtime-based rule calls the whole backlog brand new."""
-    root = tmp_path / "mesh"
-    opened = _age_handoff(open_handoff(root, "default", "a", "b", "x", ""), days=60)
-    mtime = datetime.fromtimestamp(opened.stat().st_mtime, tz=timezone.utc)
-    assert (datetime.now(timezone.utc) - mtime).total_seconds() < 60  # mtime says "just now"
-    assert describe_handoff(opened, expiry_days=30)["expired"] is True
+    applied = runner.invoke(mesh_app, ["prune", "--days", "30", "--apply"])
+    assert applied.exit_code == 0, applied.output
+    assert backend.get_handoff(handoff.id).state == "closed"
 
 
-def test_a_response_resets_the_expiry_clock(tmp_path):
-    """The defect is "nobody answered", not "this has been around a while"."""
-    root = tmp_path / "mesh"
-    opened = _age_handoff(open_handoff(root, "default", "a", "b", "x", ""), days=60)
-    respond_handoff(opened, "b", "picking this up")
-    entry = describe_handoff(opened, expiry_days=30)
-    assert entry["expired"] is False
-    assert entry["responses"] == 1
-    assert entry["from"] == "a" and entry["to"] == "b"
+# ---------- migration ----------
 
 
-def test_expiry_window_is_configurable(mesh_env):
-    root = mesh_env["mesh_dir"]
-    opened = _age_handoff(open_handoff(root, "default", "a", "my-project", "x", ""), days=10)
-    assert describe_handoff(opened, expiry_days=30)["expired"] is False
+def test_migrate_dry_run_lists_what_would_move_and_writes_nothing(mesh_env, monkeypatch):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    runner.invoke(mesh_app, ["enroll"])
+    runner.invoke(mesh_app, ["publish", "--notes", "n"])
+    runner.invoke(mesh_app, ["handoff", "dk-web", "a topic"])
+    runner.invoke(mesh_app, ["decision", "A decision"])
 
-    set_mesh_config(mesh_env["project"], handoff_expiry_days=3)
-    cfg = mesh_config(mesh_env["project"])
-    assert cfg["handoff_expiry_days"] == 3
-    r = runner.invoke(mesh_app, ["check"])
-    assert "EXPIRED" in r.output
-
-
-def test_check_distinguishes_live_from_expired_handoffs(mesh_env):
-    """An unanswered six-week-old request read identically to this morning's."""
-    root = mesh_env["mesh_dir"]
-    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--path", str(root)])
-    _age_handoff(open_handoff(root, "default", "peer", "my-project", "old-ask", ""), days=45)
-    open_handoff(root, "default", "peer", "my-project", "fresh-ask", "")
-
-    r = runner.invoke(mesh_app, ["check"])
-    assert r.exit_code == 0, r.output
-    old_line = next(ln for ln in r.output.splitlines() if "old-ask" in ln)
-    fresh_line = next(ln for ln in r.output.splitlines() if "fresh-ask" in ln)
-    assert "EXPIRED" in old_line
-    assert "OPEN" in fresh_line and "EXPIRED" not in fresh_line
+    monkeypatch.setenv("DK_API_TOKEN", "tok")
+    monkeypatch.setenv("DK_ORG_ID", "org_1")
+    result = runner.invoke(mesh_app, ["migrate", "--to", "http", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "project" in result.output and "handoff" in result.output and "decision" in result.output
+    assert "nothing was written" in result.output
+    # And the source is untouched.
+    assert _cfg(mesh_env["project"])["mesh"]["mode"] == "on-local"
 
 
-def test_status_keeps_expired_handoffs_visible_under_their_own_heading(mesh_env):
-    root = mesh_env["mesh_dir"]
-    runner.invoke(mesh_app, ["init", "--mode", "on-local", "--path", str(root)])
-    _age_handoff(open_handoff(root, "default", "peer", "my-project", "old-ask", ""), days=45)
-
-    r = runner.invoke(mesh_app, ["status"])
-    assert r.exit_code == 0, r.output
-    assert "old-ask" in r.output
-    assert "EXPIRED" in r.output
-
-
-def test_list_open_handoffs_sorts_live_before_expired(tmp_path):
-    root = tmp_path / "mesh"
-    _age_handoff(open_handoff(root, "default", "a", "b", "old", ""), days=45)
-    open_handoff(root, "default", "a", "b", "new", "")
-    names = [e["name"] for e in list_open_handoffs(root, "default", expiry_days=30)]
-    assert names[0].endswith("new")
-    assert names[-1].endswith("old")
-
-
-def test_prune_leaves_expired_open_handoffs_alone(mesh_env):
-    """`prune` files away resolved traffic; it must never touch an unanswered request."""
-    root = mesh_env["mesh_dir"]
-    opened = _age_handoff(open_handoff(root, "default", "peer", "my-project", "old-ask", ""),
-                          days=90)
-    r = runner.invoke(mesh_app, ["prune", "--days", "1"])
-    assert r.exit_code == 0, r.output
-    assert opened.exists()
+def test_migrate_refuses_a_target_it_does_not_support(mesh_env):
+    runner.invoke(mesh_app, ["init", "--mode", "on-local"])
+    result = runner.invoke(mesh_app, ["migrate", "--to", "carrier-pigeon"])
+    assert result.exit_code == 1

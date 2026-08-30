@@ -1,0 +1,588 @@
+"""`dkify mesh` — the commands, routed through a backend.
+
+Every command here resolves a backend and calls it. None of them knows whether the
+records are files, a git clone, or the Carbon API — which is the whole point, and is
+what the predecessor could not do: `mesh_root()` was called INSIDE each command, so the
+storage was welded to the command surface.
+
+`migrate` is the reason it matters. Moving a project from a filesystem mesh to the hosted
+one is a read from one backend and a write to another, and it only exists because both
+sides now speak the same records.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from dkify.mesh.backends import (
+    VALID_MODES,
+    LocalBackend,
+    MeshConflict,
+    MeshError,
+    MeshForbidden,
+    MeshNotFound,
+    MeshReadOnly,
+    MeshUnavailable,
+    normalize_mode,
+    resolve_backend,
+)
+from dkify.mesh.records import (
+    DEFAULT_TAG,
+    MeshDecision,
+    MeshHandoff,
+    MeshProject,
+    MeshStatus,
+    decision_slug,
+    is_stale,
+)
+
+console = Console()
+
+mesh_app = typer.Typer(
+    name="mesh",
+    help="Cross-project agent-mesh coordination (dk.mesh).",
+    no_args_is_help=True,
+)
+
+
+# ---------- resolution ----------
+
+
+def _config(project_root: Path) -> dict:
+    from dkify.config import read_config
+
+    return read_config(project_root)
+
+
+def _mesh_settings(project_root: Path) -> dict:
+    from dkify.mesh import mesh_config
+
+    return mesh_config(project_root)
+
+
+def _backend(project_root: Path | None = None, *, need_write: str | None = None):
+    """The backend this project is configured for, or a refusal that names the fix."""
+    from dkify.mesh import mesh_root, project_name
+
+    root = project_root or Path.cwd()
+    try:
+        backend = resolve_backend(
+            _config(root), mesh_root=mesh_root(), project=project_name(root) or ""
+        )
+    except MeshReadOnly as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    except MeshForbidden as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    except MeshError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+    if need_write and not backend.writable:
+        # Read-only is a WAY STATION: land on a new machine, read the mesh to orient,
+        # then enroll. So the refusal names the command that clears it.
+        console.print(
+            f"[red]Refusing to {need_write}: this project participates read-only.[/red]\n"
+            "[dim]`dkify mesh enroll` registers it and clears mesh.read_only.[/dim]"
+        )
+        raise typer.Exit(1)
+    return backend
+
+
+def _project(project_root: Path | None = None) -> str:
+    from dkify.mesh import project_name
+
+    name = project_name(project_root or Path.cwd())
+    if not name:
+        console.print("[red]No project name in .dk/config.yaml[/red]")
+        raise typer.Exit(1)
+    return name
+
+
+def _tag(project_root: Path | None = None, override: str | None = None) -> str:
+    return override or _mesh_settings(project_root or Path.cwd()).get("tag") or DEFAULT_TAG
+
+
+def _actor() -> str:
+    from dkify import auth
+
+    credential = auth.load()
+    if credential and credential.subject:
+        return credential.subject
+    import getpass
+
+    try:
+        return getpass.getuser()
+    except Exception:  # noqa: BLE001 — a name is a nicety, never a reason to fail a write
+        return "unknown"
+
+
+def _run(fn, *, action: str):
+    """Call a backend, and turn its refusals into sentences.
+
+    `MeshUnavailable` is deliberately not fatal for a write: the HTTP backend queues it
+    and reports how many are pending, and failing the command instead would teach people
+    to stop publishing.
+    """
+    try:
+        return fn()
+    except MeshConflict as exc:
+        console.print(f"[yellow]{exc}[/yellow]")
+        if exc.current_revision is not None:
+            console.print(f"  [dim]current revision: {exc.current_revision} — re-read, then retry[/dim]")
+        raise typer.Exit(1)
+    except MeshNotFound as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    except MeshForbidden as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    except MeshUnavailable as exc:
+        console.print(f"[yellow]could not {action}: {exc}[/yellow]")
+        raise typer.Exit(1)
+
+
+# ---------- lifecycle ----------
+
+
+@mesh_app.command("init")
+def cmd_init(
+    mode: str = typer.Option("on-local", "--mode", "-m",
+                             help=f"{' | '.join(VALID_MODES)}"),
+    remote: str = typer.Option(None, "--remote", "-r", help="Git remote (on-git)."),
+    api_base: str = typer.Option(None, "--api-base", help="API base URL (on-http)."),
+    org: str = typer.Option(None, "--org", help="Organization id (on-http)."),
+    read_only: bool = typer.Option(False, "--read-only",
+                                   help="Read peer state, publish nothing."),
+) -> None:
+    """Point this project at a mesh."""
+    from dkify.mesh import DEFAULT_GH_REMOTE, mesh_root, set_mesh_config
+
+    project_root = Path.cwd()
+    resolved = normalize_mode(mode)
+    if resolved not in VALID_MODES:
+        console.print(f"[red]Unknown mode: {mode}[/red]  ({' | '.join(VALID_MODES)})")
+        raise typer.Exit(1)
+
+    updates = {"mode": resolved, "read_only": read_only}
+    if resolved == "on-git":
+        target = remote or _mesh_settings(project_root).get("default_remote") or DEFAULT_GH_REMOTE
+        updates["remote"] = target
+        root = mesh_root()
+        if not (root / ".git").is_dir():
+            from dkify.mesh.backends.git import GitError, clone
+
+            try:
+                clone(target, root)
+            except GitError as exc:
+                console.print(f"[red]{exc}[/red]")
+                raise typer.Exit(1)
+    if resolved == "on-http":
+        if api_base:
+            updates["api_base"] = api_base
+        if org:
+            updates["org_id"] = org
+
+    set_mesh_config(project_root, **updates)
+    backend = _backend(project_root)
+    backend.ensure(_tag(project_root))
+    console.print(f"  [green]mesh[/green] {resolved}  [dim]({backend.kind}: {backend.health()})[/dim]")
+    if read_only:
+        console.print("  [dim]read-only — `dkify mesh enroll` when you want to publish[/dim]")
+
+
+@mesh_app.command("enroll")
+def cmd_enroll() -> None:
+    """Register this project, and clear read-only."""
+    from dkify.mesh import set_mesh_config
+
+    project_root = Path.cwd()
+    config = _config(project_root)
+    # Cleared BEFORE resolving, so enrolling from a read-only state is not refused by
+    # the very flag it exists to clear.
+    set_mesh_config(project_root, read_only=False, session_start_hook=True)
+
+    backend = _backend(project_root)
+    name = _project(project_root)
+    from dkify.mesh import _current_git_branch  # noqa: PLC0415 — avoids a cycle at import
+
+    project = MeshProject(
+        name=name,
+        tag=_tag(project_root),
+        repo_path=str(project_root),
+        repo_remote=_git_remote(project_root),
+        agents=tuple(config.get("ai") or ()),
+    )
+    _run(lambda: backend.enroll(project), action="enroll")
+    console.print(f"  [green]enrolled[/green] {name}  [dim]({backend.kind})[/dim]")
+
+
+def _git_remote(project_root: Path) -> str | None:
+    """The portable identity. `repo_path` differs on every machine; the remote does not."""
+    import subprocess
+
+    proc = subprocess.run(
+        ["git", "remote", "get-url", "origin"],
+        cwd=str(project_root), capture_output=True, text=True, check=False,
+    )
+    return proc.stdout.strip() or None
+
+
+# ---------- reading ----------
+
+
+@mesh_app.command("status")
+def cmd_status(
+    tag: str = typer.Option(None, "--tag"),
+    brief: bool = typer.Option(False, "--brief", help="One digest line — the session hook."),
+) -> None:
+    """What every project in the mesh is doing."""
+    project_root = Path.cwd()
+    backend = _backend(project_root)
+    effective = _tag(project_root, tag)
+    settings = _mesh_settings(project_root)
+
+    if brief:
+        # ONE call. The predecessor opened every handoff file and substring-scanned each,
+        # in a SessionStart hook, on every session start.
+        digest = _run(lambda: backend.digest(
+            effective, project=_project(project_root),
+            stale_days=settings.get("stale_days", 7),
+            expiry_days=settings.get("handoff_expiry_days", 30),
+        ), action="read the mesh")
+        # The tag is ESCAPED. Rich reads `[default]` as a style tag and swallows it, so
+        # an unescaped tag name that happens to collide with a Rich style — `default`,
+        # `dim`, `bold`, any colour — silently disappears from the digest.
+        label = f"mesh\\[{effective}]"
+        if digest.stale_read:
+            console.print(f"[yellow]{label}[/yellow] [dim]{digest.stale_read}[/dim]")
+        line = (
+            f"[bold]{label}[/bold] {digest.projects} project(s), "
+            f"{digest.open_handoffs} open handoff(s)"
+        )
+        if digest.handoffs_to_me:
+            line += f", [yellow]{digest.handoffs_to_me} for you[/yellow]"
+        if digest.expired_handoffs:
+            line += f", [dim]{digest.expired_handoffs} expired[/dim]"
+        console.print(line)
+        if digest.stale_projects:
+            console.print(f"  [dim]stale: {', '.join(digest.stale_projects)}[/dim]")
+        return
+
+    projects = _run(lambda: backend.list_projects(effective), action="list projects")
+    table = Table(title=f"Mesh — tag: {effective}  ({backend.kind})")
+    table.add_column("project", style="bold")
+    table.add_column("branch")
+    table.add_column("stage")
+    table.add_column("updated", style="dim")
+    table.add_column("stale", justify="center")
+    for project in projects:
+        status = backend.get_status(project.name, effective)
+        stale = is_stale(project, status, settings.get("stale_days", 7))
+        table.add_row(
+            project.name,
+            (status.branch if status else None) or "—",
+            (status.stage if status else None) or "—",
+            status.updated_at.strftime("%Y-%m-%d") if status else "never",
+            "[red]yes[/red]" if stale else "[green]no[/green]",
+        )
+    console.print(table)
+
+    handoffs = _run(lambda: backend.list_handoffs(effective, state="open"),
+                    action="list handoffs")
+    if handoffs:
+        console.print("\n  [bold]open handoffs[/bold]")
+        for handoff in handoffs:
+            console.print(f"    {handoff.label()}   [dim]{handoff.id}[/dim]")
+    console.print()
+
+
+# ---------- writing ----------
+
+
+@mesh_app.command("publish")
+def cmd_publish(
+    notes: str = typer.Option("", "--notes", "-n"),
+    active_spec: str = typer.Option(None, "--active-spec"),
+    stage: str = typer.Option(None, "--stage"),
+    blocking_on: list[str] = typer.Option(None, "--blocking-on",
+                                          help="A project you are waiting on. Repeatable."),
+    blocked_by_us: list[str] = typer.Option(None, "--blocked-by-us",
+                                            help="A project waiting on you. Repeatable."),
+) -> None:
+    """Publish this project's status.
+
+    `--blocking-on` and `--blocked-by-us` are new. The old renderer had both fields and
+    no flag ever set them, so every status ever published rendered `_none_`.
+    """
+    project_root = Path.cwd()
+    backend = _backend(project_root, need_write="publish")
+    name = _project(project_root)
+    tag = _tag(project_root)
+    from dkify.mesh import _current_git_branch
+
+    current = backend.get_status(name, tag)
+    status = MeshStatus(
+        project=name,
+        tag=tag,
+        branch=_current_git_branch(project_root) or None,
+        active_spec=active_spec,
+        stage=stage,
+        blocking_on=tuple(blocking_on or ()),
+        blocked_by_us=tuple(blocked_by_us or ()),
+        notes=notes,
+        updated_by=_actor(),
+    )
+    written = _run(
+        lambda: backend.put_status(status, if_match=current.revision if current else None),
+        action="publish",
+    )
+    console.print(f"  [green]published[/green] {name}  [dim]revision {written.revision}[/dim]")
+    _report_queue(backend)
+
+
+def _report_queue(backend) -> None:
+    """Say when a write went to the queue instead of the wire."""
+    pending = getattr(backend, "pending", None)
+    if callable(pending) and pending():
+        console.print(
+            f"  [yellow]queued (offline) — {pending()} pending[/yellow]  "
+            "[dim]dkify mesh sync[/dim]"
+        )
+
+
+@mesh_app.command("handoff")
+def cmd_handoff(
+    to: str = typer.Argument(..., help="The project you need something from."),
+    topic: str = typer.Argument(..., help="One line."),
+    body: str = typer.Option("", "--body", "-b"),
+    body_file: Path = typer.Option(None, "--body-file"),
+) -> None:
+    """Open a handoff at another project."""
+    project_root = Path.cwd()
+    backend = _backend(project_root, need_write="open a handoff")
+    text = body
+    if body_file:
+        text = body_file.read_text()
+    handoff = _run(lambda: backend.open_handoff(MeshHandoff(
+        id="", frm=_project(project_root), to=to, topic=topic,
+        tag=_tag(project_root), body=text, opened_by=_actor(),
+    )), action="open a handoff")
+    console.print(f"  [green]opened[/green] {handoff.id or topic}")
+    _report_queue(backend)
+
+
+@mesh_app.command("respond")
+def cmd_respond(
+    handoff_id: str = typer.Argument(..., help="The handoff id (`dkify mesh status` lists them)."),
+    message: str = typer.Option(..., "--message", "-m"),
+) -> None:
+    """Append a response. Append-only, so responses never conflict."""
+    project_root = Path.cwd()
+    backend = _backend(project_root, need_write="respond")
+    _run(lambda: backend.respond(handoff_id, _actor(), message, _tag(project_root)),
+         action="respond")
+    console.print(f"  [green]responded[/green] {handoff_id}")
+
+
+@mesh_app.command("close")
+def cmd_close(
+    handoff_id: str = typer.Argument(...),
+    reason: str = typer.Option("", "--reason", "-r"),
+) -> None:
+    """Close a handoff."""
+    project_root = Path.cwd()
+    backend = _backend(project_root, need_write="close a handoff")
+    handoff = backend.get_handoff(handoff_id, _tag(project_root))
+    _run(lambda: backend.close_handoff(
+        handoff_id, _actor(), reason, _tag(project_root), if_match=handoff.revision
+    ), action="close")
+    console.print(f"  [green]closed[/green] {handoff_id}")
+
+
+@mesh_app.command("decision")
+def cmd_decision(
+    title: str = typer.Argument(...),
+    projects: str = typer.Option("", "--projects", help="Comma-separated."),
+    body: str = typer.Option("", "--body", "-b"),
+    body_file: Path = typer.Option(None, "--body-file"),
+) -> None:
+    """Record a decision affecting more than one project.
+
+    Create-only on a slug derived from the date and title, so re-recording the same
+    decision is recognised rather than refused.
+    """
+    project_root = Path.cwd()
+    backend = _backend(project_root, need_write="record a decision")
+    text = body_file.read_text() if body_file else body
+    today = date.today()
+    decision, created = _run(lambda: backend.create_decision(MeshDecision(
+        slug=decision_slug(today, title), title=title, decided_on=today,
+        tag=_tag(project_root),
+        projects=tuple(p.strip() for p in projects.split(",") if p.strip()),
+        body=text, created_by=_actor(),
+    )), action="record a decision")
+    verb = "recorded" if created else "already recorded"
+    console.print(f"  [green]{verb}[/green] {decision.slug}")
+
+
+# ---------- maintenance ----------
+
+
+@mesh_app.command("check")
+def cmd_check() -> None:
+    """Is this mesh healthy, and is anything going quiet?"""
+    project_root = Path.cwd()
+    backend = _backend(project_root)
+    settings = _mesh_settings(project_root)
+    tag = _tag(project_root)
+
+    console.print(f"  backend   {backend.kind}")
+    console.print(f"  health    {backend.health()}")
+
+    digest = _run(lambda: backend.digest(
+        tag, project=_project(project_root),
+        stale_days=settings.get("stale_days", 7),
+        expiry_days=settings.get("handoff_expiry_days", 30),
+    ), action="read the mesh")
+
+    console.print(f"  projects  {digest.projects}")
+    if digest.stale_projects:
+        console.print(f"  [yellow]stale[/yellow]     {', '.join(digest.stale_projects)}")
+    console.print(f"  handoffs  {digest.open_handoffs} open")
+    if digest.expired_handoffs:
+        console.print(
+            f"  [yellow]expired[/yellow]   {digest.expired_handoffs} open handoff(s) have gone quiet"
+        )
+    pending = getattr(backend, "pending", None)
+    if callable(pending) and pending():
+        console.print(f"  [yellow]queued[/yellow]    {pending()} write(s) not yet sent")
+    console.print()
+
+
+@mesh_app.command("sync")
+def cmd_sync() -> None:
+    """Exchange with the remote, or drain the offline queue."""
+    backend = _backend()
+    report = _run(backend.sync, action="sync")
+    mark = "[green]ok[/green]" if report.ok else "[yellow]conflicts[/yellow]"
+    console.print(f"  {mark}  {report.message}")
+    for path in report.conflicts:
+        console.print(f"    [yellow]{path}[/yellow]")
+    if not report.ok:
+        raise typer.Exit(1)
+
+
+@mesh_app.command("migrate")
+def cmd_migrate(
+    to: str = typer.Option("http", "--to", help="The backend to move to."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would move."),
+) -> None:
+    """Copy a filesystem mesh into the hosted one.
+
+    Re-runnable: every record has a natural key — the project name, the handoff id, the
+    decision slug — so a second run recognises what is already there rather than
+    duplicating it.
+
+    The source is left in place. It becomes a read-only archive, not a thing to delete:
+    the standing precedent in this codebase is the vendored-tree divergence guard, which
+    exists because an earlier version deleted 527 lines of somebody's work.
+    """
+    from dkify.mesh import mesh_root, set_mesh_config
+
+    project_root = Path.cwd()
+    target_mode = normalize_mode(to if to.startswith("on-") else f"on-{to}")
+    if target_mode != "on-http":
+        console.print("[red]Only --to http is supported.[/red]")
+        raise typer.Exit(1)
+
+    source = LocalBackend(mesh_root(), writable=False)
+    if source.health() != "ok":
+        console.print(f"[red]No filesystem mesh to migrate: {source.health()}[/red]")
+        raise typer.Exit(1)
+
+    config = dict(_config(project_root))
+    config.setdefault("mesh", {})
+    config["mesh"] = {**config["mesh"], "mode": "on-http"}
+    try:
+        target = resolve_backend(config, mesh_root=mesh_root(), project=_project(project_root))
+    except MeshError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+    tag = _tag(project_root)
+    projects = source.list_projects(tag)
+    handoffs = source.list_handoffs(tag)
+    decisions = source.list_decisions(tag)
+
+    console.print(
+        f"\n  {len(projects)} project(s), {len(handoffs)} handoff(s), "
+        f"{len(decisions)} decision(s)  [dim]tag: {tag}[/dim]\n"
+    )
+    if dry_run:
+        for project in projects:
+            console.print(f"    project   {project.name}")
+        for handoff in handoffs:
+            console.print(f"    handoff   {handoff.label()}")
+        for decision in decisions:
+            console.print(f"    decision  {decision.slug}")
+        console.print("\n  [dim]dry run — nothing was written[/dim]\n")
+        return
+
+    moved = 0
+    for project in projects:
+        _run(lambda p=project: target.enroll(p), action="enroll")
+        status = source.get_status(project.name, tag)
+        if status:
+            _run(lambda s=status: target.put_status(s), action="publish")
+        moved += 1
+    for handoff in handoffs:
+        _run(lambda h=handoff: target.open_handoff(h), action="open a handoff")
+        moved += 1
+    for decision in decisions:
+        _run(lambda d=decision: target.create_decision(d), action="record a decision")
+        moved += 1
+
+    set_mesh_config(project_root, mode="on-http")
+    console.print(f"  [green]migrated[/green] {moved} record(s)")
+    console.print(f"  [dim]{mesh_root()} is left in place as an archive — nothing was deleted[/dim]\n")
+
+
+@mesh_app.command("prune")
+def cmd_prune(
+    days: int = typer.Option(30, "--days", help="Close open handoffs quiet for this long."),
+    dry_run: bool = typer.Option(True, "--dry-run/--apply",
+                                 help="Default is a dry run — this closes other people's handoffs."),
+) -> None:
+    """Close open handoffs that have gone quiet.
+
+    Dry run by DEFAULT. A handoff belongs to whoever opened it, and closing one is a
+    statement that it no longer matters — not a thing to do to somebody else's record
+    without showing them the list first.
+    """
+    project_root = Path.cwd()
+    backend = _backend(project_root, need_write="prune")
+    tag = _tag(project_root)
+    handoffs = [
+        h for h in _run(lambda: backend.list_handoffs(tag, state="open"), action="list handoffs")
+        if h.is_expired(days)
+    ]
+    if not handoffs:
+        console.print(f"  [dim]nothing quiet for {days}+ days[/dim]")
+        return
+    for handoff in handoffs:
+        console.print(f"    {handoff.label()}")
+    if dry_run:
+        console.print(f"\n  [dim]{len(handoffs)} would be closed — `--apply` to do it[/dim]\n")
+        return
+    for handoff in handoffs:
+        _run(lambda h=handoff: backend.close_handoff(
+            h.id, _actor(), f"auto-closed: quiet for {days}+ days", tag
+        ), action="close")
+    console.print(f"\n  [green]closed[/green] {len(handoffs)}\n")
