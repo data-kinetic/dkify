@@ -775,6 +775,14 @@ def init_command(
         dest.write_text((templates_dir / "commands" / f"{spec.name}.md").read_text())
         files_created.append(str(dest.relative_to(project_root)))
 
+        # The reference bundle a long command's spine points at. One copy, agent-neutral,
+        # at the path every agent's rendered spine names identically.
+        for filename, content in spec.reference:
+            ref_dest = canonical_dir / commands.REFERENCE_DIR / spec.name / filename
+            ref_dest.parent.mkdir(parents=True, exist_ok=True)
+            ref_dest.write_text(content)
+            files_created.append(str(ref_dest.relative_to(project_root)))
+
     for agent_name in agents:
         integration_cls = INTEGRATIONS[agent_name]
         integration = integration_cls()
@@ -857,6 +865,21 @@ def init_command(
         files_created.append(
             str(integration.context_file_path(project_root).relative_to(project_root))
         )
+
+    # And the canonical copy, for a project whose agents all have files of their own.
+    from dkify.scaffold.context import (
+        CANONICAL_CONTEXT_REL,
+        refresh_canonical_context,
+    )
+
+    if refresh_canonical_context(
+        project_root,
+        project_name=name,
+        agents=agents,
+        packs=selected_packs,
+        config=config,
+    ):
+        files_created.append(CANONICAL_CONTEXT_REL)
 
     # Step 5e: Ensure the committed `.env.example` template exists (each pack's required vars were
     # appended above; this guarantees the header + a template even when no packs were selected).

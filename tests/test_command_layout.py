@@ -118,3 +118,65 @@ def test_a_pack_command_does_not_open_with_its_arguments(path):
     assert headings[-1] == "User Input", (
         f"{path.stem} ends with '## {headings[-1]}', not '## User Input'"
     )
+
+
+# ---------- progressive disclosure ----------
+#
+# `dk.debug` was 18KB and `dk.stage` 15KB, loaded in full on every invocation, most of it
+# procedure that matters for one branch of one mode. The spine says when to use the
+# command, what it promises, and the steps; the bundle carries the detail, read on demand.
+#
+# ONE COPY, agent-neutral. claude, codex and gemini use `<name>/SKILL.md` directories and
+# could each carry their own bundle — but goose recipes, cursor and qwen are single files
+# and could not, and five copies of the same reference text is five things to keep in step.
+
+from dkify.commands import REFERENCE_DIR, load_reference  # noqa: E402
+
+_REFERENCE_LINK = re.compile(r"\.dk/commands/reference/(?P<cmd>[^/\s`]+)/(?P<file>[^)\s`]+\.md)")
+
+
+@pytest.mark.parametrize("path", COMMANDS, ids=lambda p: p.stem)
+def test_a_spine_stays_small(path):
+    """Not a hard cap on every command — most are already 3-5KB and splitting those is
+    churn. This catches the ones that grow back."""
+    size = len(_body(path).encode())
+    assert size < 8000, (
+        f"{path.stem} is {size} bytes. Move the detail into "
+        f"templates/commands/{REFERENCE_DIR}/{path.stem}/ and point at it."
+    )
+
+
+@pytest.mark.parametrize("path", COMMANDS, ids=lambda p: p.stem)
+def test_every_reference_path_a_spine_names_exists(path):
+    """The obvious rot: a spine pointing at a file nobody shipped.
+
+    The model would read the pointer, fail to find the file, and improvise the procedure —
+    which is worse than the 18KB body it replaced, because it looks like it worked.
+    """
+    named = set(_REFERENCE_LINK.findall(_body(path)))
+    for command, filename in named:
+        src = TEMPLATES / "commands" / REFERENCE_DIR / command / filename
+        assert src.is_file(), f"{path.stem} points at {src}, which does not exist"
+
+
+def test_the_split_commands_have_bundles():
+    """The three that were worth splitting. If one loses its bundle, its spine is a stub."""
+    for name in ("dk.stage", "dk.debug", "dk.sweep"):
+        bundle = load_reference(TEMPLATES / "commands", name)
+        assert bundle, f"{name} has no reference bundle"
+        assert all(f.endswith(".md") for f, _ in bundle)
+
+
+def test_a_bundle_is_reachable_from_its_spine():
+    """A reference file nothing points at is a file nobody reads."""
+    for name in ("dk.stage", "dk.debug", "dk.sweep"):
+        body = _body(TEMPLATES / "commands" / f"{name}.md")
+        named = {f for c, f in _REFERENCE_LINK.findall(body) if c == name}
+        shipped = {f for f, _ in load_reference(TEMPLATES / "commands", name)}
+        assert shipped - named == set(), (
+            f"{name} ships {sorted(shipped - named)} and its spine points at none of them"
+        )
+
+
+def test_a_command_with_no_bundle_reports_an_empty_one():
+    assert load_reference(TEMPLATES / "commands", "dk.plan") == ()

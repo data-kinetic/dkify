@@ -101,3 +101,22 @@ pick it up with no further edits.
 Declare `capabilities` honestly. `supports()` refuses an invocation the agent cannot
 honour rather than dropping the constraint silently — which is the difference between a
 budget and a wish.
+
+## Context files, and which one is canonical
+
+The generated block goes into every configured agent's own context file — `CLAUDE.md`,
+`GEMINI.md`, `QWEN.md`, `.goosehints` — and into **`AGENTS.md`**, which is written for
+every project whether or not an agent claims it. codex, opencode and cursor read
+`AGENTS.md` natively; for everything else it is the canonical copy, the conventional name
+an agent arriving later will look for.
+
+**The per-agent files are not reduced to pointers**, and that is a deliberate departure
+from the obvious de-duplication. Each of those files is what its CLI loads
+*automatically*; a pointer trades that certainty for the hope that the model follows it —
+the same class of failure `dkify mcp serve` exists to remove. `dkify context refresh`
+rewrites all of them from one function, so they cannot drift, and the duplicated bytes buy
+a guarantee.
+
+One difference between the copies is intended: an agent's own file names that agent's
+discipline (whether plan-before-edit is enforced for it, how it receives the session
+brief), while `AGENTS.md` carries the union — it is addressed to whoever turns up.

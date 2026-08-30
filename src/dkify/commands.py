@@ -71,6 +71,9 @@ class CommandSpec:
     #: something, when neither a result file nor a parsable envelope came back.
     writes: tuple[str, ...] = field(default_factory=tuple)
     reads: tuple[str, ...] = field(default_factory=tuple)
+    #: `(filename, content)` for the command's reference bundle — the detail its spine
+    #: points at instead of carrying. See `REFERENCE_DIR`.
+    reference: tuple[tuple[str, str], ...] = field(default_factory=tuple)
 
     def in_profile(self, profile: str) -> bool:
         return profile in self.profiles
@@ -92,6 +95,32 @@ def strip_frontmatter(text: str) -> tuple[dict, str]:
     if not isinstance(data, dict):
         raise CatalogError("frontmatter must be a mapping")
     return data, text[m.end():]
+
+
+#: Where a command's reference bundle lives, relative to the commands directory:
+#: `templates/commands/reference/<name>/*.md`, installed to
+#: `.dk/commands/reference/<name>/*.md`.
+#:
+#: PROGRESSIVE DISCLOSURE, AND WHY IT IS ONE COPY RATHER THAN A PER-AGENT BUNDLE.
+#: `dk.debug` was 18KB, `dk.stage` 15KB — loaded in full on every invocation, most of it
+#: procedure that matters for one branch of one mode. The spine says when to use the
+#: command, what it promises, and the steps; the bundle carries the detail, read when a
+#: step needs it.
+#:
+#: claude, codex and gemini use `<name>/SKILL.md` DIRECTORIES, so each could carry its own
+#: bundle — but goose recipes, cursor and qwen are single files and could not, and five
+#: copies of the same reference text is five things to keep in step. One copy under
+#: `.dk/commands/` is agent-neutral, always present, and the path a spine can name for
+#: every agent identically.
+REFERENCE_DIR = "reference"
+
+
+def load_reference(commands_dir: Path, name: str) -> tuple[tuple[str, str], ...]:
+    """`(filename, content)` for one command's bundle, in filename order."""
+    d = Path(commands_dir) / REFERENCE_DIR / name
+    if not d.is_dir():
+        return ()
+    return tuple((p.name, p.read_text()) for p in sorted(d.glob("*.md")))
 
 
 def _spec_from(path: Path) -> CommandSpec:
@@ -136,6 +165,7 @@ def _spec_from(path: Path) -> CommandSpec:
         stage=(str(data["stage"]) if data.get("stage") else None),
         writes=tuple(str(w) for w in data.get("writes") or ()),
         reads=tuple(str(r) for r in data.get("reads") or ()),
+        reference=load_reference(path.parent, stem),
     )
 
 

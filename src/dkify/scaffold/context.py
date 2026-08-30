@@ -340,6 +340,15 @@ def render_generated_block(
     out.append("")
     out.append(f"Agents configured for this project: {', '.join(agent_list)}.")
     out.append("")
+    out.append(
+        "This block is generated into `AGENTS.md` and into each agent's own context file "
+        "(`CLAUDE.md`, `GEMINI.md`, `QWEN.md`, `.goosehints`). `AGENTS.md` is the canonical "
+        "copy — an agent with no file of its own should read that one. The per-agent copies "
+        "are not pointers because each of those files is what its CLI loads AUTOMATICALLY, "
+        "and trading a certainty for a hope is not worth the duplicated bytes. "
+        "`dkify context refresh` rewrites all of them from one function, so they cannot drift."
+    )
+    out.append("")
 
     out.append("## Commands")
     out.append("")
@@ -589,6 +598,69 @@ def refresh_context(
     )
 
     path = integration.context_file_path(project_root)
+    existing = path.read_text() if path.exists() else ""
+    updated = splice(existing, block)
+    if updated == existing:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(updated)
+    return True
+
+
+#: The agent-neutral name. codex, opencode and cursor already read it; everything else
+#: gets it as the canonical copy of the same block.
+CANONICAL_CONTEXT_REL = "AGENTS.md"
+
+
+def refresh_canonical_context(
+    project_root: Path,
+    *,
+    project_name: str,
+    agents: Iterable[str],
+    packs: Sequence[str] = (),
+    config: dict | None = None,
+) -> bool:
+    """Regenerate the block in `AGENTS.md`. True if bytes changed.
+
+    WHY THIS IS NOT `refresh_context` WITH AN ADAPTER. `refresh_context` narrows `owners`
+    to the agents that write the file it is given, which is right for `CLAUDE.md` — a
+    claude user reading it wants claude's discipline notes, not goose's. Nobody in
+    particular owns `AGENTS.md`: it is addressed to whoever turns up, so the union view is
+    the correct one and there is no adapter to derive it from.
+
+    A no-op when a configured agent already writes this path (codex, opencode, cursor),
+    because `refresh_context` will have rendered the same block through the owner-narrowed
+    route — and a second write with a different `owners` would flip the file back and
+    forth on alternate runs.
+    """
+    from dkify.agents import INTEGRATIONS
+
+    agent_list = list(agents)
+    path = Path(project_root) / CANONICAL_CONTEXT_REL
+    for name in agent_list:
+        cls = INTEGRATIONS.get(name)
+        if cls is not None and cls().context_file_path(Path(project_root)) == path:
+            return False
+
+    import yaml
+
+    cfg = config
+    if cfg is None:
+        cfg_path = Path(project_root) / ".dk" / "config.yaml"
+        if cfg_path.exists():
+            try:
+                cfg = yaml.safe_load(cfg_path.read_text()) or {}
+            except yaml.YAMLError:
+                cfg = {}
+    cfg = cfg or {}
+
+    block = render_generated_block(
+        project_name,
+        agent_list,
+        resolve_pack_manifests(Path(project_root), list(packs)),
+        config=cfg,
+        project_root=Path(project_root),
+    )
     existing = path.read_text() if path.exists() else ""
     updated = splice(existing, block)
     if updated == existing:
