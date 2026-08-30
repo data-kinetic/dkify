@@ -45,11 +45,13 @@ from dkify.distributor import distributor_app  # noqa: E402
 from dkify.services import services_app  # noqa: E402
 from dkify.packs import pack_app  # noqa: E402
 from dkify.scaffold.upgrade import upgrade_command  # noqa: E402
+from dkify.migrate import migrate_command  # noqa: E402
 
 app.command(name="init")(init_command)
 app.command(name="check")(check_command)
 app.command(name="doctor")(doctor_command)
 app.command(name="upgrade")(upgrade_command)
+app.command(name="migrate")(migrate_command)
 app.add_typer(agents_app, name="agents")
 app.add_typer(auth_app, name="auth")
 app.add_typer(auto_app, name="auto")

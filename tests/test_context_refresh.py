@@ -40,10 +40,48 @@ def _project(tmp_path, monkeypatch, ai="claude,goose"):
 
 
 def _write_tags(root, count):
+    """Declare `count` active tags plus one inactive, in `.dk/tags.yaml`.
+
+    THE AUTHORITY IS THE YAML. `tags.md` is generated from it, so a fixture that wrote only
+    the markdown was testing the copy — and on a migrated project the two disagree, which
+    is exactly the case this file has to get right.
+    """
+    import yaml as _yaml
+
+    payload = {
+        "version": 1,
+        "tags": [
+            {
+                "id": f"TAG{i:02d}",
+                "title": f"Principle number {i}",
+                "severity": "error",
+                "active": True,
+                "scope": {"include": ["**/*.py"]},
+                "enforce": [{"kind": "grep", "pattern": f"pattern {i}", "must": "absent"}],
+            }
+            for i in range(count)
+        ]
+        + [
+            {
+                "id": "LATER",
+                "title": "Not activated yet",
+                "severity": "warn",
+                "active": False,
+                "scope": {"include": ["**/*.py"]},
+                "enforce": [{"kind": "grep", "pattern": "later", "must": "absent"}],
+            }
+        ],
+    }
+    (root / ".dk" / "tags.yaml").write_text(_yaml.dump(payload, sort_keys=False))
+
+
+def _write_tags_markdown_only(root, count):
+    """The pre-v1.0 shape: a table in `.dk/memory/tags.md` and no `tags.yaml` at all."""
     rows = "\n".join(
         f"| `[TAG{i:02d}]` | Principle number {i} | grep for pattern {i} |" for i in range(count)
     )
     (root / ".dk" / "memory" / "tags.md").write_text(TAGS_MD.format(rows=rows))
+    (root / ".dk" / "tags.yaml").unlink(missing_ok=True)
 
 
 # ---------- the truncation defect ----------
@@ -138,6 +176,39 @@ def test_available_tags_are_not_presented_as_constraints(tmp_path, monkeypatch):
     body = (root / "CLAUDE.md").read_text()
     assert "[TAG00]" in body
     assert "[LATER]" not in body
+
+
+def test_the_markdown_table_is_still_read_when_there_is_no_tags_yaml(tmp_path, monkeypatch):
+    """A project that has not migrated has only the table. It must still reach the agent."""
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    _write_tags_markdown_only(root, 3)
+
+    assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
+    body = (root / "CLAUDE.md").read_text()
+    for i in range(3):
+        assert f"[TAG{i:02d}]" in body
+    assert "[LATER]" not in body
+
+
+def test_a_migrated_tags_md_with_two_active_tables_does_not_double_up(tmp_path, monkeypatch):
+    """`dkify migrate` appends the generated table rather than deleting the prose one.
+
+    Scraping the markdown then found TWO `## Active Tags` headings and concatenated both
+    into one table, header row and all, straight into every agent's context file. Reading
+    `tags.yaml` is what makes that impossible.
+    """
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    _write_tags(root, 2)
+    (root / ".dk" / "memory" / "tags.md").write_text(
+        TAGS_MD.format(rows="| `[TAG00]` | Stale prose row | who knows |")
+        + "\n"
+        + TAGS_MD.format(rows="| `[TAG00]` | Principle number 0 | grep: absent |")
+    )
+
+    assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
+    body = (root / "CLAUDE.md").read_text()
+    assert body.count("`[TAG00]`") == 1, body
+    assert "Stale prose row" not in body
 
 
 def test_active_tags_reads_nothing_when_there_is_no_tags_file(tmp_path):

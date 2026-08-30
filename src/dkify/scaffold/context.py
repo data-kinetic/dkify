@@ -209,7 +209,17 @@ def _discipline_lines(owners: Sequence[str]) -> list[str]:
 
 
 def active_tags(project_root: Path | None) -> list[str]:
-    """The rows of the `## Active Tags` table in `.dk/memory/tags.md`.
+    """The active-tag rows for the generated block, from `.dk/tags.yaml` when it exists.
+
+    `tags.yaml` IS THE AUTHORITY, and reading it here rather than scraping `tags.md` is
+    what stops the two from ever disagreeing — `tags.md` is generated from `tags.yaml`, so
+    scraping it made the agent's constraint list a copy of a copy. It also read badly on a
+    migrated project: `dkify migrate` appends the generated table to a 0.6.x `tags.md`
+    rather than deleting the prose one, leaving two `## Active Tags` headings, and the
+    scraper concatenated both into one table with a header row through the middle of it.
+
+    The markdown scrape below stays as the fallback for a project that has no `tags.yaml`
+    yet — with the caveat that it reads whichever rows are under an active heading.
 
     THE DEFECT THIS REPLACES. `templates/scripts/update-agent-context.sh` extracted this
     same table with `awk ... | head -20` and pasted it into CLAUDE.md. Two things were
@@ -229,6 +239,23 @@ def active_tags(project_root: Path | None) -> list[str]:
     """
     if project_root is None:
         return []
+
+    try:
+        from dkify.tags.migrate import enforcement_summary
+        from dkify.tags.model import load_tags
+
+        tagfile = load_tags(Path(project_root))
+        if tagfile.tags:
+            return [
+                f"| `[{t.id}]` | {t.title} | {enforcement_summary(t)} |"
+                for t in tagfile.active_tags()
+            ]
+    except Exception:
+        # A malformed `tags.yaml` must not stop a context refresh. The markdown fallback
+        # below is the old behaviour and is strictly better than an empty block, which
+        # would tell the agent this project has no constraints at all.
+        pass
+
     path = Path(project_root) / ".dk" / "memory" / "tags.md"
     try:
         text = path.read_text()

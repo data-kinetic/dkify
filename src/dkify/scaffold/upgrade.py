@@ -166,47 +166,26 @@ def _ensure_plane_block(config: dict, *, enable: bool = False) -> bool:
     return True
 
 
-def upgrade_command(
-    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every file added/skipped"),
-    distributor: str = typer.Option(
-        "",
-        "--distributor",
-        help="Install the distributor runtime + configs (off | on). Default: leave existing distributor block as-is.",
-    ),
-    plane: str = typer.Option(
-        "",
-        "--plane",
-        help="Install the Plane orchestrator: vendor the dkplane client into .dk/plane/ and flip plane.enabled (off | on). Default: leave existing plane block as-is.",
-    ),
-    check_only: bool = typer.Option(
-        False,
-        "--check",
-        "--dry-run",
-        help="Report what would change and write nothing. Exits non-zero if anything is pending.",
-    ),
-    force: bool = typer.Option(
-        False,
-        "--force",
-        help="Overwrite conflicting files. The previous contents are copied to .dk/.upgrade-backup/ first.",
-    ),
-    adopt: bool = typer.Option(
-        False,
-        "--adopt",
-        help="Seed the manifest for a project that predates it, writing no files. Run this once, commit .dk/manifest.json, then upgrade normally.",
-    ),
-    show_diff: bool = typer.Option(
-        False, "--diff", help="Show a unified diff for each conflicting file."
-    ),
-    refresh_packs: bool = typer.Option(
-        False, "--packs", help="Also refresh installed packs' processes, templates and runtime."
-    ),
-    no_rehome: bool = typer.Option(
-        False,
-        "--no-rehome",
-        help="Skip repairing absolute paths that point at a different checkout.",
-    ),
+def run_upgrade(
+    *,
+    verbose: bool = False,
+    distributor: str = "",
+    plane: str = "",
+    check_only: bool = False,
+    force: bool = False,
+    adopt: bool = False,
+    show_diff: bool = False,
+    refresh_packs: bool = False,
+    no_rehome: bool = False,
+    fix_hint: str = "dkify upgrade",
 ):
-    """Upgrade the current .dk/ project to the latest scaffold, without losing local work."""
+    """Upgrade the current .dk/ project to the latest scaffold, without losing local work.
+
+    SPLIT FROM ITS TYPER WRAPPER so `dkify migrate` can reuse it. A Typer command's
+    defaults are `OptionInfo` objects, not values — calling one as a function hands the
+    body a `typer.models.OptionInfo` where it expects a bool, so the only way to reuse it
+    was to shell out to the CLI or to reimplement four hundred lines of plan-and-apply.
+    """
     from dkify import __version__
     from dkify.scaffold import manifest as mf
     from dkify.scaffold.artifacts import build_core_plan, build_pack_plan
@@ -638,19 +617,36 @@ def upgrade_command(
             console.print(f"    [dim]·[/dim] {p}")
 
     if untracked:
-        console.print(
-            "\n[yellow]No record of these files[/yellow] — this project predates "
-            "`.dk/manifest.json`, so dkify cannot tell its own output from your edits:"
-        )
+        # UNDER `--force` THESE WERE WRITTEN. `refresh.apply` writes an UNTRACKED artifact
+        # when force is set, so the "nothing was written, run --adopt" wording below was a
+        # flat contradiction of what had just happened — printed immediately above the line
+        # naming the backup directory it had just filled.
+        if force:
+            console.print(
+                "\n[yellow]Replaced, with no prior record[/yellow] — this project predates "
+                "`.dk/manifest.json`, so dkify could not tell its own output from your edits "
+                "and `--force` said to take dkify's:"
+            )
+        else:
+            console.print(
+                "\n[yellow]No record of these files[/yellow] — this project predates "
+                "`.dk/manifest.json`, so dkify cannot tell its own output from your edits:"
+            )
         for o in untracked[:20]:
             console.print(f"    [yellow]?[/yellow] {o.artifact.rel}")
         if len(untracked) > 20:
             console.print(f"    [dim]… and {len(untracked) - 20} more[/dim]")
-        console.print(
-            "  Run [cyan]dkify upgrade --adopt[/cyan] once, then commit .dk/manifest.json. "
-            "It writes no files; it records what dkify would have written, so your edits stay "
-            "yours and the next template change is reported instead of applied."
-        )
+        if force:
+            console.print(
+                "  Every one of them is in [cyan].dk/.upgrade-backup/[/cyan], and "
+                "`git diff` shows the rest."
+            )
+        else:
+            console.print(
+                "  Run [cyan]dkify upgrade --adopt[/cyan] once, then commit .dk/manifest.json. "
+                "It writes no files; it records what dkify would have written, so your edits stay "
+                "yours and the next template change is reported instead of applied."
+            )
 
     if conflicts:
         console.print(
@@ -690,7 +686,7 @@ def upgrade_command(
     if check_only:
         # Non-zero when there is anything to do, so this is usable as a CI gate.
         if report.has_drift or blocked or config_changed or stale_paths:
-            console.print("\n[yellow]Drift found.[/yellow] Run `dkify upgrade` to apply.")
+            console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)
         console.print("\n[green]Up to date.[/green]")
         return
@@ -699,3 +695,57 @@ def upgrade_command(
         console.print("\n[green]Upgrade complete.[/green]")
     else:
         console.print("\n[green]Already up to date.[/green]")
+
+
+def upgrade_command(
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every file added/skipped"),
+    distributor: str = typer.Option(
+        "",
+        "--distributor",
+        help="Install the distributor runtime + configs (off | on). Default: leave existing distributor block as-is.",
+    ),
+    plane: str = typer.Option(
+        "",
+        "--plane",
+        help="Install the Plane orchestrator: vendor the dkplane client into .dk/plane/ and flip plane.enabled (off | on). Default: leave existing plane block as-is.",
+    ),
+    check_only: bool = typer.Option(
+        False,
+        "--check",
+        "--dry-run",
+        help="Report what would change and write nothing. Exits non-zero if anything is pending.",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Overwrite conflicting files. The previous contents are copied to .dk/.upgrade-backup/ first.",
+    ),
+    adopt: bool = typer.Option(
+        False,
+        "--adopt",
+        help="Seed the manifest for a project that predates it, writing no files. Run this once, commit .dk/manifest.json, then upgrade normally.",
+    ),
+    show_diff: bool = typer.Option(
+        False, "--diff", help="Show a unified diff for each conflicting file."
+    ),
+    refresh_packs: bool = typer.Option(
+        False, "--packs", help="Also refresh installed packs\' processes, templates and runtime."
+    ),
+    no_rehome: bool = typer.Option(
+        False,
+        "--no-rehome",
+        help="Skip repairing absolute paths that point at a different checkout.",
+    ),
+):
+    """Upgrade the current .dk/ project to the latest scaffold, without losing local work."""
+    run_upgrade(
+        verbose=verbose,
+        distributor=distributor,
+        plane=plane,
+        check_only=check_only,
+        force=force,
+        adopt=adopt,
+        show_diff=show_diff,
+        refresh_packs=refresh_packs,
+        no_rehome=no_rehome,
+    )

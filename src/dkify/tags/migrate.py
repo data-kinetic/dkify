@@ -49,13 +49,53 @@ def parse_markdown_tags(text: str) -> list[dict]:
     return out
 
 
-def migrate(project_root: Path, *, dry_run: bool = False) -> tuple[TagFile, int, list[str]]:
-    """Build `.dk/tags.yaml` from `.dk/memory/tags.md`. Returns (tags, manual_count, notes)."""
+def _dedupe(rows: list[dict]) -> list[dict]:
+    """One row per tag id, in first-seen order.
+
+    A real `tags.md` lists the same tag more than once — the Active table at the top, then
+    again under a pack's own section, then again in a summary. Every occurrence used to
+    become its own entry in `tags.yaml`, and `validate` then rejected the file it had just
+    been handed with "declared more than once", six times over.
+
+    ACTIVE WINS. A tag listed as active anywhere in the document is active: the Available
+    table is where a tag waits to be turned on, so an entry in both means it was turned on.
+    Everything else comes from the first row that carried it, since the earliest table is
+    the project's own and the later ones are usually a pack repeating itself.
+    """
+    merged: dict[str, dict] = {}
+    for row in rows:
+        seen = merged.get(row["id"])
+        if seen is None:
+            merged[row["id"]] = dict(row)
+            continue
+        seen["active"] = seen["active"] or row["active"]
+        for key in ("title", "enforcement", "category"):
+            if not seen.get(key):
+                seen[key] = row.get(key, "")
+    return list(merged.values())
+
+
+def migrate(
+    project_root: Path, *, dry_run: bool = False, adopt_active: bool = False
+) -> tuple[TagFile, int, list[str]]:
+    """Build `.dk/tags.yaml` from `.dk/memory/tags.md`. Returns (tags, manual_count, notes).
+
+    `adopt_active` carries the markdown table's ACTIVE/AVAILABLE split onto tags that are
+    already in `tags.yaml`. Off by default, and it must be: normally `tags.md` is generated
+    FROM `tags.yaml`, so letting the derived file drive activation would let a stale render
+    silently switch checks back on.
+
+    `dkify migrate --from dk-cli` is the one case where the direction is genuinely reversed.
+    A 0.6.x project has no `tags.yaml` at all — the markdown table IS the only record of
+    which constraints that project declared. Seeding the shipped catalogue over it without
+    carrying the activation across would hand the project a file in which every one of its
+    own rules is switched off, and say nothing about it.
+    """
     md = Path(project_root) / ".dk" / "memory" / "tags.md"
     if not md.exists():
         return TagFile(), 0, ["no .dk/memory/tags.md to migrate"]
 
-    rows = parse_markdown_tags(md.read_text())
+    rows = _dedupe(parse_markdown_tags(md.read_text()))
     if not rows:
         return TagFile(), 0, ["no tag rows found in .dk/memory/tags.md"]
 
@@ -77,8 +117,18 @@ def migrate(project_root: Path, *, dry_run: bool = False) -> tuple[TagFile, int,
     for row in rows:
         tag_id = row["id"]
         if tag_id in known:
-            # Already migrated and possibly hand-improved since. Never overwrite it.
-            payload["tags"].append(known[tag_id])
+            # Already migrated and possibly hand-improved since. Never overwrite the CHECK —
+            # a real grep or pytest selector always beats the prose it replaced.
+            entry = dict(known[tag_id])
+            if adopt_active and bool(entry.get("active")) != row["active"]:
+                entry["active"] = row["active"]
+                payload["tags"].append(entry)
+                notes.append(
+                    f"{tag_id}: kept the shipped check, "
+                    f"{'activated' if row['active'] else 'deactivated'} to match tags.md"
+                )
+                continue
+            payload["tags"].append(entry)
             notes.append(f"{tag_id}: already in tags.yaml, left alone")
             continue
         manual += 1
@@ -117,6 +167,19 @@ def migrate(project_root: Path, *, dry_run: bool = False) -> tuple[TagFile, int,
     return tagfile, manual, notes
 
 
+def enforcement_summary(tag) -> str:
+    """What a tag's checks actually are, in one cell.
+
+    Shared with the generated agent-context block, so the table an agent reads and the
+    table a human reads cannot describe the same tag differently.
+    """
+    return "; ".join(
+        (c.run or c.selector or c.path or (f"grep: {c.must}") if c.runnable
+         else f"_manual — {c.note}_")
+        for c in tag.enforce
+    ) or "_none_"
+
+
 BEGIN = "<!-- dk:generated:begin — edited by dkify; your notes outside this block are preserved -->"
 END = "<!-- dk:generated:end -->"
 
@@ -141,12 +204,9 @@ def render_markdown(tagfile: TagFile) -> str:
         lines.append("| Tag | Principle | Enforcement | Severity |")
         lines.append("|-----|-----------|-------------|----------|")
         for tag in active:
-            checks = "; ".join(
-                (c.run or c.selector or c.path or (f"grep: {c.must}") if c.runnable
-                 else f"_manual — {c.note}_")
-                for c in tag.enforce
-            ) or "_none_"
-            lines.append(f"| `[{tag.id}]` | {tag.title} | {checks} | {tag.severity} |")
+            lines.append(
+                f"| `[{tag.id}]` | {tag.title} | {enforcement_summary(tag)} | {tag.severity} |"
+            )
     else:
         lines.append("*None active. Activate one in `.dk/tags.yaml` by setting `active: true`.*")
 
