@@ -152,15 +152,29 @@ marker-spliced, and a half-present marker pair raises rather than truncating you
 
 ## Documentation
 
-[install](docs/install.md) · [commands](docs/commands.md) · [agents](docs/agents.md) ·
-[auth](docs/auth.md) · [mesh](docs/mesh.md) · [tags](docs/tags.md) ·
-[telemetry](docs/telemetry.md)
+[install](docs/install.md) · [migrating](docs/migrating.md) ·
+[commands](docs/commands.md) · [agents](docs/agents.md) · [auth](docs/auth.md) ·
+[mesh](docs/mesh.md) · [tags](docs/tags.md) · [telemetry](docs/telemetry.md)
 
 ## Relationship to `dk-cli`
 
 `dkify` 1.0 is the clean-room successor to `dk-cli` 0.6.x. The package, the CLI namespace
 and the module layout are new; the command pipeline, the pack catalogue and the
 manifest/refresh engine carry forward.
+
+An existing dk-cli project moves across with one command:
+
+```bash
+dkify migrate --from dk-cli --check   # report, write nothing
+dkify migrate --from dk-cli
+```
+
+It pins the profile the project has been running on, carries the `tags.md` table into the
+executable `tags.yaml` without losing which tags were active, and delegates every file to
+the same non-destructive engine described above. `dkify upgrade --check` is clean
+immediately afterwards. See [docs/migrating.md](docs/migrating.md) — in particular for a
+0.5.x project, which has no manifest and so cannot be migrated without you choosing between
+keeping your files and taking dkify's.
 
 ## Development
 

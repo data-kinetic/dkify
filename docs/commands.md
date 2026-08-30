@@ -58,6 +58,11 @@ Switching goes through the same manifest/refresh table as every other write: a c
 that leaves the profile is removed **only if it still matches what dkify wrote**. Edited,
 it is reported and kept.
 
+A project scaffolded before profiles existed has no `profile` key, and resolves to `full`
+rather than to the `dev` default — it was installed with every command, and narrowing it
+underneath would delete five of them. `dkify migrate --from dk-cli` writes the key so that
+fallback stops being load-bearing; see [migrating.md](migrating.md).
+
 ## Running them without an agent session
 
 ```bash

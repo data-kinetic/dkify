@@ -3,6 +3,7 @@
 | | |
 |---|---|
 | [install.md](install.md) | installing, including the piped `curl` form and why it needs a header |
+| [migrating.md](migrating.md) | coming from `dk-cli` 0.6.x: `dkify migrate --from dk-cli` |
 | [commands.md](commands.md) | the pipeline, profiles, and what each command reads and writes |
 | [agents.md](agents.md) | the seven runtimes, tiers, model aliases, and how a result comes back |
 | [auth.md](auth.md) | `dkify auth`, credential storage, and CI |
