@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
+from typing import ClassVar
+
 from dkify.agents.base import command_body, AgentIntegration
 
 
@@ -22,6 +25,64 @@ class CodexIntegration(AgentIntegration):
 
     def context_file_path(self, project_root: Path) -> Path:
         return project_root / "AGENTS.md"
+
+
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        tier=Tier.A,
+        headless=True,
+        structured_stdout=True,     # --json (JSONL events)
+        result_file_native=True,    # -o/--output-last-message — the only agent with one
+        output_schema=True,         # --output-schema — the only agent that enforces one
+        session_resume=True,        # codex exec resume
+        mcp=True,
+    )
+
+    def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
+        self.supports(spec)
+        body = spec.body if not spec.arguments else spec.body.replace("$ARGUMENTS", spec.arguments)
+        # The body goes on STDIN, not argv. A 12KB command body passed as an argument
+        # runs into the platform's argv limit, and codex documents `-` for exactly this.
+        argv = [self.cli_binary, "exec", "--json", "-o", str(spec.result_path)]
+        if spec.model:
+            argv += ["-m", str(self.resolve_model(spec.model, spec.cwd))]
+        if spec.cwd is not None:
+            argv += ["-C", str(spec.cwd)]
+        if spec.autonomous:
+            argv += ["-s", "workspace-write"]
+        prewrite = {}
+        if spec.result_schema is not None:
+            schema_path = spec.result_path.parent / "result-schema.json"
+            import json as _json
+
+            prewrite[str(schema_path)] = _json.dumps(spec.result_schema, indent=2)
+            argv += ["--output-schema", str(schema_path)]
+        argv.append("-")
+        # `-o` writes codex's final MESSAGE to the path; the instruction still tells it
+        # what that message must contain, so the file is valid dk.result.v1 either way.
+        return ArgvSpec(argv=argv, cwd=spec.cwd, stdin=body + self.result_instruction(spec),
+                        prewrite=prewrite)
+
+    def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
+        import json as _json
+
+        tokens_in = tokens_out = None
+        for line in (stdout or "").splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                event = _json.loads(line)
+            except ValueError:
+                continue
+            usage = event.get("usage") or (event.get("info") or {}).get("usage") or {}
+            tokens_in = usage.get("input_tokens", tokens_in)
+            tokens_out = usage.get("output_tokens", tokens_out)
+        return Envelope(
+            ok=returncode == 0,
+            exit_code=returncode,
+            prompt_tokens=tokens_in,
+            completion_tokens=tokens_out,
+        )
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)

@@ -3,6 +3,16 @@
 import json
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import ClassVar
+
+from dkify.agents.runtime import (
+    ArgvSpec,
+    Capabilities,
+    Envelope,
+    InvocationSpec,
+    Tier,
+    UnsupportedInvocation,
+)
 
 
 def merge_json_mcp(path: Path, top_key: str, shaped: dict) -> bool:
@@ -221,6 +231,78 @@ class AgentIntegration(ABC):
         Default: no-op. Returns relative paths created/modified.
         """
         return []
+
+
+    # ------------------------------------------------------------------ runtime half
+    #
+    # Everything above renders files. Everything below RUNS one. The split is the point:
+    # `dk.swarm` hardcodes `claude -p --dangerously-skip-permissions --model sonnet` and
+    # Carbon's speckit-runner hardcodes `goose run --recipe`, which are the same missing
+    # method written twice, in two languages, in two repositories.
+
+    #: What this agent's CLI can actually do. Declared per adapter from its `--help`, not
+    #: assumed. Defaults to emit-only so a new adapter is honest until someone checks.
+    capabilities: ClassVar[Capabilities] = Capabilities(tier=Tier.C)
+
+    def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
+        """The command line that runs `spec` to completion without a TTY.
+
+        Returns the argv rather than executing it, so it is testable, loggable, and
+        printable by `--dry-run` without spending anything.
+        """
+        raise UnsupportedInvocation(
+            f"{self.key} is tier {self.capabilities.tier.value} (emit only) and cannot be "
+            f"driven headlessly"
+        )
+
+    def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
+        """Tokens, cost and session id from the agent's own output, where it has any.
+
+        Telemetry only. The RESULT comes from `spec.result_path` — envelope shapes differ
+        across five vendors and change between releases, and goose has no structured
+        stdout at all, so anything load-bearing read from here would exclude the one agent
+        Carbon runs in production.
+        """
+        return Envelope(ok=returncode == 0, exit_code=returncode, note="no envelope parser")
+
+    def resolve_model(self, alias: str, project_root: Path | None = None):
+        from dkify.agents import models as _models
+
+        return _models.resolve(alias, self.key, project_root)
+
+    def supports(self, spec: InvocationSpec) -> None:
+        """Raise unless every constraint in `spec` can actually be honoured.
+
+        This is the honest gate. Today `dk.swarm` writes `--max-budget-usd 10` into a
+        GOOSE recipe — goose has no such flag, so the user reads a cap they do not have.
+        A constraint that cannot be enforced is refused here and the caller decides
+        whether to degrade deliberately or stop.
+        """
+        caps = self.capabilities
+        if not caps.headless:
+            raise UnsupportedInvocation(
+                f"{self.key} is tier {caps.tier.value} (emit only) and cannot be driven headlessly"
+            )
+        if spec.worktree is not None and spec.worktree.path is None and not caps.worktree_native:
+            raise UnsupportedInvocation(
+                f"{self.key} has no --worktree; the harness must create one and pass its path"
+            )
+        if spec.resume_token and not caps.session_resume:
+            raise UnsupportedInvocation(f"{self.key} cannot resume a session")
+        if spec.result_schema is not None and not caps.output_schema:
+            # Not fatal — the schema goes in the prompt instead and the harness validates
+            # what comes back. The caller is told so it can record which it got.
+            pass
+
+    def result_instruction(self, spec: InvocationSpec) -> str:
+        """The paragraph appended to a body for agents with no native result-file flag.
+
+        Only codex has `-o/--output-last-message`. For everyone else this is how
+        `result.json` gets written, and it is the only channel that reaches all seven.
+        """
+        from dkify.runtime.result import result_instruction
+
+        return result_instruction(spec)
 
     def render_context(self, project_name: str, ai_agents: list[str]) -> str:
         """A whole context file for a project that has none — the generated block, standalone.

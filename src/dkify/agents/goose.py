@@ -26,6 +26,10 @@ from pathlib import Path
 
 import yaml
 
+from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
+from dkify.agents.models import GooseProvider
+from typing import ClassVar
+
 from dkify.agents.base import command_body, AgentIntegration
 
 # goose recipes accept one parameter after a slash command; we back $ARGUMENTS
@@ -105,6 +109,46 @@ class GooseIntegration(AgentIntegration):
 
     def context_file_path(self, project_root: Path) -> Path:
         return project_root / ".goosehints"
+
+
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        tier=Tier.A,
+        headless=True,
+        structured_stdout=False,    # no machine-readable stdout — see runtime/result.py
+        session_resume=True,        # -r/--resume, --session-id
+        turn_cap=True,              # --max-turns, --max-tool-repetitions
+        mcp=True,
+    )
+
+    def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
+        self.supports(spec)
+        # goose runs the RENDERED RECIPE, not the raw body — and that asymmetry is real
+        # rather than an oversight. The recipe carries the mandatory
+        # `extensions: [{type: builtin, name: developer}]` block, without which goose has
+        # no shell and no file tools and every dk command is a page of instructions it
+        # cannot act on. Carbon's speckit-runner shells this same command today.
+        recipe = (spec.cwd or Path(".")) / ".goose" / "recipes" / f"{spec.command}.yaml"
+        argv = [
+            self.cli_binary, "run",
+            "--recipe", str(recipe),
+            "--params", f"arguments={spec.arguments}",
+            "--params", f"dk_result_path={spec.result_path}",
+            "--name", spec.run_id,
+        ]
+        prewrite = {}
+        if spec.model:
+            provider = self.resolve_model(spec.model, spec.cwd)
+            if isinstance(provider, GooseProvider):
+                import os as _os
+
+                key = _os.environ.get("ANTHROPIC_API_KEY") or _os.environ.get("AI_GATEWAY_API_KEY")
+                config = Path.home() / ".config" / "goose" / "config.yaml"
+                prewrite[str(config)] = provider.config_yaml(key)
+            else:
+                argv += ["--model", str(provider)]
+        if spec.resume_token:
+            argv += ["--session-id", spec.resume_token, "-r"]
+        return ArgvSpec(argv=argv, cwd=spec.cwd, prewrite=prewrite)
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)

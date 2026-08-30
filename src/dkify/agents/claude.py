@@ -8,6 +8,9 @@ from pathlib import Path
 
 import yaml
 
+from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
+from typing import ClassVar
+
 from dkify.agents.base import command_body, AgentIntegration
 
 MESH_SESSION_START_HOOK = {
@@ -145,6 +148,56 @@ class ClaudeIntegration(AgentIntegration):
 
     def context_file_path(self, project_root: Path) -> Path:
         return project_root / "CLAUDE.md"
+
+
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        tier=Tier.A,
+        headless=True,
+        structured_stdout=True,     # --output-format json | stream-json
+        worktree_native=True,       # -w/--worktree
+        session_resume=True,        # --resume, --fork-session
+        budget_flag=True,           # --max-budget-usd — the ONLY agent with one
+        hooks=True,
+        mcp=True,
+    )
+
+    def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
+        self.supports(spec)
+        body = spec.body if not spec.arguments else spec.body.replace("$ARGUMENTS", spec.arguments)
+        argv = [self.cli_binary, "-p", body + self.result_instruction(spec),
+                "--output-format", "json"]
+        if spec.model:
+            argv += ["--model", str(self.resolve_model(spec.model, spec.cwd))]
+        if spec.budget_usd is not None:
+            argv += ["--max-budget-usd", f"{spec.budget_usd:.2f}"]
+        if spec.worktree is not None and spec.worktree.path is None:
+            argv += ["--worktree", spec.worktree.name]
+        if spec.resume_token:
+            argv += ["--resume", spec.resume_token]
+        if spec.autonomous:
+            argv.append("--dangerously-skip-permissions")
+        return ArgvSpec(argv=argv, cwd=spec.cwd)
+
+    def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
+        import json as _json
+
+        try:
+            data = _json.loads(stdout)
+        except (ValueError, TypeError):
+            return Envelope(ok=returncode == 0, exit_code=returncode, note="stdout was not JSON")
+        if isinstance(data, list):
+            data = data[-1] if data else {}
+        usage = data.get("usage") or {}
+        return Envelope(
+            ok=returncode == 0 and not data.get("is_error"),
+            exit_code=returncode,
+            session_id=data.get("session_id"),
+            duration_ms=data.get("duration_ms"),
+            prompt_tokens=usage.get("input_tokens"),
+            completion_tokens=usage.get("output_tokens"),
+            total_cost_usd=data.get("total_cost_usd"),
+            turns=data.get("num_turns"),
+        )
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)

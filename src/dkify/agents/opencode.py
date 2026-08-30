@@ -24,6 +24,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
+from typing import ClassVar
+
 from dkify.agents.base import command_body, AgentIntegration
 
 OPENCODE_CONFIG_SCHEMA = "https://opencode.ai/config.json"
@@ -47,6 +50,17 @@ class OpenCodeIntegration(AgentIntegration):
     def context_file_path(self, project_root: Path) -> Path:
         # Community-standard AGENTS.md (also used by Codex, Cursor, Aider).
         return project_root / "AGENTS.md"
+
+
+    # UNVERIFIED: opencode is not installed on the machine this was written on, so its
+    # flags come from documentation rather than from `--help`. Tier C until someone runs
+    # the conformance suite against a real binary — the emitter is unaffected and still
+    # writes its command files.
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        tier=Tier.C,
+        headless=False,
+        mcp=True,
+    )
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)

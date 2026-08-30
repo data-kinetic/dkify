@@ -1,0 +1,176 @@
+"""The execution half of an agent adapter: how to invoke a command headlessly.
+
+WHY THIS EXISTS
+
+Until v1.0 an adapter only knew how to *write* a command file. Nothing knew how to *run*
+one. So every caller that needed an agent hardcoded a particular agent:
+
+  * `dk.swarm` shells `claude -p --dangerously-skip-permissions --model sonnet` — and it
+    does so from inside the GOOSE recipe too, so a goose user's swarm launches Claude.
+  * Carbon's `speckit-runner` shells `goose run --recipe .goose/recipes/dk.<cmd>.yaml`.
+
+Both are the same missing method, written twice, in two languages, in two repositories.
+
+THREE FACTS THAT SHAPE THIS DESIGN, each verified against the installed binaries rather
+than taken from documentation:
+
+  1. `/dk.plan` does not resolve in most agents' headless mode. Claude and goose have
+     slash/recipe surfaces; codex, gemini, qwen, cursor and opencode take a prompt and
+     nothing else. So the unit of invocation is the BODY, which is why v1.0 ships the
+     canonical body to `.dk/commands/<name>.md` rather than only rendering per agent.
+
+  2. Only claude has a budget flag (`--max-budget-usd`). goose has turn caps; the rest
+     have neither. A budget therefore cannot be delegated — the harness owns the ceiling,
+     and `Capabilities.budget_flag` records who can also enforce it in-process so that
+     `doctor` can say plainly where a budget is advisory.
+
+  3. goose has no machine-readable stdout at all. Any result protocol that parses stdout
+     therefore excludes the one agent Carbon runs in production. Hence the result FILE is
+     primary and the envelope is telemetry — see `dkify.runtime.result`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+
+
+class Tier(str, Enum):
+    """How far an agent is certified for headless execution.
+
+    Emitting for an agent is cheap; certifying a RUNTIME is not — each one needs a
+    conformance run, a model-alias map, and a maintained answer to "what changed in their
+    CLI this month". Tier is honest about which of those has been done, and `dk.swarm`
+    and `dk.auto` consult it before betting a budget on an agent.
+
+    A ⟶ certified: conformance passes and it is covered in CI.
+    B ⟶ best effort: it works, conformance is advisory, breakage is expected to surface
+        from use rather than from the suite.
+    C ⟶ emit only: artifacts are written, headless execution is not claimed.
+    """
+
+    A = "A"
+    B = "B"
+    C = "C"
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """What an agent's CLI can actually do, as opposed to what would be convenient.
+
+    Every field is a fact about a shipped binary. `supports()` reads these to refuse an
+    invocation the agent cannot honour, instead of dropping the constraint silently —
+    which is what `dk.swarm` does today when it writes `--max-budget-usd 10` into a goose
+    recipe that has no such flag.
+    """
+
+    tier: Tier
+    #: Can run a prompt to completion without a TTY.
+    headless: bool = False
+    #: Emits parseable JSON/JSONL on stdout (`--output-format json`, `--json`).
+    structured_stdout: bool = False
+    #: Has a native "write your final message to this file" flag. Only codex does
+    #: (`-o/--output-last-message`); everyone else is told the path in-prompt.
+    result_file_native: bool = False
+    #: Accepts a JSON Schema constraining the final response. Only codex
+    #: (`--output-schema`). Elsewhere the schema goes in the prompt and the harness
+    #: validates what comes back.
+    output_schema: bool = False
+    #: Has its own `--worktree`. Otherwise the harness makes one.
+    worktree_native: bool = False
+    session_resume: bool = False
+    #: Enforces a dollar ceiling itself. Claude alone.
+    budget_flag: bool = False
+    #: Caps turns or tool repetitions — a weaker but real runaway guard.
+    turn_cap: bool = False
+    hooks: bool = False
+    mcp: bool = True
+
+    @property
+    def certified(self) -> bool:
+        return self.tier is Tier.A
+
+
+@dataclass(frozen=True)
+class WorktreeSpec:
+    name: str
+    #: Set when the agent makes the worktree itself; otherwise the harness has already
+    #: created `path` and the adapter just needs to run in it.
+    path: Path | None = None
+    base: str | None = None
+
+
+@dataclass(frozen=True)
+class InvocationSpec:
+    """One headless run of one command, described without reference to any agent."""
+
+    command: str
+    body: str
+    run_id: str
+    #: Where the agent is told to write its structured result. ALWAYS set — this is the
+    #: only channel that works for all seven, goose included.
+    result_path: Path
+    arguments: str = ""
+    cwd: Path | None = None
+    #: A dkify alias (see `.dk/models.yaml`), never a provider's model id. The adapter
+    #: resolves it, because the same alias is a different string for every agent.
+    model: str | None = None
+    budget_usd: float | None = None
+    timeout_s: int = 1800
+    worktree: WorktreeSpec | None = None
+    resume_token: str | None = None
+    #: A JSON Schema for the `payload` field of the result. Passed natively where the
+    #: agent supports it, in-prompt where it does not.
+    result_schema: dict | None = None
+    #: Skip confirmation prompts. Headless runs are non-interactive by definition, so
+    #: this is normally true; it is a field rather than an assumption so a caller can
+    #: run an agent in a sandboxed mode deliberately.
+    autonomous: bool = True
+
+
+@dataclass(frozen=True)
+class ArgvSpec:
+    """A command line, ready to run. Returned rather than executed so that the argv is
+    testable, loggable, and printable by `--dry-run` without spending anything."""
+
+    argv: list[str]
+    cwd: Path | None = None
+    env: dict[str, str] = field(default_factory=dict)
+    #: Content for the process's stdin, where the body is passed that way rather than as
+    #: an argument. codex reads its prompt from stdin when given `-`, which avoids the
+    #: argv length limit a 12KB command body would otherwise hit.
+    stdin: str | None = None
+    #: Files the adapter needs on disk before the run (goose needs a provider config).
+    prewrite: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Envelope:
+    """What an agent's own output says about the run. Telemetry, not the result.
+
+    Envelope shapes differ across five vendors and change between releases, so nothing
+    load-bearing is read from here — the result comes from `result.json`. What this is
+    for is cost, tokens and session ids, which the ledger wants and which no result file
+    would know.
+    """
+
+    ok: bool
+    exit_code: int
+    session_id: str | None = None
+    duration_ms: int | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_cost_usd: float | None = None
+    turns: int | None = None
+    #: Set when the envelope could not be parsed at all. Not an error by itself: goose
+    #: has no structured stdout and is expected to land here.
+    note: str = ""
+
+
+class UnsupportedInvocation(RuntimeError):
+    """The agent cannot honour some part of this spec.
+
+    Raised rather than silently dropping the constraint. A budget that is quietly ignored
+    is worse than one that is refused, because the caller believes it has a ceiling.
+    """
