@@ -1,0 +1,262 @@
+"""Building `.dk/graph/graph.json` from what the project already writes.
+
+DETERMINISTIC, AND COMMITTED. Sorted keys, no timestamps in the body, so the file does
+not churn — and a PR that changes a feature's dependency structure SHOWS that, which is
+the same argument that put `.dk/manifest.json` under version control.
+
+STALENESS IS DETECTED, NOT IGNORED. `built_from` records the sha256 of every input.
+`--strict` refuses to answer from a stale graph; otherwise it warns. Silently answering
+from stale input is precisely how the heuristics this replaces fail.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from dkify.graph.model import Diagnostic, Edge, Graph, Node
+
+GRAPH_REL = ".dk/graph/graph.json"
+
+_TASK_RE = re.compile(r"^-\s+\[(?P<done>[ xX])\]\s+(?P<rest>.+)$")
+_ID_RE = re.compile(r"^(?P<id>T\d+)\b")
+_PARALLEL_RE = re.compile(r"\[P\]")
+_STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
+_MODEL_RE = re.compile(r"\[model:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
+#: NEW GRAMMAR. `[needs:T004,T007]` — the declared dependency the format never had.
+_NEEDS_RE = re.compile(r"\[needs:(?P<ids>[^\]]+)\]")
+_PATH_RE = re.compile(r"`([^`\n]+)`")
+_BACKTICK_RE = re.compile(r"`[^`\n]*`")
+_PHASE_RE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–]\s*)?(?P<label>.*)$", re.I)
+
+#: A backtick span that is a shell command or a marker rather than a file. The template
+#: asks for paths in backticks, but bodies also quote commands, and treating
+#: `make test` as a file the task writes invents conflicts that are not there.
+_NOT_A_PATH = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\.\/)|[\s|;&<>]")
+
+
+def _looks_like_path(text: str) -> bool:
+    if not text or _NOT_A_PATH.search(text):
+        return False
+    # A path has an extension or a separator. `T001` and `[P]` have neither.
+    return "/" in text or "." in text.strip(".")
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], list[Diagnostic]]:
+    """One feature's tasks.md into nodes and edges.
+
+    Deliberately tolerant: a row without a `Tnnn` is prose, not a malformed task, and the
+    template's own Task Format example is exactly that. Erroring on it would make the
+    shipped template unparseable.
+    """
+    nodes: list[Node] = []
+    edges: list[Edge] = []
+    diags: list[Diagnostic] = []
+    phase = ""
+    #: file -> [task ids that WRITE it]. Two writers of one file conflict.
+    writers: dict[str, list[str]] = {}
+    seen: set[str] = set()
+
+    for line in text.splitlines():
+        phase_match = _PHASE_RE.match(line)
+        if phase_match:
+            phase = (phase_match.group("label") or "").strip()
+            continue
+
+        m = _TASK_RE.match(line.strip())
+        if not m:
+            continue
+        rest = m.group("rest")
+        id_match = _ID_RE.match(rest)
+        if not id_match:
+            continue
+        task_id = id_match.group("id")
+        node_id = f"task:{feature}/{task_id}"
+
+        if node_id in seen:
+            diags.append(Diagnostic("error", "GRAPH-DUP-ID",
+                                    f"{task_id} appears more than once in {feature}", [node_id]))
+            continue
+        seen.add(node_id)
+
+        # Markers are searched OUTSIDE backtick spans, so a body quoting `[needs:...]` in
+        # its own documentation is not read as a dependency.
+        markerless = _BACKTICK_RE.sub("", rest)
+        needs = []
+        needs_match = _NEEDS_RE.search(markerless)
+        if needs_match:
+            needs = [n.strip() for n in needs_match.group("ids").split(",") if n.strip()]
+
+        story = _STORY_RE.search(markerless)
+        model = _MODEL_RE.search(markerless)
+
+        # The LABEL is built from `rest`, not from `markerless`. Markers are stripped
+        # because they are structure, but backtick spans are not: a description like
+        # "Add `work_item` table" loses its subject if the inline code goes, and the
+        # label is the only thing a human reads in a wave plan. Only the trailing
+        # `— path` clause is dropped, because the path is already a node.
+        description = _NEEDS_RE.sub("", rest)
+        description = _PARALLEL_RE.sub("", description)
+        description = _STORY_RE.sub("", description)
+        description = _MODEL_RE.sub("", description)
+        description = _ID_RE.sub("", description)
+        description = re.split(r"\s+[—–]\s+`", description)[0]
+        description = description.strip(" —-–`").strip()
+
+        nodes.append(Node(
+            id=node_id,
+            type="task",
+            label=description[:200],
+            attrs={
+                "feature": feature,
+                "task_id": task_id,
+                "done": m.group("done").lower() == "x",
+                "parallel": bool(_PARALLEL_RE.search(markerless)),
+                "phase": phase,
+                **({"story": story.group("story")} if story else {}),
+                **({"model": model.group("alias")} if model else {}),
+            },
+        ))
+
+        for dep in needs:
+            edges.append(Edge(node_id, f"task:{feature}/{dep}", "depends-on", "declared"))
+
+        for raw in _PATH_RE.findall(rest):
+            path = raw.strip()
+            if not _looks_like_path(path):
+                continue
+            file_id = f"file:{path}"
+            edges.append(Edge(node_id, file_id, "touches-file", "declared"))
+            nodes.append(Node(id=file_id, type="file", label=path))
+            writers.setdefault(path, []).append(node_id)
+
+    # THE INFERRED HALF. Two tasks that write the same file cannot share a wave, whatever
+    # `[P]` claims. This is what turns `[P]` from a promise into a checked claim, and it
+    # is the only ordering signal available in a task list with no `[needs:]` at all.
+    for path, task_ids in writers.items():
+        if len(task_ids) < 2:
+            continue
+        for i, a in enumerate(task_ids):
+            for b in task_ids[i + 1:]:
+                edges.append(Edge(a, b, "conflicts-with", "inferred", why=f"both write {path}"))
+
+    # Dependencies pointing at tasks that do not exist. The old prose section could say
+    # anything; a declared edge can be checked.
+    known = {n.id for n in nodes if n.type == "task"}
+    for e in edges:
+        if e.type == "depends-on" and e.to not in known:
+            diags.append(Diagnostic(
+                "error", "GRAPH-MISSING-DEP",
+                f"{e.frm.split('/')[-1]} needs {e.to.split('/')[-1]}, which is not in {feature}",
+                [e.frm, e.to],
+            ))
+
+    return nodes, edges, diags
+
+
+def build_graph(project_root: Path, *, feature: str | None = None) -> Graph:
+    """Walk `.dk/specs/*/tasks.md` and produce the graph.
+
+    A pure function of its inputs, which is what makes `built_from` meaningful and what
+    lets `--check` in CI compare a rebuild against the committed file.
+    """
+    root = Path(project_root)
+    graph = Graph()
+    specs = sorted((root / ".dk" / "specs").glob("*/tasks.md"))
+
+    if feature:
+        specs = [p for p in specs if p.parent.name == feature]
+
+    node_ids: set[str] = set()
+
+    def add_node(node: Node) -> None:
+        if node.id not in node_ids:
+            node_ids.add(node.id)
+            graph.nodes.append(node)
+
+    edge_keys: set[tuple] = set()
+
+    def add_edge(edge: Edge) -> None:
+        if edge.key() not in edge_keys:
+            edge_keys.add(edge.key())
+            graph.edges.append(edge)
+
+    for tasks_path in specs:
+        feature_name = tasks_path.parent.name
+        text = tasks_path.read_text()
+        rel = tasks_path.relative_to(root).as_posix()
+        graph.built_from[rel] = sha256_text(text)
+
+        add_node(Node(id=f"feature:{feature_name}", type="feature", label=feature_name))
+
+        nodes, edges, diags = parse_tasks(text, feature=feature_name)
+        for n in nodes:
+            add_node(n)
+            if n.type == "task":
+                add_edge(Edge(n.id, f"feature:{feature_name}", "belongs-to", "inferred"))
+        for e in edges:
+            add_edge(e)
+        graph.diagnostics.extend(diags)
+
+    for cycle in graph.cycles():
+        graph.diagnostics.append(Diagnostic(
+            "error", "GRAPH-CYCLE",
+            "dependency cycle: " + " -> ".join(c.split("/")[-1] for c in cycle),
+            cycle,
+        ))
+
+    tasks = graph.of_type("task")
+    orphans = graph.orphans()
+    if tasks and len(orphans) > len(tasks) * 0.5:
+        # Said out loud, because a wave plan built from a graph that knows almost nothing
+        # is a guess wearing a topological sort's clothes.
+        graph.diagnostics.append(Diagnostic(
+            "warn", "GRAPH-SPARSE",
+            f"{len(orphans)} of {len(tasks)} tasks declare neither a file nor a dependency; "
+            f"ordering is mostly unconstrained",
+        ))
+
+    return graph
+
+
+def graph_path(project_root: Path) -> Path:
+    return Path(project_root) / GRAPH_REL
+
+
+def save_graph(project_root: Path, graph: Graph) -> Path:
+    path = graph_path(project_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(graph.to_dict(), indent=2) + "\n")
+    return path
+
+
+def load_graph(project_root: Path) -> Graph | None:
+    try:
+        return Graph.from_dict(json.loads(graph_path(project_root).read_text()))
+    except (OSError, json.JSONDecodeError, KeyError):
+        return None
+
+
+def staleness(project_root: Path, graph: Graph) -> list[str]:
+    """Inputs that have changed since the graph was built."""
+    root = Path(project_root)
+    stale = []
+    for rel, digest in graph.built_from.items():
+        path = root / rel
+        try:
+            if sha256_text(path.read_text()) != digest:
+                stale.append(rel)
+        except OSError:
+            stale.append(rel)
+    # A tasks.md that did not exist when the graph was built is also staleness.
+    for path in sorted((root / ".dk" / "specs").glob("*/tasks.md")):
+        rel = path.relative_to(root).as_posix()
+        if rel not in graph.built_from:
+            stale.append(rel)
+    return sorted(set(stale))

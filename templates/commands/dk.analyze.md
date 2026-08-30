@@ -23,7 +23,22 @@ You are a **consistency auditor**. Your job is to cross-check all specification 
 
 2. Load `spec.md`, `plan.md`, and `tasks.md`.
 
-3. Run detection passes:
+3. Run the checks that can be **decided** rather than judged, first:
+
+   ```bash
+   dkify graph build
+   dkify graph cycles      # exits non-zero on a dependency cycle
+   dkify graph orphans     # tasks declaring neither a file nor a dependency
+   ```
+
+   A cycle is CRITICAL and is not a matter of opinion: the task list contradicts itself and
+   every plan derived from it inherits the contradiction. `GRAPH-MISSING-DEP` is the same —
+   a `[needs:]` pointing at a task that does not exist. Report these with the ids the tool
+   names; do not restate them in your own words.
+
+   Everything below is the judged half, which is where a reviewer's opinion belongs.
+
+4. Run detection passes:
 
    **Coverage gaps**:
    - Requirements with zero tasks
@@ -49,11 +64,11 @@ You are a **consistency auditor**. Your job is to cross-check all specification 
    - Packages referenced in tasks but not in setup tasks
    - Services referenced but not provisioned
 
-4. Assign severity: CRITICAL, HIGH, MEDIUM, LOW.
+5. Assign severity: CRITICAL, HIGH, MEDIUM, LOW.
 
-5. For CRITICAL and HIGH issues, suggest specific fixes with file paths and line references.
+6. For CRITICAL and HIGH issues, suggest specific fixes with file paths and line references.
 
-6. If `$ARGUMENTS` contains `--fix`, apply fixes directly to the affected files.
+7. If `$ARGUMENTS` contains `--fix`, apply fixes directly to the affected files.
 
 ## Output
 

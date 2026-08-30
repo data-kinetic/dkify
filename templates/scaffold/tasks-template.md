@@ -7,14 +7,24 @@
 ## Task Format
 
 ```
-- [ ] [ID] [P?] [Story?] [model:alias?] Description — `file/path.ext`
+- [ ] [ID] [P?] [Story?] [needs:IDs?] [model:alias?] Description — `file/path.ext`
 ```
 
-- `[ID]`: Sequential (T001, T002, ...)
+- `[ID]`: Sequential, zero-padded (T001, T002, ...). The padding is load-bearing: commit
+  messages and the run ledger match on it.
 - `[P]`: Parallelizable (different files, no dependencies)
+- `[needs:T004,T007]`: Tasks that must finish first. Optional, and worth writing — it is
+  the only DECLARED ordering signal the file has. Without it `dkify graph` can still infer
+  that two tasks writing the same file conflict, but it cannot know that one must precede
+  the other, and `dkify graph orphans` will say so.
 - `[Story]`: User story reference (US1, US2, ...)
 - `[model:alias]`: Optional explicit dispatch target (only when `.dk/distributor.yaml` exists). The router falls back to `routes.by_task_kind` and the phase label otherwise. Run `/dk.allocate` to auto-fill markers across the file.
 - File paths in backticks for exact location
+
+> **Dependencies are read by `dkify graph`**, which builds the wave plan `/dk.swarm`
+> executes and answers "what breaks if I touch this file". It reads `[needs:]` and the
+> backtick paths — so a task that declares neither is invisible to ordering. The prose
+> "Dependencies & Execution Order" section below is for humans; the machine reads the rows.
 
 > **Phase-label routing**: phase headings are matched verbatim against `routes.by_phase_label` in `distributor.yaml`. By default `User Story` → premium implementer; `Polish` → cheap docs-grade. Adjust the config or override per-task with `[model:alias]`.
 

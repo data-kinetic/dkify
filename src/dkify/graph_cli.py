@@ -1,0 +1,259 @@
+"""`dkify graph` — build the dependency model, and ask it the questions the planners need.
+
+The queries are the product. A graph nobody reads is a file; these are what turn it into
+the thing `dk.swarm`, `dk.stage`, `dk.implement` and `dk.analyze` were each approximating
+with a regex.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from dkify.graph import build_graph, load_graph, save_graph, staleness
+from dkify.graph.render import to_dot, to_mermaid, waves_table
+
+graph_app = typer.Typer(help="The project's dependency graph.", no_args_is_help=True)
+console = Console()
+
+
+def _short(node_id: str) -> str:
+    return node_id.split("/")[-1].split(":")[-1]
+
+
+def _require(project_root: Path, *, strict: bool = False):
+    """Load the graph, and be honest about whether it still describes the project.
+
+    Answering from a stale graph without saying so is the exact failure of the heuristics
+    this replaces — `dk.swarm` reading a prose section that no longer matched the tasks.
+    """
+    graph = load_graph(project_root)
+    if graph is None:
+        console.print("[yellow]No graph yet.[/yellow]  Run `dkify graph build`.")
+        raise typer.Exit(1)
+    stale = staleness(project_root, graph)
+    if stale:
+        msg = f"the graph is stale — {', '.join(stale[:3])}" + (" …" if len(stale) > 3 else "")
+        if strict:
+            console.print(f"[red]{msg}[/red]\n  dkify graph build")
+            raise typer.Exit(1)
+        console.print(f"[yellow]warning:[/yellow] {msg}  [dim](dkify graph build)[/dim]\n")
+    return graph
+
+
+def _report_diagnostics(graph) -> int:
+    errors = [d for d in graph.diagnostics if d.level == "error"]
+    for d in graph.diagnostics:
+        colour = {"error": "red", "warn": "yellow", "info": "dim"}[d.level]
+        console.print(f"  [{colour}]{d.level}[/{colour}] {d.code}  {d.message}")
+    return len(errors)
+
+
+@graph_app.command("build")
+def cmd_build(
+    feature: str = typer.Option(None, "--feature", "-f", help="Only this feature dir."),
+    check: bool = typer.Option(False, "--check", help="Fail if the committed graph is out of date. Writes nothing."),
+) -> None:
+    """Rebuild `.dk/graph/graph.json` from `.dk/specs/*/tasks.md`."""
+    root = Path.cwd()
+    if not (root / ".dk").is_dir():
+        console.print("[red]No .dk/ here. Run `dkify init` first.[/red]")
+        raise typer.Exit(1)
+
+    graph = build_graph(root, feature=feature)
+
+    if check:
+        existing = load_graph(root)
+        if existing is None:
+            console.print("[red]No graph committed.[/red]  dkify graph build")
+            raise typer.Exit(1)
+        if existing.to_dict() != graph.to_dict():
+            console.print("[red]The committed graph is out of date.[/red]  dkify graph build")
+            raise typer.Exit(1)
+        console.print("[green]Graph is up to date.[/green]")
+        return
+
+    path = save_graph(root, graph)
+    tasks = len(graph.of_type("task"))
+    declared = sum(1 for e in graph.edges if e.type == "depends-on")
+    inferred = sum(1 for e in graph.edges if e.type == "conflicts-with")
+    console.print(
+        f"  {path.relative_to(root)}  —  {tasks} task(s), "
+        f"{declared} declared dependency(ies), {inferred} inferred conflict(s)"
+    )
+    if graph.diagnostics:
+        console.print()
+        _report_diagnostics(graph)
+
+
+@graph_app.command("waves")
+def cmd_waves(
+    feature: str = typer.Option(None, "--feature", "-f"),
+    max_size: int = typer.Option(None, "--max", help="Cap tasks per wave."),
+    as_json: bool = typer.Option(False, "--json"),
+    strict: bool = typer.Option(False, "--strict", help="Refuse to answer from a stale graph."),
+) -> None:
+    """Safe parallel waves — the plan `dk.swarm` should execute.
+
+    A wave is a set of tasks whose dependencies are already satisfied AND which do not
+    write the same files as each other. That second half is what `[P]` alone cannot
+    promise, and what the grep planner had no way to check.
+    """
+    graph = _require(Path.cwd(), strict=strict)
+    waves = graph.waves(feature=feature, max_size=max_size)
+
+    if not waves:
+        if graph.cycles():
+            console.print("[red]No wave plan: the dependency graph has a cycle.[/red]\n")
+            _report_diagnostics(graph)
+            raise typer.Exit(1)
+        console.print("[dim]Nothing to schedule — every task is done.[/dim]")
+        return
+
+    if as_json:
+        console.print(json.dumps([[_short(t) for t in w] for w in waves]))
+        return
+
+    table = Table(show_header=True, header_style="dim")
+    table.add_column("wave", justify="right")
+    table.add_column("tasks")
+    table.add_column("held back by", style="dim")
+    for row in waves_table(graph, waves):
+        table.add_row(*row)
+    console.print(table)
+    console.print(f"\n  [dim]{sum(len(w) for w in waves)} task(s) in {len(waves)} wave(s)[/dim]\n")
+
+
+@graph_app.command("cycles")
+def cmd_cycles() -> None:
+    """Dependency cycles. A real check, where `dk.analyze` had prose review."""
+    graph = _require(Path.cwd())
+    cycles = graph.cycles()
+    if not cycles:
+        console.print("[green]No cycles.[/green]")
+        return
+    for cycle in cycles:
+        console.print("  [red]cycle[/red]  " + " -> ".join(_short(c) for c in cycle))
+    raise typer.Exit(1)
+
+
+@graph_app.command("blast-radius")
+def cmd_blast(path: str = typer.Argument(..., help="A file path as written in tasks.md.")) -> None:
+    """Every task that touches this file, and everything downstream of them.
+
+    The question to ask before starting work, and the one nothing in the harness could
+    answer.
+    """
+    graph = _require(Path.cwd())
+    hits = graph.blast_radius(path)
+    if not hits:
+        console.print(f"[dim]No task declares {path}.[/dim]")
+        return
+    console.print(f"\n  {len(hits)} task(s) affected by [bold]{path}[/bold]:\n")
+    for node_id in hits:
+        node = graph.node(node_id)
+        console.print(f"    {_short(node_id):8} {node.label if node else ''}")
+    console.print()
+
+
+@graph_app.command("critical-path")
+def cmd_critical() -> None:
+    """The longest dependency chain — what actually sets the schedule."""
+    graph = _require(Path.cwd())
+    path = graph.critical_path()
+    if not path:
+        console.print("[dim]No dependencies declared, so no critical path.[/dim]")
+        return
+    console.print(f"\n  {len(path)} deep:  " + " <- ".join(_short(p) for p in path) + "\n")
+
+
+@graph_app.command("orphans")
+def cmd_orphans() -> None:
+    """Tasks that declare neither a file nor a dependency.
+
+    Not errors — "read the docs" is a real task. But a list where most rows are orphans is
+    one the graph knows nothing about, and its wave plan is a guess.
+    """
+    graph = _require(Path.cwd())
+    orphans = graph.orphans()
+    total = len(graph.of_type("task"))
+    if not orphans:
+        console.print(f"[green]All {total} task(s) declare a file or a dependency.[/green]")
+        return
+    console.print(f"\n  {len(orphans)} of {total} task(s) unconstrained:\n")
+    for node_id in orphans:
+        node = graph.node(node_id)
+        console.print(f"    {_short(node_id):8} {node.label if node else ''}")
+    console.print()
+
+
+@graph_app.command("why")
+def cmd_why(task: str = typer.Argument(..., help="A task id, e.g. T012.")) -> None:
+    """What this task waits on, what waits on it, and which of that dkify inferred."""
+    graph = _require(Path.cwd())
+    matches = [n for n in graph.of_type("task") if _short(n.id) == task or n.id == task]
+    if not matches:
+        console.print(f"[red]No task {task}.[/red]")
+        raise typer.Exit(1)
+    node = matches[0]
+
+    console.print(f"\n  [bold]{_short(node.id)}[/bold]  {node.label}")
+    console.print(f"  [dim]{node.attrs.get('feature', '')} · phase: {node.attrs.get('phase') or '—'}"
+                  f" · {'done' if node.attrs.get('done') else 'pending'}[/dim]\n")
+
+    for title, edges in (
+        ("waits on", graph.out(node.id, "depends-on")),
+        ("blocks", graph.into(node.id, "depends-on")),
+    ):
+        if edges:
+            console.print(f"  {title}:")
+            for e in edges:
+                other = e.to if title == "waits on" else e.frm
+                console.print(f"    {_short(other):8} [dim]({e.source})[/dim]")
+
+    conflicts = graph.conflicts(node.id)
+    if conflicts:
+        console.print("  cannot share a wave with:")
+        for other in sorted(conflicts):
+            why = next(
+                (e.why for e in graph.edges
+                 if e.type == "conflicts-with" and {e.frm, e.to} == {node.id, other}),
+                "",
+            )
+            console.print(f"    {_short(other):8} [dim]{why}[/dim]")
+
+    files = graph.out(node.id, "touches-file")
+    if files:
+        console.print("  touches:")
+        for e in files:
+            console.print(f"    [dim]{e.to.removeprefix('file:')}[/dim]")
+    console.print()
+
+
+@graph_app.command("render")
+def cmd_render(
+    fmt: str = typer.Option("mermaid", "--format", help="mermaid | dot"),
+    feature: str = typer.Option(None, "--feature", "-f"),
+    show_files: bool = typer.Option(False, "--files", help="Include file nodes (verbose)."),
+    out: Path = typer.Option(None, "--out", "-o", help="Write here instead of stdout."),
+) -> None:
+    """Draw it. Rendered from the same model the planners read, so the picture cannot
+    disagree with the plan — which is what the hand-written prose section always could."""
+    graph = _require(Path.cwd())
+    if fmt == "dot":
+        text = to_dot(graph, feature=feature)
+    elif fmt == "mermaid":
+        text = to_mermaid(graph, feature=feature, show_files=show_files)
+    else:
+        console.print(f"[red]Unknown format: {fmt}[/red]  (mermaid | dot)")
+        raise typer.Exit(1)
+
+    if out:
+        out.write_text(text + "\n")
+        console.print(f"  wrote {out}")
+    else:
+        print(text)

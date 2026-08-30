@@ -35,19 +35,29 @@ You are a **swarm orchestrator**. Your job is to implement the tasks in `tasks.m
 
 ## Wave Computation
 
-Parse `tasks.md` and compute execution waves based on the dependency graph.
+Ask the graph. Do not compute waves yourself.
 
-### Step 1: Identify Schema Tasks
+```bash
+dkify graph build
+dkify graph waves --json           # add --feature <dir> when scoped to one feature
+```
 
-Scan tasks.md for ALL tasks that add database schema (e.g., Drizzle, Prisma, or raw SQL). These are identified by descriptions containing schema-related keywords ("Add schema", "Create table", "schema for").
+`dkify graph waves` returns topological levels split so that no wave contains two tasks
+that write the same file. That second half is the part a keyword scan cannot do: `[P]` is
+a claim by whoever wrote the row, and two `[P]` tasks touching one file will corrupt each
+other in parallel worktrees no matter how confidently the marker is written.
 
-Collect all schema task IDs.
+**Before this existed, this section told you to scan `tasks.md` for the word "schema" and
+then read the ordering out of a prose paragraph.** That found tasks whose descriptions
+happened to use the word, missed every schema task phrased differently, and had no way to
+notice that two supposedly-parallel tasks edited the same file. Both failures are silent.
 
-### Step 2: Identify Migration Tasks
+If `dkify graph waves` refuses because of a cycle, or `dkify graph build` reports
+`GRAPH-SPARSE`, STOP and report it. A sparse graph means most rows declare neither a file
+nor a dependency, so any wave plan is a guess — fix `tasks.md` (add `[needs:]` and backtick
+paths) or run sequentially and say why.
 
-Find all tasks that run database migrations (e.g., `drizzle-kit push`, `prisma migrate`, etc.). These will be consolidated into a single migration after all schemas are written.
-
-### Step 3: Build Waves
+### Step 3: Assemble Waves
 
 **Wave 1 — Foundation (execute directly in this session)**:
 - ALL Phase 1 (Setup) tasks
@@ -57,7 +67,8 @@ Find all tasks that run database migrations (e.g., `drizzle-kit push`, `prisma m
 - After completion: `git add -A && git commit -m "Wave 1: Foundation + complete schema"`
 
 **Wave 2+ — Parallel implementation**:
-Read the "Dependencies & Execution Order" section of tasks.md. Parse the dependency graph to determine which user story phases can run in parallel. Group them into waves:
+Take them from `dkify graph waves --json`. Each returned wave is already safe to run
+concurrently; the only thing left to decide is worker count.
 
 - Each wave contains 2 workers (user story groups that have no file overlap)
 - A wave cannot start until its dependency wave has been merged
