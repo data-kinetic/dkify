@@ -9,7 +9,7 @@ name: ci
 # on the release PR reported none, so nothing verified the merge but one laptop. That is the
 # same defect one level up, in the repo that argues against it.
 #
-# THE THREE THINGS A LAPTOP DOES NOT CATCH, one job each:
+# THE FOUR THINGS A LAPTOP DOES NOT CATCH, one job each:
 #
 #   test      A CLEAN environment on the Python floor. In 0.6.x the declared floor was `>=3.10`
 #             while `integrations/codex.py` imported `tomllib`, stdlib only from 3.11 — so a
@@ -27,6 +27,16 @@ name: ci
 #             at import, and cf's month-end tie-out was arithmetically incapable of failing.
 #             Every one of them is invisible to a unit suite and obvious the moment you scaffold
 #             a project and run it.
+#
+#   runtime   The half of v1.0 that EXECUTES rather than emits. `scaffold` proves the files are
+#             written; nothing proved the pipeline, the graph, the argv builder or the gates
+#             actually run. The sibling repo lost weeks to exactly this shape: carbon's API had
+#             not started since August behind two faults — an import-time throw and a DI token
+#             erased by a lint autofix — while build, typecheck, lint and 396 tests stayed green,
+#             because every one of them was static. Nothing in that pipeline started the app.
+#             This job starts things: a pipeline dry run, the real argv for three agents, a graph
+#             built from a task list, a planted cycle, a planted tag violation, and a migration.
+#             It needs no agent CLI and spends nothing.
 
 on:
   pull_request:
@@ -164,6 +174,241 @@ jobs:
           assert not bad, f"{len(bad)} goose recipe path(s) still broken after rehome: {bad[:3]}"
           print(f'{len(d["slash_commands"])} goose recipe paths all resolve')
           PY
+
+  runtime:
+    name: runtime end-to-end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+
+      - name: Scaffold
+        run: |
+          mkdir -p /tmp/runtime && cd /tmp/runtime && git init -q .
+          git config user.email ci@example.com && git config user.name ci
+          dkify init runtime --ai claude,codex,goose --no-git --profile dev
+
+      - name: The pipeline resolves, and a dry run spends nothing
+        working-directory: /tmp/runtime
+        run: |
+          dkify auto show
+          printf 'A small thing that does one job.\n' > brief.md
+          dkify auto run brief.md --dry-run
+          test -s .dk/runs/index.jsonl || { echo "::error::the dry run wrote no ledger row"; exit 1; }
+
+      - name: The argv is real, and the budget flag is only where it exists
+        working-directory: /tmp/runtime
+        run: |
+          dkify agents list
+          dkify agents plan claude dk.plan -a 001-demo --budget 5 >/dev/null
+          dkify agents plan goose  dk.plan -a 001-demo --budget 5 >/dev/null
+          dkify agents plan codex  dk.plan -a 001-demo            >/dev/null
+
+          # Asserted against the argv `build()` returns, not against what rich printed: the
+          # renderer wraps lines and abbreviates any argument over 120 characters, so a string
+          # match on terminal output would quietly stop checking the very flags that carry long
+          # paths.
+          python - <<'ARGV'
+          import sys
+          from pathlib import Path
+
+          from dkify.runtime.invoke import build
+
+
+          def argv_for(agent, **kw):
+              _spec, argv, _run = build(
+                  agent, "dk.plan", project_root=Path.cwd(), arguments="001-demo", **kw
+              )
+              return argv.argv
+
+
+          claude = argv_for("claude", budget_usd=5)
+          goose = argv_for("goose", budget_usd=5)
+          codex = argv_for("codex")
+
+          fail = []
+          if "-p" not in claude or "json" not in claude:
+              fail.append(f"claude lost its headless/print flags: {claude}")
+          if "--max-budget-usd" not in claude:
+              fail.append("claude dropped the in-process budget flag it actually has")
+
+          # THE POINT OF THIS CHECK. dk.swarm used to write `--max-budget-usd 10` into a GOOSE
+          # recipe. goose has no such flag, so the user read a cap they did not have. The ceiling
+          # is the harness's job everywhere except claude, and the argv must not pretend otherwise.
+          if "run" not in goose or "--recipe" not in goose:
+              fail.append(f"goose is not a recipe run: {goose}")
+          if any(a.startswith("--max-budget") for a in goose):
+              fail.append("goose argv claims a budget flag it does not have")
+
+          if "exec" not in codex:
+              fail.append(f"codex is not an exec run: {codex}")
+          if "-o" not in codex and "--output-last-message" not in codex:
+              fail.append("codex lost its native result-file flag")
+
+          for f in fail:
+              print(f"::error::{f}")
+          print("argv OK for claude, goose, codex")
+          sys.exit(1 if fail else 0)
+          ARGV
+
+      - name: The graph is built from tasks.md, not guessed from prose
+        working-directory: /tmp/runtime
+        run: |
+          mkdir -p .dk/specs/001-demo
+          cat > .dk/specs/001-demo/tasks.md <<'TASKS'
+          # Tasks: demo
+
+          - [ ] T001 [P] [US1] Create the schema — `src/db/schema.ts`
+          - [ ] T002 [P] [US1] Add the client — `src/db/client.ts`
+          - [ ] T003 [US1] [needs:T001] Add auth middleware — `src/auth/mw.ts`
+          - [ ] T004 [US1] [needs:T001] Rewrite the schema loader — `src/db/schema.ts`
+          - [ ] T005 [US2] [needs:T003,T004] Wire the routes — `src/routes.ts`
+          TASKS
+          dkify graph build
+          dkify graph build --check
+          dkify graph waves
+          dkify graph render --format mermaid > /tmp/graph.mmd
+          grep -q "flowchart" /tmp/graph.mmd
+
+          # T001 and T004 both WRITE src/db/schema.ts, so they cannot share a wave whatever [P]
+          # says. This is the inference that replaces grepping tasks.md for the word "schema".
+          python - <<'CONFLICTS'
+          import json
+          import pathlib
+          import sys
+
+          g = json.loads(pathlib.Path(".dk/graph/graph.json").read_text())
+          conflicts = [e for e in g["edges"] if e["type"] == "conflicts-with"]
+          if not conflicts:
+              print("::error::two tasks writing one file produced no conflicts-with edge")
+              sys.exit(1)
+          if not all(e.get("source") == "inferred" for e in conflicts):
+              print("::error::a conflict edge is not labelled as inferred")
+              sys.exit(1)
+          print(f"{len(conflicts)} inferred conflict edge(s)")
+          CONFLICTS
+
+      - name: Swarm plans from the graph and spends nothing
+        working-directory: /tmp/runtime
+        run: |
+          dkify swarm plan
+
+      - name: A planted cycle fails, and only while it is there
+        working-directory: /tmp/runtime
+        run: |
+          cp .dk/specs/001-demo/tasks.md /tmp/tasks.bak
+          cat >> .dk/specs/001-demo/tasks.md <<'CYCLE'
+          - [ ] T006 [US2] [needs:T007] Loop a — `src/a.ts`
+          - [ ] T007 [US2] [needs:T006] Loop b — `src/b.ts`
+          CYCLE
+          dkify graph build >/dev/null
+          if dkify graph cycles >/dev/null 2>&1; then
+            echo "::error::graph cycles passed with a planted cycle in tasks.md"
+            exit 1
+          fi
+          cp /tmp/tasks.bak .dk/specs/001-demo/tasks.md
+          dkify graph build >/dev/null
+          dkify graph cycles
+
+      - name: A tag check is a gate, which means it can fail
+        working-directory: /tmp/runtime
+        run: |
+          python - <<'ACTIVATE'
+          import pathlib
+
+          import yaml
+
+          p = pathlib.Path(".dk/tags.yaml")
+          d = yaml.safe_load(p.read_text())
+          for tag in d["tags"]:
+              if tag["id"] == "NOLOG":
+                  tag["active"] = True
+          p.write_text(yaml.dump(d, sort_keys=False))
+          ACTIVATE
+          dkify tag check
+          mkdir -p src
+          printf 'def f(api_key):\n    logger.info("key=%%s", api_key)\n' > src/leak.py
+          if dkify tag check >/dev/null 2>&1; then
+            echo "::error::tag check passed with a planted [NOLOG] violation"
+            exit 1
+          fi
+          rm src/leak.py
+          dkify tag check
+
+      - name: A dk-cli project migrates, and converges
+        run: |
+          cd /tmp && rm -rf legacy && cp -r /tmp/runtime legacy && cd legacy
+          python - <<'DOWNGRADE'
+          import json
+          import pathlib
+          import shutil
+
+          import yaml
+
+          # Take the project back to the shape dk-cli 0.6.x left behind.
+          V1_ONLY = (".dk/commands", ".dk/tags.yaml", ".dk/gates.yaml", ".dk/models.yaml",
+                     ".dk/pipelines")
+          for rel in (*V1_ONLY, ".dk/graph", ".dk/runs"):
+              p = pathlib.Path(rel)
+              if p.is_dir():
+                  shutil.rmtree(p)
+              elif p.exists():
+                  p.unlink()
+
+          cfg_path = pathlib.Path(".dk/config.yaml")
+          cfg = yaml.safe_load(cfg_path.read_text())
+          cfg["version"] = "0.6.0"
+          cfg.pop("profile", None)
+          cfg.pop("profile_overrides", None)
+          cfg_path.write_text(yaml.dump(cfg, sort_keys=False))
+
+          mf = pathlib.Path(".dk/manifest.json")
+          data = json.loads(mf.read_text())
+          data["dkify_version"] = "0.6.0"
+          data["entries"] = {
+              k: v for k, v in data["entries"].items() if not k.startswith(V1_ONLY)
+          }
+          mf.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+          # The markdown table is a 0.6.x project's only record of which tags it enforces.
+          pathlib.Path(".dk/memory/tags.md").write_text(
+              "# Principle Tags\n\n## Active Tags\n\n"
+              "| Tag | Principle | Enforcement |\n|---|---|---|\n"
+              "| `[NOLOG]` | No secrets in logs | grep |\n"
+          )
+          DOWNGRADE
+          if dkify migrate --from dk-cli --check >/dev/null 2>&1; then
+            echo "::error::migrate --check reported nothing to do on a 0.6.x project"
+            exit 1
+          fi
+          dkify migrate --from dk-cli
+          dkify upgrade --check
+          python - <<'MIGRATED'
+          import pathlib
+          import sys
+
+          import yaml
+
+          cfg = yaml.safe_load(pathlib.Path(".dk/config.yaml").read_text())
+          tags = {
+              t["id"]: t
+              for t in yaml.safe_load(pathlib.Path(".dk/tags.yaml").read_text())["tags"]
+          }
+          fail = []
+          if "profile" not in cfg:
+              fail.append("migrate left the profile implied rather than writing it")
+          if not tags.get("NOLOG", {}).get("active"):
+              fail.append("an active tag from tags.md did not survive the migration")
+          if "`[NOLOG]`" not in pathlib.Path("CLAUDE.md").read_text():
+              fail.append("the agent context does not name the migrated tag")
+          for f in fail:
+              print(f"::error::{f}")
+          sys.exit(1 if fail else 0)
+          MIGRATED
 
   hygiene:
     name: no secrets, no baked paths
