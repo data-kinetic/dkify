@@ -215,6 +215,16 @@ def build_core_plan(
                 )
             )
 
+    # 6. The declared pipeline. SEEDED: a project adds a phase or changes an on_fail and
+    #    regenerating over that would silently revert its own workflow.
+    pipeline_src = templates_dir / "scaffold" / "pipelines" / "auto.yaml"
+    if pipeline_src.exists():
+        plan.append(
+            _file_artifact(
+                ".dk/pipelines/auto.yaml", pipeline_src, "seeded", templates_dir=templates_dir
+            )
+        )
+
     # 6a. The model alias map. SEEDED, not generated: a project retunes which concrete
     #     model each alias points at, and regenerating over that would silently move every
     #     routing decision back to the shipped default.

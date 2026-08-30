@@ -748,6 +748,13 @@ def init_command(
         models_path.write_text(render_models_yaml())
         files_created.append(MODELS_REL)
 
+    pipeline_src = templates_dir / "scaffold" / "pipelines" / "auto.yaml"
+    pipeline_dst = project_root / ".dk" / "pipelines" / "auto.yaml"
+    if pipeline_src.exists() and not pipeline_dst.exists():
+        pipeline_dst.parent.mkdir(parents=True, exist_ok=True)
+        pipeline_dst.write_text(pipeline_src.read_text())
+        files_created.append(".dk/pipelines/auto.yaml")
+
     canonical_dir = project_root / ".dk" / "commands"
     canonical_dir.mkdir(parents=True, exist_ok=True)
     for spec in specs:
