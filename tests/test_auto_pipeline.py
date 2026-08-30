@@ -1,0 +1,299 @@
+"""`dkify auto` — the pipeline runner that replaces a 12KB prompt.
+
+`dk.auto` used to be a single prompt with copies of `/dk.specify`, `/dk.clarify`,
+`/dk.plan`, `/dk.tasks` and `/dk.analyze` inlined into it. Three defects followed from
+that shape, and these tests pin the fix for each:
+
+  * a fix to `dk.plan.md` never reached it            -> it delegates now
+  * nothing ever "returned" from a phase, so no resume -> the ledger IS the state
+  * the audit trail lived in memory until the last step -> written per phase
+"""
+
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from dkify.cli import app
+from dkify.ledger import Ledger, Run, make_run_id, utc_now
+from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
+
+runner = CliRunner()
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(
+        app, ["init", "auto", "--ai", "claude", "--no-git", "--profile", "dev"]
+    ).exit_code == 0
+    return tmp_path
+
+
+# ---------- a scriptable stand-in for the real invoker ----------
+
+@dataclass
+class _Completed:
+    run: Run
+
+
+class FakeInvoker:
+    """Records what was asked for, and returns whatever the test scripted.
+
+    Injected rather than monkeypatched onto subprocess, so a test can assert on the
+    ORDER of phases and on the arguments each was handed — which is the contract the
+    orchestrator actually has.
+    """
+
+    def __init__(self, outcomes: dict[str, str] | None = None, artifacts: dict[str, list] | None = None):
+        self.outcomes = outcomes or {}
+        self.artifacts = artifacts or {}
+        self.calls: list[tuple[str, str]] = []
+
+    def __call__(self, agent, command, *, project_root, arguments="", model=None,
+                 budget_usd=None, parent_run_id=None, **kwargs):
+        self.calls.append((command, arguments))
+        outcome = self.outcomes.get(command, "done")
+        # Some tests script a command to fail once and then succeed.
+        if isinstance(outcome, list):
+            outcome = outcome.pop(0) if outcome else "done"
+        run = Run(
+            run_id=make_run_id(command, agent),
+            command=command,
+            kind="phase",
+            parent_run_id=parent_run_id,
+            agent=agent,
+            started_at=utc_now(),
+            ended_at=utc_now(),
+            outcome=outcome,
+            files_touched=self.artifacts.get(command, []),
+            error="scripted failure" if outcome not in ("done", "blocked") else None,
+        )
+        Ledger(project_root).save(run)
+        return _Completed(run=run)
+
+
+def _commands(invoker):
+    return [c for c, _ in invoker.calls]
+
+
+# ---------- the declaration ----------
+
+def test_the_pipeline_ships_and_parses(project):
+    pipeline = load_pipeline(project)
+    assert [p.command for p in pipeline.phases] == [
+        "dk.specify", "dk.clarify", "dk.plan", "dk.tasks", "dk.graph", "dk.analyze"
+    ]
+
+
+def test_specify_is_declared_non_idempotent_and_guarded(project):
+    """It runs `create-new-feature.sh`, which increments the feature number and cuts a
+    branch unconditionally. The old prompt's protection was the sentence "Run this script
+    exactly once" — which a retry cannot honour and a resume cannot know about."""
+    specify = load_pipeline(project).phases[0]
+    assert specify.command == "dk.specify"
+    assert specify.idempotent is False
+    assert specify.guard == "feature_absent"
+
+
+def test_an_unknown_on_fail_is_refused(project):
+    path = project / ".dk" / "pipelines" / "auto.yaml"
+    path.write_text(yaml.dump({"phases": [{"command": "dk.plan", "on_fail": "shrug"}]}))
+    with pytest.raises(PipelineError, match="on_fail"):
+        load_pipeline(project)
+
+
+def test_a_phase_without_a_command_is_refused(project):
+    path = project / ".dk" / "pipelines" / "auto.yaml"
+    path.write_text(yaml.dump({"phases": [{"on_fail": "abort"}]}))
+    with pytest.raises(PipelineError, match="no command"):
+        load_pipeline(project)
+
+
+# ---------- running ----------
+
+def test_every_phase_runs_in_order(project):
+    inv = FakeInvoker()
+    _rid, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    assert _commands(inv) == [
+        "dk.specify", "dk.clarify", "dk.plan", "dk.tasks", "dk.graph", "dk.analyze"
+    ]
+    assert all(o.status == "done" for o in outcomes)
+
+
+def test_the_brief_reaches_specify_and_the_feature_reaches_the_rest(project):
+    """Each phase re-reads the spec dir. That re-read is not waste — it is what makes the
+    handoff a durable contract rather than context carried in one session's head."""
+    inv = FakeInvoker(artifacts={"dk.specify": [".dk/specs/003-thing/spec.md"]})
+    run_pipeline(project, agent="claude", brief="brief.md", invoke=inv)
+    args = dict(inv.calls)
+    assert args["dk.specify"] == "brief.md"
+    assert args["dk.plan"] == "003-thing"
+
+
+def test_abort_stops_the_run(project):
+    inv = FakeInvoker(outcomes={"dk.tasks": "model_error"})
+    _rid, outcomes = run_pipeline(project, agent="claude", invoke=inv)
+    assert "dk.analyze" not in _commands(inv)
+    assert [o.status for o in outcomes][-1] == "failed"
+
+
+def test_continue_does_not_stop_the_run(project):
+    inv = FakeInvoker(outcomes={"dk.clarify": "model_error"})
+    run_pipeline(project, agent="claude", invoke=inv)
+    assert "dk.analyze" in _commands(inv), "a `continue` phase aborted the run"
+
+
+def test_retry_tries_again_then_moves_on(project):
+    inv = FakeInvoker(outcomes={"dk.plan": ["model_error", "done"]})
+    run_pipeline(project, agent="claude", invoke=inv)
+    assert _commands(inv).count("dk.plan") == 2
+
+
+def test_a_blocked_phase_is_not_a_failure(project):
+    """A command that stopped and said why has done something more useful than one that
+    produced a partial result."""
+    inv = FakeInvoker(outcomes={"dk.clarify": "blocked"})
+    _rid, outcomes = run_pipeline(project, agent="claude", invoke=inv)
+    assert [o.status for o in outcomes if o.phase.command == "dk.clarify"] == ["blocked"]
+    assert "dk.analyze" in _commands(inv)
+
+
+def test_dry_run_spends_nothing(project):
+    inv = FakeInvoker()
+    _rid, outcomes = run_pipeline(project, agent="claude", dry_run=True, invoke=inv)
+    assert inv.calls == []
+    assert all(o.status == "skipped" for o in outcomes)
+
+
+# ---------- the record, and resuming from it ----------
+
+def test_each_phase_is_recorded_as_it_happens(project):
+    """THE DEFECT. The old command held its audit JSON in memory and wrote it at the very
+    end, so a session that died at phase four left four phases of artifacts and no record.
+    """
+    inv = FakeInvoker(outcomes={"dk.tasks": "model_error"})
+    run_id, _ = run_pipeline(project, agent="claude", invoke=inv)
+
+    ledger = Ledger(project)
+    recorded = [r["command"] for r in ledger.children(run_id)]
+    assert recorded == ["dk.specify", "dk.clarify", "dk.plan", "dk.tasks"]
+    assert ledger.load(run_id) is not None
+
+
+def test_resume_continues_from_the_first_incomplete_phase(project):
+    inv = FakeInvoker(outcomes={"dk.tasks": "model_error"})
+    run_id, _ = run_pipeline(project, agent="claude", invoke=inv)
+
+    resumed = FakeInvoker()
+    _rid, outcomes = run_pipeline(project, agent="claude", resume_run_id=run_id, invoke=resumed)
+
+    assert _commands(resumed) == ["dk.tasks", "dk.graph", "dk.analyze"]
+    skipped = [o.phase.command for o in outcomes if o.status == "skipped"]
+    assert "dk.plan" in skipped
+
+
+def test_a_completed_phase_is_not_repeated_on_resume(project):
+    inv = FakeInvoker(
+        outcomes={"dk.plan": "model_error"},
+        artifacts={"dk.specify": [".dk/specs/001-first/spec.md"]},
+    )
+    run_id, _ = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+
+    resumed = FakeInvoker()
+    _rid, outcomes = run_pipeline(project, agent="claude", resume_run_id=run_id, invoke=resumed)
+
+    assert "dk.specify" not in _commands(resumed)
+    assert next(o.detail for o in outcomes if o.phase.command == "dk.specify") == \
+        "already completed in this run"
+
+
+def test_the_guard_covers_a_phase_that_failed_after_doing_its_damage(project):
+    """THE CASE THE GUARD EXISTS FOR, and the one a completion check cannot catch.
+
+    `dk.specify` runs `create-new-feature.sh`, which increments the feature number and
+    cuts a branch — and it does that BEFORE the rest of the phase can fail. So a specify
+    that errors halfway has still created `.dk/specs/001-first/` and a branch. Resuming
+    on the strength of "it did not complete" would cut a second one.
+
+    The old prompt's entire protection here was a comment reading "Run this script exactly
+    once", which a retry cannot honour and a resume cannot know about.
+    """
+    inv = FakeInvoker(
+        outcomes={"dk.specify": "model_error"},
+        artifacts={"dk.specify": [".dk/specs/001-first/spec.md"]},
+    )
+    run_id, _ = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    assert _commands(inv) == ["dk.specify"], "abort did not stop the run"
+
+    resumed = FakeInvoker()
+    _rid, outcomes = run_pipeline(project, agent="claude", resume_run_id=run_id, invoke=resumed)
+
+    assert "dk.specify" not in _commands(resumed), "resume re-ran the non-idempotent phase"
+    note = next(o.detail for o in outcomes if o.phase.command == "dk.specify")
+    assert "001-first" in note, note
+    # and it carried on with the rest
+    assert "dk.plan" in _commands(resumed)
+
+
+def test_resuming_an_unknown_run_is_refused(project):
+    with pytest.raises(PipelineError, match="no run"):
+        run_pipeline(project, agent="claude", resume_run_id="nope", invoke=FakeInvoker())
+
+
+# ---------- the CLI ----------
+
+def test_auto_show_prints_the_declaration(project):
+    result = runner.invoke(app, ["auto", "show"])
+    assert result.exit_code == 0, result.output
+    assert "dk.specify" in result.output
+    assert "feature_absent" in result.output
+
+
+def test_auto_dry_run_lists_the_phases(project):
+    result = runner.invoke(app, ["auto", "run", "brief.md", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "dk.tasks" in result.output
+
+
+def test_auto_status_reports_a_run(project):
+    inv = FakeInvoker(outcomes={"dk.tasks": "model_error"})
+    run_id, _ = run_pipeline(project, agent="claude", invoke=inv)
+    result = runner.invoke(app, ["auto", "status", run_id])
+    assert result.exit_code == 0, result.output
+    assert "dk.specify" in result.output
+    assert "remaining" in result.output
+    assert "dkify auto resume" in result.output
+
+
+def test_auto_refuses_when_no_configured_agent_can_run(tmp_path, monkeypatch):
+    """A project listing only an emit-only agent gets a sentence, not a refusal per phase."""
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    runner.invoke(app, ["init", "a", "--ai", "opencode", "--no-git", "--profile", "dev"])
+    result = runner.invoke(app, ["auto", "run", "b.md"])
+    assert result.exit_code == 1
+    assert "headless" in result.output
+
+
+# ---------- the command body ----------
+
+def test_dk_auto_no_longer_inlines_other_command_bodies(project):
+    """THE DEFECT THIS PHASE EXISTS FOR. The body carried copies of five other commands,
+    so editing `dk.plan.md` did not change what `/dk.auto` did."""
+    body = (project / ".dk" / "commands" / "dk.auto.md").read_text()
+    assert len(body) < 5000, f"dk.auto is {len(body)} chars; it was 12166 because of the copies"
+    assert "dkify auto run" in body
+    # The tell-tale headings of the inlined phases
+    for heading in ("### Phase 1: SPECIFY", "### Phase 3: PLAN", "### Phase 5: ANALYZE"):
+        assert heading not in body, f"still carries an inlined phase: {heading}"
+
+
+def test_dk_auto_tells_the_agent_not_to_run_the_unguarded_script(project):
+    body = (project / ".dk" / "commands" / "dk.auto.md").read_text()
+    assert "create-new-feature.sh" in body
+    assert "Never run" in body

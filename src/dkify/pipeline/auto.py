@@ -1,0 +1,263 @@
+"""The autonomous pipeline runner.
+
+STATE LIVES IN THE LEDGER, NOT IN THE MODEL'S HEAD.
+
+The parent run records the pipeline; each phase is a child run with `parent_run_id` set.
+So "where did this get to?" is a directory read, and `resume` is: look at the children,
+find the first phase with no successful record, and start there.
+
+That is the whole difference from what this replaces. The old `dk.auto` maintained "an
+in-memory JSON object throughout the run" and wrote it "at the very end", so a session
+that died at phase four had produced four phases of artifacts and zero record of having
+done so.
+
+GUARDS EXIST BECAUSE ONE PHASE IS NOT IDEMPOTENT.
+
+`dk.specify` runs `create-new-feature.sh`, which unconditionally increments the feature
+number and cuts a branch. The old prompt's protection was a sentence — "Run this script
+exactly once." — which a retry could not honour and a resume could not know about. Now
+`guard: feature_absent` is checked against the ledger, so the second run of a pipeline
+skips the phase that already happened.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Literal
+
+import yaml
+
+from dkify.ledger import Ledger, Run, make_run_id, utc_now
+
+PIPELINE_REL = ".dk/pipelines/auto.yaml"
+
+OnFail = Literal["abort", "continue", "retry"]
+
+
+class PipelineError(RuntimeError):
+    """The pipeline declaration itself is wrong."""
+
+
+@dataclass(frozen=True)
+class Phase:
+    command: str
+    on_fail: OnFail = "abort"
+    max_retries: int = 0
+    guard: str | None = None
+    idempotent: bool = True
+    arguments: str = ""
+    loop_until: str | None = None
+    max_loops: int = 1
+
+
+@dataclass
+class Pipeline:
+    version: int = 1
+    phases: list[Phase] = field(default_factory=list)
+
+
+@dataclass
+class PhaseOutcome:
+    phase: Phase
+    run_id: str | None
+    status: Literal["done", "failed", "skipped", "blocked"]
+    detail: str = ""
+
+
+def load_pipeline(project_root: Path) -> Pipeline:
+    path = Path(project_root) / PIPELINE_REL
+    if not path.exists():
+        raise PipelineError(
+            f"{PIPELINE_REL} is missing. It is written by `dkify init`/`upgrade`."
+        )
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise PipelineError(f"{PIPELINE_REL}: {exc}") from exc
+
+    raw = data.get("phases")
+    if not isinstance(raw, list) or not raw:
+        raise PipelineError(f"{PIPELINE_REL}: declares no phases")
+
+    phases = []
+    for i, entry in enumerate(raw):
+        if not isinstance(entry, dict) or not entry.get("command"):
+            raise PipelineError(f"{PIPELINE_REL}: phases[{i}] has no command")
+        on_fail = str(entry.get("on_fail", "abort"))
+        if on_fail not in ("abort", "continue", "retry"):
+            raise PipelineError(
+                f"{PIPELINE_REL}: phases[{i}].on_fail is {on_fail!r}; "
+                f"valid: abort, continue, retry"
+            )
+        phases.append(Phase(
+            command=str(entry["command"]),
+            on_fail=on_fail,  # type: ignore[arg-type]
+            max_retries=int(entry.get("max_retries", 0)),
+            guard=entry.get("guard"),
+            idempotent=bool(entry.get("idempotent", True)),
+            arguments=str(entry.get("arguments", "")),
+            loop_until=entry.get("loop_until"),
+            max_loops=int(entry.get("max_loops", 1)),
+        ))
+    return Pipeline(version=int(data.get("version", 1)), phases=phases)
+
+
+_FEATURE_DIR_RE = re.compile(r"\.dk/specs/(?P<name>[^/]+)/")
+
+
+def _feature_from(ledger: Ledger, parent_run_id: str) -> str | None:
+    """The feature this pipeline established, read back out of the ledger.
+
+    Recorded rather than re-derived, because the alternative — `ls -td .dk/specs/*/ |
+    head -1`, which is what `check-prerequisites.sh` falls back to off a feature branch —
+    silently targets whichever directory was touched most recently.
+    """
+    for row in ledger.children(parent_run_id):
+        record = ledger.load(row["run_id"]) or {}
+        for path in record.get("files_touched") or []:
+            m = _FEATURE_DIR_RE.search(str(path))
+            if m:
+                return m.group("name")
+        result = record.get("result") or {}
+        for path in result.get("artifacts") or []:
+            m = _FEATURE_DIR_RE.search(str(path))
+            if m:
+                return m.group("name")
+    return None
+
+
+def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
+    """Commands that already finished successfully under this pipeline run."""
+    out = set()
+    for row in ledger.children(parent_run_id):
+        if row.get("outcome") in ("done", "blocked"):
+            out.add(row.get("command"))
+    return out
+
+
+def run_pipeline(
+    project_root: Path,
+    *,
+    agent: str,
+    brief: str = "",
+    model: str | None = None,
+    budget_usd: float | None = None,
+    resume_run_id: str | None = None,
+    dry_run: bool = False,
+    invoke: Callable | None = None,
+    on_phase: Callable[[Phase, str], None] | None = None,
+) -> tuple[str, list[PhaseOutcome]]:
+    """Walk the pipeline, recording each phase as it goes.
+
+    `invoke` is injectable so the runner can be tested without a binary. It defaults to
+    the real headless invoker.
+    """
+    from dkify.runtime.invoke import run_headless
+
+    invoke = invoke or run_headless
+    pipeline = load_pipeline(project_root)
+    ledger = Ledger(project_root)
+
+    if resume_run_id:
+        if ledger.load(resume_run_id) is None:
+            raise PipelineError(f"no run {resume_run_id} in {ledger.root}")
+        parent_id = resume_run_id
+        already = _completed(ledger, parent_id)
+    else:
+        parent_id = make_run_id("dk.auto", agent)
+        parent = Run(
+            run_id=parent_id,
+            command="dk.auto",
+            kind="command",
+            agent=agent,
+            model_alias=model,
+            budget_usd=budget_usd,
+            started_at=utc_now(),
+        )
+        ledger.save(parent)
+        already = set()
+
+    outcomes: list[PhaseOutcome] = []
+    feature = _feature_from(ledger, parent_id)
+
+    for phase in pipeline.phases:
+        if phase.command in already:
+            outcomes.append(PhaseOutcome(phase, None, "skipped", "already completed in this run"))
+            continue
+        if phase.guard == "feature_absent" and feature:
+            # The guard that stops a resume from cutting a second feature branch.
+            outcomes.append(PhaseOutcome(phase, None, "skipped", f"feature {feature} already exists"))
+            continue
+
+        if on_phase:
+            on_phase(phase, "start")
+
+        if dry_run:
+            outcomes.append(PhaseOutcome(phase, None, "skipped", "dry run"))
+            continue
+
+        arguments = phase.arguments or (brief if phase.command == "dk.specify" else (feature or ""))
+
+        attempts = phase.max_retries + 1 if phase.on_fail == "retry" else 1
+        loops = max(1, phase.max_loops if phase.loop_until else 1)
+        outcome: PhaseOutcome | None = None
+
+        for _loop in range(loops):
+            for attempt in range(attempts):
+                completed = invoke(
+                    agent,
+                    phase.command,
+                    project_root=project_root,
+                    arguments=arguments,
+                    model=model,
+                    budget_usd=budget_usd,
+                    parent_run_id=parent_id,
+                )
+                run = completed.run
+                if run.outcome in ("done", "blocked"):
+                    outcome = PhaseOutcome(phase, run.run_id, "done" if run.outcome == "done" else "blocked")
+                    break
+                outcome = PhaseOutcome(
+                    phase, run.run_id, "failed",
+                    run.error or run.outcome,
+                )
+                if attempt + 1 < attempts:
+                    continue
+            if outcome and outcome.status in ("done", "blocked"):
+                break
+
+        assert outcome is not None
+        outcomes.append(outcome)
+        if on_phase:
+            on_phase(phase, outcome.status)
+
+        if feature is None:
+            feature = _feature_from(ledger, parent_id)
+
+        if outcome.status == "failed" and phase.on_fail == "abort":
+            break
+
+    # Close the parent. Written last AND at start, so a killed pipeline still has a row
+    # saying what was attempted.
+    parent_record = ledger.load(parent_id) or {}
+    parent = Run(
+        run_id=parent_id,
+        command="dk.auto",
+        kind="command",
+        agent=agent,
+        model_alias=model,
+        budget_usd=budget_usd,
+        feature=feature,
+        started_at=utc_now() if not parent_record.get("started_at") else None,
+        ended_at=utc_now(),
+        outcome="done" if all(o.status in ("done", "skipped", "blocked") for o in outcomes) else "blocked",
+    )
+    if parent_record.get("started_at"):
+        from datetime import datetime
+
+        parent.started_at = datetime.fromisoformat(parent_record["started_at"])
+    ledger.save(parent)
+
+    return parent_id, outcomes

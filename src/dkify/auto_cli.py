@@ -1,0 +1,185 @@
+"""`dkify auto` — run the pipeline, and be able to say where it got to."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from dkify.ledger import Ledger
+from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
+
+auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
+console = Console()
+
+_MARK = {"done": "[green]✓[/green]", "blocked": "[yellow]≡[/yellow]",
+         "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]"}
+
+
+def _root() -> Path:
+    root = Path.cwd()
+    if not (root / ".dk").is_dir():
+        console.print("[red]No .dk/ here. Run `dkify init` first.[/red]")
+        raise typer.Exit(1)
+    return root
+
+
+def _default_agent(root: Path) -> str:
+    """The first configured agent that can actually be driven headlessly.
+
+    Not simply `ai[0]`: a project may list opencode first, and asking an emit-only
+    adapter to run a phase produces a refusal rather than a run.
+    """
+    from dkify.agents import INTEGRATIONS
+    from dkify.config import read_config
+
+    for name in read_config(root).get("ai") or []:
+        it = INTEGRATIONS.get(name)
+        if it and it().capabilities.headless:
+            return name
+    console.print(
+        "[red]No configured agent can be driven headlessly.[/red]\n"
+        "  dkify agents list   # tier C agents emit files but do not execute"
+    )
+    raise typer.Exit(1)
+
+
+def _render(outcomes) -> None:
+    table = Table(show_header=True, header_style="dim")
+    table.add_column("", width=2)
+    table.add_column("phase")
+    table.add_column("run", style="dim")
+    table.add_column("note", style="dim")
+    for o in outcomes:
+        table.add_row(_MARK[o.status], o.phase.command, o.run_id or "—", o.detail)
+    console.print(table)
+
+
+@auto_app.command("run")
+def cmd_run(
+    brief: str = typer.Argument("", help="A brief file or a description. Passed to /dk.specify."),
+    agent: str = typer.Option(None, "--agent", help="Default: the first headless-capable agent in config."),
+    model: str = typer.Option(None, "--model", "-m", help="A dkify alias from .dk/models.yaml."),
+    budget: float = typer.Option(None, "--budget", help="USD ceiling for the whole run."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show the phases and spend nothing."),
+) -> None:
+    """specify → clarify → plan → tasks → graph → analyze, each a real invocation."""
+    root = _root()
+    agent = agent or _default_agent(root)
+    try:
+        run_id, outcomes = run_pipeline(
+            root, agent=agent, brief=brief, model=model, budget_usd=budget, dry_run=dry_run,
+            on_phase=lambda p, s: console.print(f"  [dim]{s:8}[/dim] {p.command}") if s == "start" else None,
+        )
+    except PipelineError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+    console.print()
+    _render(outcomes)
+    console.print(f"\n  run [bold]{run_id}[/bold]")
+
+    failed = [o for o in outcomes if o.status == "failed"]
+    if failed:
+        console.print(
+            f"\n[yellow]{len(failed)} phase(s) failed.[/yellow]  "
+            f"Fix, then:  dkify auto resume {run_id}\n"
+        )
+        raise typer.Exit(1)
+    console.print("\n  Next:  /dk.stage init   or   /dk.implement\n")
+
+
+@auto_app.command("resume")
+def cmd_resume(
+    run_id: str = typer.Argument(..., help="The run to continue. `dkify auto status` lists them."),
+    agent: str = typer.Option(None, "--agent"),
+    model: str = typer.Option(None, "--model", "-m"),
+    budget: float = typer.Option(None, "--budget"),
+) -> None:
+    """Continue a pipeline from the first phase that has no successful record.
+
+    This is what a phase boundary being a process boundary buys. The old `dk.auto` held
+    its audit trail in memory until the last step, so a session that died at phase four
+    had produced four phases of artifacts and no record of having done so.
+    """
+    root = _root()
+    agent = agent or _default_agent(root)
+    try:
+        _rid, outcomes = run_pipeline(
+            root, agent=agent, model=model, budget_usd=budget, resume_run_id=run_id,
+            on_phase=lambda p, s: console.print(f"  [dim]{s:8}[/dim] {p.command}") if s == "start" else None,
+        )
+    except PipelineError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print()
+    _render(outcomes)
+    if [o for o in outcomes if o.status == "failed"]:
+        raise typer.Exit(1)
+
+
+@auto_app.command("status")
+def cmd_status(
+    run_id: str = typer.Argument(None, help="Default: the most recent pipeline run."),
+) -> None:
+    """What a pipeline run did, phase by phase."""
+    root = _root()
+    ledger = Ledger(root)
+    if run_id is None:
+        latest = ledger.latest(command="dk.auto")
+        if latest is None:
+            console.print("[dim]No pipeline runs recorded.[/dim]")
+            return
+        run_id = latest["run_id"]
+
+    record = ledger.load(run_id)
+    if record is None:
+        console.print(f"[red]No run {run_id}.[/red]")
+        raise typer.Exit(1)
+
+    console.print(f"\n  [bold]{run_id}[/bold]   {record.get('outcome')}"
+                  f"   [dim]{record.get('feature') or 'no feature recorded'}[/dim]\n")
+    table = Table(show_header=True, header_style="dim")
+    table.add_column("phase")
+    table.add_column("outcome")
+    table.add_column("run", style="dim")
+    for row in ledger.children(run_id):
+        table.add_row(row.get("command", "?"), row.get("outcome", "?"), row.get("run_id", ""))
+    console.print(table)
+
+    pipeline = load_pipeline(root)
+    done = {r.get("command") for r in ledger.children(run_id) if r.get("outcome") in ("done", "blocked")}
+    remaining = [p.command for p in pipeline.phases if p.command not in done]
+    if remaining:
+        console.print(f"\n  remaining: {', '.join(remaining)}")
+        console.print(f"  dkify auto resume {run_id}\n")
+
+
+@auto_app.command("show")
+def cmd_show() -> None:
+    """The declared pipeline. Edit `.dk/pipelines/auto.yaml` to change it."""
+    root = _root()
+    try:
+        pipeline = load_pipeline(root)
+    except PipelineError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    table = Table(show_header=True, header_style="dim")
+    table.add_column("#", justify="right")
+    table.add_column("command")
+    table.add_column("on fail")
+    table.add_column("notes", style="dim")
+    for i, p in enumerate(pipeline.phases, 1):
+        notes = []
+        if p.guard:
+            notes.append(f"guard: {p.guard}")
+        if not p.idempotent:
+            notes.append("not idempotent")
+        if p.loop_until:
+            notes.append(f"loop until {p.loop_until} (max {p.max_loops})")
+        if p.max_retries:
+            notes.append(f"{p.max_retries} retry")
+        table.add_row(str(i), p.command, p.on_fail, "; ".join(notes))
+    console.print(table)

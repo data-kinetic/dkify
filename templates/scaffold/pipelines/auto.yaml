@@ -1,0 +1,49 @@
+# The autonomous pipeline — what `dkify auto run` walks.
+#
+# This file exists because `dk.auto` used to be a single 12KB prompt with copies of five
+# other command bodies inlined into it. A fix to `dk.plan.md` never reached it, and there
+# was no point at which the run "returned" from a phase — so there was no checkpoint, no
+# resume, and an audit trail held in memory until the very last step.
+#
+# Each phase here is a real headless invocation of the real command. The phase boundary is
+# a process boundary with a ledger record on both sides, which is what makes
+# `dkify auto resume` possible at all.
+#
+# on_fail:
+#   abort     stop the run (the default for anything later phases depend on)
+#   continue  record it and go on
+#   retry     try again up to max_retries, then apply the fallback below
+#
+# guard:
+#   feature_absent   skip when the run has already established a feature. This is what
+#                    stops a resume from re-running create-new-feature.sh, which
+#                    unconditionally increments the feature number and cuts a new branch —
+#                    the old prompt's answer was a comment saying "run this exactly once".
+
+version: 1
+
+phases:
+  - command: dk.specify
+    on_fail: abort
+    guard: feature_absent
+    # Not idempotent: it creates a numbered feature dir and a branch.
+    idempotent: false
+
+  - command: dk.clarify
+    on_fail: continue
+
+  - command: dk.plan
+    on_fail: retry
+    max_retries: 1
+
+  - command: dk.tasks
+    on_fail: abort
+
+  - command: dk.graph
+    on_fail: continue
+    arguments: build
+
+  - command: dk.analyze
+    on_fail: continue
+    loop_until: no_critical
+    max_loops: 2
