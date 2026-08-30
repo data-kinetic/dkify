@@ -10,6 +10,7 @@
 | [mcp.md](mcp.md) | `dkify mcp serve` — project state as MCP tools, and the fallback it replaces |
 | [mesh.md](mesh.md) | cross-project coordination: modes, handoffs, offline, migration |
 | [tags.md](tags.md) | principle tags that execute, and efficiency budgets |
+| [handover-phase-7.md](handover-phase-7.md) | picking up the last unbuilt phase: the blocker, the order, and what the design gets wrong |
 | [telemetry.md](telemetry.md) | the design, and why it is not switched on |
 
 ## Start here

@@ -17,8 +17,13 @@ would write into one un-partitioned tenant, through a credential everyone shares
 
 dkify runs on client work. That is not a thing to hand to an external user.
 
-Tracked as **data-kinetic/dk-alchemy#1597**. Until it lands, `telemetry.otlp.enabled`
-stays `false` and `doctor` says why.
+Tracked as **data-kinetic/dk-alchemy#1597**. Until it lands there is no exporter to
+switch on: `src/dkify/telemetry/` does not exist. When it does, `telemetry.otlp.enabled`
+defaults to `false` and `doctor` will say why.
+
+Picking this up? Read **[handover-phase-7.md](handover-phase-7.md)** first — it records
+what is actually on disk versus what this document describes, and two findings that change
+the plan.
 
 ## What it would send
 
