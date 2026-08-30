@@ -1,3 +1,9 @@
+---
+name: dk.plane
+summary: "Plane-to-dkify delivery orchestrator — the PM hub. Resolves an entity/domain/work-item to a bound Plane project + local repo, drives a durable Plane REST client for all Plane I/O, spawns headless dkify delivery agents (branch + PR, never merge), and reconciles .dk artifacts two-way. Modes: bind | pull | populate | run | sweep | watch | status | reconcile. Opt-in (plane.enabled); canonical client ships with the _dk-orchestrate scaffold."
+profiles: [full]
+---
+
 ## User Input
 
 ```text

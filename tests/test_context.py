@@ -30,7 +30,7 @@ from dkify.scaffold.context import (
     render_generated_block,
     splice,
 )
-from dkify.scaffold.init import COMMANDS
+from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
 
 runner = CliRunner()
@@ -45,7 +45,7 @@ def _init(tmp_path, monkeypatch, agents: str, *extra: str):
     _git_init(tmp_path)
     result = runner.invoke(
         app,
-        ["init", "demo", "--ai", agents, "--no-git", "--no-interactive", *extra],
+        ["init", "demo", "--profile", "full", "--ai", agents, "--profile", "full", "--no-git", "--no-interactive", *extra],
     )
     assert result.exit_code == 0, result.output
     return result
@@ -60,12 +60,35 @@ def test_block_names_every_core_command():
     Missing were `dk.allocate dk.bind dk.business dk.distribute dk.mesh dk.stage dk.sweep
     dk.tag` — the mesh and the distributor among them. An agent cannot invoke what it has never
     been told exists, so those features were shipped and unreachable from the one file every CLI
-    reads first. Compared against `COMMANDS` itself, so adding a command and forgetting the
+    reads first. Compared against the catalog itself, so adding a command and forgetting the
     context file is impossible rather than merely unlikely.
+
+    Asserted against `full`, because the block describes what the project HAS: on a `dev`
+    install `/dk.plane` is absent on purpose, and naming it would send an agent at a command
+    that was never written. The profile-scoped case is `test_block_names_only_the_profiles_commands`.
     """
-    block = render_generated_block("demo", ["claude"], (), config={})
+    block = render_generated_block("demo", ["claude"], (), config={"profile": "full"})
     missing = [name for name, _ in COMMANDS if f"`/{name}`" not in block]
     assert not missing, f"context block omits: {missing}"
+
+
+def test_block_names_only_the_profiles_commands():
+    """The other half. A `dev` install must not advertise the commands it did not install."""
+    from tests.catalog import names_for
+
+    block = render_generated_block("demo", ["claude"], (), config={"profile": "dev"})
+    for name in names_for("dev"):
+        assert f"`/{name}`" in block, f"dev install omits {name}"
+    # Checked against the catalog LISTING, not the whole block: prose elsewhere may name a
+    # command in passing, and a bare substring test would make that unfixable.
+    listed = {
+        line.split("`")[1].lstrip("/")
+        for line in block.splitlines()
+        if line.startswith("- `/")
+    }
+    for name in set(names_for("full")) - set(names_for("dev")):
+        assert name not in listed, f"dev install lists {name}, which it does not have"
+    assert "profile: **dev**" in block
 
 
 def test_block_names_every_command_of_every_installed_pack():
@@ -131,7 +154,7 @@ def test_block_states_plan_before_edit_for_agents_that_cannot_enforce_it():
 
 def test_block_summarizes_a_paragraph_length_description():
     """`dk.plane`'s description is 500 characters. Verbatim, it buries the other twenty."""
-    block = render_generated_block("demo", ["claude"], (), config={})
+    block = render_generated_block("demo", ["claude"], (), config={"profile": "full"})
     plane_line = next(line for line in block.splitlines() if line.startswith("- `/dk.plane`"))
     assert len(plane_line) < 200, plane_line
 
@@ -222,7 +245,10 @@ def test_refresh_context_appends_to_a_pre_existing_file(tmp_path):
     )
     body = (tmp_path / "CLAUDE.md").read_text()
     assert "Rules this team wrote by hand." in body
-    assert "`/dk.mesh`" in body
+    # `/dk.plan` rather than `/dk.mesh`: this test is about the block being APPENDED without
+    # eating the prose above it, so its witness should be a command present in every profile.
+    # `dk.mesh` is `full`-only, and this call passes no profile.
+    assert "`/dk.plan`" in body
 
 
 # ---------- AGENTS.md is shared: the block is keyed on the file, not the agent ----------
@@ -303,7 +329,7 @@ def test_reinit_with_force_keeps_prose_outside_the_block(tmp_path, monkeypatch):
 
     result = runner.invoke(
         app,
-        ["init", "demo", "--ai", "claude", "--no-git", "--no-interactive", "--force"],
+        ["init", "demo", "--profile", "full", "--ai", "claude", "--profile", "full", "--no-git", "--no-interactive", "--force"],
     )
     assert result.exit_code == 0, result.output
     body = path.read_text()

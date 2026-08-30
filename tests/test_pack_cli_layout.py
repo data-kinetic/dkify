@@ -77,7 +77,7 @@ def test_a_fresh_init_puts_packs_under_dk_packs(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(
-        app, ["init", "proj", "--ai", "claude", "--no-git", "--no-interactive",
+        app, ["init", "proj", "--ai", "claude", "--profile", "full", "--no-git", "--no-interactive",
               "--distributor", "off", "--packs", "demo"]
     )
     assert result.exit_code == 0, result.output
@@ -102,7 +102,7 @@ def test_a_project_already_on_the_sibling_layout_stays_there(tmp_path, monkeypat
     _use_templates(monkeypatch, templates)
     monkeypatch.chdir(tmp_path)
 
-    runner.invoke(app, ["init", "proj", "--ai", "claude", "--no-git", "--no-interactive",
+    runner.invoke(app, ["init", "proj", "--ai", "claude", "--profile", "full", "--no-git", "--no-interactive",
                         "--distributor", "off"])
     # Put the project on the legacy layout, exactly as a pre-WS-9 project is.
     (tmp_path / ".dk" / "packs" / ".gitkeep").unlink()
@@ -117,7 +117,7 @@ def test_a_project_already_on_the_sibling_layout_stays_there(tmp_path, monkeypat
     assert not (tmp_path / ".dk" / "packs" / "demo").exists()
 
     # And a re-init over it does not flip the project mid-flight either.
-    re_init = runner.invoke(app, ["init", "proj", "--ai", "claude", "--no-git",
+    re_init = runner.invoke(app, ["init", "proj", "--ai", "claude", "--profile", "full", "--no-git",
                                   "--no-interactive", "--force", "--distributor", "off"])
     assert re_init.exit_code == 0, re_init.output
     assert not (tmp_path / ".dk" / "packs").exists()

@@ -1,3 +1,9 @@
+---
+name: dk.swarm
+summary: "Parallel implementation orchestrator — launches worker sessions in git worktrees to execute tasks.md phases concurrently, then merges results back."
+profiles: [dev, full]
+---
+
 ## User Input
 
 ```text

@@ -45,7 +45,7 @@ def _init_with_distributor_on(tmp_path, monkeypatch, *extra):
         app,
         [
             "init", "test-proj",
-            "--ai", "claude",
+            "--ai", "claude", "--profile", "full",
             "--no-git",
             "--no-interactive",
             "--distributor", "on",
@@ -63,7 +63,7 @@ def _init_with_distributor_off(tmp_path, monkeypatch):
         app,
         [
             "init", "test-proj",
-            "--ai", "claude",
+            "--ai", "claude", "--profile", "full",
             "--no-git",
             "--no-interactive",
             "--distributor", "off",

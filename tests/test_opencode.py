@@ -10,7 +10,7 @@ import yaml
 from typer.testing import CliRunner
 
 from dkify.cli import app
-from dkify.scaffold.init import COMMANDS
+from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
 from dkify.agents.opencode import OPENCODE_CONFIG_SCHEMA, OpenCodeIntegration
 
@@ -27,8 +27,8 @@ def _init_with_opencode(tmp_path, monkeypatch, *extra):
     result = runner.invoke(
         app,
         [
-            "init", "demo",
-            "--ai", "opencode",
+            "init", "demo", "--profile", "full",
+            "--ai", "opencode", "--profile", "full",
             "--no-git",
             "--no-interactive",
             "--distributor", "off",
@@ -128,8 +128,8 @@ def test_init_does_not_overwrite_existing_opencode_json(tmp_path, monkeypatch):
     result = runner.invoke(
         app,
         [
-            "init", "demo",
-            "--ai", "opencode",
+            "init", "demo", "--profile", "full",
+            "--ai", "opencode", "--profile", "full",
             "--no-git",
             "--no-interactive",
             "--distributor", "off",
@@ -148,8 +148,8 @@ def test_init_does_not_overwrite_existing_opencode_jsonc(tmp_path, monkeypatch):
     result = runner.invoke(
         app,
         [
-            "init", "demo",
-            "--ai", "opencode",
+            "init", "demo", "--profile", "full",
+            "--ai", "opencode", "--profile", "full",
             "--no-git",
             "--no-interactive",
             "--distributor", "off",
@@ -170,7 +170,7 @@ def test_init_multi_agent_claude_and_opencode(tmp_path, monkeypatch):
     result = runner.invoke(
         app,
         [
-            "init", "multi",
+            "init", "multi", "--profile", "full",
             "--ai", "claude,opencode",
             "--no-git",
             "--no-interactive",
@@ -193,7 +193,7 @@ def test_init_codex_and_opencode_share_agents_md(tmp_path, monkeypatch):
     result = runner.invoke(
         app,
         [
-            "init", "shared",
+            "init", "shared", "--profile", "full",
             "--ai", "codex,opencode",
             "--no-git",
             "--no-interactive",
@@ -248,8 +248,8 @@ def test_upgrade_writes_opencode_extras_when_agent_added_post_init(tmp_path, mon
     init_result = runner.invoke(
         app,
         [
-            "init", "demo",
-            "--ai", "claude",
+            "init", "demo", "--profile", "full",
+            "--ai", "claude", "--profile", "full",
             "--no-git",
             "--no-interactive",
             "--distributor", "off",

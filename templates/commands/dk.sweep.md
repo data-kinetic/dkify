@@ -1,3 +1,9 @@
+---
+name: dk.sweep
+summary: "Orchestrated observability-driven debug loop — queries logs and metrics from Grafana/Loki/Mimir, dispatches parallel sub-agent fixes in worktrees, merges PRs, verifies zero drift. Config-driven for any project."
+profiles: [full]
+---
+
 ## User Input
 
 ```text

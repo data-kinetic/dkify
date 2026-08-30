@@ -32,7 +32,8 @@ def test_plane_commands_render_for_every_agent(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     result = runner.invoke(
-        app, ["init", "p", "--ai", ",".join(ALL_AGENTS), "--no-git", "--distributor", "off"]
+        app, ["init", "p", "--ai", ",".join(ALL_AGENTS), "--profile", "full",
+             "--no-git", "--distributor", "off"]
     )
     assert result.exit_code == 0, result.output
     for agent in ALL_AGENTS:
@@ -43,7 +44,7 @@ def test_plane_commands_render_for_every_agent(tmp_path, monkeypatch):
 
 def test_plane_block_dormant_by_default(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert "linear" not in config
     assert config["plane"]["enabled"] is False
@@ -53,7 +54,7 @@ def test_plane_block_dormant_by_default(tmp_path, monkeypatch):
 
 def test_plane_flag_enables_block(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off", "--plane"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane"])
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert config["plane"]["enabled"] is True
 
@@ -61,7 +62,7 @@ def test_plane_flag_enables_block(tmp_path, monkeypatch):
 def test_orchestrate_alias_enables_block(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off", "--orchestrate"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--orchestrate"]
     )
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert config["plane"]["enabled"] is True
@@ -69,13 +70,13 @@ def test_orchestrate_alias_enables_block(tmp_path, monkeypatch):
 
 def test_plane_memory_and_bindings_land(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     assert (tmp_path / ".dk" / "memory" / "plane.md").is_file()
 
 
 def test_no_linear_artifacts(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     # No Linear command, memory, or MCP wiring anywhere.
     integration = INTEGRATIONS["claude"]()
     assert not integration.command_path(tmp_path, "dk.linear").exists()
@@ -102,7 +103,7 @@ CONFIDENTIAL_MARKERS = (
 def test_plane_vendors_client_when_enabled(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off", "--plane"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane"]
     )
     plane_dir = tmp_path / ".dk" / "plane"
     assert (plane_dir / "plane" / "cli.py").is_file()
@@ -115,7 +116,7 @@ def test_plane_vendors_client_when_enabled(tmp_path, monkeypatch):
 
 def test_plane_client_not_vendored_without_flag(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     assert not (tmp_path / ".dk" / "plane").exists()
     # The Plane-specific scaffold assets must not leak into non-Plane projects.
     assert not (tmp_path / ".dk" / "example-populate.yaml").exists()
@@ -124,14 +125,14 @@ def test_plane_client_not_vendored_without_flag(tmp_path, monkeypatch):
 
 def test_plane_bootstrap_script_lands(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     assert (tmp_path / ".dk" / "scripts" / "bash" / "plane-bootstrap.sh").is_file()
 
 
 def test_plane_config_has_expanded_schema(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off", "--plane"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane"]
     )
     plane = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())["plane"]
     assert plane["rate_limit_per_min"] == 60
@@ -145,7 +146,7 @@ def test_plane_config_has_expanded_schema(tmp_path, monkeypatch):
 def test_plane_scaffold_assets_land_and_are_sanitized(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off", "--plane"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane"]
     )
     manifest = tmp_path / ".dk" / "integrations" / "plane" / "example-populate.yaml"
     lifecycle = tmp_path / ".dk" / "templates" / "plane-lifecycle-template.yaml"
@@ -162,7 +163,7 @@ def test_plane_scaffold_assets_land_and_are_sanitized(tmp_path, monkeypatch):
 
 def test_upgrade_plane_on_vendors_and_enables_idempotently(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     assert not (tmp_path / ".dk" / "plane").exists()
 
     result = runner.invoke(app, ["upgrade", "--plane", "on"])
@@ -180,7 +181,7 @@ def test_upgrade_plane_on_vendors_and_enables_idempotently(tmp_path, monkeypatch
 
 def test_upgrade_backfills_expanded_plane_keys(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     # Simulate an older project with a minimal plane block (pre-expansion schema).
     config_path = tmp_path / ".dk" / "config.yaml"
     config = yaml.safe_load(config_path.read_text())
@@ -198,7 +199,7 @@ def test_upgrade_backfills_expanded_plane_keys(tmp_path, monkeypatch):
 
 def test_upgrade_migrates_legacy_linear_block(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--no-git", "--distributor", "off"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     # Simulate a pre-Plane project: replace plane block with a legacy linear one.
     config_path = tmp_path / ".dk" / "config.yaml"
     config = yaml.safe_load(config_path.read_text())

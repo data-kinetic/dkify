@@ -1,3 +1,10 @@
+---
+name: dk.checklist
+summary: "Generate a pre-merge verification checklist."
+profiles: [minimal, dev, full]
+writes: ["checklists/pre-merge.md"]
+---
+
 ## User Input
 
 ```text

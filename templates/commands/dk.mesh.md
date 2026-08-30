@@ -1,5 +1,7 @@
 ---
-description: Cross-project agent-mesh coordinator. USE THIS when the user mentions the mesh, cross-project status, handoffs between DK repos, inter-project decisions, publishing status, "what are other projects doing", or resuming work that depends on another repo. Reads and writes a shared filesystem primitive (`~/.dk-mesh/` or a cloned git repo) so parallel Claude sessions across `dk-cli`, `dk-alchemy`, `dk-data-FE`, `dk-clusters`, etc. share a durable handshake. All mutations go through `dkify mesh ...` shell commands — you route intent, the CLI writes files.
+name: dk.mesh
+summary: "Cross-project agent-mesh coordinator. USE THIS when the user mentions the mesh, cross-project status, handoffs between DK repos, inter-project decisions, publishing status, \"what are other projects doing\", or resuming work that depends on another repo. Reads and writes a shared filesystem primitive (`~/.dk-mesh/` or a cloned git repo) so parallel Claude sessions across `dk-cli`, `dk-alchemy`, `dk-data-FE`, `dk-clusters`, etc. share a durable handshake. All mutations go through `dkify mesh ...` shell commands — you route intent, the CLI writes files."
+profiles: [full]
 ---
 
 ## User Input

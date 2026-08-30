@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-from dkify.agents.base import AgentIntegration
+from dkify.agents.base import command_body, AgentIntegration
 
 # goose recipes accept one parameter after a slash command; we back $ARGUMENTS
 # with a single optional `arguments` parameter (Jinja `{{ arguments }}`).
@@ -107,6 +107,7 @@ class GooseIntegration(AgentIntegration):
         return project_root / ".goosehints"
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
+        body = command_body(body)
         # goose substitutes parameters with Jinja `{{ name }}`; map dk's $ARGUMENTS
         # onto the single `arguments` parameter.
         instructions = body.replace("$ARGUMENTS", f"{{{{ {ARGUMENTS_PARAM} }}}}")

@@ -7,7 +7,7 @@ always preserved.
 
 What it does:
 
-1. Installs any missing command SKILLs from COMMANDS for each configured agent.
+1. Installs any missing command files for the project's profile, for each configured agent.
 2. Installs any missing files from SCAFFOLD_TO_MEMORY / SCAFFOLD_TO_TEMPLATES.
 3. Installs any missing helper scripts in `.dk/scripts/bash/`.
 4. Merges a default `mesh:` block into `.dk/config.yaml` if absent.
@@ -30,7 +30,6 @@ import yaml
 from rich.console import Console
 
 from dkify.scaffold.init import (
-    COMMANDS,
     DISTRIBUTOR_MEMORY_FILE,
     SCAFFOLD_TO_DK_ROOT,
     SCAFFOLD_TO_MEMORY,
@@ -211,7 +210,7 @@ def upgrade_command(
     from dkify import __version__
     from dkify.scaffold import manifest as mf
     from dkify.scaffold.artifacts import build_core_plan, build_pack_plan
-    from dkify.scaffold.refresh import Mode, Status, apply
+    from dkify.scaffold.refresh import Orphan, reconcile_dropped, Mode, Status, apply
 
     # Two flag pairs that cannot both be honoured. Rejected rather than silently resolved,
     # because either resolution is a defensible guess and guessing about `--force` is how a
@@ -414,6 +413,30 @@ def upgrade_command(
     for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
         skipped.append(o.artifact.rel)
 
+    # Commands that dropped out of the plan because the profile changed. Same rule as every
+    # other write here: removed only if the file still is what dkify wrote, reported and left
+    # alone if it was edited. Scoped to the command surface — a broader sweep would also
+    # catch files that dropped out for reasons with their own handling.
+    from dkify.agents import INTEGRATIONS as _INTEGRATIONS
+
+    command_prefixes = tuple(
+        sorted(
+            {".dk/commands/"}
+            | {
+                str(_INTEGRATIONS[a]().command_dir(project_root).relative_to(project_root)) + "/"
+                for a in agents
+                if a in _INTEGRATIONS
+            }
+        )
+    )
+    dropped = reconcile_dropped(
+        [*core_plan, *pack_plan],
+        manifest_obj,
+        project_root,
+        prefixes=command_prefixes,
+        mode=Mode.CHECK if check_only else Mode.UPGRADE,
+    )
+
     # 3a. Distributor configs (only if --distributor=on was passed OR distributor
     # was already on in config). Skipped silently otherwise.
     if install_distributor:
@@ -597,6 +620,14 @@ def upgrade_command(
         console.print(f"  [yellow]blocked[/yellow]:   {len(blocked)}")
     if local:
         console.print(f"  [dim]adopted[/dim]:   {len(local)}")
+    removed = [o for o in dropped if o.action == "removed"]
+    kept = [o for o in dropped if o.action == "kept"]
+    if removed:
+        console.print(f"  [yellow]removed[/yellow]:   {len(removed)}  [dim](left this profile)[/dim]")
+    if kept:
+        console.print(f"  [yellow]orphans[/yellow]:   {len(kept)}  [dim](left this profile but edited — kept)[/dim]")
+        for o in kept:
+            console.print(f"      [dim]{o.rel}[/dim]")
 
     if verbose:
         for p in added:

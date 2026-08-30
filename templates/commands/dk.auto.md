@@ -1,3 +1,9 @@
+---
+name: dk.auto
+summary: "Autonomously run the full DK pipeline (specify -> clarify -> plan -> tasks -> analyze) from a markdown brief, making all decisions without user input."
+profiles: [dev, full]
+---
+
 ## User Input
 
 ```text

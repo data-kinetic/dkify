@@ -1,3 +1,9 @@
+---
+name: dk.distribute
+summary: "Multi-model task dispatcher — invokes `dkify distributor run` to route tasks.md rows to LLM sub-agents (NVIDIA / OpenAI / OpenRouter) with verification gates (lint/type/test) + LLM-as-judge reviewer + auto-commit on green. Honors `[model:alias]` markers; falls back to route table."
+profiles: [dev, full]
+---
+
 ## User Input
 
 ```text

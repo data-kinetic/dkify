@@ -244,7 +244,7 @@ def test_init_writes_a_manifest(tmp_path, monkeypatch):
 
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     monkeypatch.chdir(tmp_path)
-    result = CliRunner().invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    result = CliRunner().invoke(app, ["init", "demo", "--ai", "claude", "--profile", "full", "--no-git"])
     assert result.exit_code == 0, result.output
 
     m = mf.load(tmp_path)
@@ -270,7 +270,7 @@ def test_init_with_a_pack_keeps_the_packs_manifest_rows(tmp_path, monkeypatch):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(
-        app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"]
+        app, ["init", "demo", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "cf"]
     )
     assert result.exit_code == 0, result.output
 

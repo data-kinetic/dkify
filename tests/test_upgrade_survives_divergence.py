@@ -21,7 +21,7 @@ runner = CliRunner()
 
 def _init(tmp_path: Path) -> None:
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"])
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "cf"])
     assert result.exit_code == 0, result.output
 
 

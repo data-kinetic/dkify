@@ -130,10 +130,32 @@ LESSONS_LEARNED_BODY = """\
 
 #: dk capabilities that are not `dk.*` pipeline commands but must still reach every agent.
 #: Rendered through `render_command` into each agent's native command surface, exactly like
-#: `init.COMMANDS`. One tuple per capability: (name, description, body).
+#: the command catalog. One tuple per capability: (name, description, body).
 SHARED_SKILLS: tuple[tuple[str, str, str], ...] = (
     ("lessons-learned", LESSONS_LEARNED_DESCRIPTION, LESSONS_LEARNED_BODY),
 )
+
+
+
+def command_body(text: str) -> str:
+    """The prose half of a canonical body, with its declaration removed.
+
+    Every `render_command` calls this first. `templates/commands/*.md` now carry
+    frontmatter — that frontmatter IS the command's declaration — while the Claude and
+    Codex renderers wrap the body in a frontmatter block of their own. Without this, a
+    template that declares itself produces a SKILL.md with two consecutive frontmatter
+    blocks, the second of which renders as literal body text. That was a live defect in
+    `dk.stage` and `dk.mesh`, the only two templates that carried their own block.
+
+    Core commands already arrive stripped, because the catalog splits them. This exists
+    for the paths that do not go through the catalog — pack commands, `SHARED_SKILLS`,
+    and any caller handing over raw file text — so the invariant holds for every body
+    rather than for most of them.
+    """
+    from dkify.commands import strip_frontmatter
+
+    _, body = strip_frontmatter(text)
+    return body.lstrip("\n")
 
 
 class AgentIntegration(ABC):
@@ -205,7 +227,7 @@ class AgentIntegration(ABC):
 
         WHAT THIS USED TO BE, and why it is now four lines: a hardcoded body listing 13 of the
         21 commands, mentioning no packs, overridden by no subclass, and written exactly once at
-        `init`. `dkify.scaffold.context` builds the same content from `init.COMMANDS` and the installed
+        `init`. `dkify.scaffold.context` builds the same content from the command catalog and the installed
         `pack.yaml` files instead, so it cannot fall behind, and wraps it in markers so it can be
         rewritten later without touching the prose the project added around it.
 

@@ -26,7 +26,7 @@ def _init(root: Path, monkeypatch, *args: str, ai: str = "claude") -> None:
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", str(root)], capture_output=True)
     monkeypatch.chdir(root)
-    result = runner.invoke(app, ["init", "demo", "--ai", ai, "--no-git", *args])
+    result = runner.invoke(app, ["init", "demo", "--ai", ai, "--profile", "full", "--no-git", *args])
     assert result.exit_code == 0, result.output
 
 
@@ -137,7 +137,7 @@ def test_it_flags_a_moved_project(tmp_path, monkeypatch):
     src.mkdir()
     subprocess.run(["git", "init", str(src)], capture_output=True)
     monkeypatch.chdir(src)
-    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+    runner.invoke(app, ["init", "demo", "--ai", "goose", "--profile", "full", "--no-git"])
     dst = tmp_path / "after"
     shutil.move(str(src), str(dst))
     monkeypatch.chdir(dst)
@@ -152,7 +152,7 @@ def test_fix_repairs_a_moved_project(tmp_path, monkeypatch):
     src.mkdir()
     subprocess.run(["git", "init", str(src)], capture_output=True)
     monkeypatch.chdir(src)
-    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+    runner.invoke(app, ["init", "demo", "--ai", "goose", "--profile", "full", "--no-git"])
     dst = tmp_path / "after"
     shutil.move(str(src), str(dst))
     monkeypatch.chdir(dst)

@@ -43,7 +43,7 @@ def project(tmp_path, templates, monkeypatch):
     root.mkdir()
     subprocess.run(["git", "init", str(root)], capture_output=True)
     monkeypatch.chdir(root)
-    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    result = runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "claude", "--profile", "full", "--no-git"])
     assert result.exit_code == 0, result.output
     # init does not yet write the manifest (that is a later change); adopt so these tests
     # exercise the steady state rather than the migration. The migration has its own tests.
@@ -114,14 +114,15 @@ def test_a_user_who_made_the_same_edit_stops_being_asked(project, templates):
     rendered file, because "the same edit" has to mean byte-identical — appending to the
     output misses the renderer's own trailing newline and is a genuine difference.
     """
-    from dkify.scaffold.init import COMMANDS
     from dkify.agents.claude import ClaudeIntegration
+    from dkify.commands import load_catalog
 
     _move_template(templates)
-    description = dict(COMMANDS)["dk.plan"]
-    would_write = ClaudeIntegration().render_command(
-        "dk.plan", description, (templates / "commands" / "dk.plan.md").read_text()
-    )
+    # Through the catalog, not by hand: "the same edit" means byte-identical to what the
+    # CLI would write, and the CLI renders the frontmatter-stripped body the catalog gives
+    # it — not the raw file text.
+    spec = next(s for s in load_catalog(templates) if s.name == "dk.plan")
+    would_write = ClaudeIntegration().render_command("dk.plan", spec.summary, spec.body)
     (project / PLAN_SKILL).write_text(would_write)  # the same edit, arrived at by hand
 
     result = runner.invoke(app, ["upgrade"])
@@ -255,7 +256,7 @@ def test_a_project_with_no_manifest_reports_divergent_files_as_untracked(tmp_pat
     root.mkdir()
     subprocess.run(["git", "init", str(root)], capture_output=True)
     monkeypatch.chdir(root)
-    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "claude", "--profile", "full", "--no-git"])
     mf.manifest_path(root).unlink(missing_ok=True)
 
     (root / PLAN_SKILL).write_text("hand-edited before manifests existed\n")
@@ -275,7 +276,7 @@ def test_a_project_with_no_manifest_silently_seeds_the_identical_files(tmp_path,
     root.mkdir()
     subprocess.run(["git", "init", str(root)], capture_output=True)
     monkeypatch.chdir(root)
-    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "claude", "--profile", "full", "--no-git"])
     mf.manifest_path(root).unlink(missing_ok=True)
 
     result = runner.invoke(app, ["upgrade"])
@@ -295,7 +296,7 @@ def test_adopt_records_the_template_hash_so_the_next_change_conflicts(tmp_path, 
     root.mkdir()
     subprocess.run(["git", "init", str(root)], capture_output=True)
     monkeypatch.chdir(root)
-    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "claude", "--profile", "full", "--no-git"])
     mf.manifest_path(root).unlink(missing_ok=True)
 
     mine = "hand-edited before manifests existed\n"
@@ -363,7 +364,7 @@ def test_check_writes_nothing_with_packs_and_several_agents(tmp_path, templates,
     subprocess.run(["git", "init", str(root)], capture_output=True)
     monkeypatch.chdir(root)
     result = runner.invoke(
-        app, ["init", "demo", "--ai", "claude,goose,codex", "--no-git", "--packs", "cf"]
+        app, ["init", "demo", "--profile", "full", "--ai", "claude,goose,codex", "--no-git", "--packs", "cf"]
     )
     assert result.exit_code == 0, result.output
     runner.invoke(app, ["upgrade", "--adopt"])
@@ -380,7 +381,7 @@ def test_check_does_not_vendor_a_diverged_runtime_base(tmp_path, templates, monk
     root.mkdir()
     subprocess.run(["git", "init", str(root)], capture_output=True)
     monkeypatch.chdir(root)
-    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"])
+    runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "cf"])
     runner.invoke(app, ["upgrade", "--adopt"])
 
     orphan = root / ".dk" / "runtime-base" / "dk_runtime" / "connectors" / "acme.py"

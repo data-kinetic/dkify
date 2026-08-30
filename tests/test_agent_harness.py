@@ -34,7 +34,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify import services as svc
-from dkify.scaffold.init import COMMANDS
+from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
 
 # Reused fixtures/helpers from the existing suite (tests/ is a package).
@@ -73,7 +73,7 @@ def test_agent_scaffolds_and_checks(agent, tmp_path, monkeypatch):
 
     result = runner.invoke(
         app,
-        ["init", "proj", "--ai", agent, "--no-git", "--no-interactive", "--distributor", "off"],
+        ["init", "proj", "--profile", "full", "--ai", agent, "--profile", "full", "--no-git", "--no-interactive", "--distributor", "off"],
     )
     assert result.exit_code == 0, result.output
 
@@ -103,7 +103,7 @@ def test_agent_pack_and_shared_services(agent, tmp_path, monkeypatch):
 
     result = runner.invoke(
         app,
-        ["init", "proj", "--ai", agent, "--no-git", "--no-interactive",
+        ["init", "proj", "--profile", "full", "--ai", agent, "--profile", "full", "--no-git", "--no-interactive",
          "--distributor", "off", "--packs", "demo"],
     )
     assert result.exit_code == 0, result.output
@@ -159,7 +159,7 @@ def test_agents_share_one_services_state(tmp_path, monkeypatch):
         name = f"proj-{agent}"
         init = runner.invoke(
             app,
-            ["init", name, "--ai", agent, "--no-git", "--no-interactive",
+            ["init", name, "--ai", agent, "--profile", "full", "--no-git", "--no-interactive",
              "--distributor", "off", "--packs", "demo"],
         )
         assert init.exit_code == 0, init.output

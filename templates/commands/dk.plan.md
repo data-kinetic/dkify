@@ -1,3 +1,11 @@
+---
+name: dk.plan
+summary: "Create a technical implementation plan from a specification."
+profiles: [minimal, dev, full]
+stage: plan
+writes: ["plan.md", "research.md", "data-model.md", "contracts/"]
+---
+
 ## User Input
 
 ```text

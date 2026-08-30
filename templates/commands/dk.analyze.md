@@ -1,3 +1,10 @@
+---
+name: dk.analyze
+summary: "Cross-artifact consistency audit for specs, plans, and tasks."
+profiles: [dev, full]
+stage: analyze
+---
+
 ## User Input
 
 ```text

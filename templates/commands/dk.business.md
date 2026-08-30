@@ -1,3 +1,9 @@
+---
+name: dk.business
+summary: "Cross-service adapter layer for the Plane PM hub — owns the MCP I/O for HubSpot/GitHub/Google/Slack and projects their state into Plane. Modes: sync crm | sync eng | sync comms | sync marketing | notify | react | sync all | status. Opt-in (plane.enabled + integrations.enabled)."
+profiles: [full]
+---
+
 ## User Input
 
 ```text

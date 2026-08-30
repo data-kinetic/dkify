@@ -24,7 +24,7 @@ def _rules() -> list[str]:
 
 
 def _init(tmp_path: Path, *extra: str) -> None:
-    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", *extra])
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--profile", "full", "--no-git", *extra])
 
 
 def test_every_rule_lands_in_the_gitignore(tmp_path, monkeypatch):

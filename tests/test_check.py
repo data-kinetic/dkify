@@ -24,7 +24,7 @@ def test_check_after_init(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0
     assert "checks passed" in result.output
@@ -34,7 +34,7 @@ def test_check_verbose(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
     result = runner.invoke(app, ["check", "--verbose"])
     assert result.exit_code == 0
     assert "OK" in result.output
@@ -48,7 +48,7 @@ def test_check_flags_stale_mesh_project(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     runner.invoke(app, [
-        "init", "test-project", "--ai", "claude", "--no-git",
+        "init", "test-project", "--ai", "claude", "--profile", "full", "--no-git",
         "--no-interactive", "--mesh-mode", "on-local",
     ])
 
@@ -68,7 +68,7 @@ def test_check_ok_when_mesh_off(tmp_path, monkeypatch):
     """Default mesh.mode=off produces no mesh lines in check output."""
     monkeypatch.chdir(tmp_path)
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     r = runner.invoke(app, ["check"])
     assert "STALE" not in r.output
@@ -85,7 +85,7 @@ def test_check_finds_a_nested_layout_pack(tmp_path, monkeypatch):
     """
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
-    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"])
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "cf"])
 
     # `init` now creates `.dk/packs/`, so the pack is born nested and there is nothing to
     # migrate. This block used to rename `.dk-cf/` here, "exactly as the real consolidation
@@ -107,7 +107,7 @@ def test_check_reports_a_pack_in_both_layouts_without_crashing(tmp_path, monkeyp
     """`pack_dir` refuses to guess between two copies; `check` must surface that, not raise."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
-    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"])
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--profile", "full", "--no-git", "--packs", "cf"])
 
     # `init` installs nested now, so the *second* copy is the legacy sibling. (This used to
     # plant the nested copy alongside an init that produced a sibling — same half-migrated

@@ -19,7 +19,7 @@ def test_init_creates_dk_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    result = runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    result = runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
     assert result.exit_code == 0
 
     dk_dir = tmp_path / ".dk"
@@ -46,7 +46,7 @@ def test_init_creates_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "my-app", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "my-app", "--ai", "claude", "--profile", "full", "--no-git"])
 
     config_path = tmp_path / ".dk" / "config.yaml"
     with open(config_path) as f:
@@ -69,7 +69,7 @@ def test_init_claude_creates_skills(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     skills_dir = tmp_path / ".claude" / "skills"
     assert skills_dir.is_dir()
@@ -94,7 +94,7 @@ def test_init_gemini_creates_toml(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "gemini", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "gemini", "--profile", "full", "--no-git"])
 
     commands_dir = tmp_path / ".gemini" / "commands"
     assert commands_dir.is_dir()
@@ -113,7 +113,7 @@ def test_init_memory_system(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     memory_dir = tmp_path / ".dk" / "memory"
     assert memory_dir.is_dir()
@@ -153,7 +153,7 @@ def test_init_scripts_are_executable(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     scripts_dir = tmp_path / ".dk" / "scripts" / "bash"
     for script in scripts_dir.glob("*.sh"):
@@ -164,8 +164,8 @@ def test_init_refuses_without_force(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
-    result = runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    result = runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
     assert result.exit_code == 1
 
 
@@ -173,8 +173,8 @@ def test_init_force_overwrites(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
-    result = runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git", "--force"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    result = runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--force"])
     assert result.exit_code == 0
 
 
@@ -188,7 +188,7 @@ def test_init_scaffolds_principles(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     principles = tmp_path / ".dk" / "memory" / "principles.md"
     assert principles.is_file()
@@ -216,7 +216,7 @@ def test_init_claude_settings_uses_nested_hooks_schema(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     import json
     settings_path = tmp_path / ".claude" / "settings.json"
@@ -238,7 +238,7 @@ def test_init_scaffolds_contract_and_bug_templates(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     templates_dir = tmp_path / ".dk" / "templates"
     expected = [
@@ -340,7 +340,7 @@ def test_init_scaffolds_lessons_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     lessons = tmp_path / ".dk" / "memory" / "lessons.md"
     assert lessons.is_file()
@@ -352,7 +352,7 @@ def test_init_creates_plans_and_bugs_dirs(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     plans_dir = tmp_path / ".dk" / "plans"
     bugs_dir = tmp_path / ".dk" / "bugs"
@@ -372,7 +372,7 @@ def test_init_scaffolds_sweep_command_and_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     # Command file generated for all agents
     sweep_skill = tmp_path / ".claude" / "skills" / "dk.sweep" / "SKILL.md"
@@ -421,7 +421,7 @@ def test_init_principles_references_dk_locations(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     principles = (tmp_path / ".dk" / "memory" / "principles.md").read_text()
     assert ".dk/plans/" in principles
@@ -464,7 +464,7 @@ def test_init_installs_dk_blk_png_to_dk_dir(tmp_path, monkeypatch):
         dk_dir = tmp_path / ".dk"
         if dk_dir.exists():
             subprocess.run(["rm", "-rf", str(dk_dir)], check=True)
-        runner.invoke(app, ["init", "test-project", "--ai", agent, "--no-git", "--force"])
+        runner.invoke(app, ["init", "test-project", "--ai", agent, "--profile", "full", "--no-git", "--force"])
 
         asset = dk_dir / "dk-blk.png"
         assert asset.is_file(), f"Missing .dk/dk-blk.png for agent {agent}"
@@ -476,7 +476,7 @@ def test_init_claude_installs_dk_blk_png(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     asset = tmp_path / ".claude" / "dk-blk.png"
     assert asset.is_file()
@@ -488,7 +488,7 @@ def test_init_non_claude_skips_claude_avatar(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "gemini", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "gemini", "--profile", "full", "--no-git"])
 
     assert not (tmp_path / ".claude" / "dk-blk.png").exists()
 
@@ -498,7 +498,7 @@ def test_init_installs_attribution_memory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     attribution = tmp_path / ".dk" / "memory" / "attribution.md"
     assert attribution.is_file()
@@ -513,7 +513,7 @@ def test_init_principles_enforces_dkify_attribution(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     principles = (tmp_path / ".dk" / "memory" / "principles.md").read_text()
     assert "Buy the ticket. Take the ride." in principles
@@ -525,7 +525,7 @@ def test_init_dk_sweep_has_dkify_trailer_not_claude(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     sweep = (tmp_path / ".claude" / "skills" / "dk.sweep" / "SKILL.md").read_text()
     assert "Co-Authored-By: Claude" not in sweep
@@ -538,7 +538,7 @@ def test_init_installs_mesh_memory_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     mesh_md = tmp_path / ".dk" / "memory" / "mesh.md"
     assert mesh_md.is_file()
@@ -552,7 +552,7 @@ def test_init_installs_mesh_scripts(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     scripts_dir = tmp_path / ".dk" / "scripts" / "bash"
     brief = scripts_dir / "mesh-status-brief.sh"
@@ -569,7 +569,7 @@ def test_init_default_mesh_config_is_off(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "my-app", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "my-app", "--ai", "claude", "--profile", "full", "--no-git"])
 
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert "mesh" in config
@@ -594,7 +594,7 @@ def test_interactive_prompt_names_the_configured_default_remote_not_one_org(tmp_
 
     result = runner.invoke(
         app,
-        ["init", "my-app", "--ai", "claude", "--no-git", "--interactive",
+        ["init", "my-app", "--ai", "claude", "--profile", "full", "--no-git", "--interactive",
          "--mesh-default-remote", "https://example.invalid/team/coordinator.git"],
         input="off\noff\n\n",
     )
@@ -619,7 +619,7 @@ def test_init_writes_every_key_mesh_config_reads(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "my-app", "--ai", "claude", "--no-git", "--no-interactive"])
+    runner.invoke(app, ["init", "my-app", "--ai", "claude", "--profile", "full", "--no-git", "--no-interactive"])
 
     mesh = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())["mesh"]
     # Null, not the shipped URL: null means "track whatever this dkify ships".
@@ -640,7 +640,7 @@ def test_init_mesh_key_flags_land_in_the_config(tmp_path, monkeypatch):
     _git_init(tmp_path)
 
     runner.invoke(app, [
-        "init", "my-app", "--ai", "claude", "--no-git", "--no-interactive",
+        "init", "my-app", "--ai", "claude", "--profile", "full", "--no-git", "--no-interactive",
         "--mesh-default-remote", "https://example.invalid/team/coordinator.git",
         "--mesh-read-only",
         "--mesh-handoff-expiry-days", "7",
@@ -667,7 +667,7 @@ def test_read_only_is_a_flag_not_a_fifth_mesh_mode(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     runner.invoke(app, [
-        "init", "my-app", "--ai", "claude", "--no-git", "--no-interactive",
+        "init", "my-app", "--ai", "claude", "--profile", "full", "--no-git", "--no-interactive",
         "--mesh-mode", "on-local", "--mesh-read-only",
     ])
     mesh = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())["mesh"]
@@ -681,7 +681,7 @@ def test_init_accepts_mesh_mode_flag(tmp_path, monkeypatch):
     _git_init(tmp_path)
 
     runner.invoke(app, [
-        "init", "my-app", "--ai", "claude", "--no-git",
+        "init", "my-app", "--ai", "claude", "--profile", "full", "--no-git",
         "--no-interactive", "--mesh-mode", "on-local", "--mesh-tag", "tumeke",
     ])
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
@@ -695,7 +695,7 @@ def test_init_gh_custom_requires_remote(tmp_path, monkeypatch):
     _git_init(tmp_path)
 
     result = runner.invoke(app, [
-        "init", "my-app", "--ai", "claude", "--no-git",
+        "init", "my-app", "--ai", "claude", "--profile", "full", "--no-git",
         "--no-interactive", "--mesh-mode", "on-gh-custom",
     ])
     assert result.exit_code != 0
@@ -707,7 +707,7 @@ def test_init_installs_dk_mesh_skill(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     skill = tmp_path / ".claude" / "skills" / "dk.mesh" / "SKILL.md"
     assert skill.is_file()
@@ -724,7 +724,7 @@ def test_init_no_session_start_hook_when_mesh_flag_false(tmp_path, monkeypatch):
     _git_init(tmp_path)
 
     runner.invoke(app, [
-        "init", "test-project", "--ai", "claude", "--no-git",
+        "init", "test-project", "--ai", "claude", "--profile", "full", "--no-git",
         "--no-interactive", "--distributor", "off",
     ])
 
@@ -741,7 +741,7 @@ def test_session_start_hook_added_when_mesh_enabled(tmp_path, monkeypatch):
     _git_init(tmp_path)
 
     runner.invoke(app, [
-        "init", "test-project", "--ai", "claude", "--no-git",
+        "init", "test-project", "--ai", "claude", "--profile", "full", "--no-git",
         "--no-interactive", "--mesh-mode", "on-local",
     ])
 

@@ -18,7 +18,7 @@ def _git_init(path: Path) -> None:
 
 def _init_project(tmp_path: Path) -> None:
     _git_init(tmp_path)
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
 
 def test_upgrade_requires_existing_dk(tmp_path, monkeypatch):

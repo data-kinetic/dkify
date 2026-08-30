@@ -1,5 +1,9 @@
 ---
-description: Group a big tasks.md into atomic, PR-sized stages with entry/exit gates, and maintain a stage-status.md checkpoint file across sessions. USE THIS when the user mentions stages, checkpoints, multi-stage rollouts, resumable execution, "how do I chunk this into PRs", atomic commits, staged delivery, or is resuming a half-done feature. Runs between /dk.tasks and /dk.implement. Writes .dk/specs/<feature>/stage-status.md.
+name: dk.stage
+summary: "Group a big tasks.md into atomic, PR-sized stages with entry/exit gates, and maintain a stage-status.md checkpoint file across sessions. USE THIS when the user mentions stages, checkpoints, multi-stage rollouts, resumable execution, \"how do I chunk this into PRs\", atomic commits, staged delivery, or is resuming a half-done feature. Runs between /dk.tasks and /dk.implement. Writes .dk/specs/<feature>/stage-status.md."
+profiles: [dev, full]
+stage: stage
+writes: ["stage-status.md"]
 ---
 
 ## User Input
