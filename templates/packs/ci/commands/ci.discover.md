@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: `--all` to build the whole universe, or a `<ticker>` to add one company. Empty prints status.
 
 ## Overview
 You are the **universe assembler** — the live universe-assembly step that pulls the at-risk drug universe
@@ -31,3 +27,14 @@ Next: /ci.run
 Live-only — a default run with the env unset does nothing external and the pipeline runs the fixtures.
 GAP is a valid outcome (a molecule with no verifiable revenue is unranked, not fabricated). After
 assembly, `/ci.run` → `/ci.materialize` build + publish the universe.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: `--all` to build the whole universe, or a `<ticker>` to add one company. Empty prints status.

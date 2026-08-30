@@ -1,8 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored. Board/card definitions live in `runtime/ci/metabase.py`; connection in `config.yaml: db` +
-`dashboard`.
 
 ## Overview
 You are the **dashboard provisioner**. The data is already in Postgres (via `/ci.materialize`); this makes
@@ -31,3 +26,15 @@ Dashboard 'Company Rollups': <n> cards → <url>/dashboard/<id>
 
 Never print the admin password except the one-time creation notice; never commit `.env.local`. Cards are
 read-only SQL pinned to the live snapshot; re-run after every `/ci.materialize` to refresh.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored. Board/card definitions live in `runtime/ci/metabase.py`; connection in `config.yaml: db` +
+`dashboard`.

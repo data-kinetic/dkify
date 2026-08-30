@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: a subcommand — `discover` (default), `edgar`, `portfolio`, or `orangebook` — plus a `<TICKER>`.
 
 ## Overview
 You are the **live acquisition runner**. `ci acquire` pulls facts from the real external sources — SEC
@@ -35,3 +31,14 @@ Next: re-run the consuming stages + /ci.materialize  (pins are invisible until m
 
 Never widen concurrency per-script (SEC rate-limits bursts); the cap is central. GAP is a valid outcome.
 A fetched fact changes nothing the dashboard serves until the consuming stages + `/ci.materialize` re-run.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: a subcommand — `discover` (default), `edgar`, `portfolio`, or `orangebook` — plus a `<TICKER>`.

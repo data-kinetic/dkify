@@ -4,12 +4,6 @@ summary: "Build and query the feature's dependency graph — safe parallel waves
 profiles: [dev, full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
 ## Principles
 
 Read `.dk/memory/principles.md` before acting. All output must honor the project's
@@ -27,7 +21,7 @@ files the project already writes. You choose the question and read the answer.
 
 ## Modes
 
-The first token of `$ARGUMENTS` selects a mode. Default is `build` then `waves`.
+The first token of the user input selects a mode. Default is `build` then `waves`.
 
 | mode | command | when |
 |---|---|---|
@@ -80,3 +74,17 @@ The graph reads two things out of `tasks.md`, both already in the template:
 Report the command run, its output, and one line on what it means for the next step —
 usually `/dk.swarm` (waves), `/dk.implement` (ready, blast radius) or `/dk.analyze`
 (cycles, orphans).
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```

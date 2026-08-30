@@ -4,22 +4,6 @@ summary: "Orchestrated observability-driven debug loop — queries logs and metr
 profiles: [full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty). The user may specify:
-
-- A specific service or component to focus on (e.g., "platform-api", "probe-service")
-- A specific issue to investigate (e.g., "structlog crash", "500 errors")
-- A time range (e.g., "last hour", "last 24h") — default from config
-- Additional context files to read
-- Whether to auto-merge or wait for approval
-
-If no input, run a full sweep across all services listed in `.dk/debug-sweep-config.json`.
-
 ## Principles
 
 Read `.dk/memory/principles.md` before acting. All output must honor the project's principles: **simple, complete, senior**.
@@ -283,3 +267,27 @@ curl -s -H "Authorization: Bearer $GRAFANA_API_KEY" \
 - **No silent failures** — every error is logged and surfaced in the report
 - **Hard stop on zero-drift failure** — if verification fails after a merge, halt and ask user
 - **Respect `execution.max_iterations`** — no infinite loops
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty). The user may specify:
+
+- A specific service or component to focus on (e.g., "platform-api", "probe-service")
+- A specific issue to investigate (e.g., "structlog crash", "500 errors")
+- A time range (e.g., "last hour", "last 24h") — default from config
+- Additional context files to read
+- Whether to auto-merge or wait for approval
+
+If no input, run a full sweep across all services listed in `.dk/debug-sweep-config.json`.

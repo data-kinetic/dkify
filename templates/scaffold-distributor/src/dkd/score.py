@@ -136,5 +136,21 @@ def candidates_for_kind(
 
 
 def load_default_prices(repo_root: Path) -> dict[str, PriceRow]:
-    """Load .dk/distributor/prices.yaml (best-effort; empty dict if missing)."""
+    """The project's price table, best-effort — an empty dict if there isn't one.
+
+    `.dk/prices.yaml` FIRST, and this is the fix rather than an ordering preference. Two
+    price tables used to ship: this one read `.dk/distributor/prices.yaml`, while
+    `dkify distributor status`, `check` and `run --estimate` all read `.dk/prices.yaml`
+    and `dkify distributor sync-models` stamped `_meta.last_synced` into it. So the file
+    a person maintained and the file the executor costed runs against were different
+    files, and nothing said so — the freshness warning was about a table nobody priced
+    with.
+
+    The vendored path stays as a fallback for a project that somehow has only that one.
+    Matches `dkify.distributor.prices_path`, deliberately: two readers disagreeing about
+    which file wins is how this started.
+    """
+    configured = repo_root / ".dk" / "prices.yaml"
+    if configured.is_file():
+        return load_prices(configured)
     return load_prices(repo_root / ".dk" / "distributor" / "prices.yaml")

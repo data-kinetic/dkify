@@ -1,9 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: a stage id (e.g. `06`) to run one stage, `all` (default) for the full DAG, `--resume` to
-continue at the first non-✅ stage, or `rerank` to re-derive the ranking only. (The anti-fabrication
-self-test is the SEPARATE top-level verb `ci selftest`, not `ci run selftest`.)
 
 ## Overview
 You are the **deterministic pipeline runner**. Build the cited World Model stage-by-stage —
@@ -31,3 +25,16 @@ Next: /ci.acquire (agentic enrichments) → /ci.materialize
 
 Deterministic, no network — never reach outside a stage's grant. A second gate fail halts the DAG; fix
 the offending stage rather than re-invoking blindly. State persists, so fix-then-`--resume` continues.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: a stage id (e.g. `06`) to run one stage, `all` (default) for the full DAG, `--resume` to
+continue at the first non-✅ stage, or `rerank` to re-derive the ranking only. (The anti-fabrication
+self-test is the SEPARATE top-level verb `ci selftest`, not `ci run selftest`.)

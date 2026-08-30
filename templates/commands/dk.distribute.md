@@ -4,14 +4,6 @@ summary: "Multi-model task dispatcher — invokes `dkify distributor run` to rou
 profiles: [dev, full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Principles
 
 Read `.dk/memory/principles.md` and `.dk/memory/distributor.md` before acting. All output must honor the project's principles: **simple, complete, senior**. The dispatcher's commit identity and trailer block are non-negotiable.
@@ -80,3 +72,19 @@ Do the work in-session when:
 - Model registry: `.dk/distributor.yaml`
 - Telemetry: `.dk/telemetry/runs/<run_id>.json`
 - Active tags: see `.dk/memory/tags.md` "Distributor preset" block.
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

@@ -4,16 +4,6 @@ summary: "Cross-service adapter layer for the Plane PM hub — owns the MCP I/O 
 profiles: [full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-First token = mode: `sync crm` | `sync eng` | `sync comms` | `sync marketing` |
-`notify` | `react` | `sync all` | `status`. Every mode accepts `--dry-run` (read-only).
-Default mode: `status`.
-
 ## Principles
 
 Read `.dk/memory/principles.md` and `.dk/memory/plane.md`. Honor **simple, complete,
@@ -62,3 +52,21 @@ write endpoints, all `sync *` flows run in **report / dry-run** mode only — su
 - `--dry-run` and the write-gate both mutate nothing. Read-only by default for every
   external service. Idempotent (link-table keyed). Secrets in env / delegated MCP auth
   only. Fail closed on unresolved bindings. Check `.dk/extensions.yml` for hooks.
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+First token = mode: `sync crm` | `sync eng` | `sync comms` | `sync marketing` |
+`notify` | `react` | `sync all` | `status`. Every mode accepts `--dry-run` (read-only).
+Default mode: `status`.

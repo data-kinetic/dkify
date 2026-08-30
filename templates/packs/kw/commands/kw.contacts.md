@@ -1,10 +1,3 @@
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-Ignored (always rebuilds the full list).
 
 ## Principles
 
@@ -39,3 +32,17 @@ Written: outputs/<contacts-area>/contacts.md, contacts.csv
 
 Next: /kw.comms (or /kw.comms <slug> to focus one contact)
 ```
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+Ignored (always rebuilds the full list).

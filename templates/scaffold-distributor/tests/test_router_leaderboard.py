@@ -43,9 +43,15 @@ def _score_row(
     n: int,
     pass_rate: float,
     cost: float | None = None,
+    latency: float = 0.0,
 ) -> _ScoreLikeFixture:
     return _ScoreLikeFixture(
-        alias=alias, kind=kind, n=n, pass_rate=pass_rate, mean_cost_usd=cost
+        alias=alias,
+        kind=kind,
+        n=n,
+        pass_rate=pass_rate,
+        mean_cost_usd=cost,
+        mean_latency_s=latency,
     )
 
 
@@ -174,3 +180,81 @@ def test_unknown_kind_excluded_from_leaderboard_decisions() -> None:
 def test_invalid_routing_mode_rejected() -> None:
     with pytest.raises(Exception, match=r"routing\.mode"):
         _config(mode="bogus")
+
+
+# ---------- cost_preference means three different things ----------
+#
+# `fastest` and `balanced` both returned the same sort — highest pass rate, nothing else —
+# under a comment reading "for v1". A key with three values and two behaviours is a key
+# that lies to whoever sets it, so each of these pins a DIFFERENT winner from one table.
+
+
+def _three_way_table() -> dict[tuple[str, str], _ScoreLikeFixture]:
+    """One table where each preference has a different right answer.
+
+      cheap-slow    cheapest per call, worst latency, and it fails half the time
+      quick-dear    fastest, and the most expensive
+      middling      neither, but the best cost per SUCCESSFUL run
+
+    The margins are deliberately narrow. A first draft of this fixture priced `middling`
+    at 0.020 against `cheap-slow` at 0.010/0.50 — which is 0.0211 versus 0.020 per
+    success, so `cheap-slow` won `balanced` too and the test was asserting the wrong
+    answer rather than catching a wrong sort.
+    """
+    return {
+        ("cheap-slow", "code"): _score_row(
+            "cheap-slow", "code", n=10, pass_rate=0.50, cost=0.010, latency=90.0
+        ),   # 0.0200 per success
+        ("quick-dear", "code"): _score_row(
+            "quick-dear", "code", n=10, pass_rate=0.90, cost=0.500, latency=5.0
+        ),   # 0.5556 per success
+        ("middling", "code"): _score_row(
+            "middling", "code", n=10, pass_rate=0.95, cost=0.012, latency=30.0
+        ),   # 0.0126 per success
+    }
+
+
+def _resolve_with(pref: str) -> str:
+    raw = yaml.safe_load((REPO_ROOT / ".dk" / "distributor.yaml").read_text())
+    raw["routes"]["by_task_kind"]["code"] = "cheap-slow"
+    raw["routing"] = {
+        "mode": "hybrid",
+        "cold_start_min_runs": 5,
+        "pass_rate_floor": 0.40,
+        "cost_preference": pref,
+    }
+    # Registered so `resolve` does not filter them out as retired aliases. One
+    # `family:` tag each is required by the registry, and they differ so a reviewer
+    # could never end up in the same family as its implementer ([FAMLY]).
+    for alias in ("cheap-slow", "quick-dear", "middling"):
+        raw.setdefault("models", {})[alias] = {
+            "provider": "nvidia",
+            "id": f"vendor/{alias}",
+            "tags": ["code", f"family:{alias}"],
+        }
+    cfg = DistributorConfig.from_dict(raw)
+    return resolve(_task(), cfg, score_table=_three_way_table()).alias
+
+
+def test_cheapest_picks_the_cheapest() -> None:
+    assert _resolve_with("cheapest") == "cheap-slow"
+
+
+def test_fastest_picks_the_fastest() -> None:
+    """Not "the highest pass rate", which is what it used to return."""
+    assert _resolve_with("fastest") == "quick-dear"
+
+
+def test_balanced_picks_the_best_cost_per_success() -> None:
+    """0.012/0.95 = 0.0126 beats 0.010/0.50 = 0.020 and 0.500/0.90 = 0.556.
+
+    A model at half the price that fails twice as often costs the same and takes twice as
+    long, which is why the denominator is the pass rate rather than nothing.
+    """
+    assert _resolve_with("balanced") == "middling"
+
+
+def test_the_three_preferences_do_not_all_agree() -> None:
+    """The regression guard. Two of these returning the same alias is how it shipped."""
+    picks = {p: _resolve_with(p) for p in ("cheapest", "fastest", "balanced")}
+    assert len(set(picks.values())) == 3, picks

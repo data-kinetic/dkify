@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: a scenario id (`conservative` | `base` | `aggressive`). Empty = the recommended (base).
 
 ## Overview
 You are the **growth modeler**. Build the bottoms-up growth / ARR model (segment mix × pricing) phased to
@@ -27,3 +23,14 @@ Next: /gtm.unitecon (or /gtm.valuation, /gtm.memo)
 
 ARR builds from pipeline × pricing × scenario — never a number reverse-engineered to a valuation. Label
 modeled vs actual (CRM) distinctly.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: a scenario id (`conservative` | `base` | `aggressive`). Empty = the recommended (base).

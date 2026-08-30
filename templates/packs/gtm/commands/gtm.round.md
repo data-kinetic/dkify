@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored. Options + cost assumptions live in `config.yaml: round`.
 
 ## Overview
 You are the **round modeller**. A bottoms-up Base case can be a full ~10× NTM-ARR price at the current
@@ -28,3 +24,14 @@ Next: /gtm.memo
 
 Round terms are the founder's call — model, recommend, don't decide. Keep `round.founder_pct_pre` in sync
 with the cap-table pro-forma. Entry multiples are on the Base case's NTM (M12) and M24 ARR.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored. Options + cost assumptions live in `config.yaml: round`.

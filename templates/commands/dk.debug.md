@@ -4,14 +4,6 @@ summary: "End-to-end app audit — health checks, route discovery, user story ge
 profiles: [dev, full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Phase 0: Config Generation
 
 **FIRST**: Check if `.dk/debug-e2e-config.json` exists at the project root.
@@ -94,7 +86,7 @@ Config generated → .dk/debug-e2e-config.json
   Environments: <list of env names>
 ```
 
-Ask the user to confirm or adjust before proceeding. If `$ARGUMENTS` contains `--auto`, skip confirmation and proceed immediately.
+Ask the user to confirm or adjust before proceeding. If the user input contains `--auto`, skip confirmation and proceed immediately.
 
 ### Config Schema Reference
 
@@ -138,7 +130,7 @@ Ask the user to confirm or adjust before proceeding. If `$ARGUMENTS` contains `-
 
 ## Argument Parsing
 
-Parse `$ARGUMENTS` to extract:
+Parse the user input to extract:
 
 - **`--env <name>`** (optional): Environment to test — must match a key in `CONFIG.deployment.environments`. Defaults to `CONFIG.deployment.default_environment`.
 - **Email**: Any argument containing `@` (e.g., `nick@example.com`)
@@ -565,3 +557,19 @@ rm -f .dk/debug-e2e-state.json
 - **Auth sign-in changes**: `take_snapshot` to inspect DOM, adapt selectors dynamically.
 - **Rate limits**: Pause 60s and retry on `gh issue create` rate limits.
 - **Service unreachable**: Mark as unhealthy, skip routes for that service, file a bug issue for the outage.
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

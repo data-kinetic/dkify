@@ -1,60 +1,11 @@
-# Per-alias pricing for telemetry cost estimates.
+# NOT THE PRICE TABLE. It lives at `.dk/prices.yaml`, which `dkify init` seeds and
+# `dkify distributor sync-models` maintains.
 #
-# Units: USD per 1,000,000 tokens.
-# `last_verified`: ISO date the row was confirmed against the provider's pricing page.
-# Rows older than 30 days are flagged with `~$est` in `dkd report`.
+# A second table used to live here, and `dkd`'s own loader read it — so the file
+# a person kept up to date and the file the executor costed runs against were
+# different files, drifting apart, with a freshness warning attached to the wrong one.
 #
-# These are approximate market rates as of the verification date. Refresh
-# against build.nvidia.com pricing and platform.openai.com/pricing whenever
-# `dkd report` flags rows as stale. NVIDIA does not expose unit prices via
-# API, so the only way to keep this fresh is manual review.
-
-deepseek-pro:
-  prompt_per_mtok: 0.55
-  completion_per_mtok: 2.19
-  thinking_per_mtok: 2.19
-  last_verified: 2026-04-30
-
-deepseek-flash:
-  prompt_per_mtok: 0.14
-  completion_per_mtok: 0.55
-  thinking_per_mtok: 0.0
-  last_verified: 2026-04-30
-
-qwen-coder-480b:
-  prompt_per_mtok: 0.90
-  completion_per_mtok: 1.80
-  thinking_per_mtok: 0.0
-  last_verified: 2026-04-30
-
-qwen3-next-thinking:
-  prompt_per_mtok: 0.40
-  completion_per_mtok: 1.20
-  thinking_per_mtok: 1.20
-  last_verified: 2026-04-30
-
-qwen-3.5-122b:
-  prompt_per_mtok: 0.30
-  completion_per_mtok: 0.90
-  thinking_per_mtok: 0.0
-  last_verified: 2026-04-30
-
-glm-5.1:
-  prompt_per_mtok: 0.50
-  completion_per_mtok: 1.50
-  thinking_per_mtok: 1.50
-  last_verified: 2026-04-30
-
-# OpenAI reviewer pricing tracks platform.openai.com/pricing
-gpt-5.4-reviewer:
-  prompt_per_mtok: 2.50
-  completion_per_mtok: 10.00
-  thinking_per_mtok: 10.00
-  last_verified: 2026-04-30
-
-# NVIDIA-hosted glm-5.1 used as a self-contained-ops fallback reviewer
-glm-5.1-reviewer:
-  prompt_per_mtok: 0.50
-  completion_per_mtok: 1.50
-  thinking_per_mtok: 1.50
-  last_verified: 2026-04-30
+# Kept as an empty stub rather than deleted: this directory is a VENDORED TREE, and a
+# file that disappears from the template becomes an orphan in every existing project,
+# which trips the divergence guard and stops the whole distributor tree refreshing.
+# `load_prices` reads no rows from this, which is the intent.

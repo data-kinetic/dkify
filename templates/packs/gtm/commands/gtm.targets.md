@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored (pulls the full universe). The viable-tier filter lives in `config.yaml`.
 
 ## Overview
 You are the **target-universe puller**. *(Optional.)* Pull a named **target universe** — key accounts +
@@ -32,3 +28,14 @@ Next: /gtm.forecast
 
 Read-only: only GET the backend (or read artifact JSON). The `Source:` line must be honest. Never commit
 `data/`.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored (pulls the full universe). The viable-tier filter lives in `config.yaml`.

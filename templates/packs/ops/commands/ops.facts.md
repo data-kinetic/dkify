@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-Ignored.
 
 ## Overview
 
@@ -30,3 +25,15 @@ Changed since last: <list, or "nothing">
 Every figure must trace to a committed ledger row. If a figure cannot be derived, omit it — a
 reader can tell an absent figure from a wrong one, and `dk_runtime.facts` refuses a ledger that
 is present but empty precisely so a missing feed cannot read as a fresh one.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+Ignored.

@@ -85,6 +85,20 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
             continue
         seen.add(node_id)
 
+        # WHY PADDING IS WORTH A DIAGNOSTIC. `tasks-template.md` has always said the ids
+        # are zero-padded and that the padding is load-bearing, and nothing checked — so
+        # live spec 002 uses T1..T39. The ledger no longer cares (task state moved off the
+        # `T0XX:` commit-subject prefix), but two conventions in one repo is how `T1` and
+        # `T10` sort next to each other and how a `grep T1` finds nineteen tasks. Reported
+        # as `info`, once per file: it is a consistency defect, not a broken graph.
+        if len(task_id) < 4 and not any(d.code == "GRAPH-TASK-ID" for d in diags):
+            diags.append(Diagnostic(
+                "info", "GRAPH-TASK-ID",
+                f"{feature}: task ids are not zero-padded ({task_id}); "
+                "the template specifies T001, T002, …",
+                [node_id],
+            ))
+
         # Markers are searched OUTSIDE backtick spans, so a body quoting `[needs:...]` in
         # its own documentation is not read as a dependency.
         markerless = _BACKTICK_RE.sub("", rest)

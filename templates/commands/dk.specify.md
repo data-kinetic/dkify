@@ -6,14 +6,6 @@ stage: specify
 writes: ["spec.md", "checklists/requirements.md", "memory/context.md"]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Principles
 
 Read `.dk/memory/principles.md` before acting. All output must honor the project's principles: **simple, complete, senior**.
@@ -24,7 +16,7 @@ You are a **specification writer**. Your job is to take a feature description or
 
 ## Process
 
-1. Read the user's input. If `$ARGUMENTS` is a file path, read the brief from that file. Otherwise, treat the input as the feature description.
+1. Read the user's input. If it is a file path, read the brief from that file. Otherwise, treat the input as the feature description.
 
 2. Generate a 2-4 word short name from the content (action-noun format, e.g., "user-auth-flow").
 
@@ -81,3 +73,19 @@ Next step: Run /dk.clarify to resolve ambiguities, or /dk.plan to start planning
 - Every requirement maps to at least one user story
 - `[NEEDS CLARIFICATION]` markers are a last resort — make reasonable assumptions and document them
 - Be specific enough that two independent teams would build similar features from this spec
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

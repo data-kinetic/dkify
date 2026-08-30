@@ -1,10 +1,3 @@
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-Ignored — figures are canonical (change the model in `.dk/packs/gtm`, re-run `/gtm.validate`).
 
 ## Principles
 
@@ -18,3 +11,17 @@ Follow `.dk/packs/pitch/processes/faq.md`. Render the FAQ from the ledger.
 ## Output
 
 `python -m pitch faq` → `outputs/series-a/faq.md`.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+Ignored — figures are canonical (change the model in `.dk/packs/gtm`, re-run `/gtm.validate`).

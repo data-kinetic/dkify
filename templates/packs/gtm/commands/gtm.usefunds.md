@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored.
 
 ## Overview
 You are the **use-of-funds planner**. Allocate the canonical raise across categories tied to the growth
@@ -20,3 +16,14 @@ Report: outputs/gtm/use-of-funds/use-of-funds-<date>.md
 ```
 
 Allocation traces to the bridge split + categories; adjust in `config.yaml: use_of_funds`.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored.

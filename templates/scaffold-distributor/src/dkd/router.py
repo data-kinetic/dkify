@@ -45,6 +45,10 @@ class _ScoreLike(Protocol):
     n: int
     pass_rate: float
     mean_cost_usd: float | None
+    #: Added so `cost_preference: fastest` can mean something. `ScoreRow` has carried it
+    #: since the table was written; the protocol simply never asked for it, which is why
+    #: `fastest` had nothing to sort by.
+    mean_latency_s: float
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,7 @@ class _ScoreLikeFixture:
     n: int
     pass_rate: float
     mean_cost_usd: float | None = None
+    mean_latency_s: float = 0.0
 
 
 def _static_resolve(task: Task, config: DistributorConfig) -> RouteDecision:
@@ -147,11 +152,35 @@ def resolve(
     pref = config.routing.cost_preference
 
     def _key(c: _ScoreLike) -> tuple[float, float]:
-        if pref == "cheapest":
-            cost = c.mean_cost_usd if c.mean_cost_usd is not None else float("inf")
-            return (cost, -c.pass_rate)
-        # fastest / balanced fall back to cheapest+pass-rate for v1
-        return (-c.pass_rate, 0.0)
+        """The sort each preference actually means.
+
+        `fastest` and `balanced` both used to return `(-pass_rate, 0.0)` — the same sort,
+        neither of which is what the word says — under a comment reading "for v1". So a
+        project that set `cost_preference: fastest` got the highest pass rate at any
+        latency, and one that set `balanced` got exactly the same thing. A configuration
+        key with three values and two behaviours is a key that lies.
+
+        `getattr` on latency rather than attribute access: the score table has carried
+        `mean_latency_s` from the start, but a caller passing its own `_ScoreLike` may
+        predate the protocol growing it, and routing must not die over a missing sort key.
+        """
+        cost = c.mean_cost_usd if c.mean_cost_usd is not None else float("inf")
+        latency = float(getattr(c, "mean_latency_s", 0.0) or 0.0)
+
+        if pref == "fastest":
+            return (latency or float("inf"), -c.pass_rate)
+
+        if pref == "balanced":
+            # Cost per SUCCESSFUL run, which is the number a budget actually cares about:
+            # a model half the price that fails twice as often costs the same and takes
+            # twice as long. A zero pass rate is infinitely expensive, not free.
+            return (
+                (cost / c.pass_rate) if c.pass_rate > 0 else float("inf"),
+                latency,
+            )
+
+        # cheapest — the default, and unchanged.
+        return (cost, -c.pass_rate)
 
     candidates.sort(key=_key)
     pick = candidates[0]

@@ -5,12 +5,6 @@ profiles: [minimal, dev, full]
 stage: implement
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
 ## Principles
 
 Read `.dk/memory/principles.md` before acting. All output must honor the project's
@@ -30,7 +24,7 @@ that broke the build was left in the tree with `[x]` beside it in `tasks.md`.
 
 ## Process
 
-1. Establish which feature and which task. `$ARGUMENTS` is `<feature> <task_id>` when
+1. Establish which feature and which task. The user input is `<feature> <task_id>` when
    dkify dispatched you; otherwise run `.dk/scripts/bash/check-prerequisites.sh --json
    --require-tasks --include-tasks`.
 
@@ -111,3 +105,17 @@ committed unverified, which is worth knowing before it happens rather than after
 ## Output
 
 The task id, what changed, and either the commit or the gate that stopped it.
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```

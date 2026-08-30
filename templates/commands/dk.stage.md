@@ -6,14 +6,6 @@ stage: stage
 writes: ["stage-status.md"]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty). The first token of `$ARGUMENTS` is the mode (`init`, `status`, `next`, `exec`, `defer`, `close`, `replan`, `resume`). The rest is mode-specific args. If `$ARGUMENTS` is empty, default to `status`.
-
 ## Principles
 
 Read `.dk/memory/principles.md` before acting. All output must honor the project's principles: **simple, complete, senior**.
@@ -72,7 +64,7 @@ Three concepts coexist and none replaces the others:
    - **Entry gate** — one condition. Usually "Stage N-1 merged + post-merge validation passed". Stage 1's entry gate is "feature branch created and tasks.md generated".
    - **Exit gate type** — `runtime-green` (tests passing end-to-end with real config) or `code-only-safe` (tests passing in isolation; runtime config deferred via 503 fallback or similar). Default `runtime-green` unless the task list obviously ships code-without-config.
    - **Exit gate** — one condition. Usually "<exit-gate-type> + PR merged + stage-status.md updated".
-   - **Task range** — a comma-separated list of task IDs or ranges that `/dk.implement $ARGUMENTS` accepts (e.g., `T010-T017,T050-T056`).
+   - **Task range** — a comma-separated list of task IDs or ranges that `/dk.implement <task-range>` accepts (e.g., `T010-T017,T050-T056`).
    - **Delegated via** — `/dk.implement` for sequential stages, `/dk.swarm` for stages with `[P]` parallel tasks spanning multiple user stories.
 
 5. Write `FEATURE_DIR/stage-status.md` using the exact template at `.dk/templates/stage-status-template.md`. Preserve section order — the "Next action" line at the bottom is mandatory and is the cold-resume contract.
@@ -169,7 +161,16 @@ Important: you are **not** calling the sibling skill as a subroutine. You are pr
 
 7. Update `Last updated by` timestamp.
 
-8. Print a summary and the new "Next action" line.
+8. Append one line to `<FEATURE_DIR>/memory/changelog.md` — the date, the stage number and
+   title, the gate it passed, and any task deferred out of it. Read the file first: it is
+   append-only and the existing entries are the record of how the feature got here.
+
+   `/dk.specify` creates this file and nothing ever read it or added to it, which made it
+   a log with one entry written at the only moment nothing had happened yet. A stage close
+   is the event worth recording: it is the point at which work is agreed to be done.
+
+9. Print a summary and the new "Next action" line. Include the last three changelog
+   entries — a stage close is the natural moment to see the shape of the feature so far.
 
 ### `replan` — regenerate remaining stages
 
@@ -239,7 +240,7 @@ Read as needed:
 
 `/dk.implement` and `/dk.swarm` are **stage-aware** — when `stage-status.md` exists in the feature dir, they:
 
-1. Default their task range to the current stage's range (if `$ARGUMENTS` is empty or `stage-current`).
+1. Default their task range to the current stage's range (if the user input is empty or `stage-current`).
 2. Update the matching `⏳` → `✅` line in `stage-status.md` as each task completes.
 3. Emit `Next: run /dk.stage close` when the stage's task range is fully `✅`.
 
@@ -281,3 +282,19 @@ $ /dk.swarm
 $ /dk.stage close
 # ...
 ```
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty). The first token of `$ARGUMENTS` is the mode (`init`, `status`, `next`, `exec`, `defer`, `close`, `replan`, `resume`). The rest is mode-specific args. If `$ARGUMENTS` is empty, default to `status`.

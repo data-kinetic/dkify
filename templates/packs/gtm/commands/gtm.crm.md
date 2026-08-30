@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: an extra `--filter` for the CRM search (e.g. a pipeline or stage). Empty = all deals.
 
 ## Overview
 You are the **pipeline puller**. Pull the sales pipeline from the CRM **read-only** into a snapshot the
@@ -27,3 +23,14 @@ Next: /gtm.targets (optional) → /gtm.forecast
 
 Read-only only (`objects search/get/list`). Confirm the portal is the expected account; stop and flag if
 not. Never commit `data/` — it's gitignored.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: an extra `--filter` for the CRM search (e.g. a pipeline or stage). Empty = all deals.

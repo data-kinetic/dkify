@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-(Ignored — reconciles all financing events in `config.yaml: financing.safes`.)
 
 ## Overview
 
@@ -47,3 +42,15 @@ Rules:
 - Recover unknown amounts from the deposit; never estimate them.
 - Cite `transaction_id` for every bank-derived conclusion.
 - Propose, don't apply, changes to upstream source-of-truth documents.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+(Ignored — reconciles all financing events in `config.yaml: financing.safes`.)

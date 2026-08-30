@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-A scenario id. Empty = the `scenarios.canonical` id from `config.yaml`.
 
 ## Overview
 
@@ -34,3 +29,15 @@ SAFEs: <n> converting <$total> → <shares> (<k> at cap, <m> at discount)
 
 If the scenario is missing or malformed, say which file and which field. Do not substitute the
 canonical scenario for a requested one that does not exist.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+A scenario id. Empty = the `scenarios.canonical` id from `config.yaml`.

@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-Optional: `--months N` to set the trailing burn window (default 6).
 
 ## Overview
 
@@ -36,3 +31,15 @@ Rules:
 - Burn is operating-only; never let a financing inflow flatter the number.
 - Reconcile against `/cf.validate` before quoting runway to investors.
 - Idempotent: re-running overwrites the dated report + `latest.md`.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+Optional: `--months N` to set the trailing burn window (default 6).

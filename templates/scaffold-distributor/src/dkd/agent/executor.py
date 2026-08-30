@@ -319,15 +319,12 @@ def execute_task(
     except Exception as e:
         rollback_to(pre_sha, repo_root)
         ended_at = utc_now()
-        # Capture the exception text so telemetry records *why* a model_error
-        # outcome happened, not just that it did.
-        with open_recorder(runs_dir, run_id) as _err_rec:
-            _err_rec.event(
-                "exception",
-                outcome=outcome,
-                exc_type=type(e).__name__,
-                exc_msg=str(e)[:2048],
-            )
+        # ONE RECORDER FOR THE WHOLE FAILURE PATH. This used to open the recorder here to
+        # write the exception, close it, build the record, and open it AGAIN below to write
+        # the summary and the rollback — two opens for one run, with a window between them
+        # in which the process could die leaving a transcript that says what went wrong and
+        # no summary row saying the run ended at all. The record is built first now, and
+        # everything is written in a single block.
         run_record = Run(
             run_id=run_id,
             task_id=task.task_id,
@@ -348,6 +345,14 @@ def execute_task(
             escalation_attempt=escalation_attempt - 1,
         )
         with open_recorder(runs_dir, run_id) as recorder:
+            # The exception text first, so telemetry records *why* a model_error outcome
+            # happened and not merely that it did.
+            recorder.event(
+                "exception",
+                outcome=outcome,
+                exc_type=type(e).__name__,
+                exc_msg=str(e)[:2048],
+            )
             recorder.write_summary(run_record)
             recorder.event("rollback", to=pre_sha, outcome=outcome)
         return ExecuteResult(

@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-Optional: `--today YYYY-MM-DD` to report as of a different day.
 
 ## Overview
 
@@ -31,3 +26,15 @@ Renewals within <d> days (as of <date>)
 ```
 
 If nothing is expiring, say so with the window size, so the reader knows what was checked.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+Optional: `--today YYYY-MM-DD` to report as of a different day.

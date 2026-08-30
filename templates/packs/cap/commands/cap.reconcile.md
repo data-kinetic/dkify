@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-Optional: a scenario id. Empty = canonical.
 
 ## Overview
 
@@ -38,3 +33,15 @@ Reconciliation — <scenario id>
 
 End with the count of disagreements. Zero disagreements and three GAPs is not a clean
 reconciliation, and must not be reported as one.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+Optional: a scenario id. Empty = canonical.

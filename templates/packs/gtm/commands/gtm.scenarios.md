@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored (builds all three).
 
 ## Overview
 You are the **scenario builder**. Emit the Conservative / Base / Aggressive growth scenarios with their
@@ -22,3 +18,14 @@ Report: outputs/gtm/scenarios/scenarios-<date>.md
 ```
 
 Don't invent a scenario — edit the drivers in `config.yaml: scenarios` and re-run.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored (builds all three).

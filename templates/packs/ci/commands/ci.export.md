@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-A `<ticker>` (e.g. `MRK`) — the company whose cliff drugs to export.
 
 ## Overview
 You are the **company exporter** — a faithful, fully-cited reshape of the **live snapshot** for ONE
@@ -28,3 +24,14 @@ Export (<ticker>):
 
 Every field is a verbatim pull from a gate-verified artifact; a GAP stays GAP. The export is only as
 current as the live snapshot — re-`/ci.materialize` before exporting after any enrichment change.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+A `<ticker>` (e.g. `MRK`) — the company whose cliff drugs to export.

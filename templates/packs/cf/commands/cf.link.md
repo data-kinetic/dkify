@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-(Ignored — the Link UI chooses the institution.)
 
 ## Overview
 
@@ -44,3 +39,15 @@ Rules:
 - One run can link several institutions — leave the server up until the user is done.
 - If `create_link_token` errors, surface the Plaid message (often: product not approved, or
   wrong `PLAID_ENV`).
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+(Ignored — the Link UI chooses the institution.)

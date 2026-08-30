@@ -1,5 +1,3 @@
-## User Input
-$ARGUMENTS
 
 ## Overview
 One-time setup for the growth-model harness: build the Python runtime, bring up the **machine-global**
@@ -37,3 +35,12 @@ Next: /gtm.crm
 
 Idempotent — `setup-runtime.sh`, `dkify services up` and `provision` are all safe to re-run. Don't block on
 services; SQLite is a valid fallback — just say which DB is active.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS

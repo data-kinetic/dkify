@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-(Ignored — syncs every linked item.)
 
 ## Overview
 
@@ -40,3 +35,15 @@ Rules:
 - Idempotent + incremental: never re-pull from scratch when a cursor exists.
 - Don't commit `data/` — it's gitignored; only `outputs/` reports are committed.
 - A clean sync is the precondition for every other `cf.*` command — run it first.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+(Ignored — syncs every linked item.)
