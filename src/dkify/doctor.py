@@ -417,6 +417,39 @@ def collect(project_root: Path) -> list[Finding]:
                     )
                 )
 
+    # ---- DK026 the dependency graph ----------------------------------------
+    #
+    # A stale graph is worse than no graph: `dk.swarm` executes its wave plan, and a plan
+    # computed from a tasks.md that has since changed is confidently wrong. The graph is
+    # committed and deterministic, so this is a content comparison, not a guess.
+    from dkify.graph import load_graph, staleness as _graph_staleness
+
+    _graph = load_graph(project_root)
+    if _graph is not None:
+        _stale = _graph_staleness(project_root, _graph)
+        if _stale:
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK026",
+                    f"the dependency graph is stale ({len(_stale)} input(s) changed)",
+                    ", ".join(_stale[:3]) + (" …" if len(_stale) > 3 else ""),
+                    "dkify graph build",
+                )
+            )
+        else:
+            _errors = [d for d in _graph.diagnostics if d.level == "error"]
+            if _errors:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK026",
+                        f"the dependency graph has {len(_errors)} error(s)",
+                        "; ".join(d.message for d in _errors[:2]),
+                        "dkify graph cycles   # then fix the tasks.md rows it names",
+                    )
+                )
+
     # ---- DK024/DK025 agent runtimes ---------------------------------------
     #
     # `check` answers "was this scaffolded correctly?". This answers the question
