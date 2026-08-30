@@ -1,8 +1,3 @@
-## User Input
-$ARGUMENTS
-
-A single gate name (e.g. `market`, `ranking`, `lineage`, `deck`, `target`). Required — `ci verify` runs
-ONE named gate.
 
 ## Overview
 You are the **gate verifier** — the cited-or-GAP check that re-runs a single named gate against the
@@ -32,3 +27,15 @@ Verdict: <clean | violation list>
 
 It judges the produced artifacts cited-or-GAP; the fix loops back through the producer command, never
 edited in here. Run `ci verify` (no arg) to see every gate.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+A single gate name (e.g. `market`, `ranking`, `lineage`, `deck`, `target`). Required — `ci verify` runs
+ONE named gate.

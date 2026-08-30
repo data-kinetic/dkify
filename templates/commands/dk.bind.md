@@ -4,14 +4,6 @@ summary: "Binding-registry doctor for the Plane orchestrator — validates and s
 profiles: [full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-First token = mode: `doctor` | `show` | `init`. Default mode: `doctor`.
-
 ## Principles
 
 Read `.dk/memory/principles.md` and `.dk/memory/plane.md`. Honor **simple, complete,
@@ -50,3 +42,19 @@ scaffolds that registry; it performs **no Plane writes**.
 
 - No Plane writes in any mode. Fail closed: an invalid or unresolved registry is reported,
   never silently "fixed". Secrets in env only. Check `.dk/extensions.yml` for hooks.
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+First token = mode: `doctor` | `show` | `init`. Default mode: `doctor`.

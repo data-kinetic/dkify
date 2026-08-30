@@ -114,6 +114,22 @@ def cmd_refresh(
             continue
         (written if changed else unchanged).append(target.name)
 
+    # The canonical copy, unless a configured agent already writes it.
+    if not agent:
+        from dkify.scaffold.context import (
+            CANONICAL_CONTEXT_REL,
+            refresh_canonical_context,
+        )
+
+        if refresh_canonical_context(
+            project_root,
+            project_name=project_name,
+            agents=agents,
+            packs=packs,
+            config=cfg,
+        ):
+            written.append(CANONICAL_CONTEXT_REL)
+
     # Two agents can share one file — codex and opencode both write AGENTS.md — so report
     # files rather than agents, or the same path is claimed twice.
     for f in sorted(set(written)):

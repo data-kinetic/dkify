@@ -4,14 +4,6 @@ summary: "Auto-allocate `[model:alias]` markers across an unmarked tasks.md by c
 profiles: [dev, full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Principles
 
 Read `.dk/memory/principles.md` before acting. Honor `simple, complete, senior`. Allocator output must obey `[CHEAP]` (cost-first defaults) and `[FAMLY]` (reviewer-different-family) downstream.
@@ -59,3 +51,19 @@ You are an **allocator driver**. Your job is to invoke `dkify distributor alloca
 - Rule table: `.dk/distributor.yaml > allocator.rules`
 - Defaults: `allocator.min_description_chars`, `allocator.fallback_chars`
 - Cross-references the same registry as `dkify distributor run` and `dkify distributor route`
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

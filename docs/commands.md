@@ -125,3 +125,49 @@ dkify pack validate --all
 `pack.yaml` is `dk.pack.v1` with `additionalProperties: false`, so `require:` instead of
 `requires:` is a hard error naming the fix — rather than installing cleanly and silently
 dropping every service, env var and MCP server it declared.
+
+## Command bodies: a spine, and a bundle
+
+Every command ships agent-neutral at `.dk/commands/<name>.md`, and is rendered into each
+agent's own format from that same body.
+
+Three of them were long enough to be a problem: `dk.debug` at 18KB, `dk.stage` at 15KB,
+`dk.sweep` at 11KB — loaded in full on every invocation, most of it procedure that matters
+for one branch of one mode. Those are now a **spine** plus a **reference bundle**:
+
+```
+.dk/commands/dk.stage.md                     the spine — when to use it, the modes, the rules
+.dk/commands/reference/dk.stage/modes.md     each mode's steps, gate questions, exact edits
+.dk/commands/reference/dk.stage/example.md   one feature from `init` to `close`
+.dk/commands/reference/dk.stage/conventions.md
+```
+
+The spine names the file for the branch you are on, and says to read only that one.
+
+**One copy, not one per agent.** claude, codex and gemini use `<name>/SKILL.md`
+*directories* and could each carry a bundle — but goose recipes, cursor and qwen are single
+files and could not, and five copies of the same reference text is five things to keep in
+step. `.dk/commands/reference/` is a path every agent's spine can name identically.
+
+Tests pin both halves: a spine that grows past 8KB fails, and so does a spine pointing at a
+reference file that does not ship — the second because a model reading a dead pointer
+improvises the procedure, which is worse than the 18KB body it replaced, since it looks
+like it worked.
+
+The other nineteen commands are 3–5KB already. Splitting those would be churn without a
+benefit.
+
+## Where the arguments go
+
+`## User Input`, containing `$ARGUMENTS`, is the **last** section of every command.
+
+A model's prompt cache is a prefix cache: the first token that differs between two calls
+ends the reusable span. That block used to be the first section of all 22 commands, which
+put the one volatile thing in the file at position zero and made the whole body
+uncacheable. Seven commands also substituted `$ARGUMENTS` mid-body, reintroducing the same
+problem a few sections down while reading as harmless prose; they refer to "the user input"
+now, and the token appears exactly once, at the end.
+
+Pack commands follow the same layout, with one exception: their arguments are often passed
+straight through to their own CLI (`python -m cf close $ARGUMENTS`), where the substitution
+is the point. Those keep it.

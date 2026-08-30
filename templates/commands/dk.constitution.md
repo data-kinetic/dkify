@@ -4,14 +4,6 @@ summary: "Establish project context, conventions, and quality standards."
 profiles: [dev, full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Overview
 
 You are establishing the **project constitution** — the foundational context document that all future dk commands will reference. This document captures the project's purpose, conventions, quality standards, and constraints. You also activate **principle tags** that enforce those standards.
@@ -95,3 +87,19 @@ Constitution created:
 - Focus on information that helps AI agents make better decisions
 - Do not include implementation details that will change frequently
 - **Every non-negotiable should map to a tag** — if there's no tag for it, create one
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

@@ -487,6 +487,14 @@ def run_upgrade(
             for path in INTEGRATIONS[agent_name]().scaffold_extras(project_root):
                 added.append(path)
 
+    # dkify's own MCP server, for a project that predates it. Merge-aware and idempotent,
+    # so this is a no-op on every run after the first — and skipped under `--check`, which
+    # promises to write nothing.
+    if not check_only:
+        from dkify.mcp import register as register_core_mcp
+
+        added.extend(register_core_mcp(project_root, agents))
+
     if "claude" in agents and asset_src.exists():
         _install_if_missing(project_root / ".claude" / "dk-blk.png", asset_src)
 

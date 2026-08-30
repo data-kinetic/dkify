@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-A `<target_id>` (one deck) or `--top N` (the top-N targets by composite rank), plus optional `--pptx`.
 
 ## Overview
 You are the **deck synthesizer** — the only sanctioned path to the outward-facing client deck. For each
@@ -35,3 +31,14 @@ Each gated deck is written to `.dk/packs/ci/outputs/decks/<id>.html` (open it di
 snapshot is up, persisted to `ci.artifact` (`/ci.materialize` first). With `--pptx` an editable
 `.dk/packs/ci/outputs/decks/<id>.pptx` (same cited content as the HTML) is also written. No slides ⇒ no deck
 (by design — never a fabricated stand-in). Open the `outputs/decks/` HTML to review.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+A `<target_id>` (one deck) or `--top N` (the top-N targets by composite rank), plus optional `--pptx`.

@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-Ignored — setup takes no arguments.
 
 ## Overview
 
@@ -34,3 +29,15 @@ Expiring window: <d> days
 **Never put a secret or a tax identifier in a ledger.** These files are committed. No EIN, no
 policy numbers, no account numbers, nothing personal about an employee beyond the fact that a
 document exists. A column that exists is a column somebody will eventually fill in.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+Ignored — setup takes no arguments.

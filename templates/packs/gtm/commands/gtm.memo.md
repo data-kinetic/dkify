@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: a scenario id for the headline (default recommended).
 
 ## Overview
 You are the **investment-case author**. Assemble the memo from the computed model, unit economics,
@@ -26,3 +22,14 @@ Next: /gtm.validate → /gtm.publish
 ```
 
 Don't introduce a number the model didn't produce; if you need one, add it to the model + cite it.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: a scenario id for the headline (default recommended).

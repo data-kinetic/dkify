@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored. `ci gaps` is a read-only one-screen GAP / run-state brief.
 
 ## Overview
 You are the **gap auditor**. `ci gaps` prints a one-screen GAP / run-state brief read straight from the
@@ -35,3 +31,14 @@ Next: re-run /ci.run or /ci.acquire to close fixable gaps → /ci.materialize
 
 Never invent an unlock not in the registry, never fabricate a stand-in. Gap-filling happens by re-running
 the producer + `/ci.materialize`, not a flag on this brief.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored. `ci gaps` is a read-only one-screen GAP / run-state brief.

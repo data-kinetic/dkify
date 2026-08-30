@@ -4,12 +4,6 @@ summary: "Cross-project coordination. USE THIS when the user mentions the mesh, 
 profiles: [full]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
 ## Principles
 
 Read `.dk/memory/principles.md` before acting. All output must honor the project's
@@ -87,3 +81,17 @@ there. The filesystem mesh is left in place as an archive; nothing is deleted.
 
 The command you ran, its result, and one line on what it means for the other projects —
 who is now waiting on whom.
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```

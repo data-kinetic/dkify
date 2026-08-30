@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-Optional: a period `YYYY-MM`. Empty = the latest month present in the store.
 
 ## Overview
 
@@ -38,3 +33,15 @@ Rules:
 - A failed tie-out blocks the close — surface it, don't paper over it.
 - Closing cash covers linked depository accounts only; flag if accounts are missing.
 - Idempotent: re-running a period overwrites that period's files.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+Optional: a period `YYYY-MM`. Empty = the latest month present in the store.

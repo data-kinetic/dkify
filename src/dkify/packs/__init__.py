@@ -1058,8 +1058,12 @@ def new_pack(
     (dest / "pack.yaml").write_text(yaml.dump(manifest, default_flow_style=False, sort_keys=False))
     (dest / "config.example.yaml").write_text(f"name: {name}\n# Pack config — placeholder values.\n")
     (dest / "bootstrap.md").write_text(f"# .dk-{name} — bootstrap\n\nTODO.\n")
+    # `## User Input` LAST, matching every shipped command. A model's prompt cache is a
+    # prefix cache, so the one section that changes per invocation belongs at the end —
+    # the skeleton teaches the layout rather than leaving a pack author to copy the old one.
     (dest / "commands" / f"{name}.setup.md").write_text(
-        "## User Input\n$ARGUMENTS\n\n## Overview\nTODO: describe what this command does.\n"
+        "## Overview\n\nTODO: describe what this command does.\n\n"
+        "## User Input\n\n```text\n$ARGUMENTS\n```\n"
     )
     (dest / "runtime" / name / "__init__.py").write_text("")
     console.print(f"[green]✓[/green] created pack skeleton at {dest}")

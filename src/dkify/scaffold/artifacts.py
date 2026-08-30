@@ -259,6 +259,25 @@ def build_core_plan(
             )
         )
 
+        # 6c. The command's reference bundle, when it has one. ONE COPY, agent-neutral,
+        #     at a path every agent's spine can name identically — claude, codex and
+        #     gemini could each carry their own inside a skill directory, but goose
+        #     recipes, cursor and qwen are single files, and five copies of the same
+        #     reference text is five things to keep in step.
+        for filename, _content in spec.reference:
+            plan.append(
+                Artifact(
+                    rel=f".dk/commands/{_cmds.REFERENCE_DIR}/{spec.name}/{filename}",
+                    kind="generated",
+                    render=(
+                        lambda n=spec.name, f=filename: (
+                            templates_dir / "commands" / _cmds.REFERENCE_DIR / n / f
+                        ).read_bytes()
+                    ),
+                    source=f"templates/commands/{_cmds.REFERENCE_DIR}/{spec.name}/{filename}",
+                )
+            )
+
     # 7. Per-agent command surface — the headline. These are pure renders of
     #    `templates/commands/*.md`, and they are the files that could not be improved before.
     for agent_name in agents:
@@ -326,7 +345,63 @@ def build_core_plan(
         if agent_name == "claude":
             plan.extend(_claude_artifacts(project_root))
 
+    # `AGENTS.md`, ALWAYS — even when no configured agent claims it.
+    #
+    # codex, opencode and cursor already target it, so on those projects it is in the plan
+    # above and this adds nothing. On a claude-only project it was absent entirely, which
+    # meant the one agent-neutral, conventional name for "read this to understand the
+    # project" did not exist — so anything arriving later (a new CLI, a reviewer, a
+    # colleague's editor) found five agent-specific files and no canonical one.
+    #
+    # `owners` is left to default to every configured agent rather than to whoever writes
+    # this path, because nobody in particular owns it: the union view is the right one for
+    # a file addressed to whoever turns up.
+    if not any(a.rel == "AGENTS.md" for a in plan):
+        plan.append(
+            Artifact(
+                rel="AGENTS.md",
+                kind="merge",
+                render=lambda: b"",
+                merge=_agents_md_merge(project_root, config, agents=agents),
+                source="dkify.scaffold.context:render_generated_block",
+            )
+        )
+
     return plan
+
+
+def _agents_md_merge(project_root: Path, config: dict, *, agents: Iterable[str]):
+    """`_context_merge` for the canonical file, which has no owning agent.
+
+    Same block, same splice, same refusal on a lone marker — the only difference is that
+    `owners` is not narrowed to whoever writes this path.
+    """
+    from dkify.scaffold.context import (
+        ContextBlockError,
+        render_generated_block,
+        resolve_pack_manifests,
+        splice,
+    )
+
+    agent_list = list(agents)
+    packs = list(config.get("packs") or [])
+    project_name = config.get("name", project_root.name)
+
+    def merge(current: bytes | None) -> bytes:
+        block = render_generated_block(
+            project_name,
+            agent_list,
+            resolve_pack_manifests(project_root, packs),
+            config=config,
+            project_root=project_root,
+        )
+        existing = current.decode() if current is not None else ""
+        try:
+            return splice(existing, block).encode()
+        except ContextBlockError:
+            return current if current is not None else block.encode()
+
+    return merge
 
 
 def _context_merge(project_root: Path, integration, config: dict, *, agents: Iterable[str]):

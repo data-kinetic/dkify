@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: `--commit` to perform the real upsert (else dry-run). Empty = dry-run.
 
 ## Overview
 You are the **CRM sync** — an idempotent upsert of the World Model (companies / drugs / named contacts)
@@ -30,3 +26,14 @@ Sync (<dry-run|commit>):
 Dry-run-first by design — confirm the counts before `--commit`. A `--commit` without
 `CI_HUBSPOT_ENABLE=1` + a token writes nothing (stays a dry-run). Reads the live snapshot, so re-sync
 after `/ci.materialize` to push fresh data.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: `--commit` to perform the real upsert (else dry-run). Empty = dry-run.

@@ -1,11 +1,3 @@
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-Optional: a contact `slug` from `config.yaml: contacts` to focus one contact.
-Empty = review every tracked contact.
 
 ## Principles
 
@@ -48,3 +40,18 @@ Written: outputs/<contacts-area>/comms-log.md, outputs/<contacts-area>/<slug>/co
 
 Next: /kw.contacts (refresh last-contact dates)
 ```
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+Optional: a contact `slug` from `config.yaml: contacts` to focus one contact.
+Empty = review every tracked contact.

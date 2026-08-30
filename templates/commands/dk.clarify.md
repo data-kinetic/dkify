@@ -6,14 +6,6 @@ stage: clarify
 writes: ["spec.md"]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Overview
 
 You are a **specification reviewer** performing structured ambiguity detection. Your job is to find gaps, inconsistencies, and unclear requirements in an existing specification, then resolve them through targeted questions.
@@ -69,3 +61,19 @@ After resolving clarifications, update spec memory:
 - Always provide recommended options, not just open-ended questions
 - Update the spec immediately after each answer
 - Do not introduce new requirements — only clarify existing ones
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

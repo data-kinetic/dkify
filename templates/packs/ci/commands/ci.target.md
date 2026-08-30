@@ -1,8 +1,3 @@
-## User Input
-$ARGUMENTS
-
-A verb: `add "<drug|company>" [--review] [--deck] [--hubspot]` · `stage "<x>"` · `build` ·
-`promote <run_id>` · `list`.
 
 ## Overview
 You are the **target orchestrator** — add a drug or a company to the **live universe** end-to-end, no
@@ -38,3 +33,15 @@ Next: /ci.verify · /ci.dashboard
 A failed target gate keeps the snapshot a **DRAFT** (never promoted) — fix the cited cause, don't re-run
 blindly. `--review` always leaves a DRAFT to `promote` after inspection. Admission is idempotent: a
 re-add updates the existing row.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+A verb: `add "<drug|company>" [--review] [--deck] [--hubspot]` · `stage "<x>"` · `build` ·
+`promote <run_id>` · `list`.

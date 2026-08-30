@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored (the Base case is canonical). Tune `config.yaml: forecast` to move it.
 
 ## Overview
 You are the **forecaster**. Produce the realistic Base case — the number that sits between Conservative
@@ -30,3 +26,14 @@ Next: /gtm.valuation, /gtm.round, /gtm.memo, /gtm.publish
 
 Never blend the confirmed base with modeled net-new (the motion series are net-new, q0 subtracted). If
 the Base case exceeds the Aggressive scenario, it isn't "realistic" — recalibrate, don't ship it.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored (the Base case is canonical). Tune `config.yaml: forecast` to move it.

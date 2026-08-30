@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored.
 
 ## Overview
 You are the **gate**. Nothing is investor-ready until it traces to the CRM / the spend store / the
@@ -23,3 +19,14 @@ Validate: raise reconciled to <canonical>; valuation <OK|reconcile>; snapshot <p
 
 A figure with no source is a blocker — fix the source or mark `[ASSUMPTION]`. Never blend raise figures
 across sources in a single memo.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored.

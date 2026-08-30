@@ -1,8 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: a single step name (e.g. `epi`, `buyers`, `kol`) to run just that one, plus `--force` to
-re-run a step even where its pin already exists. Empty = the full enrichment DAG (resumable).
 
 ## Overview
 You are the **agentic enrichment orchestrator** — the cited intelligence layer ON TOP of the raw pulls.
@@ -38,3 +33,15 @@ Next: /ci.materialize
 A pin is invisible to the dashboard until `/ci.materialize` re-projects it. A blocked step GAPs rather
 than stops the DAG — fix its contract / inputs, then `--force` that one step. The raw pulls those steps
 build on come from `/ci.acquire`; enrich never re-fetches the external sources itself.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: a single step name (e.g. `epi`, `buyers`, `kol`) to run just that one, plus `--force` to
+re-run a step even where its pin already exists. Empty = the full enrichment DAG (resumable).

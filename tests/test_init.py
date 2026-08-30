@@ -2,6 +2,7 @@
 
 import stat
 import subprocess
+from pathlib import Path
 
 import yaml
 from typer.testing import CliRunner
@@ -233,6 +234,22 @@ def test_init_claude_settings_uses_nested_hooks_schema(tmp_path, monkeypatch):
     assert "plan-before-edit.sh" in matcher_entry["hooks"][0]["command"]
 
 
+def _command_text(root: Path, name: str) -> str:
+    """A command's spine plus everything its reference bundle ships.
+
+    THE SPINE IS NO LONGER THE WHOLE COMMAND. `dk.debug`, `dk.stage` and `dk.sweep` were
+    18KB, 15KB and 11KB loaded in full on every invocation; the detail now lives in
+    `.dk/commands/reference/<name>/*.md` and the spine points at it. A test asserting that
+    a command "mentions" a template still wants to know the project has that instruction
+    somewhere the command names — which is this, not just the spine.
+    """
+    parts = [(root / ".dk" / "commands" / f"{name}.md").read_text()]
+    bundle = root / ".dk" / "commands" / "reference" / name
+    if bundle.is_dir():
+        parts.extend(p.read_text() for p in sorted(bundle.glob("*.md")))
+    return "\n".join(parts)
+
+
 def test_init_scaffolds_contract_and_bug_templates(tmp_path, monkeypatch):
     """Templates harvested from dk-alchemy: contracts, bug report, spec context."""
     monkeypatch.chdir(tmp_path)
@@ -261,9 +278,8 @@ def test_init_scaffolds_contract_and_bug_templates(tmp_path, monkeypatch):
     assert "contract-webhook-template.md" in plan_content
     assert "contract-schema-template.md" in plan_content
 
-    # dk.sweep should reference the bug report template
-    sweep_skill = tmp_path / ".claude" / "skills" / "dk.sweep" / "SKILL.md"
-    assert "bug-report-template.md" in sweep_skill.read_text()
+    # dk.sweep should reference the bug report template — in its bundle since the split.
+    assert "bug-report-template.md" in _command_text(tmp_path, "dk.sweep")
 
     # dk.specify should reference the spec context template
     specify_skill = tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md"
@@ -318,8 +334,9 @@ def test_init_scaffolds_dk_stage_across_all_agents(tmp_path, monkeypatch):
     qwen_stage = (tmp_path / ".qwen" / "commands" / "dk.stage.toml").read_text()
     assert "{{args}}" in qwen_stage
 
-    # 5. dk.stage body references the agent-agnostic .dk/templates/ paths
-    claude_stage = expected_command_paths[0].read_text()
+    # 5. dk.stage references the agent-agnostic .dk/templates/ paths — in its bundle
+    #    since the split, which is still a path every agent reads from.
+    claude_stage = _command_text(tmp_path, "dk.stage")
     assert ".dk/templates/stage-status-template.md" in claude_stage
     assert ".dk/templates/example-stage-status.md" in claude_stage
     assert ".dk/templates/gate-vocabulary.md" in claude_stage
@@ -527,10 +544,15 @@ def test_init_dk_sweep_has_dkify_trailer_not_claude(tmp_path, monkeypatch):
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
-    sweep = (tmp_path / ".claude" / "skills" / "dk.sweep" / "SKILL.md").read_text()
+    sweep = _command_text(tmp_path, "dk.sweep")
     assert "Co-Authored-By: Claude" not in sweep
     assert "Co-Authored-By: Dkify <dkify@datakinetic.com>" in sweep
     assert "Buy the ticket. Take the ride." in sweep
+
+    # And nowhere in the rendered skill either — the trailer moved into the bundle, it did
+    # not come back as a Claude one.
+    rendered = (tmp_path / ".claude" / "skills" / "dk.sweep" / "SKILL.md").read_text()
+    assert "Co-Authored-By: Claude" not in rendered
 
 
 def test_init_installs_mesh_memory_file(tmp_path, monkeypatch):

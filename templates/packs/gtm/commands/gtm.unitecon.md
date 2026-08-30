@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Optional: a scenario id. Empty = recommended.
 
 ## Overview
 You are the **unit-economics analyst**. Compute gross margin by tier, LTV, CAC, LTV:CAC, and payback —
@@ -21,3 +17,14 @@ Report: outputs/gtm/unit-economics/unit-economics-<date>.md
 ```
 
 CAC must cite its basis (spend store or `[ASSUMPTION]`). Tighten it by tagging real sales+marketing spend.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Optional: a scenario id. Empty = recommended.

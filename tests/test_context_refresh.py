@@ -303,3 +303,92 @@ def test_tag_render_pushes_the_active_tags_onward_itself(tmp_path, monkeypatch):
     assert "ZTAG" in (root / ".dk" / "memory" / "tags.md").read_text()
     assert "ZTAG" in (root / "CLAUDE.md").read_text()
     assert "ZTAG" in (root / ".goosehints").read_text()
+
+
+# ---------- AGENTS.md, the canonical copy ----------
+#
+# codex, opencode and cursor already read it. On a project configured with none of those
+# it did not exist at all — so the one agent-neutral, conventional name for "read this to
+# understand the project" was missing, and anything arriving later found five
+# agent-specific files and no canonical one.
+#
+# The per-agent files are NOT reduced to pointers, deliberately. Each of them is what its
+# CLI loads automatically; a pointer trades that certainty for the hope that the model
+# follows it, which is the same class of failure `dkify mcp serve` exists to remove. They
+# are all rendered by one function, so they cannot drift.
+
+
+def _block(path):
+    body = path.read_text()
+    return body[body.index(BEGIN_MARKER):body.index(END_MARKER)]
+
+
+def test_a_project_with_no_agents_md_agent_still_gets_one(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    assert (root / "AGENTS.md").is_file()
+
+
+def test_the_canonical_copy_carries_the_same_block(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude,goose")
+    _write_tags(root, 2)
+    runner.invoke(app, ["context", "refresh"])
+
+    canonical = _block(root / "AGENTS.md")
+    assert "[TAG00]" in canonical
+    assert "## Commands" in canonical
+    # Same catalogue as the agent's own file. The discipline lines legitimately differ:
+    # CLAUDE.md is addressed to claude, AGENTS.md to whoever turns up.
+    for line in ("## Commands", "## Layout", "## Active principle tags"):
+        assert line in _block(root / "CLAUDE.md"), line
+        assert line in canonical, line
+
+
+def test_the_block_says_which_copy_is_canonical(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    assert "canonical copy" in (root / "CLAUDE.md").read_text()
+
+
+def test_an_agent_that_owns_agents_md_is_not_written_twice(tmp_path, monkeypatch):
+    """codex writes AGENTS.md itself, through the owner-narrowed route. A second write
+    with a different `owners` would flip the file back and forth on alternate runs."""
+    from dkify.scaffold.context import refresh_canonical_context
+
+    root = _project(tmp_path, monkeypatch, ai="codex")
+    assert (root / "AGENTS.md").is_file()
+
+    before = (root / "AGENTS.md").read_text()
+    changed = refresh_canonical_context(
+        root, project_name="demo", agents=["codex"], packs=[], config=None
+    )
+    assert changed is False
+    assert (root / "AGENTS.md").read_text() == before
+
+
+def test_prose_around_the_canonical_block_survives(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    path = root / "AGENTS.md"
+    path.write_text("# House rules\n\nNever touch billing/.\n\n" + path.read_text())
+
+    assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
+    body = path.read_text()
+    assert "Never touch billing/." in body
+    assert body.count(BEGIN_MARKER) == 1
+
+
+def test_a_second_refresh_of_the_canonical_copy_writes_nothing(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    runner.invoke(app, ["context", "refresh"])
+    before = (root / "AGENTS.md").read_text()
+
+    result = runner.invoke(app, ["context", "refresh"])
+    assert result.exit_code == 0
+    assert (root / "AGENTS.md").read_text() == before
+
+
+def test_upgrade_adds_it_to_a_project_that_predates_it(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, ai="claude")
+    (root / "AGENTS.md").unlink()
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    assert (root / "AGENTS.md").is_file()
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0

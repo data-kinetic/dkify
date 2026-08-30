@@ -1,10 +1,3 @@
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-Optional: a track name (from `config.yaml: tracks`) to scope discovery. Empty = all tracks.
 
 ## Principles
 
@@ -48,3 +41,17 @@ Discovery complete:
 
 Next: /kw.populate
 ```
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+Optional: a track name (from `config.yaml: tracks`) to scope discovery. Empty = all tracks.

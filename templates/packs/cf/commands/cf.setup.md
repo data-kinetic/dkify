@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-(Ignored — setup takes no arguments.)
 
 ## Overview
 
@@ -48,3 +43,15 @@ Rules:
 - Idempotent: re-running reuses `.dk/.venv` and upgrades deps. Never create a venv under
   `runtime/` — every pack runs under the one interpreter `.dk/make/common.mk` names in `DK_VENV`.
 - Do not proceed to link/sync until imports succeed.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+(Ignored — setup takes no arguments.)

@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-(Ignored.)
 
 ## Overview
 
@@ -36,3 +31,15 @@ Rules:
 - Severity by drift: OK ≤2%, LOW ≤10%, MEDIUM ≤25%, HIGH >25%.
 - Validation reports drift; it does not edit the upstream source-of-truth docs.
 - Run `/cf.reconcile` alongside this — the inflow check depends on the matcher.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+(Ignored.)

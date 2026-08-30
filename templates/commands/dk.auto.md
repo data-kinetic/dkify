@@ -5,12 +5,6 @@ profiles: [dev, full]
 stage: auto
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
 ## Principles
 
 Read `.dk/memory/principles.md` before acting. All output must honor the project's
@@ -38,7 +32,7 @@ that shape, none of them fixable by editing the prompt:
 1. **Start it.**
 
    ```bash
-   dkify auto run "$ARGUMENTS"          # a brief file path, or a description
+   dkify auto run "<the brief from ## User Input>"   # a file path, or a description
    ```
 
    Add `--agent`, `--model <alias>` or `--budget <usd>` when the user asked for them.
@@ -80,3 +74,17 @@ change an `on_fail`, or reorder there — `dkify auto show` prints the current d
 ## Output
 
 The phase table, the run id, and one line naming the next command to run.
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```

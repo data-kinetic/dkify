@@ -5,14 +5,6 @@ profiles: [dev, full]
 stage: analyze
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Overview
 
 You are a **consistency auditor**. Your job is to cross-check all specification artifacts (spec, plan, tasks) for gaps, inconsistencies, and errors before implementation begins.
@@ -68,7 +60,7 @@ You are a **consistency auditor**. Your job is to cross-check all specification 
 
 6. For CRITICAL and HIGH issues, suggest specific fixes with file paths and line references.
 
-7. If `$ARGUMENTS` contains `--fix`, apply fixes directly to the affected files.
+7. If the user input contains `--fix`, apply fixes directly to the affected files.
 
 ## Output
 
@@ -88,3 +80,19 @@ Analysis Report:
 - Suggest concrete fixes, not vague recommendations
 - Do not create new requirements — only validate existing ones
 - Re-analyze after applying fixes to verify resolution (max 2 iterations)
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

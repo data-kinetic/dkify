@@ -32,7 +32,8 @@ until a venv exists and three keys are set. Exit code stays 0 — these are "to 
 "to fix".
 
 CODE RANGES. DK001–DK005 portability and manifest · DK010–DK017 packs and their suites ·
-DK020–DK023 agents, their context files and the session brief · DK030–DK035 the distributor ·
+DK020–DK027 agents, their context files, the session brief, runtimes and MCP ·
+DK030–DK035 the distributor ·
 DK040–DK044 the mesh.
 """
 
@@ -449,6 +450,43 @@ def collect(project_root: Path) -> list[Finding]:
                         "dkify graph cycles   # then fix the tasks.md rows it names",
                     )
                 )
+
+    # ---- DK027 the MCP server ----------------------------------------------
+    #
+    # `dkify mcp serve` answers the questions the command bodies otherwise ask the model
+    # to answer by running a shell script and parsing its output — including
+    # `check-prerequisites.sh`, whose fallback silently targets the most recently touched
+    # spec directory. Registration is merge-aware and idempotent, so the only way an agent
+    # ends up without it is a project that predates the server, or somebody removing it.
+    # Reported as info: the bash scripts are still there, so nothing is broken, it is just
+    # doing it the way that goes wrong more often.
+    from dkify.agents import INTEGRATIONS as _MCP_AGENTS
+    from dkify.mcp import CORE_MCP_SERVERS as _CORE_MCP
+
+    _unregistered = []
+    for _agent in config.get("ai") or []:
+        _integration = _MCP_AGENTS.get(_agent)
+        if _integration is None:
+            continue
+        _adapter = _integration()
+        _cfg = _adapter.mcp_config_path(project_root)
+        if _cfg is None:
+            continue                          # this agent has no MCP surface at all
+        if not _cfg.is_file() or "dkify" not in _cfg.read_text():
+            _unregistered.append(f"{_agent} ({_cfg.relative_to(project_root)})")
+    if _unregistered:
+        findings.append(
+            Finding(
+                "info",
+                "DK027",
+                f"{len(_unregistered)} agent(s) cannot reach dkify's MCP server",
+                ", ".join(_unregistered)
+                + f" — the server ({next(iter(_CORE_MCP))}) is not in their config, so "
+                "these agents answer 'which feature is this?' by running "
+                "`check-prerequisites.sh` and trusting its `ls -td | head -1` fallback.",
+                "dkify upgrade   # registration is merge-aware; your own servers are kept",
+            )
+        )
 
     # ---- DK024/DK025 agent runtimes ---------------------------------------
     #

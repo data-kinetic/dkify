@@ -5,14 +5,6 @@ profiles: [minimal, dev, full]
 writes: ["checklists/pre-merge.md"]
 ---
 
-## User Input
-
-```text
-$ARGUMENTS
-```
-
-You **MUST** consider the user input before proceeding (if not empty).
-
 ## Overview
 
 You are a **checklist generator**. Your job is to create a pre-merge verification checklist that ensures all specification requirements are met before the feature branch is merged.
@@ -59,3 +51,19 @@ Print the checklist and its file path.
 - Checklist items must be specific and verifiable — no vague items
 - Reference specific files and tests where possible
 - Include items from the constitution's quality standards if present
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

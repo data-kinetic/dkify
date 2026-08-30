@@ -1,7 +1,3 @@
-## User Input
-$ARGUMENTS
-
-Ignored.
 
 ## Overview
 One-time setup for the customer-intelligence harness: build the Python runtime, provision a `ci` database
@@ -42,3 +38,14 @@ Next: /ci.run
 Idempotent — `setup-runtime.sh`, `dkify services up`/`provision` and `ci setup` are all safe to re-run.
 Don't block on services; SQLite is a valid fallback for the deterministic DAG — just say which DB is
 active and which agentic prerequisites are missing.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+$ARGUMENTS
+
+Ignored.

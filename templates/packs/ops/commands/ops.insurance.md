@@ -1,8 +1,3 @@
-## User Input
-
-$ARGUMENTS
-
-Optional: a substring to filter on. Empty = every row.
 
 ## Overview
 
@@ -28,3 +23,15 @@ The aggregated table, then a one-line count and the number of rows with missing 
 
 Never invent a row, a date, or an amount. A malformed ledger must stop the report, not yield an
 empty answer that reads like a real one.
+
+---
+
+<!-- LAST ON PURPOSE. A model's prompt cache is a PREFIX cache: the first token that
+differs between two calls ends the reusable span, so the one section that changes on
+every invocation goes at the end rather than at position zero. -->
+
+## User Input
+
+$ARGUMENTS
+
+Optional: a substring to filter on. Empty = every row.
