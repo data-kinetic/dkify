@@ -1,0 +1,188 @@
+"""Writing and reading the ledger.
+
+The durability posture here is the distributor's, unchanged and for the same reasons:
+atomic tmp+`os.replace` for the summary so a crash mid-write cannot leave half a record,
+append-with-flush for the transcript so a killed process keeps what it had already said,
+and `[NOLOG]` redaction applied to both.
+
+Contrast the mesh, which writes with a bare `path.write_text` and no locking at all. Two
+postures already coexisted in this codebase; this is the one that survives being read by
+something other than a human.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, is_dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from dkify.ledger.schema import Run, utc_now
+
+RUNS_REL = ".dk/runs"
+INDEX_NAME = "index.jsonl"
+
+#: [NOLOG]. Best-effort, not a guarantee — the real protection is that prompts and diffs
+#: never leave the machine at all (see the telemetry projection). These shapes are the
+#: ones that turn up in a captured tool output or an error string.
+_SECRET_PATTERNS = [
+    re.compile(r"\b(nvapi-[A-Za-z0-9_\-]{16,})\b"),
+    re.compile(r"\b(sk-[A-Za-z0-9_\-]{20,})\b"),
+    re.compile(r"\b(sk-ant-[A-Za-z0-9_\-]{20,})\b"),
+    re.compile(r"\b(sk_(?:live|test)_[A-Za-z0-9]{16,})\b"),   # Clerk, for the hosted API
+    re.compile(r"\b(dk_[A-Za-z0-9]{24,})\b"),                  # dkify's own tokens
+    re.compile(r"(?i)(authorization:\s*(?:bearer|basic)\s+)([A-Za-z0-9_\-\.=+/]{8,})"),
+]
+
+
+def redact(text: str) -> str:
+    out = text
+    for pat in _SECRET_PATTERNS:
+        out = pat.sub(lambda m: m.group(0).replace(m.group(len(m.groups())), "REDACTED"), out)
+    return out
+
+
+def _default(obj: Any) -> Any:
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    if is_dataclass(obj) and not isinstance(obj, type):
+        return asdict(obj)
+    raise TypeError(f"unserializable: {type(obj).__name__}")
+
+
+def _atomic_write(path: Path, payload: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w", dir=path.parent, delete=False, encoding="utf-8", suffix=".tmp"
+    ) as fh:
+        tmp = Path(fh.name)
+        fh.write(payload)
+    os.replace(tmp, path)
+
+
+class Ledger:
+    """`.dk/runs/` — the runs, their transcripts, and the index that links them."""
+
+    def __init__(self, project_root: Path):
+        self.root = Path(project_root) / RUNS_REL
+
+    # ---------- paths ----------
+
+    def run_dir(self, run_id: str) -> Path:
+        return self.root / run_id
+
+    def run_path(self, run_id: str) -> Path:
+        return self.run_dir(run_id) / "run.json"
+
+    def result_path(self, run_id: str) -> Path:
+        return self.run_dir(run_id) / "result.json"
+
+    def transcript_path(self, run_id: str) -> Path:
+        return self.run_dir(run_id) / "transcript.jsonl"
+
+    @property
+    def index_path(self) -> Path:
+        return self.root / INDEX_NAME
+
+    # ---------- writing ----------
+
+    def save(self, run: Run) -> Path:
+        path = self.run_path(run.run_id)
+        _atomic_write(path, redact(json.dumps(run.to_dict(), indent=2, default=_default)))
+        self._index(run)
+        return path
+
+    def _index(self, run: Run) -> None:
+        """One line per run, append-only.
+
+        The index exists so that "what happened here recently" and "which workers belonged
+        to this wave" are a single file read rather than a directory walk that opens every
+        run.json. Rewritten in place for a run that already has a line, because a run is
+        indexed at start and again at close and two lines for one run would make every
+        count double.
+        """
+        row = {
+            "run_id": run.run_id,
+            "parent_run_id": run.parent_run_id,
+            "kind": run.kind,
+            "command": run.command,
+            "agent": run.agent,
+            "outcome": run.outcome,
+            "ts": (run.ended_at or run.started_at or utc_now()).isoformat(),
+        }
+        self.root.mkdir(parents=True, exist_ok=True)
+        existing = []
+        if self.index_path.exists():
+            for line in self.index_path.read_text().splitlines():
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if rec.get("run_id") != run.run_id:
+                    existing.append(rec)
+        existing.append(row)
+        _atomic_write(self.index_path, "\n".join(json.dumps(r) for r in existing) + "\n")
+
+    @contextmanager
+    def transcript(self, run_id: str) -> Iterator["Transcript"]:
+        path = self.transcript_path(run_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fh = path.open("a", encoding="utf-8")
+        try:
+            yield Transcript(fh)
+        finally:
+            fh.close()
+
+    # ---------- reading ----------
+
+    def load(self, run_id: str) -> dict | None:
+        try:
+            return json.loads(self.run_path(run_id).read_text())
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    def index(self) -> list[dict]:
+        if not self.index_path.exists():
+            return []
+        out = []
+        for line in self.index_path.read_text().splitlines():
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        return out
+
+    def children(self, run_id: str) -> list[dict]:
+        return [r for r in self.index() if r.get("parent_run_id") == run_id]
+
+    def latest(self, *, command: str | None = None, kind: str | None = None) -> dict | None:
+        rows = self.index()
+        if command:
+            rows = [r for r in rows if r.get("command") == command]
+        if kind:
+            rows = [r for r in rows if r.get("kind") == kind]
+        return rows[-1] if rows else None
+
+
+class Transcript:
+    """Append-only `{ts, type, data}` events, flushed per line.
+
+    Flushed rather than buffered because the reason to read a transcript is usually that
+    the process it belonged to did not finish.
+    """
+
+    def __init__(self, fh):
+        self._fh = fh
+
+    def event(self, type_: str, **data: Any) -> None:
+        line = json.dumps(
+            {"ts": utc_now().isoformat(), "type": type_, "data": data}, default=_default
+        )
+        self._fh.write(redact(line) + "\n")
+        self._fh.flush()

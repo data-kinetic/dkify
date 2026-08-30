@@ -70,7 +70,10 @@ def test_doctor_needs_a_project(tmp_path, monkeypatch):
 # are the same class of finding as DK010/DK014/DK015 for packs, which `doctor` has always
 # reported on a fresh project — none of them is an error and none of them means the scaffold is
 # wrong. Anything OUTSIDE this set on a fresh project is a regression in the generator.
-_PROVISIONING_CODES = {"DK033", "DK034", "DK035"}
+# DK024 joins them: "you configured this agent but its CLI is not installed here" is the
+# same kind of statement as "the venv is not bootstrapped" — a machine that has not been
+# set up yet, not a scaffold that is wrong.
+_PROVISIONING_CODES = {"DK024", "DK033", "DK034", "DK035"}
 
 
 def test_a_fresh_project_reports_only_what_has_not_been_provisioned_yet(tmp_path, monkeypatch):
@@ -89,12 +92,19 @@ def test_a_fresh_project_reports_only_what_has_not_been_provisioned_yet(tmp_path
 
 
 def test_a_fresh_project_with_the_distributor_off_is_clean(tmp_path, monkeypatch):
-    """With nothing left to provision there must be nothing at all to say."""
+    """With nothing left to provision there must be nothing at all to say.
+
+    Scoped to the scaffold's own findings. DK024/DK025 depend on which agent CLIs happen
+    to be installed on the machine running this, and CI installs none — so asserting a
+    literally empty report here would be asserting a property of the runner rather than
+    of the generator.
+    """
     proj = tmp_path / "proj"
     _init(proj, monkeypatch, "--distributor", "off")
+    findings = [f for f in collect(proj) if f.code not in _PROVISIONING_CODES]
+    assert findings == [], [(f.code, f.title) for f in findings]
     result = runner.invoke(app, ["doctor"])
     assert result.exit_code == 0, result.output
-    assert "All good" in result.output
 
 
 def test_every_finding_carries_a_runnable_remedy(tmp_path, monkeypatch):

@@ -217,6 +217,10 @@ GITIGNORE_ENTRIES: list[str] = [
     ".dk/distributor/.ruff_cache/",
     ".dk/distributor/**/__pycache__/",
     ".dk/telemetry/runs/",
+    # The run ledger. Records are per-machine and per-invocation, transcripts hold
+    # captured tool output, and the directory grows without bound — none of which belongs
+    # in a diff. `.dk/runs/index.jsonl` is derived from the records, so it goes too.
+    ".dk/runs/",
     "\n# DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);",
     "# it does not match .envrc, which is commonly committed.",
     ".env",
@@ -731,6 +735,18 @@ def init_command(
     files_created = []
 
     specs = commands.resolve(commands.load_catalog(templates_dir), profile, {})
+
+    # The model alias map. Written from `agents.models.DEFAULT_MODELS` rather than copied
+    # from a template file, so there is one copy of the defaults rather than two that can
+    # drift. SEEDED in the artifact plan, so `upgrade` installs it on an older project and
+    # never overwrites a retuned one.
+    from dkify.agents.models import MODELS_REL, render_models_yaml
+
+    models_path = project_root / MODELS_REL
+    if not models_path.exists():
+        models_path.parent.mkdir(parents=True, exist_ok=True)
+        models_path.write_text(render_models_yaml())
+        files_created.append(MODELS_REL)
 
     canonical_dir = project_root / ".dk" / "commands"
     canonical_dir.mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,9 @@ from pathlib import Path
 
 import tomli_w
 
+from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
+from typing import ClassVar
+
 from dkify.agents.base import command_body, AgentIntegration
 
 
@@ -24,6 +27,39 @@ class GeminiIntegration(AgentIntegration):
 
     def context_file_path(self, project_root: Path) -> Path:
         return project_root / "GEMINI.md"
+
+
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        tier=Tier.B,
+        headless=True,
+        structured_stdout=True,     # -o json | stream-json
+        mcp=True,
+    )
+
+    def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
+        self.supports(spec)
+        body = spec.body if not spec.arguments else spec.body.replace("$ARGUMENTS", spec.arguments)
+        argv = [self.cli_binary, "-p", body + self.result_instruction(spec), "-o", "json"]
+        if spec.model:
+            argv += ["-m", str(self.resolve_model(spec.model, spec.cwd))]
+        if spec.autonomous:
+            argv += ["--approval-mode", "yolo"]
+        return ArgvSpec(argv=argv, cwd=spec.cwd)
+
+    def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
+        import json as _json
+
+        try:
+            data = _json.loads(stdout)
+        except (ValueError, TypeError):
+            return Envelope(ok=returncode == 0, exit_code=returncode, note="stdout was not JSON")
+        stats = data.get("stats") or {}
+        return Envelope(
+            ok=returncode == 0 and not data.get("error"),
+            exit_code=returncode,
+            prompt_tokens=stats.get("promptTokenCount"),
+            completion_tokens=stats.get("candidatesTokenCount"),
+        )
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)

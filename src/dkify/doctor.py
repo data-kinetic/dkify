@@ -417,6 +417,53 @@ def collect(project_root: Path) -> list[Finding]:
                     )
                 )
 
+    # ---- DK024/DK025 agent runtimes ---------------------------------------
+    #
+    # `check` answers "was this scaffolded correctly?". This answers the question
+    # `dk.swarm` and `dk.auto` have to settle before they bet a budget on an agent:
+    # can it be driven headlessly HERE, and will the constraints actually hold?
+    import shutil as _shutil
+
+    from dkify.agents import INTEGRATIONS as _AGENTS
+
+    drivable = []
+    for _agent in config.get("ai") or []:
+        _cls = _AGENTS.get(_agent)
+        if _cls is None:
+            continue
+        _it = _cls()
+        _caps = _it.capabilities
+        if not _caps.headless:
+            continue
+        if _shutil.which(_it.cli_binary) is None:
+            findings.append(
+                Finding(
+                    "note",
+                    "DK024",
+                    f"{_agent} can be driven headlessly but {_it.cli_binary} is not on PATH",
+                    "commands still render; `dkify auto`/`dk.swarm` cannot use this agent here",
+                    f"install {_it.cli_binary}, or drop {_agent} from .dk/config.yaml:ai",
+                )
+            )
+        else:
+            drivable.append((_agent, _caps))
+
+    # Budget is the one constraint that cannot be delegated: only claude has a dollar
+    # flag. Saying so is the whole point — `dk.swarm` currently writes `--max-budget-usd`
+    # into a goose recipe, and a user who reads that believes in a cap that is not there.
+    _advisory = [a for a, c in drivable if not c.budget_flag]
+    if _advisory:
+        findings.append(
+            Finding(
+                "note",
+                "DK025",
+                f"budget is advisory for {', '.join(sorted(_advisory))}",
+                "these CLIs have no dollar ceiling of their own; dkify enforces one around "
+                "the run and a timeout is the hard stop",
+                "no action needed — this is a property of those agents",
+            )
+        )
+
     # ---- DK018/DK019 pack manifests ---------------------------------------
     #
     # An installed manifest is reported, never raised on: it may have been written by a

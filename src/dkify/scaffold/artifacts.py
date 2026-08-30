@@ -90,6 +90,7 @@ def build_core_plan(
 ) -> list[Artifact]:
     """Every core (non-pack) file dkify manages for this project, in write order."""
     from dkify import commands as _cmds
+    from dkify.agents.models import MODELS_REL, render_models_yaml
     from dkify.config import resolve_profile
     from dkify.scaffold.init import (
         SCAFFOLD_TO_MEMORY,
@@ -213,6 +214,18 @@ def build_core_plan(
                     source=f"templates/{makefiles.SCAFFOLD_MAKE_DIR}/Makefile",
                 )
             )
+
+    # 6a. The model alias map. SEEDED, not generated: a project retunes which concrete
+    #     model each alias points at, and regenerating over that would silently move every
+    #     routing decision back to the shipped default.
+    plan.append(
+        Artifact(
+            rel=MODELS_REL,
+            kind="seeded",
+            render=lambda: render_models_yaml().encode(),
+            source="dkify.agents.models:DEFAULT_MODELS",
+        )
+    )
 
     # 6b. The canonical, agent-neutral bodies. These are what `dk.auto` delegates to and what
     #     phase 2's headless runtime executes: an agent's print mode does not resolve

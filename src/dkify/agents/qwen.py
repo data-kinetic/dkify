@@ -4,6 +4,9 @@ from pathlib import Path
 
 import tomli_w
 
+from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
+from typing import ClassVar
+
 from dkify.agents.base import command_body, AgentIntegration
 
 
@@ -24,6 +27,24 @@ class QwenIntegration(AgentIntegration):
 
     def context_file_path(self, project_root: Path) -> Path:
         return project_root / "QWEN.md"
+
+
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        tier=Tier.B,
+        headless=True,
+        structured_stdout=True,     # -o json, gemini-cli's schema
+        mcp=True,
+    )
+
+    def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
+        self.supports(spec)
+        body = spec.body if not spec.arguments else spec.body.replace("$ARGUMENTS", spec.arguments)
+        argv = [self.cli_binary, "-p", body + self.result_instruction(spec), "-o", "json"]
+        if spec.model:
+            argv += ["-m", str(self.resolve_model(spec.model, spec.cwd))]
+        if spec.autonomous:
+            argv += ["--approval-mode", "yolo"]
+        return ArgvSpec(argv=argv, cwd=spec.cwd)
 
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)

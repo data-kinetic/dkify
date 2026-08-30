@@ -31,6 +31,7 @@ def main(
 # Import and register subcommands
 from dkify.scaffold.init import init_command  # noqa: E402
 from dkify.check import check_command  # noqa: E402
+from dkify.agents_cli import agents_app  # noqa: E402
 from dkify.context_cli import context_app  # noqa: E402
 from dkify.profile import profile_app  # noqa: E402
 from dkify.doctor import doctor_command  # noqa: E402
@@ -44,6 +45,7 @@ app.command(name="init")(init_command)
 app.command(name="check")(check_command)
 app.command(name="doctor")(doctor_command)
 app.command(name="upgrade")(upgrade_command)
+app.add_typer(agents_app, name="agents")
 app.add_typer(context_app, name="context")
 app.add_typer(profile_app, name="profile")
 app.add_typer(mesh_app, name="mesh")
