@@ -44,6 +44,7 @@ SCAFFOLD_TO_DK_ROOT = {
 #: Copied to `.dk/` always.
 SCAFFOLD_TO_DK_ROOT_ALWAYS = {
     "gates.yaml",
+    "tags.yaml",
 }
 
 # distributor.md memory file routed into .dk/memory/distributor.md.

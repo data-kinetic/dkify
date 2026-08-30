@@ -117,6 +117,14 @@ def run_swarm(
     root = Path(project_root)
     ledger = Ledger(root)
 
+    # [PARLL]. Was "Max 2 workers per wave" — a sentence inside a prompt, unreadable by
+    # anything and unchangeable without editing the command body.
+    from dkify.tags import load_tags
+    from dkify.tags.budgets import max_workers as _cap
+
+    tagfile = load_tags(root)
+    max_workers = _cap(tagfile, max_workers)
+
     waves = plan_waves(root, feature=feature, max_workers=max_workers,
                        stage_scoped=stage_scoped)
 

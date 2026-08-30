@@ -43,7 +43,7 @@ GENERATED_MEMORY = ("attribution.md", "mesh.md", "plane.md", "issue-label-system
 #: claimed it was "consulted by `dkd run` … and by the /dk.implement skill" — the second
 #: half was never true, and it could not become true while the file only installed when
 #: the distributor was switched on. `dkify implement` reads it on every project now.
-SEEDED_DK_ROOT = ("extensions.yml", "plane-bindings.yaml", "gates.yaml")
+SEEDED_DK_ROOT = ("extensions.yml", "plane-bindings.yaml", "gates.yaml", "tags.yaml")
 
 #: The same, but only when the distributor is switched on. Gated rather than always-installed
 #: because their presence is what `dkify check` reads as "the distributor is configured" — a
@@ -378,6 +378,7 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
     agents could not reach it.
     """
     from dkify.agents.claude import (
+        TAG_CHECK_HOOK,
         PLAN_BEFORE_EDIT_HOOK,
         _build_claude_settings,
     )
@@ -399,7 +400,15 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
             rel=".claude/hooks/plan-before-edit.sh",
             kind="generated",
             render=lambda: PLAN_BEFORE_EDIT_HOOK.encode(),
-            source="integrations.claude:PLAN_BEFORE_EDIT_HOOK",
+            source="agents.claude:PLAN_BEFORE_EDIT_HOOK",
+            agent="claude",
+            executable=True,
+        ),
+        Artifact(
+            rel=".claude/hooks/tag-check.sh",
+            kind="generated",
+            render=lambda: TAG_CHECK_HOOK.encode(),
+            source="agents.claude:TAG_CHECK_HOOK",
             agent="claude",
             executable=True,
         ),

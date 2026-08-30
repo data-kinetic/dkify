@@ -204,7 +204,7 @@ def test_no_command_still_tells_an_agent_to_run_the_old_script(tmp_path, monkeyp
     assert "update-agent-context.sh" not in body, f"{cmd} still calls the deprecated script"
 
 
-@pytest.mark.parametrize("cmd", ["dk.plan", "dk.tag", "dk.constitution"])
+@pytest.mark.parametrize("cmd", ["dk.plan", "dk.constitution"])
 def test_the_commands_that_edit_memory_refresh_the_context(tmp_path, monkeypatch, cmd):
     """Scoped to the commands that actually write `.dk/memory/`.
 
@@ -216,3 +216,19 @@ def test_the_commands_that_edit_memory_refresh_the_context(tmp_path, monkeypatch
     root = _project(tmp_path, monkeypatch, ai="claude")
     body = (root / ".dk" / "commands" / f"{cmd}.md").read_text()
     assert "dkify context refresh" in body
+
+
+def test_tag_render_pushes_the_active_tags_onward_itself(tmp_path, monkeypatch):
+    """`/dk.tag` does not tell the agent to refresh separately — `dkify tag render` does
+    it, because the generated block renders the active-tag table out of tags.md and a
+    second step is a step somebody forgets."""
+    root = _project(tmp_path, monkeypatch, ai="claude,goose")
+    (root / ".dk" / "tags.yaml").write_text(
+        "version: 1\ntags:\n  - id: ZTAG\n    title: A distinctive constraint\n"
+        "    active: true\n    enforce:\n      - kind: command\n        run: 'true'\n"
+    )
+    result = runner.invoke(app, ["tag", "render"])
+    assert result.exit_code == 0, result.output
+    assert "ZTAG" in (root / ".dk" / "memory" / "tags.md").read_text()
+    assert "ZTAG" in (root / "CLAUDE.md").read_text()
+    assert "ZTAG" in (root / ".goosehints").read_text()
