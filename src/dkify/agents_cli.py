@@ -156,9 +156,11 @@ def cmd_conformance(
         caps = it.capabilities
         problems: list[str] = []
 
+        # Whether the binary is installed HERE is deliberately not a conformance problem.
+        # Conformance is about the adapter honouring its own declaration; installation is
+        # a property of the machine, and `doctor` DK024 reports it. CI installs no agent
+        # CLIs, so folding the two together made every certified adapter fail there.
         on_path = shutil.which(it.cli_binary) is not None
-        if caps.tier is Tier.A and not on_path:
-            problems.append(f"tier A but {it.cli_binary} is not on PATH")
 
         if caps.headless:
             try:
