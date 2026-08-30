@@ -46,6 +46,13 @@ jobs:
       - name: Test — every suite
         run: make test
 
+      # The tag gate. The generated CI used to contain ZERO tag references, while
+      # `.dk/memory/tags.md` opened with "Tags are enforced at CI" — a claim nothing
+      # anywhere made true. `dkify tag check` runs what each active tag declares and
+      # exits non-zero on an `error`-severity failure.
+      - name: Principle tags
+        run: dkify tag check --severity error
+
       # A gate that cannot fail is not a gate. `lint-suites` is the one guard whose failure
       # mode is universal (a test directory nothing runs), so it is asserted directly: plant a
       # suite with no registration and require a non-zero exit. Packs with their own negative

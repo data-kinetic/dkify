@@ -1,0 +1,125 @@
+# Principle tags and efficiency budgets — `dk.tags.v1`
+#
+# THE RULE, NOW ENFORCED. `tags.md` has always opened with: "One tag per constraint. If
+# you can't write a test for it, it's not a tag — it's a guideline." That was true as an
+# intention and false as a fact: the Enforcement column was prose DESCRIBING a check, and
+# no such check was ever generated or run.
+#
+# Here `enforce` is a list of RUNNABLE checks, and a tag that declares none is refused at
+# load. Guidelines go in `.dk/memory/constitution.md`.
+#
+#   dkify tag check              every active tag, whole tree
+#   dkify tag check --changed    only what git says changed — this is what a hook uses
+#   dkify tag list               the catalogue, active and available
+#
+# `.dk/memory/tags.md` is generated FROM this file for humans and for agent context.
+
+version: 1
+
+tags:
+  # --- available, inactive: activate by flipping `active` ---------------------
+  - id: NOLOG
+    title: No secrets, tokens, or credentials in logs
+    category: security
+    severity: error
+    active: false
+    scope:
+      include: ["src/**/*.py", "src/**/*.ts", "src/**/*.js", "src/**/*.go"]
+      exclude: ["**/tests/**", "**/*.test.*", "**/*_test.*"]
+    enforce:
+      - kind: grep
+        pattern: '(?i)(log|logger|console|print)\s*[\.\(][^)\n]*\b(api_key|apikey|secret|password|token|authorization|bearer)\b'
+        must: absent
+        message: "a credential-shaped identifier appears inside a log call"
+    guidance: |
+      Redact before logging. Log an identifier, never the credential itself.
+
+  - id: TYPED
+    title: Strict typing — no escape hatches
+    category: code-quality
+    severity: error
+    active: false
+    enforce:
+      - kind: command
+        run: "mypy --strict src/"
+        must_exit: 0
+    guidance: |
+      A type checker that is not run in strict mode reports the code it can already see.
+
+  - id: TESTD
+    title: Every behaviour change carries a test
+    category: code-quality
+    severity: warn
+    active: false
+    enforce:
+      - kind: command
+        run: "pytest -q"
+        must_exit: 0
+
+  - id: NOTODO
+    title: No TODO or FIXME left in shipped source
+    category: code-quality
+    severity: warn
+    active: false
+    scope:
+      include: ["src/**"]
+      exclude: ["**/tests/**"]
+    enforce:
+      - kind: grep
+        pattern: '\b(TODO|FIXME|XXX)\b'
+        must: absent
+        message: "a TODO marker is still in shipped source"
+
+# Efficiency budgets — what the HARNESS spends, rather than how the code looks.
+#
+# `enforcement` is stated per budget and is deliberately honest:
+#   hard    refused at the point of spending
+#   scored  measured after the fact from the run transcript
+#
+# You cannot hard-block a model mid-turn from a config file. Claiming otherwise would
+# repeat the mistake the old Enforcement column made.
+
+budgets:
+  - id: SPEND
+    title: Spend ceilings
+    enforcement: hard
+    on_exceed: halt
+    active: true
+    limits:
+      usd_per_run: 5.00
+      usd_per_feature: 50.00
+      usd_per_day: 200.00
+
+  - id: MDLFL
+    title: Model tier floor and ceiling by task kind
+    enforcement: hard
+    active: true
+    routing:
+      docs:    {max_tier: cheap}
+      test:    {max_tier: mid}
+      setup:   {max_tier: mid}
+      code:    {min_tier: mid, max_tier: premium}
+      review:  {min_tier: mid}
+
+  - id: PARLL
+    title: Parallelism ceiling
+    enforcement: hard
+    active: true
+    limits:
+      max_workers: 4
+      max_worktrees: 4
+
+  - id: CTXBG
+    title: Context budget per task
+    enforcement: scored
+    on_exceed: warn
+    active: true
+    applies_to: [dk.implement, dk.auto, dk.swarm]
+    limits:
+      max_files_read_per_task: 25
+
+  - id: REREAD
+    title: Do not re-read a file already in context
+    enforcement: scored
+    on_exceed: warn
+    active: true

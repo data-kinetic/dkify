@@ -114,6 +114,41 @@ echo "Also accepted: .claude/plans/*, todo.md, *.plan.md" >&2
 exit 1
 """
 
+TAG_CHECK_HOOK = """\
+#!/usr/bin/env bash
+# tag-check.sh — run the project's principle tags against what just changed.
+#
+# WHY THIS EXISTS ALONGSIDE plan-before-edit.sh
+#
+# `plan-before-edit.sh` is a once-ever gate: it passes if ANY plan file exists anywhere
+# in the project. `/dk.specify` creates one on day one, after which it passes forever,
+# for every file, in every feature. It also matches only `Edit|Write`, so `sed -i` walks
+# straight past it.
+#
+# This one is per-change. It runs after each edit, scoped to the files git reports as
+# changed, and blocks on an `error`-severity tag failure — which is what `.dk/tags.yaml`
+# claims those tags do.
+#
+# Scoped to `--changed` deliberately: running every project-wide grep on each Write would
+# make the hook slower than the edit it is checking.
+set -uo pipefail
+
+command -v dkify >/dev/null 2>&1 || exit 0     # not installed here; do not block work
+[ -f .dk/tags.yaml ] || exit 0                 # no tags declared
+
+out=$(dkify tag check --changed --severity error --quiet 2>&1)
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "BLOCKED by a principle tag:" >&2
+  echo "$out" >&2
+  echo "" >&2
+  echo "Fix the violation, or if the tag is wrong, change it in .dk/tags.yaml —" >&2
+  echo "do not switch a tag off to land work." >&2
+  exit 1
+fi
+exit 0
+"""
+
 CLAUDE_SETTINGS = {
     "hooks": {
         "PreToolUse": [
@@ -126,7 +161,21 @@ CLAUDE_SETTINGS = {
                     }
                 ],
             }
-        ]
+        ],
+        # PostToolUse, not PreToolUse: the tags check what the code IS, so it has to run
+        # after the write. This is the per-change gate `plan-before-edit.sh` could never
+        # be — that one passes forever once any plan file exists anywhere.
+        "PostToolUse": [
+            {
+                "matcher": "Edit|Write|MultiEdit",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "bash .claude/hooks/tag-check.sh",
+                    }
+                ],
+            }
+        ],
     }
 }
 
@@ -219,11 +268,15 @@ description: {description}
         created.append(str(settings_path.relative_to(project_root)))
 
         # .claude/hooks/plan-before-edit.sh — enforce plan-before-code
-        hook_path = project_root / ".claude" / "hooks" / "plan-before-edit.sh"
-        hook_path.parent.mkdir(parents=True, exist_ok=True)
-        hook_path.write_text(PLAN_BEFORE_EDIT_HOOK)
-        hook_path.chmod(hook_path.stat().st_mode | stat.S_IEXEC)
-        created.append(str(hook_path.relative_to(project_root)))
+        for name, body in (
+            ("plan-before-edit.sh", PLAN_BEFORE_EDIT_HOOK),
+            ("tag-check.sh", TAG_CHECK_HOOK),
+        ):
+            hook_path = project_root / ".claude" / "hooks" / name
+            hook_path.parent.mkdir(parents=True, exist_ok=True)
+            hook_path.write_text(body)
+            hook_path.chmod(hook_path.stat().st_mode | stat.S_IEXEC)
+            created.append(str(hook_path.relative_to(project_root)))
 
         # `.claude/skills/lessons-learned/SKILL.md` used to be written here. It is now rendered
         # for EVERY agent from `base.SHARED_SKILLS` through the ordinary command path — it was

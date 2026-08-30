@@ -121,6 +121,21 @@ def run_headless(
     in memory the way it does today.
     """
     spec, argv, run = build(agent, command, project_root=project_root, **kwargs)
+
+    # [SPEND]. Refused BEFORE the spend. `policy.budget_usd_per_run` was loaded, printed
+    # by `--estimate`, and never checked at runtime — nothing accumulated spend and
+    # nothing halted on it. A ceiling that prints a message and spends the money anyway
+    # is a log line, not a budget.
+    from dkify.tags import load_tags
+    from dkify.tags.budgets import check_spend
+
+    check_spend(
+        project_root,
+        load_tags(project_root),
+        estimate_usd=run.budget_usd or 0.0,
+        feature=run.feature,
+    )
+
     ledger = Ledger(project_root)
     ledger.save(run)
 

@@ -1,6 +1,6 @@
 ---
 name: dk.tag
-summary: "Manage principle tags — add, remove, list, or activate constraint tags that enforce project standards."
+summary: "Manage principle tags and efficiency budgets — activate, add, and run the checks they declare. A tag whose enforcement is prose is a guideline; this command refuses to pretend otherwise."
 profiles: [dev, full]
 ---
 
@@ -10,77 +10,86 @@ profiles: [dev, full]
 $ARGUMENTS
 ```
 
-You **MUST** consider the user input before proceeding (if not empty).
+## Principles
+
+Read `.dk/memory/principles.md` before acting. All output must honor the project's
+principles: **simple, complete, senior**.
 
 ## Overview
 
-You are a **principle tag manager**. Your job is to manage the project's constraint tags in `.dk/memory/tags.md`. Tags are token-efficient shorthand for technical constraints — one tag replaces paragraphs of instruction.
+You are a **constraint author**. Tags live in `.dk/tags.yaml`, and each one declares a
+check that actually runs.
 
-**Rule**: If you can't write a grep or a test for it, it's not a tag — it's a guideline. Guidelines go in the constitution.
+**The rule this file has always stated:** *"One tag per constraint. If you can't write a
+test for it, it's not a tag — it's a guideline."* It used to be an intention. The
+`Enforcement` column was prose describing a check that was never generated, nothing read
+tag semantics, and the CI workflow contained no tag references at all. Now a tag with no
+runnable check is **refused at load**, and guidelines go in the constitution.
 
-## Commands
+## Modes
 
-Parse `$ARGUMENTS` to determine the action:
+| mode | command |
+|---|---|
+| `list` (default) | `dkify tag list` |
+| `check` | `dkify tag check [--changed] [--tag ID] [--severity error]` |
+| `lint` | `dkify tag check --lint` — how many checks are still placeholders |
+| `activate <ID>` | set `active: true` in `.dk/tags.yaml`, then `dkify tag render` |
+| `add` | write a new tag (below), then `dkify tag check --tag <ID>` |
+| `migrate` | `dkify tag migrate` — convert an old markdown table |
 
-### `add [TAG] "Principle" "Enforcement"`
+## Writing a tag
 
-1. Read `.dk/memory/tags.md`
-2. Validate tag format: 3-6 chars, UPPERCASE, alphanumeric, wrapped in brackets
-3. Check for duplicates — reject if tag already exists
-4. Add to the **Active Tags** table
-5. Suggest a CI enforcement approach if none provided
-6. Save the file
-7. Run `dkify context refresh`
+```yaml
+- id: NOLOG
+  title: No secrets, tokens, or credentials in logs
+  severity: error            # error | warn | info
+  active: true
+  scope:
+    include: ["src/**/*.py"]
+    exclude: ["**/tests/**"]
+  enforce:
+    - kind: grep
+      pattern: '(?i)(log|logger)\.\w+\([^)]*\b(api_key|token|secret)\b'
+      must: absent
+      message: "a credential-shaped identifier appears inside a log call"
+  guidance: |
+    Redact before logging. Log an identifier, never the credential itself.
+```
 
-### `remove [TAG]`
+`kind` is `grep`, `command`, `pytest`, `file_exists`, or `manual`. Ids are UPPERCASE, 3-6
+characters. **One constraint per tag** — a compound tag cannot say which half failed.
 
-1. Read `.dk/memory/tags.md`
-2. Find the tag in Active Tags
-3. Move it back to Available Tags (don't delete — it might be reactivated)
-4. Save the file
-5. Run `dkify context refresh`
+`manual` is a placeholder carrying prose nobody has turned into a check yet. It reports
+**skip**, never pass, so the debt stays countable.
 
-### `activate [TAG]`
+## Efficiency budgets
 
-1. Read `.dk/memory/tags.md`
-2. Find the tag in Available Tags
-3. Move it to Active Tags
-4. Save the file
-5. Run `dkify context refresh`
+The `budgets:` block constrains what the **harness** spends rather than how the code
+looks — spend ceilings, model tier floors and ceilings by task kind, a parallelism cap, a
+context budget.
 
-### `list`
+`enforcement` is stated per budget and is honest about itself:
 
-1. Read `.dk/memory/tags.md`
-2. Print a summary:
-   ```
-   Active Tags:
-     [TYPED] Strict typing — no `any`
-     [AUDIT] All mutations emit audit event
+- **hard** — refused at the point of spending (`SPEND`, `MDLFL`, `PARLL`).
+- **scored** — measured afterwards from the run transcript (`CTXBG`, `REREAD`).
 
-   Available Tags: 18 tags across 5 categories
-   ```
-
-### No arguments (interactive)
-
-1. Read `.dk/memory/tags.md`
-2. Scan the project to understand the tech stack:
-   - Read `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, etc.
-   - Check for TypeScript (`tsconfig.json`), frameworks, auth providers, databases
-3. **Recommend** which Available Tags should be activated based on the stack:
-   - TypeScript project → suggest `[TYPED]`
-   - Has API routes → suggest `[VERSN]`, `[ZVAL]`
-   - Has auth → suggest `[RBAC]`
-   - Uses LLMs → suggest `[STRM]`, `[TOKN]`
-   - Multi-tenant → suggest `[SEGMN]`
-   - Healthcare/regulated → suggest `[HIPAA]`, `[NCMPL]`, `[AUDIT]`
-4. Present recommendations and let the user confirm which to activate
-5. For each activated tag, move from Available to Active
-6. Save and update context
+You cannot hard-block a model mid-turn from a config file. Saying otherwise would repeat
+the mistake the old Enforcement column made.
 
 ## Rules
 
-- Tag names are UPPERCASE, 3-6 chars, alphanumeric only
-- One constraint per tag — never compound meanings
-- Every tag must have both a principle (what) and enforcement (how to test)
-- Active tags are project commitments — only activate what you'll enforce
-- After any change, always run `dkify context refresh` to propagate
+- **Never write a tag whose enforcement is a sentence.** It will be refused. Put it in
+  `.dk/memory/constitution.md` instead.
+- **Never switch a tag off to land work.** Report the violation and let a human decide.
+- **Never hand-edit `.dk/memory/tags.md`.** It is generated — `dkify tag render` rewrites
+  it from `.dk/tags.yaml`, splicing between markers so surrounding notes survive, and then
+  runs `dkify context refresh` so the active tags reach every agent's context file. The
+  old propagation was `awk … | head -20` into CLAUDE.md, which silently dropped every tag
+  past about the fifteenth and skipped goose entirely.
+- **Always run the check you just wrote**: `dkify tag check --tag <ID>`. A tag nobody has
+  run once is indistinguishable from a tag that cannot fail.
+
+## Output
+
+What changed in `.dk/tags.yaml`, the result of running the affected checks, and — if any
+remain — how many placeholders are left.
