@@ -1,0 +1,670 @@
+"""dkify upgrade — non-destructive retrofit for existing .dk/ projects.
+
+Unlike `dkify init --force` (which overwrites), `dkify upgrade` only adds
+missing files and merges missing config keys. User-accumulated content in
+`.dk/memory/lessons.md`, `.dk/memory/decisions.md`, `CLAUDE.md`, etc. is
+always preserved.
+
+What it does:
+
+1. Installs any missing command SKILLs from COMMANDS for each configured agent.
+2. Installs any missing files from SCAFFOLD_TO_MEMORY / SCAFFOLD_TO_TEMPLATES.
+3. Installs any missing helper scripts in `.dk/scripts/bash/`.
+4. Merges a default `mesh:` block into `.dk/config.yaml` if absent.
+5. Re-runs `scaffold_extras()` in a merge-friendly way (settings.json entries
+   are deep-merged rather than overwritten; `plan-before-edit.sh` and the
+   lessons-learned skill are only written if missing).
+6. Bumps `.dk/config.yaml:version` to the current `__version__`.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+import stat
+from pathlib import Path
+
+import typer
+import yaml
+from rich.console import Console
+
+from dkify.scaffold.init import (
+    COMMANDS,
+    DISTRIBUTOR_MEMORY_FILE,
+    SCAFFOLD_TO_DK_ROOT,
+    SCAFFOLD_TO_MEMORY,
+    SCAFFOLD_TO_TEMPLATES,
+    VALID_DISTRIBUTOR_MODES,
+    VALID_MESH_MODES,
+    _find_templates_dir,
+    _read_template,
+    default_plane_block,
+)
+from dkify.scaffold import makefiles
+from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK
+from dkify.agents import INTEGRATIONS
+from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
+
+console = Console()
+
+
+def _merge_settings_json(existing: dict, new: dict) -> tuple[dict, int]:
+    """Deep-merge `new` into `existing`, adding only missing entries.
+
+    Returns (merged, additions_count). Entries are matched by their
+    `matcher` field under each hook category (PreToolUse, SessionStart, etc.).
+    """
+    result = copy.deepcopy(existing) if existing else {}
+    hooks_old = result.setdefault("hooks", {})
+    hooks_new = new.get("hooks", {})
+    added = 0
+    for category, entries_new in hooks_new.items():
+        entries_old = hooks_old.setdefault(category, [])
+        existing_matchers = {e.get("matcher") for e in entries_old if isinstance(e, dict)}
+        for entry in entries_new:
+            if entry.get("matcher") not in existing_matchers:
+                entries_old.append(copy.deepcopy(entry))
+                added += 1
+    return result, added
+
+
+#: The `mesh:` block a project should have. Values are the ones `mesh.mesh_config()` applies
+#: when a key is absent, so backfilling any of them is a no-op at runtime — the point is that
+#: the key becomes visible in the file people edit.
+#:
+#: `default_remote: None` is deliberate and safe: null means "use whatever remote this dkify
+#: ships" (`mesh_config()` reads it as `m.get("default_remote") or DEFAULT_GH_REMOTE`), so an
+#: upgraded project keeps following the shipped coordinator instead of being frozen to the URL
+#: that happened to be current on the day it was upgraded.
+DEFAULT_MESH_BLOCK: dict = {
+    "mode": "off",
+    "tag": "default",
+    "remote": None,
+    "default_remote": None,
+    "read_only": False,
+    "stale_days": 7,
+    "handoff_expiry_days": DEFAULT_HANDOFF_EXPIRY_DAYS,
+    "session_start_hook": False,
+}
+
+
+def _ensure_mesh_block(config: dict) -> bool:
+    """Add a default `mesh:` block, or backfill missing keys into an existing one.
+
+    Return True if changed.
+
+    Backfill, not replace. An existing block's values are the project's — `mode: on-gh-custom`
+    with a `remote` set is a decision somebody made and an upgrade that reset it to `off` would
+    silently unenrol them from the mesh. Only keys absent from the block are written, which is
+    the same rule `_ensure_plane_block` follows for the same reason.
+
+    Before this, the function returned early whenever a `mesh:` block existed at all — so every
+    project scaffolded before `default_remote` / `read_only` / `handoff_expiry_days` were added
+    could never learn those keys exist. They worked (`mesh_config()` defaults all three), but
+    the only way to discover them was to read the source of `dkify`.
+    """
+    block = config.get("mesh")
+    if isinstance(block, dict):
+        changed = False
+        for key, value in DEFAULT_MESH_BLOCK.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+        return changed
+    config["mesh"] = dict(DEFAULT_MESH_BLOCK)
+    return True
+
+
+def _ensure_distributor_block(config: dict, *, mode: str = "off") -> bool:
+    """Add a `distributor:` block to the config if missing. Return True if changed."""
+    if "distributor" in config and isinstance(config["distributor"], dict):
+        # Update mode if caller requested an override
+        if mode != "off" and config["distributor"].get("mode") != mode:
+            config["distributor"]["mode"] = mode
+            config["distributor"]["session_start_hook"] = mode == "on"
+            return True
+        return False
+    block = dict(DEFAULT_DISTRIBUTOR_BLOCK)
+    block["mode"] = mode
+    block["session_start_hook"] = mode == "on"
+    config["distributor"] = block
+    return True
+
+
+def _ensure_plane_block(config: dict, *, enable: bool = False) -> bool:
+    """Add or backfill the `plane:` block. Return True if changed.
+
+    Plane is opt-in: the block lands dormant so the dk.plane / dk.business /
+    dk.bind commands scaffold for every agent but self-gate until the user flips
+    `plane.enabled`, fills `.dk/plane-bindings.yaml`, and bootstraps the vendored
+    client at `.dk/plane/`. When `enable=True` (i.e. `dkify upgrade --plane=on`),
+    flip `enabled` on.
+
+    For an existing block, backfill any missing top-level keys from the canonical
+    default so older projects gain the richer schema (rate limits, profiles,
+    populate/lifecycle/overview) without clobbering user-set values.
+
+    Also migrates a legacy `linear:` block away (the Linear MCP orchestrator was
+    retired in favor of Plane).
+    """
+    changed = False
+    if "linear" in config:
+        del config["linear"]
+        changed = True
+    default = default_plane_block(enabled=enable)
+    block = config.get("plane")
+    if isinstance(block, dict):
+        for key, value in default.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+        if enable and not block.get("enabled"):
+            block["enabled"] = True
+            changed = True
+        return changed
+    config["plane"] = default
+    return True
+
+
+def upgrade_command(
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every file added/skipped"),
+    distributor: str = typer.Option(
+        "",
+        "--distributor",
+        help="Install the distributor runtime + configs (off | on). Default: leave existing distributor block as-is.",
+    ),
+    plane: str = typer.Option(
+        "",
+        "--plane",
+        help="Install the Plane orchestrator: vendor the dkplane client into .dk/plane/ and flip plane.enabled (off | on). Default: leave existing plane block as-is.",
+    ),
+    check_only: bool = typer.Option(
+        False,
+        "--check",
+        "--dry-run",
+        help="Report what would change and write nothing. Exits non-zero if anything is pending.",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Overwrite conflicting files. The previous contents are copied to .dk/.upgrade-backup/ first.",
+    ),
+    adopt: bool = typer.Option(
+        False,
+        "--adopt",
+        help="Seed the manifest for a project that predates it, writing no files. Run this once, commit .dk/manifest.json, then upgrade normally.",
+    ),
+    show_diff: bool = typer.Option(
+        False, "--diff", help="Show a unified diff for each conflicting file."
+    ),
+    refresh_packs: bool = typer.Option(
+        False, "--packs", help="Also refresh installed packs' processes, templates and runtime."
+    ),
+    no_rehome: bool = typer.Option(
+        False,
+        "--no-rehome",
+        help="Skip repairing absolute paths that point at a different checkout.",
+    ),
+):
+    """Upgrade the current .dk/ project to the latest scaffold, without losing local work."""
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.artifacts import build_core_plan, build_pack_plan
+    from dkify.scaffold.refresh import Mode, Status, apply
+
+    # Two flag pairs that cannot both be honoured. Rejected rather than silently resolved,
+    # because either resolution is a defensible guess and guessing about `--force` is how a
+    # tool overwrites something the operator was only asking about.
+    if check_only and force:
+        console.print("[red]--check and --force contradict each other: one writes nothing, the other overwrites.[/red]")
+        raise typer.Exit(1)
+    if adopt and force:
+        console.print("[red]--adopt and --force contradict each other: adopt exists to avoid overwriting.[/red]")
+        raise typer.Exit(1)
+
+    project_root = Path.cwd()
+    dk_dir = project_root / ".dk"
+    if not dk_dir.exists():
+        console.print("[red]No .dk/ directory found. Run `dkify init <name>` first.[/red]")
+        raise typer.Exit(1)
+
+    config_path = dk_dir / "config.yaml"
+    if not config_path.exists():
+        console.print("[red].dk/config.yaml not found.[/red]")
+        raise typer.Exit(1)
+
+    config = yaml.safe_load(config_path.read_text()) or {}
+    agents = config.get("ai", ["claude"])
+    if isinstance(agents, str):
+        agents = [agents]
+
+    if distributor and distributor not in VALID_DISTRIBUTOR_MODES:
+        console.print(f"[red]Invalid --distributor: {distributor}. Must be one of {', '.join(VALID_DISTRIBUTOR_MODES)}.[/red]")
+        raise typer.Exit(1)
+
+    # Resolve the effective distributor mode for THIS upgrade run:
+    # - If user passed --distributor on/off, use it (and persist to config later).
+    # - Otherwise read the existing block.
+    if distributor:
+        effective_distributor_mode = distributor
+    else:
+        effective_distributor_mode = (config.get("distributor") or {}).get("mode") or "off"
+    install_distributor = effective_distributor_mode == "on"
+
+    # Resolve the effective Plane mode for THIS run (mirrors the distributor flow):
+    # explicit --plane wins, else fall back to the existing plane.enabled flag.
+    if plane and plane not in VALID_DISTRIBUTOR_MODES:
+        console.print(f"[red]Invalid --plane: {plane}. Must be one of {', '.join(VALID_DISTRIBUTOR_MODES)}.[/red]")
+        raise typer.Exit(1)
+    if plane:
+        install_plane = plane == "on"
+    else:
+        install_plane = bool((config.get("plane") or {}).get("enabled"))
+
+    templates_dir = _find_templates_dir()
+    added: list[str] = []
+    skipped: list[str] = []
+    blocked: list[str] = []  # things this run refused to do, each carrying its reason
+
+    def _install_if_missing(dest: Path, src: Path, *, executable: bool = False) -> None:
+        if dest.exists():
+            skipped.append(str(dest.relative_to(project_root)))
+            return
+        if check_only:
+            # `--check` is a promise that running it changes nothing. These legacy paths
+            # (distributor + plane vendoring, per-agent extras) are not manifest-governed yet,
+            # so the guard has to be here rather than in `refresh.apply`.
+            added.append(str(dest.relative_to(project_root)))
+            return
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        if executable:
+            dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
+        added.append(str(dest.relative_to(project_root)))
+
+    scaffold_src = templates_dir / "scaffold"
+
+    def _vendor_guarded(tree: str) -> None:
+        """Re-vendor one of `pack.VENDORED_TREES`, reporting a divergence instead of raising.
+
+        WHY THIS EXISTS AT ALL. `.dk/distributor/` was `if src.is_dir() and not dst.exists()` —
+        install-if-absent, never refreshed — while `.dk/plane/` was re-vendored every run and
+        `.dk/runtime-base/` was re-vendored behind an orphan guard. Three vendored trees, three
+        different policies, and the one that was frozen is the largest: a provider layer talking
+        to three paid APIs, the router, the gates and the price table. A provider fix or a
+        pricing correction shipped in dkify reached no existing project at all — every project
+        ran whatever version it was born at, and nothing anywhere said so.
+
+        CAUGHT, NOT PROPAGATED, for the reason the runtime-base call below already records:
+        divergence is a real and expected state for a project that added something under a
+        vendored tree and has not upstreamed it. Uncaught, one such tree would end the whole
+        upgrade in a traceback and the project could not pick up any of the other changes until
+        it was resolved. It is one finding among many; report it, name the fix, let the rest land.
+        """
+        from dkify.packs import (
+            VENDORED_TREES,
+            VendoredTreeDivergence,
+            vendor_tree,
+            vendored_divergence_message,
+            vendored_orphans,
+        )
+
+        from dkify.packs import _tree_differs
+
+        template_rel, dst_rel = VENDORED_TREES[tree]
+        src = templates_dir / template_rel
+        if not src.is_dir():
+            return
+        dst = project_root / dst_rel
+        existed = dst.exists()
+        try:
+            if check_only:
+                # `--check` promises to write nothing, and the vendor writes. Computing the
+                # orphans and the diff only reads, so both are still reported.
+                orphans = vendored_orphans(tree, project_root, templates_dir)
+                if orphans:
+                    raise VendoredTreeDivergence(
+                        vendored_divergence_message(tree, project_root, orphans)
+                    )
+                changed = not existed or _tree_differs(src, dst)
+            else:
+                changed = vendor_tree(tree, project_root, templates_dir)
+        except VendoredTreeDivergence as e:
+            blocked.append(str(e))
+            return
+        # Reported only when it moved. An unconditional "(refreshed)" line is what stops the
+        # summary ever reading `Already up to date` on a distributor-enabled project, and a
+        # summary that always has an entry in it is one people stop reading.
+        if not changed:
+            skipped.append(dst_rel)
+        else:
+            added.append(f"{dst_rel}/ (refreshed)" if existed else dst_rel)
+
+    # ---- The plan-driven core refresh -------------------------------------------------
+    #
+    # Everything that used to be "install if missing" happens here instead, governed by the
+    # manifest: scripts, memory, document templates, root config, debug templates, the brand
+    # asset, and every agent's command surface. See `artifacts.build_core_plan` for the routing
+    # and `refresh.classify` for the decision table.
+    manifest_obj = mf.load(project_root)
+    if manifest_obj.state == "future":
+        console.print(
+            f"[red].dk/manifest.json was written by a newer dkify (schema {manifest_obj.schema}; "
+            f"this build understands {mf.SCHEMA_VERSION}).[/red]\n"
+            "  Refusing to interpret it — upgrading dkify is the fix: [cyan]pip install -U dkify[/cyan]"
+        )
+        raise typer.Exit(1)
+    if manifest_obj.state == "corrupt":
+        console.print(
+            "[yellow].dk/manifest.json is unreadable; treating every file as yours for this run.[/yellow]\n"
+            "  Nothing will be overwritten. [cyan]dkify upgrade --adopt[/cyan] rebuilds it."
+        )
+
+    core_plan = build_core_plan(
+        project_root,
+        config,
+        templates_dir,
+        agents=agents,
+        install_distributor=install_distributor,
+    )
+
+    pack_plan = []
+    if refresh_packs:
+        from dkify.packs import available_packs
+
+        registry = available_packs(templates_dir)
+        for slug in config.get("packs") or []:
+            entry = registry.get(slug) or next(
+                (m for m in registry.values() if m.get("slug") == slug), None
+            )
+            if entry is None:
+                blocked.append(
+                    f"pack '{slug}' is installed but this dkify ships no template for it, "
+                    f"so its files cannot be refreshed. Its own .dk/packs/{slug}/pack.yaml still "
+                    f"describes it for `dkify check`."
+                )
+                continue
+            pack_plan.extend(
+                build_pack_plan(project_root, slug, entry, templates_dir, agents=agents)
+            )
+
+    backup_dir = None
+    if force:
+        # A timestamp would be nicer, but the manifest is deliberately timestamp-free and a
+        # counter keeps the directory greppable without importing clock state into the tests.
+        n = 0
+        while (project_root / ".dk" / ".upgrade-backup" / f"{n:03d}").exists():
+            n += 1
+        backup_dir = project_root / ".dk" / ".upgrade-backup" / f"{n:03d}"
+
+    report = apply(
+        [*core_plan, *pack_plan],
+        manifest_obj,
+        project_root,
+        mode=Mode.CHECK if check_only else Mode.UPGRADE,
+        force=force,
+        adopt=adopt,
+        want_diff=show_diff,
+        dkify_version=__version__,
+        backup_dir=backup_dir,
+    )
+    for o in report.of(Status.ADD, Status.MERGED):
+        added.append(o.artifact.rel)
+    for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
+        skipped.append(o.artifact.rel)
+
+    # 3a. Distributor configs (only if --distributor=on was passed OR distributor
+    # was already on in config). Skipped silently otherwise.
+    if install_distributor:
+        for fname in SCAFFOLD_TO_DK_ROOT:
+            src = scaffold_src / fname
+            if src.exists():
+                _install_if_missing(dk_dir / fname, src)
+        # distributor-readme.md → .dk/memory/distributor.md (rename on copy)
+        memory_src = scaffold_src / DISTRIBUTOR_MEMORY_FILE
+        if memory_src.exists():
+            _install_if_missing(dk_dir / "memory" / "distributor.md", memory_src)
+        # Vendor the runtime tree into .dk/distributor/, refreshing it rather than only
+        # installing it. `distributor.yaml`, `prices.yaml` and `gates.yaml` are NOT touched:
+        # they live at `.dk/` root, are classified SEEDED in `artifacts.py`, and hold a
+        # project's own routes and budgets. Only the code tree refreshes.
+        _vendor_guarded("distributor")
+        if not check_only:
+            (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
+        # Register the vendored suite with the build system. 27 test modules ship in this tree
+        # and nothing ran them; `lint-suites` now fails the build if this registration is
+        # missing, which is the point — see `makefiles.VENDORED_SUITES`.
+        registered = makefiles.install_vendored(project_root, "distributor", dry_run=check_only)
+        if registered:
+            added.append(registered)
+
+    # 3b. Plane orchestrator (only if --plane=on was passed OR plane was already
+    # enabled in config). Vendors the dkplane client + sync engine and the
+    # Plane-specific scaffold assets. Re-vendors the package tree idempotently so
+    # an upgrade refreshes the client; user data (bindings, manifest) is never
+    # clobbered.
+    if install_plane:
+        # Same guard as the distributor, and it had the same two hazards — worse, in fact,
+        # because this one ran on every upgrade rather than never:
+        #
+        #   1. `rmtree(plane_dst)` then `copytree`, with no orphan check. Anything a project
+        #      added under `.dk/plane/` and had not upstreamed went silently, which is exactly
+        #      the B001 mechanism `RuntimeBaseDivergence` was written for, one directory over.
+        #   2. `plane-bootstrap.sh` builds `.dk/plane/.venv`, INSIDE the tree being rmtree'd.
+        #      So `dkify upgrade` un-bootstrapped the Plane client every time it ran, and the
+        #      symptom — `plane: command not found`, days later — points at anything but the
+        #      upgrade that caused it. `vendor_tree` no longer deletes the destination on the
+        #      unforced path, so the venv survives.
+        _vendor_guarded("plane")
+        # 18 test modules, previously unrun. See the distributor registration above.
+        registered = makefiles.install_vendored(project_root, "plane", dry_run=check_only)
+        if registered:
+            added.append(registered)
+        # Plane scaffold assets routed to their subdirs (skip-if-exists: user data).
+        integ_dir = dk_dir / "integrations" / "plane"
+        manifest_src = scaffold_src / "example-populate.yaml"
+        if manifest_src.exists():
+            _install_if_missing(integ_dir / "example-populate.yaml", manifest_src)
+        lifecycle_src = scaffold_src / "plane-lifecycle-template.yaml"
+        if lifecycle_src.exists():
+            _install_if_missing(dk_dir / "templates" / "plane-lifecycle-template.yaml", lifecycle_src)
+
+    # Steps 4-7 (debug templates, brand asset, every agent's command surface, and Claude's
+    # hook/skill/settings) now come from `build_core_plan` above — see the plan-driven block.
+    # What remains here is per-agent extras that are not single files, and the brand asset's
+    # second home under .claude/.
+    asset_src = templates_dir / "assets" / "dk-blk.png"
+    for agent_name in agents:
+        if agent_name not in INTEGRATIONS:
+            console.print(f"[yellow]Unknown agent '{agent_name}' in config; skipping.[/yellow]")
+            continue
+        # Claude is excluded: its extras are in the plan, where settings.json gets merge
+        # handling. `scaffold_extras()` would clobber the user's entries.
+        if agent_name != "claude" and not check_only:
+            for path in INTEGRATIONS[agent_name]().scaffold_extras(project_root):
+                added.append(path)
+
+    if "claude" in agents and asset_src.exists():
+        _install_if_missing(project_root / ".claude" / "dk-blk.png", asset_src)
+
+    # 7c. Packs: ensure the `packs:` key exists and refresh the CLI-managed
+    # shared runtime base (safe to overwrite — it is generated code, not user
+    # content). Pack memory/processes are NOT touched here; re-run
+    # `dkify pack add <name>` to refresh a pack's templates.
+    installed_packs = list(config.get("packs") or [])
+    if installed_packs:
+        from dkify.packs import (
+            RuntimeBaseDivergence,
+            divergence_message,
+            runtime_base_orphans,
+            vendor_runtime_base,
+        )
+
+        # Caught, not propagated. `vendor_runtime_base` raises when the project's runtime-base
+        # holds files this template does not — which is a real, expected state for any project
+        # that added a connector and has not upstreamed it yet. Uncaught, it ended the whole
+        # upgrade in a traceback, so a project in that state could not pick up ANY of the other
+        # changes above until it was resolved. It is one finding among many; report it, name the
+        # fix, and let the rest of the upgrade land.
+        try:
+            # Probed even under --check (it only reads to compute orphans), but the vendor
+            # itself writes and must not run when we promised to write nothing.
+            if check_only:
+                orphans = runtime_base_orphans(project_root, templates_dir)
+                if orphans:
+                    raise RuntimeBaseDivergence(divergence_message(project_root, orphans))
+            else:
+                # Reported only when it moved, for the reason `_vendor_guarded` records: an
+                # unconditional "(refreshed)" line means the summary never reads clean, and a
+                # summary that always has an entry is one people stop reading.
+                if vendor_runtime_base(project_root, templates_dir):
+                    added.append(".dk/runtime-base/ (refreshed)")
+                else:
+                    skipped.append(".dk/runtime-base")
+        except RuntimeBaseDivergence as e:
+            blocked.append(str(e))
+
+    # 8. Merge missing `mesh:` block + bump version
+    config_changed = False
+    if "packs" not in config:
+        config["packs"] = installed_packs
+        config_changed = True
+    if _ensure_mesh_block(config):
+        config_changed = True
+
+    if _ensure_distributor_block(config, mode=effective_distributor_mode):
+        config_changed = True
+
+    if _ensure_plane_block(config, enable=install_plane):
+        config_changed = True
+
+    # Validate mesh.mode if present
+    mode = (config.get("mesh") or {}).get("mode")
+    if mode and mode not in VALID_MESH_MODES:
+        console.print(f"[yellow]mesh.mode '{mode}' is invalid; leaving as-is but flagging.[/yellow]")
+
+    # Validate distributor.mode if present
+    dist_mode = (config.get("distributor") or {}).get("mode")
+    if dist_mode and dist_mode not in VALID_DISTRIBUTOR_MODES:
+        console.print(f"[yellow]distributor.mode '{dist_mode}' is invalid; leaving as-is but flagging.[/yellow]")
+
+    if config.get("version") != __version__:
+        config["version"] = __version__
+        config_changed = True
+
+    # `--check` writes NOTHING: not the files, not the config, not the manifest. Anything less
+    # and it stops being usable in CI, where the whole value is that running it changes nothing.
+    if not check_only:
+        if config_changed:
+            config_path.write_text(yaml.dump(config, default_flow_style=False, sort_keys=False))
+            added.append(".dk/config.yaml (merged)")
+
+        # Ignore rules. Not gated on git: `.gitignore` is where the pack-secrets and credential
+        # rules live, and upgrade never touched it — so every project created before those rules
+        # existed stayed exposed no matter how many times it was upgraded.
+        from dkify.scaffold.init import ensure_gitignore
+
+        if ensure_gitignore(project_root):
+            added.append(".gitignore (rules added)")
+
+        # Repair absolute paths left behind by a clone or a move. Runs automatically because
+        # the symptom otherwise appears far from the cause: goose says "recipe not found", which
+        # reads as a missing recipe rather than a wrong root.
+        if not no_rehome:
+            from dkify.scaffold.rehome import rehome as _rehome
+
+            for rel in _rehome(project_root):
+                added.append(f"{rel} (rehomed)")
+
+        if mf.save(project_root, manifest_obj, dkify_version=__version__):
+            added.append(".dk/manifest.json")
+
+    updated = report.of(Status.UPDATE)
+    conflicts = report.of(Status.CONFLICT)
+    untracked = report.of(Status.UNTRACKED)
+    local = [o for o in report.of(Status.LOCAL) if o.note == "adopted"]
+
+    console.print("\n[bold]Upgrade summary[/bold]" + ("  [dim](--check: nothing written)[/dim]" if check_only else ""))
+    console.print(f"  [green]added[/green]:     {len(added)}")
+    console.print(f"  [cyan]updated[/cyan]:   {len(updated)}")
+    console.print(f"  [dim]unchanged[/dim]: {len(skipped)}")
+    if conflicts:
+        console.print(f"  [yellow]conflicts[/yellow]: {len(conflicts)}")
+    if untracked:
+        console.print(f"  [yellow]untracked[/yellow]: {len(untracked)}")
+    if blocked:
+        console.print(f"  [yellow]blocked[/yellow]:   {len(blocked)}")
+    if local:
+        console.print(f"  [dim]adopted[/dim]:   {len(local)}")
+
+    if verbose:
+        for p in added:
+            console.print(f"    [green]+[/green] {p}")
+        for o in updated:
+            console.print(f"    [cyan]~[/cyan] {o.artifact.rel}")
+        for p in skipped:
+            console.print(f"    [dim]·[/dim] {p}")
+
+    if untracked:
+        console.print(
+            "\n[yellow]No record of these files[/yellow] — this project predates "
+            "`.dk/manifest.json`, so dkify cannot tell its own output from your edits:"
+        )
+        for o in untracked[:20]:
+            console.print(f"    [yellow]?[/yellow] {o.artifact.rel}")
+        if len(untracked) > 20:
+            console.print(f"    [dim]… and {len(untracked) - 20} more[/dim]")
+        console.print(
+            "  Run [cyan]dkify upgrade --adopt[/cyan] once, then commit .dk/manifest.json. "
+            "It writes no files; it records what dkify would have written, so your edits stay "
+            "yours and the next template change is reported instead of applied."
+        )
+
+    if conflicts:
+        console.print(
+            "\n[yellow]Both you and the template changed these[/yellow] — nothing was written:"
+        )
+        for o in conflicts:
+            console.print(f"    [yellow]![/yellow] {o.artifact.rel}")
+            if o.diff:
+                console.print(o.diff, highlight=False, markup=False)
+        if not show_diff:
+            console.print("  See what differs: [cyan]dkify upgrade --check --diff[/cyan]")
+        console.print(
+            "  Take the template's version: [cyan]dkify upgrade --force[/cyan] "
+            "(your copies are saved under .dk/.upgrade-backup/ first)"
+        )
+
+    for reason in blocked:
+        console.print(f"\n[yellow]Blocked:[/yellow] {reason}")
+
+    if backup_dir is not None and backup_dir.exists():
+        console.print(f"\n[dim]Overwritten files backed up to {backup_dir.relative_to(project_root)}/[/dim]")
+
+    stale_paths = []
+    if check_only and not no_rehome:
+        from dkify.scaffold.rehome import scan as _scan_stale
+
+        stale_paths = _scan_stale(project_root)
+        if stale_paths:
+            console.print(
+                "\n[yellow]Absolute paths pointing at another checkout[/yellow] "
+                "— these break as soon as the repo is cloned or moved:"
+            )
+            for s_ in stale_paths[:10]:
+                console.print(f"    [yellow]→[/yellow] {s_.rel} [dim]({s_.locator})[/dim]")
+            console.print("  Fix: [cyan]dkify upgrade[/cyan] (rehomes automatically)")
+
+    if check_only:
+        # Non-zero when there is anything to do, so this is usable as a CI gate.
+        if report.has_drift or blocked or config_changed or stale_paths:
+            console.print("\n[yellow]Drift found.[/yellow] Run `dkify upgrade` to apply.")
+            raise typer.Exit(1)
+        console.print("\n[green]Up to date.[/green]")
+        return
+
+    if added or updated:
+        console.print("\n[green]Upgrade complete.[/green]")
+    else:
+        console.print("\n[green]Already up to date.[/green]")

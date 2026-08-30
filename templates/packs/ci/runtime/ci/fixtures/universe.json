@@ -1,0 +1,69 @@
+{
+  "_fixture": true,
+  "_note": "ILLUSTRATIVE cited universe to exercise the full pipeline. Each molecule carries a filing source_excerpt (revenue substring-verified), a cited LOE window, and cited competitors. Real run assembles this from EDGAR + Orange Book. The Saudi entry exists to prove the geo filter drops excluded markets.",
+  "molecules": [
+    {
+      "company": "Bristol Myers Squibb", "ticker": "BMY", "hq_country": "USA",
+      "brand": "Eliquis", "molecule": "apixaban", "therapeutic_area": "Cardiometabolic",
+      "loe_months": 8, "launch": false, "loe_source": "Orange Book patent.txt (apixaban)",
+      "filing": {"form": "10-K", "accession": "0000014272-25-000054", "fiscal_year": 2024,
+        "source_excerpt": "Worldwide Eliquis revenues were $13,338 million in 2024, an increase of 9% compared to the prior year.",
+        "extraction": {"value_musd": 13338, "unit": "USD_millions", "quote": "Worldwide Eliquis revenues were $13,338 million in 2024"}},
+      "competitors": [
+        {"molecule": "generic apixaban", "sponsor": "Multiple", "phase": "Filed", "threat": "H", "source": "Orange Book ANDA-217"},
+        {"molecule": "asundexian", "sponsor": "Bayer", "phase": "Ph3", "threat": "H", "source": "CT.gov NCT06095180"}]
+    },
+    {
+      "company": "Merck & Co.", "ticker": "MRK", "hq_country": "USA",
+      "brand": "Keytruda", "molecule": "pembrolizumab", "therapeutic_area": "Oncology",
+      "loe_months": 18, "launch": false, "loe_source": "MRK 10-K Item 1A (compound patent Dec 2028)",
+      "filing": {"form": "10-K", "accession": "0000310158-25-007732", "fiscal_year": 2024,
+        "source_excerpt": "Keytruda sales were $29,482 million in 2024, reflecting growth across multiple indications.",
+        "extraction": {"value_musd": 29482, "unit": "USD_millions", "quote": "Keytruda sales were $29,482 million in 2024"}},
+      "competitors": [
+        {"molecule": "pembrolizumab biosimilars", "sponsor": "Amgen, Sandoz", "phase": "Ph3", "threat": "H", "source": "CT.gov NCT05972928"},
+        {"molecule": "ivonescimab", "sponsor": "Summit/Akeso", "phase": "Ph3", "threat": "H", "source": "CT.gov NCT06129864"}]
+    },
+    {
+      "company": "AstraZeneca", "ticker": "AZN", "hq_country": "United Kingdom",
+      "brand": "Farxiga", "molecule": "dapagliflozin", "therapeutic_area": "Cardiometabolic",
+      "loe_months": 20, "launch": false, "loe_source": "Orange Book exclusivity.txt (dapagliflozin)",
+      "filing": {"form": "20-F", "accession": "0000901832-25-000010", "fiscal_year": 2024,
+        "source_excerpt": "Farxiga total revenue was $6,600 million in 2024, up 29% at constant exchange rates.",
+        "extraction": {"value_musd": 6600, "unit": "USD_millions", "quote": "Farxiga total revenue was $6,600 million in 2024"}},
+      "competitors": [
+        {"molecule": "generic dapagliflozin", "sponsor": "Multiple", "phase": "Filed", "threat": "H", "source": "Orange Book ANDA"},
+        {"molecule": "empagliflozin", "sponsor": "BI/Lilly", "phase": "Approved", "threat": "M", "source": "Drugs@FDA"}]
+    },
+    {
+      "company": "Novartis", "ticker": "NVS", "hq_country": "Switzerland",
+      "brand": "Entresto", "molecule": "sacubitril/valsartan", "therapeutic_area": "Cardiometabolic",
+      "loe_months": 6, "launch": false, "loe_source": "Orange Book patent.txt (sacubitril/valsartan)",
+      "filing": {"form": "20-F", "accession": "0001114448-25-000008", "fiscal_year": 2024,
+        "source_excerpt": "Entresto net sales reached $7,800 million in 2024 prior to anticipated generic entry.",
+        "extraction": {"value_musd": 7800, "unit": "USD_millions", "quote": "Entresto net sales reached $7,800 million in 2024"}},
+      "competitors": [
+        {"molecule": "generic sac/val", "sponsor": "MSN, Dr Reddy's", "phase": "Launched", "threat": "H", "source": "Orange Book"},
+        {"molecule": "finerenone", "sponsor": "Bayer", "phase": "Approved", "threat": "M", "source": "Drugs@FDA"}]
+    },
+    {
+      "company": "AbbVie", "ticker": "ABBV", "hq_country": "USA",
+      "brand": "Rinvoq", "molecule": "upadacitinib", "therapeutic_area": "Immunology",
+      "loe_months": 26, "launch": false, "loe_source": "Orange Book patent.txt (upadacitinib)",
+      "filing": {"form": "10-K", "accession": "0001551152-25-000012", "fiscal_year": 2024,
+        "source_excerpt": "Rinvoq global net revenues were $5,971 million in 2024, an increase of 52%.",
+        "extraction": {"value_musd": 5971, "unit": "USD_millions", "quote": "Rinvoq global net revenues were $5,971 million in 2024"}},
+      "competitors": [
+        {"molecule": "zasocitinib (TAK-279)", "sponsor": "Takeda", "phase": "Ph3", "threat": "H", "source": "CT.gov NCT06151964"}]
+    },
+    {
+      "company": "Gulf Pharma (excluded-geo test)", "ticker": "GULF", "hq_country": "Saudi Arabia",
+      "brand": "ExcludeMe", "molecule": "excludezumab", "therapeutic_area": "Oncology",
+      "loe_months": 5, "launch": false, "loe_source": "n/a (fixture)",
+      "filing": {"form": "n/a", "accession": "n/a", "fiscal_year": 2024,
+        "source_excerpt": "ExcludeMe revenue was $2,000 million in 2024.",
+        "extraction": {"value_musd": 2000, "unit": "USD_millions", "quote": "ExcludeMe revenue was $2,000 million in 2024"}},
+      "competitors": []
+    }
+  ]
+}

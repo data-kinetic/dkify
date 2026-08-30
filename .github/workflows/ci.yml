@@ -1,0 +1,202 @@
+name: ci
+
+# dkify's own CI. Distinct from `templates/scaffold/github-ci.yml`, which is the workflow this
+# tool INSTALLS INTO generated projects — that one runs a project's packs; this one runs the
+# generator.
+#
+# WHY THIS EXISTS. v0.6.0 shipped a build system whose whole argument is that a suite nobody
+# runs reports as passing by saying nothing, and it shipped with no CI of its own: `gh pr checks`
+# on the release PR reported none, so nothing verified the merge but one laptop. That is the
+# same defect one level up, in the repo that argues against it.
+#
+# THE THREE THINGS A LAPTOP DOES NOT CATCH, one job each:
+#
+#   test      A CLEAN environment on the Python floor. In 0.6.x the declared floor was `>=3.10`
+#             while `integrations/codex.py` imported `tomllib`, stdlib only from 3.11 — so a
+#             codex project installing an MCP-declaring pack raised ModuleNotFoundError on the
+#             version the package promised to support. v1.0 moved the floor to 3.11 and dropped
+#             the backport, but the job stays: nobody's dev machine runs the floor.
+#
+#   wheel     The install mode USERS get. `install.sh` installs non-editable, and two tests
+#             assumed the repo tree was on disk beside the package — true for `pip install -e`,
+#             false for the wheel. They passed for everyone who developed here and would have
+#             failed for anyone who installed it.
+#
+#   scaffold  The generator's actual output, end to end. Three shipped features had never worked
+#             in ANY generated project — the distributor config raised on load, the gtm CLI died
+#             at import, and cf's month-end tie-out was arithmetically incapable of failing.
+#             Every one of them is invisible to a unit suite and obvious the moment you scaffold
+#             a project and run it.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests · py${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false          # the floor failing must not hide a break on current
+      matrix:
+        # The floor, one in the middle, and the newest we build against. The floor is the
+        # point: it is what `requires-python` promises and what nobody develops on.
+        python: ["3.11", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install (editable — how the suite is developed)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Test
+        run: pytest tests/ -q
+
+  wheel:
+    name: wheel install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # Built and installed non-editable, because that is what `install.sh` does. The templates
+      # ship INSIDE the wheel (see the force-include in pyproject), and whether that actually
+      # worked was only ever verified by hand.
+      - name: Build and install the wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+          pip install dist/*.whl
+          pip install pytest 'SQLAlchemy>=2.0'
+      - name: The packaged templates resolve from site-packages
+        run: |
+          python - <<'PY'
+          from dkify.scaffold.init import _find_templates_dir
+          d = _find_templates_dir()
+          assert "site-packages" in str(d), f"resolved to {d}, not the packaged copy"
+          assert (d / "commands" / "dk.plan.md").is_file(), "command templates missing from the wheel"
+          assert (d / "packs" / "cf" / "pack.yaml").is_file(), "pack templates missing from the wheel"
+          print(f"packaged templates OK: {d}")
+          PY
+      - name: Test against the installed wheel
+        run: pytest tests/ -q
+
+  scaffold:
+    name: scaffold end-to-end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+
+      # Every pack, every agent. The combination is the point: the bugs this job exists to catch
+      # were in packs nobody scaffolded with agents nobody configured.
+      - name: Scaffold a project with every pack and all six agents
+        run: |
+          mkdir -p /tmp/e2e && cd /tmp/e2e && git init -q .
+          dkify init e2e --ai claude,codex,gemini,goose,opencode,qwen \
+                         --no-git --distributor on --packs all
+
+      - name: Build the one interpreter, then run every registered suite
+        working-directory: /tmp/e2e
+        run: |
+          bash .dk/scripts/bash/setup-runtime.sh
+          make test
+
+      # `lint-make` and `lint-suites` are already prerequisites of `make test`, so a duplicate
+      # target or an unregistered suite fails above. What is asserted here is that the guards
+      # can still FAIL — a gate that cannot fail is not a gate, which is the whole reason the
+      # suites it protects were found inert in the first place.
+      - name: The suite guard still refuses an unregistered suite
+        working-directory: /tmp/e2e
+        run: |
+          set +e
+          mkdir -p .dk/packs/__ci_probe__/runtime/tests
+          make lint-suites >/dev/null 2>&1
+          code=$?
+          rm -rf .dk/packs/__ci_probe__
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "::error::lint-suites passed with an unregistered tests/ directory on disk."
+            exit 1
+          fi
+
+      - name: check · doctor · upgrade --check are clean on a fresh project
+        working-directory: /tmp/e2e
+        run: |
+          dkify check
+          dkify doctor
+          dkify upgrade --check
+
+      # The redeploy question, which is what half of v0.6.0 is about. A moved checkout must be
+      # detected and repairable — goose bakes absolute recipe paths and reports "recipe not
+      # found", which reads as a missing recipe rather than a wrong root.
+      - name: A moved checkout is detected, repaired, and clean again
+        run: |
+          mv /tmp/e2e /tmp/e2e-moved
+          cd /tmp/e2e-moved
+          if dkify doctor >/dev/null 2>&1; then
+            echo "::error::doctor did not notice the project moved"
+            exit 1
+          fi
+          dkify doctor --fix
+          dkify doctor
+          python - <<'PY'
+          import os, pathlib, yaml
+          d = yaml.safe_load(pathlib.Path(".goose/slash-commands.yaml").read_text())
+          bad = [e["recipe_path"] for e in d["slash_commands"] if not os.path.exists(e["recipe_path"])]
+          assert not bad, f"{len(bad)} goose recipe path(s) still broken after rehome: {bad[:3]}"
+          print(f'{len(d["slash_commands"])} goose recipe paths all resolve')
+          PY
+
+  hygiene:
+    name: no secrets, no baked paths
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Narrow on purpose. A broad grep over a repo carrying finance and pharma templates
+      # matches account numbers and identifiers constantly, and a check that cries wolf is a
+      # check people learn to skip. These shapes are always a credential.
+      - name: No credential-shaped strings
+        run: |
+          # Two exclusions, both single files that necessarily CONTAIN the patterns:
+          # this workflow and the one it ships, plus the distributor's redaction test, whose
+          # whole job is to prove a secret-shaped string gets stripped. Excluded by exact path
+          # rather than by directory — a real key committed anywhere else in those trees, this
+          # test file included on any other line, still fails.
+          if git grep -nE '(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)' \
+               -- . ':(exclude).github/workflows/ci.yml' \
+                    ':(exclude)templates/scaffold/github-ci.yml' \
+                    ':(exclude)templates/scaffold-distributor/tests/test_safety.py'; then
+            echo "::error::a credential-shaped string is committed"
+            exit 1
+          fi
+      - name: No .env.local, and no home directory baked into a template
+        run: |
+          if git ls-files --error-unmatch .env.local >/dev/null 2>&1; then
+            echo "::error::.env.local is tracked — it holds real values; .env.example is the template"
+            exit 1
+          fi
+          # A path under /Users/ or /home/ inside templates/ is the generator's own machine
+          # leaking into everybody's scaffold — the class of defect `dkify rehome` exists to
+          # repair, and it should never be committed in the first place.
+          if git grep -nE '(/Users/|/home/)[a-z]' -- templates/ ':(exclude)templates/scaffold-distributor/**' ':(exclude)templates/scaffold-orchestrate/**'; then
+            echo "::error::a home directory is baked into a template"
+            exit 1
+          fi

@@ -1,0 +1,718 @@
+"""`dkify doctor` — the redeploy audit.
+
+Everything that goes wrong when a project lands on a second machine goes wrong quietly: goose
+says "recipe not found" rather than "wrong root"; an unprovisioned pack falls back to SQLite and
+computes figures from an empty store; a `tests/` directory with no registered runner reports as
+passing by never running. Each test here names the quiet failure it surfaces.
+"""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from dkify.cli import app
+from dkify.doctor import collect
+from dkify.packs import pack_dir
+
+runner = CliRunner()
+
+
+def _init(root: Path, monkeypatch, *args: str, ai: str = "claude") -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    result = runner.invoke(app, ["init", "demo", "--ai", ai, "--no-git", *args])
+    assert result.exit_code == 0, result.output
+
+
+def _codes(root: Path) -> set[str]:
+    return {f.code for f in collect(root)}
+
+
+def _finding(root: Path, code: str):
+    matches = [f for f in collect(root) if f.code == code]
+    assert matches, f"{code} not raised; got {sorted(_codes(root))}"
+    return matches[0]
+
+
+def _edit_config(root: Path, **blocks) -> None:
+    """Merge blocks into `.dk/config.yaml`, the way a second machine's clone arrives: the
+    configuration is committed, everything it points at is not."""
+    path = root / ".dk" / "config.yaml"
+    data = yaml.safe_load(path.read_text())
+    for key, value in blocks.items():
+        existing = data.get(key) or {}
+        existing.update(value)
+        data[key] = existing
+    path.write_text(yaml.dump(data))
+
+
+# ---------- the baseline ----------
+
+
+def test_doctor_needs_a_project(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 1
+    assert ".dk" in result.output
+
+
+#: What a correctly scaffolded project is still allowed to be told about itself.
+#
+# `init` writes configuration; it does not provision. `--distributor on` is the default, so
+# every new project carries a dispatcher whose venv has not been built and whose three provider
+# keys nobody has filled in yet, and whose shipped price table is as old as the release. Those
+# are the same class of finding as DK010/DK014/DK015 for packs, which `doctor` has always
+# reported on a fresh project — none of them is an error and none of them means the scaffold is
+# wrong. Anything OUTSIDE this set on a fresh project is a regression in the generator.
+_PROVISIONING_CODES = {"DK033", "DK034", "DK035"}
+
+
+def test_a_fresh_project_reports_only_what_has_not_been_provisioned_yet(tmp_path, monkeypatch):
+    for var in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+
+    findings = collect(proj)
+    assert not [f for f in findings if f.level == "error"], [f.title for f in findings]
+    assert {f.code for f in findings} <= _PROVISIONING_CODES, [
+        (f.code, f.title) for f in findings
+    ]
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0, result.output
+
+
+def test_a_fresh_project_with_the_distributor_off_is_clean(tmp_path, monkeypatch):
+    """With nothing left to provision there must be nothing at all to say."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--distributor", "off")
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0, result.output
+    assert "All good" in result.output
+
+
+def test_every_finding_carries_a_runnable_remedy(tmp_path, monkeypatch):
+    """A diagnostic that says something is wrong without saying what to run generates a
+    support question instead of a fix."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "gtm")
+    # Engineer several problems at once.
+    shutil.move(str(proj), str(tmp_path / "moved"))
+    proj = tmp_path / "moved"
+    monkeypatch.chdir(proj)
+    cfg = proj / ".dk" / "config.yaml"
+    data = yaml.safe_load(cfg.read_text())
+    data["packs"].append("ghost")
+    cfg.write_text(yaml.dump(data))
+
+    findings = collect(proj)
+    assert findings
+    for f in findings:
+        assert f.remedy, f"{f.code} {f.title} has no remedy"
+        assert f.title and f.detail
+
+
+def test_a_remedy_never_names_a_script_that_does_not_exist(tmp_path, monkeypatch):
+    """Pointing at a setup script this project does not carry is worse than saying nothing —
+    the operator runs it, gets "no such file", and stops believing the next finding."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "gtm")
+    for f in collect(proj):
+        if f.remedy.startswith("bash "):
+            script = f.remedy.split(None, 1)[1]
+            assert (proj / script).exists(), f"{f.code} points at a missing script: {script}"
+
+
+# ---------- individual checks ----------
+
+
+def test_it_flags_a_moved_project(tmp_path, monkeypatch):
+    src = tmp_path / "before"
+    src.mkdir()
+    subprocess.run(["git", "init", str(src)], capture_output=True)
+    monkeypatch.chdir(src)
+    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+    dst = tmp_path / "after"
+    shutil.move(str(src), str(dst))
+    monkeypatch.chdir(dst)
+
+    assert "DK001" in _codes(dst)
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 1  # stale paths are an error, not a warning
+
+
+def test_fix_repairs_a_moved_project(tmp_path, monkeypatch):
+    src = tmp_path / "before"
+    src.mkdir()
+    subprocess.run(["git", "init", str(src)], capture_output=True)
+    monkeypatch.chdir(src)
+    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+    dst = tmp_path / "after"
+    shutil.move(str(src), str(dst))
+    monkeypatch.chdir(dst)
+
+    result = runner.invoke(app, ["doctor", "--fix"])
+    assert "rehomed" in result.output
+    assert "DK001" not in _codes(dst)
+
+
+def test_it_flags_a_pack_in_config_with_no_directory(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+    shutil.rmtree(pack_dir(proj, "cf"))
+    assert "DK011" in _codes(proj)
+
+
+def test_a_nested_layout_pack_is_not_flagged(tmp_path, monkeypatch):
+    """The `check.py` regression, in doctor's own terms: every project on the current layout
+    used to be told all of its packs were missing."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+    legacy = proj / ".dk-cf"
+    nested = proj / ".dk" / "packs" / "cf"
+    # Written to hold under either default, because which layout `init` picks is a decision that
+    # has already moved once: a test that hardcodes the losing side stops testing the thing it
+    # names and starts testing the default.
+    if legacy.exists():
+        nested.parent.mkdir(parents=True, exist_ok=True)
+        legacy.rename(nested)
+    assert nested.is_dir()
+    assert "DK011" not in _codes(proj)
+
+
+def test_it_flags_a_pack_on_disk_that_nothing_registered(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+    cfg = proj / ".dk" / "config.yaml"
+    data = yaml.safe_load(cfg.read_text())
+    data["packs"] = []
+    cfg.write_text(yaml.dump(data))
+    assert "DK012" in _codes(proj)
+
+
+def test_it_flags_a_pack_in_both_layouts(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+    # Whichever layout `init` used, plant the OTHER one — `pack_dir` refuses to guess between
+    # them and so must doctor.
+    installed = pack_dir(proj, "cf")
+    other = proj / ".dk-cf" if installed == proj / ".dk" / "packs" / "cf" else (
+        proj / ".dk" / "packs" / "cf"
+    )
+    other.mkdir(parents=True, exist_ok=True)
+    (other / "config.yaml").write_text("name: cf\n")
+    assert "DK013" in _codes(proj)
+
+
+def test_it_flags_unset_required_env(tmp_path, monkeypatch):
+    for var in ("PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ENV"):
+        monkeypatch.delenv(var, raising=False)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+    assert "DK014" in _codes(proj)
+
+
+def test_it_flags_an_unprovisioned_postgres_pack(tmp_path, monkeypatch):
+    monkeypatch.setenv("DK_SERVICES_DIR", str(tmp_path / "svc"))
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "gtm")
+    assert "DK015" in _codes(proj)
+
+
+def test_it_flags_an_unmet_consumes(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "pitch")
+    assert "DK012" in _codes(proj)  # pitch consumes gtm
+
+
+def test_it_flags_a_missing_command_file(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".claude" / "skills" / "dk.plan" / "SKILL.md").unlink()
+    assert "DK020" in _codes(proj)
+
+
+def test_it_flags_an_unknown_agent(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    cfg = proj / ".dk" / "config.yaml"
+    data = yaml.safe_load(cfg.read_text())
+    data["ai"] = ["claude", "nonesuch"]
+    cfg.write_text(yaml.dump(data))
+    assert "DK020" in _codes(proj)
+
+
+def test_it_flags_a_diverged_runtime_base(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+    orphan = proj / ".dk" / "runtime-base" / "dk_runtime" / "connectors" / "acme.py"
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_text("# never upstreamed\n")
+    assert "DK005" in _codes(proj)
+
+
+def test_it_flags_a_missing_manifest(tmp_path, monkeypatch):
+    from dkify.scaffold import manifest as mf
+
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    mf.manifest_path(proj).unlink()
+    assert "DK004" in _codes(proj)
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+def test_it_flags_a_tracked_env_local(tmp_path, monkeypatch):
+    """The one finding that is about a credential already being in history."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".env.local").write_text("PLAID_SECRET=real\n")
+    subprocess.run(["git", "add", "-f", ".env.local"], cwd=proj, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "oops"],
+        cwd=proj,
+        capture_output=True,
+    )
+    codes = _codes(proj)
+    assert "DK022" in codes
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 1
+
+
+# ---------- DK017 is gated ----------
+
+
+def test_unregistered_suites_are_only_checked_when_the_make_system_exists(tmp_path, monkeypatch):
+    """`.dk/make/` is not something every project has, and a finding nobody can act on is how
+    a diagnostic gets switched off."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+    nested = proj / ".dk" / "packs" / "cf"
+    nested.parent.mkdir(parents=True, exist_ok=True)
+    if (proj / ".dk-cf").exists():
+        (proj / ".dk-cf").rename(nested)
+    (nested / "runtime" / "tests").mkdir(parents=True, exist_ok=True)
+
+    make_dir = proj / ".dk" / "make"
+    # A project that predates the build system — `init` installs one now, so strip it to get
+    # back to the state this gate exists for.
+    shutil.rmtree(make_dir)
+    assert "DK017" not in _codes(proj)  # no .dk/make/ → not checked
+
+    make_dir.mkdir(parents=True)
+    (make_dir / "common.mk").write_text("# the make system\n")
+    assert "DK017" in _codes(proj)
+
+    (make_dir / "cf.mk").write_text("$(call dk-pack,cf,.dk/packs/cf/runtime)\n")
+    assert "DK017" not in _codes(proj)
+
+
+# ---------- doctor does not write ----------
+
+
+def _snapshot(root: Path) -> dict[str, float]:
+    return {
+        str(p.relative_to(root)): p.stat().st_mtime
+        for p in root.rglob("*")
+        if p.is_file() and ".git" not in p.parts
+    }
+
+
+def test_doctor_writes_nothing_without_fix(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+    before = _snapshot(proj)
+    runner.invoke(app, ["doctor", "--verbose"])
+    assert _snapshot(proj) == before
+
+
+def test_core_and_pack_drift_are_reported_separately(tmp_path, monkeypatch):
+    """They are fixed by different commands.
+
+    A single "106 files are behind — run `dkify upgrade`" is worse than no finding at all:
+    plain `upgrade` does not touch pack files, so the operator runs it, sees nothing change,
+    and concludes the diagnostic is broken.
+    """
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, "--packs", "cf")
+
+    # Delete one core file and one pack file, so both kinds of drift exist at once.
+    (proj / ".claude" / "skills" / "dk.plan" / "SKILL.md").unlink()
+    (pack_dir(proj, "cf") / "processes" / "close.md").unlink()
+
+    findings = [f for f in collect(proj) if f.code == "DK003"]
+    remedies = {f.remedy for f in findings}
+    assert "dkify upgrade" in remedies, remedies
+    assert "dkify pack refresh --all" in remedies, remedies
+    # And each one names its own kind, so the counts cannot be read as one number.
+    assert any("core file" in f.title for f in findings)
+    assert any("pack file" in f.title for f in findings)
+
+
+# ---------- DK021 / DK023: the context file and who is actually told anything ----------
+
+
+def test_it_flags_an_orphan_context_marker(tmp_path, monkeypatch):
+    """The quiet failure: half a marker pair means the file can never be regenerated again.
+
+    `context.splice` refuses rather than truncating from the opening marker, and `upgrade`
+    swallows that refusal and moves on — so this one agent's context file silently stops
+    tracking the project. New commands never appear in it and nothing says why.
+    """
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    ctx = proj / "CLAUDE.md"
+    ctx.write_text(ctx.read_text().replace("<!-- dk:generated:end -->", ""))
+
+    assert "DK021" in _codes(proj)
+    assert _finding(proj, "DK021").level == "error"
+    assert runner.invoke(app, ["doctor"]).exit_code == 1
+
+
+def test_a_healthy_context_file_is_not_flagged(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    assert "DK021" not in _codes(proj)
+
+
+def test_it_names_the_agents_that_never_receive_the_session_brief(tmp_path, monkeypatch):
+    """The quiet failure: `session_start_hook: true` is a flag, not a delivery.
+
+    It injects a script into `.claude/settings.json` and nothing else. On a `--ai claude,codex`
+    project the flag was true, the tooling reported the brief "configured", and codex never saw
+    a line of it. Report the agents, never the flag.
+    """
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, ai="claude,codex,gemini")
+
+    finding = _finding(proj, "DK023")
+    assert finding.level == "info"
+    assert "1 of 3" in finding.title, finding.title
+    assert "codex" in finding.detail and "gemini" in finding.detail
+    # claude has a surface and is not named as unreached.
+    assert "claude" not in finding.detail.split(" have no session-hook")[0]
+
+
+def test_it_flags_a_brief_that_is_enabled_with_nothing_to_deliver_it(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".claude" / "settings.json").unlink()
+
+    warnings = [f for f in collect(proj) if f.code == "DK023" and f.level == "warn"]
+    assert warnings and "claude" in warnings[0].title
+    assert warnings[0].remedy == "dkify upgrade"
+
+
+def test_no_brief_findings_when_no_hook_is_enabled(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch, ai="claude,codex")
+    _edit_config(proj, distributor={"session_start_hook": False}, mesh={"session_start_hook": False})
+    assert "DK023" not in _codes(proj)
+
+
+# ---------- DK030-035: the distributor ----------
+
+
+def _no_provider_keys(monkeypatch) -> None:
+    for var in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+
+
+def test_it_flags_distributor_mode_on_with_no_config(tmp_path, monkeypatch):
+    """Mode 'on' with no `distributor.yaml` is not 'disabled' — it is a dispatcher that fails
+    at the first command, with the registry, the routes and the gates all missing."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".dk" / "distributor.yaml").unlink()
+
+    finding = _finding(proj, "DK030")
+    assert finding.level == "error"
+    assert finding.remedy == "dkify upgrade --distributor on"
+
+
+def test_it_flags_a_missing_vendored_dkd_tree(tmp_path, monkeypatch):
+    _no_provider_keys(monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    shutil.rmtree(proj / ".dk" / "distributor" / "src")
+
+    finding = _finding(proj, "DK030")
+    assert finding.level == "warn"
+    assert "vendored" in finding.title
+    codes = _codes(proj)
+    # The loader probe has nothing to load with, so it stays quiet rather than blaming the
+    # config for the tree's absence — but the keys are still unset and still worth saying.
+    assert "DK031" not in codes
+    assert "DK033" in codes
+
+
+def test_the_shipped_distributor_seed_is_accepted_by_its_own_runtime(tmp_path, monkeypatch):
+    """The regression that made `route`/`run`/`allocate` dead on arrival.
+
+    `templates/scaffold/distributor.yaml` once shipped in a state where
+    `DistributorConfig.load()` raised on every fresh project. Nothing caught it: the file
+    exists, it is valid YAML, and `check` cheerfully reported three providers and a full alias
+    pool. This is the gate that keeps the seed loadable by the runtime that has to load it.
+    """
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    assert "DK031" not in _codes(proj)
+
+
+def test_it_flags_a_config_the_dkd_runtime_rejects(tmp_path, monkeypatch):
+    """The quiet failure: a distributor.yaml that parses, lists models, and is refused by the
+    loader every dispatch path calls first.
+
+    `distributor.yaml` is SEEDED — written once, never refreshed — so a project scaffolded
+    before the template was corrected still carries the broken copy and no upgrade replaces it.
+    """
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".dk" / "distributor.yaml").write_text(
+        yaml.dump(
+            {
+                "providers": {"openai": {"base_url": "x", "api_key_env": "OPENAI_API_KEY"}},
+                # No `family:<name>` tag — the exact shape the registry refuses.
+                "models": {"a": {"provider": "openai", "id": "gpt", "tags": ["code"]}},
+                "routes": {"default": "a"},
+            }
+        )
+    )
+
+    finding = _finding(proj, "DK031")
+    assert finding.level == "error"
+    assert "family" in finding.detail
+    assert finding.remedy.startswith("mv .dk/distributor.yaml")
+
+
+def test_it_flags_an_emptied_distributor_registry(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".dk" / "distributor.yaml").write_text("providers: {}\nmodels: {}\n")
+
+    finding = _finding(proj, "DK032")
+    assert "no providers and no models" in finding.title
+    # And it does NOT also report DK031: an empty registry is refused by the loader too, and
+    # two findings for one cause is how a diagnostic starts looking unreliable.
+    assert "DK031" not in _codes(proj)
+
+
+def test_it_flags_unset_provider_keys(tmp_path, monkeypatch):
+    """The quiet failure: routing and estimates work without the keys. The first dispatched
+    task is where it turns into an authentication error."""
+    _no_provider_keys(monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+
+    finding = _finding(proj, "DK033")
+    assert finding.level == "warn"
+    assert "NVIDIA_API_KEY" in finding.detail
+
+
+def test_a_provider_key_in_env_local_counts_as_set(tmp_path, monkeypatch):
+    """`.env.local` is where the keys actually live. `check` and `doctor` disagreeing about
+    whether a variable is set is a bug report about the tools, not about the project."""
+    _no_provider_keys(monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".env.local").write_text(
+        "NVIDIA_API_KEY=n\nOPENAI_API_KEY=o\nOPENROUTER_API_KEY=r\n"
+    )
+    assert "DK033" not in _codes(proj)
+
+
+def test_it_flags_an_unbootstrapped_dkd_venv(tmp_path, monkeypatch):
+    """The single most common state of a fresh clone: the venv is machine-local and never
+    travels with the repository, so every distributor command stops at 'dkd binary not found'."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+
+    finding = _finding(proj, "DK034")
+    assert finding.remedy == "bash .dk/scripts/bash/distributor-bootstrap.sh"
+    assert (proj / finding.remedy.split(None, 1)[1]).is_file()
+
+    (proj / ".dk" / "distributor" / ".venv").mkdir(parents=True)
+    assert "DK034" not in _codes(proj)
+
+
+def test_it_flags_a_stale_price_table(tmp_path, monkeypatch):
+    """The quiet failure: a cost quoted off year-old rates renders exactly as confidently as a
+    correct one. Nothing breaks; the number is just wrong."""
+    from datetime import date, timedelta
+
+    from dkify.distributor import PRICES_STALE_AFTER_DAYS, stamp_prices_synced
+
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+
+    stamp_prices_synced(proj, when=date.today() - timedelta(days=PRICES_STALE_AFTER_DAYS + 1))
+    finding = _finding(proj, "DK035")
+    assert finding.level == "info"  # wrong figures, not a stopped command
+    assert finding.remedy == "dkify distributor sync-models"
+
+    stamp_prices_synced(proj, when=date.today())
+    assert "DK035" not in _codes(proj)
+
+
+def test_nothing_distributor_shaped_is_reported_when_the_mode_is_off(tmp_path, monkeypatch):
+    _no_provider_keys(monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    _edit_config(proj, distributor={"mode": "off"})
+    assert not {c for c in _codes(proj) if c.startswith("DK03")}
+
+
+# ---------- DK040-044: the mesh ----------
+
+
+def _mesh_at(tmp_path, monkeypatch) -> Path:
+    root = tmp_path / "mesh"
+    monkeypatch.setenv("DK_MESH_DIR", str(root))
+    return root
+
+
+def _age(path: Path, days: float) -> None:
+    import os
+    import time
+
+    when = time.time() - days * 86400
+    os.utime(path, (when, when))
+
+
+def test_it_flags_a_mesh_enabled_project_whose_mesh_did_not_travel(tmp_path, monkeypatch):
+    """THE redeploy failure. The mesh lives outside the repository, so `mesh.mode` is committed
+    and the mesh is not. On the second machine `/dk.mesh` reads an empty tree and reports no
+    peers, no handoffs and no decisions — which reads as 'a quiet week', not 'you are connected
+    to nothing'."""
+    root = _mesh_at(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    _edit_config(proj, mesh={"mode": "on-local"})
+    assert not root.exists()
+
+    finding = _finding(proj, "DK040")
+    assert finding.level == "error"
+    assert finding.remedy == "dkify mesh init --mode on-local && dkify mesh enroll"
+    assert runner.invoke(app, ["doctor"]).exit_code == 1
+
+
+def test_the_remedy_for_a_missing_mesh_names_the_configured_remote(tmp_path, monkeypatch):
+    _mesh_at(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    _edit_config(proj, mesh={"mode": "on-gh-custom", "remote": "git@example.com:team/mesh.git"})
+
+    assert (
+        _finding(proj, "DK040").remedy
+        == "dkify mesh init --mode on-gh-custom --remote git@example.com:team/mesh.git"
+        " && dkify mesh enroll"
+    )
+
+
+def test_it_flags_a_project_that_is_in_the_mesh_but_not_visible_in_it(tmp_path, monkeypatch):
+    """The mesh exists and reads fine, so nothing looks broken from here — but no peer can see
+    this project, and a handoff addressed to it lands where nobody is listening."""
+    from dkify.mesh import ensure_mesh
+
+    root = _mesh_at(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    _edit_config(proj, mesh={"mode": "on-local"})
+    ensure_mesh(root, "default")
+
+    finding = _finding(proj, "DK041")
+    assert finding.remedy == "dkify mesh enroll && dkify mesh publish"
+    assert "DK040" not in _codes(proj)
+
+
+def test_it_flags_this_projects_own_stale_status(tmp_path, monkeypatch):
+    """A stale status is worse than none: peers still believe it."""
+    from dkify.mesh import upsert_project, write_status
+
+    root = _mesh_at(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    _edit_config(proj, mesh={"mode": "on-local", "stale_days": 7})
+    path = write_status(root, "default", "demo", {})
+    upsert_project(root, "default", "demo", {"path": str(proj)})
+    _age(path, 30)
+
+    findings = [f for f in collect(proj) if f.code == "DK042"]
+    assert [f for f in findings if f.level == "warn" and f.remedy == "dkify mesh publish"]
+    assert "DK041" not in _codes(proj)
+
+
+def test_stale_peers_are_reported_as_information_not_as_our_fault(tmp_path, monkeypatch):
+    from dkify.mesh import upsert_project, write_status
+
+    root = _mesh_at(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    _edit_config(proj, mesh={"mode": "on-local", "stale_days": 7})
+    write_status(root, "default", "demo", {})
+    upsert_project(root, "default", "demo", {"path": str(proj)})
+    _age(write_status(root, "default", "otherproj", {}), 40)
+
+    info = [f for f in collect(proj) if f.code == "DK042" and f.level == "info"]
+    assert info and "otherproj" in info[0].detail
+    assert info[0].remedy == "dkify mesh status --tag default"
+
+
+def test_it_flags_an_expired_handoff_and_leaves_a_live_one_alone(tmp_path, monkeypatch):
+    """The distinction is the whole point: an open handoff nobody answered six weeks ago still
+    blocks whoever filed it, and in `open/` it is indistinguishable from this morning's."""
+    from dkify.mesh import open_handoff, upsert_project, write_status
+
+    root = _mesh_at(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    _edit_config(proj, mesh={"mode": "on-local", "handoff_expiry_days": 30})
+    write_status(root, "default", "demo", {})
+    upsert_project(root, "default", "demo", {"path": str(proj)})
+
+    live = open_handoff(root, "default", "demo", "peer", "live-ask", "still warm")
+    assert not [f for f in collect(proj) if f.code == "DK043"]
+
+    old = open_handoff(root, "default", "demo", "peer", "cold-ask", "nobody answered")
+    # Expiry is derived from the content stamp, never from mtime — git does not preserve mtimes
+    # and a fresh clone of the coordinator would otherwise look brand new.
+    old.write_text(re.sub(r"^\*\*Opened\*\*: .*$", "**Opened**: 2020-01-01T00:00:00Z",
+                          old.read_text(), count=1, flags=re.M))
+
+    finding = _finding(proj, "DK043")
+    assert finding.level == "warn"
+    assert "cold-ask" in finding.detail and "live-ask" not in finding.detail
+    assert str(old) in finding.remedy
+    assert live.exists() and old.exists()  # reported, never moved or stamped
+
+
+def test_read_only_participation_is_stated_not_scolded(tmp_path, monkeypatch):
+    """Read-only is a deliberate way station — orient on a new machine, then enroll. Reporting a
+    chosen state as a fault is how people learn to scroll past a diagnostic."""
+    from dkify.mesh import ensure_mesh
+
+    root = _mesh_at(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    _edit_config(proj, mesh={"mode": "on-local", "read_only": True})
+    ensure_mesh(root, "default")
+
+    finding = _finding(proj, "DK044")
+    assert finding.level == "info"
+    assert finding.remedy == "dkify mesh enroll   # when you are ready to publish"
+    # And the two findings that would otherwise scold a read-only project for not publishing
+    # are suppressed: not publishing is the point.
+    assert "DK041" not in _codes(proj)
+    assert not [f for f in collect(proj) if f.code == "DK042" and f.level == "warn"]
+
+
+def test_nothing_mesh_shaped_is_reported_when_the_mode_is_off(tmp_path, monkeypatch):
+    _mesh_at(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    assert not {c for c in _codes(proj) if c.startswith("DK04")}

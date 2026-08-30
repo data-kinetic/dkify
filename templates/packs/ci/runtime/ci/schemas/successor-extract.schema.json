@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/successor-extract.schema.json",
+  "title": "successor-extract — candidate in-house successor compounds lifted from a filing",
+  "description": "The raw EXTRACTION the Successor Finder (.ci/agents/successor-finder.md) emits via cowork.run over the routed 10-K/20-F window in bin/successor.from_filing: up to 6 of the PARENT company's OWN next-generation compounds positioned to succeed the index drug, each grounded in a verbatim filing quote that NAMES it. This is the candidate list, NOT the final pinned record — the deterministic producer substring-verifies every quote, confirms each against CT.gov, derives same-class/same-indication data-drivenly, and ranks/keeps the single in-house successor (successor.schema.json). A filing that discloses none yields an empty list (GAP).",
+  "type": "object",
+  "required": ["successors"],
+  "additionalProperties": false,
+  "properties": {
+    "successors": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "required": ["name", "quote"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "the parent company's OWN investigational/pipeline compound name, copied as written; must also appear inside `quote`. Exclude rivals, biosimilars/generics, and partnered-out assets — own compounds only."
+          },
+          "phase": {
+            "type": "string",
+            "description": "development phase exactly as the filing states it (e.g. 'Phase 3', 'filed'), or empty when the filing is silent — never assumed."
+          },
+          "indication": {
+            "type": "string",
+            "description": "the indication/condition the compound treats, as stated, or empty; the producer derives same-indication agreement against the target — do not assert it here."
+          },
+          "moa": {
+            "type": "string",
+            "description": "mechanism of action if the filing states it, else empty; the producer derives same-class agreement — leave empty rather than guess."
+          },
+          "same_class_or_indication": {
+            "type": "boolean",
+            "description": "the model's read of whether this compound shares the index drug's class OR indication; advisory only — the producer recomputes this data-drivenly from MoA + condition text and does not trust this flag."
+          },
+          "quote": {
+            "type": "string",
+            "minLength": 8,
+            "description": "verbatim substring lifted character-for-character from the filing window that NAMES this compound; the caller re-verifies it is a literal substring of the filing and that the name appears inside it (bin/successor.from_filing), dropping anything that fails. source/citation is stamped by the caller."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "_fixture": true,
+  "_note": "ILLUSTRATIVE test fixture — synthetic 10-K excerpt to exercise substring-verified extraction. Not an asserted real figure; the production stage extracts from the actual EDGAR filing.",
+  "company": "Bristol Myers Squibb",
+  "ticker": "BMY",
+  "accession": "0000014272-25-000054",
+  "form": "10-K",
+  "fiscal_year": 2024,
+  "brand": "Eliquis",
+  "source_excerpt": "Worldwide Eliquis revenues were $13,338 million in 2024, an increase of 9% compared to the prior year, primarily driven by continued strong demand in the U.S. and international markets, partially offset by U.S. Medicare Part D redesign impacts.",
+  "extraction": {
+    "molecule": "apixaban",
+    "metric": "net_product_revenue",
+    "value_musd": 13338,
+    "unit": "USD_millions",
+    "quote": "Worldwide Eliquis revenues were $13,338 million in 2024"
+  }
+}

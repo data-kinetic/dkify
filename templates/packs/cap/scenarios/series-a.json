@@ -1,0 +1,120 @@
+{
+  "$schema": "dk-cap-table/scenario@1",
+  "version": 1,
+  "id": "series-a",
+  "label": "Series A \u2014 $5M at $20M post, 10% post-round pool, SAFEs converting",
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "_note": "The same opening position as `baseline.json`, plus a priced round \u2014 so this is where the engine's actual work shows: both SAFEs convert, the pool is topped back up to its target, and the founder's ownership is diluted by all three at once. Compare the two to see what the round costs.",
+  "scenario": {
+    "id": "series-a",
+    "label": "Series A \u2014 $5M at $20M post, 10% post-round pool, SAFEs converting",
+    "genesis": {
+      "type": "genesis",
+      "id": "genesis",
+      "date": "2026-01-01",
+      "shareClasses": [
+        {
+          "id": "common",
+          "name": "Common",
+          "kind": "common"
+        },
+        {
+          "id": "series-a",
+          "name": "Series A Preferred",
+          "kind": "preferred"
+        }
+      ],
+      "stakeholders": [
+        {
+          "id": "founder",
+          "name": "Ada Founder",
+          "kind": "founder"
+        },
+        {
+          "id": "pool",
+          "name": "Option pool",
+          "kind": "pool"
+        },
+        {
+          "id": "seed-a",
+          "name": "Seed Investor A",
+          "kind": "investor"
+        },
+        {
+          "id": "seed-b",
+          "name": "Seed Investor B",
+          "kind": "investor"
+        },
+        {
+          "id": "series-a-lead",
+          "name": "Series A lead",
+          "kind": "investor"
+        }
+      ],
+      "lots": [
+        {
+          "id": "lot-founder",
+          "holderId": "founder",
+          "shareClassId": "common",
+          "shares": 8000000,
+          "pricePerShare": 0.0001,
+          "issuedOn": "2026-01-01",
+          "source": {
+            "type": "founder"
+          }
+        }
+      ],
+      "pool": {
+        "id": "pool",
+        "shares": 2000000,
+        "granted": 0
+      }
+    },
+    "events": [
+      {
+        "type": "priced-round",
+        "id": "series-a",
+        "date": "2026-06-01",
+        "newMoney": 5000000,
+        "driver": {
+          "kind": "post-money",
+          "postMoney": 20000000
+        },
+        "shareClass": {
+          "id": "series-a",
+          "name": "Series A Preferred",
+          "kind": "preferred",
+          "liquidationPrefMultiple": 1.0,
+          "participating": false,
+          "seniorityRank": 1
+        },
+        "newInvestorId": "series-a-lead",
+        "pool": {
+          "targetPostRoundPct": 0.1,
+          "timing": "post-money"
+        },
+        "convertOutstanding": true
+      }
+    ],
+    "safes": [
+      {
+        "id": "safe-seed-a",
+        "holderId": "seed-a",
+        "investment": 500000,
+        "type": "post-money",
+        "valuationCap": 8000000,
+        "discount": 0.2,
+        "date": "2026-02-01"
+      },
+      {
+        "id": "safe-seed-b",
+        "holderId": "seed-b",
+        "investment": 250000,
+        "type": "post-money",
+        "valuationCap": 10000000,
+        "discount": 0.0,
+        "date": "2026-03-01"
+      }
+    ]
+  }
+}

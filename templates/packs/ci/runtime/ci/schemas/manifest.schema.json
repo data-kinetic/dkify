@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/manifest.schema.json",
+  "title": "Input catalog manifest",
+  "description": "Content-addressed inventory of every input file under the harness input_root, emitted by stage 00 (stage_catalog) and gated by check_catalog.",
+  "type": "object",
+  "required": [
+    "count",
+    "files"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of catalogued input files; MUST equal len(files) (gate fails on count != len(files))."
+    },
+    "files": {
+      "type": "array",
+      "description": "One entry per file found by sorted(input_root.rglob('*')) that is_file(); sorted by path. Every on-disk input file must appear here or the unindexed-files gate fails.",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "sha256",
+          "bytes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path relative to the project root (PROJECT), e.g. .ci/fixtures/universe.json; the consumer keys the unindexed-files check on this exact string."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Lowercase hex SHA-256 of the file's raw bytes (hashlib.sha256 hexdigest); the content fingerprint for this input."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "File size on disk in bytes (Path.stat().st_size)."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/gap-audit.schema.json",
+  "title": "Gap-audit verdict",
+  "description": "Output of the gap-auditor agent: every gapped dashboard field classified fixable-from-public-source vs structural, with its named unlock + layer. Honest triage, never a fabrication recommendation.",
+  "type": "object",
+  "required": [
+    "by_field",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "by_field": {
+      "type": "array",
+      "description": "One entry per gapped field audited on the in-scope targets.",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "missing",
+          "class"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The gapped dashboard/analysis field name (e.g. epi, market_usd_m, biosimilars_in_development)."
+          },
+          "missing": {
+            "type": "integer",
+            "description": "Count of in-scope targets where this field is GAP/null."
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "fixable",
+              "structural",
+              "legitimately-null"
+            ],
+            "description": "fixable = a named public source can fill it; structural = no extractable public source (lumped 'Other', foreign 20-F under-disclosure, private company); legitimately-null = correctly empty (e.g. EU date pre-biosimilar)."
+          },
+          "unlock": {
+            "type": "string",
+            "description": "For a fixable gap: the named public source + mechanism that fills it (e.g. epi-researcher cowork -> epi_named.json; Orange Book exclusivity.txt). GAP/omitted for structural or legitimately-null fields."
+          },
+          "layer": {
+            "type": "string",
+            "description": "Where the unlock is applied (e.g. analysis layer, discovery stage), per the data-dictionary field -> stage map. GAP/omitted when there is no fixable unlock to apply."
+          }
+        }
+      }
+    },
+    "fixable_now": {
+      "type": "array",
+      "description": "Field names from by_field classified 'fixable' that can be filled this run from their named public source.",
+      "items": {
+        "type": "string",
+        "description": "A field name appearing in by_field with class 'fixable'."
+      }
+    },
+    "summary": {
+      "type": "string",
+      "description": "One-paragraph honest triage: what is fixable now (cited unlocks), what remains structural and why no public source fills it."
+    }
+  }
+}

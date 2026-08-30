@@ -1,0 +1,499 @@
+"""The plan — every file dkify is responsible for, and which policy governs it.
+
+WHY THIS IS ONE LIST. The routing knowledge (which template goes where, and whether the user
+owns it once it lands) was spread across two files that had to agree and had no way to check:
+`init.py` steps 2–5 wrote the scaffold, `upgrade.py` steps 1–7 wrote the same scaffold again
+under different rules. Adding a file meant editing both, and forgetting one is invisible —
+`init` produces it, `upgrade` never backfills it, and the only symptom is that older projects
+quietly lack a file nobody remembers adding.
+
+So: one function returns the plan, and both commands consume it. `refresh.apply` decides what
+may be written; this module only says what exists and who owns it.
+
+CLASSIFYING A NEW FILE. Ask what should happen on the second run, not the first:
+  * dkify should overwrite it with the current template  → "generated"
+  * dkify seeds it and the project takes it from there   → "seeded"
+  * dkify and the user both put keys in it               → "merge"
+  * dkify has no business writing it at all              → leave it out of the plan
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Iterable
+
+import yaml
+
+from dkify.scaffold.refresh import Artifact
+
+#: Memory files dkify SEEDS and then leaves alone forever. These are the project's own record —
+#: its lessons, its decisions, its stack, its tags. A refresh here would overwrite exactly the
+#: content the scaffold exists to accumulate. (Contrast `GENERATED_MEMORY` below: the same
+#: directory holds both kinds, which is why this is a list and not a directory rule.)
+SEEDED_MEMORY = ("lessons.md", "decisions.md", "stack.md", "tags.md")
+
+#: Memory files dkify OWNS. These describe how the tooling works rather than what the project
+#: decided, so an improvement upstream should reach every project. `principles.md` is the
+#: judgement call: it ships as a constitution the project is invited to edit, so it is seeded.
+GENERATED_MEMORY = ("attribution.md", "mesh.md", "plane.md", "issue-label-system.md")
+
+#: Written once, then the project's: a live config whose values are the project's own.
+SEEDED_DK_ROOT = ("extensions.yml", "plane-bindings.yaml")
+
+#: The same, but only when the distributor is switched on. Gated rather than always-installed
+#: because their presence is what `dkify check` reads as "the distributor is configured" — a
+#: `distributor.yaml` sitting in a project that opted out is a config nothing honours.
+SEEDED_DISTRIBUTOR_ROOT = ("distributor.yaml", "prices.yaml", "gates.yaml")
+
+
+def _source_label(src: Path, templates_dir: Path) -> str:
+    """`templates/scaffold/lessons.md`, never `/Users/someone/checkout/templates/...`.
+
+    The manifest is committed, so an absolute path here would leak the install location of
+    whoever ran the generator and churn the file on every other machine — the same class of
+    defect `rehome` exists to repair, introduced by the bookkeeping meant to prevent it. Caught
+    by `test_no_generated_file_names_a_home_directory`.
+    """
+    try:
+        return f"templates/{src.relative_to(templates_dir).as_posix()}"
+    except ValueError:
+        return src.name
+
+
+def _file_artifact(
+    rel: str,
+    src: Path,
+    kind: str,
+    *,
+    templates_dir: Path,
+    owner: str = "core",
+    executable: bool = False,
+) -> Artifact:
+    return Artifact(
+        rel=rel,
+        kind=kind,
+        render=lambda: src.read_bytes(),
+        source=_source_label(src, templates_dir),
+        owner=owner,
+        executable=executable,
+    )
+
+
+def build_core_plan(
+    project_root: Path,
+    config: dict,
+    templates_dir: Path,
+    *,
+    agents: Iterable[str],
+    install_distributor: bool = False,
+) -> list[Artifact]:
+    """Every core (non-pack) file dkify manages for this project, in write order."""
+    from dkify.scaffold.init import (
+        COMMANDS,
+        SCAFFOLD_TO_MEMORY,
+        SCAFFOLD_TO_TEMPLATES,
+        _read_template,
+    )
+    from dkify.agents import INTEGRATIONS
+
+    plan: list[Artifact] = []
+    scaffold = templates_dir / "scaffold"
+
+    # 1. Helper scripts — generated. They are dkify's code; a project that edits one has
+    #    forked the tool, and should hear about it when the tool moves on.
+    scripts_src = templates_dir / "scripts"
+    if scripts_src.is_dir():
+        for script in sorted(scripts_src.glob("*.sh")):
+            plan.append(
+                _file_artifact(
+                    f".dk/scripts/bash/{script.name}",
+                    script,
+                    "generated",
+                    templates_dir=templates_dir,
+                    executable=True,
+                )
+            )
+        for sub in sorted(p for p in scripts_src.iterdir() if p.is_dir()):
+            for script in sorted(sub.glob("*.sh")):
+                plan.append(
+                    _file_artifact(
+                        f".dk/scripts/{sub.name}/{script.name}",
+                        script,
+                        "generated", templates_dir=templates_dir,
+                        executable=True,
+                    )
+                )
+
+    # 2. Memory — split by ownership, not by directory.
+    for fname in SCAFFOLD_TO_MEMORY:
+        src = scaffold / fname
+        if not src.exists():
+            continue
+        kind = "generated" if fname in GENERATED_MEMORY else "seeded"
+        plan.append(_file_artifact(f".dk/memory/{fname}", src, kind, templates_dir=templates_dir))
+
+    # 3. Document templates — generated. An improved spec/plan/tasks template is exactly the
+    #    kind of change that should reach every project, and nothing writes into these in place.
+    for fname in SCAFFOLD_TO_TEMPLATES:
+        src = scaffold / fname
+        if src.exists():
+            plan.append(_file_artifact(f".dk/templates/{fname}", src, "generated", templates_dir=templates_dir))
+
+    # 4. Root-level project config — seeded. These hold the project's own values.
+    root_files = list(SEEDED_DK_ROOT)
+    if install_distributor:
+        root_files += list(SEEDED_DISTRIBUTOR_ROOT)
+    for fname in root_files:
+        src = scaffold / fname
+        if src.exists():
+            plan.append(_file_artifact(f".dk/{fname}", src, "seeded", templates_dir=templates_dir))
+
+    # 5. Debug config templates (the `.template.json` pair, not the live `.json`).
+    for fname in ("debug-e2e-config.template.json", "debug-sweep-config.template.json"):
+        src = templates_dir / fname
+        if src.exists():
+            plan.append(_file_artifact(f".dk/{fname}", src, "generated", templates_dir=templates_dir))
+
+    # 6. Brand asset.
+    asset = templates_dir / "assets" / "dk-blk.png"
+    if asset.exists():
+        plan.append(_file_artifact(".dk/dk-blk.png", asset, "generated", templates_dir=templates_dir))
+
+    # 6b. The build system. `common.mk` and `suites.mk` are dkify's — the registry macro and the
+    #     two guards are exactly the kind of thing that should improve for every project at
+    #     once. Per-pack `<slug>.mk` is deliberately NOT here: those files invite the pack to
+    #     add its own targets, so refreshing one would delete them.
+    from dkify.scaffold import makefiles
+
+    make_src = templates_dir / makefiles.SCAFFOLD_MAKE_DIR
+    project_name = config.get("name", project_root.name)
+    if make_src.is_dir():
+        for name in makefiles.GENERATED:
+            src = make_src / name
+            if not src.exists():
+                continue
+            plan.append(
+                Artifact(
+                    rel=f".dk/make/{name}",
+                    kind="generated",
+                    render=(
+                        lambda s=src, n=project_name: makefiles.render(
+                            s.read_text(), project_name=n
+                        ).encode()
+                    ),
+                    source=f"templates/{makefiles.SCAFFOLD_MAKE_DIR}/{name}",
+                )
+            )
+        # The root Makefile is ours only when we wrote it. A project that had its own before
+        # dkify arrived keeps it — and stays out of the plan entirely, so it can never become
+        # a conflict the operator has to dismiss on every upgrade.
+        root_makefile = project_root / "Makefile"
+        src = make_src / "Makefile"
+        ours = not root_makefile.exists() or makefiles.MAKEFILE_MARKER in root_makefile.read_text()
+        if src.exists() and ours:
+            plan.append(
+                Artifact(
+                    rel="Makefile",
+                    kind="generated",
+                    render=(
+                        lambda s=src, n=project_name: makefiles.render(
+                            s.read_text(), project_name=n
+                        ).encode()
+                    ),
+                    source=f"templates/{makefiles.SCAFFOLD_MAKE_DIR}/Makefile",
+                )
+            )
+
+    # 7. Per-agent command surface — the headline. These are pure renders of
+    #    `templates/commands/*.md`, and they are the files that could not be improved before.
+    for agent_name in agents:
+        integration_cls = INTEGRATIONS.get(agent_name)
+        if integration_cls is None:
+            continue
+        integration = integration_cls()
+        for cmd_name, description in COMMANDS:
+            template_file = templates_dir / "commands" / f"{cmd_name}.md"
+            if not template_file.exists():
+                continue
+            cmd_path = integration.command_path(project_root, cmd_name)
+            plan.append(
+                Artifact(
+                    rel=str(cmd_path.relative_to(project_root)),
+                    kind="generated",
+                    render=(
+                        lambda i=integration, n=cmd_name, d=description: i.render_command(
+                            n, d, _read_template(templates_dir, n)
+                        ).encode()
+                    ),
+                    source=f"templates/commands/{cmd_name}.md",
+                    agent=agent_name,
+                )
+            )
+
+        # dk capabilities that are not `dk.*` pipeline commands but still belong to every agent.
+        # `lessons-learned` shipped as a Claude skill and nowhere else; rendered here it reaches
+        # codex as a SKILL.md, goose as a recipe, gemini/qwen as .toml, opencode as flat .md.
+        from dkify.agents.base import SHARED_SKILLS
+
+        for skill_name, description, body in SHARED_SKILLS:
+            skill_path = integration.command_path(project_root, skill_name)
+            plan.append(
+                Artifact(
+                    rel=str(skill_path.relative_to(project_root)),
+                    kind="generated",
+                    render=(
+                        lambda i=integration, n=skill_name, d=description, b=body: (
+                            i.render_command(n, d, b).encode()
+                        )
+                    ),
+                    source=f"integrations.base:SHARED_SKILLS:{skill_name}",
+                    agent=agent_name,
+                )
+            )
+
+        # The context file — `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md`, `.goosehints`.
+        #
+        # MERGE, not generated, and that is the whole point. The file is co-owned: dkify owns
+        # what is between the markers, the project owns everything else, and a project's notes
+        # in its own CLAUDE.md are exactly the kind of content an "upgrade" must never eat.
+        # Before this it was written once at `init` and never again, so every project's context
+        # file described whatever dk looked like on the day it was created.
+        plan.append(
+            Artifact(
+                rel=str(
+                    integration.context_file_path(project_root).relative_to(project_root)
+                ),
+                kind="merge",
+                render=lambda: b"",
+                merge=_context_merge(project_root, integration, config, agents=agents),
+                source="dkify.scaffold.context:render_generated_block",
+                agent=agent_name,
+            )
+        )
+
+        if agent_name == "claude":
+            plan.extend(_claude_artifacts(project_root))
+
+    return plan
+
+
+def _context_merge(project_root: Path, integration, config: dict, *, agents: Iterable[str]):
+    """Fold a freshly built generated block into whatever the context file already says.
+
+    REFUSES RATHER THAN RAISES. `splice` raises when it finds one marker of a pair, because a
+    blind write there truncates the user's file. That refusal is right — but `refresh.apply`
+    calls the merge function with nothing around it, so letting the exception out would abort a
+    whole `dkify upgrade` over one hand-edited marker in one file, with every artifact after it
+    unwritten. So we return the file unchanged: the upgrade continues, the file is not damaged,
+    and `dkify check` reports the orphan marker with the fix.
+    """
+    from dkify.scaffold.context import (
+        ContextBlockError,
+        context_owners,
+        render_generated_block,
+        resolve_pack_manifests,
+        splice,
+    )
+
+    agent_list = list(agents)
+    packs = list(config.get("packs") or [])
+    project_name = config.get("name", project_root.name)
+
+    def merge(current: bytes | None) -> bytes:
+        owners = context_owners(project_root, integration, agent_list)
+        block = render_generated_block(
+            project_name,
+            agent_list,
+            resolve_pack_manifests(project_root, packs),
+            config=config,
+            owners=owners or None,
+        )
+        existing = current.decode() if current is not None else ""
+        try:
+            return splice(existing, block).encode()
+        except ContextBlockError:
+            return current if current is not None else block.encode()
+
+    return merge
+
+
+def _claude_artifacts(project_root: Path) -> list[Artifact]:
+    """Claude's extras: the plan-before-edit hook is generated; settings.json merges.
+
+    The lessons-learned skill used to live here too. It is now in the per-agent loop above
+    (`base.SHARED_SKILLS`) — it was a dk capability filed under Claude, which is why five of six
+    agents could not reach it.
+    """
+    from dkify.agents.claude import (
+        PLAN_BEFORE_EDIT_HOOK,
+        _build_claude_settings,
+    )
+    from dkify.scaffold.upgrade import _merge_settings_json
+
+    def merge_settings(current: bytes | None) -> bytes:
+        target = _build_claude_settings(project_root)
+        if current is None:
+            return (json.dumps(target, indent=2) + "\n").encode()
+        try:
+            existing = json.loads(current.decode())
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            existing = {}
+        merged, _ = _merge_settings_json(existing, target)
+        return (json.dumps(merged, indent=2) + "\n").encode()
+
+    return [
+        Artifact(
+            rel=".claude/hooks/plan-before-edit.sh",
+            kind="generated",
+            render=lambda: PLAN_BEFORE_EDIT_HOOK.encode(),
+            source="integrations.claude:PLAN_BEFORE_EDIT_HOOK",
+            agent="claude",
+            executable=True,
+        ),
+        Artifact(
+            rel=".claude/settings.json",
+            kind="merge",
+            render=lambda: b"",
+            merge=merge_settings,
+            source="integrations.claude:CLAUDE_SETTINGS",
+            agent="claude",
+        ),
+    ]
+
+
+def build_pack_plan(
+    project_root: Path,
+    slug: str,
+    manifest: dict,
+    templates_dir: Path,
+    *,
+    agents: Iterable[str],
+) -> list[Artifact]:
+    """Every file one pack owns. `owner` is `pack:<slug>` so `pack remove` can forget its rows."""
+    from dkify.agents import INTEGRATIONS
+    from dkify.packs import pack_dir
+
+    name = manifest.get("name", slug)
+    src = templates_dir / "packs" / name
+    dest = pack_dir(project_root, manifest.get("slug", slug))
+    if not src.is_dir():
+        return []
+    rel_dest = dest.relative_to(project_root)
+    owner = f"pack:{slug}"
+    plan: list[Artifact] = []
+
+    # Content trees, in two classes.
+    #
+    # GENERATED — dkify's code and prose, refreshed when the template moves.
+    # SEEDED    — a starting point the project then owns. `ledgers/` is hand-curated CSV whose
+    #             whole provenance story is that a human typed it; `scenarios/` ships one
+    #             worked example that is meant to be replaced. Refreshing either would delete
+    #             the project's actual records, which is not an upgrade.
+    #
+    # `data/` and `secrets/` are in neither list: run state, outputs and tokens are the
+    # project's, and writing there at all would be a data loss.
+    for tree in ("ledgers", "scenarios"):
+        tree_src = src / tree
+        if not tree_src.is_dir():
+            continue
+        for f in sorted(tree_src.rglob("*")):
+            if not f.is_file() or _is_junk(f):
+                continue
+            rel = f"{rel_dest}/{tree}/{f.relative_to(tree_src).as_posix()}"
+            plan.append(_file_artifact(rel, f, "seeded", templates_dir=templates_dir, owner=owner))
+
+    for tree in ("memory", "processes", "templates", "runtime", "design", "scripts"):
+        tree_src = src / tree
+        if not tree_src.is_dir():
+            continue
+        for f in sorted(tree_src.rglob("*")):
+            if not f.is_file() or _is_junk(f):
+                continue
+            rel = f"{rel_dest}/{tree}/{f.relative_to(tree_src).as_posix()}"
+            plan.append(
+                _file_artifact(
+                    rel,
+                    f,
+                    "generated",
+                    templates_dir=templates_dir,
+                    owner=owner,
+                    executable=f.suffix == ".sh",
+                )
+            )
+
+    # Top-level files the pack ships. `bootstrap.md` is dkify's prose and is refreshed; a
+    # seed `facts.json` or a pack-local `.gitignore` is a starting point the project owns.
+    for f in sorted(src.glob("*")):
+        if not f.is_file() or f.name == "pack.yaml" or f.name.endswith(".example.yaml"):
+            continue
+        kind = "generated" if f.name == "bootstrap.md" else "seeded"
+        plan.append(
+            _file_artifact(
+                f"{rel_dest}/{f.name}", f, kind, templates_dir=templates_dir, owner=owner
+            )
+        )
+
+    # The pack's live config: seeded. It holds this project's bindings and figures.
+    for example in sorted(src.glob("*.example.yaml")):
+        target = example.name.replace(".example.yaml", ".yaml")
+        plan.append(_file_artifact(f"{rel_dest}/{target}", example, "seeded", templates_dir=templates_dir, owner=owner))
+
+    # The installed manifest, so `check`/`doctor` can read requirements without the templates.
+    def render_manifest() -> bytes:
+        from dkify.packs import _dkify_version
+
+        data = dict(manifest)
+        data["installed_from"] = _dkify_version()
+        return yaml.dump(data, default_flow_style=False, sort_keys=False).encode()
+
+    plan.append(
+        Artifact(
+            rel=f"{rel_dest}/pack.yaml",
+            kind="generated",
+            render=render_manifest,
+            source=f"templates/packs/{name}/pack.yaml",
+            owner=owner,
+        )
+    )
+
+    # The pack's command surface, per agent.
+    cmd_dir = src / "commands"
+    if cmd_dir.is_dir():
+        for agent_name in agents:
+            integration_cls = INTEGRATIONS.get(agent_name)
+            if integration_cls is None:
+                continue
+            integration = integration_cls()
+            for entry in manifest.get("commands") or []:
+                cmd_name = entry["name"] if isinstance(entry, dict) else entry
+                description = entry.get("description", "") if isinstance(entry, dict) else ""
+                template_file = cmd_dir / f"{cmd_name}.md"
+                if not template_file.exists():
+                    continue
+                cmd_path = integration.command_path(project_root, cmd_name)
+                plan.append(
+                    Artifact(
+                        rel=str(cmd_path.relative_to(project_root)),
+                        kind="generated",
+                        render=(
+                            lambda i=integration, n=cmd_name, d=description, t=template_file: (
+                                i.render_command(n, d, t.read_text()).encode()
+                            )
+                        ),
+                        source=f"templates/packs/{name}/commands/{cmd_name}.md",
+                        owner=owner,
+                        agent=agent_name,
+                    )
+                )
+
+    return plan
+
+
+_JUNK_PARTS = {"__pycache__", ".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+
+
+def _is_junk(path: Path) -> bool:
+    return path.suffix == ".pyc" or any(
+        p in _JUNK_PARTS or p.endswith(".egg-info") for p in path.parts
+    )

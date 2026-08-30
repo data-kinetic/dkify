@@ -1,0 +1,35 @@
+# entities.csv — the corporate entity register. Human-curated; nothing writes this file.
+#
+# One row per legal entity and per foreign qualification. Losing good standing is quiet — a
+# missed annual report in the state of incorporation does not send anyone an email, and the
+# first anyone hears of it is a diligence request that cannot be satisfied. The filing due
+# dates are the reason this ledger exists.
+#
+# entity              exact legal name, as filed
+# jurisdiction        state or country of incorporation / qualification
+# entity_type         c_corp | llc | foreign_qualification | branch | other
+# status              active | dissolved | pending | withdrawn
+# record_status       example | live
+# formation_date      ISO date of incorporation or qualification
+# registered_agent    the agent of record in that jurisdiction
+# annual_report_due   ISO date the next annual report is due (blank where none is required)
+# franchise_tax_due   ISO date the next franchise tax payment is due (blank where none)
+# good_standing       yes | no | unknown — `unknown` is a real answer and must be usable;
+#                     `yes` asserted without a certificate is worse than admitting the gap
+# note                anything a reader needs
+#
+# NO EIN, NO STATE FILE NUMBERS, NO TAX IDS. This file is committed. An EIN is the credential
+# for opening accounts in the company's name, and the register does not need it to do its job
+# — the entity name and jurisdiction identify the row, and the filing portal is where the
+# number actually belongs.
+#
+# COMMENT LINES: a `#` followed by a SPACE starts a comment; that is what every line in this
+# preamble is. `#` alone does not — a value like `#1 Supplier Ltd` in the first column is a
+# record, not a marker, and needs no quoting. See `runtime/ops/ledgers.py::_is_noise`.
+#
+# RECORD_STATUS IS LOAD-BEARING — `example` rows are shape, not fact, and every figure derived
+# from a set containing one is emitted as ASSUMPTION with an "(example data)" display.
+#
+entity,jurisdiction,entity_type,status,record_status,formation_date,registered_agent,annual_report_due,franchise_tax_due,good_standing,note
+EXAMPLE — Parent Co Inc,Delaware,c_corp,active,example,2023-01-15,EXAMPLE Registered Agent Inc,2027-03-01,2027-03-01,unknown,"EXAMPLE ROW — not a Example Corp filing. Delaware C-corp is the standard shape for a venture-financed parent; the annual report and the franchise tax fall on the same date there, which is why the two columns can carry the same value without one being a copy of the other."
+EXAMPLE — Parent Co Inc (CA qualification),California,foreign_qualification,active,example,2023-04-02,EXAMPLE Registered Agent Inc,2027-04-30,,unknown,"EXAMPLE ROW — not a Example Corp filing. A foreign qualification is a separate row, not an attribute of the parent: it has its own agent, its own due date, and it can lapse on its own."

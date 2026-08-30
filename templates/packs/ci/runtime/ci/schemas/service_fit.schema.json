@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/service_fit.schema.json",
+  "title": "Service-fit recommendation",
+  "description": "One SWOT-driven BehaviorLabs service recommendation: a use-case mapped to a real BL service plus its delivery status. Emitted by stages.service_fit as the top-3 fitting services per molecule (sorted by manifest priority, then id), embedded as swot.json[tid].service_fit[]. Validated per-item by validate.check_swot against ci/service_fit.schema.json.",
+  "type": "object",
+  "required": [
+    "use_case",
+    "bl_service",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "use_case": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The cited buyer-facing use-case the service addresses, from capabilities.yaml services[].use_case (falls back to the service name). Non-empty."
+    },
+    "bl_service": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The real BehaviorLabs service name from capabilities.yaml services[].name — the capability being recommended. Non-empty."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "live",
+        "coming"
+      ],
+      "description": "Delivery status of the recommended service. In practice only 'live' services reach the top-3, since lower-priority live services (priority < 70) always fill the slots ahead of 'coming'/'roadmap' services; 'coming' is retained for the case a non-live service ever surfaces."
+    }
+  }
+}

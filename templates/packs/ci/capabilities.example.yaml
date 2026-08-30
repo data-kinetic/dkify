@@ -1,0 +1,212 @@
+# capabilities.yaml — the PLATFORM MANIFEST (Nick's "future expansions").
+#
+# Everything here is data, not code. To expand the platform you DROP an entry in this file —
+# a new BehaviorLabs service, a new drug modality with its exclusivity rule, or a new market —
+# and the harness picks it up on the next run. No Python changes, no redeploy of logic.
+#
+# Read by: stages.service_fit (services), stages.geo_allowed (geo), biologics.discover_biologics
+# (modalities). Validated by the `capabilities` gate (bin/validate.py).
+
+# ── BehaviorLabs service catalog ────────────────────────────────────────────────────────────
+# Each service maps to a buyer tier and carries a declarative `fit` rule over the target's facts.
+# The pitch/SWOT recommend the top-3 fitting services by `priority` (lower = stronger). To launch
+# a service, flip status live; to add one, append an entry. Facts available to `fit`:
+#   has_successor(bool) · rivals(int) · generics(int) · generic_threat(bool) · loe_months(int)
+#   · revenue_musd(num|null) · modality(small_molecule|biologic)
+# Rule ops: always · has_successor · rivals_gte · generics_gte · generic_threat · loe_lte ·
+#           loe_gte · revenue_gte · modality_eq ;  compose with any:[...] / all:[...].
+services:
+  - id: competitive-intelligence
+    name: "Competitive Intelligence"
+    status: live
+    buyer_tier: operational
+    use_case: "Defend the franchise vs the competitive/generic threat"
+    fit: { any: [ { rivals_gte: 1 }, { generic_threat: true }, { loe_lte: 24 } ] }
+    priority: 10
+  - id: synthetic-personas
+    name: "Synthetic Personas / Segmentation"
+    status: live
+    buyer_tier: operational
+    use_case: "Segment & defend the prescriber base"
+    fit: { always: true }
+    priority: 20
+  - id: messaging-positioning
+    name: "Messaging & Positioning"
+    status: live
+    buyer_tier: operational
+    use_case: "Retain loyalty into the successor"
+    fit: { has_successor: true }
+    priority: 30
+  - id: commercial-analytics
+    name: "Commercial Analytics"
+    status: coming
+    buyer_tier: strategic
+    use_case: "Model defend-vs-replace economics — the share-retention curve, the residual-revenue floor and the optimal successor-launch window, per franchise"
+    fit: { has_successor: false }
+    priority: 31
+  - id: patent-intelligence
+    name: "Patent Intelligence"
+    status: live
+    buyer_tier: strategic
+    use_case: "Map the patent/SPC estate & biosimilar entry timing"
+    fit: { always: true }
+    priority: 42
+  - id: concept-evaluation
+    name: "Concept Evaluation"
+    status: live
+    buyer_tier: operational
+    use_case: "Test the successor / lifecycle concept pre-launch"
+    fit: { has_successor: true }
+    priority: 44
+  - id: patient-journey
+    name: "Patient Journey"
+    status: live
+    buyer_tier: operational
+    use_case: "Map the patient journey to defend adherence"
+    fit: { loe_lte: 18 }
+    priority: 46
+  - id: brand-naming
+    name: "Brand Naming"
+    status: live
+    buyer_tier: operational
+    use_case: "Name the successor / reformulation"
+    fit: { has_successor: true }
+    priority: 48
+  - id: safety-intelligence
+    name: "Safety Intelligence"
+    status: live
+    buyer_tier: strategic
+    use_case: "Signal-detect across the franchise at scale"
+    fit: { revenue_gte: 1000 }
+    priority: 52
+  - id: mlr-review
+    name: "Compliance Review (MLR)"
+    status: live
+    buyer_tier: operational
+    use_case: "Accelerate MLR review of the defense campaign"
+    fit: { always: true }
+    priority: 56
+  - id: narrative-engine
+    name: "Narrative Engine"
+    status: live
+    buyer_tier: strategic
+    use_case: "Generate the data-grounded commercial narrative"
+    fit: { always: true }
+    priority: 60
+  # ── 007 — the full BL canon catalog: capabilities we MAP TO but have not built yet. status
+  #    coming|roadmap so the coverage map (capabilities.yaml lifecycle) is complete and the gaps are real.
+  # ROADMAP AUDIT (2026-06): the wedge is the patent cliff — 411/431 drugs sit in stages 7-11 and the
+  # economic buyer was unserved. So the R&D-synthetic cluster (trial-design, external-control-arms,
+  # phenotype, digital-twin) is collapsed into ONE upstream-expansion item (synthetic-cohorts), and six
+  # commercial/access capabilities are added where the drugs and the money are — three reaching the
+  # economic buyer (pricing/IRA, BD valuation). Ordered for the cliff wedge.
+  - { id: biosimilar-monitoring,  name: "Cliff Radar — Biosimilar/Generic Monitoring", status: coming, buyer_tier: operational, use_case: "Live cliff radar — ANDA / aBLA filings, Purple/Orange Book changes and settlement disclosures the moment they post; the trigger everything downstream keys off", fit: { always: true }, priority: 70 }
+  - { id: payer-access-modeling,  name: "Payer & Formulary Simulation",        status: coming,  buyer_tier: strategic,   use_case: "Run the P&T / formulary-committee decision on the Synthetics Layer — tier, step-edit and biosimilar-preference verdicts against your contract, before the committee meets", fit: { always: true }, priority: 71 }
+  - { id: gtn-pricing-ira,        name: "Pricing, Gross-to-Net & IRA Negotiation", status: coming, buyer_tier: economic,    use_case: "Model the IRA Medicare price-negotiation scenario and gross-to-net erosion — your CMS offer, the selection risk, and the post-MFP residual-revenue floor", fit: { always: true }, priority: 72 }
+  - { id: war-gaming,             name: "Competitor Simulations / War-Gaming", status: coming,  buyer_tier: strategic,   use_case: "Simulate each biosimilar/generic filer's launch timing, payer uptake and your counter-moves on the Synthetics Layer — before the first filing lands", fit: { always: true }, priority: 73 }
+  - { id: bd-asset-valuation,     name: "Buy-vs-Build Asset Valuation",        status: coming,  buyer_tier: economic,    use_case: "Buy-vs-build at the cliff — risk-adjusted rNPV of in-licensing a successor versus defending in-house, on the franchise's own erosion math", fit: { always: true }, priority: 74 }
+  - { id: launch-demand-forecast, name: "Launch & Erosion Forecasting",        status: coming,  buyer_tier: strategic,   use_case: "Forecast successor / authorized-generic uptake and erosion under each defense scenario — the demand curve war-gaming and the economics both assume", fit: { always: true }, priority: 75 }
+  - { id: regulatory-intelligence, name: "Regulatory Precedent Synthetic",     status: coming,  buyer_tier: strategic,   use_case: "A reviewer-synthetic grounded in FDA/EMA precedent and live guidance — pressure-test a successor sBLA / 505(b)(2) / authorized-generic path before you file", fit: { always: true }, priority: 76 }
+  - { id: heor-rwe-label,         name: "HEOR / RWE for Label Expansion",      status: roadmap, buyer_tier: strategic,   use_case: "Build the HEOR / real-world-evidence package for label expansion or new-indication LCM — the value story payers and the FDA both need", fit: { always: true }, priority: 77 }
+  - { id: patient-access-hub,     name: "Access & Affordability Defense",      status: roadmap, buyer_tier: operational, use_case: "Model affordability, copay and hub-services design to hold adherence through LoE — defend the script, not just the brand", fit: { always: true }, priority: 78 }
+  - { id: institutional-memory,   name: "Cliff-Playbook Knowledge Graph",      status: coming,  buyer_tier: strategic,   use_case: "Every defended franchise's decisions and outcomes train the next defense in the Knowledge Graph — a compounding moat, scored on retained share", fit: { always: true }, priority: 79 }
+  - { id: synthetic-cohorts,      name: "In-Silico Cohorts (Trial De-risking)", status: roadmap, buyer_tier: strategic,  use_case: "Synthetic patient cohorts with real phenotype distributions — adaptive trial design, external comparator arms and responder enrichment in one upstream-expansion primitive", fit: { always: true }, priority: 88 }
+
+# ── Drug lifecycle (BL canon, stages 0-11) → stage-appropriate capability pitch (007) ─────────
+# A molecule's stage is DERIVED from regulatory milestones (FDA approval date + patent/SPC expiry)
+# + commercial signals (revenue trajectory, generic/biosimilar filings) — never user-entered, always
+# confidence-scored. Each stage gates WHICH BL capabilities to pitch (canon: capability.applicableStages).
+# Our universe (marketed drugs across the LOE window) spans stages 6-11; the clinical stages 0-5 apply
+# once launch-side (pipeline) discovery is added. `capabilities` are service ids from `services:` above.
+lifecycle:
+  stages:
+    - { id: 0,  name: "Discovery",         position: "pre-clinical R&D",  capabilities: [competitive-intelligence, synthetic-cohorts] }
+    - { id: 1,  name: "Preclinical & IND", position: "pre-clinical",      capabilities: [regulatory-intelligence, safety-intelligence, synthetic-cohorts] }
+    - { id: 2,  name: "Phase 1",           position: "early clinical",    capabilities: [safety-intelligence, synthetic-cohorts] }
+    - { id: 3,  name: "Phase 2",           position: "mid clinical",      capabilities: [synthetic-cohorts, concept-evaluation, competitive-intelligence] }
+    - { id: 4,  name: "Phase 3",           position: "late development",  capabilities: [synthetic-cohorts, competitive-intelligence, regulatory-intelligence] }
+    - { id: 5,  name: "Filing & Approval", position: "pre-launch",        capabilities: [brand-naming, messaging-positioning, concept-evaluation, mlr-review, regulatory-intelligence, war-gaming, launch-demand-forecast] }
+    - { id: 6,  name: "Launch",            position: "launch",            capabilities: [patient-journey, synthetic-personas, messaging-positioning, mlr-review, launch-demand-forecast, payer-access-modeling] }
+    - { id: 7,  name: "Growth",            position: "growth / LCM",      capabilities: [competitive-intelligence, concept-evaluation, commercial-analytics, war-gaming, launch-demand-forecast, payer-access-modeling, heor-rwe-label] }
+    - { id: 8,  name: "Peak Performance",  position: "maturity / peak",   capabilities: [patent-intelligence, messaging-positioning, safety-intelligence, commercial-analytics, biosimilar-monitoring, war-gaming, payer-access-modeling, gtn-pricing-ira, bd-asset-valuation, heor-rwe-label] }
+    - { id: 9,  name: "Defend & Extend",   position: "pre-LOE / cliff",   capabilities: [competitive-intelligence, synthetic-personas, patient-journey, patent-intelligence, war-gaming, biosimilar-monitoring, institutional-memory, payer-access-modeling, gtn-pricing-ira, bd-asset-valuation, heor-rwe-label, patient-access-hub] }
+    - { id: 10, name: "Harvest",           position: "LOE-imminent",      capabilities: [competitive-intelligence, synthetic-personas, patient-journey, biosimilar-monitoring, payer-access-modeling, gtn-pricing-ira, patient-access-hub, heor-rwe-label] }
+    - { id: 11, name: "LoE & Beyond",      position: "post-LOE / decline", capabilities: [narrative-engine, synthetic-personas, institutional-memory, gtn-pricing-ira, bd-asset-valuation, patient-access-hub, payer-access-modeling] }
+
+# ── Buyer engagement angles (004) — priority → the pitch framing that lands ──────────────────
+# A buyer's revealed priority (from their proxy incentive metrics) → how to open with them.
+# Tunable without code; consumed by buyerprofile.engagement_angle.
+buyer_engagement:
+  - { priority: revenue-growth,      angle: "Lead with top-line upside — new-segment capture + share defense, quantified." }
+  - { priority: margin-efficiency,   angle: "Lead with ROI — cost-per-insight, speed-to-decision, fewer agency cycles." }
+  - { priority: innovation-pipeline, angle: "Lead with novel capability — synthetic trials, mechanism evidence, launch readiness." }
+  - { priority: shareholder-TSR,     angle: "Lead with financial impact — revenue-at-risk defended, EPS contribution." }
+  - { priority: access-equity,       angle: "Lead with patient access — payer/value evidence, segmentation for equitable reach." }
+  - { priority: GAP,                 angle: "Lead with the franchise-defense thesis (priority not yet grounded)." }
+
+# ── Company archetypes (004) — a rule over CITED signals → narrative + entry buyer-tier ───────
+# First matching rule wins (ORDERED — order is load-bearing); the last is the catch-all.
+# Facts (all over the FULL portfolio, never just at-risk):
+#   rd_intensity (R&D/rev) · ma_events (8-K M&A count) · cliff_exposure (# at-risk molecules)
+#   · ta_concentration (top-TA share of the FULL portfolio) · portfolio_breadth (# marketed molecules)
+#   · distinct_tas (# therapeutic areas the portfolio spans) · pipeline_depth (# late-stage successors)
+# Order rationale (redesign-spec): Single-Asset Biotech first (whole value = one asset, so its
+# concentration is trivially 1.0 and must NOT read as Specialist) → Defender BEFORE Innovator (a
+# multi-franchise at-risk incumbent like ABBV is a defender even at high R&D) → Diversified Major
+# (broad across many TAs) → Innovator (R&D-led, no broad at-risk base) → Specialist (REAL in-TA
+# depth: high concentration AND breadth>=2, never a single asset) → Acquirer (a BD/per-deal posture).
+archetypes:
+  - { id: "Single-Asset Biotech", rule: { portfolio_breadth_lte: 1 }, lead_narrative: "Your whole value is one asset — defend its share window and its successor with surgical precision.", entry_tier: economic }
+  - { id: Defender,            rule: { all: [ { cliff_exposure_gte: 3 }, { distinct_tas_gte: 2 } ] }, lead_narrative: "Defend the franchise into LOE — CI war-gaming + loyalty segmentation across your at-risk base.", entry_tier: operational }
+  - { id: "Diversified Major", rule: { distinct_tas_gte: 4 },         lead_narrative: "Prioritize across the portfolio — which cliffs to defend first vs harvest, ranked by payback.", entry_tier: economic }
+  - { id: Innovator,           rule: { rd_intensity_gte: 0.20 },      lead_narrative: "Amplify R&D productivity — migrate share to the successor faster than biosimilars can erode it.", entry_tier: strategic }
+  - { id: Specialist,          rule: { all: [ { ta_concentration_gte: 0.70 }, { portfolio_breadth_gte: 2 } ] }, lead_narrative: "Go deep in your core therapeutic area — segment intelligence where you already win.", entry_tier: operational }
+  - { id: Acquirer,            rule: { ma_events_gte: 1 },            lead_narrative: "De-risk the next deal — defensibility diligence on the asset you're buying, pointed at BD targets.", entry_tier: strategic }
+  - { id: "Diversified Major", rule: { always: true },                lead_narrative: "Prioritize across the portfolio — where to defend vs invest, ranked.", entry_tier: economic }
+
+# ── Market-sizing funnel (005, revises D005 → anchor + funnel) ───────────────────────────────
+# TAM = addressable_population × net_annual_price; SAM = TAM × dx_rate × tx_rate × indication_filter;
+# SOM = reported revenue-at-risk (the anchor, the molecule's obtained share — cross-checks SAM).
+# Rates + TA price brackets are DISCLOSED ESTIMATED defaults (bracketed); a 10-K-cited price/pop
+# overrides them as CONFIRMED. Missing population → TAM/SAM GAP (never fabricated).
+market_funnel:
+  dx_rate: 0.70            # diagnosed share (ESTIMATED, disclosed)
+  tx_rate: 0.60            # treated-of-diagnosed
+  indication_filter: 0.50 # in-indication / line-of-therapy share
+  net_annual_price_usd:    # ESTIMATED per-patient annual net cost by therapeutic area
+    Oncology: 150000
+    Immunology: 65000       # anti-TNF / IL biologics (adalimumab class, net ~$60-80k/yr)
+    Ophthalmology: 9000     # intravitreal anti-VEGF biologics (aflibercept class, net ~$6-12k/yr)
+    Cardiometabolic: 6000
+    Neuro: 25000
+    Respiratory: 4000
+    Rare: 350000
+    Infectious: 30000
+    _default: 20000
+
+# ── Data sources (the acquisition registry) ─────────────────────────────────────────────────
+# Each source declares what it `provides`; discover.py routes enrichment by source id and skips
+# any source set `enabled: false` (e.g. turn off EU LOE if the EPO key is down). Adding a source
+# = a new enricher fn in discover.ENRICHERS + an entry here. `creds` names the env var (Doppler).
+sources:
+  - { id: sec_edgar,      host: data.sec.gov,       provides: [revenue, news, buyers, buyer_profile, epi, rd_intensity], creds: SEC_USER_AGENT, enabled: true }
+  - { id: orange_book,    host: www.fda.gov,        provides: [loe_small_molecule],         creds: none,             enabled: true }
+  - { id: openfda,        host: api.fda.gov,        provides: [therapeutic_area, loe_biologic], creds: OPENFDA_API_KEY, enabled: true }
+  - { id: clinicaltrials, host: clinicaltrials.gov, provides: [successor, competitor, kol],  creds: none,             enabled: true }
+  - { id: epo_ops,        host: ops.epo.org,        provides: [eu_loe],                      creds: EPO_CONSUMER_KEY, enabled: true }
+  - { id: hubspot,        host: api.hubapi.com,     provides: [crm_sync], creds: HUBSPOT_TOKEN, enabled: false, direction: egress }
+
+# ── LOE / exclusivity rules by drug modality ────────────────────────────────────────────────
+# How loss-of-exclusivity is computed per modality. Add orphan (7y) / NCE (5y) / pediatric
+# extension here as new entries — discover.py routes by `source`, biologics.py reads the years.
+modalities:
+  - { id: small_molecule, source: orange_book, basis: ds_composition_patent }
+  - { id: biologic, source: openfda_bla, basis: approval_plus_years, exclusivity_years: 12, law: BPCIA }
+
+# ── Markets in scope for the ranking (geo filter) ───────────────────────────────────────────
+# Add or remove a market here to change the ranked universe's geographic coverage.
+geo:
+  in_scope: [ "USA", "United States", "Canada", "Australia", "Israel", "Japan",
+              "United Kingdom", "Germany", "Switzerland", "France", "Netherlands",
+              "Sweden", "Denmark", "Belgium", "Ireland", "Italy", "Spain", "Norway", "Austria" ]
+  excluded: [ "Saudi Arabia", "United Arab Emirates" ]

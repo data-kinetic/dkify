@@ -1,0 +1,287 @@
+"""goose integration — generates recipe YAML files under .goose/recipes/ + .goosehints.
+
+goose (https://block.github.io/goose) is Block's open-source on-machine AI agent.
+Its reusable, shareable unit of work is a **recipe** — a YAML file bundling
+`instructions`/`prompt`, `parameters`, and required `extensions` (MCP servers).
+A recipe becomes a **custom slash command** by mapping a command name to the
+recipe's path under `slash_commands:` in `~/.config/goose/config.yaml`.
+
+How dk maps onto goose:
+- Each canonical dk command renders to a recipe at `.goose/recipes/<name>.yaml`
+  (`.yaml` is the CLI-supported extension — `.yml` is not).
+- `$ARGUMENTS` → goose's Jinja `{{ arguments }}` substitution, backed by a single
+  optional `arguments` parameter (goose slash commands accept one parameter).
+- Project context lives in `.goosehints` — goose's native hints file (it also reads
+  `AGENTS.md`; `.goosehints` keeps dk's context distinct from Codex/opencode's
+  AGENTS.md when several agents are selected at once).
+- `scaffold_extras` emits `.goose/slash-commands.yaml` — a ready-to-merge
+  `slash_commands:` block so the recipes light up as `/dk.*` commands.
+- `scaffold_mcp` emits `.goose/extensions.yaml` — `streamable_http` extension
+  blocks for any pack MCP servers, paste-able into a recipe or the global config.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+from dkify.agents.base import AgentIntegration
+
+# goose recipes accept one parameter after a slash command; we back $ARGUMENTS
+# with a single optional `arguments` parameter (Jinja `{{ arguments }}`).
+ARGUMENTS_PARAM = "arguments"
+RECIPE_VERSION = "1.0.0"
+DEFAULT_TIMEOUT = 300
+
+
+class _LiteralStr(str):
+    """Marker so multi-line strings dump as a YAML `|` literal block."""
+
+
+def _literal_representer(dumper: yaml.Dumper, data: _LiteralStr):
+    return dumper.represent_scalar("tag:yaml.org,2002:str", str(data), style="|")
+
+
+def _yaml_dump(data: dict) -> str:
+    """Dump a recipe dict with block-literal bodies and stable key order."""
+
+    class _Dumper(yaml.SafeDumper):
+        pass
+
+    _Dumper.add_representer(_LiteralStr, _literal_representer)
+    return yaml.dump(data, Dumper=_Dumper, sort_keys=False, allow_unicode=True)
+
+
+# The mesh + distributor session brief, as a goose-reachable command.
+#
+# WHAT IT IS FOR. `mesh.session_start_hook` and `distributor.session_start_hook` inject
+# `.dk/scripts/bash/{mesh,distributor}-status-brief.sh` into `.claude/settings.json`. That is the
+# ONLY delivery mechanism dk had, so on a `--ai goose,codex` project the flags were set, `dkify
+# check` reported the briefs configured, and not one agent ever received a line of either.
+#
+# goose is the one non-Claude agent with a real surface for it: a recipe is a command, and the
+# `developer` extension gives it a shell. The other four are told in their generated context
+# block to run these commands themselves (see `dkify.scaffold.context`), which is weaker but honest.
+#
+# It wraps the SAME scripts the Claude hook runs rather than reimplementing the digest — the two
+# briefs then cannot disagree about what "status" means, and a fix to the script reaches both.
+STATUS_RECIPE_NAME = "dk.status"
+STATUS_RECIPE_DESCRIPTION = (
+    "Mesh + distributor status brief — peer status, open handoffs, budget and recent "
+    "distributor runs. The same digest Claude receives at session start."
+)
+STATUS_RECIPE_BODY = """\
+Print the dk coordination brief for this project, then summarise it in two lines.
+
+Run both scripts from the project root. Each exits 0 and prints nothing when its feature is
+switched off, so a silent run means "nothing to report", not a failure:
+
+```bash
+bash .dk/scripts/bash/mesh-status-brief.sh
+bash .dk/scripts/bash/distributor-status-brief.sh
+```
+
+Then state, in at most two sentences: any stale peer status or open handoff addressed to this
+project, and the remaining distributor budget. If both were silent, say the mesh and distributor
+are off or have nothing outstanding — do not invent a digest.
+"""
+
+
+class GooseIntegration(AgentIntegration):
+    @property
+    def key(self) -> str:
+        return "goose"
+
+    @property
+    def args_placeholder(self) -> str:
+        return "{{ arguments }}"
+
+    def command_dir(self, project_root: Path) -> Path:
+        return project_root / ".goose" / "recipes"
+
+    def command_path(self, project_root: Path, command_name: str) -> Path:
+        return self.command_dir(project_root) / f"{command_name}.yaml"
+
+    def context_file_path(self, project_root: Path) -> Path:
+        return project_root / ".goosehints"
+
+    def render_command(self, command_name: str, description: str, body: str) -> str:
+        # goose substitutes parameters with Jinja `{{ name }}`; map dk's $ARGUMENTS
+        # onto the single `arguments` parameter.
+        instructions = body.replace("$ARGUMENTS", f"{{{{ {ARGUMENTS_PARAM} }}}}")
+        recipe = {
+            "version": RECIPE_VERSION,
+            "title": command_name,
+            "description": description or command_name,
+            "parameters": [
+                {
+                    "key": ARGUMENTS_PARAM,
+                    "input_type": "string",
+                    "requirement": "optional",
+                    "default": "",
+                    "description": "Free-form arguments passed after the slash command.",
+                }
+            ],
+            # WITHOUT THIS BLOCK THE RECIPE HAS NO TOOLS.
+            #
+            # A goose recipe only gets the extensions it declares. Every dk command's
+            # instructions tell the agent to read `.dk/memory/principles.md`, write a spec into
+            # `.dk/specs/`, run a script under `.dk/scripts/bash/` — all of which are the
+            # builtin `developer` extension's shell and file-editing tools. Emitted without it,
+            # the recipe loaded, the model read a page of instructions describing filesystem
+            # work, and had no way to do any of it. That failure is quiet: goose does not say
+            # "you gave me no tools", it just produces prose.
+            #
+            # Found by diffing the generator against a deployment where the block had been
+            # added by hand to all 21 recipes.
+            "extensions": [
+                {"type": "builtin", "name": "developer", "timeout": DEFAULT_TIMEOUT, "bundled": True}
+            ],
+            "instructions": _LiteralStr(instructions),
+            # Required in headless mode; carries the user's args into the turn.
+            "prompt": f"{{{{ {ARGUMENTS_PARAM} }}}}",
+            # Suggested actions goose surfaces when the recipe loads. The first is the
+            # description as a message; the second is the invocation itself, so someone who
+            # opened the recipe without knowing its arguments can see the shape.
+            "activities": [
+                f"message: {description or command_name}",
+                f"/{command_name} {{{{ {ARGUMENTS_PARAM} }}}}",
+            ],
+        }
+        return _yaml_dump(recipe)
+
+    def scaffold_extras(self, project_root: Path) -> list[str]:
+        """Emit a ready-to-merge `slash_commands:` block for the global goose config.
+
+        Recipes alone are runnable (`goose run --recipe <path>`); registering them
+        as slash commands requires a `slash_commands:` mapping in
+        `~/.config/goose/config.yaml`. We generate that block (one entry per recipe,
+        with absolute paths so it works verbatim when pasted) so `/dk.*` commands
+        work out of the box.
+        """
+        recipes_dir = self.command_dir(project_root)
+        written: list[str] = []
+
+        # `/dk.status` — written FIRST, so the slash-command block below picks it up in the same
+        # pass. Built through `render_command` rather than hand-rolled: that is what guarantees
+        # it carries the `extensions: [developer]` block, without which the recipe loads, reads
+        # instructions telling it to run two shell scripts, and has no shell to run them in.
+        status_path = self.command_path(project_root, STATUS_RECIPE_NAME)
+        status_path.parent.mkdir(parents=True, exist_ok=True)
+        status_path.write_text(
+            self.render_command(
+                STATUS_RECIPE_NAME, STATUS_RECIPE_DESCRIPTION, STATUS_RECIPE_BODY
+            )
+        )
+        written.append(str(status_path.relative_to(project_root)))
+
+        recipes = sorted(recipes_dir.glob("*.yaml")) if recipes_dir.is_dir() else []
+        if not recipes:
+            return written
+
+        slash_commands = [
+            {"command": r.stem, "recipe_path": str(r.resolve())} for r in recipes
+        ]
+        header = (
+            "# dk slash commands for goose.\n"
+            "# Merge this `slash_commands:` block into ~/.config/goose/config.yaml\n"
+            "# to invoke the dk recipes as /dk.* commands in any goose session.\n"
+            "# (Paths are absolute for this project; regenerate after `dkify upgrade`.)\n"
+        )
+        out_path = project_root / ".goose" / "slash-commands.yaml"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(header + _yaml_dump({"slash_commands": slash_commands}))
+        written.append(str(out_path.relative_to(project_root)))
+
+        # `.goose/env.sh` — the other way to reach the recipes, and the one that survives a
+        # move. Sourcing it puts this project's recipes on GOOSE_RECIPE_PATH so they resolve
+        # by bare name (`goose run --recipe dk.plan`), without touching the machine-global
+        # config at all.
+        #
+        # It derives the directory from ITS OWN LOCATION rather than a path baked in at
+        # generate time. The version this replaces (hand-written in a real deployment) had the
+        # absolute path in it, so it broke silently on the second machine that cloned the repo:
+        # goose says "recipe not found", which reads as a missing recipe rather than a wrong
+        # root. `${BASH_SOURCE[0]:-$0}` covers zsh, where BASH_SOURCE is unset and `$0` is the
+        # sourced file — and zsh is the default shell on macOS, where this is mostly used.
+        env_path = project_root / ".goose" / "env.sh"
+        env_path.write_text(
+            "#!/usr/bin/env bash\n"
+            "# Source this to make dk's goose recipes discoverable by bare name:\n"
+            "#   source .goose/env.sh\n"
+            "#   goose run --recipe dk.plan --params arguments='<brief>'\n"
+            "#\n"
+            "# The directory is derived from this file's own location, not baked in at generate\n"
+            "# time: the repo is cloned to a different path on every machine that uses it, and a\n"
+            "# baked path fails there silently.\n"
+            '_dk_src="${BASH_SOURCE[0]:-$0}"   # zsh leaves BASH_SOURCE unset; $0 is the sourced file\n'
+            '_dk_goose="$(cd "$(dirname "$_dk_src")" && pwd)"\n'
+            'export GOOSE_RECIPE_PATH="${_dk_goose}/recipes${GOOSE_RECIPE_PATH:+:$GOOSE_RECIPE_PATH}"\n'
+            "unset _dk_src _dk_goose\n"
+        )
+        written.append(str(env_path.relative_to(project_root)))
+        return written
+
+    def mcp_config_path(self, project_root: Path) -> Path | None:
+        return project_root / ".goose" / "extensions.yaml"
+
+    def scaffold_mcp(self, project_root: Path, servers: dict) -> list[str]:
+        """Merge remote MCP servers into `.goose/extensions.yaml` as
+        `streamable_http` extensions (merge-aware; never clobbers existing keys).
+
+        goose has no project-local config file for extensions, so this is a
+        paste-able reference (into a recipe's `extensions:` list or the global
+        `~/.config/goose/config.yaml`) rather than a live config.
+        """
+        path = project_root / ".goose" / "extensions.yaml"
+        data: dict = {}
+        if path.exists():
+            try:
+                data = yaml.safe_load(path.read_text()) or {}
+            except yaml.YAMLError:
+                data = {}
+        extensions = data.setdefault("extensions", {})
+        changed = False
+        for name, spec in servers.items():
+            if name in extensions:
+                continue
+            if spec.get("transport") == "stdio":
+                # goose resolves `cmd` against ITS OWN working directory, which is wherever the
+                # session was started — not the project root. So this one has to be absolute,
+                # and `rehome` knows to repair it when the repo moves (see rehome._LOCATORS).
+                command = spec["command"]
+                if not command.startswith("/"):
+                    command = str((project_root / command).resolve())
+                entry = {
+                    "type": "stdio",
+                    "name": name,
+                    "cmd": command,
+                    "description": spec.get("description") or f"{name} MCP server",
+                    "timeout": DEFAULT_TIMEOUT,
+                    "enabled": True,
+                }
+                if spec.get("args"):
+                    entry["args"] = spec["args"]
+                if spec.get("env"):
+                    entry["envs"] = spec["env"]
+                extensions[name] = entry
+                changed = True
+                continue
+        for name, spec in servers.items():
+            if name in extensions:
+                continue
+            extensions[name] = {
+                "type": "streamable_http",
+                "name": name,
+                "uri": spec["url"],
+                "description": f"{name} MCP server",
+                "timeout": DEFAULT_TIMEOUT,
+                "enabled": True,
+            }
+            changed = True
+        if not changed:
+            return []
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_yaml_dump(data))
+        return [str(path.relative_to(project_root))]

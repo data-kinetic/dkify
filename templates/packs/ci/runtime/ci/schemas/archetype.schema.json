@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/archetype.schema.json",
+  "title": "Company strategic archetype",
+  "description": "Per-company strategic archetype assigned from >=2 cited public signals; tunes the pitch narrative and the entry buyer-tier. Produced by archetype.assign() in bin/archetype.py over evidence facts built in stages.company_archetypes().",
+  "type": "object",
+  "required": [
+    "ticker",
+    "archetype",
+    "signals",
+    "lead_narrative",
+    "entry_tier"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "description": "Exchange ticker of the company this archetype belongs to (cited — dk universe)."
+    },
+    "archetype": {
+      "type": "string",
+      "enum": [
+        "Single-Asset Biotech",
+        "Innovator",
+        "Acquirer",
+        "Defender",
+        "Specialist",
+        "Diversified Major"
+      ],
+      "description": "Strategic archetype id, taken verbatim from the first matching ordered rule in capabilities.yaml `archetypes`. Each value maps to a fixed lead_narrative + entry_tier in the manifest."
+    },
+    "signals": {
+      "type": "array",
+      "minItems": 2,
+      "description": "The cited, evidence-derived facts that drove the assignment (>=2 required). Always includes cliff_exposure, portfolio_breadth, distinct_tas, ta_concentration; pipeline_depth, rd_intensity, ma_events are appended only when non-zero (cited-or-omitted, never fabricated).",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Signal key, e.g. cliff_exposure / portfolio_breadth / distinct_tas / ta_concentration / pipeline_depth / rd_intensity / ma_events."
+          },
+          "value": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ],
+            "description": "The signal's measured value (integer count, or a 0..1 ratio for ta_concentration/rd_intensity); null only when the value is a documented GAP."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Citation for the value — the public source it was derived from (e.g. 'openFDA TA classification', '<TICKER> 10-K income statement'). Required; an uncited signal is rejected."
+          }
+        }
+      }
+    },
+    "lead_narrative": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The manifest's pitch lead-line for this archetype (capabilities.yaml `archetypes[].lead_narrative`) — how to frame the engagement for this company type."
+    },
+    "entry_tier": {
+      "type": "string",
+      "enum": [
+        "operational",
+        "strategic",
+        "economic"
+      ],
+      "description": "Buyer tier to enter through for this archetype (capabilities.yaml `archetypes[].entry_tier`): operational, strategic, or economic."
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "_fixture": true,
+  "_note": "ILLUSTRATIVE KOL fixture per molecule (real run forks KOL-AZ: ClinicalTrials.gov PIs + PubMed/OpenAlex). Each person carries cited bibliometrics; who-to-approach score is derived (active trial-PI count is the top signal).",
+  "people": {
+    "apixaban": [
+      {"name": "Christopher Granger", "institution": "Duke", "country": "USA", "role": "Trial Chair", "influence": "Critical", "h_index": 112, "mibc_pubs": 38, "active_trials": 3, "source": "PubMed + CT.gov"},
+      {"name": "Renato Lopes", "institution": "Duke", "country": "USA", "role": "PI", "influence": "High", "h_index": 94, "mibc_pubs": 29, "active_trials": 2, "source": "PubMed + CT.gov"}
+    ],
+    "pembrolizumab": [
+      {"name": "Roy Herbst", "institution": "Yale", "country": "USA", "role": "Trial Chair", "influence": "Critical", "h_index": 160, "mibc_pubs": 61, "active_trials": 4, "source": "PubMed + CT.gov"},
+      {"name": "Peter Schmid", "institution": "Barts", "country": "United Kingdom", "role": "PI", "influence": "High", "h_index": 110, "mibc_pubs": 40, "active_trials": 3, "source": "PubMed + CT.gov"}
+    ],
+    "dapagliflozin": [
+      {"name": "Deepak Bhatt", "institution": "Mount Sinai", "country": "USA", "role": "Trial Chair", "influence": "Critical", "h_index": 180, "mibc_pubs": 95, "active_trials": 5, "source": "PubMed + CT.gov"}
+    ],
+    "sacubitril/valsartan": [
+      {"name": "John McMurray", "institution": "Glasgow", "country": "United Kingdom", "role": "Trial Chair", "influence": "Critical", "h_index": 150, "mibc_pubs": 70, "active_trials": 3, "source": "PubMed + CT.gov"},
+      {"name": "Scott Solomon", "institution": "Brigham", "country": "USA", "role": "PI", "influence": "Critical", "h_index": 165, "mibc_pubs": 82, "active_trials": 4, "source": "PubMed + CT.gov"}
+    ],
+    "upadacitinib": [
+      {"name": "Bruce Sands", "institution": "Mount Sinai", "country": "USA", "role": "Trial Chair", "influence": "Critical", "h_index": 120, "mibc_pubs": 52, "active_trials": 2, "source": "PubMed + CT.gov"}
+    ]
+  }
+}

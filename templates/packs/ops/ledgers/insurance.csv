@@ -1,0 +1,47 @@
+# insurance.csv — the insurance programme. Human-curated; nothing writes this file.
+#
+# One row per policy. Coverage that lapsed is the failure this ledger exists to prevent: a
+# policy is bought once and then forgotten for a year, and the only signal that it expired is
+# a claim that gets denied. Expiry is therefore a first-class column and `ops renewals` reads
+# it.
+#
+# policy              short internal name for the cover
+# carrier             the underwriter
+# policy_type         general_liability | professional_liability | cyber | d_and_o |
+#                     workers_comp | epli | other
+# status              active | lapsed | pending | quoted   (figures count `active` only)
+# record_status       example | live   — see the note at the foot of this header
+# coverage_limit_usd  aggregate limit
+# deductible_usd      per-claim retention
+# annual_premium_usd  annualised premium
+# effective_date      ISO date cover began
+# expiry_date         ISO date cover ends; drives the renewal window
+# broker              who placed it
+# required_by         what obliges us to carry it — a customer MSA, a lease, a statute, or
+#                     `internal` when it is our own choice. Blank is not an answer: a policy
+#                     nobody can say why we hold is a policy nobody will defend at renewal.
+#                     `ops facts` warns and names any ACTIVE policy that leaves it blank. It
+#                     warns rather than refuses the row: the runtime does not read this column,
+#                     and stopping the whole register loading over a sentence nobody typed
+#                     would take every insurance figure off the board for a prose gap.
+# note                anything a reader needs, including exclusions worth remembering
+#
+# NO POLICY NUMBERS. There is deliberately no column for one. This file is committed, a
+# policy number plus a carrier name is enough to phone a broker with, and the number buys the
+# ledger nothing — the certificate is what a counterparty asks for and that lives with the
+# broker. Same reasoning as the absent EIN column in entities.csv.
+#
+# D&O sits here even though directors are board territory. The POLICY is an insurance record;
+# `.dk-board` owns what the board does, not what insures it. See config.yaml `scope`.
+#
+# COMMENT LINES: a `#` followed by a SPACE starts a comment; that is what every line in this
+# preamble is. `#` alone does not — a value like `#1 Supplier Ltd` in the first column is a
+# record, not a marker, and needs no quoting. See `runtime/ops/ledgers.py::_is_noise`.
+#
+# RECORD_STATUS IS LOAD-BEARING — `example` rows are shape, not fact, and every figure derived
+# from a set containing one is emitted as ASSUMPTION with an "(example data)" display.
+#
+policy,carrier,policy_type,status,record_status,coverage_limit_usd,deductible_usd,annual_premium_usd,effective_date,expiry_date,broker,required_by,note
+EXAMPLE — Tech E&O / Cyber,EXAMPLE Carrier A,professional_liability,active,example,2000000,25000,14000,2026-01-01,2026-12-31,EXAMPLE Broker,"Customer MSA","EXAMPLE ROW — not a Example Corp policy. Combined tech errors-and-omissions and cyber is the usual shape for a software vendor, and it is normally an enterprise customer's MSA that forces the limit."
+EXAMPLE — General Liability,EXAMPLE Carrier B,general_liability,active,example,1000000,5000,3200,2026-01-01,2026-12-31,EXAMPLE Broker,"Office lease","EXAMPLE ROW — not a Example Corp policy. Usually the cheapest line and the one a landlord or a conference venue demands a certificate for."
+EXAMPLE — D&O (quoted),EXAMPLE Carrier C,d_and_o,quoted,example,1000000,25000,9500,,,EXAMPLE Broker,"Priced round","EXAMPLE ROW — not a Example Corp policy. Quoted, not bound, so it has no dates: a quote with an effective date in it reads as cover that exists. Directors-and-officers cover is customarily required at a priced round."

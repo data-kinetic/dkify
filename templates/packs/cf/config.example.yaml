@@ -1,0 +1,104 @@
+# .dk-cf — corporate-finance harness configuration (worked example)
+# Read by the cf.* commands + scripts/bash/* + runtime/cf/*. Edit freely; changes take
+# effect immediately. Replace every `# TODO:` placeholder with your own values.
+
+# PATHS IN THIS FILE ARE RESOLVED FROM THE REPO ROOT, not from the pack directory — see
+# `runtime/<pkg>/_ctx.py:resolve`. They name the nested layout (`.dk/packs/<slug>/`) because that
+# is where packs resolve from. A project still on the older sibling layout (`.dk-<slug>/`) keeps
+# whatever its own config.yaml already says: this file is the SEED, written once per project and
+# never refreshed, so correcting it here cannot move an existing project's store out from under it.
+
+name: my-company-cf
+version: 0.1.0
+ai:
+  - claude
+  - codex
+
+company:
+  legal_names:
+    - Example Co Inc          # TODO: your company's legal name(s)
+  founder: Jane Founder        # TODO
+  founder_email: founder@example.com   # TODO
+  fiscal_year_start_month: 1   # January — month-end close uses calendar months
+  base_currency: USD
+
+# Plaid integration. Credentials come from .env.local (PLAID_CLIENT_ID, PLAID_SECRET,
+# PLAID_ENV) — NEVER stored here. Access tokens live in secrets/tokens.json (gitignored).
+plaid:
+  env_file: .env.local            # repo-root, relative to the repo root
+  products:                       # requested at link_token_create
+    - transactions
+  country_codes:
+    - US
+  # Days of transaction history to request at link time. Plaid DEFAULTS TO 90; max is 730.
+  # This CANNOT be changed after an Item is created — to extend history you must remove and
+  # re-link the Item. 730 days reaches back ~24 months.
+  transactions_days_requested: 730
+  link_server:
+    host: 127.0.0.1
+    port: 4242
+  # access_tokens + per-item sync cursors are persisted to:
+  token_store: .dk/packs/cf/secrets/tokens.json
+  data_store:  .dk/packs/cf/data/store.db     # SQLite cache of accounts + transactions
+
+# Where generated reports are written, under the repo-root outputs/ folder,
+# organized by practice then period.
+outputs:
+  dir: outputs                    # repo-root outputs/
+  practices:
+    reconciliation: outputs/reconciliation     # outputs/reconciliation/<YYYY-MM-DD>.md
+    validation:     outputs/validation         # outputs/validation/<YYYY-MM-DD>.md
+    month-end:      outputs/month-end          # outputs/month-end/<YYYY-MM>/
+    spend:          outputs/spend              # outputs/spend/<YYYY-MM>/
+    runway:         outputs/runway             # outputs/runway/<YYYY-MM-DD>.md
+
+# Financing facts the reconcile/validate engines check the bank against.
+# `expected` = the deposit we expect to find in the bank feed for each financing event
+# (e.g. a SAFE/convertible/equity inflow).
+financing:
+  as_of: '2026-01-31'                 # TODO: the date your baseline figures are stated as-of
+  cash_expected_usd: 500000           # TODO: baseline cash position; cf.validate checks vs summed balances
+  monthly_burn_usd: 100000            # TODO: base monthly burn; cf.runway recomputes from actuals
+  match:
+    amount_tolerance_usd: 50          # a deposit within ±$50 of the expected amount is a candidate
+    date_window_days: 21              # ...and within this many days of the expected date
+  # One entry per expected financing inflow. `amount_usd: null` means "unknown — recover it
+  # from the matching deposit by sender name". `aliases` add extra name tokens for matching.
+  safes:
+    - holder: Example Angel One         # TODO: replace with your real financing events
+      slug: angel-one
+      amount_usd: 50000
+      expected_date: '2025-06-01'
+      status: executed
+    - holder: Example Ventures II, LP
+      slug: example-ventures
+      amount_usd: 100000
+      expected_date: '2025-08-15'
+      status: executed
+    - holder: Example Angel Two
+      slug: angel-two
+      amount_usd: null                  # unknown amount — recovered from the bank by sender name
+      expected_date: '2025-09-10'
+      status: executed
+      aliases: [exmpl]
+    - holder: Example Documented (unconfirmed)
+      slug: documented-unconfirmed
+      amount_usd: 200000
+      expected_date: '2025-11-26'
+      status: not_received              # documented but unconfirmed — reconcile flags it loudly
+
+# Spend categorization. Rules (templates/rules.yaml) win over Plaid's
+# personal_finance_category when both match.
+spend:
+  rules_file: .dk/packs/cf/templates/rules.yaml   # vendor/keyword -> category overrides
+  budgets_usd:                              # monthly budget per category (optional)
+    payroll: 60000
+    infrastructure: 15000
+    software: 10000
+    contractors: 15000
+    travel: 5000
+    other: 10000
+
+privacy:
+  commit_outputs: true     # derived reports under outputs/ are committed (assumes a private repo)
+  commit_raw_data: false   # raw transactions (data/) + tokens (secrets/) are gitignored

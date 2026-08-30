@@ -1,0 +1,85 @@
+# .ci — Customer-Intelligence harness configuration. The single per-dataset edit point.
+project:
+  name: dk-customer-intelligence
+  snapshot: v1                       # the pinned [WCIT] evidence snapshot the ranking binds to
+
+discovery:
+  window_years: 10                   # cliff window: molecules whose DS patent expires within N years (10y → ~200 companies)
+  top: 420                           # cap the universe at the N most-imminent molecules (~420 → ~200 companies)
+  deep_enrich_top: 120               # rows 0..N get the live deep enrichment (KOLs/buyers/eu_loe/…); the tail gets core data
+
+paths:
+  input_root: runtime/ci/fixtures     # vendored fixtures inside the runtime package
+  data_out: data/run/data             # manifests / catalog (gitignored)
+  analysis_out: data/run/analysis     # ledgers, metrics, kb-chunks (gitignored)
+
+# The stage DAG. Each stage declares its network capability grant ([NETAL], bin/net.py).
+stages:
+  - {id: "00", name: catalog,       func: catalog,     kind: deterministic, network: none, gate: "00"}
+  - {id: "03", name: model,         func: model,       kind: deterministic, network: none, gate: model}
+  - {id: "05", name: loe-matrix,    func: loe,         kind: deterministic, network: none, gate: loe}
+  - {id: "24", name: exclusivity,   func: exclusivity, kind: deterministic, network: none, gate: exclusivity}  # 006 — effective-LOE stacking (before ranking)
+  - {id: "06", name: market-sizing, func: market,      kind: deterministic, network: none, gate: market}
+  - {id: "07", name: competitors,   func: competitors, kind: deterministic, network: none, gate: competitors}
+  - {id: "25", name: threats,       func: threats,     kind: deterministic, network: none, gate: threats}      # 006 — generic/biosimilar filer maturity (before ranking)
+  - {id: "08", name: ranking,       func: ranking,     kind: deterministic, network: none, gate: ranking}
+  - {id: "09", name: people,        func: people,      kind: deterministic, network: none, gate: people}
+  - {id: "11", name: pitch,         func: pitch,       kind: deterministic, network: none, gate: pitch}
+  - {id: "19", name: signals,       func: signals,     kind: deterministic, network: none, gate: signals}
+  - {id: "20", name: buyers,        func: buyers,      kind: deterministic, network: none, gate: buyers}
+  - {id: "21", name: risk,          func: risk,        kind: deterministic, network: none, gate: risk}
+  - {id: "22", name: swot,          func: swot,        kind: deterministic, network: none, gate: swot}
+  - {id: "23", name: companies,     func: companies,   kind: deterministic, network: none, gate: companies}
+  - {id: "26", name: company,       func: company,     kind: deterministic, network: none, gate: company}      # 006 — multi-yr financials + LOE-acknowledged flag
+  - {id: "27", name: revtrend,      func: revtrend,    kind: deterministic, network: none, gate: revtrend}     # 006 — revenue trajectory + concentration
+  - {id: "28", name: erosion,       func: erosion,     kind: deterministic, network: none, gate: erosion}      # 006 — cited-benchmark erosion projection (ESTIMATED)
+  - {id: "29", name: franchise,     func: franchise,   kind: deterministic, network: none, gate: franchise}    # 006 — indications/age/prescriber-type
+  - {id: "30", name: replace,       func: replace,     kind: deterministic, network: none, gate: replace, rerank: false}  # 006 — pipeline-to-replace (skipped on a re-rank: by_target re-acquires classify/CT.gov for the WHOLE universe; consumers read the prior pin via the _replace_auth seed, the new target is computed inline)
+  - {id: "31", name: triggers,      func: triggers,    kind: deterministic, network: none, gate: triggers}     # 006 — engagement triggers (why now)
+  - {id: "33", name: lifecycle,     func: lifecycle,   kind: deterministic, network: none, gate: lifecycle}    # 007 — 12-stage lifecycle + capability pitch
+  - {id: "34", name: capmatch,      func: capmatch,    kind: deterministic, network: none, gate: capability_match}  # 007 — situation detection + scored capability matcher
+  - {id: "35", name: coverage,      func: coverage,    kind: deterministic, network: none, gate: coverage}     # 007 — coverage map + future-capability roadmap
+  - {id: "36", name: blfit,         func: blfit,       kind: deterministic, network: none, gate: blfit}        # 007 — BL 10-dimension company fit score
+  - {id: "37", name: earnings,      func: earnings,    kind: deterministic, network: none, gate: earnings}     # 008 — agentic earnings/transcript analysis (passthrough)
+  - {id: "32", name: lineage,       func: lineage,     kind: deterministic, network: none, gate: lineage}      # 006 — data-lineage layer (LAST; aggregates all)
+  # acquisition variants (read-allowlist): EDGAR/Orange-Book ingest + real KOL discovery swap the
+  # fixture sources for net.py fetches once CI_USER_AGENT/NCBI_API_KEY are set (see acquire.py).
+
+# Allow-listed hosts for acquisition stages (read-allowlist). Egress is denied otherwise.
+# Keys for these live in Doppler (project: 01-data-kinetic-platform / dk-data-applications):
+# SEC_USER_AGENT, OPENFDA_API_KEY, USPTO_API_KEY, EPO_CONSUMER_KEY/SECRET, NCBI_API_KEY,
+# OPENALEX_API_KEY, DRUGBANK_API_KEY.  Inject via `doppler run -- ...` or `doppler secrets download`.
+read_allowlist:
+  - data.sec.gov                    # SEC EDGAR submissions/XBRL (SEC_USER_AGENT)
+  - www.sec.gov
+  - efts.sec.gov                    # EDGAR full-text
+  - www.accessdata.fda.gov          # Orange Book search
+  - www.fda.gov                     # Orange/Purple Book bulk files
+  - api.fda.gov                     # openFDA Drugs@FDA / NDC / labels (OPENFDA_API_KEY)
+  - api.patentsview.org             # USPTO PatentsView (patents)
+  - developer.uspto.gov             # USPTO PEDS / PTAB (USPTO_API_KEY)
+  - ops.epo.org                     # EPO Open Patent Services — EU patents + SPC (EPO_CONSUMER_*)
+  - go.drugbank.com                 # DrugBank drug↔company↔target (DRUGBANK_API_KEY)
+  - api.openalex.org
+  - eutils.ncbi.nlm.nih.gov          # PubMed E-utilities (NCBI_API_KEY)
+  - clinicaltrials.gov
+  - rxnav.nlm.nih.gov              # NIH RxClass — ATC drug class (competitor relevance)
+
+confidence_bands:                    # headline = sum(5 dims) * 4  → band
+  low: [0, 55]
+  moderate: [56, 75]
+  high: [76, 100]
+
+# Scoring domains (T042 + D013 manifest pattern) — the domain SET is config-driven. Each domain
+# has a points function (registered in stages.DOMAINS), a `max` (its weight), and an `enabled`
+# flag. Flip epidemiology.enabled: true (+ a max) to add the cited 5th domain — no code change;
+# the ranking, the per-factor provenance, and /weights all pick it up. (D005: epi is GAP-safe —
+# 0 points where not cited, never a fabricated funnel.)
+scoring:
+  propensity_weights: { need: 0.30, capability_gap: 0.40, service_fit: 0.30 }   # 005 — tunable blend
+  domains:
+    - { id: timing,       max: 250, enabled: true }
+    - { id: market,       max: 250, enabled: true }
+    - { id: competition,  max: 250, enabled: true }
+    - { id: propensity,   max: 250, enabled: true }
+    - { id: epidemiology, max: 250, enabled: false }   # cited addressable population (epi.py)

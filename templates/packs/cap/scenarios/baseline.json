@@ -1,0 +1,85 @@
+{
+  "$schema": "dk-cap-table/scenario@1",
+  "version": 1,
+  "id": "baseline",
+  "label": "Baseline \u2014 founder, option pool, two SAFEs, before any priced round",
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "_note": "A WORKED EXAMPLE, not anybody's cap table. The numbers are round on purpose so the arithmetic is checkable by hand. Replace this file with your own opening position. SAFEs do not convert until a priced round \u2014 see `series-a.json` for that, and note `scenarios.canonical` in config.yaml names the one other packs quote from.",
+  "scenario": {
+    "id": "baseline",
+    "label": "Baseline \u2014 pre-priced-round",
+    "genesis": {
+      "type": "genesis",
+      "id": "genesis",
+      "date": "2026-01-01",
+      "shareClasses": [
+        {
+          "id": "common",
+          "name": "Common",
+          "kind": "common"
+        }
+      ],
+      "stakeholders": [
+        {
+          "id": "founder",
+          "name": "Ada Founder",
+          "kind": "founder"
+        },
+        {
+          "id": "pool",
+          "name": "Option pool",
+          "kind": "pool"
+        },
+        {
+          "id": "seed-a",
+          "name": "Seed Investor A",
+          "kind": "investor"
+        },
+        {
+          "id": "seed-b",
+          "name": "Seed Investor B",
+          "kind": "investor"
+        }
+      ],
+      "lots": [
+        {
+          "id": "lot-founder",
+          "holderId": "founder",
+          "shareClassId": "common",
+          "shares": 8000000,
+          "pricePerShare": 0.0001,
+          "issuedOn": "2026-01-01",
+          "source": {
+            "type": "founder"
+          }
+        }
+      ],
+      "pool": {
+        "id": "pool",
+        "shares": 2000000,
+        "granted": 0
+      }
+    },
+    "events": [],
+    "safes": [
+      {
+        "id": "safe-seed-a",
+        "holderId": "seed-a",
+        "investment": 500000,
+        "type": "post-money",
+        "valuationCap": 8000000,
+        "discount": 0.2,
+        "date": "2026-02-01"
+      },
+      {
+        "id": "safe-seed-b",
+        "holderId": "seed-b",
+        "investment": 250000,
+        "type": "post-money",
+        "valuationCap": 10000000,
+        "discount": 0.0,
+        "date": "2026-03-01"
+      }
+    ]
+  }
+}

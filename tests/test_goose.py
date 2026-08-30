@@ -1,0 +1,245 @@
+"""Tests for the goose agent integration."""
+
+from __future__ import annotations
+
+import subprocess
+
+import yaml
+from typer.testing import CliRunner
+
+from dkify.cli import app
+from dkify.scaffold.init import COMMANDS
+from dkify.agents import INTEGRATIONS
+from dkify.agents.goose import GooseIntegration
+
+runner = CliRunner()
+
+
+def _git_init(path):
+    subprocess.run(["git", "init", str(path)], capture_output=True)
+
+
+def _init_with_goose(tmp_path, monkeypatch, *extra):
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    result = runner.invoke(
+        app,
+        [
+            "init", "demo",
+            "--ai", "goose",
+            "--no-git",
+            "--no-interactive",
+            "--distributor", "off",
+            *extra,
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    return result
+
+
+# ---------- registration ----------
+
+
+def test_goose_registered():
+    assert "goose" in INTEGRATIONS
+    assert INTEGRATIONS["goose"] is GooseIntegration
+
+
+def test_goose_basics():
+    g = GooseIntegration()
+    assert g.key == "goose"
+    assert g.args_placeholder == "{{ arguments }}"
+
+
+# ---------- init scaffold ----------
+
+
+def test_init_creates_recipe_files(tmp_path, monkeypatch):
+    _init_with_goose(tmp_path, monkeypatch)
+    recipes_dir = tmp_path / ".goose" / "recipes"
+    assert recipes_dir.is_dir()
+    for cmd_name, _ in COMMANDS:
+        path = recipes_dir / f"{cmd_name}.yaml"
+        assert path.is_file(), f"missing {path}"
+
+
+def test_init_recipes_are_valid_recipe_yaml(tmp_path, monkeypatch):
+    _init_with_goose(tmp_path, monkeypatch)
+    recipe = yaml.safe_load(
+        (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text()
+    )
+    assert isinstance(recipe, dict)
+    # Required goose recipe fields.
+    assert recipe["title"] == "dk.specify"
+    assert recipe["description"]
+    # At least one of instructions/prompt — we provide both.
+    assert recipe["instructions"]
+    assert recipe["prompt"] == "{{ arguments }}"
+    # No leftover dk placeholder.
+    assert "$ARGUMENTS" not in recipe["instructions"]
+
+
+def test_init_writes_goosehints(tmp_path, monkeypatch):
+    _init_with_goose(tmp_path, monkeypatch)
+    hints = tmp_path / ".goosehints"
+    assert hints.is_file()
+    body = hints.read_text()
+    assert "demo" in body  # project name interpolated
+    assert "goose" in body  # listed AI agent
+
+
+def test_init_writes_slash_commands_snippet(tmp_path, monkeypatch):
+    _init_with_goose(tmp_path, monkeypatch)
+    snippet = tmp_path / ".goose" / "slash-commands.yaml"
+    assert snippet.is_file()
+    text = snippet.read_text()
+    # Strip the leading comment header before parsing.
+    data = yaml.safe_load(text)
+    commands = {c["command"] for c in data["slash_commands"]}
+    assert "dk.specify" in commands
+    # Each entry points at a real recipe file.
+    for entry in data["slash_commands"]:
+        assert entry["recipe_path"].endswith(".yaml")
+
+
+# ---------- multi-agent coexistence ----------
+
+
+def test_init_multi_agent_claude_and_goose(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    result = runner.invoke(
+        app,
+        [
+            "init", "multi",
+            "--ai", "claude,goose",
+            "--no-git",
+            "--no-interactive",
+            "--distributor", "off",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    # Both layouts exist independently; distinct context files (no clobber).
+    assert (tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md").is_file()
+    assert (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").is_file()
+    assert (tmp_path / "CLAUDE.md").is_file()
+    assert (tmp_path / ".goosehints").is_file()
+
+
+# ---------- check + upgrade ----------
+
+
+def test_check_passes_on_goose_project(tmp_path, monkeypatch):
+    _init_with_goose(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 0, result.output
+
+
+def test_upgrade_installs_missing_goose_recipes(tmp_path, monkeypatch):
+    _init_with_goose(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").unlink()
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").is_file()
+
+
+def test_upgrade_writes_goose_extras_when_agent_added_post_init(tmp_path, monkeypatch):
+    """Adding goose to an existing claude-only project and running upgrade must
+    scaffold the slash-commands snippet (via scaffold_extras), not just recipes."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    init_result = runner.invoke(
+        app,
+        [
+            "init", "demo",
+            "--ai", "claude",
+            "--no-git",
+            "--no-interactive",
+            "--distributor", "off",
+        ],
+    )
+    assert init_result.exit_code == 0, init_result.output
+    assert not (tmp_path / ".goose").exists()
+
+    config_path = tmp_path / ".dk" / "config.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["ai"] = ["claude", "goose"]
+    config_path.write_text(yaml.dump(config, sort_keys=False))
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").is_file()
+    assert (tmp_path / ".goose" / "slash-commands.yaml").is_file()
+
+
+# ---------- distributor commands available to goose ----------
+
+
+def test_goose_picks_up_distributor_commands_when_enabled(tmp_path, monkeypatch):
+    _init_with_goose(tmp_path, monkeypatch, "--distributor", "on")
+    recipes_dir = tmp_path / ".goose" / "recipes"
+    assert (recipes_dir / "dk.distribute.yaml").is_file()
+    assert (recipes_dir / "dk.allocate.yaml").is_file()
+
+
+def test_command_templates_use_standard_arguments_placeholder():
+    """Regression guard: command templates must use the `$ARGUMENTS` placeholder,
+    never raw `{{...}}` Jinja tokens. goose renders recipes whose `instructions`
+    are Jinja-templated — an undefined `{{ FOO }}` makes `goose recipe validate`
+    fail with "Missing definitions for parameters" (caught dk.allocate/dk.distribute
+    shipping `{{ARGS}}`). The only `{{ }}` goose should see is the one we inject
+    for the `arguments` parameter during render."""
+    from pathlib import Path
+
+    templates = Path(__file__).resolve().parent.parent / "templates" / "commands"
+    offenders = [
+        p.name for p in sorted(templates.glob("*.md")) if "{{" in p.read_text()
+    ]
+    assert not offenders, f"templates with raw Jinja tokens (use $ARGUMENTS): {offenders}"
+
+
+def test_a_recipe_declares_the_developer_extension(tmp_path, monkeypatch):
+    """WITHOUT THIS THE RECIPE HAS NO TOOLS.
+
+    A goose recipe only gets the extensions it declares. Every dk command tells the agent to
+    read `.dk/memory/principles.md`, write into `.dk/specs/`, run a script — all of which are
+    the builtin `developer` extension's shell and file-editing tools. Emitted without it, the
+    recipe loads, the model reads a page of instructions describing filesystem work, and has
+    no way to do any of it. goose does not report that; it just produces prose.
+    """
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+
+    recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text())
+    names = [e.get("name") for e in recipe.get("extensions") or []]
+    assert "developer" in names, f"recipe declares no developer extension: {recipe.get('extensions')}"
+
+
+def test_every_recipe_declares_the_developer_extension(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+
+    without = []
+    for path in sorted((tmp_path / ".goose" / "recipes").glob("*.yaml")):
+        recipe = yaml.safe_load(path.read_text())
+        if "developer" not in [e.get("name") for e in recipe.get("extensions") or []]:
+            without.append(path.name)
+    assert not without, f"recipes with no tools: {without}"
+
+
+def test_a_recipe_carries_activity_hints(tmp_path, monkeypatch):
+    """goose surfaces these when a recipe loads, so someone who did not write it can see
+    what it does and what arguments it takes."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "demo", "--ai", "goose", "--no-git"])
+
+    recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text())
+    activities = recipe.get("activities") or []
+    assert any(a.startswith("message:") for a in activities)
+    assert any(a.startswith("/dk.specify") for a in activities)

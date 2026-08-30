@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/classify-batch.schema.json",
+  "title": "classify-batch — therapeutic area + drug class for a batch of molecules (batch map)",
+  "description": "Batch map: each KEY is a drug molecule string EXACTLY as supplied to the classifier; each value is that molecule's primary therapeutic area + drug class from established pharmacology. Emitted by the Classifier agent (.ci/agents/classifier.md) via cowork.run over a ~40-molecule batch in bin/classify.classify_agentic — the fallback path for salts / combinations / rare drugs the openFDA keyword path misses. The caller keeps only molecules whose `ta` is one of the closed TA set (dropping 'Other'/'Unclassified'); an unrecognized molecule is omitted (GAP), never guessed.",
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "required": ["ta", "class"],
+    "additionalProperties": false,
+    "properties": {
+      "ta": {
+        "type": "string",
+        "enum": ["Oncology", "Cardiometabolic", "Immunology", "Neuro", "Respiratory", "Gastro", "Rare",
+                 "Vaccines", "Infectious", "Ophthalmology", "Dermatology", "Hematology", "Endocrine",
+                 "Women's Health", "Other", "Unclassified"],
+        "description": "the molecule's PRIMARY therapeutic area, exactly one of the closed set; for a combination, the area of the primary active; 'Unclassified' when the molecule is not recognized — never invented. The caller drops 'Other'/'Unclassified'."
+      },
+      "class": {
+        "type": "string",
+        "description": "the drug class / mechanism of action from established pharmacology (e.g. 'Factor Xa inhibitor', 'PD-1 inhibitor'); may be empty when only the area is known."
+      }
+    }
+  }
+}

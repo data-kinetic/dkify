@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/competitor.schema.json",
+  "title": "Competitive molecule",
+  "description": "One competitive molecule tracked against a target (a same-company successor, a same-class rival, or a generic/biosimilar wave). Emitted into run/analysis/competitors.jsonl by stages.competitors (merging intel.successors_competitors, biologics biosimilar rows, and the pinned successor artifact) and materialized into the ci.competitor table. Every record is cited via source.",
+  "type": "object",
+  "required": [
+    "phase",
+    "threat",
+    "source"
+  ],
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "required": [
+        "molecule"
+      ]
+    },
+    {
+      "required": [
+        "comp_molecule"
+      ]
+    }
+  ],
+  "properties": {
+    "molecule": {
+      "type": "string",
+      "description": "Competitor molecule name as written in fixtures (the fixture/test path). At least one of molecule or comp_molecule must be present."
+    },
+    "comp_molecule": {
+      "type": "string",
+      "description": "Competitor molecule name as emitted on the live path (CT.gov intervention name, pinned successor name, or a biosimilar-wave summary string). At least one of molecule or comp_molecule must be present."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "successor",
+        "competitor",
+        "generic"
+      ],
+      "description": "Relationship to the target: successor = the originator's own next-gen / pipeline asset; competitor = a same-class rival molecule from another sponsor; generic = a generic/biosimilar developer wave."
+    },
+    "sponsor": {
+      "type": "string",
+      "description": "Lead sponsor (or '; '-joined co-developers / biosimilar developer sample) behind the competing molecule, from CT.gov lead sponsor or the filing. May be 'various' for an aggregated biosimilar wave."
+    },
+    "phase": {
+      "type": "string",
+      "description": "Development phase, e.g. 'Ph2', 'Ph3', 'Ph2/Ph3', 'pipeline', or 'Development' for an aggregated biosimilar wave."
+    },
+    "moa": {
+      "type": "string",
+      "description": "Mechanism of action / drug class of the competitor, used to judge same-class relevance; empty string when unknown (GAP)."
+    },
+    "indication": {
+      "type": "string",
+      "description": "Indication(s) the competitor is being developed for (from the filing or '; '-joined CT.gov conditions); empty string when unknown (GAP)."
+    },
+    "trial_ids": {
+      "type": "string",
+      "description": "Associated ClinicalTrials.gov NCT identifier(s) for the competitor; empty string when filing-only (no trial cited)."
+    },
+    "nct": {
+      "type": "string",
+      "description": "Single ClinicalTrials.gov NCT identifier for the trial that surfaced this competitor (intel detection path)."
+    },
+    "threat": {
+      "type": "string",
+      "enum": [
+        "H",
+        "M",
+        "L"
+      ],
+      "description": "Threat level to the target: H (high — late-phase, same-class), M (medium), L (low — adjacent / different ATC class)."
+    },
+    "relevance": {
+      "type": "string",
+      "description": "Cited relevance string. For a competitor: 'relevant' vs 'adjacent (different class)'. For a successor: '<owner> · <scope>', e.g. 'own pipeline · same class / same indication' or 'co-developed pipeline (JV) · class/indication unverified (GAP)'."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Citation for the record — required and non-empty; e.g. 'ClinicalTrials.gov NCT...', '10-K/20-F + CT.gov', or the biosimilar-developer source. Never fabricated; a record with no cite is dropped, not emitted."
+    },
+    "same_class_indication": {
+      "type": "boolean",
+      "description": "True when a successor is judged a true same-class AND same-indication successor (both cited-agreement checks pass); used to rank the most direct successors first."
+    },
+    "codev_jv": {
+      "type": "boolean",
+      "description": "True when the successor is co-developed under a joint venture (sponsor_role == collaborator), so the landscape labels it 'co-developed pipeline (JV)' rather than 'own pipeline'."
+    },
+    "confirmed_by": {
+      "type": "array",
+      "description": "Sources that independently confirm a pinned successor, e.g. ['10-K/20-F', 'CT.gov']; dual-sourced records rank first.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sponsor_role": {
+      "type": "string",
+      "description": "The originator's role on the successor's trial — e.g. 'lead', 'collaborator', or 'filing-only' when there is no associated trial."
+    },
+    "filing_quote": {
+      "type": "string",
+      "description": "Cleaned, truncated (<=240 chars) verbatim quote from the 10-K/20-F that evidences a pinned successor; empty string when filing-only evidence is absent (GAP)."
+    },
+    "label": {
+      "type": "string",
+      "description": "Provenance label for a pinned successor record, e.g. 'CONFIRMED'."
+    },
+    "developers": {
+      "type": "array",
+      "description": "NAMED generic/biosimilar applicants behind an aggregated wave row, from the openFDA Drugs@FDA register (genericfilers.py), injected at the analysis layer (stages._inject_filers). Turns 'N ANDA generics filed' into a named, ANDA-cited list (e.g. ['Aurobindo','Dr Reddys','Zydus',...]); absent when no named applicants are on record (GAP).",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

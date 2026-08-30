@@ -1,0 +1,393 @@
+"""`dkify upgrade` as an actual upgrade — the decision table, end to end.
+
+The headline test is `test_an_improved_template_reaches_an_existing_project`. Before the
+manifest, that could not pass: every generated file was skip-if-exists, so a fix to
+`templates/commands/dk.plan.md` reached no project that already existed. The rest of this file
+is the other half of the bargain — proving that making files reachable did not make them
+losable.
+"""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from dkify.cli import app
+from dkify.scaffold import manifest as mf
+
+runner = CliRunner()
+
+REPO_TEMPLATES = Path(__file__).parent.parent / "templates"
+PLAN_SKILL = ".claude/skills/dk.plan/SKILL.md"
+
+
+@pytest.fixture
+def templates(tmp_path, monkeypatch):
+    """A writable copy of templates/, pointed at by DK_TEMPLATES_DIR.
+
+    Every test here needs to move a template and watch what happens, which is only possible
+    because the override now beats the repo tree — see `test_templates_dir.py`.
+    """
+    dst = tmp_path / "templates-copy"
+    shutil.copytree(REPO_TEMPLATES, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    monkeypatch.setenv("DK_TEMPLATES_DIR", str(dst))
+    return dst
+
+
+@pytest.fixture
+def project(tmp_path, templates, monkeypatch):
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    assert result.exit_code == 0, result.output
+    # init does not yet write the manifest (that is a later change); adopt so these tests
+    # exercise the steady state rather than the migration. The migration has its own tests.
+    runner.invoke(app, ["upgrade", "--adopt"])
+    return root
+
+
+def _move_template(templates: Path, marker: str = "MARKER-upstream-improvement") -> str:
+    p = templates / "commands" / "dk.plan.md"
+    p.write_text(p.read_text() + f"\n\n{marker}\n")
+    return marker
+
+
+# ---------- the headline ----------
+
+
+def test_an_improved_template_reaches_an_existing_project(project, templates):
+    """THE DEFECT THIS FEATURE EXISTS FOR.
+
+    `_install_if_missing` skipped any file that existed, so an improved command template
+    reached no project that already existed. The fleet stayed frozen at whatever version each
+    project was born at.
+    """
+    marker = _move_template(templates)
+    assert marker not in (project / PLAN_SKILL).read_text()
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert marker in (project / PLAN_SKILL).read_text()
+
+
+def test_the_refresh_is_reported_as_updated_not_added(project, templates):
+    _move_template(templates)
+    result = runner.invoke(app, ["upgrade"])
+    assert "updated" in result.output
+
+
+# ---------- the other half: not losing work ----------
+
+
+def test_a_user_edited_file_is_not_overwritten_when_the_template_also_moved(project, templates):
+    mine = (project / PLAN_SKILL).read_text() + "\n\n## My own section\nDo not lose this.\n"
+    (project / PLAN_SKILL).write_text(mine)
+    _move_template(templates)
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert (project / PLAN_SKILL).read_text() == mine
+    assert "conflict" in result.output.lower()
+
+
+def test_a_user_edited_file_is_left_alone_when_the_template_did_not_move(project):
+    mine = (project / PLAN_SKILL).read_text() + "\n\n## Mine\n"
+    (project / PLAN_SKILL).write_text(mine)
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert (project / PLAN_SKILL).read_text() == mine
+    # Not a conflict: nothing upstream moved, so there is nothing to reconcile.
+    assert "conflict" not in result.output.lower()
+
+
+def test_a_user_who_made_the_same_edit_stops_being_asked(project, templates):
+    """CONVERGED. Someone who hand-applied the fix that later shipped must not be told they
+    have a conflict forever, on a file that already says the right thing.
+
+    The user's edit is produced through the integration rather than by appending to the
+    rendered file, because "the same edit" has to mean byte-identical — appending to the
+    output misses the renderer's own trailing newline and is a genuine difference.
+    """
+    from dkify.scaffold.init import COMMANDS
+    from dkify.agents.claude import ClaudeIntegration
+
+    _move_template(templates)
+    description = dict(COMMANDS)["dk.plan"]
+    would_write = ClaudeIntegration().render_command(
+        "dk.plan", description, (templates / "commands" / "dk.plan.md").read_text()
+    )
+    (project / PLAN_SKILL).write_text(would_write)  # the same edit, arrived at by hand
+
+    result = runner.invoke(app, ["upgrade"])
+    assert "conflict" not in result.output.lower(), result.output
+
+    result = runner.invoke(app, ["upgrade"])
+    assert "Already up to date" in result.output
+
+
+def test_lessons_md_is_never_refreshed_even_when_its_template_moves(project, templates):
+    """SEEDED. `.dk/memory/lessons.md` is the project's own record; a refresh would overwrite
+    exactly the content the scaffold exists to accumulate."""
+    lessons = project / ".dk" / "memory" / "lessons.md"
+    mine = "## 2026-04-15 — a lesson worth keeping\n"
+    lessons.write_text(mine)
+
+    t = templates / "scaffold" / "lessons.md"
+    t.write_text(t.read_text() + "\n<!-- upstream change -->\n")
+
+    runner.invoke(app, ["upgrade"])
+    assert lessons.read_text() == mine
+
+
+def test_a_deleted_generated_file_is_restored(project):
+    skill = project / ".claude" / "skills" / "dk.mesh" / "SKILL.md"
+    skill.unlink()
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    assert skill.is_file()
+
+
+def test_a_custom_settings_hook_survives_a_refresh(project):
+    """MERGE. Whole-file hashing would put every project with one custom hook into permanent
+    conflict — and a permanent conflict is a thing people resolve with --force."""
+    settings = project / ".claude" / "settings.json"
+    data = json.loads(settings.read_text())
+    data.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}
+    )
+    settings.write_text(json.dumps(data, indent=2))
+
+    runner.invoke(app, ["upgrade"])
+    after = json.loads(settings.read_text())
+    matchers = [h["matcher"] for h in after["hooks"]["PreToolUse"]]
+    assert "Bash" in matchers          # the user's
+    assert "Edit|Write" in matchers    # and dkify's
+
+
+# ---------- idempotence and --check ----------
+
+
+def _snapshot(root: Path) -> dict[str, float]:
+    return {
+        str(p.relative_to(root)): p.stat().st_mtime
+        for p in root.rglob("*")
+        if p.is_file() and ".git" not in p.parts
+    }
+
+
+def test_a_second_upgrade_writes_nothing(project):
+    runner.invoke(app, ["upgrade"])
+    before = _snapshot(project)
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert _snapshot(project) == before
+
+
+def test_check_writes_nothing_at_all(project, templates):
+    """Not the files, not the config, not the manifest. Anything less and it is unusable in CI."""
+    _move_template(templates)
+    before = _snapshot(project)
+    result = runner.invoke(app, ["upgrade", "--check"])
+    assert _snapshot(project) == before
+    assert result.exit_code == 1  # drift exists
+
+
+def test_check_exits_zero_when_there_is_nothing_to_do(project):
+    runner.invoke(app, ["upgrade"])
+    result = runner.invoke(app, ["upgrade", "--check"])
+    assert result.exit_code == 0, result.output
+    assert "Up to date" in result.output
+
+
+def test_check_names_the_file_that_would_change(project, templates):
+    _move_template(templates)
+    result = runner.invoke(app, ["upgrade", "--check", "--verbose"])
+    assert "dk.plan" in result.output
+
+
+def test_diff_shows_the_conflicting_hunk(project, templates):
+    (project / PLAN_SKILL).write_text("totally replaced by the user\n")
+    _move_template(templates)
+    result = runner.invoke(app, ["upgrade", "--check", "--diff"])
+    assert "totally replaced by the user" in result.output
+    assert "(yours)" in result.output
+
+
+# ---------- --force and its backup ----------
+
+
+def test_force_overwrites_a_conflict_and_leaves_a_backup(project, templates):
+    mine = "my version, which I am choosing to discard\n"
+    (project / PLAN_SKILL).write_text(mine)
+    marker = _move_template(templates)
+
+    result = runner.invoke(app, ["upgrade", "--force"])
+    assert result.exit_code == 0
+    assert marker in (project / PLAN_SKILL).read_text()
+
+    backups = list((project / ".dk" / ".upgrade-backup").rglob("SKILL.md"))
+    assert backups, "--force is the one irreversible action; it must leave a copy"
+    assert any(b.read_text() == mine for b in backups)
+
+
+def test_force_and_check_are_mutually_exclusive(project):
+    result = runner.invoke(app, ["upgrade", "--check", "--force"])
+    assert result.exit_code == 1
+    assert "contradict" in result.output
+
+
+def test_adopt_and_force_are_mutually_exclusive(project):
+    result = runner.invoke(app, ["upgrade", "--adopt", "--force"])
+    assert result.exit_code == 1
+    assert "contradict" in result.output
+
+
+# ---------- the migration ----------
+
+
+def test_a_project_with_no_manifest_reports_divergent_files_as_untracked(tmp_path, templates, monkeypatch):
+    root = tmp_path / "legacy"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    mf.manifest_path(root).unlink(missing_ok=True)
+
+    (root / PLAN_SKILL).write_text("hand-edited before manifests existed\n")
+
+    result = runner.invoke(app, ["upgrade", "--check"])
+    assert result.exit_code == 1
+    assert "No record of these files" in result.output
+    assert "--adopt" in result.output
+
+
+def test_a_project_with_no_manifest_silently_seeds_the_identical_files(tmp_path, templates, monkeypatch):
+    """Most files in a recently-upgraded project are byte-identical to current.
+
+    Adjudicating those would drown the real divergences, so they are recorded and skipped.
+    """
+    root = tmp_path / "legacy"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    mf.manifest_path(root).unlink(missing_ok=True)
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert "No record of these files" not in result.output
+    assert mf.load(root).entries, "the manifest should have been rebuilt"
+
+
+def test_adopt_records_the_template_hash_so_the_next_change_conflicts(tmp_path, templates, monkeypatch):
+    """THE ADOPT TRAP, pinned.
+
+    Recording the ON-DISK hash would relabel the user's edits as dkify's content — and the next
+    template change would then overwrite them silently, with no conflict, which is the precise
+    failure this whole module exists to prevent. Adopt must record what dkify WOULD write.
+    """
+    root = tmp_path / "legacy"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
+    mf.manifest_path(root).unlink(missing_ok=True)
+
+    mine = "hand-edited before manifests existed\n"
+    (root / PLAN_SKILL).write_text(mine)
+
+    assert runner.invoke(app, ["upgrade", "--adopt"]).exit_code == 0
+    assert (root / PLAN_SKILL).read_text() == mine, "adopt must not write files"
+
+    # Quiet now: the template has not moved.
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    assert (root / PLAN_SKILL).read_text() == mine
+
+    # But the moment it moves, this is a conflict — NOT a silent overwrite.
+    _move_template(templates)
+    result = runner.invoke(app, ["upgrade"])
+    assert (root / PLAN_SKILL).read_text() == mine
+    assert "conflict" in result.output.lower()
+
+
+def test_a_corrupt_manifest_degrades_without_writing(project):
+    mf.manifest_path(project).write_text("{not json")
+    before = (project / PLAN_SKILL).read_text()
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert "unreadable" in result.output
+    assert (project / PLAN_SKILL).read_text() == before
+
+
+def test_a_future_manifest_refuses_rather_than_downgrading(project):
+    mf.manifest_path(project).write_text(
+        json.dumps({"schema": mf.SCHEMA_VERSION + 1, "entries": {}})
+    )
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 1
+    assert "newer dkify" in result.output
+
+
+# ---------- what must never be in the plan ----------
+
+
+def test_specs_and_plans_are_never_touched(project):
+    spec = project / ".dk" / "specs" / "001-thing"
+    spec.mkdir(parents=True)
+    (spec / "spec.md").write_text("my specification\n")
+    adhoc = project / ".dk" / "plans" / "topic.md"
+    adhoc.write_text("my plan\n")
+
+    runner.invoke(app, ["upgrade"])
+    assert (spec / "spec.md").read_text() == "my specification\n"
+    assert adhoc.read_text() == "my plan\n"
+    entries = mf.load(project).entries
+    assert not any(r.startswith(".dk/specs/") for r in entries)
+    assert not any(r.startswith(".dk/plans/") for r in entries)
+
+
+def test_check_writes_nothing_with_packs_and_several_agents(tmp_path, templates, monkeypatch):
+    """The legacy vendoring paths are the ones that catch you out.
+
+    `vendor_runtime_base` is rmtree-then-copy and `goose.scaffold_extras` rewrites its
+    slash-commands file; neither goes through the manifest, so both had to be gated by hand.
+    A `--check` that re-vendors a tree is not a check.
+    """
+    root = tmp_path / "multi"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    result = runner.invoke(
+        app, ["init", "demo", "--ai", "claude,goose,codex", "--no-git", "--packs", "cf"]
+    )
+    assert result.exit_code == 0, result.output
+    runner.invoke(app, ["upgrade", "--adopt"])
+    _move_template(templates)
+
+    before = _snapshot(root)
+    result = runner.invoke(app, ["upgrade", "--check"])
+    assert result.exit_code == 1  # drift is real
+    assert _snapshot(root) == before, "--check wrote to the project"
+
+
+def test_check_does_not_vendor_a_diverged_runtime_base(tmp_path, templates, monkeypatch):
+    root = tmp_path / "diverged"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"])
+    runner.invoke(app, ["upgrade", "--adopt"])
+
+    orphan = root / ".dk" / "runtime-base" / "dk_runtime" / "connectors" / "acme.py"
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_text("# never upstreamed\n")
+
+    before = _snapshot(root)
+    result = runner.invoke(app, ["upgrade", "--check"])
+    assert _snapshot(root) == before
+    assert "acme.py" in result.output

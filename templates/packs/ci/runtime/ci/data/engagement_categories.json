@@ -1,0 +1,150 @@
+{
+  "_note": "Situation → engagement category → BL capability playbooks (007 C4), ATTRIBUTED to the verified xenon market-access/engagement-categories/*.md. A drug's detected situation_flags (capmatch.situations) map to these categories; each carries the stages it covers, the BL capabilities it deploys, and the value proposition. Distilled, not invented.",
+  "source": "xenon-repo/market-access/engagement-categories/*.md",
+  "categories": {
+    "patent-cliff-crisis": {
+      "name": "Patent Cliff Crisis",
+      "stages": [
+        9,
+        10,
+        11
+      ],
+      "situation_flags": [
+        "patent_cliff",
+        "biosimilar_threat",
+        "generic_threat"
+      ],
+      "capabilities": [
+        "war-gaming",
+        "competitive-intelligence",
+        "patent-intelligence",
+        "biosimilar-monitoring",
+        "synthetic-personas",
+        "patient-journey",
+        "brand-naming"
+      ],
+      "value_proposition": "Compress years of LOE-defense planning into months — war-game biosimilar/generic entry, model erosion curves & payer switching, and defend share with loyalty segmentation."
+    },
+    "biosimilar-defense": {
+      "name": "Biosimilar Defense",
+      "stages": [
+        8,
+        9,
+        10,
+        11
+      ],
+      "situation_flags": [
+        "biosimilar_threat"
+      ],
+      "capabilities": [
+        "war-gaming",
+        "biosimilar-monitoring",
+        "synthetic-personas",
+        "patient-journey",
+        "competitive-intelligence"
+      ],
+      "value_proposition": "Identify the patient subpopulations most likely to stay on brand; target physician engagement & retention before biosimilars erode the franchise."
+    },
+    "obesity-glp1-market-entry": {
+      "name": "Obesity / GLP-1 Market Entry",
+      "stages": [
+        5,
+        6,
+        7
+      ],
+      "situation_flags": [],
+      "capabilities": [
+        "patient-journey",
+        "synthetic-personas",
+        "messaging-positioning",
+        "concept-evaluation",
+        "competitive-intelligence"
+      ],
+      "value_proposition": "Win the high-stakes land grab — segment journeys + synthetic-persona-tested messaging in a hyper-competitive launch market.",
+      "_note": "TA-specific — surfaces on a therapeutic-area match (not generic situation flags)"
+    },
+    "adc-platform-wars": {
+      "name": "ADC Platform Wars",
+      "stages": [
+        3,
+        4,
+        7,
+        8
+      ],
+      "situation_flags": [],
+      "capabilities": [
+        "competitive-intelligence",
+        "war-gaming",
+        "synthetic-cohorts",
+        "safety-intelligence"
+      ],
+      "value_proposition": "Navigate the ADC platform race — competitive war-gaming + safety phenotyping to differentiate on tolerability and positioning.",
+      "_note": "TA-specific — surfaces on a therapeutic-area match (not generic situation flags)"
+    },
+    "io-checkpoint-next-gen": {
+      "name": "IO Checkpoint Next-Gen",
+      "stages": [
+        4,
+        7,
+        8,
+        9
+      ],
+      "situation_flags": [],
+      "capabilities": [
+        "competitive-intelligence",
+        "concept-evaluation",
+        "war-gaming",
+        "messaging-positioning"
+      ],
+      "value_proposition": "Position next-gen immuno-oncology against entrenched checkpoints — differentiation testing + competitor response simulation.",
+      "_note": "TA-specific — surfaces on a therapeutic-area match (not generic situation flags)"
+    },
+    "rare-disease-gene-therapy": {
+      "name": "Rare Disease / Gene Therapy",
+      "stages": [
+        5,
+        6,
+        7
+      ],
+      "situation_flags": [],
+      "capabilities": [
+        "patient-journey",
+        "synthetic-personas",
+        "concept-evaluation",
+        "regulatory-intelligence"
+      ],
+      "value_proposition": "Reach ultra-rare populations — phenotype-targeted patient journeys + access/regulatory strategy for one-time therapies.",
+      "_note": "TA-specific — surfaces on a therapeutic-area match (not generic situation flags)"
+    },
+    "precision-diagnostics": {
+      "name": "Precision Diagnostics",
+      "stages": [
+        6,
+        7,
+        8
+      ],
+      "situation_flags": [],
+      "capabilities": [
+        "patient-journey",
+        "competitive-intelligence",
+        "commercial-analytics",
+        "synthetic-personas"
+      ],
+      "value_proposition": "Drive diagnostic adoption — segment the prescriber/lab base + competitive intelligence in a fast-moving Dx market.",
+      "_note": "TA-specific — surfaces on a therapeutic-area match (not generic situation flags)"
+    },
+    "clinical-trial-innovation": {
+      "name": "Clinical Trial Innovation",
+      "stages": [
+        2,
+        3,
+        4
+      ],
+      "situation_flags": [],
+      "capabilities": [
+        "synthetic-cohorts"
+      ],
+      "value_proposition": "Cut trial cost and time — external control arms (FDA ISTAND) + phenotype enrichment (30-40% sample-size reduction)."
+    }
+  }
+}

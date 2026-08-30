@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/deck-verdict.schema.json",
+  "title": "Deck verdict",
+  "description": "Adversarial nine-axis review of one finished client deck before it ships, emitted by the deck-reviewer agent (.ci/agents/deck-reviewer.md, via cowork.run) and the verify_decks.js workflow; consumed by verify_decks.js to flag decks needing revision.",
+  "type": "object",
+  "required": [
+    "target_id",
+    "wow_strong",
+    "archetype_fit",
+    "drug_specific",
+    "verdict",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "target_id": {
+      "type": "string",
+      "description": "the deck's target identifier, e.g. bmy_apixaban — matches AGENTIC_<target_id>.json"
+    },
+    "archetype": {
+      "type": "string",
+      "description": "the deck's archetype (Defender / Innovator / Specialist / Single-Asset Biotech / Diversified Major / Acquirer); echoed from the deck spec"
+    },
+    "wow_strong": {
+      "type": "boolean",
+      "description": "axis 1 — is the WOW a genuinely non-obvious, exclusive, <=20-word, drug-specific insight with a data_basis, NOT a 10-K restatement nor a bare revenue x % calc"
+    },
+    "wow_text": {
+      "type": "string",
+      "description": "the WOW insight as rendered in the deck (quoted verbatim, not paraphrased); read by verify_decks.js for the per-deck summary"
+    },
+    "wow_issues": {
+      "type": "string",
+      "description": "the exact offending WOW line(s) and why the WOW fails, or empty when wow_strong is true"
+    },
+    "archetype_fit": {
+      "type": "boolean",
+      "description": "axis 2 — does the framing honour this archetype's lead order + must/must-not (e.g. a past-LOE Defender is a managed slope, not 'cliff is coming')"
+    },
+    "archetype_issues": {
+      "type": "string",
+      "description": "the exact line(s) that violate the archetype rubric and why, or empty when archetype_fit is true"
+    },
+    "drug_specific": {
+      "type": "boolean",
+      "description": "axis 3 — is EVERY section true of this drug only (names a molecule / date / number / real rival), with no generic filler"
+    },
+    "stats_clear": {
+      "type": "boolean",
+      "description": "axis 5 — does every intro.key_stats label NAME its subject so the number reads unambiguously (e.g. '{brand} = {N}% of all {company} revenue'), not a bare '{N}% of ${total}M' the reader must decode"
+    },
+    "quote_urgent": {
+      "type": "boolean",
+      "description": "axis 6 — if opening_quote is present, does it convey strategic urgency (the cliff, the need to innovate / get to market faster) in the company's own words, never a bland pleasantry; true when no quote is present"
+    },
+    "quote_coherent": {
+      "type": "boolean",
+      "description": "axis 7 — if opening_quote is present, does it tie to the slide that follows AND name the same dated cliff horizon (the LOE year) as the deck; true when no quote is present"
+    },
+    "specifics_named": {
+      "type": "boolean",
+      "description": "axis 8 — where the dossier knows them, does the competitive section NAME the generic filers / rivals (not just '13 filers'), with the filer-count + erosion-slope on the economics slide"
+    },
+    "visual_proof": {
+      "type": "boolean",
+      "description": "axis 9 — do the platform and programs slides carry a real product-UI screenshot, with any case-study / '$X preserved' proof real + cited or absent (never invented)"
+    },
+    "leaked_tokens": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "axis 4 — any internal/forbidden kill-list token or raw accession/[m:...] id that survived into client-facing copy (quoted exactly); empty when none"
+    },
+    "generic_lines": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "axis 3 — any sentence (quoted exactly) that would read identically for another drug; empty when none"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "ship",
+        "revise"
+      ],
+      "description": "the bottom-line decision; default to 'revise' if anything is generic, obvious, fabricated, or leaks internal language"
+    },
+    "summary": {
+      "type": "string",
+      "description": "one-line bottom line explaining the verdict"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# plane — launcher shim for the vendored dkplane CLI.
+#
+# Activates the package venv (creating it on first run via plane-bootstrap.sh) and
+# runs `python -m plane <args>`. Run from the repo root so relative paths
+# (.dk/integrations/plane/map.yaml, .dk/specs) resolve.
+#
+#   .dk/plane/plane doctor --json
+#   .dk/plane/plane pull --feature <slug> --dry-run --json
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV_DIR="$SCRIPT_DIR/.venv"
+
+if [[ ! -d "$VENV_DIR" ]]; then
+  echo "plane: venv missing — bootstrapping ..." >&2
+  bash "$SCRIPT_DIR/../scripts/bash/plane-bootstrap.sh" >&2
+fi
+
+# shellcheck disable=SC1091
+source "$VENV_DIR/bin/activate"
+exec python -m plane "$@"

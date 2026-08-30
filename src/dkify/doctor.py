@@ -1,0 +1,949 @@
+"""`dkify doctor` — will this checkout actually work *here*?
+
+DOCTOR VS CHECK. They answer different questions and both are worth asking.
+
+    dkify check    "was this scaffolded correctly?"  — structural. Are the directories, the
+                   scripts, the command files there? Fast, no hashing, no Docker, no network.
+    dkify doctor   "will it run on this machine, from this clone?" — operational. Is the
+                   manifest in sync, are the paths still pointing here, is there an
+                   interpreter, is the database provisioned, is a suite going unrun?
+
+`doctor` is the redeploy question. It exists because everything that goes wrong when a project
+lands on a second machine goes wrong *quietly*: goose says "recipe not found" rather than
+"wrong root"; a pack whose database was never provisioned fails at the first command with a
+connection error; a `tests/` directory with no registered runner reports as tested by saying
+nothing at all.
+
+`check` is deliberately NOT aliased to this. Its non-zero condition today is "files are
+missing"; widening that to "drift exists" would break anyone calling it in CI for a cosmetic
+win. `doctor` calls the same helpers and adds the rest.
+
+EVERY FINDING CARRIES A COMMAND. A diagnostic that tells you something is wrong without telling
+you what to run is a diagnostic that generates a support question.
+
+WHAT `doctor` REPORTS ON A PROJECT THAT WAS SCAFFOLDED FIVE SECONDS AGO. Warnings, and that is
+correct. `init` writes configuration; it does not provision. A pack with a runtime and no
+interpreter (DK010), a required key nobody has filled in yet (DK014), a database that was never
+created (DK015) — all of those are true of a brand-new project and all of them are exactly what
+someone needs told before they wonder why the first command failed. The distributor block below
+(DK033/DK034) follows that settled precedent rather than inventing a quieter rule for itself:
+`--distributor on` is the default, so every project carries a dispatcher that cannot dispatch
+until a venv exists and three keys are set. Exit code stays 0 — these are "to look at", not
+"to fix".
+
+CODE RANGES. DK001–DK005 portability and manifest · DK010–DK017 packs and their suites ·
+DK020–DK023 agents, their context files and the session brief · DK030–DK035 the distributor ·
+DK040–DK044 the mesh.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import typer
+import yaml
+from rich.console import Console
+
+console = Console()
+
+Level = Literal["error", "warn", "info"]
+
+
+@dataclass(frozen=True)
+class Finding:
+    level: Level
+    code: str
+    title: str
+    detail: str
+    remedy: str
+
+
+@contextmanager
+def _no_bytecode():
+    """Import without leaving `__pycache__/` behind in the project being diagnosed.
+
+    DK031 answers "does the dkd runtime accept this project's config?" the only way that cannot
+    drift from the real answer: by importing the project's own vendored loader and calling it.
+    Importing Python from a directory writes `.pyc` files next to it — so the diagnostic that
+    promises to write nothing was, on its first run, creating seven files inside
+    `.dk/distributor/src/dkd/__pycache__/`. `doctor` writes nothing without `--fix`; that is
+    pinned by a test, and it is what makes the command safe to point at a deployment.
+    """
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        yield
+    finally:
+        sys.dont_write_bytecode = previous
+
+
+def _pack_manifest(pack_path: Path) -> dict | None:
+    p = pack_path / "pack.yaml"
+    if not p.exists():
+        return None
+    try:
+        return yaml.safe_load(p.read_text()) or None
+    except yaml.YAMLError:
+        return None
+
+
+def collect(project_root: Path) -> list[Finding]:
+    """Every problem this checkout has, in the order someone should fix them."""
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.artifacts import build_core_plan, build_pack_plan
+    from dkify.scaffold.env import env_set, read_env_local
+    from dkify.scaffold.init import _find_templates_dir
+    from dkify.packs import (
+        available_packs,
+        divergence_message,
+        pack_dir,
+        runtime_base_orphans,
+    )
+    from dkify.scaffold.refresh import Mode, Status, apply
+    from dkify.scaffold.rehome import scan as scan_stale
+    from dkify.services import read_state
+
+    findings: list[Finding] = []
+    config_path = project_root / ".dk" / "config.yaml"
+    config = yaml.safe_load(config_path.read_text()) or {} if config_path.exists() else {}
+    project_name = config.get("name", project_root.name)
+    agents = config.get("ai") or ["claude"]
+    if isinstance(agents, str):
+        agents = [agents]
+    installed_packs = list(config.get("packs") or [])
+
+    # ---- DK001 portability -------------------------------------------------
+    stale = scan_stale(project_root)
+    if stale:
+        files = sorted({s.rel for s in stale})
+        findings.append(
+            Finding(
+                "error",
+                "DK001",
+                f"{len(stale)} absolute path(s) point at a different checkout",
+                "These were written when the project lived elsewhere. goose reports "
+                "'recipe not found', which reads as a missing recipe rather than a wrong root. "
+                f"Files: {', '.join(files)}",
+                "dkify upgrade",
+            )
+        )
+
+    # ---- DK002-004 manifest ------------------------------------------------
+    m = mf.load(project_root)
+    if m.state == "future":
+        findings.append(
+            Finding(
+                "error",
+                "DK004",
+                "the manifest was written by a newer dkify",
+                f"schema {m.schema}; this build understands {mf.SCHEMA_VERSION}. Refusing to "
+                "interpret it rather than rewriting it down and discarding what it recorded.",
+                "pip install -U dkify",
+            )
+        )
+    else:
+        if m.state == "absent":
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK004",
+                    "no .dk/manifest.json",
+                    "Without it dkify cannot tell its own output from your edits, so it will "
+                    "refuse to refresh anything.",
+                    "dkify upgrade --adopt   # writes no files; then commit .dk/manifest.json",
+                )
+            )
+        elif m.state == "corrupt":
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK004",
+                    ".dk/manifest.json is unreadable",
+                    "Treated as absent: nothing will be overwritten, but nothing can be "
+                    "refreshed either.",
+                    "dkify upgrade --adopt",
+                )
+            )
+
+        if config_path.exists():
+            try:
+                templates_dir = _find_templates_dir()
+                plan = build_core_plan(
+                    project_root,
+                    config,
+                    templates_dir,
+                    agents=agents,
+                    install_distributor=(config.get("distributor") or {}).get("mode") == "on",
+                )
+                registry = available_packs(templates_dir)
+                pack_plan = []
+                for slug in installed_packs:
+                    entry = registry.get(slug) or next(
+                        (x for x in registry.values() if x.get("slug") == slug), None
+                    )
+                    if entry is not None:
+                        pack_plan.extend(
+                            build_pack_plan(
+                                project_root, slug, entry, templates_dir, agents=agents
+                            )
+                        )
+
+                # Reported SEPARATELY, because they are fixed by different commands. A single
+                # "106 files are behind — run `dkify upgrade`" is worse than no finding: plain
+                # `upgrade` does not touch pack files, so the operator runs it, sees nothing
+                # change, and concludes the diagnostic is broken.
+                for label, subplan, remedy in (
+                    ("core", plan, "dkify upgrade"),
+                    ("pack", pack_plan, "dkify pack refresh --all"),
+                ):
+                    if not subplan:
+                        continue
+                    report = apply(
+                        subplan, m, project_root, mode=Mode.CHECK, dkify_version=__version__
+                    )
+                    missing = report.of(Status.ADD)
+                    behind = report.of(Status.UPDATE)
+                    conflicts = report.of(Status.CONFLICT)
+                    untracked = report.of(Status.UNTRACKED)
+                    if missing:
+                        findings.append(
+                            Finding(
+                                "warn",
+                                "DK003",
+                                f"{len(missing)} {label} file(s) the templates carry are not here",
+                                ", ".join(o.artifact.rel for o in missing[:8])
+                                + (" …" if len(missing) > 8 else ""),
+                                remedy,
+                            )
+                        )
+                    if behind:
+                        findings.append(
+                            Finding(
+                                "warn",
+                                "DK003",
+                                f"{len(behind)} {label} file(s) are behind the current templates",
+                                ", ".join(o.artifact.rel for o in behind[:8])
+                                + (" …" if len(behind) > 8 else ""),
+                                remedy,
+                            )
+                        )
+                    if conflicts:
+                        findings.append(
+                            Finding(
+                                "warn",
+                                "DK002",
+                                f"{len(conflicts)} {label} file(s) changed both here and upstream",
+                                ", ".join(o.artifact.rel for o in conflicts[:8])
+                                + (" …" if len(conflicts) > 8 else ""),
+                                f"{remedy} --check --diff   # then --force to take the template's",
+                            )
+                        )
+                    if untracked:
+                        findings.append(
+                            Finding(
+                                "info",
+                                "DK002",
+                                f"{len(untracked)} {label} file(s) have no recorded history",
+                                "dkify cannot tell whether these are its output or your edits.",
+                                "dkify upgrade --adopt",
+                            )
+                        )
+            except Exception as e:  # pragma: no cover — diagnosis must not itself fail
+                findings.append(
+                    Finding("info", "DK003", "could not compare against the templates", str(e), "")
+                )
+
+    # ---- DK005 runtime base ------------------------------------------------
+    if installed_packs:
+        try:
+            orphans = runtime_base_orphans(project_root)
+            if orphans:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK005",
+                        f"{len(orphans)} file(s) in .dk/runtime-base/ are not in the template",
+                        divergence_message(project_root, orphans),
+                        "upstream them into templates/scaffold-runtime-base/, or "
+                        "`dkify upgrade --force` having read that list",
+                    )
+                )
+        except Exception:  # pragma: no cover
+            pass
+
+    # ---- DK010-016 packs ---------------------------------------------------
+    env_local = read_env_local(project_root)
+    svc_state = read_state()
+    provisioned = svc_state.get("provisioned") or {}
+    shared_venv = project_root / ".dk" / ".venv"
+
+    for slug in installed_packs:
+        try:
+            path = pack_dir(project_root, slug)
+        except RuntimeError as e:
+            findings.append(
+                Finding(
+                    "error",
+                    "DK013",
+                    f"pack '{slug}' exists in both layouts",
+                    str(e),
+                    f"delete whichever of .dk/packs/{slug}/ or .dk-{slug}/ is stale",
+                )
+            )
+            continue
+        if not path.is_dir():
+            findings.append(
+                Finding(
+                    "error",
+                    "DK011",
+                    f"pack '{slug}' is in config.yaml but not on disk",
+                    f"expected {path.relative_to(project_root)}/",
+                    f"dkify pack add {slug}",
+                )
+            )
+            continue
+
+        manifest = _pack_manifest(path) or {}
+        requires = manifest.get("requires") or {}
+
+        missing_env = [v for v in (requires.get("env") or []) if not env_set(v, env_local)]
+        if missing_env:
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK014",
+                    f"pack '{slug}': {len(missing_env)} required env var(s) unset",
+                    ", ".join(missing_env),
+                    "cp .env.example .env.local   # then fill them in",
+                )
+            )
+
+        if "postgres" in (requires.get("services") or []):
+            if f"{project_name}/{slug}" not in provisioned:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK015",
+                        f"pack '{slug}': its database has never been provisioned",
+                        "The pack's runtime will fall back to SQLite, so figures will be "
+                        "computed from an empty store rather than the shared one.",
+                        f"dkify services provision {project_name} {slug}",
+                    )
+                )
+
+        # A runtime with a pyproject and no interpreter anywhere is a pack that cannot run.
+        if (path / "runtime" / "pyproject.toml").exists():
+            if not shared_venv.exists() and not (path / "runtime" / ".venv").exists():
+                # Name a command that EXISTS. Pointing at a setup script this project does not
+                # carry is worse than saying nothing — the operator runs it, gets "no such
+                # file", and stops believing the next finding too.
+                candidates = [
+                    project_root / ".dk" / "scripts" / "bash" / "setup-runtime.sh",
+                    path / "scripts" / "bash" / "setup-runtime.sh",
+                    path / "scripts" / "setup-runtime.sh",
+                ]
+                script = next((c for c in candidates if c.exists()), None)
+                remedy = (
+                    f"bash {script.relative_to(project_root)}"
+                    if script is not None
+                    else f"python -m venv .dk/.venv && .dk/.venv/bin/pip install -e "
+                    f".dk/runtime-base -e {(path / 'runtime').relative_to(project_root)}"
+                )
+                package = (manifest.get("runtime") or {}).get("package", slug)
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK010",
+                        f"pack '{slug}': no Python environment",
+                        f"Neither the shared .dk/.venv nor a pack-local runtime/.venv exists, "
+                        f"so `python -m {package}` will not import.",
+                        remedy,
+                    )
+                )
+
+        for dep in requires.get("consumes") or []:
+            if dep not in installed_packs:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK012",
+                        f"pack '{slug}' reads '{dep}', which is not installed",
+                        f"{slug}'s commands will refuse for want of {dep}'s ledger.",
+                        f"dkify pack add {dep}",
+                    )
+                )
+
+    # A pack directory nobody registered — the reverse of DK011.
+    packs_root = project_root / ".dk" / "packs"
+    on_disk = {p.name for p in packs_root.iterdir() if p.is_dir()} if packs_root.is_dir() else set()
+    on_disk |= {p.name[len(".dk-"):] for p in project_root.glob(".dk-*") if p.is_dir()}
+    for slug in sorted(on_disk - set(installed_packs)):
+        findings.append(
+            Finding(
+                "warn",
+                "DK012",
+                f"pack '{slug}' is on disk but not in config.yaml",
+                "Nothing will validate it, and `dkify upgrade --packs` will skip it.",
+                f"dkify pack add {slug}",
+            )
+        )
+
+    # ---- DK017 unregistered test suites ------------------------------------
+    # Gated on the make system existing: it is not something every project has, and a finding
+    # nobody can act on is how a diagnostic gets switched off.
+    make_common = project_root / ".dk" / "make" / "common.mk"
+    if make_common.exists():
+        registered = ""
+        for mk in sorted((project_root / ".dk" / "make").glob("*.mk")):
+            registered += mk.read_text()
+        for tests_dir in sorted(project_root.glob(".dk/packs/*/runtime/tests")):
+            slug = tests_dir.parents[1].name
+            if f"dk-pack,{slug}," not in registered.replace(" ", ""):
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK017",
+                        f"pack '{slug}' has tests that nothing runs",
+                        "`make test` covers the registry, not the disk, so this suite reports "
+                        "as passing by never running.",
+                        f"add .dk/make/{slug}.mk with $(call dk-pack,{slug},.dk/packs/{slug}/runtime)",
+                    )
+                )
+
+    # ---- DK020 agents ------------------------------------------------------
+    from dkify.scaffold.init import COMMANDS
+    from dkify.agents import INTEGRATIONS
+
+    for agent in agents:
+        integration_cls = INTEGRATIONS.get(agent)
+        if integration_cls is None:
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK020",
+                    f"config names an unknown agent '{agent}'",
+                    f"Known: {', '.join(INTEGRATIONS)}",
+                    "edit .dk/config.yaml:ai",
+                )
+            )
+            continue
+        integration = integration_cls()
+        missing = [
+            name
+            for name, _ in COMMANDS
+            if not integration.command_path(project_root, name).exists()
+        ]
+        if missing:
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK020",
+                    f"{agent}: {len(missing)} command file(s) missing",
+                    ", ".join(missing[:8]) + (" …" if len(missing) > 8 else ""),
+                    "dkify upgrade",
+                )
+            )
+
+    # ---- DK021 orphan context marker ---------------------------------------
+    #
+    # A context file carrying ONE marker of the `dk:generated:begin`/`end` pair can never be
+    # regenerated again: `context.splice` refuses, because replacing from the opening marker
+    # would truncate every byte below it — and the file in question is somebody's hand-written
+    # CLAUDE.md. That refusal is silent from `upgrade`'s side; it leaves the file alone and
+    # carries on. So the observable symptom is that this one agent's context file quietly stops
+    # tracking the project: new commands never appear in it, the installed packs are never
+    # named, and nothing anywhere says why. An error, not a warning — every future
+    # `init`/`upgrade`/`pack add` is a no-op against this path until a human fixes it.
+    #
+    # Reported once per PATH: `codex` and `opencode` share `AGENTS.md`, and the same finding
+    # twice reads as two problems.
+    from dkify.scaffold.context import ContextBlockError, splice
+
+    seen_context: set[Path] = set()
+    for agent in agents:
+        integration_cls = INTEGRATIONS.get(agent)
+        if integration_cls is None:
+            continue
+        ctx_path = integration_cls().context_file_path(project_root)
+        if ctx_path in seen_context or not ctx_path.is_file():
+            continue
+        seen_context.add(ctx_path)
+        try:
+            splice(ctx_path.read_text(), "")
+        except ContextBlockError as e:
+            rel = ctx_path.relative_to(project_root)
+            findings.append(
+                Finding(
+                    "error",
+                    "DK021",
+                    f"{rel} has half a `dk:generated` marker pair",
+                    f"{e} Until it is repaired, every `dkify upgrade`, `pack add` and "
+                    f"`pack remove` silently leaves {rel} alone — so the commands and packs it "
+                    "lists are frozen at whatever they were when the marker broke.",
+                    f"$EDITOR {rel}   # restore the missing marker (or delete the stray one), "
+                    "then: dkify upgrade",
+                )
+            )
+
+    # ---- DK023 who actually receives the session brief ---------------------
+    #
+    # `mesh.session_start_hook` / `distributor.session_start_hook` are FLAGS, and a flag is not a
+    # delivery. Both do one thing: inject a script into `.claude/settings.json`. On a
+    # `--ai goose,codex` project the flag was true, the tooling said "configured", and no agent
+    # ever received a line of either brief. Name the agents, never the flag — `check` was
+    # corrected the same way and the two must not disagree.
+    dist_cfg = config.get("distributor") or {}
+    mesh_cfg_raw = config.get("mesh") or {}
+    if mesh_cfg_raw.get("session_start_hook") or dist_cfg.get("session_start_hook"):
+        no_surface: list[str] = []
+        for agent in agents:
+            if agent not in INTEGRATIONS:
+                continue
+            if agent == "claude":
+                if not (project_root / ".claude" / "settings.json").is_file():
+                    findings.append(
+                        Finding(
+                            "warn",
+                            "DK023",
+                            "claude: the session brief is enabled but nothing delivers it",
+                            "The brief is injected as a SessionStart hook in "
+                            ".claude/settings.json, and that file is not here — so the hook is "
+                            "configured in .dk/config.yaml and runs nowhere.",
+                            "dkify upgrade",
+                        )
+                    )
+            elif agent == "goose":
+                recipe = INTEGRATIONS["goose"]().command_path(project_root, "dk.status")
+                if not recipe.is_file():
+                    findings.append(
+                        Finding(
+                            "warn",
+                            "DK023",
+                            "goose: the session brief is enabled but the recipe is missing",
+                            f"goose receives the brief as {recipe.relative_to(project_root)} "
+                            "(`/dk.status`); without it goose has no way to be handed the "
+                            "digest Claude gets automatically.",
+                            "dkify upgrade",
+                        )
+                    )
+            else:
+                no_surface.append(agent)
+        if no_surface:
+            reached = [a for a in agents if a in INTEGRATIONS and a not in no_surface]
+            findings.append(
+                Finding(
+                    "info",
+                    "DK023",
+                    f"the session brief is pushed to {len(reached)} of "
+                    f"{len(reached) + len(no_surface)} configured agent(s)",
+                    f"{', '.join(no_surface)} {'has' if len(no_surface) == 1 else 'have'} no "
+                    "session-hook surface, so nothing hands them the mesh/distributor digest. "
+                    "Their generated context block tells them to run `dkify mesh status --brief` "
+                    "and `dkify distributor status --brief` themselves — which only works if "
+                    "that block is current.",
+                    "dkify upgrade   # refreshes the generated context block",
+                )
+            )
+
+    # ---- DK030-035 distributor ---------------------------------------------
+    #
+    # `check` has warned about these since the distributor shipped; `doctor` had none of them,
+    # which is backwards. The venv and the API keys are precisely what a fresh clone lacks, and
+    # `doctor` is the command someone runs after a fresh clone.
+    if dist_cfg.get("mode") == "on":
+        from dkify.distributor import (
+            configured_aliases,
+            configured_providers,
+            distributor_config,
+            missing_env_vars,
+            prices_staleness_note,
+        )
+
+        block = distributor_config(project_root)
+        dist_yaml = project_root / block["config_path"]
+        vendored_src = project_root / ".dk" / "distributor" / "src"
+        venv = project_root / block["venv_path"]
+
+        if not dist_yaml.exists():
+            findings.append(
+                Finding(
+                    "error",
+                    "DK030",
+                    f"distributor.mode is 'on' but {block['config_path']} is missing",
+                    "The registry, the routes and the gates all live in that file, so "
+                    "`dkify distributor route/run/allocate` have nothing to resolve against. "
+                    "Mode 'on' with no config is not 'disabled' — it is a dispatcher that "
+                    "fails at the first command.",
+                    "dkify upgrade --distributor on",
+                )
+            )
+        else:
+            if not (vendored_src / "dkd" / "router.py").is_file():
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK030",
+                        "distributor.mode is 'on' but the vendored dkd runtime is not installed",
+                        "Expected .dk/distributor/src/dkd/. Without it there is nothing to "
+                        "bootstrap the venv from, and `dkify distributor run --estimate` — "
+                        "which reads the source tree directly so a cost answer does not "
+                        "require a two-minute install — cannot run at all.",
+                        "dkify upgrade --distributor on",
+                    )
+                )
+
+            providers: list[str] = []
+            aliases: list[str] = []
+            try:
+                providers = configured_providers(project_root)
+                aliases = configured_aliases(project_root)
+            except yaml.YAMLError as e:
+                findings.append(
+                    Finding(
+                        "error",
+                        "DK031",
+                        f"{block['config_path']} is not valid YAML",
+                        str(e),
+                        f"$EDITOR {block['config_path']}   # or: "
+                        f"mv {block['config_path']} {block['config_path']}.bak && "
+                        "dkify upgrade --distributor on",
+                    )
+                )
+            else:
+                if not providers or not aliases:
+                    absent = " and ".join(
+                        [x for x in ("no providers" if not providers else "",
+                                     "no models" if not aliases else "") if x]
+                    )
+                    findings.append(
+                        Finding(
+                            "warn",
+                            "DK032",
+                            f"{block['config_path']}: {absent} configured",
+                            "Every route resolves through the model registry, so an empty one "
+                            "makes every task unroutable. The shipped template declares three "
+                            "providers and a full alias pool; a config with neither has been "
+                            "emptied or half-written.",
+                            f"mv {block['config_path']} {block['config_path']}.bak && "
+                            "dkify upgrade --distributor on   # re-seeds the shipped template",
+                        )
+                    )
+                elif (vendored_src / "dkd" / "router.py").is_file():
+                    # DK031 — THE SEED THAT WAS BORN INVALID.
+                    #
+                    # `templates/scaffold/distributor.yaml` shipped in a state where
+                    # `DistributorConfig.load()` raised `RegistryError` on every fresh project,
+                    # so `route`, `run` and `allocate` were dead on arrival and nothing said so:
+                    # the file exists, it parses as YAML, `check` reports providers and models,
+                    # and the failure only appears the first time somebody dispatches a task.
+                    # The template is fixed, but `distributor.yaml` is SEEDED — written once,
+                    # never refreshed — so every project generated before the fix still carries
+                    # the broken copy and no upgrade will replace it.
+                    #
+                    # Which is why this loads the project's own config through the project's own
+                    # vendored loader rather than re-validating it here: a second implementation
+                    # of the registry rules would drift from the one that actually decides.
+                    #
+                    # Imported defensively. A diagnostic must never crash on the thing it is
+                    # diagnosing, and every failure mode here — a half-vendored tree, a newer
+                    # Python's syntax, an import that pulls a dependency the venv was meant to
+                    # provide — is a property of the tree being examined, not of dkify.
+                    try:
+                        with _no_bytecode():
+                            from dkify.distributor import _vendored_dkd
+
+                            dkd = _vendored_dkd(project_root)
+                            dkd.config.DistributorConfig.load(dist_yaml)
+                    except Exception as e:  # noqa: BLE001 — see above
+                        findings.append(
+                            Finding(
+                                "error",
+                                "DK031",
+                                f"{block['config_path']} is rejected by the dkd runtime",
+                                f"{type(e).__name__}: {e}. The file parses and lists "
+                                f"{len(aliases)} alias(es), so `check` and `status` look "
+                                "healthy — but `route`, `run` and `allocate` all call this "
+                                "loader first and will fail on the first task. Projects "
+                                "scaffolded before the template was corrected carry a seed that "
+                                "fails exactly here; `distributor.yaml` is written once and "
+                                "never refreshed, so no upgrade has replaced it.",
+                                f"mv {block['config_path']} {block['config_path']}.bak && "
+                                "dkify upgrade --distributor on   # re-seeds the fixed template",
+                            )
+                        )
+
+                # DK033 — resolved against `.env.local` as well as the process environment,
+                # because that is where the keys actually live and because `doctor` and `check`
+                # disagreeing about whether a variable is set is a bug report about the tools.
+                unset = [v for v in missing_env_vars(project_root) if not env_set(v, env_local)]
+                if unset:
+                    findings.append(
+                        Finding(
+                            "warn",
+                            "DK033",
+                            f"distributor: {len(unset)} provider key(s) unset",
+                            f"{', '.join(unset)} — set in neither this shell nor .env.local. "
+                            "Routing and estimates work without them; the moment a task is "
+                            "dispatched to that provider it fails on authentication.",
+                            "cp .env.example .env.local   # then fill in the provider keys",
+                        )
+                    )
+
+        if not venv.exists():
+            # Name a command that EXISTS, and prefer the script when the project carries it:
+            # `--bootstrap` on a passthrough builds the venv and then runs that subcommand,
+            # which is the right offer mid-workflow but a strange thing to recommend to someone
+            # who only wants the environment.
+            script = project_root / ".dk" / "scripts" / "bash" / "distributor-bootstrap.sh"
+            remedy = (
+                f"bash {script.relative_to(project_root)}"
+                if script.is_file()
+                else "dkify distributor report --bootstrap"
+            )
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK034",
+                    "distributor: the dkd venv is not bootstrapped",
+                    f"Nothing at {block['venv_path']}, so `route`, `run`, `allocate`, `report` "
+                    "and `sync-models` all stop at 'dkd binary not found'. This is the single "
+                    "most common state of a fresh clone: the venv is machine-local and never "
+                    "travels with the repository. Any distributor command also takes "
+                    "`--bootstrap` to build it in passing.",
+                    remedy,
+                )
+            )
+
+        # DK035 — info, not warn. Stale prices do not stop anything running; they make every
+        # cost figure quietly wrong, which is a different and quieter kind of harm.
+        note = prices_staleness_note(project_root)
+        if note:
+            findings.append(
+                Finding(
+                    "info",
+                    "DK035",
+                    "distributor: the price table is stale",
+                    f"{note}. Nothing fails — a quote off year-old rates renders exactly as "
+                    "confidently as a correct one, which is the problem.",
+                    "dkify distributor sync-models",
+                )
+            )
+
+    # ---- DK040-044 mesh -----------------------------------------------------
+    #
+    # THE MESH DOES NOT TRAVEL WITH THE CLONE. It lives at ~/.dk-mesh (override DK_MESH_DIR),
+    # outside the repository, which is the point — it is shared across every dkified project on
+    # the machine. The consequence is that `mesh.mode` is committed and the mesh itself is not,
+    # so a second machine has the mode set to `on-local` and no mesh at all. Nothing fails
+    # loudly: `dk.mesh` reads an empty tree and reports nothing to coordinate, which is
+    # indistinguishable from a quiet week. This is precisely the class of thing `doctor` exists
+    # for and it was the one coordination primitive it said nothing about.
+    if mesh_cfg_raw.get("mode", "off") != "off":
+        from dkify.mesh import (
+            handoff_label,
+            list_open_handoffs,
+            list_projects,
+            mesh_config,
+            mesh_root,
+            read_registry,
+        )
+
+        m = mesh_config(project_root)  # defaults every key, including the ones added later
+        root = mesh_root()
+        tag = m["tag"]
+
+        if not root.exists():
+            init_cmd = f"dkify mesh init --mode {m['mode']}"
+            if m["mode"] == "on-gh-custom" and m["remote"]:
+                init_cmd += f" --remote {m['remote']}"
+            findings.append(
+                Finding(
+                    "error",
+                    "DK040",
+                    f"mesh.mode is '{m['mode']}' but there is no mesh at {root}",
+                    "The mesh lives outside the repository, so it does not arrive with a clone. "
+                    "Every mesh read returns nothing and every write has nowhere to go — "
+                    "`/dk.mesh` reports no peers, no handoffs and no decisions, which reads as "
+                    "'nothing is happening' rather than 'you are not connected to anything'. "
+                    "On an on-gh-* mode this also means the coordinator has never been cloned "
+                    "here.",
+                    f"{init_cmd} && dkify mesh enroll",
+                )
+            )
+        else:
+            registry = read_registry(root)
+            enrolled = ((registry.get("tags") or {}).get(tag) or {}).get("projects") or {}
+            statuses = list_projects(root, tag, m["stale_days"])
+            ours = next((p for p in statuses if p["name"] == project_name), None)
+
+            # Both of the next two are suppressed under read_only: a project that deliberately
+            # participates without publishing is not failing to publish. See `_require_writable`
+            # in mesh.py for why read-only is a flag orthogonal to mode.
+            if not m["read_only"] and (project_name not in enrolled or ours is None):
+                missing_bits = []
+                if project_name not in enrolled:
+                    missing_bits.append(f"absent from {root.name}/mesh.yaml under tag '{tag}'")
+                if ours is None:
+                    missing_bits.append(f"no status file at projects/{tag}/{project_name}.md")
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK041",
+                        f"this project is not visible in the mesh (tag '{tag}')",
+                        f"{'; '.join(missing_bits)}. It reads peer state perfectly well, so "
+                        "nothing looks broken from here — but no peer can see this project's "
+                        "stage, and a handoff addressed to it lands in a mesh where nobody is "
+                        "listening under that name.",
+                        "dkify mesh enroll && dkify mesh publish",
+                    )
+                )
+            elif not m["read_only"] and ours is not None and ours["stale"]:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK042",
+                        f"this project's mesh status is {ours['age_days']:.0f} days old",
+                        f"mesh.stale_days is {m['stale_days']}. Peers reading this project's "
+                        "status are being told about a branch and a stage that may have moved "
+                        "on — a stale status is worse than none, because it is still believed.",
+                        "dkify mesh publish",
+                    )
+                )
+
+            stale_peers = [p for p in statuses if p["stale"] and p["name"] != project_name]
+            if stale_peers:
+                findings.append(
+                    Finding(
+                        "info",
+                        "DK042",
+                        f"{len(stale_peers)} peer status(es) in tag '{tag}' are stale",
+                        ", ".join(f"{p['name']} ({p['age_days']:.0f}d)" for p in stale_peers[:8])
+                        + (" …" if len(stale_peers) > 8 else "")
+                        + f" — older than mesh.stale_days={m['stale_days']}. Not this "
+                        "checkout's problem to fix, but it is the reason the mesh looks quiet.",
+                        f"dkify mesh status --tag {tag}",
+                    )
+                )
+
+            # DK043 — EXPIRED handoffs, which is the whole distinction. An open handoff nobody
+            # answered six weeks ago still blocks whoever filed it, and it is indistinguishable
+            # in `open/` from the one filed this morning. Expiry is derived at read time and
+            # nothing is ever stamped or moved (see mesh.describe_handoff): the request stays
+            # exactly where it is, it is only reported differently.
+            expired = [
+                h
+                for h in list_open_handoffs(
+                    root, tag, project=project_name, expiry_days=m["handoff_expiry_days"]
+                )
+                if h["expired"]
+            ]
+            if expired:
+                first = expired[0]["path"]
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK043",
+                        f"{len(expired)} open handoff(s) involving this project have expired",
+                        "; ".join(handoff_label(h) for h in expired[:4])
+                        + (" …" if len(expired) > 4 else ""),
+                        f'dkify mesh close {first} --reason "…"   '
+                        "# or: dkify mesh respond <file> -m \"…\"",
+                    )
+                )
+
+        if m["read_only"]:
+            # Information, not a problem. Read-only is a deliberate way station — land on a new
+            # machine, read the mesh to orient, enroll when ready — and reporting a chosen state
+            # as a fault is how people learn to ignore a diagnostic.
+            findings.append(
+                Finding(
+                    "info",
+                    "DK044",
+                    "this project participates in the mesh read-only",
+                    "mesh.read_only is set: peer status, handoffs and decisions are readable, "
+                    "and every write (publish, handoff, respond, close, decision, the push half "
+                    "of sync) is refused. Intended, if you meant it — nothing this project does "
+                    "is visible to anyone else until it enrolls.",
+                    "dkify mesh enroll   # when you are ready to publish",
+                )
+            )
+
+    # ---- DK022 credentials -------------------------------------------------
+    if (project_root / ".env.local").exists() and shutil.which("git"):
+        tracked = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", ".env.local"],
+            cwd=project_root,
+            capture_output=True,
+        )
+        if tracked.returncode == 0:
+            findings.append(
+                Finding(
+                    "error",
+                    "DK022",
+                    ".env.local is tracked by git",
+                    "It holds real credentials and the committed template is .env.example.",
+                    "git rm --cached .env.local   # then rotate anything it contained",
+                )
+            )
+
+    return findings
+
+
+_LEVEL_STYLE = {"error": "red", "warn": "yellow", "info": "dim"}
+_LEVEL_LABEL = {"error": "FAIL", "warn": "WARN", "info": "note"}
+
+
+def doctor_command(
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show the detail for every finding."),
+    fix: bool = typer.Option(
+        False, "--fix", help="Repair what can be repaired safely (currently: stale absolute paths)."
+    ),
+):
+    """Audit this checkout: is it wired up, current, and runnable on this machine?"""
+    project_root = Path.cwd()
+    if not (project_root / ".dk").is_dir():
+        console.print("[red]No .dk/ directory found. Run `dkify init <name>` first.[/red]")
+        raise typer.Exit(1)
+
+    if fix:
+        from dkify.scaffold.rehome import rehome
+
+        repaired = rehome(project_root)
+        for rel in repaired:
+            console.print(f"  [green]fixed[/green] {rel} [dim](rehomed)[/dim]")
+        if repaired:
+            console.print()
+
+    findings = collect(project_root)
+    if not findings:
+        console.print("[green]All good.[/green] Nothing to fix in this checkout.")
+        return
+
+    for level in ("error", "warn", "info"):
+        group = [f for f in findings if f.level == level]
+        if not group:
+            continue
+        for f in group:
+            style = _LEVEL_STYLE[level]
+            console.print(f"[{style}]{_LEVEL_LABEL[level]}[/{style}]  [bold]{f.title}[/bold] [dim]({f.code})[/dim]")
+            if verbose or level == "error":
+                console.print(f"      [dim]{f.detail}[/dim]")
+            if f.remedy:
+                console.print(f"      [cyan]{f.remedy}[/cyan]")
+        console.print()
+
+    errors = [f for f in findings if f.level == "error"]
+    warns = [f for f in findings if f.level == "warn"]
+    console.print(
+        f"[bold]{len(errors)} to fix[/bold], {len(warns)} to look at"
+        + ("" if verbose else "   [dim](-v for detail)[/dim]")
+    )
+    if errors:
+        raise typer.Exit(1)

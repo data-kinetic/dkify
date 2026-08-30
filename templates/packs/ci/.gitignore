@@ -1,0 +1,15 @@
+# Runtime artifacts — gated DAG state, catalog, analysis ledgers, enrichment pins.
+data/run/
+data/*.db
+
+# Secrets / local env.
+secrets/
+.env
+.env.local
+
+# Python runtime artifacts.
+runtime/.venv/
+runtime/**/__pycache__/
+runtime/*.egg-info/
+**/__pycache__/
+*.pyc

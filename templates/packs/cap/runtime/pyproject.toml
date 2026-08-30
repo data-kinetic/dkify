@@ -1,0 +1,26 @@
+[project]
+name = "dk-cap"
+version = "0.1.0"
+description = "Cap-table engine for the dkify .dk/packs/cap pack — SAFE/note conversion, option-pool shuffle, priced-round pricing"
+requires-python = ">=3.9"
+# Deliberately empty. The engine is pure arithmetic over scenario JSON — no database, no
+# network, no dataframes. That is the whole reason it was ported out of a TypeScript repo
+# whose node_modules is 410 MB for the same ~1,350 lines of maths.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cap"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[project.scripts]
+cap = "cap.__main__:main"

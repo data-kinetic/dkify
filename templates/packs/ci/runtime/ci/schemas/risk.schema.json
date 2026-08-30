@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/risk.schema.json",
+  "title": "Defensibility risk",
+  "description": "Per-target defensibility verdict + severity×probability with cited factors. Deterministically reproducible from cited inputs (successors, canonical rivals, LOE, biosimilars-on-market) by stages.risk; one object per target_id in analysis/risk.json.",
+  "type": "object",
+  "required": [
+    "verdict",
+    "severity",
+    "probability",
+    "reasoning",
+    "factors"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "Defensible",
+        "At-risk",
+        "Likely-lost",
+        "Eroding"
+      ],
+      "description": "Defensibility classification of the franchise: Eroding (biosimilar already marketed), Likely-lost (no successor + ≥2 rivals or LOE ≤12mo), Defensible (Ph3 successor + ≤1 rival), else At-risk."
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "H",
+        "M",
+        "L"
+      ],
+      "description": "Franchise-at-stake severity from cited revenue: H if revenue ≥5000 MUSD (or no revenue and LOE ≤12mo), M if ≥1000 MUSD (or no revenue and LOE >12mo), L otherwise."
+    },
+    "probability": {
+      "type": "string",
+      "enum": [
+        "H",
+        "M",
+        "L"
+      ],
+      "description": "Likelihood the franchise is lost, derived alongside the verdict: H for Eroding/Likely-lost, L for Defensible, M for At-risk."
+    },
+    "reasoning": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One-line cited rationale assembled from successor state, active competitor count, LOE months, and generic/biosimilar state."
+    },
+    "factors": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The cited drivers behind the verdict (originator successor, competitor pipeline, generic/biosimilar imminence); every factor must carry a source (cited-or-GAP).",
+      "items": {
+        "type": "object",
+        "required": [
+          "factor",
+          "value",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "factor": {
+            "type": "string",
+            "description": "Name of the risk driver, e.g. 'Originator successor', 'Competitor pipeline', 'Generic/Biosimilar imminence'."
+          },
+          "value": {
+            "type": "string",
+            "description": "The observed value for this driver, e.g. 'Ph3 successor', '2 Ph2/3 rivals', 'LOE 14mo'."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Citation for the value (e.g. successor/rival source string, ClinicalTrials.gov, the molecule's loe_source); non-empty so no factor is uncited."
+          }
+        }
+      }
+    }
+  }
+}

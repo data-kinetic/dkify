@@ -1,0 +1,8 @@
+# connectors pack config — binary locations + auth.
+# Secrets never live here; HUBSPOT_SERVICE_KEY comes from the environment/pack
+# context via .env.local.
+hubspot:
+  bin: ~/.hubspot/bin/hubspot        # <optional override for the Agent CLI>
+gog:
+  bin: ""                            # <optional override; default: gog on PATH>
+  account: nick@datakinetic.com      # pinned primary inbox (constitution)

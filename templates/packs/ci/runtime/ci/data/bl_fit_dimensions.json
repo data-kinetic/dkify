@@ -1,0 +1,24 @@
+{
+  "_note": "The BL 10-dimension company target-scoring model (007 C7), ATTRIBUTED to xenon-repo/bio-venture/research/BEHAVIOR-LABS-SCORING.md. Each dimension is scored 1-10 from its mapped CITED signal (or a labelled GAP default of 5), x weight, summed (max 170), then tiered. `signal` names the dk-customer-intelligence metric the score derives from; `gap` dimensions have no derivable signal in our data and use the neutral default — never a fabricated high score.",
+  "source": "BEHAVIOR-LABS-SCORING.md",
+  "max": 170,
+  "dimensions": [
+    {"name": "Pipeline Lifecycle Fit",     "weight": 3, "signal": "cliff_exposure",        "note": "# at-risk molecules across the LOE window → more lifecycle-decision need"},
+    {"name": "Clinical Trial Complexity",  "weight": 2, "signal": "pipeline_complexity",   "note": "late-stage pipeline / rival phase spread → trial-design value"},
+    {"name": "Competitive Intel Need",     "weight": 2, "signal": "competitive_pressure",  "note": "rival + generic/biosimilar filer count"},
+    {"name": "Commercial Readiness",       "weight": 2, "signal": "revenue_at_risk",       "note": "products near/at market → commercial decision support"},
+    {"name": "AI/Data Maturity",           "weight": 1, "signal": "data_officer_present",  "note": "named data/digital officer → engages with AI tooling"},
+    {"name": "Regulatory Activity",        "weight": 2, "signal": "trigger_count",         "note": "recent 8-K / regulatory events"},
+    {"name": "Budget Capacity",            "weight": 1, "signal": "total_company_revenue", "note": "can afford pay-per-molecule at commercial rates"},
+    {"name": "Oncology Focus",             "weight": 1, "signal": "oncology_ta",           "note": "therapeutic-area alignment; GAP-default where TA not derivable"},
+    {"name": "Origin CV Fit",              "weight": 1, "signal": "gap",                   "note": "no signal in our data → labelled GAP default"},
+    {"name": "Decision Intel Gap",         "weight": 2, "signal": "capability_gap",        "note": "propensity capability-gap → unmet need for BL intelligence"}
+  ],
+  "tiers": [
+    {"tier": "Tier 1 — Prime Target", "min": 133},
+    {"tier": "Tier 2 — Strong Fit",   "min": 110},
+    {"tier": "Tier 3 — Qualified",    "min": 85},
+    {"tier": "Tier 4 — Developing",   "min": 60},
+    {"tier": "Tier 5 — Not Viable",   "min": 0}
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/company-resolver.schema.json",
+  "title": "Company resolver — freeform → grain + SEC-validated identity",
+  "description": "Output of the company-resolver agent: the detected grain (drug vs company) and the SEC-validated public identity for one freeform add-target instruction. Cited-or-GAP — a private/non-filing company resolves to ticker '' and (for a drug grain) status 'gap', never a fabricated ticker.",
+  "type": "object",
+  "required": [
+    "grain",
+    "ticker",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "grain": {
+      "type": "string",
+      "enum": [
+        "drug",
+        "company"
+      ],
+      "description": "drug = a specific molecule/brand was named (molecules has exactly one entry); company = only a company/ticker was named (molecules may be empty; the cliff set is discovered downstream)."
+    },
+    "ticker": {
+      "type": "string",
+      "description": "The publicly-traded PARENT ticker as it appears in SEC EDGAR (US ticker or foreign ADR). Empty string when the company is private / not an SEC filer (unlisted) — never a guessed symbol."
+    },
+    "cik": {
+      "type": "string",
+      "description": "SEC EDGAR CIK (10-digit zero-padded) for the resolved filer, when known. Omitted/empty for an unlisted company."
+    },
+    "molecules": {
+      "type": "array",
+      "description": "Drug grain: exactly one resolved molecule. Company grain: may be empty (discover_company fills the cliff set).",
+      "items": {
+        "type": "object",
+        "required": [
+          "molecule"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "molecule": {
+            "type": "string",
+            "description": "The international nonproprietary name (INN), e.g. 'apixaban'."
+          },
+          "brand": {
+            "type": "string",
+            "description": "The trade name, e.g. 'Eliquis'."
+          },
+          "ob_name": {
+            "type": "string",
+            "description": "The Orange-Book trade name in UPPERCASE used to match the product/patent rows, e.g. 'ELIQUIS'."
+          },
+          "therapeutic_area": {
+            "type": "string",
+            "description": "The therapeutic area, when grounded (else omitted; classify backfills downstream)."
+          },
+          "hq_country": {
+            "type": "string",
+            "description": "Headquarters country of the parent filer."
+          }
+        }
+      }
+    },
+    "match_basis": {
+      "type": "string",
+      "description": "Short, auditable reason for the resolution (e.g. 'brand Eliquis -> apixaban, BMY'). Makes the resolution reviewable and deterministic."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "resolved",
+        "gap"
+      ],
+      "description": "resolved = a usable identity; gap = could not resolve to a public SEC filer (carries reason). A gap drug is admitted GAP/unranked downstream, never fabricated."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Required when status='gap' (or when the grain was ambiguous): why it could not be resolved/verified."
+    }
+  }
+}

@@ -1,0 +1,218 @@
+"""Base class for AI agent integrations."""
+
+import json
+from abc import ABC, abstractmethod
+from pathlib import Path
+
+
+def merge_json_mcp(path: Path, top_key: str, shaped: dict) -> bool:
+    """Merge `shaped` ({name: spec}) under data[top_key] in a JSON file.
+
+    Only adds servers whose name is absent; never clobbers existing entries
+    or sibling keys. Creates the file if missing. Returns True if changed.
+    """
+    data: dict = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text()) or {}
+        except json.JSONDecodeError:
+            data = {}
+    servers = data.setdefault(top_key, {})
+    changed = False
+    for name, spec in shaped.items():
+        if name not in servers:
+            servers[name] = spec
+            changed = True
+    if changed:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n")
+    return changed
+
+
+def _rel(command: str, project_root: Path) -> str:
+    """A launcher path expressed relative to the project root, when it lives inside it.
+
+    Every agent but goose resolves a relative command against its working directory, which is
+    the project root. Relative is what survives a clone; an absolute path here would be one
+    more thing `rehome` has to repair, on five configs instead of one.
+    """
+    try:
+        return str(Path(command).relative_to(project_root))
+    except ValueError:
+        return command  # outside the project (a system binary, say) — leave it alone
+
+
+def normalize_mcp_spec(spec: dict, *, pack_root: Path | None = None) -> dict:
+    """Put one MCP server declaration into the shape every integration reads.
+
+        {"transport": "http",  "url": ...,                       "description": ...}
+        {"transport": "stdio", "command": ..., "args": [...], "env": {...}, "description": ...}
+
+    WHY A NORMALIZER RATHER THAN SIX PARSERS. A pack declares a server once; six integrations
+    then shape it into six different config schemas. Without one canonical form in between,
+    each integration ends up guessing at the declaration's keys, and they guess differently —
+    which shows up as a server that works in one agent and is silently absent in another.
+
+    A stdio `command` is kept RELATIVE here, resolved against the pack root. Most agents run
+    with the project root as their working directory and take a relative command fine; goose is
+    the exception and absolutizes at its own shaping step, where the path can also be registered
+    for rehoming. Absolutizing here would bake a machine-specific path into every agent's
+    config, which is the defect `rehome` exists to repair.
+    """
+    transport = spec.get("transport") or ("stdio" if spec.get("command") else "http")
+    out: dict = {"transport": transport, "description": spec.get("description", "")}
+    if transport == "stdio":
+        command = spec.get("command", "")
+        # Relative commands are relative to the PACK, because that is where a pack author
+        # writes the launcher and the only root they can reason about.
+        if command and not command.startswith("/") and pack_root is not None:
+            command = str((pack_root / command))
+        out["command"] = command
+        out["args"] = list(spec.get("args") or [])
+        out["env"] = dict(spec.get("env") or {})
+    else:
+        out["url"] = spec.get("url", "")
+    return out
+
+
+#: The lessons-learned capability, agent-neutrally.
+#:
+#: It shipped as `.claude/skills/lessons-learned/SKILL.md` and nothing else, so five of six
+#: agents had no way to reach it — and it is not a Claude capability. It is dk's: `.dk/memory/`
+#: is dk's directory, `lessons.md` is dk's file, and "consult lessons before starting work on
+#: something you have attempted before" is dk's rule. A codex or goose session on a dk project
+#: had the file sitting there with nothing telling it the file existed.
+#:
+#: The body carries NO frontmatter. Each integration wraps it through `render_command`, which is
+#: what turns one body into a Claude/codex SKILL.md, a goose recipe with its `extensions` block,
+#: a gemini/qwen `.toml`, and an opencode flat `.md` — the same path every other dk command
+#: takes. Duplicating the frontmatter here would double-wrap it for the two SKILL.md agents.
+LESSONS_LEARNED_DESCRIPTION = (
+    "Capture, record, and consult lessons learned from development mistakes, debugging "
+    "sessions, or architectural decisions. Use when something went wrong, when completing a "
+    "tricky task, or before starting work similar to past efforts."
+)
+
+LESSONS_LEARNED_BODY = """\
+## Before Starting Work
+
+1. Read `.dk/memory/lessons.md` if it exists.
+2. Surface any lessons relevant to the current task.
+3. Quote the relevant lesson so the user sees it applied.
+
+## After Something Goes Wrong (or a Non-Obvious Fix)
+
+1. Identify the root cause.
+2. Determine what signal was missed or what assumption was wrong.
+3. Append a new entry to `.dk/memory/lessons.md` using the format below.
+4. If a similar lesson already exists, update it instead of duplicating.
+
+## Entry Format
+
+```markdown
+## [DATE] — [Short Title]
+
+**Context**: What were you trying to do?
+**What happened**: What went wrong or was surprising?
+**Root cause**: Why did it happen?
+**Lesson**: What should be done differently next time?
+**Tags**: [comma-separated keywords for searchability]
+```
+
+## Rules
+
+- Keep entries concise (5-8 lines max per entry).
+- Use specific, searchable tags (e.g., `git`, `async`, `imports`, `testing`, `pyproject`).
+- Do not duplicate existing lessons — update if a similar one exists.
+- When consulting lessons before work, quote the relevant lesson so the user sees it.
+- Create `.dk/memory/lessons.md` on first use if it does not exist.
+"""
+
+#: dk capabilities that are not `dk.*` pipeline commands but must still reach every agent.
+#: Rendered through `render_command` into each agent's native command surface, exactly like
+#: `init.COMMANDS`. One tuple per capability: (name, description, body).
+SHARED_SKILLS: tuple[tuple[str, str, str], ...] = (
+    ("lessons-learned", LESSONS_LEARNED_DESCRIPTION, LESSONS_LEARNED_BODY),
+)
+
+
+class AgentIntegration(ABC):
+    """Abstract base for rendering dk commands into agent-specific formats."""
+
+    @property
+    @abstractmethod
+    def key(self) -> str:
+        """Agent identifier (e.g., 'claude', 'gemini')."""
+
+    @property
+    def cli_binary(self) -> str:
+        """The executable `dkify check` probes to see whether this agent is installed.
+
+        Lives here rather than in a table in `check.py` because that table was hand-maintained
+        and already wrong: it listed five of six agents, omitting `opencode`, and only worked
+        because the lookup fell back to the agent's own key. The next agent whose binary differs
+        from its key would have been probed under the wrong name with no error anywhere — a
+        check that silently reports on a program nobody has.
+
+        Defaults to the key, which is correct for all six today; override in the subclass if an
+        agent ever ships its CLI under a different name.
+        """
+        return self.key
+
+    @property
+    @abstractmethod
+    def args_placeholder(self) -> str:
+        """Placeholder for user arguments in templates (e.g., '$ARGUMENTS', '{{args}}')."""
+
+    @abstractmethod
+    def command_dir(self, project_root: Path) -> Path:
+        """Root directory where this agent's commands live."""
+
+    @abstractmethod
+    def command_path(self, project_root: Path, command_name: str) -> Path:
+        """Full path for a specific command file."""
+
+    @abstractmethod
+    def render_command(self, command_name: str, description: str, body: str) -> str:
+        """Render a canonical template into this agent's file format."""
+
+    @abstractmethod
+    def context_file_path(self, project_root: Path) -> Path:
+        """Path to the agent's context/instruction file (e.g., CLAUDE.md)."""
+
+    def scaffold_extras(self, project_root: Path) -> list[str]:
+        """Generate any extra files beyond commands and context. Returns relative paths created."""
+        return []
+
+    def mcp_config_path(self, project_root: Path) -> Path | None:
+        """Where `scaffold_mcp` merges servers, or None when this agent has no MCP surface.
+
+        Exists so the pack-selection panel can tell the operator which file a pack's MCP
+        requirement will touch. Without it the panel would be guessing at a path, and a
+        confirmation screen that guesses is worse than one that stays quiet.
+        """
+        return None
+
+    def scaffold_mcp(self, project_root: Path, servers: dict) -> list[str]:
+        """Merge {name: {transport, url}} MCP servers into this agent's native
+        config. Merge-aware (never clobbers user servers/keys); idempotent.
+        Default: no-op. Returns relative paths created/modified.
+        """
+        return []
+
+    def render_context(self, project_name: str, ai_agents: list[str]) -> str:
+        """A whole context file for a project that has none — the generated block, standalone.
+
+        WHAT THIS USED TO BE, and why it is now four lines: a hardcoded body listing 13 of the
+        21 commands, mentioning no packs, overridden by no subclass, and written exactly once at
+        `init`. `dkify.scaffold.context` builds the same content from `init.COMMANDS` and the installed
+        `pack.yaml` files instead, so it cannot fall behind, and wraps it in markers so it can be
+        rewritten later without touching the prose the project added around it.
+
+        Prefer `context.refresh_context`, which does the marker-aware write. This method remains
+        for the one case it is still right for — rendering a file's initial content with no
+        project on disk to read config or packs from.
+        """
+        from dkify.scaffold.context import render_generated_block
+
+        return render_generated_block(project_name, ai_agents, (), config=None)

@@ -1,0 +1,197 @@
+{
+ "generated": "2026-08-09",
+ "entity": "Example Corp",
+ "figures": {
+  "vendor_count": {
+   "label": "Active vendors",
+   "value": 2,
+   "display": "2 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/vendors.csv \u2014 not the real vendor register",
+   "confidence": "ASSUMPTION"
+  },
+  "vendor_annual_spend_usd": {
+   "label": "Annual vendor spend (active)",
+   "value": 42000.0,
+   "display": "$42,000 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/vendors.csv \u2014 not the real vendor register",
+   "confidence": "ASSUMPTION"
+  },
+  "vendor_renewals_due": {
+   "label": "Vendor contracts ending within 90 days",
+   "value": 1,
+   "display": "1 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/vendors.csv \u2014 not the real vendor register",
+   "confidence": "ASSUMPTION"
+  },
+  "insurance_active_policies": {
+   "label": "Active insurance policies",
+   "value": 2,
+   "display": "2 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/insurance.csv \u2014 not the real policy register",
+   "confidence": "ASSUMPTION"
+  },
+  "insurance_annual_premium_usd": {
+   "label": "Annual insurance premium (active policies)",
+   "value": 17200.0,
+   "display": "$17,200 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/insurance.csv \u2014 not the real policy register",
+   "confidence": "ASSUMPTION"
+  },
+  "insurance_expiring_policies": {
+   "label": "Policies expiring within 90 days",
+   "value": 0,
+   "display": "0 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/insurance.csv \u2014 not the real policy register",
+   "confidence": "ASSUMPTION"
+  },
+  "active_entities": {
+   "label": "Active legal entities and qualifications",
+   "value": 2,
+   "display": "2 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/entities.csv \u2014 not the real entity register",
+   "confidence": "ASSUMPTION"
+  },
+  "entity_filings_due": {
+   "label": "Corporate filings due within 90 days",
+   "value": 0,
+   "display": "0 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/entities.csv \u2014 not the real entity register",
+   "confidence": "ASSUMPTION"
+  },
+  "entities_standing_unconfirmed": {
+   "label": "Entities whose good standing is unconfirmed",
+   "value": 2,
+   "display": "2 (example data)",
+   "source": "EXAMPLE ROWS in .dk/packs/ops/ledgers/entities.csv \u2014 not the real entity register",
+   "confidence": "ASSUMPTION"
+  }
+ },
+ "series": {},
+ "tables": {
+  "vendors": [
+   {
+    "vendor": "EXAMPLE \u2014 Cloud Infrastructure Co",
+    "category": "infrastructure",
+    "service": "Compute and object storage for the model workloads",
+    "owner": "Ada Founder",
+    "status": "active",
+    "record_status": "example",
+    "annual_cost_usd": 24000.0,
+    "billing_period": "monthly",
+    "contract_start": "2025-10-01",
+    "contract_end": "2026-09-30",
+    "renewal_notice_days": 30.0,
+    "auto_renew": "yes",
+    "dpa_signed": "yes",
+    "note": "EXAMPLE ROW \u2014 not a Example Corp contract. Shows an auto-renewing infrastructure commitment with a short notice period."
+   },
+   {
+    "vendor": "EXAMPLE \u2014 Corporate Counsel LLP",
+    "category": "legal",
+    "service": "Outside counsel \u2014 corporate and financing work",
+    "owner": "Ada Founder",
+    "status": "active",
+    "record_status": "example",
+    "annual_cost_usd": 18000.0,
+    "billing_period": "quarterly",
+    "contract_start": "2026-03-01",
+    "contract_end": "2027-02-28",
+    "renewal_notice_days": 60.0,
+    "auto_renew": "no",
+    "dpa_signed": "n/a",
+    "note": "EXAMPLE ROW \u2014 not a Example Corp engagement. Shows the longest notice period in the book, which is what sets windows.expiring_days in config.yaml."
+   },
+   {
+    "vendor": "EXAMPLE \u2014 Retired Analytics Tool",
+    "category": "saas",
+    "service": "Product analytics; replaced in-house",
+    "owner": "Ada Founder",
+    "status": "cancelled",
+    "record_status": "example",
+    "annual_cost_usd": null,
+    "billing_period": "annual",
+    "contract_start": "2024-06-01",
+    "contract_end": "2025-05-31",
+    "renewal_notice_days": 30.0,
+    "auto_renew": "no",
+    "dpa_signed": "yes",
+    "note": "EXAMPLE ROW \u2014 not a Example Corp contract. A cancelled row is kept, not deleted: the DPA and the term still matter for a data-deletion request. Cost is blank because a cancelled contract has no forward spend, and 0 would read as free."
+   }
+  ],
+  "insurance": [
+   {
+    "policy": "EXAMPLE \u2014 Tech E&O / Cyber",
+    "carrier": "EXAMPLE Carrier A",
+    "policy_type": "professional_liability",
+    "status": "active",
+    "record_status": "example",
+    "coverage_limit_usd": 2000000.0,
+    "deductible_usd": 25000.0,
+    "annual_premium_usd": 14000.0,
+    "effective_date": "2026-01-01",
+    "expiry_date": "2026-12-31",
+    "broker": "EXAMPLE Broker",
+    "required_by": "Customer MSA",
+    "note": "EXAMPLE ROW \u2014 not a Example Corp policy. Combined tech errors-and-omissions and cyber is the usual shape for a software vendor, and it is normally an enterprise customer's MSA that forces the limit."
+   },
+   {
+    "policy": "EXAMPLE \u2014 General Liability",
+    "carrier": "EXAMPLE Carrier B",
+    "policy_type": "general_liability",
+    "status": "active",
+    "record_status": "example",
+    "coverage_limit_usd": 1000000.0,
+    "deductible_usd": 5000.0,
+    "annual_premium_usd": 3200.0,
+    "effective_date": "2026-01-01",
+    "expiry_date": "2026-12-31",
+    "broker": "EXAMPLE Broker",
+    "required_by": "Office lease",
+    "note": "EXAMPLE ROW \u2014 not a Example Corp policy. Usually the cheapest line and the one a landlord or a conference venue demands a certificate for."
+   },
+   {
+    "policy": "EXAMPLE \u2014 D&O (quoted)",
+    "carrier": "EXAMPLE Carrier C",
+    "policy_type": "d_and_o",
+    "status": "quoted",
+    "record_status": "example",
+    "coverage_limit_usd": 1000000.0,
+    "deductible_usd": 25000.0,
+    "annual_premium_usd": 9500.0,
+    "effective_date": null,
+    "expiry_date": null,
+    "broker": "EXAMPLE Broker",
+    "required_by": "Priced round",
+    "note": "EXAMPLE ROW \u2014 not a Example Corp policy. Quoted, not bound, so it has no dates: a quote with an effective date in it reads as cover that exists. Directors-and-officers cover is customarily required at a priced round."
+   }
+  ],
+  "entities": [
+   {
+    "entity": "EXAMPLE \u2014 Parent Co Inc",
+    "jurisdiction": "Delaware",
+    "entity_type": "c_corp",
+    "status": "active",
+    "record_status": "example",
+    "formation_date": "2023-01-15",
+    "registered_agent": "EXAMPLE Registered Agent Inc",
+    "annual_report_due": "2027-03-01",
+    "franchise_tax_due": "2027-03-01",
+    "good_standing": "unknown",
+    "note": "EXAMPLE ROW \u2014 not a Example Corp filing. Delaware C-corp is the standard shape for a venture-financed parent; the annual report and the franchise tax fall on the same date there, which is why the two columns can carry the same value without one being a copy of the other."
+   },
+   {
+    "entity": "EXAMPLE \u2014 Parent Co Inc (CA qualification)",
+    "jurisdiction": "California",
+    "entity_type": "foreign_qualification",
+    "status": "active",
+    "record_status": "example",
+    "formation_date": "2023-04-02",
+    "registered_agent": "EXAMPLE Registered Agent Inc",
+    "annual_report_due": "2027-04-30",
+    "franchise_tax_due": null,
+    "good_standing": "unknown",
+    "note": "EXAMPLE ROW \u2014 not a Example Corp filing. A foreign qualification is a separate row, not an attribute of the parent: it has its own agent, its own due date, and it can lapse on its own."
+   }
+  ]
+ }
+}

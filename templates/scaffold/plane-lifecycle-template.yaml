@@ -1,0 +1,61 @@
+# plane-lifecycle-template.yaml — the canonical client-delivery lifecycle for a Plane
+# project, consumed by `plane-cli lifecycle`. Four stage-gates, each mapped to:
+#   * a Milestone (the gate — renders in the Overview "Milestones" widget), and
+#   * an Epic "Lifecycle — <stage>" holding that stage's checklist as Work Items.
+# Each checklist item carries a comment naming the Plane features to exploit at that
+# stage, so the project takes full advantage of milestones / cycles / intake / updates.
+#
+# Idempotent: work items pin external_id `lc:<slug>/<stage>.<n>`; gate milestones pin
+# `ov-ms:<slug>/<n>` (shared with the overview command so they never duplicate).
+
+stages:
+  - name: Initiation
+    gate: { title: "Initiation complete" }
+    features: >
+      Plane features: set project lead / cover / icon; publish the brief Page and fill
+      the Overview body; link the GitHub repo, Slack channel and Drive folder; enable
+      Epics; post a kickoff Project Update (status: On Track).
+    checklist:
+      - "Bind the project in plane-bindings.yaml (entity → domain → project)"
+      - "Set project lead, cover image and icon"
+      - "Publish brief Page + fill the Overview body (browser)"
+      - "Link GitHub repo, Slack channel and Drive folder"
+      - "Capture stakeholders, scope and SOW"
+      - "Enable Epics; post the kickoff Project Update (On Track)"
+
+  - name: Validation
+    gate: { title: "Validation / go decision" }
+    features: >
+      Plane features: enable Intake ("report an issue") for client feedback; open a
+      Cycle for the validation sprint; log risks/assumptions as dk:blocked work items;
+      post a go / no-go Project Update at the gate.
+    checklist:
+      - "Validate requirements and data availability"
+      - "Build the POC / prototype; route client feedback through Intake"
+      - "Define and agree acceptance criteria"
+      - "Log risks and assumptions (dk:blocked where blocking)"
+      - "Go / no-go Project Update at the validation gate"
+
+  - name: Delivery
+    gate: { title: "Delivery & sign-off" }
+    features: >
+      Plane features: break delivery into Cycles (sprints); progress work-item states
+      Backlog → In Progress → Done; attach PRs via work-item links; post a weekly
+      Project Update with status + progress.
+    checklist:
+      - "Break delivery into Cycles (sprints)"
+      - "Implement; track states; link PRs to work items"
+      - "Post a weekly Project Update (status + progress)"
+      - "Client review and sign-off"
+
+  - name: Handoff
+    gate: { title: "Handoff & close" }
+    features: >
+      Plane features: write the handoff/docs Page; transfer the repo + access; run the
+      final readout + retro; close the lifecycle Epic; post a final Project Update
+      (status: Completed).
+    checklist:
+      - "Write the handoff / documentation Page"
+      - "Transfer the repo, credentials and access"
+      - "Final readout and retrospective"
+      - "Close the lifecycle Epic; final Project Update (Completed)"

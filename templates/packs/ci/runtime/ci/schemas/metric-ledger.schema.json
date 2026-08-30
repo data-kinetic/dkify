@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ci/metric-ledger.schema.json",
+  "title": "Metric ledger line",
+  "description": "One JSON object per line in analysis/metric-ledger.jsonl. Each line is a reproducible, citation-backed derived metric emitted by market_metrics() in .ci/bin/stages.py.",
+  "type": "object",
+  "required": [
+    "metric_id",
+    "query_ref",
+    "value",
+    "unit",
+    "inputs",
+    "confidence"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "metric_id": {
+      "type": "string",
+      "description": "stable id for this metric, e.g. revenue_at_risk_<molecule> or market_share_<molecule>; the key the reproducibility gate and [m:<id>] citations resolve against (cited)"
+    },
+    "query_ref": {
+      "type": "string",
+      "description": "the question/query this metric answers; the gate requires query_ref == metric_id (cited)"
+    },
+    "value": {
+      "type": "number",
+      "description": "the derived numeric value (must re-derive byte-equal on re-run; cited)"
+    },
+    "unit": {
+      "type": "string",
+      "description": "unit of value, e.g. USD_millions or fraction (cited)"
+    },
+    "label": {
+      "type": "string",
+      "description": "optional provenance label for the derived metric itself (e.g. ESTIMATED for a modelled/relative ratio); absent = the value inherits the confidence of its inputs"
+    },
+    "basis": {
+      "type": "string",
+      "description": "optional one-line note on how the metric is defined/scoped (e.g. that market_share is an in-universe relative share, not true market share)"
+    },
+    "inputs": {
+      "type": "array",
+      "description": "the cited source values this metric was derived from; empty would mean an uncited derivation (GAP)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ref",
+          "value"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "[cit:<id>] reference into the evidence ledger for this input (cited)"
+          },
+          "value": {
+            "type": "number",
+            "description": "the source figure as cited (cited)"
+          },
+          "label": {
+            "type": "string",
+            "description": "provenance label of the input as emitted by the producer, e.g. CONFIRMED (cited-or-GAP)"
+          }
+        }
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "description": "5-dimension confidence with derived headline; the gate enforces headline == sum(dims) * 4",
+      "additionalProperties": false,
+      "required": [
+        "dims",
+        "headline",
+        "band"
+      ],
+      "properties": {
+        "dims": {
+          "type": "object",
+          "description": "the five 1..5 confidence dimensions; their sum * 4 is the headline",
+          "additionalProperties": false,
+          "required": [
+            "source_tier",
+            "recency",
+            "corroboration",
+            "specificity",
+            "derivation_strength"
+          ],
+          "properties": {
+            "source_tier": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "tier of the underlying source (1..5)"
+            },
+            "recency": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "how recent the source data is (1..5)"
+            },
+            "corroboration": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "degree of independent corroboration (1..5)"
+            },
+            "specificity": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "how specifically the source supports this exact claim (1..5)"
+            },
+            "derivation_strength": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "strength of the derivation from inputs to value (1..5)"
+            }
+          }
+        },
+        "headline": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 100,
+          "description": "headline score out of 100; equals sum(dims) * 4 (gate-enforced invariant)"
+        },
+        "band": {
+          "type": "string",
+          "enum": [
+            "High",
+            "Moderate",
+            "Low"
+          ],
+          "description": "band of headline: High >= 76, Moderate >= 56, else Low"
+        }
+      }
+    }
+  }
+}
