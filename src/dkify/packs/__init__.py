@@ -959,6 +959,72 @@ def remove_pack(
     console.print(f"[green]✓[/green] removed pack [bold]{name}[/bold]")
 
 
+
+@pack_app.command("validate")
+def validate_pack(
+    slug: str = typer.Argument(None, help="A pack slug. Omit with --all."),
+    check_all: bool = typer.Option(False, "--all", help="Every installed pack."),
+    shipped: bool = typer.Option(False, "--shipped", help="Every pack dkify ships."),
+    strict: bool = typer.Option(False, "--strict", help="Exit non-zero on any problem."),
+):
+    """Check a pack manifest against `dk.pack.v1`.
+
+    Exists so a pack author can find a malformed manifest before `pack add` refuses it,
+    and so CI can gate on it. The failure this guards against is not loud: `require:`
+    instead of `requires:` used to install perfectly cleanly and silently drop every
+    service, environment variable and MCP server the pack declared.
+    """
+    project_root = Path.cwd()
+    targets: list[tuple[str, Path]] = []
+
+    if shipped:
+        root = _packs_dir(_find_templates_dir())
+        targets = [(c.name, c / "pack.yaml") for c in sorted(root.iterdir()) if c.is_dir()]
+    elif check_all:
+        cfg = _read_project_config(project_root)
+        for name in cfg.get("packs") or []:
+            try:
+                targets.append((name, pack_dir(project_root, name) / "pack.yaml"))
+            except RuntimeError as exc:
+                console.print(f"[red]{name}: {exc}[/red]")
+                raise typer.Exit(1)
+    elif slug:
+        targets = [(slug, pack_dir(project_root, slug) / "pack.yaml")]
+    else:
+        console.print("[red]Name a pack, or pass --all / --shipped.[/red]")
+        raise typer.Exit(1)
+
+    if not targets:
+        console.print("[dim]No packs to validate.[/dim]")
+        return
+
+    failures = 0
+    for name, path in targets:
+        if not path.exists():
+            console.print(f"  [red]x[/red] {name}  [dim]{path} is missing[/dim]")
+            failures += 1
+            continue
+        try:
+            data = yaml.safe_load(path.read_text()) or {}
+        except yaml.YAMLError as exc:
+            console.print(f"  [red]x[/red] {name}  [dim]{exc}[/dim]")
+            failures += 1
+            continue
+        problems = validate_manifest(data, dirname=name, source=str(path))
+        if problems:
+            failures += 1
+            console.print(f"  [red]x[/red] {name}")
+            for problem in problems:
+                console.print(f"      {problem}")
+        else:
+            console.print(f"  [green]ok[/green] {name}")
+
+    if failures:
+        console.print(f"\n[red]{failures} pack(s) did not validate.[/red]\n")
+        raise typer.Exit(1)
+    if strict:
+        console.print(f"\n[green]{len(targets)} pack(s) valid.[/green]\n")
+
 @pack_app.command("new")
 def new_pack(
     name: str = typer.Argument(..., help="New pack name (slug)."),

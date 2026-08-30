@@ -1,0 +1,107 @@
+# Principle tags
+
+A tag is a constraint this project enforces **and can prove it enforces**.
+
+`.dk/memory/tags.md` has always opened with: *"One tag per constraint. If you can't write
+a test for it, it's not a tag — it's a guideline."* That is now a validator: **a tag that
+declares no runnable check is refused at load.** Guidelines go in the constitution.
+
+## Writing one
+
+```yaml
+# .dk/tags.yaml
+tags:
+  - id: NOLOG
+    title: No secrets, tokens, or credentials in logs
+    severity: error            # error | warn | info
+    active: true
+    scope:
+      include: ["src/**/*.py", "src/**/*.ts"]
+      exclude: ["**/tests/**"]
+    enforce:
+      - kind: grep
+        pattern: '(?i)(log|logger)\.\w+\([^)]*\b(api_key|token|secret)\b'
+        must: absent
+        message: "a credential-shaped identifier appears inside a log call"
+    guidance: |
+      Redact before logging. Log an identifier, never the credential itself.
+```
+
+`kind` is `grep`, `command`, `pytest`, `file_exists`, or `manual`.
+
+`manual` is a placeholder carrying prose nobody has turned into a check yet. It reports
+**skip**, never pass, so migration debt stays countable.
+
+Globs span directory boundaries the way the idiom means everywhere else: `src/**/*.py`
+matches `src/a.py` *and* `src/deep/b.py`. `fnmatch` gets both of those wrong, and a scope
+that silently matches nothing produces a tag whose checks never run and which therefore
+always passes.
+
+## Running them
+
+```bash
+dkify tag check                       # every active tag, whole tree
+dkify tag check --changed             # only what git reports as changed
+dkify tag check --lint                # how many checks are still placeholders
+dkify tag list                        # the catalogue
+```
+
+Bound at four points:
+
+| | |
+|---|---|
+| **CI** | `dkify tag check --severity error` in the generated workflow |
+| **agent hook** | `PostToolUse`, scoped to `--changed` |
+| **pre-commit** | `dkify init --hooks` |
+| **distributor** | as a gate alongside lint and tests |
+
+The `PostToolUse` hook is a **per-change** gate. `plan-before-edit.sh` passes if *any*
+plan file exists anywhere, so it passes forever once `/dk.specify` has run — for every
+file, in every feature — and it does not match `Bash`, so `sed -i` walks past it.
+
+## The human view
+
+`.dk/memory/tags.md` is **generated** from `.dk/tags.yaml`:
+
+```bash
+dkify tag render        # rewrites tags.md, then refreshes every agent's context file
+```
+
+Chained, because the generated context block renders the active-tag table out of
+`tags.md` — stopping at `tags.md` would update the file nobody reads and not the five
+files every agent reads first.
+
+## Migrating
+
+```bash
+dkify tag migrate       # the old markdown table into tags.yaml
+dkify tag check --lint  # how much of it is still prose
+```
+
+Every migrated check lands as `manual`, carrying the prose that used to sit in the
+Enforcement column. Promoting *"Grep log statements for key patterns"* to a passing tag
+would be the same lie the column already told, with a green tick beside it.
+
+## Efficiency budgets
+
+A separate namespace, for what the **harness** spends rather than how the code looks.
+
+```yaml
+budgets:
+  - {id: SPEND,  enforcement: hard,   limits: {usd_per_run: 5.00, usd_per_day: 200.00}}
+  - {id: MDLFL,  enforcement: hard,   routing: {docs: {max_tier: cheap}, code: {min_tier: mid}}}
+  - {id: PARLL,  enforcement: hard,   limits: {max_workers: 4}}
+  - {id: CTXBG,  enforcement: scored, limits: {max_files_read_per_task: 25}}
+  - {id: REREAD, enforcement: scored}
+```
+
+**`enforcement` is stated per budget, and the split is honest.**
+
+- **hard** — refused at the point of spending. `SPEND` checks accumulated ledger cost
+  before a run; `MDLFL` errors on a `[model:]` marker that breaks a tier ceiling; `PARLL`
+  is read by the swarm's wave sizing.
+- **scored** — measured afterwards from the run transcript the ledger already keeps, and
+  surfaced as leaderboard columns.
+
+You cannot hard-block a model mid-turn from a config file. Claiming otherwise would repeat
+exactly the mistake the old Enforcement column made.
