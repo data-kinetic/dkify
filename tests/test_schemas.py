@@ -1,0 +1,207 @@
+"""The exported JSON Schemas describe what dkify actually writes.
+
+Three contracts leave this codebase — dk.pack.v1, dk.run.v1 and dk.mesh.v1 — and
+until they were exported, a consumer had to import dkify or re-implement the
+shape from a docstring. An exported schema that does not match the real output is
+worse than none: a consumer validates against it, passes, and then breaks on real
+data.
+
+So these tests do not check the schemas against a hand-written example of what we
+think a record looks like. They build real records with the real constructors,
+serialise them with the real to_dict(), and validate that. Both defects found on
+the first run were of exactly the kind a hand-written fixture would have missed:
+
+  * MeshHandoff.frm serialises as "from" — a Python keyword, so the attribute
+    cannot share its name. A schema derived from field names rejected every real
+    handoff.
+  * templates/packs/connectors/pack.yaml gives runtime.tests a mapping, while the
+    other seven give it a string. validate.py constrains runtime's keys but not
+    its value types, so both are legal, and a schema allowing only the string
+    called a released pack invalid.
+
+The drift test is the other half: the committed files must equal a fresh build,
+so adding a field to a dataclass without regenerating fails here rather than
+silently diverging from what consumers hold.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import pathlib
+
+import pytest
+import yaml
+
+from dkify.ledger.schema import GateResult, Run, make_run_id, utc_now
+from dkify.mesh.records import (
+    MeshDecision,
+    MeshHandoff,
+    MeshProject,
+    MeshResponse,
+    MeshStatus,
+)
+from dkify.schemas import build_all, drift, render
+
+jsonschema = pytest.importorskip(
+    "jsonschema",
+    reason="jsonschema is a dev-only dependency; the export itself needs none",
+)
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+SCHEMA_DIR = REPO / "schemas"
+
+
+def load(name: str) -> dict:
+    return json.loads((SCHEMA_DIR / f"{name}.json").read_text())
+
+
+# --- the committed files match the source -----------------------------------
+
+def test_committed_schemas_match_a_fresh_build():
+    stale = drift(SCHEMA_DIR)
+    assert stale == [], (
+        f"{stale} differ from a fresh build. The Python definitions are the source "
+        "of truth; regenerate with `python -m dkify.schemas` and commit the result."
+    )
+
+
+def test_every_export_has_a_committed_file():
+    for name in build_all():
+        assert (SCHEMA_DIR / f"{name}.json").exists(), f"{name}.json is not committed"
+
+
+def test_render_is_stable():
+    """Formatting must not churn, or the drift test reports noise as drift."""
+    schemas = build_all()
+    assert render(schemas["dk.run.v1"]) == render(schemas["dk.run.v1"])
+
+
+# --- dk.run.v1 ---------------------------------------------------------------
+
+def a_real_run() -> Run:
+    return Run(
+        run_id=make_run_id("dk.implement", "some-agent"),
+        command="dk.implement",
+        kind="task",
+        agent="some-agent",
+        started_at=utc_now(),
+        ended_at=utc_now(),
+        outcome="done",
+        turns=3,
+        files_touched=["src/a.py", "src/b.py"],
+        gates=[GateResult(name="lint", command="ruff check", exit_code=0, elapsed_ms=120)],
+        cost_estimate_usd=0.12,
+        result_channel="file",
+        result={"summary": "did the thing"},
+    )
+
+
+def test_run_schema_accepts_a_real_run():
+    jsonschema.validate(a_real_run().to_dict(), load("dk.run.v1"))
+
+
+def test_run_schema_accepts_a_minimal_run():
+    minimal = Run(run_id=make_run_id("dk.plan"), command="dk.plan")
+    jsonschema.validate(minimal.to_dict(), load("dk.run.v1"))
+
+
+def test_run_schema_requires_the_discriminator():
+    record = a_real_run().to_dict()
+    del record["schema"]
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(record, load("dk.run.v1"))
+
+
+def test_run_schema_rejects_an_unknown_outcome():
+    record = a_real_run().to_dict()
+    record["outcome"] = "probably_fine"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(record, load("dk.run.v1"))
+
+
+def test_run_schema_rejects_an_undeclared_field():
+    record = a_real_run().to_dict()
+    record["cost_actual_gbp"] = 1.0
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(record, load("dk.run.v1"))
+
+
+# --- dk.mesh.v1 --------------------------------------------------------------
+
+def mesh_records() -> dict[str, object]:
+    return {
+        "MeshProject": MeshProject(name="carbon", repo_remote="git@github.com:x/y.git"),
+        "MeshStatus": MeshStatus(project="carbon", branch="main", updated_by="someone"),
+        "MeshHandoff": MeshHandoff(
+            id="2026-08-31-a-to-b-topic",
+            frm="a",
+            to="b",
+            topic="topic",
+            responses=(MeshResponse(at=utc_now(), author="a", message="m"),),
+        ),
+        "MeshResponse": MeshResponse(at=utc_now(), author="a", message="m"),
+        "MeshDecision": MeshDecision(
+            slug="2026-08-31-a-decision", title="A decision",
+            decided_on=datetime.date(2026, 8, 31),
+        ),
+    }
+
+
+@pytest.mark.parametrize("name", sorted(mesh_records()))
+def test_mesh_schema_accepts_every_real_record(name):
+    jsonschema.validate(mesh_records()[name].to_dict(), load("dk.mesh.v1"))
+
+
+def test_mesh_handoff_serialises_from_not_frm():
+    """The rename that a field-name-derived schema got wrong."""
+    record = mesh_records()["MeshHandoff"].to_dict()
+    assert "from" in record and "frm" not in record
+    handoff = load("dk.mesh.v1")["$defs"]["MeshHandoff"]
+    assert "from" in handoff["properties"]
+    assert "frm" not in handoff["properties"]
+
+
+def test_mesh_schema_rejects_an_unknown_handoff_state():
+    record = mesh_records()["MeshHandoff"].to_dict()
+    record["state"] = "half-open"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(record, load("dk.mesh.v1"))
+
+
+# --- dk.pack.v1 --------------------------------------------------------------
+
+SHIPPED = sorted((REPO / "templates" / "packs").glob("*/pack.yaml"))
+
+
+def test_there_are_shipped_packs_to_check():
+    """Guards the parametrisation below against silently covering nothing."""
+    assert len(SHIPPED) >= 8
+
+
+@pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.parent.name)
+def test_pack_schema_accepts_every_shipped_manifest(path):
+    jsonschema.validate(yaml.safe_load(path.read_text()), load("dk.pack.v1"))
+
+
+def test_pack_schema_accepts_both_runtime_tests_forms():
+    """connectors uses the mapping form; the others use a string. Both ship."""
+    schema = load("dk.pack.v1")
+    base = yaml.safe_load((REPO / "templates/packs/cf/pack.yaml").read_text())
+    for tests in ("make test", {"command": "make test", "validate": "make validate"}):
+        manifest = dict(base, runtime={"package": "cf", "tests": tests})
+        jsonschema.validate(manifest, schema)
+
+
+def test_pack_schema_rejects_a_misspelled_top_level_key():
+    manifest = yaml.safe_load((REPO / "templates/packs/cf/pack.yaml").read_text())
+    manifest["require"] = {}  # the near-miss validate.py's did-you-mean exists for
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(manifest, load("dk.pack.v1"))
+
+
+def test_pack_schema_rejects_a_bad_slug():
+    manifest = yaml.safe_load((REPO / "templates/packs/cf/pack.yaml").read_text())
+    manifest["slug"] = "Not_A_Slug"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(manifest, load("dk.pack.v1"))
