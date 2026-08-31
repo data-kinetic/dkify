@@ -159,7 +159,7 @@ marker-spliced, and a half-present marker pair raises rather than truncating you
 
 ## Relationship to `dk-cli`
 
-`dkify` 1.0 is the clean-room successor to `dk-cli` 0.6.x. The package, the CLI namespace
+`dkify` is the clean-room successor to `dk-cli` 0.6.x. The package, the CLI namespace
 and the module layout are new; the command pipeline, the pack catalogue and the
 manifest/refresh engine carry forward.
 
