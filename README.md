@@ -33,6 +33,77 @@ rather than "you are not authenticated".
 Prefers `uv`, falls back to `pipx`, then `pip`. Needs **Python 3.11+**.
 See [docs/install.md](docs/install.md) for pinning a version, forks, and ssh.
 
+### Upgrading an existing install
+
+**The same command upgrades.** There is no separate upgrade path: `install.sh` runs
+`uv tool install --force`, which handles a fresh install and a reinstall identically.
+The `pipx` path uninstalls first, because `pipx install` has no `--force`.
+
+```bash
+curl -fsSL -H "Authorization: Bearer $(gh auth token)" \
+  https://raw.githubusercontent.com/data-kinetic/dkify/main/install.sh | bash
+
+dkify --version          # confirm you are on the build you just installed
+```
+
+**If the version does not change, you have a shadowing install.** `uv` and `pipx` drop
+the executable in `~/.local/bin`, but an earlier `PATH` entry holding another `dkify` —
+typically a stale editable `pip install -e .` in a pyenv or conda env — wins silently, so
+you keep running a different build. `install.sh` detects this and warns, listing every
+`dkify` on `PATH`. To resolve it, fix `PATH` order or remove the stale copy:
+
+```bash
+type -ap dkify           # every dkify on PATH; the first one wins
+pip uninstall dkify      # if the stale one is an editable install
+```
+
+Upgrading the tool changes nothing inside your projects. Each project converges
+separately:
+
+```bash
+cd your-repo
+dkify upgrade --check    # report only; exits non-zero if anything is pending
+dkify upgrade            # apply
+dkify doctor             # will this run here, from this clone?
+```
+
+`upgrade` is **non-destructive by default** — it refuses to overwrite a file you have
+edited. `--diff` shows what conflicts, `--force` takes dkify's version after copying
+yours to `.dk/.upgrade-backup/`, and `--packs` also refreshes installed packs.
+
+**A project from before dkify 1.0 needs `migrate`, not `upgrade`.** `upgrade` assumes a
+dkify-shaped project; a dk-cli-era one (`.dk/config.yaml` with `version: 0.x`, no
+`.dk/manifest.json`) is not. Check first — it writes nothing:
+
+```bash
+dkify migrate --from dk-cli --check
+dkify migrate --from dk-cli
+```
+
+**A project with no manifest** — dkify-shaped but predating manifests — needs a baseline
+before `upgrade` can reason about drift. `--adopt` records one and writes no files; run it
+once, commit `.dk/manifest.json`, then upgrade normally:
+
+```bash
+dkify upgrade --adopt
+git add .dk/manifest.json && git commit -m "chore: adopt dkify manifest"
+dkify upgrade --check
+```
+
+### Reinitialising a project
+
+`dkify init` refuses to run over an existing `.dk/` unless you say so. `--force`
+overwrites it:
+
+```bash
+dkify init your-project --ai claude,codex --profile dev --force
+```
+
+**Reach for `upgrade` first.** `--force` on `init` discards project state that `upgrade`
+would have preserved, and the cases where you want it are narrow: a `.dk/` tree too
+damaged to converge, or a deliberate reset to a different agent set or profile. Committing
+first is the difference between a reset and a loss.
+
 ## Quickstart
 
 ```bash
@@ -62,22 +133,68 @@ dkify swarm run                # run those waves in isolated worktrees
 `dkify doctor` answers "will this run *here*, from *this* clone?" — run it after a fresh
 checkout or a move.
 
-## Signing in
+## Signing in to carbon
 
-Everything above works with no credential. You need one only for the two things that leave
-your machine — the hosted mesh and telemetry:
+Everything above works with no credential. You need one only for what leaves your
+machine, and today that is the **hosted mesh**, served by carbon at
+`https://api.datakinetic.com`.
+
+(Telemetry will use two credentials, not one: this Clerk token for durable run records in
+carbon, and a separate Basic-auth credential for the OTLP endpoint at
+`otlp.datakinetic.com`. Neither is needed yet — the exporter is unbuilt. See
+[docs/telemetry.md](docs/telemetry.md).)
 
 ```bash
-dkify auth login          # prompts for the token; verifies it before storing
-dkify auth status         # org, subject, expiry — never the token itself
+dkify auth login --org org_...   # prompts for the token; verifies it before storing
+dkify auth status                # org, subject, expiry — never the token itself
+dkify auth logout                # forget it
 ```
+
+The token is a **Clerk API key**, org-scoped. It is prompted for rather than passed as an
+argument by default, because an argument lands in your shell history and in the process
+list where anyone on the box can read it. `--token` exists for scripted use; prefer the
+prompt. `--api-base` defaults to `https://api.datakinetic.com` and only needs setting
+against a different carbon deployment.
 
 Stored at `~/.dk/credentials.json`, mode `0600`. **Never inside a repository**: everything
 under `.dk/` is designed to be committed, and a token there is one `git add -A` from being
 published.
 
-For CI, `DK_API_TOKEN` / `DK_ORG_ID` beat the stored profile, so a job never needs a login
-flow. Full detail in [docs/auth.md](docs/auth.md).
+For CI, `DK_API_TOKEN` / `DK_ORG_ID` / `DK_API_BASE` beat the stored profile, so a job
+never needs a login flow. `--profile` keeps more than one identity on the same machine.
+Full detail in [docs/auth.md](docs/auth.md).
+
+### Pointing a project at the hosted mesh
+
+Signing in stores a credential; it does not change what any project uses. The mesh backend
+is per-project, in `.dk/config.yaml`. `dkify init` cannot select the hosted backend — its
+`--mesh-mode` covers `off`, `on-local` and the git modes only — so switch it afterwards:
+
+```bash
+dkify mesh init --mode on-http --org org_...   # --api-base only if not the default
+dkify mesh enroll                              # register this project, clear read-only
+dkify mesh status                              # what every project in the mesh is doing
+dkify mesh check                               # is it healthy, is anything going quiet?
+```
+
+`--org` and `--api-base` fall back to the stored credential, so after `auth login` a bare
+`dkify mesh init --mode on-http` is usually enough. Without a credential the backend
+refuses to construct rather than silently doing nothing.
+
+**Already on a filesystem or git mesh?** `dkify mesh migrate` copies it into the hosted
+one, so switching backends does not abandon your existing status, handoffs and decisions:
+
+```bash
+dkify mesh migrate
+```
+
+**Check the project's mesh identity before enrolling.** `name:` in `.dk/config.yaml` is
+what the project registers as. If it has been renamed, enrolling registers a *second*
+project under the new name rather than moving the existing one.
+
+Writes queue when carbon is unreachable — `mesh.offline: queue` is the default, and each
+queued write carries the idempotency key minted on its first attempt, so draining the
+queue with `dkify mesh sync` cannot double-apply.
 
 ## Agent runtimes
 
