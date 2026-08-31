@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dkify"
-version = "1.0.0.dev0"
+version = "2.0.0"
 description = "The spec-driven delivery harness for multi-agent codebases"
 readme = "README.md"
 license = "MIT"
@@ -42,6 +42,11 @@ dkify = "dkify.cli:app"
 dev = [
     "pytest>=8.0",
     "SQLAlchemy>=2.0",
+    # Only tests/test_schemas.py needs this, to validate real records against the
+    # exported JSON Schemas. dkify.schemas itself builds plain dicts and imports
+    # nothing — the export must not put a validator in the runtime dependency
+    # set, which is the trade packs/validate.py declined to make.
+    "jsonschema>=4.0",
 ]
 runtime = [
     "SQLAlchemy>=2.0",
@@ -58,11 +63,15 @@ exclude = ["**/__pycache__", "**/*.pyc"]
 # dkify.scaffold.init._find_templates_dir. (Editable installs walk up to the repo tree.)
 [tool.hatch.build.targets.wheel.force-include]
 "templates" = "dkify/templates"
+# The exported contracts ship with the package, so an installed dkify can point a
+# consumer at the file rather than at a docstring.
+"schemas" = "dkify/schemas/exported"
 
 [tool.hatch.build.targets.sdist]
 include = [
     "src/dkify/**",
     "templates/**",
+    "schemas/**",
     "tests/**",
     "README.md",
     "LICENSE",

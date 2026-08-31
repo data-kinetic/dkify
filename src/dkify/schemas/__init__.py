@@ -1,0 +1,334 @@
+"""JSON Schema export for the three contracts other repositories consume.
+
+WHY THIS EXISTS
+
+`dk.pack.v1`, `dk.run.v1` and `dk.mesh.v1` are the shapes dkify hands to
+somebody else. carbon stores mesh records and harness runs; a consumer repo
+writes a pack manifest; a conformance harness has to check all three. Until now
+each of them was expressible only as Python — a hand-rolled validator and two
+sets of dataclasses — so a consumer had to import dkify or re-implement the
+shape from docstrings, and nothing detected the two drifting apart.
+
+packs/validate.py already set the condition for this change, and it is worth
+quoting because it also sets the constraint:
+
+    if the shape ever needs to be consumed by something outside this codebase,
+    export it — do not adopt a spec format nobody reads.
+
+So: exported, not adopted. The Python definitions remain the single source of
+truth and dkify's own validation keeps its hand-rolled messages, which are the
+whole point of that module. These files are a projection of the source, produced
+from it, and a test regenerates them and fails on any difference. A field added
+to a dataclass without a regenerate is a red build, not a silent divergence.
+
+No `jsonschema` runtime dependency is introduced. This module only builds dicts;
+consumers validate with whatever their own language already has.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as _dt
+import json
+import pathlib
+import types
+import typing
+
+DIALECT = "https://json-schema.org/draft/2020-12/schema"
+BASE_URI = "https://schemas.datakinetic.com/dkify"
+
+_PRIMITIVES: dict[type, dict] = {
+    str: {"type": "string"},
+    int: {"type": "integer"},
+    float: {"type": "number"},
+    bool: {"type": "boolean"},
+    _dt.datetime: {"type": "string", "format": "date-time"},
+    _dt.date: {"type": "string", "format": "date"},
+}
+
+
+def _unwrap_optional(annotation):
+    """Return (inner, is_optional) for `X | None`, else (annotation, False)."""
+    origin = typing.get_origin(annotation)
+    if origin is typing.Union or isinstance(annotation, types.UnionType):
+        args = [a for a in typing.get_args(annotation) if a is not type(None)]
+        if len(args) == 1:
+            return args[0], True
+        return tuple(args), True
+    return annotation, False
+
+
+def _schema_for(annotation, defs: dict) -> dict:
+    inner, optional = _unwrap_optional(annotation)
+
+    def nullable(schema: dict) -> dict:
+        if not optional:
+            return schema
+        # A union with null rather than `"type": [...]`, so a $ref stays usable.
+        return {"anyOf": [schema, {"type": "null"}]}
+
+    if isinstance(inner, tuple):
+        return nullable({"anyOf": [_schema_for(a, defs) for a in inner]})
+
+    if inner in _PRIMITIVES:
+        return nullable(dict(_PRIMITIVES[inner]))
+
+    origin = typing.get_origin(inner)
+
+    if origin is typing.Literal:
+        return nullable({"enum": sorted(typing.get_args(inner))})
+
+    if origin in (list, tuple, set, frozenset):
+        args = typing.get_args(inner)
+        # tuple[X, ...] is dkify's immutable list; tuple[A, B] is a pair.
+        if origin is tuple and len(args) == 2 and args[1] is not Ellipsis:
+            return nullable({
+                "type": "array",
+                "prefixItems": [_schema_for(a, defs) for a in args],
+                "minItems": 2,
+                "maxItems": 2,
+            })
+        item = args[0] if args else str
+        if item is Ellipsis:
+            item = str
+        return nullable({"type": "array", "items": _schema_for(item, defs)})
+
+    if origin is dict or inner is dict:
+        return nullable({"type": "object"})
+
+    if dataclasses.is_dataclass(inner):
+        name = inner.__name__
+        if name not in defs:
+            defs[name] = None  # placeholder, guards recursion
+            defs[name] = _object_schema(inner, defs)
+        return nullable({"$ref": f"#/$defs/{name}"})
+
+    # Deliberately not silent: an unmodelled annotation must be visible in the
+    # output rather than degrade to "anything goes".
+    return nullable({"$comment": f"unmodelled annotation: {inner!r}"})
+
+
+#: Where a dataclass field name differs from the name `to_dict()` puts on the
+#: wire. Only one exists — MeshHandoff.frm serialises as "from", which is a
+#: Python keyword and so cannot be the attribute name. Deriving the schema from
+#: field names alone produced a document that rejected every real handoff, which
+#: is what the round-trip test in tests/test_schemas.py exists to catch.
+WIRE_NAMES: dict[str, dict[str, str]] = {
+    "MeshHandoff": {"frm": "from"},
+}
+
+
+def _object_schema(cls, defs: dict) -> dict:
+    hints = typing.get_type_hints(cls)
+    aliases = WIRE_NAMES.get(cls.__name__, {})
+    properties: dict[str, dict] = {}
+    required: list[str] = []
+    for field in dataclasses.fields(cls):
+        wire = aliases.get(field.name, field.name)
+        properties[wire] = _schema_for(hints[field.name], defs)
+        has_default = (
+            field.default is not dataclasses.MISSING
+            or field.default_factory is not dataclasses.MISSING  # type: ignore[misc]
+        )
+        if not has_default:
+            required.append(wire)
+    schema: dict = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    schema["additionalProperties"] = False
+    return schema
+
+
+def _from_dataclass(cls, schema_id: str, title: str, description: str) -> dict:
+    defs: dict = {}
+    body = _object_schema(cls, defs)
+    out = {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{schema_id}.json",
+        "title": title,
+        "description": description,
+    }
+    out.update(body)
+    if defs:
+        out["$defs"] = {k: v for k, v in sorted(defs.items())}
+    return out
+
+
+# --- dk.run.v1 ---------------------------------------------------------------
+
+def run_schema() -> dict:
+    from dkify.ledger.schema import SCHEMA, Run
+
+    schema = _from_dataclass(
+        Run,
+        SCHEMA,
+        "dkify run record",
+        "One invocation, start to finish, as written to .dk/runs/<run_id>/run.json. "
+        "Redacted on write — see dkify.ledger.store.redact.",
+    )
+    # to_dict() stamps the discriminator, which is not a dataclass field.
+    schema["properties"]["schema"] = {"const": SCHEMA}
+    schema.setdefault("required", []).append("schema")
+    schema["required"] = sorted(set(schema["required"]))
+    return schema
+
+
+# --- dk.mesh.v1 --------------------------------------------------------------
+
+def mesh_schema() -> dict:
+    from dkify.mesh.records import (
+        SCHEMA,
+        MeshDecision,
+        MeshHandoff,
+        MeshProject,
+        MeshResponse,
+        MeshStatus,
+    )
+
+    defs: dict = {}
+    records = {
+        "MeshProject": MeshProject,
+        "MeshStatus": MeshStatus,
+        "MeshHandoff": MeshHandoff,
+        "MeshResponse": MeshResponse,
+        "MeshDecision": MeshDecision,
+    }
+    for name, cls in records.items():
+        defs[name] = _object_schema(cls, defs)
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{SCHEMA}.json",
+        "title": "dkify mesh records",
+        "description": (
+            "The five record types exchanged over the mesh. Expiry and staleness are "
+            "derived at read time and never stamped, so no field carries them; status "
+            "has one writer per project and `revision` makes a second writer a "
+            "detectable conflict rather than a lost write."
+        ),
+        "$defs": {k: v for k, v in sorted(defs.items())},
+        "oneOf": [{"$ref": f"#/$defs/{name}"} for name in sorted(records)],
+    }
+
+
+# --- dk.pack.v1 --------------------------------------------------------------
+
+def pack_schema() -> dict:
+    """Built from validate.py's constants, so the two cannot disagree."""
+    from dkify.packs import validate as v
+
+    string_list = {"type": "array", "items": {"type": "string"}}
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{v.SCHEMA}.json",
+        "title": "dkify pack manifest",
+        "description": (
+            "pack.yaml. Authoritative validation lives in dkify.packs.validate, which is "
+            "hand-rolled on purpose for message quality; this projection exists so a "
+            "consumer outside this codebase can check the shape without importing dkify."
+        ),
+        "type": "object",
+        "required": sorted(v.REQUIRED),
+        "additionalProperties": False,
+        "properties": {
+            "schema": {"const": v.SCHEMA},
+            "slug": {
+                "type": "string",
+                "pattern": v._SLUG_RE.pattern,
+                "description": "Must equal the pack's directory name.",
+            },
+            "name": {"type": "string"},
+            "version": {"type": "string", "pattern": v._SEMVER_RE.pattern},
+            "summary": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "Truncated by the picker beyond 100 characters.",
+            },
+            "dkify": {
+                "type": "string",
+                "pattern": v._RANGE_RE.pattern,
+                "description": "Compatible dkify range, e.g. '>=1.0,<2.0' or '*'.",
+            },
+            "description": {"type": "string"},
+            "commands": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Must be namespaced '<slug>.'.",
+                        },
+                        "description": {"type": "string"},
+                        "profiles": string_list,
+                    },
+                },
+            },
+            "requires": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {key: string_list for key in sorted(v.REQUIRES_KEYS)},
+            },
+            "runtime": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "package": {"type": "string"},
+                    # validate.py constrains runtime's KEYS but not its value
+                    # types, and templates/packs/connectors/pack.yaml uses the
+                    # mapping form ({command, validate}) while the rest use a
+                    # bare command string. Both ship, so both are valid; a
+                    # schema that allowed only the string would have called a
+                    # released pack invalid.
+                    "tests": {
+                        "anyOf": [
+                            {"type": "string"},
+                            {"type": "object", "additionalProperties": {"type": "string"}},
+                        ]
+                    },
+                },
+            },
+            "files": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {key: string_list for key in sorted(v.FILES_KEYS)},
+            },
+        },
+    }
+
+
+EXPORTS = {
+    "dk.pack.v1": pack_schema,
+    "dk.run.v1": run_schema,
+    "dk.mesh.v1": mesh_schema,
+}
+
+
+def build_all() -> dict[str, dict]:
+    return {name: builder() for name, builder in sorted(EXPORTS.items())}
+
+
+def render(schema: dict) -> str:
+    """Stable text, so the drift check compares content and not formatting."""
+    return json.dumps(schema, indent=2, sort_keys=False, ensure_ascii=False) + "\n"
+
+
+def write_all(out_dir: pathlib.Path) -> list[pathlib.Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, schema in build_all().items():
+        path = out_dir / f"{name}.json"
+        path.write_text(render(schema), encoding="utf-8")
+        written.append(path)
+    return written
+
+
+def drift(out_dir: pathlib.Path) -> list[str]:
+    """Names whose committed file is missing or differs from a fresh build."""
+    stale = []
+    for name, schema in build_all().items():
+        path = out_dir / f"{name}.json"
+        if not path.exists() or path.read_text(encoding="utf-8") != render(schema):
+            stale.append(name)
+    return stale

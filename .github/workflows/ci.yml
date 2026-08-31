@@ -410,6 +410,34 @@ jobs:
           sys.exit(1 if fail else 0)
           MIGRATED
 
+  # The three contracts leave this repository, so their exported shapes have to
+  # keep matching the Python that produces them. The Python is the source of
+  # truth; schemas/ is a projection, and a field added without a regenerate is a
+  # red build here rather than a silent divergence from what consumers hold.
+  #
+  # The round-trip half matters more than the drift half. These tests build real
+  # records with the real constructors and validate the real to_dict() output —
+  # which is how the first run found that MeshHandoff.frm serialises as "from",
+  # and that connectors/pack.yaml gives runtime.tests a mapping where the other
+  # seven give it a string. A hand-written fixture would have agreed with the
+  # wrong schema.
+  schemas:
+    name: exported schemas match the source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]" jsonschema
+
+      - name: No drift between schemas/ and the Python definitions
+        run: python -m dkify.schemas --check
+
+      - name: Real records validate against their exported schema
+        run: pytest tests/test_schemas.py -q
+
   hygiene:
     name: no secrets, no baked paths
     runs-on: ubuntu-latest

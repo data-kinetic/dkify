@@ -53,7 +53,7 @@ The token is interpolated into the clone URL and never echoed.
 ## Pinning a version
 
 ```bash
-DKIFY_REF=v1.0.0 curl -fsSL -H "Authorization: Bearer $(gh auth token)" \
+DKIFY_REF=v2.0.0 curl -fsSL -H "Authorization: Bearer $(gh auth token)" \
   https://raw.githubusercontent.com/data-kinetic/dkify/main/install.sh | bash
 ```
 
