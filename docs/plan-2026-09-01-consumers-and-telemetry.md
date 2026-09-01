@@ -69,10 +69,40 @@ Independently confirmed against carbon: it emits none of those event names eithe
 `src/dkify/telemetry/` does not exist. `DK_TELEMETRY` appears only in prose. The blocker is
 not dkify's: `otlp.datakinetic.com` is a **single shared tenant with one credential**, so
 every sender can be read alongside every other. Partitioning that ingest is
-dk-alchemy's §5, and four live-cluster unknowns gate it — most sharply whether the deployed
+dk-alchemy's §5, gated by four live-cluster unknowns — most sharply whether the deployed
 Alloy's `otelcol.receiver.otlp` supports `include_metadata` at all.
 
-Build order when unblocked, per the phase-7 handover:
+### 4a. The four §5 unknowns are answered (2026-09-01, live-cluster)
+
+dk-alchemy's §5 was executed against the live cluster; every one of the four unknowns is
+now resolved, so the feasibility question is closed — what remains is implementing the
+partition (#1597), not deciding whether it is possible.
+
+1. **In-cluster Traefik is 3.6.10** (rancher/mirrored-library-traefik:3.6.10) — supports
+   `headerField` on CRD BasicAuth middleware, so the identity reconciliation in
+   handover §3.1 works.
+2. **The live OTLP route is the Alloy base, not the edge.** The route actually traversed is
+   `k8s/infrastructure/alloy/base/ingressroute.yaml` (`alloy-otlp`, in-cluster Traefik);
+   `k8s/edge/routes/base/otlp.yaml` is a retired duplicate nothing has used since the
+   2026-07-24 flatten. `removeHeader: true` + the same basicAuth are on the live route, so
+   `headerField: X-Auth-User` must be added there (handover §3.1 pointed at the dead file).
+3. **Middleware order (live)** = `otlp-rate-limit` → `otlp-buffering` → `otlp-basic-auth`.
+   A per-tenant routing/headers hop slots after basicAuth.
+4. **`include_metadata = true` is accepted** by the deployed Alloy v1.1.0: verified by
+   evaluating an `otelcol.receiver.otlp { http { include_metadata = true } }` config on the
+   running binary. The exporters' static-header limitation for outbound tenant stamping
+   still stands (handover §3.2 option A/B decision remains), i.e. Alloy can *read* request
+   metadata but a pre-3.x-style dynamic *outbound* header is not driven by an attributes
+   processor.
+
+**Consequence for this repo:** the `src/dkify/telemetry/` work does not itself depend on the
+partition landing — the exporter sends OTLP to whatever endpoint with whatever credential
+the install is configured with. The partition only changes which tenant header the ingest
+carries (a dk-alchemy #1597 concern). Steps 1–3 of the build order below are pure and
+network-free and can start now; only shipping to the shared `otlp.datakinetic.com` credential
+awaits the partition. Update the blocker phrasing accordingly if you pick this up.
+
+## Phase-7 build order when unblocked, per the phase-7 handover:
 
 1. The **pure projection** first, against fixtures, with no network near it.
 2. The **whitelist test built from a real run record** containing a client path and a
