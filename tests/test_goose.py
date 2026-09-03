@@ -79,6 +79,28 @@ def test_init_recipes_are_valid_recipe_yaml(tmp_path, monkeypatch):
     assert "$ARGUMENTS" not in recipe["instructions"]
 
 
+def test_a_recipe_instructs_the_agent_to_report_a_result(tmp_path, monkeypatch):
+    """Regression: goose was the one adapter whose headless runs never wrote dk.result.v1.
+
+    `headless_invoke` passes the result path as `--params dk_result_path=…`, but the
+    rendered recipe said nothing about writing to it, so `read_result` recorded
+    `channel: "none"` and `dkify auto` could not derive the feature for the next phase
+    (empty arguments → "no text provided for prompt in headless mode"). Five of six
+    adapters append `result_instruction(spec)`; the recipe must carry the equivalent.
+    """
+    _init_with_goose(tmp_path, monkeypatch)
+    recipe = yaml.safe_load(
+        (tmp_path / ".goose" / "recipes" / "dk.plan.yaml").read_text()
+    )
+    keys = [p["key"] for p in recipe["parameters"]]
+    assert "dk_result_path" in keys, f"recipe must declare the result-path parameter: {keys}"
+    assert "Reporting back (required)" in recipe["instructions"]
+    assert "{{ dk_result_path }}" in recipe["instructions"]
+    # The conditional guard means interactive runs (no dk_result_path) render nothing,
+    # while headless runs get the full block on the substituted path.
+    assert "{% if dk_result_path %}" in recipe["instructions"]
+
+
 def test_init_writes_goosehints(tmp_path, monkeypatch):
     _init_with_goose(tmp_path, monkeypatch)
     hints = tmp_path / ".goosehints"

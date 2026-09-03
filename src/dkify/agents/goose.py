@@ -35,8 +35,60 @@ from dkify.agents.base import command_body, AgentIntegration
 # goose recipes accept one parameter after a slash command; we back $ARGUMENTS
 # with a single optional `arguments` parameter (Jinja `{{ arguments }}`).
 ARGUMENTS_PARAM = "arguments"
+RESULT_PATH_PARAM = "dk_result_path"
 RECIPE_VERSION = "1.0.0"
 DEFAULT_TIMEOUT = 300
+
+# The reporting block every goose recipe carries. Without it, goose is the one adapter
+# whose headless runs NEVER write dk.result.v1: `headless_invoke` passes the result path
+# as `--params dk_result_path=…`, but the rendered recipe never tells the agent what to
+# do with that parameter — so `read_result` finds no file, records `channel: "none"`,
+# and anything downstream that derives state from the result (dkify auto's `_feature_from`
+# → the arguments passed to the next phase) gets nothing. Five of six adapters append
+# `result_instruction(spec)`; this is goose's equivalent, templated because a recipe is
+# rendered at scaffold time while the result path only exists per run.
+#
+# Also why the JSON shape example is boilerplate-safe: `run_id`/`command` are NOT
+# validated by the ledger (see `_coerce`), so a run can fill them from the session and
+# still land. The `artifacts` line is load-bearing — the auto pipeline derives the
+# feature directory and the next phase's `arguments` from those paths.
+REPORTING_BLOCK = """
+{% if dk_result_path %}
+---
+
+## Reporting back (required)
+
+When you have finished — whether you succeeded, were blocked, or stopped early — write a
+JSON file to exactly this path:
+
+    {{ dk_result_path }}
+
+Shape:
+
+```json
+{
+  "schema": "dk.result.v1",
+  "run_id": "<the run id in your session name, if visible>",
+  "command": "<the command you ran, e.g. dk.plan>",
+  "ok": true,
+  "outcome": "done",
+  "summary": "one sentence on what changed",
+  "artifacts": [{"path": "relative/path.md", "action": "created"}],
+  "blockers": [],
+  "next_command": null,
+  "payload": {}
+}
+```
+
+`outcome` is one of: done, blocked, gate_failed, timeout, agent_error, no_result.
+Use `blocked` with a populated `blockers` array if you could not finish — that is a
+report, not a failure, and it is more useful than a partial `done`.
+List EVERY file you created or modified in `artifacts`, as paths relative to the project
+root — the pipeline derives the feature directory and the next phase's arguments from
+them. Write this file last, and write it even if the work did not go well: a run that
+reports nothing is indistinguishable from a run that crashed.
+{% endif %}
+"""
 
 
 class _LiteralStr(str):
@@ -155,6 +207,7 @@ class GooseIntegration(AgentIntegration):
         # goose substitutes parameters with Jinja `{{ name }}`; map dk's $ARGUMENTS
         # onto the single `arguments` parameter.
         instructions = body.replace("$ARGUMENTS", f"{{{{ {ARGUMENTS_PARAM} }}}}")
+        instructions += REPORTING_BLOCK
         recipe = {
             "version": RECIPE_VERSION,
             "title": command_name,
@@ -166,7 +219,14 @@ class GooseIntegration(AgentIntegration):
                     "requirement": "optional",
                     "default": "",
                     "description": "Free-form arguments passed after the slash command.",
-                }
+                },
+                {
+                    "key": RESULT_PATH_PARAM,
+                    "input_type": "string",
+                    "requirement": "optional",
+                    "default": "",
+                    "description": "Absolute path of the dk.result.v1 JSON file this run must write.",
+                },
             ],
             # WITHOUT THIS BLOCK THE RECIPE HAS NO TOOLS.
             #
