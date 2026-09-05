@@ -162,6 +162,23 @@ def default_plane_block(*, enabled: bool = False, spawn_cmd: str = "claude -p") 
     }
 
 
+def default_telemetry_block() -> dict:
+    """Build the canonical `telemetry:` config block.
+
+    Single source of truth shared by `dkify init` and `dkify upgrade` so the two
+    paths never drift. Ships dormant (`enabled=False`, no `org_id`, both sinks off);
+    nothing egresses until `dkify telemetry enable` records the three consent keys.
+    `otlp.enabled` stays `false` until the OTLP tenancy partition (dk-alchemy#1597)
+    lands — `enable` and the consent gate decide at runtime when that changes.
+    """
+    return {
+        "enabled": False,
+        "org_id": None,
+        "otlp": {"enabled": False, "endpoint": "https://otlp.datakinetic.com"},
+        "events": {"enabled": False, "endpoint": "https://api.datakinetic.com"},
+    }
+
+
 def _find_templates_dir() -> Path:
     """Find the templates directory, checking multiple locations.
 
@@ -879,6 +896,7 @@ def init_command(
             "last_bootstrapped": None,
         },
         "plane": default_plane_block(enabled=plane, spawn_cmd=plane_spawn_cmd),
+        "telemetry": default_telemetry_block(),
     }
     config_path = dk_dir / "config.yaml"
     with open(config_path, "w") as f:

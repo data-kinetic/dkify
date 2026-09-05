@@ -10,7 +10,7 @@ What it does:
 1. Installs any missing command files for the project's profile, for each configured agent.
 2. Installs any missing files from SCAFFOLD_TO_MEMORY / SCAFFOLD_TO_TEMPLATES.
 3. Installs any missing helper scripts in `.dk/scripts/bash/`.
-4. Merges a default `mesh:` block into `.dk/config.yaml` if absent.
+4. Merges default `mesh:` and `telemetry:` blocks into `.dk/config.yaml` if absent (only missing keys are written — an existing block's values are the project's).
 5. Re-runs `scaffold_extras()` in a merge-friendly way (settings.json entries
    are deep-merged rather than overwritten; `plan-before-edit.sh` and the
    lessons-learned skill are only written if missing).
@@ -39,6 +39,7 @@ from dkify.scaffold.init import (
     _find_templates_dir,
     _read_template,
     default_plane_block,
+    default_telemetry_block,
 )
 from dkify.scaffold import makefiles
 from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK
@@ -128,6 +129,36 @@ def _ensure_distributor_block(config: dict, *, mode: str = "off") -> bool:
     block["mode"] = mode
     block["session_start_hook"] = mode == "on"
     config["distributor"] = block
+    return True
+
+
+def _ensure_telemetry_block(config: dict) -> bool:
+    """Add a default `telemetry:` block, or backfill missing keys into an existing one.
+
+    Return True if changed.
+
+    Backfill, not replace — the same rule `_ensure_mesh_block` and `_ensure_plane_block`
+    follow, for the same reason: a block that exists holds decisions somebody made.
+    `enabled: true` with an `org_id` is consent, and an upgrade that reset those to the
+    defaults would silently unconsent a project while looking like nothing happened. Only
+    keys absent from the block are written — at the top level and inside the `otlp` /
+    `events` sinks — so the consent gate always finds the per-sink `enabled` key it reads.
+    """
+    default = default_telemetry_block()
+    block = config.get("telemetry")
+    if isinstance(block, dict):
+        changed = False
+        for key, value in default.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+            elif isinstance(value, dict) and isinstance(block[key], dict):
+                for sub_key, sub_value in value.items():
+                    if sub_key not in block[key]:
+                        block[key][sub_key] = sub_value
+                        changed = True
+        return changed
+    config["telemetry"] = default
     return True
 
 
@@ -588,6 +619,9 @@ def run_upgrade(
         config_changed = True
 
     if _ensure_plane_block(config, enable=install_plane):
+        config_changed = True
+
+    if _ensure_telemetry_block(config):
         config_changed = True
 
     # Validate mesh.mode if present
