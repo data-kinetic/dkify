@@ -14,3 +14,42 @@ venv/
 .env
 .env.local
 .env.*.local
+
+# DK - local state files
+.dk/debug-e2e-state.json
+.dk/debug-sweep-state.json
+.dk/debug-sweep-config.json
+.dk/specs/*/swarm-state.json
+.dk/specs/*/auto-decisions.json
+.dk/distributor/.venv/
+.dk/distributor/.mypy_cache/
+.dk/distributor/.pytest_cache/
+.dk/distributor/.ruff_cache/
+.dk/distributor/**/__pycache__/
+.dk/telemetry/runs/
+.dk/runs/
+
+# DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);
+# it does not match .envrc, which is commonly committed.
+.env.*
+
+# DK - the shared interpreter. Named explicitly: `python -m venv` happens to drop a
+# .gitignore containing `*` inside it, but `virtualenv` and older Pythons do not, and
+# a few hundred MB of site-packages would then be staged by the next `git add -A`.
+.dk/.venv/
+.dk/runtime-base/**/__pycache__/
+.dk/runtime-base/**/.venv/
+
+# DK - packs, nested layout (.dk/packs/<slug>/)
+.dk/packs/*/runtime/**/__pycache__/
+.dk/packs/*/runtime/**/.venv/
+.dk/packs/*/data/
+.dk/packs/*/secrets/
+
+# DK - packs, sibling layout (.dk-<slug>/). Kept for projects on the older layout,
+# and for half-migrated ones: a pack left behind by a partial move must not become
+# visible just because the rules that covered it were tidied away.
+.dk-*/runtime/**/__pycache__/
+.dk-*/runtime/**/.venv/
+.dk-*/data/
+.dk-*/secrets/
