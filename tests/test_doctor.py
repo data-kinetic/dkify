@@ -274,7 +274,27 @@ def test_it_flags_a_missing_manifest(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     mf.manifest_path(proj).unlink()
-    assert "DK004" in _codes(proj)
+    finding = _finding(proj, "DK004")
+    # config.yaml IS present, so this is a pre-manifest dkify project and adopt is the
+    # right suggestion (SC-003).
+    assert "pre-manifest" in finding.detail.lower()
+    assert "adopt" in finding.remedy
+
+
+def test_absent_manifest_without_config_yaml_is_not_a_dkify_project(tmp_path, monkeypatch):
+    """SC-003: with no config.yaml AND no manifest, doctor never suggests `upgrade --adopt` —
+    the `.dk/` is reported as not recognizably a dkify project, and the remedy points at a
+    fresh scaffold (whose `--force` backs up foreign files first) instead of a dead end."""
+    monkeypatch.chdir(tmp_path)
+    dk = tmp_path / ".dk"
+    (dk / "docs").mkdir(parents=True)
+    (dk / "docs" / "notes.md").write_text("existing project docs\n")
+    (tmp_path / "CLAUDE.md").write_text("# my project notes\n")
+
+    finding = _finding(tmp_path, "DK004")
+    assert "not a dkify project" in f"{finding.title} {finding.detail}"
+    assert "adopt" not in finding.remedy
+    assert "adopt" not in finding.title.lower()
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="needs git")
