@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/001-phase7-telemetry/
 **Pipeline state**: init
 **Current stage pointer**: Stage 1
-**Last updated by**: /dk.stage init at 2026-09-03T11:05Z
+**Last updated by**: /dk.swarm 2026-09-05T17:05Z (Stage 1 merged; T006 caveat B001)
 
 ## Dashboard
 
@@ -25,13 +25,15 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 - ✅ T001 — Verify the baseline: full suite green (1376 passed / 11 skipped / 1 known environment-only failure) and working tree contains the goose fix — *done 2026-09-03: baseline per plan.md §Verified Baseline; goose/agent-runtime suites re-verified 63 passed (same 1 env-only failure)*
 - ✅ T002 — Commit the goose #27 ride-along (REPORTING_BLOCK, RESULT_PATH_PARAM + regression test) with Dkify identity; commit only the #27 change — *done 2026-09-03: landed on `main` as f348aae, pushed; `src/dkify/agents/goose.py`, `tests/test_goose.py` only*
-- ⏳ T003 — Create the `telemetry` package skeleton — `src/dkify/telemetry/__init__.py`
-- ⏳ T004 — Implement `scrub_run()` — the **total whitelist** projection; all four `result_channel` values project cleanly; test from a real record with client path + credential-shaped string — `project.py`
-- ⏳ T005 — Implement `remote_hash(url)` — sha256 of the git remote; raw URL never in payload — `remote.py`
-- ⏳ T006 — Implement hand-rolled `validate_payload()` — no runtime `jsonschema`; dual-validation test vs `dk.run.v1.json` — `validate.py`
-- ⏳ T007 — Implement `spans_from_run()` — root `dk.run` + one `dk.gate` per `Run.gates`, never from transcript events — `spans.py`
-- ⏳ T008 — Fix `docs/telemetry.md` event→span mapping table to core-ledger vocabulary; make status table honest — `docs/telemetry.md`
-- ⏳ T009 — Implement `telemetry preview <run_id>` — exact outbound payload offline, pre-enable; register `telemetry_app` — `cli.py`
+- ✅ T003 — Create the `telemetry` package skeleton — `src/dkify/telemetry/__init__.py` — *done 2026-09-05: worker 5490657, gates green (1431 passed / 11 skipped in full-suite verification)*
+- ✅ T004 — Implement `scrub_run()` — the **total whitelist** projection; all four `result_channel` values project cleanly; test from a real record with client path + credential-shaped string — `project.py` — *done 2026-09-05: worker ece4064*
+- ✅ T005 — Implement `remote_hash(url)` — sha256 of the git remote; raw URL never in payload — `remote.py` — *done 2026-09-05: worker 003d054*
+- ✅ T006 — Implement hand-rolled `validate_payload()` — no runtime `jsonschema`; dual-validation test vs `dk.run.v1.json` — `validate.py` — *done 2026-09-05: work recovered inside T009 (B001); see caveat below*
+- ✅ T007 — Implement `spans_from_run()` — root `dk.run` + one `dk.gate` per `Run.gates`, never from transcript events — `spans.py` — *done 2026-09-05: worker f1535c2*
+- ✅ T008 — Fix `docs/telemetry.md` event→span mapping table to core-ledger vocabulary; make status table honest — `docs/telemetry.md` — *done 2026-09-05: worker 0a75e31*
+- ✅ T009 — Implement `telemetry preview <run_id>` — exact outbound payload offline, pre-enable; register `telemetry_app` — `cli.py` — *done 2026-09-05: worker 71f6ac2, included T006 recovery (B001)*
+
+> **Stage 1 caveat (B001)**: T006's swarm worker (run 2026-09-05T16-21-04Z) was recorded `done` with zero artifacts — no commit, no files. The `validate_payload()` work T006 owns was recovered inside T009's worker (commit 71f6ac2), which found its `[needs:T004,T006]` unmet. All Stage 1 code is present and the full suite passes (1431 passed / 11 skipped, verified 2026-09-05); the ledger attribution for `validate.py`/`test_telemetry_schema.py` lands in T009 rather than T006.
 
 **Deferred from Stage 1** (with explicit reason + natural reschedule):
 - (none yet)
@@ -144,4 +146,4 @@ gate itself.)
 
 ## Next action
 
-Run `/dk.stage exec` to start Stage 1.
+Run /dk.stage close — Stage 1's task range is fully ✅ (T001–T009; the swarm merged cleanly 2026-09-05 and the full suite gate is green: 1431 passed / 11 skipped). Note the B001/T006 caveat above before closing. If a PR for Stage 1 is required before close, open `feature/001-phase7-telemetry → main` first.
