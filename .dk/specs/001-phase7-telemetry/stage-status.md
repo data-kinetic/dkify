@@ -49,11 +49,11 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 **Delegated via**: /dk.swarm (T010-T013 parallel; T014 needs T010)
 **PR**: not opened
 
-- ⏳ T010 — `upgrade --adopt` on a `.dk/` with no `config.yaml`: seed minimal config + manifest, or exit non-zero with a diagnosis; never route to `init --force` — `upgrade.py`
-- ⏳ T011 — `init --force` over a foreign `.dk/`: list + back up non-scaffold files under `.dk/.upgrade-backup/NNN/` before any write — `init.py`
-- ⏳ T012 — Doctor adopt guidance: never suggest `--adopt` without `config.yaml`; distinguish "pre-manifest dkify project" from "not a dkify project" — `doctor.py`
-- ⏳ T013 — Restore-doc honesty: replace `git checkout AGENTS.md CLAUDE.md` with marker-aware `dkify context refresh`; non-fatal per missing file — `docs/migrating.md`, `README.md`, `refresh.py`
-- ⏳ T014 — Add `_ensure_telemetry_block` backfill in `upgrade.py` — merge-not-clobber, same rule as `mesh:`/`plane:`/`distributor:` — `upgrade.py`
+- ✅ T010 — `upgrade --adopt` on a `.dk/` with no `config.yaml`: seed minimal config + manifest, or exit non-zero with a diagnosis; never route to `init --force` — `upgrade.py` — *done 2026-09-05: worker 3b6b836*
+- ✅ T011 — `init --force` over a foreign `.dk/`: list + back up non-scaffold files under `.dk/.upgrade-backup/NNN/` before any write — `init.py` — *done 2026-09-05: worker ee49844*
+- ✅ T012 — Doctor adopt guidance: never suggest `--adopt` without `config.yaml`; distinguish "pre-manifest dkify project" from "not a dkify project" — `doctor.py` — *done 2026-09-05: worker d7d5746*
+- ✅ T013 — Restore-doc honesty: replace `git checkout AGENTS.md CLAUDE.md` with marker-aware `dkify context refresh`; non-fatal per missing file — `docs/migrating.md`, `README.md`, `refresh.py` — *done 2026-09-05: worker 43cf871*
+- ✅ T014 — Add `_ensure_telemetry_block` backfill in `upgrade.py` — merge-not-clobber, same rule as `mesh:`/`plane:`/`distributor:` — `upgrade.py` — *done 2026-09-05: worker 1671a78*
 
 **Deferred from Stage 2** (with explicit reason + natural reschedule):
 - (none yet)
@@ -145,4 +145,4 @@ gate itself.)
 
 ## Next action
 
-Run `/dk.stage exec` to start Stage 2 (Scaffold repairs — dkify#26: T010-T014).
+Run `/dk.stage close` — Stage 2's task range T010–T014 is fully ✅ (swarm 2026-09-05T20-03-18Z, zero conflicts; full suite 1445 passed / 11 skipped). Open the Stage 2 PR first if the branch isn't already PR'd.
