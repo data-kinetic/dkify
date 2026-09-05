@@ -179,6 +179,129 @@ def test_init_force_overwrites(tmp_path, monkeypatch):
     assert result.exit_code == 0
 
 
+# ---------- T011: `init --force` over a foreign .dk/ — list + backup first (FR-002 / SC-002) ----------
+
+
+def test_force_lists_and_backs_up_non_scaffold(tmp_path, monkeypatch):
+    """FR-002/SC-002: `init --force` over a FOREIGN .dk/ lists every non-scaffold file and
+    backs it up under `.dk/.upgrade-backup/NNN/` BEFORE writing — and a non-scaffold file is
+    never replaced without its backup existing first.
+
+    The foreign `.dk/` carries three kinds of file: user docs that survive the re-init
+    (`.dk/memory/notes.md`), a user script that init never touches, and a squatter on a
+    scaffold destination (`.dk/gates.yaml`) that the scaffold WILL replace. All three are
+    non-scaffold (dkify did not write them — there is no manifest); the one that is
+    replaced must come out of the run with a byte-identical backup already on disk.
+    """
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    dk = tmp_path / ".dk"
+    (dk / "memory").mkdir(parents=True)
+    (dk / "memory" / "notes.md").write_text("precious notes\n")
+    (dk / "scripts" / "bash").mkdir(parents=True)
+    (dk / "scripts" / "bash" / "my-tool.sh").write_text("#!/bin/sh\necho hi\n")
+    (dk / "gates.yaml").write_text("gates: []\n")
+
+    result = runner.invoke(
+        app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--force"]
+    )
+    assert result.exit_code == 0, result.output
+
+    # Listed, and the one the scaffold replaces is announced (FR-002).
+    assert ".dk/memory/notes.md" in result.output
+    assert ".dk/scripts/bash/my-tool.sh" in result.output
+    assert ".dk/gates.yaml" in result.output
+    assert "will be replaced" in result.output
+
+    # Backed up under the upgrade --force numbering contract, byte-identical, at the same
+    # project-relative path beneath `.upgrade-backup/000/`.
+    backups = dk / ".upgrade-backup" / "000"
+    assert (backups / ".dk" / "memory" / "notes.md").read_text() == "precious notes\n"
+    assert (backups / ".dk" / "scripts" / "bash" / "my-tool.sh").read_text() == "#!/bin/sh\necho hi\n"
+    assert (backups / ".dk" / "gates.yaml").read_text() == "gates: []\n"
+
+    # SC-002: the squatter WAS replaced (that is what --force means) — but only because a
+    # backup already existed. The files init never touches survive untouched.
+    assert (dk / "gates.yaml").read_text() != "gates: []\n"
+    assert (dk / "memory" / "notes.md").read_text() == "precious notes\n"
+    assert (dk / "scripts" / "bash" / "my-tool.sh").read_text() == "#!/bin/sh\necho hi\n"
+
+
+def test_force_backup_numbering_increments(tmp_path, monkeypatch):
+    """A second `--force` re-init lands in the next free `.upgrade-backup/NNN/` — the same
+    numbering contract as `upgrade --force` — and never touches the first snapshot."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    (tmp_path / ".dk" / "memory").mkdir(parents=True)
+    (tmp_path / ".dk" / "memory" / "notes.md").write_text("v1\n")
+
+    result = runner.invoke(
+        app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--force"]
+    )
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / ".dk" / ".upgrade-backup" / "000").is_dir()
+
+    result = runner.invoke(
+        app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--force"]
+    )
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / ".dk" / ".upgrade-backup" / "001").is_dir()
+    assert (tmp_path / ".dk" / ".upgrade-backup" / "000" / ".dk" / "memory" / "notes.md").read_text() == "v1\n"
+    assert (tmp_path / ".dk" / ".upgrade-backup" / "001" / ".dk" / "memory" / "notes.md").read_text() == "v1\n"
+
+
+def test_force_backs_up_user_file_inside_vendored_tree(tmp_path, monkeypatch):
+    """SC-002's deletion half: re-init rmtree's `.dk/distributor/` to re-vendor it, so a
+    user file inside that tree must be backed up before the delete — the exact failure the
+    guarded upgrade path (`VendoredTreeDivergence`) exists for."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    # A file the shipped template does not carry — what `vendored_orphans` would flag.
+    (tmp_path / ".dk" / "distributor" / "local-patch.md").write_text("my local changes\n")
+
+    result = runner.invoke(
+        app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--force"]
+    )
+    assert result.exit_code == 0, result.output
+    assert ".dk/distributor/local-patch.md" in result.output
+
+    # Backed up BEFORE the re-vendor deleted it from the live tree.
+    backups = tmp_path / ".dk" / ".upgrade-backup" / "000"
+    assert (backups / ".dk" / "distributor" / "local-patch.md").read_text() == "my local changes\n"
+    assert not (tmp_path / ".dk" / "distributor" / "local-patch.md").exists()
+
+
+def test_force_reinit_of_own_project_backs_up_only_unrecorded(tmp_path, monkeypatch):
+    """A re-init of an UNTOUCHED dkify project snapshots only files the manifest cannot
+    prove are dkify's — the recorded, byte-identical scaffold is not copied back to itself.
+    That is what keeps a re-init of your own project quiet instead of printing the whole
+    scaffold as "non-scaffold"."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+
+    result = runner.invoke(
+        app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--force"]
+    )
+    assert result.exit_code == 0, result.output
+
+    backups = tmp_path / ".dk" / ".upgrade-backup" / "000"
+    backup_rels = {
+        p.relative_to(backups).as_posix() for p in backups.rglob("*") if p.is_file()
+    }
+    # Manifest-recorded and byte-identical: no snapshot.
+    assert ".dk/memory/principles.md" not in backup_rels
+    assert ".dk/commands/dk.plan.md" not in backup_rels
+    # The config is rebuilt from flags and no manifest row covers it — always snapshotted.
+    assert ".dk/config.yaml" in backup_rels
+    assert (tmp_path / ".dk" / "config.yaml").is_file()
+
+
 def test_init_invalid_agent(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["init", "test-project", "--ai", "invalid_agent"])
@@ -599,6 +722,31 @@ def test_init_default_mesh_config_is_off(tmp_path, monkeypatch):
     assert config["mesh"]["tag"] == "default"
     assert config["mesh"]["session_start_hook"] is False
     assert config["mesh"]["stale_days"] == 7
+
+
+def test_init_seeds_dormant_telemetry_block(tmp_path, monkeypatch):
+    """New projects are born with the documented dormant `telemetry:` consent block.
+
+    The block lives in the init scaffold so a fresh project is `upgrade --check`-clean —
+    `upgrade` backfills it only for projects that predate it. Dormant means dormant:
+    `enabled: false`, no `org_id`, both sinks off — nothing egresses until `enable`.
+    """
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    runner.invoke(app, ["init", "my-app", "--ai", "claude", "--profile", "full", "--no-git"])
+
+    telemetry = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())["telemetry"]
+    assert telemetry["enabled"] is False
+    assert telemetry["org_id"] is None
+    assert telemetry["otlp"] == {
+        "enabled": False,
+        "endpoint": "https://otlp.datakinetic.com",
+    }
+    assert telemetry["events"] == {
+        "enabled": False,
+        "endpoint": "https://api.datakinetic.com",
+    }
 
 
 def test_interactive_prompt_names_the_configured_default_remote_not_one_org(tmp_path, monkeypatch):

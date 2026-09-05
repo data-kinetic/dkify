@@ -93,6 +93,17 @@ dkify tag check --lint                # how many checks are still prose
 also the honest test of whether the run finished: a migration that leaves pending drift has
 not converged.
 
+**Restoring the agent context files.** `migrate`/`upgrade` leave root `CLAUDE.md` and
+`AGENTS.md` alone — they are merge-class, and a migration never overwrites what the project
+wrote around its generated block. To regenerate that block (a stale version, a mangled one,
+or a fresh clone that predates the manifest), run `dkify context refresh`. It re-splices
+every configured agent's file plus the canonical `AGENTS.md`, keeps the prose outside the
+`dk:generated` markers, and never aborts because one listed file is absent — an absent file
+(root `AGENTS.md` on a docs-only `.dk/` project) is created. Do **not** reach for
+`git checkout AGENTS.md CLAUDE.md` as the restore: on a project that does not track those
+files it fails, and on one that does it throws away exactly the hand-written notes the
+splice exists to keep.
+
 ## What is not migrated
 
 - **`.dk/specs/`, `.dk/plans/`, `.dk/bugs/`, `.dk/memory/`** — yours, untouched, and never

@@ -10,7 +10,7 @@ What it does:
 1. Installs any missing command files for the project's profile, for each configured agent.
 2. Installs any missing files from SCAFFOLD_TO_MEMORY / SCAFFOLD_TO_TEMPLATES.
 3. Installs any missing helper scripts in `.dk/scripts/bash/`.
-4. Merges a default `mesh:` block into `.dk/config.yaml` if absent.
+4. Merges default `mesh:` and `telemetry:` blocks into `.dk/config.yaml` if absent (only missing keys are written — an existing block's values are the project's).
 5. Re-runs `scaffold_extras()` in a merge-friendly way (settings.json entries
    are deep-merged rather than overwritten; `plan-before-edit.sh` and the
    lessons-learned skill are only written if missing).
@@ -39,6 +39,7 @@ from dkify.scaffold.init import (
     _find_templates_dir,
     _read_template,
     default_plane_block,
+    default_telemetry_block,
 )
 from dkify.scaffold import makefiles
 from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK
@@ -131,6 +132,36 @@ def _ensure_distributor_block(config: dict, *, mode: str = "off") -> bool:
     return True
 
 
+def _ensure_telemetry_block(config: dict) -> bool:
+    """Add a default `telemetry:` block, or backfill missing keys into an existing one.
+
+    Return True if changed.
+
+    Backfill, not replace — the same rule `_ensure_mesh_block` and `_ensure_plane_block`
+    follow, for the same reason: a block that exists holds decisions somebody made.
+    `enabled: true` with an `org_id` is consent, and an upgrade that reset those to the
+    defaults would silently unconsent a project while looking like nothing happened. Only
+    keys absent from the block are written — at the top level and inside the `otlp` /
+    `events` sinks — so the consent gate always finds the per-sink `enabled` key it reads.
+    """
+    default = default_telemetry_block()
+    block = config.get("telemetry")
+    if isinstance(block, dict):
+        changed = False
+        for key, value in default.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+            elif isinstance(value, dict) and isinstance(block[key], dict):
+                for sub_key, sub_value in value.items():
+                    if sub_key not in block[key]:
+                        block[key][sub_key] = sub_value
+                        changed = True
+        return changed
+    config["telemetry"] = default
+    return True
+
+
 def _ensure_plane_block(config: dict, *, enable: bool = False) -> bool:
     """Add or backfill the `plane:` block. Return True if changed.
 
@@ -209,8 +240,49 @@ def run_upgrade(
 
     config_path = dk_dir / "config.yaml"
     if not config_path.exists():
-        console.print("[red].dk/config.yaml not found.[/red]")
-        raise typer.Exit(1)
+        # A `.dk/` with no `config.yaml` predates dkify's config file altogether — the
+        # "rocksteady" shape: a repo that carries a `.dk/` directory and a root `CLAUDE.md`
+        # but never had a config seeded, so there is nothing here to merge into.
+        _contents = sorted(f"{p.name}/" if p.is_dir() else p.name for p in dk_dir.iterdir())
+        if check_only:
+            # `--check` promises to write nothing, and the adopt seed below writes. Report the
+            # drift and let CI decide, exactly like every other `--check` drift path.
+            console.print(
+                f"[red].dk/config.yaml not found ({', '.join(_contents) or 'empty'})[/red] — "
+                "[cyan]dkify upgrade --adopt[/cyan] would seed a minimal config + manifest."
+            )
+            raise typer.Exit(1)
+        if not adopt:
+            # FR-001: without `--adopt`, exit non-zero with a diagnosis that names the files
+            # `.dk/` actually contains and the next command. Never route this state to
+            # `init --force` — that overwrites, and the whole point of adopt is that it does not.
+            console.print(
+                f"[red].dk/config.yaml not found.[/red]\n"
+                f"  `.dk/` currently contains: {', '.join(_contents) or '(nothing)'}\n"
+                f"  This is a dkify project that predates `.dk/config.yaml`; there is no config to upgrade.\n"
+                f"  Next step:\n"
+                f"    [cyan]dkify upgrade --adopt[/cyan]   — seeds a minimal config + manifest, writes nothing else\n"
+                f"    [cyan]dkify init --force[/cyan]        — fresh scaffold (backs up non-scaffold files first)"
+            )
+            raise typer.Exit(1)
+
+        # `--adopt` over a config-less `.dk/`: seed a minimal config + manifest and stop.
+        # Deliberately SEEDS, not merges — the normal path below adds mesh/distributor/plane/
+        # packs blocks, rewrites .gitignore and rehomes paths, none of which is "minimal" and
+        # none of which belongs in a first touch of a repo that predates config.yaml. The
+        # seeded project is not born invalid: `name`, `ai`, `version` is a config
+        # `read_config`/`doctor`/later `upgrade` all understand, and the manifest is valid.
+        _seed = {"name": project_root.name, "ai": ["default"], "version": __version__}
+        config_path.write_text(yaml.dump(_seed, default_flow_style=False, sort_keys=False))
+        mf.save(project_root, mf.load(project_root), dkify_version=__version__)
+        console.print(
+            "\n[bold]Adopted a config-less .dk/[/bold]\n"
+            "  Seeded [cyan].dk/config.yaml[/cyan] (minimal: name, ai, version) and "
+            "[cyan].dk/manifest.json[/cyan]. Nothing else was written.\n"
+            "  Run [cyan]dkify upgrade --adopt[/cyan] once more to record the scaffold, then "
+            "commit .dk/manifest.json."
+        )
+        return
 
     config = yaml.safe_load(config_path.read_text()) or {}
     agents = config.get("ai", ["claude"])
@@ -547,6 +619,9 @@ def run_upgrade(
         config_changed = True
 
     if _ensure_plane_block(config, enable=install_plane):
+        config_changed = True
+
+    if _ensure_telemetry_block(config):
         config_changed = True
 
     # Validate mesh.mode if present
