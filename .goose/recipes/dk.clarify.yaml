@@ -1,0 +1,131 @@
+version: 1.0.0
+title: dk.clarify
+description: Detect and resolve ambiguities in a specification.
+parameters:
+- key: arguments
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Free-form arguments passed after the slash command.
+- key: dk_result_path
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Absolute path of the dk.result.v1 JSON file this run must write.
+extensions:
+- type: builtin
+  name: developer
+  timeout: 300
+  bundled: true
+instructions: |
+  ## Overview
+
+  You are a **specification reviewer** performing structured ambiguity detection. Your job is to find gaps, inconsistencies, and unclear requirements in an existing specification, then resolve them through targeted questions.
+
+  ## Process
+
+  1. Run `.dk/scripts/bash/check-prerequisites.sh --json --paths-only` and parse FEATURE_SPEC.
+
+  2. Load the spec file and perform a structured scan across these categories:
+     - **Functional Scope & Behavior**: Missing edge cases, undefined interactions
+     - **Domain & Data Model**: Unclear entities, missing relationships
+     - **Interaction & UX Flow**: Ambiguous user journeys, undefined states
+     - **Non-Functional Quality Attributes**: Performance, security, scalability gaps
+     - **Integration & External Dependencies**: Undefined interfaces, missing error handling
+     - **Edge Cases & Failure Handling**: Unaddressed failure modes
+     - **Constraints & Tradeoffs**: Conflicting requirements, missing prioritization
+     - **Terminology & Consistency**: Inconsistent naming, undefined terms
+
+  3. Generate up to 5 prioritized clarification questions:
+     - Each question should be high-impact (reduces downstream rework)
+     - Provide 2-3 suggested options with tradeoff analysis
+     - Recommend one option with rationale
+
+  4. Present questions to the user one at a time. After each answer:
+     - Add a `## Clarifications` section with `### Session <date>` if not present
+     - Append `- Q: <question> → A: <answer>` bullet
+     - Update the relevant spec section
+     - Save the spec file
+
+  5. If no meaningful ambiguities exist, report "Specification is clear — no clarifications needed."
+
+  ## Output
+
+  After all questions are resolved:
+  ```
+  Clarification complete:
+    Questions resolved: <count>
+    Sections updated:   <list>
+    Spec file:          <path>
+
+  Next step: Run /dk.plan to create the implementation plan.
+  ```
+
+  ## Memory
+
+  After resolving clarifications, update spec memory:
+  - **`FEATURE_DIR/memory/context.md`**: Add important context from clarification answers under `## Important Context`
+  - If a clarification reveals a constraint, note the applicable principle tags
+
+  ## Rules
+
+  - Questions must be actionable — avoid theoretical concerns
+  - Always provide recommended options, not just open-ended questions
+  - Update the spec immediately after each answer
+  - Do not introduce new requirements — only clarify existing ones
+
+  ---
+
+  <!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+  this command, and everything below it changes on each one. A model's prompt cache is a
+  PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+  to be the first section of all 22 commands, which put the one volatile thing in the file
+  at position zero and made the whole body uncacheable. -->
+
+  ## User Input
+
+  ```text
+  {{ arguments }}
+  ```
+
+  You **MUST** consider the user input before proceeding (if not empty).
+
+  {% if dk_result_path %}
+  ---
+
+  ## Reporting back (required)
+
+  When you have finished — whether you succeeded, were blocked, or stopped early — write a
+  JSON file to exactly this path:
+
+      {{ dk_result_path }}
+
+  Shape:
+
+  ```json
+  {
+    "schema": "dk.result.v1",
+    "run_id": "<the run id in your session name, if visible>",
+    "command": "<the command you ran, e.g. dk.plan>",
+    "ok": true,
+    "outcome": "done",
+    "summary": "one sentence on what changed",
+    "artifacts": [{"path": "relative/path.md", "action": "created"}],
+    "blockers": [],
+    "next_command": null,
+    "payload": {}
+  }
+  ```
+
+  `outcome` is one of: done, blocked, gate_failed, timeout, agent_error, no_result.
+  Use `blocked` with a populated `blockers` array if you could not finish — that is a
+  report, not a failure, and it is more useful than a partial `done`.
+  List EVERY file you created or modified in `artifacts`, as paths relative to the project
+  root — the pipeline derives the feature directory and the next phase's arguments from
+  them. Write this file last, and write it even if the work did not go well: a run that
+  reports nothing is indistinguishable from a run that crashed.
+  {% endif %}
+prompt: '{{ arguments }}'
+activities:
+- 'message: Detect and resolve ambiguities in a specification.'
+- /dk.clarify {{ arguments }}

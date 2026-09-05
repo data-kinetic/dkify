@@ -1,0 +1,125 @@
+# Decisions
+
+> Key architectural choices that affect future work. Newest first.
+> Format: ID, title, date. Then Context, Decision, Rationale, Tags.
+> Only record decisions that a future developer or AI session needs to know about.
+
+## D001 — Telemetry payload is the scrubbed `dk.run.v1` record, no new wire schema (2026-09-03)
+
+**Context**: The exporter must validate every payload before egress (FR-009) and the
+payload must be a total whitelist (FR-005). The committed `schemas/dk.run.v1.json`
+already exists.
+**Decision**: The outbound payload IS the `dk.run.v1` document scrubbed in shape
+(fields kept/emptied/rebuilt so it still validates). `remote_hash` is not a payload
+field — it rides in the outbox meta sidecar and span attributes (schema has
+`additionalProperties: false`).
+**Rationale**: "Validated against `schemas/dk.run.v1.json`" then means exactly what it
+says; one contract, no second copy to drift. Alternative `dk.telemetry.v1` rejected as
+a divergent second contract.
+**Tags**: `[PRIVY]`, `[ZVAL]`, `[VERSN]`
+
+## D002 — Accept shallower core-ledger spans; `dk.gate` from `Run.gates` (2026-09-03)
+
+**Context**: `docs/telemetry.md`'s event→span mapping was written against the vendored
+distributor, not the core ledger; neither emits `tool_call`/`gate_end`. Spec US-8/A-3
+asked to choose between thin true spans and enriching the transcript hot path.
+**Decision**: Accept shallower spans — root `dk.run` span + one `dk.gate` span per
+`GateResult`, projected from `Run.gates`, never from transcript events. The mapping doc
+is corrected in the same change (SC-013).
+**Rationale**: A thin true tree beats a rich invented one; the hot path stays untouched.
+**Tags**: `[VERSN]`, `[PRIVY]`
+
+## D003 — Outbox + detached flush; egress never in-process (2026-09-03)
+
+**Context**: NFR-002/FR-010 — a hung telemetry endpoint must never delay, fail, or
+alter a dkify command.
+**Decision**: At command end the exporter writes `.dk/telemetry/outbox/<run_id>.json`
+(+meta sidecar) and spawns `dkify telemetry flush --quiet` detached
+(`start_new_session=True`). Backoff `1m → 5m → 30m → 2h → 12h`, 8 attempts, then
+`outbox/dead/` + one log line. `DK_TELEMETRY=0` suppresses everything including the
+spawn (SC-009).
+**Rationale**: Command latency independent of the network; delivery at-least-once but
+replay-safe via `Idempotency-Key: run_id` (harness) and a deterministic projection.
+**Tags**: `[DETCH]`, `[BRKR]`, `[IMMUT]`
+
+## D004 — Hand-rolled payload validator; `jsonschema` stays dev-only (2026-09-03)
+
+**Context**: FR-009/SC-008 require schema validation before egress, but `pyproject.toml`
+deliberately keeps `jsonschema` dev-only ("the export must not put a validator in the
+runtime dependency set").
+**Decision**: `telemetry/validate.py` implements `validate_payload()` by hand
+(precedent: `src/dkify/packs/validate.py`). Tests prove it agrees with real
+`jsonschema` against `schemas/dk.run.v1.json` on real records (dual validation).
+**Rationale**: Egress validation must run in the installed wheel, where dev deps do not
+exist. Promoting `jsonschema` to runtime deps would break the declared trade.
+**Tags**: `[ZVAL]`, `[PRIVY]`
+
+## D005 — Doctor warns (not refuses) on out-of-org remotes; DK045 explains telemetry state (2026-09-03)
+
+**Context**: Spec US-7 open question — warn vs refuse when telemetry is on for a repo
+whose git remote is outside known orgs. FR-013 also requires a plain explanation of why
+`telemetry.otlp.enabled` is false while dk-alchemy#1597 is open.
+**Decision**: New doctor code **DK045**: warn-level for out-of-org remotes (design as
+written); informational finding stating plainly why OTLP stays off until #1597. Flipping
+to refuse is a one-line change if product overrules — recorded as an open question.
+**Rationale**: The security posture is about what leaves the machine (whitelist), not
+which repo sends; refusal would block legitimate out-of-org repos.
+**Tags**: `[PRIVY]`, `[AUDIT]`
+
+## D006 — Harness events probe-gated; never built against a nonexistent sink (2026-09-03)
+
+**Context**: FR-017/SC-012 — `events.py` must merge only when the live route
+`POST /orgs/:orgId/harness/runs` exists (401, not 404). Verified 2026-09-03: it 404s.
+**Decision**: `events.py` ships unwired behind `probe_harness_runs()`; no harness events
+are emitted until the probe passes. The carbon monorepo delivers the route.
+**Rationale**: Building against a 404 sink is the exact failure the source plan forbids.
+**Tags**: `[BRKR]`, `[VERSN]`
+
+## D007 — Telemetry credentials join the existing `~/.dk/credentials.json` store (2026-09-03)
+
+**Context**: FR-015/A-4 — credentials must live outside the project directory, in a
+second store, never under `.dk/`.
+**Decision**: `src/dkify/auth.py` gains a second key namespace in `~/.dk/credentials.json`
+(0600) for the OTLP HTTP basic-auth pair; the Carbon Clerk bearer uses the existing
+profile. No new file; `DK_API_TOKEN` env still wins for CI.
+**Rationale**: One credential store with established `[NOLOG]` posture; `.dk/` is
+designed to be committed, so credentials can never sit there.
+**Tags**: `[NOLOG]`, `[PRIVY]`
+
+## D008 — Tag activations for phase7-telemetry (2026-09-03)
+
+**Context**: /dk.plan reviewed the Available tags against the spec and the actual CI
+gates (pytest only — no mypy/coverage gate, so `[TYPED]`/`[TESTE]` stay Available).
+**Decision**: Activated `[NOLOG]`, `[IMMUT]`, `[BRKR]`, `[ZVAL]`, `[AUDIT]`, `[VERSN]`;
+added two project tags — `[PRIVY]` (total-whitelist projection) and `[DETCH]`
+(out-of-process egress). Each has a named test as enforcement.
+**Rationale**: Every activated tag has a writeable CI test (tags discipline);
+`[PRIVY]`/`[DETCH]` encode constraints no starter tag covered.
+**Tags**: see Active Tags table in `tags.md`
+
+## D009 — goose result-channel fix (dkify#27) rides along in M0 (2026-09-03)
+
+**Context**: The goose integration never instructed the agent to write `dk.result.v1`,
+so headless runs recorded `result_channel: "none"` and autonomous phases could not
+chain. Telemetry's whitelist test must tolerate `none`/`sentinel` (US-9/SC-010).
+**Decision**: Commit the already-implemented fix (goose recipe `REPORTING_BLOCK` +
+`dk_result_path` param + regression test) as the feature's first change; the projection
+handles all four result channels regardless.
+**Rationale**: Same ledger surface as phase 7; small, self-contained, unblocks goose
+phases today.
+**Tags**: `[VERSN]`
+
+## D010 — Upgrade/init/doctor adoption repairs (dkify#26) precede telemetry (2026-09-03)
+
+**Context**: US-1/2/3 — real repos with an existing `.dk/` cannot adopt current dkify
+scarolding without a hand-copied backup; `--adopt` dead-ends without `config.yaml`.
+**Decision**: M1 ships before the telemetry core: `upgrade --adopt` seeds a minimal
+config + manifest (or exits with a diagnosis naming files + next command); `init
+--force` lists and backs up non-scaffold files into `.dk/.upgrade-backup/NNN/` before
+writing; doctor's adopt guidance distinguishes "pre-manifest project" from "not a dkify
+project".
+**Rationale**: Zero external dependencies, unblocks real repos today, exercises the
+scaffold test surface; source plan §5 orders it first.
+**Tags**: `[AUDIT]`, `[PRIVY]`
+
+<!-- Next ID: D011 -->

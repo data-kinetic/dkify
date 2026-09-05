@@ -1,0 +1,71 @@
+name: dkify
+ai:
+- goose
+version: 2.0.0
+branch_numbering: sequential
+profile: dev
+profile_overrides:
+  add: []
+  remove: []
+packs: []
+mesh:
+  mode: 'off'
+  tag: default
+  remote: null
+  default_remote: null
+  read_only: false
+  stale_days: 7
+  handoff_expiry_days: 30
+  session_start_hook: false
+distributor:
+  mode: 'off'
+  session_start_hook: false
+  config_path: .dk/distributor.yaml
+  prices_path: .dk/prices.yaml
+  gates_path: .dk/gates.yaml
+  telemetry_dir: .dk/telemetry
+  venv_path: .dk/distributor/.venv
+  last_bootstrapped: null
+plane:
+  enabled: false
+  orchestrator: _dk-orchestrate
+  bindings_path: .dk/plane-bindings.yaml
+  map_path: .dk/integrations/plane/map.yaml
+  base_url: https://api.plane.so/
+  auth_mode: api_key
+  api_key_env: PLANE_API_KEY
+  client_path: .dk/plane/plane-cli
+  rate_limit_per_min: 60
+  per_page: 100
+  labels:
+    ready: dk:ready
+    in_flight: dk:in-flight
+    review: dk:review
+    blocked: dk:blocked
+    delivered: dk:delivered
+    hold: dk:hold
+  state_map:
+    in_progress: In Progress
+    review: In Review
+    review_label_fallback: true
+  feature_maps_to: epic
+  stage_maps_to: cycle
+  profiles: {}
+  populate:
+    default_manifest: .dk/integrations/plane/example-populate.yaml
+  lifecycle:
+    template: .dk/templates/plane-lifecycle-template.yaml
+    stages:
+    - Initiation
+    - Validation
+    - Delivery
+    - Handoff
+  overview:
+    content_dir: _discovery/overview
+  model: sonnet
+  max_budget_usd: 10
+  max_concurrent: 2
+  distribute: auto
+  spawn_cmd: claude -p
+  poll_interval_s: 300
+  autonomy: branch-pr
