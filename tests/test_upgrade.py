@@ -236,3 +236,92 @@ def test_upgrade_is_idempotent(tmp_path, monkeypatch):
     assert r2.exit_code == 0
     # Second run should be a no-op / "already up to date"
     assert "up to date" in r2.output.lower() or "added" in r2.output.lower()
+
+
+# ---------- T010: `upgrade --adopt` over a `.dk/` with no config.yaml (FR-001 / SC-001) ----------
+
+
+def test_adopt_over_config_less_dk_seeds_minimal_config_and_manifest(tmp_path, monkeypatch):
+    """FR-001/SC-001: `--adopt` on a config-less, docs-only `.dk/` seeds a MINIMAL config
+    (name / ai / version) + manifest and writes nothing else.
+
+    The rocksteady shape: rocks have a docs-only `.dk/`, a root `CLAUDE.md`, and no root
+    `AGENTS.md`. Adopt must reach the scaffold without a hand-copied backup and without a
+    failed restore step — and it must NOT route through `init --force`, which would leave a
+    full scaffold and overwrite the user's root `CLAUDE.md`.
+    """
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    claude_md = tmp_path / "CLAUDE.md"
+    claude_md.write_text("# my existing project notes\n")
+    dk = tmp_path / ".dk"
+    (dk / "docs").mkdir(parents=True)
+    doc = dk / "docs" / "notes.md"
+    doc.write_text("existing project docs\n")
+
+    result = runner.invoke(app, ["upgrade", "--adopt"])
+    assert result.exit_code == 0, result.output
+
+    # Minimal config seeded — exactly the three keys, nothing else (no mesh/distributor/plane).
+    from dkify import __version__
+
+    cfg = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
+    assert cfg["name"] == tmp_path.name
+    assert cfg["ai"] == ["default"]
+    assert cfg["version"] == __version__
+    assert set(cfg) == {"name", "ai", "version"}, f"config must stay minimal: {sorted(cfg)}"
+
+    # Manifest seeded and valid.
+    from dkify.scaffold import manifest as mf
+
+    assert mf.load(tmp_path).state == "ok"
+
+    # Nothing else written or touched — no scaffold, no root AGENTS.md, user files intact.
+    assert claude_md.read_text() == "# my existing project notes\n"
+    assert doc.read_text() == "existing project docs\n"
+    assert not (tmp_path / "AGENTS.md").exists()
+
+    # The repo can now finish reaching the current scaffold (SC-001): a second --adopt now
+    # that config.yaml exists records what dkify would write and creates the missing scaffold
+    # files (root AGENTS.md) — but never overwrites the user's existing root CLAUDE.md or the
+    # docs-only .dk/, with no hand-copied backup and no failed restore step.
+    result = runner.invoke(app, ["upgrade", "--adopt"])
+    assert result.exit_code == 0, result.output
+    assert mf.load(tmp_path).entries, "the manifest should have recorded the scaffold"
+    assert (tmp_path / "AGENTS.md").exists(), "the scaffold includes a root AGENTS.md"
+    assert claude_md.read_text() == "# my existing project notes\n"
+    assert doc.read_text() == "existing project docs\n"
+
+
+def test_upgrade_over_config_less_dk_without_adopt_names_files_and_next_command(tmp_path, monkeypatch):
+    """FR-001: without `--adopt`, a config-less `.dk/` exits non-zero with a diagnosis that
+    names the files it saw and the next command — and never routes to `init --force`."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    (tmp_path / ".dk" / "docs").mkdir(parents=True)
+    (tmp_path / ".dk" / "docs" / "notes.md").write_text("existing\n")
+    (tmp_path / "CLAUDE.md").write_text("# mine\n")
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code != 0
+    assert "config.yaml" in result.output
+    assert "docs" in result.output          # names a file `.dk/` actually contains
+    assert "--adopt" in result.output       # names the next command
+    assert "init --force" in result.output
+    # Never routed through init --force: no scaffold written, user file untouched.
+    assert not (tmp_path / "AGENTS.md").exists()
+    assert (tmp_path / "CLAUDE.md").read_text() == "# mine\n"
+
+
+def test_adopt_does_not_write_for_config_less_dk_under_check(tmp_path, monkeypatch):
+    """`--check` promises to write nothing, even with `--adopt` on a config-less `.dk/`."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    (tmp_path / ".dk" / "docs").mkdir(parents=True)
+
+    result = runner.invoke(app, ["upgrade", "--check", "--adopt"])
+    assert result.exit_code == 1
+    assert not (tmp_path / ".dk" / "config.yaml").exists()
+    assert not (tmp_path / ".dk" / "manifest.json").exists()
+    assert not (tmp_path / "AGENTS.md").exists()

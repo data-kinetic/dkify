@@ -209,8 +209,49 @@ def run_upgrade(
 
     config_path = dk_dir / "config.yaml"
     if not config_path.exists():
-        console.print("[red].dk/config.yaml not found.[/red]")
-        raise typer.Exit(1)
+        # A `.dk/` with no `config.yaml` predates dkify's config file altogether — the
+        # "rocksteady" shape: a repo that carries a `.dk/` directory and a root `CLAUDE.md`
+        # but never had a config seeded, so there is nothing here to merge into.
+        _contents = sorted(f"{p.name}/" if p.is_dir() else p.name for p in dk_dir.iterdir())
+        if check_only:
+            # `--check` promises to write nothing, and the adopt seed below writes. Report the
+            # drift and let CI decide, exactly like every other `--check` drift path.
+            console.print(
+                f"[red].dk/config.yaml not found ({', '.join(_contents) or 'empty'})[/red] — "
+                "[cyan]dkify upgrade --adopt[/cyan] would seed a minimal config + manifest."
+            )
+            raise typer.Exit(1)
+        if not adopt:
+            # FR-001: without `--adopt`, exit non-zero with a diagnosis that names the files
+            # `.dk/` actually contains and the next command. Never route this state to
+            # `init --force` — that overwrites, and the whole point of adopt is that it does not.
+            console.print(
+                f"[red].dk/config.yaml not found.[/red]\n"
+                f"  `.dk/` currently contains: {', '.join(_contents) or '(nothing)'}\n"
+                f"  This is a dkify project that predates `.dk/config.yaml`; there is no config to upgrade.\n"
+                f"  Next step:\n"
+                f"    [cyan]dkify upgrade --adopt[/cyan]   — seeds a minimal config + manifest, writes nothing else\n"
+                f"    [cyan]dkify init --force[/cyan]        — fresh scaffold (backs up non-scaffold files first)"
+            )
+            raise typer.Exit(1)
+
+        # `--adopt` over a config-less `.dk/`: seed a minimal config + manifest and stop.
+        # Deliberately SEEDS, not merges — the normal path below adds mesh/distributor/plane/
+        # packs blocks, rewrites .gitignore and rehomes paths, none of which is "minimal" and
+        # none of which belongs in a first touch of a repo that predates config.yaml. The
+        # seeded project is not born invalid: `name`, `ai`, `version` is a config
+        # `read_config`/`doctor`/later `upgrade` all understand, and the manifest is valid.
+        _seed = {"name": project_root.name, "ai": ["default"], "version": __version__}
+        config_path.write_text(yaml.dump(_seed, default_flow_style=False, sort_keys=False))
+        mf.save(project_root, mf.load(project_root), dkify_version=__version__)
+        console.print(
+            "\n[bold]Adopted a config-less .dk/[/bold]\n"
+            "  Seeded [cyan].dk/config.yaml[/cyan] (minimal: name, ai, version) and "
+            "[cyan].dk/manifest.json[/cyan]. Nothing else was written.\n"
+            "  Run [cyan]dkify upgrade --adopt[/cyan] once more to record the scaffold, then "
+            "commit .dk/manifest.json."
+        )
+        return
 
     config = yaml.safe_load(config_path.read_text()) or {}
     agents = config.get("ai", ["claude"])
