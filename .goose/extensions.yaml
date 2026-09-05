@@ -1,0 +1,12 @@
+extensions:
+  dkify:
+    type: stdio
+    name: dkify
+    cmd: dkify
+    description: 'dkify project state: current feature, stages, tasks, graph, tags,
+      mesh.'
+    timeout: 300
+    enabled: true
+    args:
+    - mcp
+    - serve

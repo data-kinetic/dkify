@@ -1,0 +1,690 @@
+{
+  "dkify_version": "2.0.0",
+  "entries": {
+    ".dk/commands/dk.allocate.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "05a32b7a6add15275f0172ad551f6568f382f717b16e08b7df6eab9ba5207263",
+      "source": "templates/commands/dk.allocate.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.analyze.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "94c35bb40863921a6ccd2cd318e6b4f6bf5885514527fada543dab580010c137",
+      "source": "templates/commands/dk.analyze.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.auto.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c8d644bae8c884f574e7e7a39790d5e66b0af41e1abdfe1bd9838f93f015dca2",
+      "source": "templates/commands/dk.auto.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.checklist.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a9ce0015ec82626a6ac4b366db7020c233b63d381f2cff96c1d78f53d409b4e8",
+      "source": "templates/commands/dk.checklist.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.clarify.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "0c6926e26abf5a3d4c525ba67857073297de1f0caae5d0dba357272670bd0338",
+      "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.constitution.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "b6b67718f72dcc2fcc8e86b46238f3b06c06d9255e40a3d76a7580cf7113c5dc",
+      "source": "templates/commands/dk.constitution.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.debug.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e86de1d159a2c8aadc8085b6f486420e80d61354a6169a387fb39ce96900d304",
+      "source": "templates/commands/dk.debug.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.distribute.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "b7cb04f548e0783290413d27d202ff54f308ef52870ea7ea5ef7e0b1ca548596",
+      "source": "templates/commands/dk.distribute.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.graph.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "54d4a8bc579e3c7843a30ff4808bbc2d3ba470b539138eff78aec8d94a80b308",
+      "source": "templates/commands/dk.graph.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.implement.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "3223bc28f4ded8470139f643f3564c266817cba9f46c64dab0fe2149cb2d3a8b",
+      "source": "templates/commands/dk.implement.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.plan.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "882cc802ec20c2530ff7a83b3d99853f7b6d47081f8a0b8755a4f5b0774f3dc7",
+      "source": "templates/commands/dk.plan.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.specify.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "3c29297285e74c931e0cb278f8d6e59dbd2cdb9837041986a9a31642e9cf37c1",
+      "source": "templates/commands/dk.specify.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.stage.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "94bd4cb5a11442e8a8c88dc47774809941b03aca66d75996fc5ef6ba1322676a",
+      "source": "templates/commands/dk.stage.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.swarm.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "f7b5d589156bf970d1b02a9fecfc3b8fc593636031e5556565b5fc86fb858638",
+      "source": "templates/commands/dk.swarm.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.tag.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "81b848c06afa7264c71264fdf5f57f8c364994d1c452f41e379c029fe5d024f2",
+      "source": "templates/commands/dk.tag.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.tasks.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "08840029eab69ac9f570ee1699c5792672a1448706d2c8037daf819602a4b654",
+      "source": "templates/commands/dk.tasks.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.taskstoissues.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "aecb518ad8bc6e6a708b33302383746350a8b6d38a4c9415a1a0fc5dbec9ccbc",
+      "source": "templates/commands/dk.taskstoissues.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.debug/config.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "1f35455937be292bc3517452475095c6f49e3831274ec7c5082720afb116bfc0",
+      "source": "templates/commands/reference/dk.debug/config.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.debug/error-handling.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "eccc8a112b4350e19785d8e128aa71644656318acf79d56715471e9d6f184336",
+      "source": "templates/commands/reference/dk.debug/error-handling.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.debug/phase-1-recon.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2dad40891c18219e274489dc55a1a21600acb45991df9468a72fcf02b8b737b1",
+      "source": "templates/commands/reference/dk.debug/phase-1-recon.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.debug/phase-2-stories.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5ea9203e592b6073bfa98188642ce9f716fcfea9797ef6d63804ff85fa5d2d5d",
+      "source": "templates/commands/reference/dk.debug/phase-2-stories.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.debug/phase-3-testing.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "bef308174844c055789242019daa3835c26ea16f77093157e02d565b40de432f",
+      "source": "templates/commands/reference/dk.debug/phase-3-testing.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.debug/phase-4-fix-loop.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2789c19377c57aa9e76ed782a069bb60d688eda4ac1d9e4664c5f2a32c06b7b2",
+      "source": "templates/commands/reference/dk.debug/phase-4-fix-loop.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.debug/phase-5-verification.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "0bdcc56668c1eb49d89faf8b44d666c5e7b77da11d3eb73e50a8b26246076600",
+      "source": "templates/commands/reference/dk.debug/phase-5-verification.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.stage/conventions.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e086bd223065f0921e32df3eee6f73c7f3901c89255d684a29f871c987f9d7c9",
+      "source": "templates/commands/reference/dk.stage/conventions.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.stage/example.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "543fe16f085821098369ba941b05ad13e22ae1a45685ba534a2274028c4e8cf3",
+      "source": "templates/commands/reference/dk.stage/example.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/reference/dk.stage/modes.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "22bc219f6f2f5e167f4f74701ba3258d8461d7aa09733b19c8b76fe8c6eebddc",
+      "source": "templates/commands/reference/dk.stage/modes.md",
+      "version": "2.0.0"
+    },
+    ".dk/debug-e2e-config.template.json": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "9e515eddbf67ade48c8090d51ccc474a2592d1a17df3445b0632d8f938f3eb92",
+      "source": "templates/debug-e2e-config.template.json",
+      "version": "2.0.0"
+    },
+    ".dk/debug-sweep-config.template.json": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "30305805b70f5738bd5fc2e592bae12f3b341a45f700a07843903d73244916ce",
+      "source": "templates/debug-sweep-config.template.json",
+      "version": "2.0.0"
+    },
+    ".dk/dk-blk.png": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "4729fd1fc7bce675fd170f59a06e30f8f38940633d32ea39b28dfe28ff40a7bf",
+      "source": "templates/assets/dk-blk.png",
+      "version": "2.0.0"
+    },
+    ".dk/extensions.yml": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "308963855c3ac46df6fe627f46b1e0608ed5071007b985fa1fdd475041118d31",
+      "source": "templates/scaffold/extensions.yml",
+      "version": "2.0.0"
+    },
+    ".dk/gates.yaml": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "cbf646bcadbe5ead7653164ea73aa3776691af537ccc2409b18a6d97653f78fc",
+      "source": "templates/scaffold/gates.yaml",
+      "version": "2.0.0"
+    },
+    ".dk/make/common.mk": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "19780d2d9906a8d0fe505287c63c85f59e7c9db73923c548aea8c01877a3cd25",
+      "source": "templates/scaffold-make/common.mk",
+      "version": "2.0.0"
+    },
+    ".dk/make/suites.mk": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "267fb05bf93d47652aea5d2f03f3cc1f0b9c8240949ed1ac0f33c3cba45af51d",
+      "source": "templates/scaffold-make/suites.mk",
+      "version": "2.0.0"
+    },
+    ".dk/memory/attribution.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "8f0e44ca368df52ba8b5eb519d7653ad4e510afe2548dfddf97bec5abdfe4016",
+      "source": "templates/scaffold/attribution.md",
+      "version": "2.0.0"
+    },
+    ".dk/memory/decisions.md": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "33aed3c5de550fe8a0d434cb6dc67982cd5bebddd5e3791bad85e9f8348a127e",
+      "source": "templates/scaffold/decisions.md",
+      "version": "2.0.0"
+    },
+    ".dk/memory/issue-label-system.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "8bdab3952fde5349eccd21783c6c17fdea7bb4a284bf646deeddda74ce00eeb9",
+      "source": "templates/scaffold/issue-label-system.md",
+      "version": "2.0.0"
+    },
+    ".dk/memory/lessons.md": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "92abb2a5f7f2625f86df5ad7490ca6f1d259657eb2b09ce90476a0f63ce8b867",
+      "source": "templates/scaffold/lessons.md",
+      "version": "2.0.0"
+    },
+    ".dk/memory/mesh.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "0183d8c4bae7b2fa274ceb6bda340bb157c8b388325403928a51e87f01d675a7",
+      "source": "templates/scaffold/mesh.md",
+      "version": "2.0.0"
+    },
+    ".dk/memory/plane.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "09556d90a95a8b3e15573344057586a26ee837a789eff076b1fb423f63577363",
+      "source": "templates/scaffold/plane.md",
+      "version": "2.0.0"
+    },
+    ".dk/memory/principles.md": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "8671d57f9f13691228f654a55a519c732a44bd201dca89303baeeed3b4c1e130",
+      "source": "templates/scaffold/principles.md",
+      "version": "2.0.0"
+    },
+    ".dk/memory/stack.md": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "ec25f2721253b8d4b9d565eb37799b934330a49c3de05c95d28b215ad32c41e8",
+      "source": "templates/scaffold/stack.md",
+      "version": "2.0.0"
+    },
+    ".dk/memory/tags.md": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "7ce108a002f4abf3635e504a8f29e0eb5720d304359170e9582dd25182908980",
+      "source": "templates/scaffold/tags.md",
+      "version": "2.0.0"
+    },
+    ".dk/models.yaml": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "7cca4a91493c335c6d603c6a0ebc576b020dd38123be487a9a5a623245a0ecbb",
+      "source": "dkify.agents.models:DEFAULT_MODELS",
+      "version": "2.0.0"
+    },
+    ".dk/pipelines/auto.yaml": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "b81f1b37128765ad7bdc307fa36fdc4b12dd8eadbbdb7d0c9dbc660ffb6a53a8",
+      "source": "templates/scaffold/pipelines/auto.yaml",
+      "version": "2.0.0"
+    },
+    ".dk/plane-bindings.yaml": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "cb79f4222ba2bbdb8e6dfc9156bd64cac7a5946a3a3d5b0471c20cb957486f00",
+      "source": "templates/scaffold/plane-bindings.yaml",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/check-prerequisites.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5cc631f04f816cd3c965cebc0d670a6bde77ff0a0a5e721c680412f027b50135",
+      "source": "templates/scripts/check-prerequisites.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/common.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "4a79c08282dc700ab7cfbd40c936e3376420fefafe03f992807392ef31782549",
+      "source": "templates/scripts/common.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/create-new-feature.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a875c1ab47a600b29e6b43572086c2b773b4c387a56f6360170947afa4d599a3",
+      "source": "templates/scripts/create-new-feature.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/distributor-bootstrap.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a92a2ade9f08a78c8b4c3085c1225c3495cb89af978930326e6c739b01bd1bb6",
+      "source": "templates/scripts/distributor-bootstrap.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/distributor-status-brief.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "de80b657d304b6798fbb530c6e6fcadb2d8dafb92eb0a2da69a24474ffcc7fc2",
+      "source": "templates/scripts/distributor-status-brief.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/mesh-git-sync.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "33be7a72a721d2dd84e2ac6ae58e74b9291bb62026bfce5d490f23cfd37014a6",
+      "source": "templates/scripts/mesh-git-sync.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/mesh-status-brief.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "b8a043d9bda1be122b8d1929791dae3b5cb2f8a0479d85881550217e72b3d153",
+      "source": "templates/scripts/mesh-status-brief.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/plane-bootstrap.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "3b8c0bae1bda302d4bfaa62b37fd66438a9b1933631e424819aff32142033365",
+      "source": "templates/scripts/plane-bootstrap.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/read-stage-status.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "1870af5627fb402e5c91dc20ec6df50eda43e2bb5160d1db1f65a6f6780d2c3f",
+      "source": "templates/scripts/read-stage-status.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/setup-plan.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "15125a758e9e7ca14671a04492dc1147cbbbf6a42ae752584d6ec89a169eba40",
+      "source": "templates/scripts/setup-plan.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/setup-runtime.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "ac0846158be1fc5f51e52322ff9cae813f286db75656fbc88cb8adf7ee39d22f",
+      "source": "templates/scripts/setup-runtime.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/update-agent-context.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "0e74ced3f6378fb8dc00a9a31dd4318b858d2b9a8d34aa2eafc0806c72a8668f",
+      "source": "templates/scripts/update-agent-context.sh",
+      "version": "2.0.0"
+    },
+    ".dk/scripts/bash/verify-feature-dir.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c99be0eaf5bf187924e05bab8b6496409043b2c10f28da1d1b47d3f7a268547a",
+      "source": "templates/scripts/verify-feature-dir.sh",
+      "version": "2.0.0"
+    },
+    ".dk/tags.yaml": {
+      "class": "seeded",
+      "owner": "core",
+      "sha256": "806f67ccf159688fbc9c14e3fcd9ad93b4a2143ec521b924d906b66001694a16",
+      "source": "templates/scaffold/tags.yaml",
+      "version": "2.0.0"
+    },
+    ".dk/templates/agent-file-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "393eb9fbb1a82c82703456561a3b491fe9f6183834f94b83fd0246b4b02da9b7",
+      "source": "templates/scaffold/agent-file-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/bug-report-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e104eb2606e2f0893e20022075072b2892e204076a9db3d0cceacb058111224c",
+      "source": "templates/scaffold/bug-report-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/checklist-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "505c16f34d222e57cd899d80be4f732289fcb0a57492470efd94230e09d14837",
+      "source": "templates/scaffold/checklist-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/constitution-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "285cbc1dd2964ded24d268dc8a32d8168bc48d47cb5520c6042220f05dc214cc",
+      "source": "templates/scaffold/constitution-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/contract-api-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "632ac660c0a787a2efaddc3ebc7a899fa6cda9d52a82f02990554357412770e3",
+      "source": "templates/scaffold/contract-api-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/contract-schema-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "df50ceb992fa55d1e326507e252a1eb397a58ac272d8a09d6663f0fdffc9a78c",
+      "source": "templates/scaffold/contract-schema-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/contract-webhook-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "fabb1b5cc58aef5b1be0a7e81dc9b3edb253bb3627968cc9d6f75759e37cad80",
+      "source": "templates/scaffold/contract-webhook-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/example-stage-status.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "fe7f86e326a8573920715ade5d0ed71bb41470169e5bb1abe5b0ac28adaac00c",
+      "source": "templates/scaffold/example-stage-status.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/gate-vocabulary.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "d6aa1fbf84cc15b92beb1be61a047cd79ed421b0974e2c6470bc6e08622abfce",
+      "source": "templates/scaffold/gate-vocabulary.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/plan-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "eedf5e3b5d7b237cd4de131c5023d77a0e4748f6a75604db23de00b90010e3ca",
+      "source": "templates/scaffold/plan-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/spec-context-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "fb70e1c983be3358c148aaee1d325d896a83f0fff7619902aed0ba3484cd2054",
+      "source": "templates/scaffold/spec-context-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/spec-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "351b0816e910b151a74fdbb0277404b4839447eb1de5a4ca05be7dce269b34ef",
+      "source": "templates/scaffold/spec-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/stage-status-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "b41c133ad48fc4c37b53914eb6cff6bc59fa18ee52e057250b2611b0fba01d74",
+      "source": "templates/scaffold/stage-status-template.md",
+      "version": "2.0.0"
+    },
+    ".dk/templates/tasks-template.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "d45b04c132b95f55fa657e6881a6c7d2e6d96d9cc45448c7e78e17970f777dfc",
+      "source": "templates/scaffold/tasks-template.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.allocate.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2c108e2d34849d00d8009c9af3d55764087f9c3e4f6c2c8bc6ab6d71cf54d782",
+      "source": "templates/commands/dk.allocate.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.analyze.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a01796fc583a18044096acbda58f681dc788ed25e7350097bfdbe6c953dfd3bd",
+      "source": "templates/commands/dk.analyze.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.auto.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "f030935f1b3bd7e386857bad79fd7b8de10fcdfe68456b5b050e96f3d8f0c2b8",
+      "source": "templates/commands/dk.auto.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.checklist.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e9c3dd6c94721800f1a082776f801c0c06f8b4f17f01009304e73abf0ca4aee3",
+      "source": "templates/commands/dk.checklist.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.clarify.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "6b377fd239e4bd8a71e7aa9c6e51f7d175c143876091b241f07564df908e2dc7",
+      "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.constitution.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "74071e14a2e3d2cdea77219f6649cc58ce234d5a83876ad2bb2aef5684affff7",
+      "source": "templates/commands/dk.constitution.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.debug.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c8daac9a420c7b6603455a12f48c7c5887dc3ff2c16edc7390831ae607c87fa8",
+      "source": "templates/commands/dk.debug.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.distribute.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "efe9142ad0834db42c59b25f9e0672d08ee044a9ecba3fcb936193fd2d7596b4",
+      "source": "templates/commands/dk.distribute.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.graph.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "4fe4501c568df6a39329a74b7cf591ad424e44bcede08cb243e95c9138315de1",
+      "source": "templates/commands/dk.graph.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.implement.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "6b5334590e6dc9f8dba3a875c1387f19e82999895b84ef76cb557b9f74518a40",
+      "source": "templates/commands/dk.implement.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.plan.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "65f98b7018e2c4c1309d7e8e5ddf61ff0a49d56d475587fa12b6cdc858c385a7",
+      "source": "templates/commands/dk.plan.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.specify.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "f6804b8101f12d06379cc7217576953db6016245103fa4bfe11f97e3c809d73b",
+      "source": "templates/commands/dk.specify.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.stage.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "606cc5602e167c1b276d363674d3f38d6b7ec2b029edd03e2aa5ba8247e369b6",
+      "source": "templates/commands/dk.stage.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.swarm.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "553ba074d9a2c317099fd0faaab8d6b80be1c458f860e8bdc2b4373893641005",
+      "source": "templates/commands/dk.swarm.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.tag.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "739c646bfedb771df1ffd0453e36e73133e42335f54405ea428d015fd4e69369",
+      "source": "templates/commands/dk.tag.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.tasks.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "957858457ecf1b75793ee8272b47cb4144d3ea7130d5238c84cc6127dedf7b5f",
+      "source": "templates/commands/dk.tasks.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.taskstoissues.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e4537c014ecd0672432283a4f10a05a7cbf0b59fa5ad5a2723a20a7cdf87c599",
+      "source": "templates/commands/dk.taskstoissues.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/lessons-learned.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c2625d49cb14d58edfddbdf00efb8590cfdc45c29b844652453b31a84f6bfb7a",
+      "source": "integrations.base:SHARED_SKILLS:lessons-learned",
+      "version": "2.0.0"
+    },
+    ".goosehints": {
+      "agent": "goose",
+      "class": "merge",
+      "owner": "core",
+      "sha256": "59a7472869da0dfa7bde4b7477ad4854f66a7b824adee8b7354f4795555b1d2b",
+      "source": "dkify.scaffold.context:render_generated_block",
+      "version": "2.0.0"
+    },
+    "AGENTS.md": {
+      "class": "merge",
+      "owner": "core",
+      "sha256": "59a7472869da0dfa7bde4b7477ad4854f66a7b824adee8b7354f4795555b1d2b",
+      "source": "dkify.scaffold.context:render_generated_block",
+      "version": "2.0.0"
+    },
+    "Makefile": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "772935e03fb4441c573c0e5b3386c49ebb213d41d038ef9fdbc64f47319b4ce2",
+      "source": "templates/scaffold-make/Makefile",
+      "version": "2.0.0"
+    }
+  },
+  "schema": 1
+}

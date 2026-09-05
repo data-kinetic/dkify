@@ -1,0 +1,89 @@
+name: ci
+
+# Runs on every pull request, and on pushes to the default branch so a bad merge is visible
+# immediately.
+#
+# WHAT THIS CAN AND CANNOT CHECK. A pack's harness reads local stores, a local Postgres and
+# external APIs, none of which exist on a runner — so CI verifies the *code*, and whatever
+# scheduled job you run against real data verifies the *data* where the data lives. Splitting
+# them is deliberate: a CI job that cannot reach the store would have to stub it, and a gate
+# running against a stub is a gate that passes.
+#
+# WHY `make test` AND NOT pytest. The job this was generalised from pinned `working-directory`
+# to one pack's runtime and ran `python -m pytest -q` there. That was one of seven suites. The
+# other six were never collected on any runner, and the check mark on the PR said otherwise. So
+# it builds the same venv DK_VENV names and runs the same `make test` a developer runs, rather
+# than reaching the tests by a private route of its own. A second route is a second thing that
+# can be right while the documented one is broken, and the documented one is the one people
+# trust.
+#
+# `make test` also brings its own two guards: `lint-make` fails on a target defined in two
+# .dk/make files (make only warns, and a shadowed target silently stops running), and
+# `lint-suites` fails when a tests/ directory exists on disk with no registered runner. That
+# second one is what stops the defect above coming back with the next pack.
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Built at the path DK_VENV already names, rather than overriding DK_VENV to point at
+      # the runner's system python. `make test` then runs here byte-for-byte as it runs on a
+      # laptop — same interpreter variable, same recipe, same suites.
+      - name: Build the one runtime venv
+        run: bash .dk/scripts/bash/setup-runtime.sh
+
+      - name: Test — every suite
+        run: make test
+
+      # The tag gate. The generated CI used to contain ZERO tag references, while
+      # `.dk/memory/tags.md` opened with "Tags are enforced at CI" — a claim nothing
+      # anywhere made true. `dkify tag check` runs what each active tag declares and
+      # exits non-zero on an `error`-severity failure.
+      - name: Principle tags
+        run: dkify tag check --severity error
+
+      # A gate that cannot fail is not a gate. `lint-suites` is the one guard whose failure
+      # mode is universal (a test directory nothing runs), so it is asserted directly: plant a
+      # suite with no registration and require a non-zero exit. Packs with their own negative
+      # gates should add a step of their own here.
+      - name: The suite guard still refuses an unregistered suite
+        run: |
+          set +e
+          mkdir -p .dk/packs/__ci_probe__/runtime/tests
+          make lint-suites >/dev/null 2>&1
+          code=$?
+          rm -rf .dk/packs/__ci_probe__
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "::error::lint-suites passed with an unregistered test directory on disk." \
+                 "That guard is what stops a whole suite going unrun while the build stays green."
+            exit 1
+          fi
+          echo "lint-suites correctly refused (exit $code)"
+
+      - name: No secrets in the tree
+        run: |
+          # Narrow on purpose: a broad grep over a repo full of identifiers matches constantly,
+          # and a check that cries wolf gets skipped. These are the shapes that are always a
+          # credential.
+          if git grep -nE '(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)' \
+               -- . ':(exclude).github/workflows/ci.yml'; then
+            echo "::error::a credential-shaped string is committed"
+            exit 1
+          fi
+          if git ls-files --error-unmatch .env.local >/dev/null 2>&1; then
+            echo "::error::.env.local is tracked — it holds real values; .env.example is the template"
+            exit 1
+          fi
+          echo "no credential-shaped strings, and .env.local is untracked"

@@ -1,0 +1,147 @@
+version: 1.0.0
+title: dk.auto
+description: 'Autonomously run the full DK pipeline (specify → clarify → plan → tasks
+  → graph → analyze) from a brief, making every decision without user input. Resumable:
+  a session that dies mid-run continues from the phase boundary.'
+parameters:
+- key: arguments
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Free-form arguments passed after the slash command.
+- key: dk_result_path
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Absolute path of the dk.result.v1 JSON file this run must write.
+extensions:
+- type: builtin
+  name: developer
+  timeout: 300
+  bundled: true
+instructions: |
+  ## Principles
+
+  Read `.dk/memory/principles.md` before acting. All output must honor the project's
+  principles: **simple, complete, senior**.
+
+  ## Overview
+
+  You are a **pipeline operator**. You do not run the phases yourself — `dkify auto` does,
+  and each phase it runs is a real headless invocation of the real command. Your job is to
+  start it, read what it reports, and act on what failed.
+
+  **This command used to be a 12KB prompt with copies of `/dk.specify`, `/dk.clarify`,
+  `/dk.plan`, `/dk.tasks` and `/dk.analyze` inlined into it.** Three things followed from
+  that shape, none of them fixable by editing the prompt:
+
+  - A fix to `dk.plan.md` never reached this command, because it was reading its own stale
+    copy rather than the canonical body.
+  - There was no point at which a run *returned* from a phase, so there was nothing to
+    checkpoint and nothing to resume.
+  - The audit trail was held in memory and written "at the very end", so a session that
+    died at phase four had produced four phases of artifacts and no record of it.
+
+  ## Process
+
+  1. **Start it.**
+
+     ```bash
+     dkify auto run "<the brief from ## User Input>"   # a file path, or a description
+     ```
+
+     Add `--agent`, `--model <alias>` or `--budget <usd>` when the user asked for them.
+     `--dry-run` prints the phase list and spends nothing.
+
+  2. **Read the phase table.** Each row is a real run with a ledger id. Report it as given;
+     do not restate outcomes in your own words.
+
+  3. **If a phase failed**, the run stops there when its `on_fail` is `abort`. Read the
+     failing phase's record, fix the cause, and continue from the boundary:
+
+     ```bash
+     dkify auto status <run_id>           # what got done, what remains
+     dkify auto resume <run_id>           # continue from the first incomplete phase
+     ```
+
+     A resume does **not** re-run `/dk.specify`: that phase creates a numbered feature
+     directory and a branch, and its `guard: feature_absent` is checked against the ledger.
+
+  4. **When it completes**, report the feature directory and hand off:
+     `/dk.stage init` for a large task list, `/dk.implement` for a small one.
+
+  ## Changing what the pipeline does
+
+  The phases are declared in `.dk/pipelines/auto.yaml`, not in this file. Add a phase,
+  change an `on_fail`, or reorder there — `dkify auto show` prints the current declaration.
+
+  ## Rules
+
+  - **Never re-implement a phase inline.** If `/dk.plan` needs to change, change
+    `.dk/commands/dk.plan.md`. That is the whole reason this command no longer carries a
+    copy of it.
+  - **Never run `create-new-feature.sh` yourself.** It increments the feature number and
+    cuts a branch unconditionally. `dkify auto` guards it; you would not.
+  - **Never report a phase as done that the table says failed.** The ledger is the record.
+  - **Report a `blocked` phase as blocked**, not as a failure. A command that stopped and
+    said why has done something more useful than one that produced a partial result.
+
+  ## Output
+
+  The phase table, the run id, and one line naming the next command to run.
+
+  ---
+
+  <!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+  this command, and everything below it changes on each one. A model's prompt cache is a
+  PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+  to be the first section of all 22 commands, which put the one volatile thing in the file
+  at position zero and made the whole body uncacheable. -->
+
+  ## User Input
+
+  ```text
+  {{ arguments }}
+  ```
+
+  {% if dk_result_path %}
+  ---
+
+  ## Reporting back (required)
+
+  When you have finished — whether you succeeded, were blocked, or stopped early — write a
+  JSON file to exactly this path:
+
+      {{ dk_result_path }}
+
+  Shape:
+
+  ```json
+  {
+    "schema": "dk.result.v1",
+    "run_id": "<the run id in your session name, if visible>",
+    "command": "<the command you ran, e.g. dk.plan>",
+    "ok": true,
+    "outcome": "done",
+    "summary": "one sentence on what changed",
+    "artifacts": [{"path": "relative/path.md", "action": "created"}],
+    "blockers": [],
+    "next_command": null,
+    "payload": {}
+  }
+  ```
+
+  `outcome` is one of: done, blocked, gate_failed, timeout, agent_error, no_result.
+  Use `blocked` with a populated `blockers` array if you could not finish — that is a
+  report, not a failure, and it is more useful than a partial `done`.
+  List EVERY file you created or modified in `artifacts`, as paths relative to the project
+  root — the pipeline derives the feature directory and the next phase's arguments from
+  them. Write this file last, and write it even if the work did not go well: a run that
+  reports nothing is indistinguishable from a run that crashed.
+  {% endif %}
+prompt: '{{ arguments }}'
+activities:
+- 'message: Autonomously run the full DK pipeline (specify → clarify → plan → tasks
+  → graph → analyze) from a brief, making every decision without user input. Resumable:
+  a session that dies mid-run continues from the phase boundary.'
+- /dk.auto {{ arguments }}

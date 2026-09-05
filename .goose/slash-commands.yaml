@@ -1,0 +1,43 @@
+# dk slash commands for goose.
+# Merge this `slash_commands:` block into ~/.config/goose/config.yaml
+# to invoke the dk recipes as /dk.* commands in any goose session.
+# (Paths are absolute for this project; regenerate after `dkify upgrade`.)
+slash_commands:
+- command: dk.allocate
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.allocate.yaml
+- command: dk.analyze
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.analyze.yaml
+- command: dk.auto
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.auto.yaml
+- command: dk.checklist
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.checklist.yaml
+- command: dk.clarify
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.clarify.yaml
+- command: dk.constitution
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.constitution.yaml
+- command: dk.debug
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.debug.yaml
+- command: dk.distribute
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.distribute.yaml
+- command: dk.graph
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.graph.yaml
+- command: dk.implement
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.implement.yaml
+- command: dk.plan
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.plan.yaml
+- command: dk.specify
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.specify.yaml
+- command: dk.stage
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.stage.yaml
+- command: dk.status
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.status.yaml
+- command: dk.swarm
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.swarm.yaml
+- command: dk.tag
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.tag.yaml
+- command: dk.tasks
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.tasks.yaml
+- command: dk.taskstoissues
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.taskstoissues.yaml
+- command: lessons-learned
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/lessons-learned.yaml

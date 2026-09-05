@@ -1,7 +1,7 @@
 # Telemetry
 
-**Off by default, and currently not shippable.** This documents the design and says
-plainly why it is not switched on.
+**Off by default, and not shippable end-to-end until the OTLP tenancy partition
+lands.** This documents the design and says plainly why it is not switched on.
 
 ## Why it is not on
 
@@ -17,13 +17,13 @@ would write into one un-partitioned tenant, through a credential everyone shares
 
 dkify runs on client work. That is not a thing to hand to an external user.
 
-Tracked as **data-kinetic/dk-alchemy#1597**. Until it lands there is no exporter to
-switch on: `src/dkify/telemetry/` does not exist. When it does, `telemetry.otlp.enabled`
-defaults to `false` and `doctor` will say why.
+Tracked as **data-kinetic/dk-alchemy#1597**. Until it lands, `telemetry.otlp.enabled`
+stays `false` and `doctor` says why — the exporter architecture is
+partition-independent, so what does not need the partition (the projection, validation
+and span derivation) is pure, offline, and ships regardless.
 
-Picking this up? Read **[handover-phase-7.md](handover-phase-7.md)** first — it records
-what is actually on disk versus what this document describes, and two findings that change
-the plan.
+Picking this up? The two findings that shaped this design are in
+**[handover-phase-7.md](handover-phase-7.md)**.
 
 ## What it would send
 
@@ -31,17 +31,26 @@ A **projection of records that already exist** — the run ledger under `.dk/run
 new instrumentation. The exporter is a pure function of files already on disk, so an
 offline run is recoverable later and the executor's hot path is untouched.
 
-```
-dk.pipeline                 dk.command, dk.feature, dk.project, dk.agent
-├─ dk.stage                 specify | clarify | plan | tasks | analyze | implement
-│  └─ dk.task               dk.task.id, dk.task.kind
-│     ├─ dk.model           gen_ai.system, gen_ai.usage.{input,output}_tokens
-│     ├─ dk.tool  ├─ dk.gate  ├─ dk.review  └─ dk.commit
-└─ dk.worktree / dk.merge   swarm waves
-```
+The core ledger emits exactly four events — `run_start | run_end | exception | timeout` —
+and spans are derived from the run record, never from a transcript event log:
 
-Metrics: `dk.run.duration`, `dk.tokens{kind}`, `dk.cost.usd{stale}`, `dk.gate.result`,
-`dk.review.score`, `dk.task.attempts`, `dk.context.tokens`.
+| Event | Span | Derived from |
+|-------|------|--------------|
+| `run_start` / `run_end` | `dk.run` (root) | the run ledger record |
+| `exception` / `timeout` | `dk.run` | the record's `outcome`, not a transcript event |
+| gate passed / failed | `dk.gate` | `Run.gates[*]` — one span per gate result |
+
+| Span | Kind | Attributes (all whitelisted) |
+|------|------|------------------------------|
+| `dk.run` | ROOT | `dk.run_id`, `dk.command`, `dk.kind`, `dk.outcome`, `dk.agent`, `dk.model_alias`, `dk.model_id`, `dk.feature`, `dk.task_id`, `dk.result_channel`, `dk.repo.remote_hash`, `gen_ai.usage.{input,output}_tokens`, `dk.cost.estimate_usd`, `dk.cost.actual_usd`, `dk.cost.stale`, `dk.files_touched.count` (a **count**, never paths), `dk.turns` |
+| `dk.gate` | SPAN | `dk.gate.name`, `dk.gate.command`, `dk.gate.exit_code`, `dk.gate.passed`, `dk.gate.elapsed_ms` |
+
+The ledger's event vocabulary is exactly those four events — no other event names are
+projected into spans. Gate spans come from the run's own gate results, so a run whose
+transcript is only `run_start` → `run_end` still yields every `dk.gate` span.
+
+Metrics: `dk.run.duration`, `dk.tokens{kind}`, `dk.cost.usd{estimate,actual,stale}`,
+`dk.gate.result`, `dk.result_channel`.
 
 ## What it would never send
 
@@ -93,9 +102,10 @@ wrong tenant by accident.
 
 ## Auditing
 
-`.dk/telemetry/sent.jsonl` records `{ts, kind, run_id, bytes, endpoint, http_status}` per
-export. `dkify telemetry audit --run <id>` re-renders what was sent from the deterministic
-projection — there is no second copy to go stale.
+`.dk/telemetry/sent.jsonl` records `{ts, kind, run_id, payload_sha256, bytes, endpoint,
+http_status}` per export — append-only, never rewritten. `dkify telemetry audit <run_id>`
+re-renders what was sent from the deterministic projection and compares it against the
+recorded sha — there is no second copy to go stale.
 
 `dkify telemetry preview <run_id>` works **before** enabling anything.
 
@@ -111,5 +121,8 @@ hang a command. That is a hard rule, not a target.
 |---|---|
 | design | complete |
 | run ledger it projects from | **shipped** — `.dk/runs/`, since phase 2 |
-| exporter | not written |
-| blocker | dk-alchemy#1597 |
+| projection core (scrub → validate → spans) | **shipped** with this feature — pure, offline, consent-gate independent |
+| exporter | part of this feature — outbox + detached flush, **off by default** |
+| OTLP egress | **off** — `telemetry.otlp.enabled: false` until dk-alchemy#1597 lands |
+| harness events | **off** — merge-gated on a live 401-not-404 probe of the harness-runs route |
+| blocker | dk-alchemy#1597 (one shared OTLP tenant) |
