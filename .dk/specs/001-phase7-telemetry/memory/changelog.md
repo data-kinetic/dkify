@@ -15,3 +15,14 @@
 
 ## Session 2026-09-03T14:45:00Z — feature created
 - Feature created: phase7-telemetry
+
+## Session 2026-09-05T18:46:00Z — Stage 1 closed (PR #29 merged e08fa99)
+- Stage 1 — Pure projection core + #27 ride-along — passed gate `code-only-safe`
+  (full suite 1431 passed / 11 skipped; telemetry disabled by default)
+- T001-T009 ✅ (T001/T002 had landed on `main` as f348aae; T003-T009 via swarm
+  2026-09-05T16-05-42Z, 7 workers / 3 waves / 0 conflicts)
+- Deferred: none
+- Caveat: T006 no-op worker (B001) — `validate_payload()` recovered inside T009; see
+  blockers.md + lessons.md
+- Decisions: D011 (track operating `.dk/` state), D012 (T006 recovery)
+- Prod state: no runtime state changed

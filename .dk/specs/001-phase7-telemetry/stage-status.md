@@ -1,27 +1,27 @@
-# Feature 001-phase7-telemetry — Stage Status (as of 2026-09-03)
+# Feature 001-phase7-telemetry — Stage Status (as of 2026-09-05)
 
 **Branch**: feature/001-phase7-telemetry
 **Feature dir**: .dk/specs/001-phase7-telemetry/
-**Pipeline state**: init
-**Current stage pointer**: Stage 1
-**Last updated by**: /dk.swarm 2026-09-05T17:05Z (Stage 1 merged; T006 caveat B001)
+**Pipeline state**: in-progress
+**Current stage pointer**: Stage 2
+**Last updated by**: /dk.stage close 2026-09-05T19:05Z (Stage 1 closed: PR #29 merged e08fa99)
 
 ## Dashboard
 
-Stage 1 ⏳  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 ---
 
-## Stage 1 — Pure projection core + #27 ride-along ⏳
+## Stage 1 — Pure projection core + #27 ride-along ✅
 
 **Entry gate**: feature branch created and tasks.md generated (M0 already landed on `main` as f348aae, 2026-09-03)
 **Exit gate type**: code-only-safe
 **Exit gate**: code compiles + unit tests pass + fallback-safe (telemetry disabled by default) + PR merged
 **Task range**: T001-T009
 **Delegated via**: /dk.swarm (Wave B: T004-T008 fan out after T003)
-**PR**: not opened
+**PR**: #29 merged → `main` as e08fa99 (2026-09-05)
 
 - ✅ T001 — Verify the baseline: full suite green (1376 passed / 11 skipped / 1 known environment-only failure) and working tree contains the goose fix — *done 2026-09-03: baseline per plan.md §Verified Baseline; goose/agent-runtime suites re-verified 63 passed (same 1 env-only failure)*
 - ✅ T002 — Commit the goose #27 ride-along (REPORTING_BLOCK, RESULT_PATH_PARAM + regression test) with Dkify identity; commit only the #27 change — *done 2026-09-03: landed on `main` as f348aae, pushed; `src/dkify/agents/goose.py`, `tests/test_goose.py` only*
@@ -123,14 +123,13 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 | Change | Where | Reversal |
 |---|---|---|
-
-(Populated as each stage closes. Empty until Stage 1 closes.)
+| no runtime state changed | — | — |
 
 ---
 
 ## New decisions by stage
 
-- (Populated as each stage closes with any new D-numbered entries from .dk/memory/decisions.md)
+- **Stage 1** — D011 (track operating `.dk/` state; stop blanket-ignoring it), D012 (T006 no-op worker recovered inside T009 — B001)
 
 ---
 
@@ -146,4 +145,4 @@ gate itself.)
 
 ## Next action
 
-Run /dk.stage close — Stage 1's task range is fully ✅ (T001–T009; the swarm merged cleanly 2026-09-05 and the full suite gate is green: 1431 passed / 11 skipped). Note the B001/T006 caveat above before closing. If a PR for Stage 1 is required before close, open `feature/001-phase7-telemetry → main` first.
+Run `/dk.stage exec` to start Stage 2 (Scaffold repairs — dkify#26: T010-T014).

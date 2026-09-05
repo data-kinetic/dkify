@@ -122,4 +122,37 @@ project".
 scaffold test surface; source plan §5 orders it first.
 **Tags**: `[AUDIT]`, `[PRIVY]`
 
-<!-- Next ID: D011 -->
+## D011 — Track the operating `.dk/` state; stop blanket-ignoring it (2026-09-05)
+
+**Context**: A blanket `.gitignore` entry excluded the entire `.dk/` tree, and nothing
+under it was tracked (`git ls-files .dk/` → 0). A `dk.swarm` worker runs in a git
+worktree — a clean checkout of HEAD — so it had no `.dk/commands/*.md` to resolve, no
+specs, no memory, no scripts, and every worker failed at dispatch with "command file
+missing".
+**Decision**: Remove the blanket `.dk/` ignore; keep the scaffold's specific
+`GITIGNORE_ENTRIES` (`.dk/runs/`, `.dk/graph/`, `.dk/telemetry/`, venvs, caches,
+credentials — genuinely local/derived state). Track the operating state — `commands/`
+`specs/` `memory/` `scripts/` `templates/` `make/` `pipelines/`, `config.yaml`
+`gates.yaml` `models.yaml` `tags.yaml` `extensions.yml` `manifest.json` `github-ci.yml`,
+and the generated agent-context files (`AGENTS.md`, `.goosehints`, `.goose/`).
+**Rationale**: Swarm worktrees and CI both need the operating state present in HEAD;
+CI's own upgrade test already treats these paths as committed files (`V1_ONLY`). Tracking
+specs/tasks/stage-status is also required for the stage close contract (PRs must contain
+them).
+**Tags**: `[SCAF]`, `[SWRM]`
+
+## D012 — T006 no-op swarm worker recovered inside T009 (B001) (2026-09-05)
+
+**Context**: T006's swarm worker (run 2026-09-05T16-21-04Z) was recorded `outcome: done`
+with zero artifacts — no commit, no files touched, `result_channel: none` — and the wave
+table showed it ✓ (a no-op branch merges cleanly). T009 declared `[needs:T004,T006]` and
+found `validate_payload()` absent.
+**Decision**: Recover T006's work inside T009's worker — implement `validate_payload()`
+per the pinned contract with the dual-validation proof — rather than re-running T006.
+Recorded as blocker B001; ledger attribution for `validate.py`/`test_telemetry_schema.py`
+lands in T009's commit.
+**Rationale**: Kept the stage unblocked and the tree green with one recovery; the
+attribution anomaly is explicit and tracked.
+**Tags**: `[SWRM]`, `[VERIF]`
+
+<!-- Next ID: D013 -->
