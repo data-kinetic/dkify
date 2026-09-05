@@ -151,16 +151,37 @@ def collect(project_root: Path) -> list[Finding]:
         )
     else:
         if m.state == "absent":
-            findings.append(
-                Finding(
-                    "warn",
-                    "DK004",
-                    "no .dk/manifest.json",
-                    "Without it dkify cannot tell its own output from your edits, so it will "
-                    "refuse to refresh anything.",
-                    "dkify upgrade --adopt   # writes no files; then commit .dk/manifest.json",
+            if config_path.exists():
+                # FR-003: config.yaml present, manifest absent — a project scaffolded before
+                # the manifest existed (or a clone of one). Adopt applies cleanly: it records
+                # a baseline and writes no other files.
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK004",
+                        "no .dk/manifest.json",
+                        "Pre-manifest dkify project: .dk/config.yaml is here but predates "
+                        "the manifest, so dkify cannot tell its own output from your edits "
+                        "and will refuse to refresh anything.",
+                        "dkify upgrade --adopt   # writes no files; then commit .dk/manifest.json",
+                    )
                 )
-            )
+            else:
+                # FR-003: no config.yaml AND no manifest. Nothing proves dkify scaffolded
+                # this `.dk/`, so adopt has no configuration to adopt — suggesting it would
+                # send the operator down a dead end (the manifest-based upgrade cannot tell
+                # "ours" from "yours" without a config to seed from).
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK004",
+                        "`.dk/` is not a dkify project",
+                        "No .dk/config.yaml and no .dk/manifest.json: dkify cannot confirm "
+                        "it scaffolded this directory, so there is nothing to upgrade or "
+                        "adopt.",
+                        "dkify init <name> --force   # fresh scaffold; files under .dk/ are backed up first",
+                    )
+                )
         elif m.state == "corrupt":
             findings.append(
                 Finding(
