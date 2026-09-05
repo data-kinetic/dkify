@@ -267,6 +267,21 @@ yours alone. A file you changed *and* a template that moved is reported as a con
 nothing is written. Generated blocks inside files you own — `CLAUDE.md`, `AGENTS.md` — are
 marker-spliced, and a half-present marker pair raises rather than truncating your prose.
 
+**Restore is `dkify context refresh`, never `git checkout AGENTS.md CLAUDE.md`.**
+The restore path for a stale or damaged context file is to re-splice the generated block:
+
+```bash
+dkify context refresh
+```
+
+It rewrites each configured agent's context file and `AGENTS.md` from one renderer, keeps
+everything you wrote outside the `dk:generated` markers, and operates only on the files
+that exist — a file that is absent (say, root `AGENTS.md` on a project whose `.dk/` is
+docs-only) is created, not declared an error, and the run never aborts because one listed
+file is missing. `git checkout` is the wrong restore for exactly that shape: on a project
+that does not track those files it fails outright, and on one that does it would discard
+the hand-written prose the splice exists to preserve.
+
 ## Documentation
 
 [install](docs/install.md) · [migrating](docs/migrating.md) ·

@@ -19,6 +19,15 @@ CONVERGED is the row that stops this being annoying. Someone who hand-applied th
 later shipped upstream would otherwise be told they have a conflict forever, on a file that
 already says the right thing. We re-record the hash and go quiet.
 
+THE RESTORE CONTRACT (FR-004). `dkify upgrade` is the documented restore for generated and
+merge files, and the absence rows above are what keep that honest: a file that is not there
+is either ADD-ed (created) or, for the merge class, re-spun through its merge function —
+never an error that aborts the rest of the plan. `apply` therefore cannot fail the sequence
+because one listed file is absent; the only per-file refusal left is a merge file with a
+lone `dk:generated` marker, which the merge functions in `artifacts.py` convert into
+"return the file unchanged" (REFUSES RATHER THAN RAISES) so `upgrade` still completes and
+the damaged file is reported, not truncated.
+
 UNTRACKED is the migration row: a project that predates the manifest has no record at all, so
 every file looks unknown. Unknown is treated as the user's (the conservative answer), which
 would mean an existing project could never be upgraded — hence `--adopt`, which records the
