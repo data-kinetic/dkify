@@ -27,3 +27,20 @@
   distributor vocabulary; the core ledger emits only
   `run_start | run_end | exception | timeout`. Fix the doc in the same change as the
   projection (US-8 / SC-013).
+
+## B001 — T006 ledgered "done" but `validate.py` never landed (2026-09-05)
+**Workaround**: T006's implement run (2026-09-05T16-21-04Z-dk.implement-c2d37dfd9fb7)
+recorded `outcome: done` with zero artifacts — no `files_touched`, no commit, no
+result.json; `src/dkify/telemetry/validate.py` and `tests/test_telemetry_schema.py`
+existed in NO branch or commit at T009's dispatch, so T009's declared dependency
+`[needs:T004,T006]` was unmet on the "scrub + validate" path. Recovered inside T009's
+run: `validate_payload()` implemented per the pinned contract
+(`contracts/dk.run.v1-telemetry.md` §Validation rules — `-> list[str]`, closed
+projected surface, type checks, `files_touched == []`, gate tails == `""`) and the
+dual-validation proof written as `tests/test_telemetry_schema.py`
+(`test_validate_payload_matches_jsonschema` is the `[ZVAL]` tag test). The ledger
+will therefore show T006's files arriving in T009's diff — that is this recovery,
+not scope creep.
+**Status**: Active
+**Affects**: T009 (resolved by recovery), T015, T016, T019, T020 (all consume
+`validate_payload` and now find it present)
