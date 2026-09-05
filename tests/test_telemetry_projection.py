@@ -18,16 +18,22 @@ point for everything downstream (preview, export, audit):
     free-form summary/artifacts never pass through
   * the projected surface is exactly
     `contracts/dk.run.v1-telemetry.md`'s table, by construction and by assert
+  * the git remote's identity is only ever `remote_hash` — never the raw URL,
+    and never a payload field; it rides in the outbox meta sidecar and the
+    span attributes (US-4, `remote.py`)
 """
 
 from __future__ import annotations
 
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 
 from dkify.ledger.schema import GateResult, Run, TokenUsage, utc_now
 from dkify.telemetry.project import scrub_run
+from dkify.telemetry.remote import remote_hash, repo_remote
 
 #: The exact key surface `contracts/dk.run.v1-telemetry.md` whitelists, plus
 #: `schema` (the discriminator). Anything else must fail the assert below.
@@ -255,3 +261,111 @@ def test_run_and_dict_forms_agree():
     """The `Run` and the dict it deserializes to must project identically."""
     run = _real_run()
     assert scrub_run(run) == scrub_run(run.to_dict())
+
+
+# --- remote identity (US-4 / [PRIVY] / [NOLOG]) ------------------------------
+
+
+def _git_repo(path: Path, *, origin: str | None = None) -> Path:
+    """A real, empty git repo at `path`, with `origin` set when given.
+
+    Real `git init` rather than a hand-written `.git/config`: the lookup under
+    test is a git command, so the fixture should be whatever git itself calls
+    a repo, not a shape we invented.
+    """
+    subprocess.run(["git", "init", "-q", str(path)], check=True, capture_output=True)
+    if origin is not None:
+        subprocess.run(
+            ["git", "remote", "add", "origin", origin],
+            cwd=str(path), check=True, capture_output=True,
+        )
+    return path
+
+
+def test_remote_hash_is_deterministic_and_canonically_prefixed():
+    """NFR-001: the same URL always hashes the same, in the wire form."""
+    url = "https://github.com/data-kinetic/dkify.git"
+    first = remote_hash(url)
+    second = remote_hash(url)
+    assert first == second
+    assert first.startswith("sha256:")          # the value both contracts show
+    digest = first.removeprefix("sha256:")
+    assert len(digest) == 64
+    assert all(c in "0123456789abcdef" for c in digest)
+
+
+def test_remote_hash_never_contains_the_raw_url():
+    """The digest is one-way: no URL form, credential, or username shows up."""
+    urls = [
+        "https://github.com/data-kinetic/dkify.git",
+        "git@github.com:data-kinetic/dkify.git",
+        "ssh://git@github.com/data-kinetic/private.git",
+        "https://user:sk-ant-token123@github.com/data-kinetic/private.git",
+    ]
+    for url in urls:
+        digest = remote_hash(url)
+        assert url not in digest
+        assert digest != url
+
+    # [NOLOG] a credential embedded in a remote URL leaks only its digest.
+    credential = "sk-ant-token123"
+    assert credential not in remote_hash(f"https://user:{credential}@github.com/o/r.git")
+
+
+def test_distinct_remotes_hash_distinctly():
+    """Different configured remotes hash differently — exactly as configured."""
+    hashes = {
+        remote_hash("https://github.com/data-kinetic/dkify.git"),
+        remote_hash("git@github.com:data-kinetic/dkify.git"),
+        remote_hash("https://github.com/other-org/other.git"),
+    }
+    assert len(hashes) == 3
+
+    # The hash is over the URL string as read, not a canonicalization of it:
+    # https vs ssh are different configured remotes, hence different hashes —
+    # recorded here so nobody later "fixes" this into URL normalization.
+    assert remote_hash("https://github.com/o/r.git") != remote_hash("https://github.com/o/r")
+
+
+def test_remote_hash_never_a_payload_field():
+    """`remote_hash` rides in the outbox sidecar and span attributes, never the
+    payload — the projection has no key for it, by contract."""
+    payload = scrub_run(_real_run())
+    assert "remote_hash" not in payload
+    assert "remote_hash" not in PROJECTED_SURFACE
+
+
+def test_repo_remote_reads_the_origin_url(tmp_path):
+    url = "https://github.com/data-kinetic/dkify.git"
+    repo = _git_repo(tmp_path / "repo", origin=url)
+    assert repo_remote(repo) == url
+
+
+def test_repo_remote_read_is_read_only(tmp_path):
+    """The lookup is git-read only: nothing on disk changes while it runs."""
+    url = "git@github.com:data-kinetic/dkify.git"
+    repo = _git_repo(tmp_path / "repo", origin=url)
+    config_before = (repo / ".git" / "config").read_bytes()
+
+    probe = subprocess.run(
+        ["git", "-C", str(repo), "remote", "get-url", "origin"],
+        capture_output=True, text=True, check=False,
+    )
+    assert probe.stdout.strip() == url  # the fixture held what we set
+    assert repo_remote(repo) == url
+    assert (repo / ".git" / "config").read_bytes() == config_before
+
+
+def test_repo_remote_without_git_is_none(tmp_path):
+    plain_dir = tmp_path / "plain-dir"
+    plain_dir.mkdir()
+    assert repo_remote(plain_dir) is None
+
+
+def test_repo_remote_without_origin_is_none(tmp_path):
+    repo = _git_repo(tmp_path / "repo")
+    assert repo_remote(repo) is None
+
+
+def test_repo_remote_missing_path_is_none(tmp_path):
+    assert repo_remote(tmp_path / "does-not-exist") is None
