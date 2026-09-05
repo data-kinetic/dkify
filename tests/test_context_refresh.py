@@ -6,6 +6,7 @@ tests pin the four things it got wrong.
 """
 
 import subprocess
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -392,3 +393,89 @@ def test_upgrade_adds_it_to_a_project_that_predates_it(tmp_path, monkeypatch):
     assert runner.invoke(app, ["upgrade"]).exit_code == 0
     assert (root / "AGENTS.md").is_file()
     assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+
+
+# ---------- FR-004: the documented restore path and absent files ----------
+
+
+def _rocksteady_project(tmp_path, monkeypatch):
+    """The shape FR-004 is written for: docs-only `.dk/`, root `CLAUDE.md`, no root
+    `AGENTS.md` (the `no-hype-ai/rocksteady` migration story behind dkify#26).
+
+    A restore spelled `git checkout AGENTS.md CLAUDE.md` fails on this shape — the
+    `AGENTS.md` pathspec matches nothing git tracks — so the documented restore has to be
+    the marker-aware `dkify context refresh`, which creates the absent file instead of
+    failing on it.
+    """
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    (tmp_path / ".dk" / "docs").mkdir(parents=True)
+    (tmp_path / ".dk" / "docs" / "notes.md").write_text("existing project docs\n")
+    (tmp_path / "CLAUDE.md").write_text("# my existing project notes\n")
+    (tmp_path / ".dk" / "config.yaml").write_text(
+        "name: rocksteady\nai: [claude, goose]\nversion: 2.0.0\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_an_absent_listed_context_file_does_not_fail_the_sequence(tmp_path, monkeypatch):
+    """FR-004: the restore path operates only on the files that exist and never fails the
+    sequence when one listed file is absent.
+
+    The rocksteady shape has root `CLAUDE.md` and no root `AGENTS.md`. `dkify context
+    refresh` must update the existing `CLAUDE.md` (hand-written prose kept), create the
+    absent `AGENTS.md`/`.goosehints`, and exit 0 — where the git-checkout restore it
+    replaced failed outright on the absent pathspec.
+    """
+    root = _rocksteady_project(tmp_path, monkeypatch)
+
+    result = runner.invoke(app, ["context", "refresh"])
+    assert result.exit_code == 0, result.output
+
+    claude = (root / "CLAUDE.md").read_text()
+    assert claude.startswith("# my existing project notes\n"), "user prose was lost"
+    assert BEGIN_MARKER in claude and END_MARKER in claude
+    assert "rocksteady" in claude
+
+    agents_md = root / "AGENTS.md"
+    assert agents_md.exists(), "absent root AGENTS.md should be created, not an error"
+    assert BEGIN_MARKER in agents_md.read_text() and END_MARKER in agents_md.read_text()
+
+    goosehints = root / ".goosehints"
+    assert goosehints.exists(), "absent .goosehints should be created on a claude,goose project"
+    assert BEGIN_MARKER in goosehints.read_text()
+
+    # The sequence also completes on a second run — nothing churns, nothing fails.
+    second = runner.invoke(app, ["context", "refresh"])
+    assert second.exit_code == 0, second.output
+    assert (root / "CLAUDE.md").read_text() == claude
+    assert (root / "AGENTS.md").read_text() == agents_md.read_text()
+
+
+def test_the_restore_docs_teach_refresh_not_git_checkout():
+    """FR-004, documentation side: the restore path a reader is pointed to is the
+    marker-aware `dkify context refresh`, and the `git checkout AGENTS.md CLAUDE.md`
+    restore is nowhere *taught* — fenced commands are instructions an agent or a
+    copy-paster will run, and one that fails on an absent pathspec and discards the
+    prose the splice exists to keep is exactly the dishonesty FR-004 is about. Naming
+    it as the anti-pattern ("never", "do not") is the point of the honesty, so the pin
+    is on the fences, not on the words.
+    """
+    repo_root = Path(__file__).parent.parent
+    docs = (repo_root / "README.md").read_text() + (repo_root / "docs" / "migrating.md").read_text()
+
+    assert "dkify context refresh" in docs, "the restore path must name the refresh command"
+
+    in_fence = False
+    for line in docs.splitlines():
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            assert "git checkout AGENTS.md" not in line, \
+                "a fenced command block still teaches git checkout as a restore"
+            assert "git checkout CLAUDE.md" not in line, \
+                "a fenced command block still teaches git checkout as a restore"
+
+    assert "never `git checkout" in docs or "do **not** reach for `git checkout" in docs, \
+        "the docs must name the git-checkout restore as the anti-pattern, not silently drop it"
