@@ -47,6 +47,7 @@ from dkify.services import services_app  # noqa: E402
 from dkify.packs import pack_app  # noqa: E402
 from dkify.scaffold.upgrade import upgrade_command  # noqa: E402
 from dkify.migrate import migrate_command  # noqa: E402
+from dkify.telemetry.cli import telemetry_app  # noqa: E402
 
 app.command(name="init")(init_command)
 app.command(name="check")(check_command)
@@ -67,3 +68,4 @@ app.add_typer(mesh_app, name="mesh")
 app.add_typer(distributor_app, name="distributor")
 app.add_typer(services_app, name="services")
 app.add_typer(pack_app, name="pack")
+app.add_typer(telemetry_app, name="telemetry")
