@@ -97,6 +97,15 @@ SCAFFOLD_TO_MEMORY = {
     "issue-label-system.md",
 }
 
+#: Scaffold files routed to a specific subdir with a renamed destination.
+#: Maps source filename -> (subdir, destination filename). Referenced by the copy loop
+#: below (Step 3) AND by the `init --force` backup surface (`_force_overwrite_surface`),
+#: so it lives at module level like the other SCAFFOLD maps instead of in `init_command`.
+SCAFFOLD_TO_SUBDIR = {
+    "plans-README.md": ("plans", "README.md"),
+    "bugs-README.md": ("bugs", "README.md"),
+}
+
 
 def default_plane_block(*, enabled: bool = False, spawn_cmd: str = "claude -p") -> dict:
     """Build the canonical `plane:` config block.
@@ -351,6 +360,240 @@ def _read_template(templates_dir: Path, command_name: str) -> str:
     return template_path.read_text()
 
 
+#: Directory names never backed up by `init --force` — regenerated tool state, not project
+#: content. `.venv`/caches mirror `manifest.TREE_IGNORE` plus the pytest/ruff caches; the
+#: rest are dkify-maintained dirs a foreign `.dk/` could also carry.
+_BACKUP_SKIP_PARTS = frozenset({
+    ".upgrade-backup",
+    ".venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+})
+#: First-level names under `.dk/` that are machine-local state dkify regenerates and
+#: gitignores (see `GITIGNORE_ENTRIES`) — the run ledger grows without bound and the
+#: telemetry outbox is the exporter's own durable store; snapshotting either would copy
+#: gigabytes of state no re-init ever destroys.
+_BACKUP_SKIP_DK_ROOT = frozenset({"runs", "telemetry"})
+
+
+def _is_backup_skipped(rel: str) -> bool:
+    """Should a file under `.dk/` be left out of the `--force` snapshot entirely?
+
+    True for cache/venv junk, dkify's own previous backups, dkify's bookkeeping
+    (the manifest — rewritten by every init/upgrade, so its old bytes are stale by
+    definition), and dkify-maintained machine state (the run ledger, the telemetry
+    outbox). These are regenerated and gitignored by dkify's own rules, so listing them
+    as "non-scaffold, backed up" would be noise — and for the ledger/outbox, gigabytes
+    of pointless copying on every re-init.
+    """
+    if rel.endswith(".pyc") or rel == ".dk/manifest.json":
+        return True
+    parts = Path(rel).parts
+    if any(p in _BACKUP_SKIP_PARTS for p in parts):
+        return True
+    return len(parts) > 1 and parts[0] == ".dk" and parts[1] in _BACKUP_SKIP_DK_ROOT
+
+
+def _force_overwrite_surface(
+    templates_dir: Path,
+    *,
+    profile: str,
+    distributor_on: bool,
+    plane_on: bool,
+) -> tuple[set[str], tuple[str, ...]]:
+    """Paths under `.dk/` that `init --force` replaces or deletes unconditionally.
+
+    Returns ``(exact_rel_paths, dir_prefixes)`` — the destinations the copy loops and the
+    vendored-tree rebuilds write to no matter what, expressed as exact file paths plus the
+    two trees init re-vendors wholesale (`.dk/distributor/`, `.dk/plane/`), where ANY
+    existing file is replaced. Files init only writes when missing (`.dk/models.yaml`,
+    `.dk/pipelines/auto.yaml`, `.dk/debug-sweep-config.json`, `.dk/make/*`, pack installs)
+    are deliberately absent: an existing one is left alone, so calling it "overwritten"
+    would be a lie.
+
+    Drives the "will be replaced by the scaffold" marker printed before the first write
+    (FR-002). Kept in lockstep with the copy loops in `init_command` — same routing maps,
+    same template scan — so the announcement cannot drift from what the run does.
+    """
+    dests: set[str] = {".dk/config.yaml"}
+
+    scripts_src = templates_dir / "scripts"
+    if scripts_src.is_dir():
+        for script in scripts_src.glob("*.sh"):
+            dests.add(f".dk/scripts/bash/{script.name}")
+        for sub in scripts_src.iterdir():
+            if sub.is_dir():
+                for script in sub.glob("*.sh"):
+                    dests.add(f".dk/scripts/{sub.name}/{script.name}")
+
+    scaffold_src = templates_dir / "scaffold"
+    if scaffold_src.is_dir():
+        for sf in scaffold_src.iterdir():
+            if not sf.is_file():
+                continue
+            # Same skip rules as the copy loop: distributor-scaffold files only land in
+            # opted-in projects, and the plane assets route into their own branch.
+            if sf.name in SCAFFOLD_TO_DK_ROOT and not distributor_on:
+                continue
+            if sf.name == DISTRIBUTOR_MEMORY_FILE and not distributor_on:
+                continue
+            if sf.name in PLANE_SCAFFOLD_ASSETS:
+                if not plane_on:
+                    continue
+                if sf.name == "plane-lifecycle-template.yaml":
+                    dests.add(".dk/templates/plane-lifecycle-template.yaml")
+                else:  # example-populate.yaml
+                    dests.add(".dk/integrations/plane/example-populate.yaml")
+                continue
+            if sf.name in SCAFFOLD_TO_TEMPLATES:
+                dests.add(f".dk/templates/{sf.name}")
+            elif sf.name in SCAFFOLD_TO_MEMORY:
+                dests.add(f".dk/memory/{sf.name}")
+            elif sf.name == DISTRIBUTOR_MEMORY_FILE:
+                dests.add(".dk/memory/distributor.md")
+            elif sf.name in SCAFFOLD_TO_DK_ROOT or sf.name in SCAFFOLD_TO_DK_ROOT_ALWAYS:
+                dests.add(f".dk/{sf.name}")
+            elif sf.name in SCAFFOLD_TO_SUBDIR:
+                subdir, destname = SCAFFOLD_TO_SUBDIR[sf.name]
+                dests.add(f".dk/{subdir}/{destname}")
+            else:
+                dests.add(f".dk/{sf.name}")
+
+    # Brand asset + the debug config templates. The LIVING debug-sweep-config.json is a
+    # bootstrap: written once when missing, never overwritten — its users edit it.
+    dests.add(".dk/dk-blk.png")
+    dests.add(".dk/debug-e2e-config.template.json")
+    dests.add(".dk/debug-sweep-config.template.json")
+
+    # The canonical command bodies + their reference bundle — init rewrites these every run.
+    specs = commands.resolve(commands.load_catalog(templates_dir), profile, {})
+    for spec in specs:
+        dests.add(f".dk/commands/{spec.name}.md")
+        for filename, _content in spec.reference:
+            dests.add(f".dk/commands/{commands.REFERENCE_DIR}/{spec.name}/{filename}")
+
+    prefixes: list[str] = []
+    if distributor_on:
+        prefixes.append(".dk/distributor/")
+    if plane_on:
+        prefixes.append(".dk/plane/")
+    return dests, tuple(prefixes)
+
+
+def _vendored_tree_owned(templates_dir: Path, tree: str, project_root: Path) -> bool:
+    """Is one of the vendored trees on disk byte-identical to what this dkify ships?
+
+    Used by the `--force` snapshot to keep re-inits over an own, untouched project quiet:
+    a pristine tree is replaced by identical bytes, so backing it up would be ceremony.
+    The moment the tree diverges — a template file edited, or an orphan added — the whole
+    tree counts as user-owned again: `init --force` rmtree's it, so every file in it is at
+    risk (SC-002). Same judgment the upgrade path encodes as `VendoredTreeDivergence`.
+    """
+    from dkify.packs import VENDORED_TREES, _tree_differs, vendored_orphans
+
+    template_rel, dst_rel = VENDORED_TREES[tree]
+    src = templates_dir / template_rel
+    dst = project_root / dst_rel
+    if not src.is_dir() or not dst.is_dir():
+        return False
+    return not _tree_differs(src, dst) and not vendored_orphans(tree, project_root, templates_dir)
+
+
+def _backup_foreign_dk(
+    project_root: Path,
+    dk_dir: Path,
+    templates_dir: Path,
+    *,
+    profile: str,
+    distributor_on: bool,
+    plane_on: bool,
+) -> tuple[Path | None, list[str], list[str]]:
+    """Snapshot every non-scaffold file under an existing `.dk/` before `init --force` writes.
+
+    FR-002/SC-002 live here. The copies are made before the caller's first write, so no
+    non-scaffold file can be replaced or deleted without a backup already on disk. The
+    returned ``backed_up`` list is the FR-002 listing (project-root-relative paths), and
+    ``overwritten`` is the subset of it that the scaffold will actually replace or delete.
+
+    "Non-scaffold" means dkify cannot prove the file is its own output: no manifest row,
+    a row whose recorded hash does not match the bytes on disk, or no manifest at all — a
+    foreign `.dk/` therefore backs up everything, which is exactly the state SC-002 exists
+    to contain. Two more proofs count as owned: a manifest row on an unmodified vendored
+    tree (merkle), and a vendored tree that is byte-identical to the shipped template (so
+    a diverged tree — a user's additions inside `.dk/distributor/` — is backed up whole
+    before the re-vendor's rmtree deletes it).
+
+    ``backup_dir`` follows the `upgrade --force` numbering contract: the first free `NNN`
+    under `.dk/.upgrade-backup/`, with each file copied to the same project-relative path
+    beneath it. Returns ``(None, [], [])`` when every existing file is provably dkify's
+    (a re-init of an untouched project snapshots only the few unrecorded files — the
+    config, the subdir READMEs — and nothing else).
+
+    Machine-state dirs (venvs, caches, the run ledger, telemetry) are excluded via
+    `_is_backup_skipped` — regenerated and gitignored, never project content.
+    """
+    from dkify.scaffold import manifest as mf
+
+    m = mf.load(project_root)
+    # Absent, corrupt or future manifests prove nothing: every file is user-owned.
+    unmodified_trees: set[str] = set()
+    if m.state == "ok":
+        unmodified_trees = {
+            rel.rstrip("/") + "/"
+            for rel, e in m.entries.items()
+            if e.tree and mf.is_unmodified(m, project_root, rel)
+        }
+
+    surface, prefixes = _force_overwrite_surface(
+        templates_dir,
+        profile=profile,
+        distributor_on=distributor_on,
+        plane_on=plane_on,
+    )
+
+    # A vendored tree that is byte-identical to the shipped template is dkify's own output
+    # — the re-vendor replaces it with the same bytes. A divergent one is user-owned whole:
+    # the rmtree that follows deletes everything under it, so every file needs a backup.
+    pristine_trees: set[str] = set()
+    for tree, prefix in (("distributor", ".dk/distributor/"), ("plane", ".dk/plane/")):
+        if (distributor_on if tree == "distributor" else plane_on) and _vendored_tree_owned(
+            templates_dir, tree, project_root
+        ):
+            pristine_trees.add(prefix)
+
+    backed_up: list[str] = []
+    overwritten: list[str] = []
+    for path in sorted(dk_dir.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        rel = path.relative_to(project_root).as_posix()
+        if _is_backup_skipped(rel):
+            continue
+        owned = rel in m.entries and mf.is_unmodified(m, project_root, rel)
+        if owned or any(rel.startswith(p) for p in unmodified_trees):
+            continue
+        if any(rel.startswith(p) for p in pristine_trees):
+            continue
+        backed_up.append(rel)
+        if rel in surface or any(rel.startswith(p) for p in prefixes):
+            overwritten.append(rel)
+
+    if not backed_up:
+        return None, [], []
+
+    n = 0
+    while (dk_dir / ".upgrade-backup" / f"{n:03d}").exists():
+        n += 1
+    backup_dir = dk_dir / ".upgrade-backup" / f"{n:03d}"
+    for rel in backed_up:
+        dest = backup_dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(project_root / rel, dest)
+    return backup_dir, backed_up, overwritten
+
+
 def init_command(
     name: str = typer.Argument(help="Project name"),
     ai: str = typer.Option("claude", "--ai", "-a", help="AI agent(s), comma-separated: claude,codex,gemini,goose,opencode,qwen"),
@@ -518,6 +761,34 @@ def init_command(
         console.print("[red]--mesh-remote URL is required for on-gh-custom[/red]")
         raise typer.Exit(1)
 
+    # --force over an existing .dk/ is the one init can destroy work with: it replaces the
+    # managed surface and re-vendors the distributor/plane trees wholesale. Snapshot every
+    # non-scaffold file FIRST — the backup must exist before anything is replaced (SC-002) —
+    # and say what will be overwritten before writing anything (FR-002). Runs after the
+    # interactive prompts on purpose: the surface depends on the final distributor/plane
+    # settings, and the listing must not be stale by the time the writes land.
+    if force and dk_dir.exists():
+        backup_dir, backed_up, overwritten = _backup_foreign_dk(
+            project_root,
+            dk_dir,
+            templates_dir,
+            profile=profile,
+            distributor_on=distributor == "on",
+            plane_on=plane,
+        )
+        if backup_dir is not None:
+            overwritten_set = set(overwritten)
+            backup_rel = backup_dir.relative_to(project_root).as_posix()
+            console.print(
+                f"\n[yellow]Existing .dk/ has {len(backed_up)} non-scaffold file(s). "
+                f"Backing them up to [cyan]{backup_rel}/[/cyan] before writing:[/yellow]"
+            )
+            for rel in backed_up:
+                if rel in overwritten_set:
+                    console.print(f"    [red]![/red] {rel}  [dim](will be replaced)[/dim]")
+                else:
+                    console.print(f"    [dim]·[/dim] {rel}")
+
     # Step 1: Create .dk/ scaffold
     console.print("[dim]Creating .dk/ scaffold...[/dim]")
     for subdir in ["memory", "specs", "plans", "bugs", "scripts/bash", "templates"]:
@@ -637,13 +908,6 @@ def init_command(
     # Step 3: Copy scaffold files (templates, extensions.yml, debug config template)
     console.print("[dim]Installing scaffold files...[/dim]")
     scaffold_src = templates_dir / "scaffold"
-
-    # Files routed to a specific subdir with a renamed destination.
-    # Maps source filename -> (subdir, destination filename).
-    SCAFFOLD_TO_SUBDIR = {
-        "plans-README.md": ("plans", "README.md"),
-        "bugs-README.md": ("bugs", "README.md"),
-    }
 
     if scaffold_src.is_dir():
         for scaffold_file in scaffold_src.iterdir():
