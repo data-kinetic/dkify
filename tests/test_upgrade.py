@@ -325,3 +325,95 @@ def test_adopt_does_not_write_for_config_less_dk_under_check(tmp_path, monkeypat
     assert not (tmp_path / ".dk" / "config.yaml").exists()
     assert not (tmp_path / ".dk" / "manifest.json").exists()
     assert not (tmp_path / "AGENTS.md").exists()
+
+
+# ---------- T014: `_ensure_telemetry_block` backfill (FR-011/FR-013) ----------
+
+
+def test_upgrade_adds_telemetry_block_when_missing(tmp_path, monkeypatch):
+    """A config with no `telemetry:` block gains the documented default consent block."""
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    # Simulate a project whose config predates the telemetry block (older dkify).
+    config_path = tmp_path / ".dk" / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg.pop("telemetry", None)
+    config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+
+    telemetry = yaml.safe_load(config_path.read_text())["telemetry"]
+    # The block lands dormant: the consent gate's floor, both sinks off (FR-013).
+    assert telemetry["enabled"] is False
+    assert telemetry["org_id"] is None
+    assert telemetry["otlp"] == {
+        "enabled": False,
+        "endpoint": "https://otlp.datakinetic.com",
+    }
+    assert telemetry["events"] == {
+        "enabled": False,
+        "endpoint": "https://api.datakinetic.com",
+    }
+
+
+def test_upgrade_does_not_clobber_user_set_telemetry_keys(tmp_path, monkeypatch):
+    """A project that already consented keeps its consent across an upgrade.
+
+    `enabled: true` + an `org_id` is a decision somebody made; an upgrade that reset the
+    block to the dormant defaults would silently unconsent the project. Only keys that are
+    genuinely missing are written.
+    """
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    config_path = tmp_path / ".dk" / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg["telemetry"] = {
+        "enabled": True,
+        "org_id": "acme",
+        "otlp": {"enabled": True, "endpoint": "https://otlp.example.invalid"},
+        # deliberately no `events:` block — a partial hand-written block
+    }
+    config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+
+    telemetry = yaml.safe_load(config_path.read_text())["telemetry"]
+    # Consent state untouched:
+    assert telemetry["enabled"] is True
+    assert telemetry["org_id"] == "acme"
+    assert telemetry["otlp"] == {"enabled": True, "endpoint": "https://otlp.example.invalid"}
+    # Missing keys backfilled with the documented defaults:
+    assert telemetry["events"] == {
+        "enabled": False,
+        "endpoint": "https://api.datakinetic.com",
+    }
+
+
+def test_upgrade_backfills_missing_keys_inside_existing_telemetry_sinks(tmp_path, monkeypatch):
+    """Sink-level backfill: an `otlp:`/`events:` block missing `enabled` gains it.
+
+    The consent gate reads `telemetry.otlp.enabled` and `telemetry.events.enabled` per
+    sink; a partial block written by an older dkify must not leave that key absent after
+    an upgrade. The endpoint stays the project's own — only the missing key is written.
+    """
+    monkeypatch.chdir(tmp_path)
+    _init_project(tmp_path)
+
+    config_path = tmp_path / ".dk" / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text())
+    cfg["telemetry"] = {
+        "enabled": False,
+        "org_id": None,
+        "otlp": {"endpoint": "https://otlp.example.invalid"},
+        "events": {"enabled": False, "endpoint": "https://api.example.invalid"},
+    }
+    config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+
+    telemetry = yaml.safe_load(config_path.read_text())["telemetry"]
+    assert telemetry["otlp"] == {"enabled": False, "endpoint": "https://otlp.example.invalid"}
+    assert telemetry["events"] == {"enabled": False, "endpoint": "https://api.example.invalid"}

@@ -724,6 +724,31 @@ def test_init_default_mesh_config_is_off(tmp_path, monkeypatch):
     assert config["mesh"]["stale_days"] == 7
 
 
+def test_init_seeds_dormant_telemetry_block(tmp_path, monkeypatch):
+    """New projects are born with the documented dormant `telemetry:` consent block.
+
+    The block lives in the init scaffold so a fresh project is `upgrade --check`-clean —
+    `upgrade` backfills it only for projects that predate it. Dormant means dormant:
+    `enabled: false`, no `org_id`, both sinks off — nothing egresses until `enable`.
+    """
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+
+    runner.invoke(app, ["init", "my-app", "--ai", "claude", "--profile", "full", "--no-git"])
+
+    telemetry = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())["telemetry"]
+    assert telemetry["enabled"] is False
+    assert telemetry["org_id"] is None
+    assert telemetry["otlp"] == {
+        "enabled": False,
+        "endpoint": "https://otlp.datakinetic.com",
+    }
+    assert telemetry["events"] == {
+        "enabled": False,
+        "endpoint": "https://api.datakinetic.com",
+    }
+
+
 def test_interactive_prompt_names_the_configured_default_remote_not_one_org(tmp_path, monkeypatch):
     """The on-gh-default prompt line describes `mesh.default_remote`, not a hardcoded repo.
 
