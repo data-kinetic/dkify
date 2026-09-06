@@ -15,6 +15,7 @@ Preview only ever reads that ledger; the rendered JSON must equal
 
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.request
 from http import client as http_client
@@ -25,9 +26,11 @@ from typer.testing import CliRunner
 
 from dkify import auth
 from dkify.cli import app
-from dkify.config import read_config
+from dkify.config import read_config, write_config
 from dkify.ledger.schema import GateResult, Run, TokenUsage, utc_now
-from dkify.telemetry import consent
+from dkify.telemetry import consent, journal
+from dkify.telemetry.flush import flush
+from dkify.telemetry.outbox import Outbox, OutboxItem
 from dkify.telemetry.project import scrub_run
 
 runner = CliRunner()
@@ -317,3 +320,133 @@ def test_preview_refuses_an_invalid_projection(tmp_path, monkeypatch, no_network
     result = runner.invoke(app, ["telemetry", "preview", record["run_id"]])
     assert result.exit_code == 1, result.output
     assert "kind" in result.output
+
+
+# --- SC-011: the journal's deterministic audit re-render (T022, US-10) --------
+
+
+def _consented_otlp(tmp_path: Path) -> None:
+    """The three consent keys with the OTLP sink on — what a flush needs.
+
+    Written through the REAL `dkify.config.write_config`, exactly the shape
+    `telemetry enable` + a manual OTLP flip would leave (FR-011): the flush's
+    sink gate reads this file, so the delivery path here is the real one.
+    """
+    write_config(
+        tmp_path,
+        {
+            "telemetry": {
+                "enabled": True,
+                "org_id": "acme",
+                "otlp": {"enabled": True, "endpoint": "https://otlp.datakinetic.com"},
+                "events": {"enabled": False, "endpoint": "https://api.datakinetic.com"},
+            }
+        },
+    )
+
+
+def _otlp_item(run: Run) -> OutboxItem:
+    """A real `OutboxItem` for one run, exactly as the exporter builds it.
+
+    Only constructor output, per the repo's fixture discipline — the item the
+    flush will journal is never a hand-written dict.
+    """
+    return OutboxItem(
+        run_id=run.run_id,
+        kind="otlp-send",
+        created_at=utc_now().isoformat(),
+        remote_hash="sha256:" + "ab" * 32,
+        endpoint="https://otlp.datakinetic.com",
+    )
+
+
+def test_audit_reproduces_sent_payload(tmp_path):
+    """SC-011: audit re-renders EXACTLY what sent.jsonl recorded.
+
+    A real ledger run goes through the whole delivery path — scrub, outbox,
+    the flush's state machine (transport stubbed at 201) — and the journal
+    line it produces carries the sha of the canonical payload bytes. `audit`
+    re-derives that sha from the ledger record and the whitelist projection
+    alone and matches it: the journal is the truth of what was sent.
+    """
+    run = _write_run(tmp_path)
+    _consented_otlp(tmp_path)
+    outbox = Outbox(tmp_path)
+    outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
+
+    delivered = flush(
+        tmp_path, transport=lambda item, payload, spans: 201, quiet=True
+    )
+    assert delivered.total == 1 and delivered.delivered == 1
+
+    verdict = journal.audit(tmp_path, run.run_id)
+    assert verdict.matches is True
+    # the re-render is the exact payload (projection is deterministic), and the
+    # sha it re-derives is the one the journal recorded at delivery time
+    assert verdict.payload == scrub_run(run.to_dict())
+    assert len(verdict.entries) == 1
+    assert verdict.rendered_sha == verdict.entries[0]["payload_sha256"]
+    assert verdict.entries[0]["kind"] == "otlp-send"
+    assert verdict.entries[0]["http_status"] == 201
+
+
+def test_audit_flags_a_rewritten_journal_line(tmp_path):
+    """A journal line that no longer re-renders to the recorded sha is a flag.
+
+    `[IMMUT]` is enforced on the APPEND path; `audit` exists for the case the
+    file was altered anyway. This test plays the adversary — a line whose
+    `payload_sha256` was rewritten — and asserts the verdict flips while the
+    re-render stays deterministic.
+    """
+    run = _write_run(tmp_path)
+    payload = scrub_run(run.to_dict())
+    journal.append(tmp_path, _otlp_item(run), journal.canonical_bytes(payload), 200, utc_now())
+
+    recorded = journal.read(tmp_path)
+    asserted_sha = recorded[0]["payload_sha256"]
+
+    # the adversary: rewrite the recorded sha to something the projection
+    # cannot reproduce
+    lines = journal.read(tmp_path)
+    lines[0]["payload_sha256"] = "0" * 64
+    journal.journal_path(tmp_path).write_text(
+        "\n".join(json.dumps(line, sort_keys=True) for line in lines) + "\n"
+    )
+
+    verdict = journal.audit(tmp_path, run.run_id)
+    assert verdict.matches is False
+    # the re-render is unchanged — it is the RECORDED sha that is the lie
+    assert verdict.rendered_sha == asserted_sha
+    assert verdict.entries[0]["payload_sha256"] != verdict.rendered_sha
+
+
+def test_audit_with_nothing_recorded_is_not_a_match(tmp_path):
+    """No journal line for the run → entries is empty and matches is False.
+
+    A run that was never delivered is not a run to certify: the audit asserts
+    what left the machine, and silence is not a verdict that says anything was
+    sent.
+    """
+    run = _write_run(tmp_path)
+    verdict = journal.audit(tmp_path, run.run_id)
+    assert verdict.entries == []
+    assert verdict.matches is False
+    # the re-render still works — it is the journal that has nothing to say
+    assert verdict.rendered_sha == hashlib.sha256(
+        journal.canonical_bytes(scrub_run(run.to_dict()))
+    ).hexdigest()
+
+
+def test_audit_refuses_when_the_record_cannot_be_re_rendered(tmp_path):
+    """A ledger record that is missing or does not project validly is a refusal,
+    not a match — there is nothing to compare against the journal ([ZVAL])."""
+    with pytest.raises(ValueError, match="no run"):
+        journal.audit(tmp_path, "no-such-run")
+
+    record = _real_run().to_dict()
+    del record["kind"]  # scrub then projects kind: null, which the schema forbids
+    run_dir = tmp_path / ".dk" / "runs" / record["run_id"]
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps(record, indent=2))
+    with pytest.raises(ValueError, match="valid payload"):
+        journal.audit(tmp_path, record["run_id"])
