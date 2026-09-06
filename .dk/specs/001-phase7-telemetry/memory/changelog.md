@@ -43,3 +43,12 @@
 - Deferred: none
 - Decisions: none new (consent design per plan; B002 recorded in blockers/lessons)
 - Prod state: no runtime state changed
+
+## Session 2026-09-06T16:00:00Z — Stage 4 closed (PR #35 merged 2e505fa)
+- Stage 4 — Exporter, outbox, journal, audit — passed gate `code-only-safe`
+  (full suite 1536 passed / 11 skipped; egress dormant — exports only when consent
+  enables a sink; OTLP off until #1597)
+- T019-T024 ✅ (swarm 2026-09-06T13-01-21Z, 6 workers / 4 waves, all committed)
+- Deferred: none
+- Decisions: none new (per plan; B001/B002 guard verified — no no-op workers this wave)
+- Prod state: no runtime state changed

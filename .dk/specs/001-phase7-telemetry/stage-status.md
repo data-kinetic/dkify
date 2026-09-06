@@ -3,12 +3,12 @@
 **Branch**: feature/001-phase7-telemetry
 **Feature dir**: .dk/specs/001-phase7-telemetry/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 4
-**Last updated by**: /dk.stage close 2026-09-06T14:30Z (Stage 3 closed: PR #34 merged e4a8c82)
+**Current stage pointer**: Stage 5
+**Last updated by**: /dk.stage close 2026-09-06T16:00Z (Stage 4 closed: PR #35 merged 2e505fa)
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -79,14 +79,14 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 ---
 
-## Stage 4 — Exporter, outbox, journal, audit ⏳
+## Stage 4 — Exporter, outbox, journal, audit ✅
 
 **Entry gate**: Stage 3 merged + post-merge validation passed *(consent MUST precede the exporter: the flush filters sinks by the three-key gate and SC-009's kill switch lives in consent — tasks.md ordering refinement, reflected in the critical path)*
 **Exit gate type**: code-only-safe
 **Exit gate**: code compiles + unit tests pass + fallback-safe (egress dormant — exports only run when consent enables a sink; OTLP stays off until #1597) + PR merged
 **Task range**: T019-T024
 **Delegated via**: /dk.implement (sequential chain T019 → T020 → T021 → T022/T023; T024 rides along)
-**PR**: not opened
+**PR**: #35 merged → `main` as 2e505fa (2026-09-06)
 
 - ✅ T019 — Implement `outbox.py` — `OutboxItem` + `<run_id>.meta.json` sidecar; backoff `1m → 5m → 30m → 2h → 12h`, eight attempts, dead-letter with one log line — `outbox.py`
 - ✅ T020 — Implement `export_run()` — scrub → validate → outbox → detached `dkify telemetry flush --quiet`; `DK_TELEMETRY=0` short-circuits; hung-endpoint ≤ one spawn; wire where run records finalize — `exporter.py`, `ledger/store.py`
@@ -126,6 +126,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 | no runtime state changed | — | — |
 | no runtime state changed (scaffold-only: telemetry config backfill lands disabled) | — | — |
 | no runtime state changed (consent keys written only on explicit `telemetry enable`; OTLP remains disabled until dk-alchemy#1597) | — | — |
+| no runtime state changed (outbox/journal written only after consent enables a sink; `.dk/telemetry/` gitignored) | — | — |
 
 ---
 
@@ -134,6 +135,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 - **Stage 1** — D011 (track operating `.dk/` state; stop blanket-ignoring it), D012 (T006 no-op worker recovered inside T009 — B001)
 - **Stage 2** — none (scaffold repairs; implementations specified by plan)
 - **Stage 3** — none new (consent design specified by plan; B002 recorded as blocker/lesson)
+- **Stage 4** — none new (exporter/outbox per plan; exit gate met with OTLP dormant)
 
 ---
 
