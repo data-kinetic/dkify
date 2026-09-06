@@ -368,3 +368,44 @@ def test_dk_swarm_no_longer_tells_the_agent_to_commit_the_users_tree(project):
     assert not any("commit automatically" in line for line in instructions)
     assert "Never commit the user's working tree" in body
     assert "Never compute waves yourself" in body
+
+
+def test_a_swarm_merge_ticks_the_row_and_commits_it(project):
+    """`dk.swarm` used to merge a task's work and leave its row reading `[ ]`.
+
+    The planner skips `[x]`, so the checkpoint and the repository disagreed about what was
+    done and the checkpoint was the one being trusted: a resumed `--stage` run proposed
+    re-executing tasks whose work was already merged, on top of that work. Not a resume-only
+    fault — a clean run ended the same way.
+
+    Asserted through `_tick_merged` rather than a whole swarm, because the defect was one
+    missing call and the merge machinery around it already has its own tests. The commit half
+    matters as much as the tick: `run_swarm` stashes the caller's tree on entry and restores
+    it in a `finally`, so a tick left uncommitted meets that restore.
+    """
+    from dkify.pipeline.swarm import _tick_merged
+
+    tasks = project / ".dk" / "specs" / "001-x" / "tasks.md"
+    before = gitops.head_sha(project)
+
+    _tick_merged(project, "001-x", "T001")
+
+    assert "- [x] T001" in tasks.read_text()
+    assert "- [ ] T002" in tasks.read_text(), "only the merged row moves"
+    assert gitops.head_sha(project) != before, "the tick is committed, not left in the tree"
+    assert not subprocess.run(
+        ["git", "status", "--porcelain", str(tasks)],
+        cwd=project, capture_output=True, text=True,
+    ).stdout.strip(), "tasks.md is clean after the tick"
+
+
+def test_ticking_a_row_that_is_already_done_commits_nothing(project):
+    """Idempotent, because a re-run of a wave that partly succeeded would otherwise commit
+    an empty change per already-merged task and bury the real history."""
+    from dkify.pipeline.swarm import _tick_merged
+
+    _tick_merged(project, "001-x", "T001")
+    after_first = gitops.head_sha(project)
+    _tick_merged(project, "001-x", "T001")
+
+    assert gitops.head_sha(project) == after_first
