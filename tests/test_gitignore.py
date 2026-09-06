@@ -49,6 +49,45 @@ def test_the_nested_pack_layout_is_covered(tmp_path, monkeypatch):
     assert ".dk/packs/*/secrets/" in written
 
 
+def test_the_telemetry_artifacts_are_covered(tmp_path, monkeypatch):
+    """The exporter's outbox, sent journal and run records must never be staged.
+
+    `.dk/telemetry/outbox/`, `sent.jsonl` and the per-run records are all local-only —
+    a `git add -A` must not take the payload queue or the sent journal into the repo.
+    The whole `.dk/telemetry/` tree is ignored, not just `runs/` (FR-015's sibling:
+    the artifacts are local-only just like the credentials they never contain).
+    """
+    monkeypatch.chdir(tmp_path)
+    _init(tmp_path)
+    written = (tmp_path / ".gitignore").read_text().split()
+    assert ".dk/telemetry/" in written
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git to resolve ignore rules")
+def test_git_ignores_the_telemetry_artifacts(tmp_path, monkeypatch):
+    """The outbox payload, meta sidecar, sent journal and run record are all ignored.
+
+    Asserted through `git check-ignore` rather than by reading the file, because the
+    question is what git does, not what we wrote — and `.dk/telemetry/` must cover the
+    whole tree so no future subpath becomes stageable.
+    """
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init"], cwd=tmp_path, capture_output=True, check=False)
+    _init(tmp_path)
+
+    for candidate in (
+        ".dk/telemetry/outbox/abc123.json",
+        ".dk/telemetry/outbox/abc123.meta.json",
+        ".dk/telemetry/sent.jsonl",
+        ".dk/telemetry/runs/abc123.json",
+        ".dk/telemetry/dead/abc123.json",
+    ):
+        r = subprocess.run(
+            ["git", "check-ignore", "-q", candidate], cwd=tmp_path, capture_output=True, check=False
+        )
+        assert r.returncode == 0, f"{candidate} is not ignored"
+
+
 def test_secrets_are_covered_in_both_layouts(tmp_path, monkeypatch):
     """THE OTHER LEAK: `secrets/` was absent for BOTH layouts, and always had been.
 

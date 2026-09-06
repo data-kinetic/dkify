@@ -240,7 +240,11 @@ GITIGNORE_ENTRIES: list[str] = [
     ".dk/distributor/.pytest_cache/",
     ".dk/distributor/.ruff_cache/",
     ".dk/distributor/**/__pycache__/",
-    ".dk/telemetry/runs/",
+    # `.dk/telemetry/` — the exporter's local artifacts: the outbox queue
+    # (`.dk/telemetry/outbox/`), the append-only sent journal (`sent.jsonl`) and the
+    # per-run records. All are local-only and must never be staged (FR-015's sibling:
+    # the *artifacts* are local-only, just like the credentials they never contain).
+    ".dk/telemetry/",
     # The run ledger. Records are per-machine and per-invocation, transcripts hold
     # captured tool output, and the directory grows without bound — none of which belongs
     # in a diff. `.dk/runs/index.jsonl` is derived from the records, so it goes too.
