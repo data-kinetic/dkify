@@ -26,3 +26,11 @@
   blockers.md + lessons.md
 - Decisions: D011 (track operating `.dk/` state), D012 (T006 recovery)
 - Prod state: no runtime state changed
+## Session 2026-09-05T21:16:00Z — Stage 2 closed (PR #30 merged b54fd10)
+- Stage 2 — Scaffold repairs (dkify#26) — passed gate `code-only-safe`
+  (full suite 1445 passed / 11 skipped; adopt/doctor guidance never destructive)
+- T010-T014 ✅ (swarm 2026-09-05T20-03-18Z, 5 workers / 3 waves / 0 conflicts;
+  verified every worker committed real artifacts — no B001 recurrence)
+- Deferred: none
+- Decisions: none new (implementations specified by plan)
+- Prod state: no runtime state changed

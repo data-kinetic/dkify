@@ -3,12 +3,12 @@
 **Branch**: feature/001-phase7-telemetry
 **Feature dir**: .dk/specs/001-phase7-telemetry/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 2
-**Last updated by**: /dk.stage close 2026-09-05T19:05Z (Stage 1 closed: PR #29 merged e08fa99)
+**Current stage pointer**: Stage 3
+**Last updated by**: /dk.stage close 2026-09-06T12:30Z (Stage 2 closed: PR #30 merged b54fd10)
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ⏳  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -40,14 +40,14 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 ---
 
-## Stage 2 — Scaffold repairs (dkify#26) ⏳
+## Stage 2 — Scaffold repairs (dkify#26) ✅
 
 **Entry gate**: Stage 1 merged + post-merge validation passed *(independent parallel wave with Stage 1 — zero shared files; can be PR'd alongside)*
 **Exit gate type**: code-only-safe
 **Exit gate**: code compiles + unit tests pass + fallback-safe (adopt/doctor guidance never destructive) + PR merged
 **Task range**: T010-T014
 **Delegated via**: /dk.swarm (T010-T013 parallel; T014 needs T010)
-**PR**: not opened
+**PR**: #30 merged → `main` as b54fd10 (2026-09-05)
 
 - ✅ T010 — `upgrade --adopt` on a `.dk/` with no `config.yaml`: seed minimal config + manifest, or exit non-zero with a diagnosis; never route to `init --force` — `upgrade.py` — *done 2026-09-05: worker 3b6b836*
 - ✅ T011 — `init --force` over a foreign `.dk/`: list + back up non-scaffold files under `.dk/.upgrade-backup/NNN/` before any write — `init.py` — *done 2026-09-05: worker ee49844*
@@ -124,12 +124,14 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 | Change | Where | Reversal |
 |---|---|---|
 | no runtime state changed | — | — |
+| no runtime state changed (scaffold-only: telemetry config backfill lands disabled) | — | — |
 
 ---
 
 ## New decisions by stage
 
 - **Stage 1** — D011 (track operating `.dk/` state; stop blanket-ignoring it), D012 (T006 no-op worker recovered inside T009 — B001)
+- **Stage 2** — none (scaffold repairs; implementations specified by plan)
 
 ---
 
@@ -145,4 +147,4 @@ gate itself.)
 
 ## Next action
 
-Run `/dk.stage close` — Stage 2's task range T010–T014 is fully ✅ (swarm 2026-09-05T20-03-18Z, zero conflicts; full suite 1445 passed / 11 skipped). Open the Stage 2 PR first if the branch isn't already PR'd.
+Run `/dk.stage exec` to start Stage 3 (Consent gate + credentials — T015-T018).
