@@ -774,9 +774,10 @@ def test_flush_kill_switch_reads_nothing(tmp_path, monkeypatch):
     assert not outbox.dead_dir.exists()
 
 
-def test_flush_harness_events_sealed_until_probe_flips(tmp_path):
+def test_flush_harness_events_deferred_while_probe_says_not_ready(tmp_path):
     """FR-017/SC-012: a `harness-events` item is DEFERRED, never emitted, while
-    the sink is sealed — no egress attempt, no attempt burned, item intact."""
+    the probe says the harness route is not there (a 404 answer) — no egress
+    attempt, no attempt burned, item intact."""
     _consented_config(tmp_path, sinks=("events",))
     outbox = Outbox(tmp_path)
     outbox.write(
@@ -787,7 +788,13 @@ def test_flush_harness_events_sealed_until_probe_flips(tmp_path):
     def _never(item, payload, spans):
         raise AssertionError("harness egress attempted before the 401 probe")
 
-    result = flush(tmp_path, now=CREATED, transport=_never, quiet=True)
+    result = flush(
+        tmp_path,
+        now=CREATED,
+        transport=_never,
+        harness_probe=lambda _root: False,  # the stubbed probe says 404 — not ready
+        quiet=True,
+    )
 
     assert result.deferred == 1
     item = outbox.load(RUN_ID)
