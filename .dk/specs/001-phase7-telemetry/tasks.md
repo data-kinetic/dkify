@@ -76,15 +76,15 @@ on the command's critical path. Needs Phases 2 + 4.*
 `POST /orgs/:orgId/harness/runs` returns 401, never 404. Nothing is built against a
 sink that is not there.*
 
-- [ ] T025 [needs:T021] [US6] Implement `events.py` — harness delivery behind `probe_harness_runs()` returning not-ready (404); `Idempotency-Key: run_id` (409 counts as delivered); SC-012 asserted with a stubbed probe: no harness events on 404, emit on 401; wire the gate into the flush path so the exporter continues on the outbox/OTLP path until the probe flips — `src/dkify/telemetry/events.py`, `src/dkify/telemetry/flush.py`, `tests/test_telemetry_events.py`
+- [x] T025 [needs:T021] [US6] Implement `events.py` — harness delivery behind `probe_harness_runs()` returning not-ready (404); `Idempotency-Key: run_id` (409 counts as delivered); SC-012 asserted with a stubbed probe: no harness events on 404, emit on 401; wire the gate into the flush path so the exporter continues on the outbox/OTLP path until the probe flips — `src/dkify/telemetry/events.py`, `src/dkify/telemetry/flush.py`, `tests/test_telemetry_events.py` — *done 2026-09-06: events.py probe-gated harness delivery, worker 6bb2a7e*
 
 ## Phase 7 — Polish & Cross-Cutting
 
 *Documentation, decisions, and the final prove-it gate.*
 
-- [ ] T026 [needs:T025] Verify the whole feature: full suite green; invoke preview/status/enable/audit against a real ledger run in a fixture project; confirm no new runtime dependencies and the wheel ships `telemetry/` (hatchling auto-include) — `pyproject.toml`, `tests/`
-- [ ] T027 [needs:T009,T023] Commands doc: add `dkify telemetry enable|preview|audit|flush|status` to the command reference and cross-link `docs/telemetry.md` / quickstart usage — `docs/commands.md`, `README.md`, `docs/telemetry.md`
-- [ ] T028 [needs:] Close the two `[NEEDS CLARIFICATION]` items in the spec (spans: shallow accepted per A-3; doctor: warn per plan Phase 0) and record both decisions with the open-question note for flipping to refuse — `spec.md`, `.dk/memory/decisions.md`
+- [x] T026 [needs:T025] Verify the whole feature: full suite green; invoke preview/status/enable/audit against a real ledger run in a fixture project; confirm no new runtime dependencies and the wheel ships `telemetry/` (hatchling auto-include) — `pyproject.toml`, `tests/` — *done 2026-09-06: whole-feature verify — suite green, wheel ships telemetry/, worker 6ffcc8f*
+- [x] T027 [needs:T009,T023] Commands doc: add `dkify telemetry enable|preview|audit|flush|status` to the command reference and cross-link `docs/telemetry.md` / quickstart usage — `docs/commands.md`, `README.md`, `docs/telemetry.md` — *done 2026-09-06: commands doc + cross-links, worker e29a39e*
+- [x] T028 [needs:] Close the two `[NEEDS CLARIFICATION]` items in the spec (spans: shallow accepted per A-3; doctor: warn per plan Phase 0) and record both decisions with the open-question note for flipping to refuse — `spec.md`, `.dk/memory/decisions.md` — *done 2026-09-06: spec NEEDS CLARIFICATION closed; decisions recorded, worker ad15c50*
 
 ---
 

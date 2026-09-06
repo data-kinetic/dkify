@@ -109,10 +109,10 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 **Delegated via**: /dk.implement (sequential T025 → T026, then T027/T028)
 **PR**: not opened
 
-- ⏳ T025 — Implement `events.py` — harness delivery behind `probe_harness_runs()` (404 → inert); `Idempotency-Key: run_id`; wire gate into flush path — `events.py`, `flush.py`
-- ⏳ T026 — Verify the whole feature — full suite green; preview/status/enable/audit against a real ledger run in a fixture project; no new runtime deps; wheel ships `telemetry/` — `pyproject.toml`, `tests/`
-- ⏳ T027 — Commands doc: add `dkify telemetry enable|preview|audit|flush|status` + cross-link `docs/telemetry.md` / quickstart — `docs/commands.md`, `README.md`, `docs/telemetry.md`
-- ⏳ T028 — Close the two `[NEEDS CLARIFICATION]` spec items (spans: shallow accepted per A-3; doctor: warn per plan Phase 0) and record both decisions with the open-question note — `spec.md`, `.dk/memory/decisions.md`
+- ✅ T025 — Implement `events.py` — harness delivery behind `probe_harness_runs()` (404 → inert); `Idempotency-Key: run_id`; wire gate into flush path — `events.py`, `flush.py`
+- ✅ T026 — Verify the whole feature — full suite green; preview/status/enable/audit against a real ledger run in a fixture project; no new runtime deps; wheel ships `telemetry/` — `pyproject.toml`, `tests/`
+- ✅ T027 — Commands doc: add `dkify telemetry enable|preview|audit|flush|status` + cross-link `docs/telemetry.md` / quickstart — `docs/commands.md`, `README.md`, `docs/telemetry.md`
+- ✅ T028 — Close the two `[NEEDS CLARIFICATION]` spec items (spans: shallow accepted per A-3; doctor: warn per plan Phase 0) and record both decisions with the open-question note — `spec.md`, `.dk/memory/decisions.md`
 
 **Deferred from Stage 5** (with explicit reason + natural reschedule):
 - (none yet)
@@ -151,4 +151,4 @@ gate itself.)
 
 ## Next action
 
-Run `/dk.stage close` — Stage 4's task range T019–T024 is fully ✅ (swarm 2026-09-06T13-01-21Z, 6 workers / 4 waves, all committed; no B001-class anomaly; full suite 1536 passed / 11 skipped). Open the Stage 4 PR first.
+Run `/dk.stage close` — Stage 5's task range T025–T028 is fully ✅ (swarm 2026-09-06T14-40-00Z, 4 workers / 2 waves, all committed; full suite 1553 passed / 11 skipped; spec clarification markers closed by T028). Open the Stage 5 PR first.

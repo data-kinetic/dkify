@@ -84,6 +84,29 @@ dkify swarm run --max-workers 4  # isolated worktrees; your tree is stashed, not
 `dkify auto` is resumable because a phase boundary is a process boundary with a ledger
 record on both sides.
 
+## Telemetry
+
+`dkify telemetry` is the local face of run telemetry — the projection, consent, delivery
+and audit surface. It is **off by default** and never egresses without explicit consent;
+the design, the whitelist and the why-it-is-off notes live in
+[telemetry.md](telemetry.md).
+
+```bash
+dkify telemetry preview <run_id>   # the exact outbound payload for a run, offline, pre-consent
+dkify telemetry enable             # typed consent: render a real run, type the org id back
+dkify telemetry flush [--quiet]    # deliver every due outbox item now (the detached loop)
+dkify telemetry status             # consent keys, outbox, sent journal — a local readout
+dkify telemetry audit <run_id>     # re-render what was sent; must equal sent.jsonl
+```
+
+`preview` and `status` work before telemetry is enabled in any way — they read only the
+local ledger, the outbox and the consent keys, and never touch the network. `enable`
+refuses while no org id is set and only then writes the three consent keys into
+`.dk/config.yaml`; `flush` honors the current consent gate and `DK_TELEMETRY=0` exactly
+as the detached run does. `audit` is the determinism check: the re-render's sha256 must
+match what the append-only `.dk/telemetry/sent.jsonl` recorded, so an alteration on
+either side flips the verdict.
+
 ## Verification
 
 `.dk/gates.yaml` holds the gates each task passes before it is committed. A task whose
