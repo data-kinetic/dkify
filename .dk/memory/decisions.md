@@ -27,6 +27,10 @@ asked to choose between thin true spans and enriching the transcript hot path.
 `GateResult`, projected from `Run.gates`, never from transcript events. The mapping doc
 is corrected in the same change (SC-013).
 **Rationale**: A thin true tree beats a rich invented one; the hot path stays untouched.
+**Open question**: flipping to deeper spans (enriching the transcript hot path) remains
+possible but would trade NFR-002 hot-path risk for trace depth — a product call, not a
+code fix. Spec markers closed by T028 (2026-09-06); the source plan's §7.2 marker no
+longer stands.
 **Tags**: `[VERSN]`, `[PRIVY]`
 
 ## D003 — Outbox + detached flush; egress never in-process (2026-09-03)
