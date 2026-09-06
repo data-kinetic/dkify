@@ -22,6 +22,8 @@ Tags: `[BRKR]` `[DETCH]` `[VERSN]`.
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import subprocess
 import time
@@ -30,13 +32,15 @@ from datetime import UTC, datetime, timedelta
 from http import client as http_client
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.error import HTTPError, URLError
 
 import pytest
 
 from dkify.config import write_config
 from dkify.ledger import Ledger
-from dkify.ledger.schema import Run, TokenUsage, utc_now
+from dkify.ledger.schema import GateResult, Run, TokenUsage, utc_now
 from dkify.telemetry.exporter import FLUSH_ARGV, export_run
+from dkify.telemetry.flush import NETWORK_ERROR, flush, post_to_sink
 from dkify.telemetry.outbox import (
     BACKOFF_SCHEDULE,
     KINDS,
@@ -533,3 +537,377 @@ def test_kill_switch_zero_side_effects_through_the_ledger(tmp_path, monkeypatch)
 
     assert not (tmp_path / ".dk" / "telemetry").exists()
     assert calls == []
+
+
+# --- flush: due items → sink → journal / retry / dead (T021, US-6) ----------
+
+
+def _canonical_payload_bytes(payload: dict) -> bytes:
+    """The journal's canonical serialization — the same bytes the flush shas."""
+    return json.dumps(payload, indent=2, sort_keys=True).encode("utf-8")
+
+
+def _stub_transport(status: int, *, seen: list | None = None):
+    """A transport stub returning `status` and (optionally) recording its calls.
+
+    The flush's determinism seam: every test drives the whole state machine
+    through the `transport=` argument, so no flush test opens a socket.
+    """
+
+    def transport(item, payload, spans):
+        if seen is not None:
+            seen.append((item, payload, spans))
+        return status
+
+    return transport
+
+
+def _request_header(request, name: str) -> str | None:
+    """One outgoing request header, case-insensitively.
+
+    `urllib.request` title-cases header names (`Idempotency-Key` → the
+    `Idempotency-key` dict key), while HTTP semantics are case-insensitive —
+    the wire test asks the question HTTP would, not Python's dict.
+    """
+    lowered = {key.lower(): value for key, value in request.headers.items()}
+    return lowered.get(name.lower())
+
+
+def test_flush_delivers_due_item_journals_and_deletes(tmp_path):
+    """The happy path end to end: one due item POSTed, journaled, deleted.
+
+    The sink receives exactly the scrubbed, re-validated payload and the
+    projected spans (root `dk.run` + one `dk.gate` per `Run.gates`), the item
+    is gone from the outbox, and `sent.jsonl` gained one line carrying the
+    `data-model.md` SentJournalEntry fields — ts, kind, run_id,
+    `payload_sha256`, bytes, endpoint, http_status.
+    """
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    run = _final_run(gates=[GateResult(name="tests", command="make test", exit_code=0, elapsed_ms=120)])
+    payload = scrub_run(run)
+    outbox.write(_item(), payload)
+    seen: list = []
+
+    result = flush(
+        tmp_path, now=CREATED, transport=_stub_transport(201, seen=seen), quiet=True
+    )
+
+    assert result.delivered == 1
+    assert result.total == 1
+    # delivered: both files gone, nothing pending
+    assert not outbox.path(RUN_ID).exists()
+    assert not outbox.meta_path(RUN_ID).exists()
+    assert outbox.items() == []
+
+    # the sink got the payload it saw validated plus the derived trace
+    assert len(seen) == 1
+    _, body, spans = seen[0]
+    assert body == payload
+    assert [s.name for s in spans] == ["dk.run", "dk.gate"]
+
+    # the journal line is exactly the documented audit shape
+    lines = (tmp_path / ".dk" / "telemetry" / "sent.jsonl").read_text().splitlines()
+    assert len(lines) == 1
+    entry = json.loads(lines[0])
+    assert entry["ts"] == CREATED.isoformat()
+    assert entry["kind"] == "otlp-send"
+    assert entry["run_id"] == RUN_ID
+    assert entry["payload_sha256"] == hashlib.sha256(
+        _canonical_payload_bytes(payload)
+    ).hexdigest()
+    assert entry["bytes"] == len(_canonical_payload_bytes(payload))
+    assert entry["endpoint"] == "https://otlp.datakinetic.com"
+    assert entry["http_status"] == 201
+
+
+def test_flush_journal_is_append_only(tmp_path):
+    """`[IMMUT]`: a delivered line is APPENDED — a pre-existing line is untouched.
+
+    The journal is never rewritten: the delivery that lands after someone
+    else's line leaves that earlier line byte-for-byte in place.
+    """
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    journal = tmp_path / ".dk" / "telemetry" / "sent.jsonl"
+    journal.parent.mkdir(parents=True)
+    journal.write_text('{"pre-existing": true}\n')
+
+    outbox.write(_item(), scrub_run(_final_run()))
+    flush(tmp_path, now=CREATED, transport=_stub_transport(200), quiet=True)
+
+    lines = journal.read_text().splitlines()
+    assert len(lines) == 2
+    assert json.loads(lines[0]) == {"pre-existing": True}
+    assert json.loads(lines[1])["run_id"] == RUN_ID
+
+
+def test_flush_409_idempotent_duplicate_counts_as_delivered(tmp_path):
+    """A 409 (`Idempotency-Key: run_id` de-dupe) IS delivery: journal + delete."""
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    outbox.write(_item(), scrub_run(_final_run()))
+
+    result = flush(tmp_path, now=CREATED, transport=_stub_transport(409), quiet=True)
+
+    assert result.delivered == 1
+    assert not outbox.path(RUN_ID).exists()
+    assert result.dead_lettered == 0
+
+
+def test_flush_failure_retries_on_the_backoff(tmp_path):
+    """A 5xx (or any non-validation failure) is NOT given up: the attempt is
+    recorded and the item rescheduled at 1m, exactly as FR-009's schedule
+    says — still pending, not due until the wait elapses."""
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    outbox.write(_item(), scrub_run(_final_run()))
+
+    result = flush(tmp_path, now=CREATED, transport=_stub_transport(503), quiet=True)
+
+    assert result.retried == 1
+    item = outbox.load(RUN_ID)
+    assert item is not None
+    assert item.attempts == 1
+    assert item.next_attempt_at == (CREATED + timedelta(minutes=1)).isoformat()
+    assert outbox.due(CREATED) == [], "not due until the 1m wait elapses"
+    assert [i.run_id for i in outbox.due(CREATED + timedelta(minutes=1))] == [RUN_ID]
+
+
+def test_flush_transport_failure_retries_like_any_5xx(tmp_path):
+    """`NETWORK_ERROR` (unreachable/refused/timeout) is a delivery failure like
+    a 5xx — retry on the backoff, never a crash and never a dead-letter."""
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    outbox.write(_item(), scrub_run(_final_run()))
+
+    result = flush(tmp_path, now=CREATED, transport=_stub_transport(NETWORK_ERROR), quiet=True)
+
+    assert result.retried == 1
+    item = outbox.load(RUN_ID)
+    assert item is not None and item.attempts == 1
+
+
+def test_flush_exhausted_retries_dead_letter_with_one_log_line(tmp_path, capsys):
+    """[BRKR] through the flush: seven failures behind it, the eighth exhausts
+    the schedule, and the item lands under `outbox/dead/` with exactly one
+    dead-letter log line — even with `quiet=True`, a dead-letter is audible."""
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    outbox.write(_item(), scrub_run(_final_run()))
+    item = outbox.load(RUN_ID)
+    assert item is not None
+    for _ in range(7):
+        item = outbox.record_failure(item, CREATED)
+    assert item is not None and item.attempts == 7
+
+    result = flush(
+        tmp_path,
+        now=CREATED + timedelta(hours=13),  # the 7th failure's 12h wait elapsed
+        transport=_stub_transport(500),
+        quiet=True,
+    )
+
+    assert result.dead_lettered == 1
+    err = capsys.readouterr().err
+    lines = [line for line in err.splitlines() if "dead-lettered" in line]
+    assert len(lines) == 1
+    assert RUN_ID in lines[0]
+    assert (outbox.dead_dir / f"{RUN_ID}.json").exists()
+    assert (outbox.dead_dir / f"{RUN_ID}.meta.json").exists()
+    assert outbox.items() == []
+
+
+def test_flush_400_validation_error_dead_letters_immediately(tmp_path, capsys):
+    """A 4xx VALIDATION error (400/422) dead-letters on first sight — retrying
+    cannot fix a body the sink refuses, so the retry budget is not wasted."""
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    outbox.write(_item(), scrub_run(_final_run()))
+
+    result = flush(tmp_path, now=CREATED, transport=_stub_transport(400), quiet=True)
+
+    assert result.dead_lettered == 1
+    err = capsys.readouterr().err
+    assert "validation error" in err
+    assert (outbox.dead_dir / f"{RUN_ID}.json").exists()
+    assert outbox.load(RUN_ID) is None
+    assert (outbox.dead_dir / f"{RUN_ID}.meta.json").read_text() != ""
+
+
+def test_flush_revalidates_before_any_egress(tmp_path, capsys):
+    """SC-008 on the flush path: a payload that no longer validates is NEVER
+    posted — the transport is not even reached, and the item dead-letters as
+    the client bug it is."""
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    # missing `command` — required by the contract, invalid for egress
+    outbox.write(_item(), {"schema": "dk.run.v1", "run_id": RUN_ID, "outcome": "done"})
+
+    def _never(item, payload, spans):
+        raise AssertionError("egress attempted with an unvalidated payload")
+
+    result = flush(tmp_path, now=CREATED, transport=_never, quiet=True)
+
+    assert result.dead_lettered == 1
+    assert (outbox.dead_dir / f"{RUN_ID}.json").exists()
+    assert "re-validation" in capsys.readouterr().err
+
+
+def test_flush_kill_switch_reads_nothing(tmp_path, monkeypatch):
+    """SC-009 for the flush itself: `DK_TELEMETRY=0` returns an empty result
+    BEFORE the outbox is read — the item stays pending, no journal, no dead
+    dir, no transport call. Zero side effects in the detached process too."""
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    outbox.write(_item(), scrub_run(_final_run()))
+    monkeypatch.setenv("DK_TELEMETRY", "0")
+
+    def _never(item, payload, spans):
+        raise AssertionError("transport must not be reached under the kill switch")
+
+    result = flush(tmp_path, now=CREATED, transport=_never, quiet=True)
+
+    assert result.total == 0
+    assert outbox.load(RUN_ID) is not None
+    assert not (tmp_path / ".dk" / "telemetry" / "sent.jsonl").exists()
+    assert not outbox.dead_dir.exists()
+
+
+def test_flush_harness_events_sealed_until_probe_flips(tmp_path):
+    """FR-017/SC-012: a `harness-events` item is DEFERRED, never emitted, while
+    the sink is sealed — no egress attempt, no attempt burned, item intact."""
+    _consented_config(tmp_path, sinks=("events",))
+    outbox = Outbox(tmp_path)
+    outbox.write(
+        _item(kind="harness-events", endpoint="https://api.datakinetic.com"),
+        scrub_run(_final_run()),
+    )
+
+    def _never(item, payload, spans):
+        raise AssertionError("harness egress attempted before the 401 probe")
+
+    result = flush(tmp_path, now=CREATED, transport=_never, quiet=True)
+
+    assert result.deferred == 1
+    item = outbox.load(RUN_ID)
+    assert item is not None and item.attempts == 0, "deferral is not a delivery failure"
+    assert outbox.due(CREATED + timedelta(hours=12))[0].run_id == RUN_ID
+
+
+def test_flush_defers_a_sink_the_gate_no_longer_consents(tmp_path):
+    """The CURRENT consent gate (FR-011): an item whose sink is no longer
+    consented is deferred — never egressed, never retried into the void."""
+    _consented_config(tmp_path, sinks=("events",))  # otlp is NOT consented
+    outbox = Outbox(tmp_path)
+    outbox.write(_item(kind="otlp-send"), scrub_run(_final_run()))
+
+    def _never(item, payload, spans):
+        raise AssertionError("a non-consented sink must never egress")
+
+    result = flush(tmp_path, now=CREATED, transport=_never, quiet=True)
+
+    assert result.deferred == 1
+    item = outbox.load(RUN_ID)
+    assert item is not None and item.attempts == 0
+    assert result.delivered == 0 and result.dead_lettered == 0
+
+
+def test_flush_derives_spans_remote_hash_only_for_repo(tmp_path):
+    """T007 on the flush path: the spans the sink receives are the projected
+    trace — root + one `dk.gate` per `Run.gates`, and the repository appears
+    ONLY as the sidecar's remote hash, never a URL or path."""
+    _consented_config(tmp_path, sinks=("otlp",))
+    outbox = Outbox(tmp_path)
+    payload = scrub_run(
+        _final_run(
+            gates=[
+                GateResult(name="tests", command="make test", exit_code=0, elapsed_ms=120),
+                GateResult(name="ruff", command="ruff check .", exit_code=1, elapsed_ms=50),
+            ]
+        )
+    )
+    outbox.write(_item(), payload)
+    seen: list = []
+
+    flush(tmp_path, now=CREATED, transport=_stub_transport(200, seen=seen), quiet=True)
+
+    _, body, spans = seen[0]
+    assert [s.name for s in spans] == ["dk.run", "dk.gate", "dk.gate"]
+    assert body == payload, "the wire body is the scrubbed record itself"
+    root, first, second = spans
+    assert root.attributes["dk.repo.remote_hash"] == REMOTE_HASH
+    assert first.attributes["dk.gate.name"] == "tests"
+    assert first.attributes["dk.gate.passed"] is True
+    assert second.attributes["dk.gate.passed"] is False
+    assert second.status == "error"
+
+
+def test_post_to_sink_maps_http_responses_to_status(monkeypatch):
+    """The real transport seam (urllib): a 2xx returns its code, an HTTPError
+    returns ITS code, and a transport failure returns `NETWORK_ERROR` — the
+    three answers the state machine branches on."""
+    calls: list = []
+
+    class _FakeResponse:
+        def __init__(self, status: int) -> None:
+            self.status = status
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> bool:
+            return False
+
+    def _ok(request, timeout=None):
+        calls.append(request)
+        return _FakeResponse(200)
+
+    monkeypatch.setattr(urllib.request, "urlopen", _ok)
+    assert post_to_sink(_item(), scrub_run(_final_run()), []) == 200
+    assert calls[0].method == "POST"
+    assert calls[0].full_url == "https://otlp.datakinetic.com"
+    assert _request_header(calls[0], "Content-Type") == "application/json"
+
+    def _bad(request, timeout=None):
+        raise HTTPError(request.full_url, 400, "Bad Request", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(urllib.request, "urlopen", _bad)
+    assert post_to_sink(_item(), {}, []) == 400
+
+    def _unreachable(request, timeout=None):
+        raise URLError("connection refused")
+
+    monkeypatch.setattr(urllib.request, "urlopen", _unreachable)
+    assert post_to_sink(_item(), {}, []) == NETWORK_ERROR
+
+
+def test_post_to_sink_harness_carries_idempotency_key(monkeypatch):
+    """The harness seam's contract: `Content-Type: application/json` and
+    `Idempotency-Key: run_id`, so a replayed POST is a 409 (delivered), never
+    a duplicate row in the sink."""
+    captured: dict = {}
+
+    class _FakeResponse:
+        status = 201
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> bool:
+            return False
+
+    def _fake(request, timeout=None):
+        captured["request"] = request
+        return _FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake)
+    status = post_to_sink(
+        _item(kind="harness-events", endpoint="https://api.datakinetic.com"),
+        scrub_run(_final_run()),
+        [],
+    )
+    request = captured["request"]
+    assert status == 201
+    assert _request_header(request, "Idempotency-Key") == RUN_ID
+    assert _request_header(request, "Content-Type") == "application/json"
