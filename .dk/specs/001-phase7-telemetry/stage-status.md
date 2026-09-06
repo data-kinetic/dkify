@@ -2,13 +2,13 @@
 
 **Branch**: feature/001-phase7-telemetry
 **Feature dir**: .dk/specs/001-phase7-telemetry/
-**Pipeline state**: in-progress
-**Current stage pointer**: Stage 5
-**Last updated by**: /dk.stage close 2026-09-06T16:00Z (Stage 4 closed: PR #35 merged 2e505fa)
+**Pipeline state**: done
+**Current stage pointer**: done (all stages closed)
+**Last updated by**: /dk.stage close 2026-09-06T18:00Z (Stage 5 closed: PR #36 merged 16bfd48 — feature complete)
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -100,14 +100,14 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 ---
 
-## Stage 5 — Harness events (probe-gated) + polish ⏳
+## Stage 5 — Harness events (probe-gated) + polish ✅
 
 **Entry gate**: Stage 4 merged + post-merge validation passed
 **Exit gate type**: code-only-safe
 **Exit gate**: code compiles + unit tests pass + fallback-safe (harness delivery is dead code while `POST /orgs/:orgId/harness/runs` returns 404; final runtime-green acceptance — trace in Grafana under the right tenant — is post-#1597 and tracked in the plan, outside stage flow) + PR merged
 **Task range**: T025-T028
 **Delegated via**: /dk.implement (sequential T025 → T026, then T027/T028)
-**PR**: not opened
+**PR**: #36 merged → `main` as 16bfd48 (2026-09-06)
 
 - ✅ T025 — Implement `events.py` — harness delivery behind `probe_harness_runs()` (404 → inert); `Idempotency-Key: run_id`; wire gate into flush path — `events.py`, `flush.py`
 - ✅ T026 — Verify the whole feature — full suite green; preview/status/enable/audit against a real ledger run in a fixture project; no new runtime deps; wheel ships `telemetry/` — `pyproject.toml`, `tests/`
@@ -127,6 +127,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 | no runtime state changed (scaffold-only: telemetry config backfill lands disabled) | — | — |
 | no runtime state changed (consent keys written only on explicit `telemetry enable`; OTLP remains disabled until dk-alchemy#1597) | — | — |
 | no runtime state changed (outbox/journal written only after consent enables a sink; `.dk/telemetry/` gitignored) | — | — |
+| no runtime state changed (harness events dead code while POST /orgs/:orgId/harness/runs returns 404; OTLP off until dk-alchemy#1597 — tracked post-stage) | — | — |
 
 ---
 
@@ -136,6 +137,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 - **Stage 2** — none (scaffold repairs; implementations specified by plan)
 - **Stage 3** — none new (consent design specified by plan; B002 recorded as blocker/lesson)
 - **Stage 4** — none new (exporter/outbox per plan; exit gate met with OTLP dormant)
+- **Stage 5** — D013 (spans shallow per A-3) + D014 (doctor warn per plan Phase 0), recorded by T028
 
 ---
 
@@ -151,4 +153,4 @@ gate itself.)
 
 ## Next action
 
-Run `/dk.stage close` — Stage 5's task range T025–T028 is fully ✅ (swarm 2026-09-06T14-40-00Z, 4 workers / 2 waves, all committed; full suite 1553 passed / 11 skipped; spec clarification markers closed by T028). Open the Stage 5 PR first.
+Feature complete — all five stages closed, all 28 tasks ✅. Post-stage (tracked in plan): flip on OTLP after dk-alchemy#1597; harness delivery active after the runs route returns non-404; live Grafana acceptance. `dkify doctor` reports telemetry state.

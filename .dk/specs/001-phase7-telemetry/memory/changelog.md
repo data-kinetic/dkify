@@ -52,3 +52,12 @@
 - Deferred: none
 - Decisions: none new (per plan; B001/B002 guard verified — no no-op workers this wave)
 - Prod state: no runtime state changed
+
+## Session 2026-09-06T18:00:00Z — Stage 5 closed (PR #36 merged 16bfd48) — FEATURE COMPLETE
+- Stage 5 — Harness events (probe-gated) + polish — passed gate `code-only-safe`
+  (full suite 1553 passed / 11 skipped)
+- T025-T028 ✅ (swarm 2026-09-06T14-40-00Z, 4 workers / 2 waves)
+- Deferred: none
+- Decisions: D013 (spans shallow per A-3), D014 (doctor warn per plan Phase 0) — by T028
+- Prod state: no runtime state changed (harness dead code while 404; OTLP off until #1597)
+- **All five stages closed; all 28 tasks ✅. Feature 001-phase7-telemetry complete.**
