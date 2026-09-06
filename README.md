@@ -133,16 +133,30 @@ dkify swarm run                # run those waves in isolated worktrees
 `dkify doctor` answers "will this run *here*, from *this* clone?" — run it after a fresh
 checkout or a move.
 
+Telemetry is off until you enable it, and it is inspectable before it is enabled:
+
+```bash
+dkify telemetry status               # why everything is off (consent + #1597)
+dkify telemetry preview <run_id>     # the exact outbound payload, rendered offline
+dkify telemetry enable               # explicit consent — renders a real run, typed confirm
+```
+
+The consent gate is three keys in `.dk/config.yaml` plus a `DK_TELEMETRY=0` kill switch;
+`dkify telemetry audit <run_id>` later certifies that what `sent.jsonl` recorded is
+exactly what the projection re-renders. Design and status: [docs/telemetry.md](docs/telemetry.md).
+
 ## Signing in to carbon
 
 Everything above works with no credential. You need one only for what leaves your
 machine, and today that is the **hosted mesh**, served by carbon at
 `https://api.datakinetic.com`.
 
-(Telemetry will use two credentials, not one: this Clerk token for durable run records in
+(Telemetry uses two credentials, not one: this Clerk token for durable run records in
 carbon, and a separate Basic-auth credential for the OTLP endpoint at
-`otlp.datakinetic.com`. Neither is needed yet — the exporter is unbuilt. See
-[docs/telemetry.md](docs/telemetry.md).)
+`otlp.datakinetic.com`. Neither is needed to use dkify — telemetry ships **off by
+default**, egresses only under explicit consent, and neither sink is live yet
+(OTLP waits on a tenancy partition, harness events on a live route). See
+[docs/telemetry.md](docs/telemetry.md) and the quickstart usage below.)
 
 ```bash
 dkify auth login --org org_...   # prompts for the token; verifies it before storing
