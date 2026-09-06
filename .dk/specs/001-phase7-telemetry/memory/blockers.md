@@ -44,3 +44,13 @@ not scope creep.
 **Status**: Active
 **Affects**: T009 (resolved by recovery), T015, T016, T019, T020 (all consume
 `validate_payload` and now find it present)
+## B002 — T016 swarm worker recorded "done" with commit_sha null (2026-09-06)
+**Workaround**: The T016 worker's run (2026-09-06T12-16-38Z-dk.implement-c2d37d6558f7)
+recorded `outcome: done` and `result_channel: file` with **`commit_sha: null`** — no
+commit, no merge, and the wave table showed ✓. The `telemetry enable` work survived only
+as uncommitted changes in the orchestrator's working tree. Recovery: committed as
+`42205c8` (`T016: swarm worker (recovery)`) with tests green (91 passed across
+consent/cli/doctor), and the run record updated to point at the recovery commit.
+This is the same failure class as B001 (a no-op worker treated as merged).
+**Status**: Active (root cause in swarm worker commit/merge path — see lessons.md)
+**Affects**: T016 (recovered), future swarm runs until the root cause is fixed
