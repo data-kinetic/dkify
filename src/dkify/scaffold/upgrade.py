@@ -29,6 +29,11 @@ import typer
 import yaml
 from rich.console import Console
 
+from dkify.agents import INTEGRATIONS
+from dkify.config import default_telemetry_block
+from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK
+from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
+from dkify.scaffold import makefiles
 from dkify.scaffold.init import (
     DISTRIBUTOR_MEMORY_FILE,
     SCAFFOLD_TO_DK_ROOT,
@@ -39,12 +44,7 @@ from dkify.scaffold.init import (
     _find_templates_dir,
     _read_template,
     default_plane_block,
-    default_telemetry_block,
 )
-from dkify.scaffold import makefiles
-from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK
-from dkify.agents import INTEGRATIONS
-from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
 
 console = Console()
 
