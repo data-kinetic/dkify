@@ -3,6 +3,24 @@
 **Off by default, and not shippable end-to-end until the OTLP tenancy partition
 lands.** This documents the design and says plainly why it is not switched on.
 
+## Using it
+
+`dkify telemetry` is the whole surface: `preview` and `status` work **before** anything
+is enabled (offline, local-only reads), `enable` is the typed-consent gate, `flush` is
+the delivery loop, and `audit` is the determinism check behind the append-only journal.
+
+```bash
+dkify telemetry status               # why everything is off — consent + #1597
+dkify telemetry preview <run_id>     # the exact outbound payload, offline, pre-consent
+dkify telemetry enable               # renders a real run, requires the org id typed back
+dkify telemetry flush [--quiet]      # deliver every due outbox item now
+dkify telemetry audit <run_id>       # re-render must equal what sent.jsonl recorded
+```
+
+A worked preview → enable → audit walkthrough lives in the
+[phase-7 quickstart](../.dk/specs/001-phase7-telemetry/quickstart.md), and the five
+commands are in the [command reference](commands.md).
+
 ## Why it is not on
 
 `otlp.datakinetic.com` is the only internet-facing ingest path in the cluster, and the
