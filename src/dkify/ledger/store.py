@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -70,7 +71,8 @@ class Ledger:
     """`.dk/runs/` — the runs, their transcripts, and the index that links them."""
 
     def __init__(self, project_root: Path):
-        self.root = Path(project_root) / RUNS_REL
+        self.project_root = Path(project_root)
+        self.root = self.project_root / RUNS_REL
 
     # ---------- paths ----------
 
@@ -96,6 +98,8 @@ class Ledger:
         path = self.run_path(run.run_id)
         _atomic_write(path, redact(json.dumps(run.to_dict(), indent=2, default=_default)))
         self._index(run)
+        if run.ended_at is not None:
+            self._export_telemetry(run)
         return path
 
     def _index(self, run: Run) -> None:
@@ -128,6 +132,27 @@ class Ledger:
                     existing.append(rec)
         existing.append(row)
         _atomic_write(self.index_path, "\n".join(json.dumps(r) for r in existing) + "\n")
+
+    def _export_telemetry(self, run: Run) -> None:
+        """Finalized run → the detached telemetry exporter (T020, FR-010).
+
+        Lazy import: `dkify.telemetry` imports this package (Run), so a
+        top-level import here would be a cycle — and the ledger must stay
+        importable with no telemetry installed, because telemetry is a
+        consumer of the ledger, never a dependency of it. Whatever the
+        exporter does (or fails to do), the run record is already on disk and
+        the command's outcome is unchanged: the hook reports on stderr and
+        never raises into the run path (egress is off the critical path in
+        failure as in success).
+        """
+        try:
+            from dkify.telemetry.exporter import export_run
+        except ImportError:
+            return
+        try:
+            export_run(run, self.project_root)
+        except Exception as exc:  # noqa: BLE001 — telemetry must never break the run
+            sys.stderr.write(f"telemetry: export failed: {exc}\n")
 
     @contextmanager
     def transcript(self, run_id: str) -> Iterator["Transcript"]:
