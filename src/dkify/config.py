@@ -10,6 +10,7 @@ rewrites the command set.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -49,6 +50,29 @@ def update_config(project_root: Path, **updates) -> dict:
     cfg.update(updates)
     write_config(project_root, cfg)
     return cfg
+
+
+def default_telemetry_block() -> dict[str, Any]:
+    """Build the canonical `telemetry:` config block.
+
+    Single source of truth for the consent gate (`dkify.telemetry.consent`),
+    `dkify init` and `dkify upgrade` so the three never drift. Ships dormant —
+    `enabled=False`, no `org_id`, both sinks off — so a project with no
+    `telemetry:` block at all gates exactly like one scaffolded yesterday:
+    nothing egresses until `dkify telemetry enable` records the three consent
+    keys. `otlp.enabled` stays `false` until the OTLP tenancy partition
+    (dk-alchemy#1597) lands — `enable` and the consent gate decide at runtime
+    when that changes.
+
+    Returns a fresh dict per call; callers backfill and merge freely without
+    mutating the canonical shape.
+    """
+    return {
+        "enabled": False,
+        "org_id": None,
+        "otlp": {"enabled": False, "endpoint": "https://otlp.datakinetic.com"},
+        "events": {"enabled": False, "endpoint": "https://api.datakinetic.com"},
+    }
 
 
 def resolve_profile(config: dict) -> tuple[str, dict]:

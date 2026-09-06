@@ -29,3 +29,31 @@
 - Verify the merged tree yourself (full suite) rather than trusting worker summaries; worker ledger records on this path carried `gates: []` even for tasks whose summaries claimed green.
 
 **Tags**: swarm, worktree, gitignore, b001, no_result, verify-before-done
+
+## 2026-09-06 — B001 failure class recurred: a worker can record "done" with commit_sha null (T016)
+
+**Context**: Stage 3 swarm (T015-T018). T016's worker (run 12-16-38Z) implemented
+`telemetry enable` but recorded `outcome: done` with `commit_sha: null` and a
+`result_channel: file` — the same "no-op worker treated as merged" failure as B001 in
+Stage 1.
+
+**What happened**: The wave table showed T016 ✓ and no note, but there was no T016
+commit, no merge, and the work survived only as uncommitted changes in the working tree
+(post-stash-restore). Recovered by committing as `42205c8` with tests green.
+
+**Root cause**: Same as B001 — the swarm's success decision does not require that a
+worker actually produced a commit. `result_channel: file` can be recorded even when the
+commit step found nothing to commit (the agent wrote files but the runner's commit
+produced no sha). A worker whose work was NOT merged is indistinguishable from a merged
+one at the wave-table level.
+
+**Lesson**: B001's guidance was advisory, not enforced — it recurred one stage later.
+This needs a HARD check, not a post-hoc audit: the orchestrator must refuse to mark a
+stage close / advance when any worker in the wave has `commit_sha is null` (or
+`files_touched == []`). Recommend a guard in `run_swarm`/`close` that fails the wave if
+any `done` worker lacks a commit sha, so a stranded worker is caught at the source, not
+recovered by hand. Also: the T016 recovery demonstrates the correct response (verify the
+stranded diff, run its tests, commit with Dkify identity + trailer, update the run record)
+— but that should be the exception, not the normal path.
+
+**Tags**: swarm, b001, b002, commit_sha, no_result, verify-before-done, guard

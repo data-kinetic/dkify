@@ -14,6 +14,10 @@ from rich.table import Table
 
 from dkify import commands
 from dkify.agents import INTEGRATIONS
+# The telemetry consent block's defaults are stated once, in `dkify.config`, and
+# consumed by `consent.py`, `init` and `upgrade` alike — a scaffolded block and
+# the gate's in-memory defaults can never drift (see `default_telemetry_block`).
+from dkify.config import default_telemetry_block
 # Shipped mesh defaults live in `dkify.mesh` and are imported, never restated. `mesh_config()`
 # defaults every key it reads, so a config that omits them behaves identically — but the whole
 # point of writing them into the scaffolded `mesh:` block is discoverability, and a block that
@@ -159,23 +163,6 @@ def default_plane_block(*, enabled: bool = False, spawn_cmd: str = "claude -p") 
         "spawn_cmd": spawn_cmd,
         "poll_interval_s": 300,
         "autonomy": "branch-pr",
-    }
-
-
-def default_telemetry_block() -> dict:
-    """Build the canonical `telemetry:` config block.
-
-    Single source of truth shared by `dkify init` and `dkify upgrade` so the two
-    paths never drift. Ships dormant (`enabled=False`, no `org_id`, both sinks off);
-    nothing egresses until `dkify telemetry enable` records the three consent keys.
-    `otlp.enabled` stays `false` until the OTLP tenancy partition (dk-alchemy#1597)
-    lands — `enable` and the consent gate decide at runtime when that changes.
-    """
-    return {
-        "enabled": False,
-        "org_id": None,
-        "otlp": {"enabled": False, "endpoint": "https://otlp.datakinetic.com"},
-        "events": {"enabled": False, "endpoint": "https://api.datakinetic.com"},
     }
 
 

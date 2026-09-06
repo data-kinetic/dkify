@@ -23,8 +23,11 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from dkify import auth
 from dkify.cli import app
+from dkify.config import read_config
 from dkify.ledger.schema import GateResult, Run, TokenUsage, utc_now
+from dkify.telemetry import consent
 from dkify.telemetry.project import scrub_run
 
 runner = CliRunner()
@@ -86,6 +89,43 @@ def _write_run(tmp_path: Path, **overrides) -> Run:
     run_dir.mkdir(parents=True)
     (run_dir / "run.json").write_text(json.dumps(run.to_dict(), indent=2))
     return run
+
+
+def _index_run(tmp_path: Path, run: Run) -> None:
+    """The ledger index row `enable` reads when no explicit run id is given."""
+    idx = tmp_path / ".dk" / "runs" / "index.jsonl"
+    idx.parent.mkdir(parents=True, exist_ok=True)
+    with idx.open("a") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "run_id": run.run_id,
+                    "parent_run_id": run.parent_run_id,
+                    "kind": run.kind,
+                    "command": run.command,
+                    "agent": run.agent,
+                    "outcome": run.outcome,
+                    "ts": run.ended_at.isoformat(),
+                }
+            )
+            + "\n"
+        )
+
+
+def _login_org(tmp_path: Path, monkeypatch, org: str = "acme") -> None:
+    """A local credential with a real org id — the consent tenant for `enable`.
+
+    Written through the REAL `auth.save` into a `DK_CREDENTIALS`-pointed file
+    OUTSIDE the project (never under `.dk/`, FR-015) and never via the network —
+    `auth.load` reads the store, exactly as egress will. The env token/org are
+    cleared so the fixture is not accidentally overridden by the surrounding
+    shell.
+    """
+    cred = tmp_path / "credentials.json"
+    monkeypatch.setenv("DK_CREDENTIALS", str(cred))
+    monkeypatch.delenv("DK_API_TOKEN", raising=False)
+    monkeypatch.delenv("DK_ORG_ID", raising=False)
+    auth.save(auth.Credential(org_id=org, token="sk_test_acme_1234567890"))
 
 
 @pytest.fixture
@@ -155,6 +195,96 @@ def test_telemetry_app_is_registered_in_the_root_cli():
     result = runner.invoke(app, ["telemetry", "--help"])
     assert result.exit_code == 0, result.output
     assert "preview" in result.output
+    assert "enable" in result.output
+
+
+# --- `telemetry enable` — consent is explicit and typed (US-7 / FR-011) -------
+
+
+def test_enable_refuses_when_org_unset(tmp_path, monkeypatch, no_network):
+    """No org id anywhere → refuse, and never write config (FR-011)."""
+    _write_run(tmp_path)
+    monkeypatch.delenv("DK_API_TOKEN", raising=False)
+    monkeypatch.delenv("DK_ORG_ID", raising=False)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["telemetry", "enable", _real_run().run_id], input="acme\n")
+    assert result.exit_code == 1, result.output
+    assert "No org id set" in result.output
+    assert not (tmp_path / ".dk" / "config.yaml").exists(), "refusal must write nothing"
+
+
+def test_enable_refuses_without_a_run(tmp_path, monkeypatch, no_network):
+    """Org set but nothing in `.dk/runs/` → refuse; there is no real payload to
+    render and consent must not be granted against an imaginary run."""
+    (tmp_path / ".dk").mkdir()  # a project dir, but no runs in the ledger yet
+    _login_org(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["telemetry", "enable"], input="acme\n")
+    assert result.exit_code == 1, result.output
+    assert "No run in the ledger" in result.output
+
+
+def test_enable_writes_three_keys_after_typed_confirmation(tmp_path, monkeypatch, no_network):
+    """End-to-end, no network: org set + a real local run → the exact payload is
+    rendered, the org id is typed back, and all three consent keys are written —
+    `enabled`, `org_id`, and the events sink's `enabled` (FR-011). OTLP stays
+    `false` while dk-alchemy#1597 is open (FR-013)."""
+    run = _write_run(tmp_path)
+    _login_org(tmp_path, monkeypatch, org="acme")
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "enable", run.run_id], input="acme\n")
+    assert result.exit_code == 0, result.output
+
+    # The real payload was the thing rendered, from a real local run. (The message
+    # wraps at the terminal width; assert on the phrase halves so the test does
+    # not depend on the console's line length.)
+    assert f"Telemetry payload for run {run.run_id}" in result.output
+    assert "would attribute" in result.output
+    assert "to org acme" in result.output
+    # The whitelist held end-to-end — secrets never reached even the consent screen.
+    assert CLIENT_PATH not in result.output
+    assert CREDENTIAL not in result.output
+
+    cfg = read_config(tmp_path)["telemetry"]
+    assert cfg["enabled"] is True
+    assert cfg["org_id"] == "acme"
+    assert cfg["events"]["enabled"] is True
+    # The OTLP sink must NOT be flipped on by consent while the partition is open.
+    assert cfg["otlp"]["enabled"] is False
+    # And consent is now effective for the only sink that was turned on.
+    assert consent.enabled(tmp_path, sink="events") is True
+    assert consent.enabled(tmp_path, sink="otlp") is False
+
+
+def test_enable_confirmation_mismatch_writes_nothing(tmp_path, monkeypatch, no_network):
+    """Typed confirmation must match the org exactly — anything else aborts with
+    nothing written (the 'typed' in typed confirmation)."""
+    run = _write_run(tmp_path)
+    _login_org(tmp_path, monkeypatch, org="acme")
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "enable", run.run_id], input="wrong-org\n")
+    assert result.exit_code == 1, result.output
+    assert "nothing was written" in result.output
+    assert not (tmp_path / ".dk" / "config.yaml").exists()
+
+
+def test_enable_uses_latest_run_by_default(tmp_path, monkeypatch, no_network):
+    """With no explicit run id, `enable` renders the most recent run in the
+    ledger — the honest demonstration of what would egress next."""
+    _write_run(tmp_path)  # older; index of the older run first
+    newest = _write_run(tmp_path, run_id="2026-09-05T11-00-00Z-dk.plan-def456")
+    run = _real_run()
+    _index_run(tmp_path, run)
+    _index_run(tmp_path, newest)
+    _login_org(tmp_path, monkeypatch, org="acme")
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "enable"], input="acme\n")
+    assert result.exit_code == 0, result.output
+    assert f"Telemetry payload for run {newest.run_id}" in result.output
+    assert read_config(tmp_path)["telemetry"]["org_id"] == "acme"
 
 
 # --- error paths --------------------------------------------------------------

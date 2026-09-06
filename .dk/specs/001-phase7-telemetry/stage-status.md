@@ -69,10 +69,10 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 **Delegated via**: /dk.implement (sequential chain T015 → T016/T017/T018)
 **PR**: not opened
 
-- ⏳ T015 — Implement `consent.py` — three-key gate (`telemetry.enabled` + `telemetry.org_id` + per-sink `enabled`), config defaults, `DK_TELEMETRY=0` hard kill switch — `consent.py`, `config.py`
-- ⏳ T016 — Implement `telemetry enable` — refuses when `org_id` unset; renders exact payload from a real local run; typed confirmation; writes the three keys — `cli.py`
-- ⏳ T017 — Doctor finding **DK045** beside DK027 — telemetry state; why `telemetry.otlp.enabled` is `false` while dk-alchemy#1597 open; **warn** (not refuse) for out-of-org remote — `doctor.py`
-- ⏳ T018 — Credentials: `auth.py` gains the second key namespace — OTLP basic-auth pair in `~/.dk/credentials.json` (0600, never under `.dk/`) — `auth.py`
+- ✅ T015 — Implement `consent.py` — three-key gate (`telemetry.enabled` + `telemetry.org_id` + per-sink `enabled`), config defaults, `DK_TELEMETRY=0` hard kill switch — `consent.py`, `config.py`
+- ✅ T016 — Implement `telemetry enable` — refuses when `org_id` unset; renders exact payload from a real local run; typed confirmation; writes the three keys — `cli.py`
+- ✅ T017 — Doctor finding **DK045** beside DK027 — telemetry state; why `telemetry.otlp.enabled` is `false` while dk-alchemy#1597 open; **warn** (not refuse) for out-of-org remote — `doctor.py`
+- ✅ T018 — Credentials: `auth.py` gains the second key namespace — OTLP basic-auth pair in `~/.dk/credentials.json` (0600, never under `.dk/`) — `auth.py`
 
 **Deferred from Stage 3** (with explicit reason + natural reschedule):
 - (none yet)
@@ -147,4 +147,4 @@ gate itself.)
 
 ## Next action
 
-Run `/dk.stage exec` to start Stage 3 (Consent gate + credentials — T015-T018).
+Run `/dk.stage close` — Stage 3's task range T015–T018 is fully ✅ (swarm 2026-09-06T12-03-51Z; T016 recovered as 42205c8, B002; full suite 1483 passed / 11 skipped). Open the Stage 3 PR first.
