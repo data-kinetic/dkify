@@ -42,7 +42,6 @@ Tags: `[DETCH]` `[BRKR]` `[ZVAL]` `[IMMUT]` `[AUDIT]` `[PRIVY]`.
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import sys
 import urllib.error
@@ -55,13 +54,10 @@ from typing import Any, Literal
 
 from dkify import auth
 from dkify.ledger.schema import utc_now
-from dkify.telemetry import consent
+from dkify.telemetry import consent, journal
 from dkify.telemetry.outbox import Outbox, OutboxItem
 from dkify.telemetry.spans import SpanRecord, spans_from_run
 from dkify.telemetry.validate import validate_payload
-
-#: Where the sent journal lives (`data-model.md` SentJournalEntry) — append-only.
-JOURNAL_REL = Path(".dk") / "telemetry" / "sent.jsonl"
 
 #: The transport timeout. A hung endpoint must never delay a COMMAND (SC-007);
 #: this flush runs detached in its own session, so the timeout bounds the flush
@@ -137,16 +133,6 @@ class FlushResult:
 # ---------- the wire ----------
 
 
-def _canonical_bytes(payload: Mapping[str, Any]) -> bytes:
-    """The deterministic serialization the journal's sha/bytes are measured on.
-
-    `json.dumps(..., indent=2, sort_keys=True)` — the exact shape the outbox
-    payload file is written with (T019), so the sha a sink accepted can be
-    re-derived by `telemetry audit` from the projection alone (NFR-001/SC-011).
-    """
-    return json.dumps(payload, indent=2, sort_keys=True).encode("utf-8")
-
-
 def _authorization(item: OutboxItem) -> str:
     """The sink's `Authorization` header value, or "" when nothing is configured.
 
@@ -178,7 +164,7 @@ def _wire(
     if item.kind == "otlp-send":
         body = json.dumps([s.to_dict() for s in spans], sort_keys=True).encode("utf-8")
     else:  # harness-events
-        body = _canonical_bytes(payload)
+        body = journal.canonical_bytes(payload)
     headers: dict[str, str] = {"Content-Type": "application/json"}
     authorization = _authorization(item)
     if authorization:
@@ -216,35 +202,7 @@ def post_to_sink(
         return NETWORK_ERROR
 
 
-# ---------- the journal (`[IMMUT]`; T022 formalizes the module + audit) --------
-
-
-def _journal_append(
-    root: Path, item: OutboxItem, payload_bytes: bytes, status: int, at: datetime
-) -> Path:
-    """Append ONE delivered line to `.dk/telemetry/sent.jsonl` — append-only.
-
-    The audit trail (FR-014): the `data-model.md` SentJournalEntry fields — ts,
-    kind, run_id, `payload_sha256` (of the exact canonical payload bytes),
-    bytes, endpoint, http_status. A line is written exactly once per delivered
-    item and never rewritten or deleted (`[IMMUT]`); `telemetry audit <run_id>`
-    re-renders the payload from the projection and compares against the
-    recorded sha (SC-011).
-    """
-    journal = Path(root) / JOURNAL_REL
-    journal.parent.mkdir(parents=True, exist_ok=True)
-    entry = {
-        "ts": at.isoformat(),
-        "kind": item.kind,
-        "run_id": item.run_id,
-        "payload_sha256": hashlib.sha256(payload_bytes).hexdigest(),
-        "bytes": len(payload_bytes),
-        "endpoint": item.endpoint,
-        "http_status": status,
-    }
-    with journal.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, sort_keys=True) + "\n")
-    return journal
+# ---------- the journal (`[IMMUT]`; journal.py owns the append + audit) -------
 
 
 def _delete_item(outbox: Outbox, item: OutboxItem) -> None:
@@ -328,7 +286,7 @@ def _flush_item(
     status = transport(item, payload, spans)
 
     if _delivered(status):
-        _journal_append(root, item, _canonical_bytes(payload), status, at)
+        journal.append(root, item, journal.canonical_bytes(payload), status, at)
         _delete_item(outbox, item)
         _status_line(
             f"telemetry: delivered run {item.run_id} ({item.kind}, http {status})",
