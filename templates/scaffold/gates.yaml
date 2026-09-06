@@ -12,16 +12,30 @@
 
 gates:
   # --- Python (default, uncomment if applicable) ---
+  # SCOPED TO THE DIFF, AND SPELLED THROUGH THE VENV. Both matter, and the defaults used to
+  # do neither.
+  #
+  # `ruff check .` and `mypy --strict src/` gate a task on the WHOLE repository, so any
+  # pre-existing finding anywhere fails every task forever — in one real project that was
+  # 781 and 809 findings, almost none of them in the tree being worked on. And the commands
+  # were bare names: `ruff`, `mypy` and `pytest` live in `.dk/.venv`, not on PATH, so all
+  # three exited 127 — "command not found" — and every task in that project was committed
+  # unverified while the gate reported failure for a reason nobody read.
+  #
+  # A gate that cannot go green is a gate that gets waived. Scoped to the files a task
+  # actually changed, it asks the question it was meant to ask.
   - name: ruff
-    command: "ruff check ."
+    command: "bash .dk/scripts/bash/gate-changed.sh ruff check"
     must_exit: 0
     timeout_s: 60
   - name: mypy
-    command: "mypy --strict src/"
+    command: "bash .dk/scripts/bash/gate-changed.sh mypy --strict"
     must_exit: 0
     timeout_s: 120
+  # Unscoped on purpose: a change in one module breaks a test in another, which is the whole
+  # reason to run the suite rather than the diff.
   - name: pytest
-    command: "pytest -x -q"
+    command: "bash -c '\"${DK_VENV:-.dk/.venv}/bin/pytest\" -x -q'"
     must_exit: 0
     timeout_s: 180
 

@@ -23,14 +23,53 @@ info() { printf "  %s\n" "$*"; }
 err()  { printf "\033[31m✗\033[0m %s\n" "$*" >&2; }
 ok()   { printf "\033[32m✓\033[0m %s\n" "$*"; }
 
-command -v python3 >/dev/null 2>&1 || { err "python3 not found on PATH"; exit 1; }
-info "python3: $(python3 --version 2>&1)"
+# The interpreter the venv is BUILT from. `python3` alone is not it: on macOS that is the
+# system 3.9, while packs declare `requires-python = ">=3.12"`, so the venv built fine and
+# then every pack install failed with "requires a different Python: 3.9.6 not in '>=3.12'" —
+# a first-run failure on a stock Mac, halfway through, with the packs half-installed.
+#
+# Order: $PYTHON if the caller set one, then the newest 3.13/3.12/3.11 on PATH, then plain
+# python3 as the last resort so a machine with only `python3` still works if it is new
+# enough. `PYTHON=/path/to/python bash setup-runtime.sh` overrides everything.
+PY_FLOOR_MINOR=11
+
+_usable() {
+  command -v "$1" >/dev/null 2>&1 || return 1
+  "$1" -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3, $PY_FLOOR_MINOR) else 1)" 2>/dev/null
+}
+
+PYTHON_BIN=""
+for candidate in "${PYTHON:-}" python3.13 python3.12 python3.11 python3; do
+  [[ -n "$candidate" ]] || continue
+  if _usable "$candidate"; then PYTHON_BIN="$candidate"; break; fi
+done
+
+if [[ -z "$PYTHON_BIN" ]]; then
+  err "no Python >= 3.$PY_FLOOR_MINOR found. Tried \$PYTHON, python3.13, python3.12, python3.11, python3."
+  err "  $(command -v python3 >/dev/null 2>&1 && echo "python3 on PATH is $(python3 --version 2>&1)" || echo "python3 is not on PATH")"
+  err "  Install one, or point at it: PYTHON=/path/to/python bash \$0"
+  exit 1
+fi
+# An explicit override that is too old is REPORTED, not silently skipped. Falling through to
+# a different interpreter than the one the caller named, without saying so, is how someone
+# spends an afternoon wondering why their pinned Python is not being used.
+if [[ -n "${PYTHON:-}" && "$PYTHON_BIN" != "$PYTHON" ]]; then
+  err "\$PYTHON was set to '$PYTHON' but it is not usable (needs >= 3.$PY_FLOOR_MINOR); using $PYTHON_BIN instead"
+fi
+info "interpreter: $PYTHON_BIN ($("$PYTHON_BIN" --version 2>&1))"
 
 if [[ ! -d "$VENV" ]]; then
   info "creating the shared venv at .dk/.venv"
-  python3 -m venv "$VENV"
+  "$PYTHON_BIN" -m venv "$VENV"
 else
   info "shared venv already present"
+  # A venv built by an older interpreter fails the same way a missing one does, but later and
+  # less legibly — at the first pack install rather than here.
+  if ! "$VENV/bin/python" -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3, $PY_FLOOR_MINOR) else 1)" 2>/dev/null; then
+    err "the existing venv is $("$VENV/bin/python" --version 2>&1), below the 3.$PY_FLOOR_MINOR floor."
+    err "  Remove it and re-run: rm -rf '$VENV' && bash \$0"
+    exit 1
+  fi
 fi
 
 PY="$VENV/bin/python"

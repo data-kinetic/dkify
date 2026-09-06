@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Callable
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
+from dkify.pipeline.implement import mark_done
 from dkify.pipeline import gitops
 
 #: Deliberately not 2. The old cap existed because the overlap check could not be
@@ -95,6 +96,32 @@ def plan_waves(
                 plan = [[t for t in wave if t in in_stage] for wave in plan]
                 plan = [wave for wave in plan if wave]
     return plan
+
+
+def _tick_merged(root: Path, feature: str, task_id: str) -> None:
+    """Tick the row in `tasks.md`, the way `implement_task` does when its gates pass.
+
+    WHY THIS EXISTS. `dk.implement` called `mark_done` and `dk.swarm` did not, so a swarm
+    left every task it had merged still reading `[ ]`. The planner skips `[x]`, so the two
+    disagreed about what was done and the checkpoint was the one being trusted: a resumed
+    `--stage` run proposed re-executing tasks whose work was already merged, on top of that
+    work. It is not a resume-only fault — a clean run ends the same way.
+
+    Committed here, immediately, and scoped to `tasks.md` alone. Two reasons it cannot wait
+    until the end: `run_swarm` stashes the caller's working tree on entry and restores it in
+    a `finally`, so an uncommitted tick sitting in the tree meets that restore and can
+    conflict with it; and a tick that is lost when a later wave fails would put the file back
+    into exactly the disagreement this fixes.
+    """
+    path = root / ".dk" / "specs" / feature / "tasks.md"
+    if not mark_done(root, feature, task_id):
+        return
+    gitops.commit(
+        root,
+        f"{task_id}: tick merged\n",
+        author="Dkify by Data Kinetic <dkify@datakinetic.com>",
+        paths=[str(path)],
+    )
 
 
 def run_swarm(
@@ -191,6 +218,7 @@ def run_swarm(
                     root, branch, f"Swarm: merge {task_id} (wave {index})"
                 )
                 if ok:
+                    _tick_merged(root, feature, task_id)
                     outcome.workers.append(WorkerOutcome(task_id, run.run_id, "merged", branch))
                 else:
                     # SURFACED, not resolved. An LLM merge of two concurrent edits to one
