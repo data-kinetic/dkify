@@ -88,12 +88,12 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 **Delegated via**: /dk.implement (sequential chain T019 → T020 → T021 → T022/T023; T024 rides along)
 **PR**: not opened
 
-- ⏳ T019 — Implement `outbox.py` — `OutboxItem` + `<run_id>.meta.json` sidecar; backoff `1m → 5m → 30m → 2h → 12h`, eight attempts, dead-letter with one log line — `outbox.py`
-- ⏳ T020 — Implement `export_run()` — scrub → validate → outbox → detached `dkify telemetry flush --quiet`; `DK_TELEMETRY=0` short-circuits; hung-endpoint ≤ one spawn; wire where run records finalize — `exporter.py`, `ledger/store.py`
-- ⏳ T021 — Implement `flush.py` — re-validate → derive spans via `spans_from_run` → POST → journal; backoff; 4xx dead-letters immediately; honours current consent gate — `flush.py`
-- ⏳ T022 — Implement `journal.py` — `sent.jsonl` append-only + `payload_sha256`; deterministic audit re-render — `journal.py`
-- ⏳ T023 — CLI wiring: `telemetry flush --quiet`, `telemetry status`, `telemetry audit <run_id>` — `cli.py`
-- ⏳ T024 — Ignore the local artifacts: `.dk/telemetry/` → `GITIGNORE_ENTRIES` + root `.gitignore` — `init.py`, `.gitignore`
+- ✅ T019 — Implement `outbox.py` — `OutboxItem` + `<run_id>.meta.json` sidecar; backoff `1m → 5m → 30m → 2h → 12h`, eight attempts, dead-letter with one log line — `outbox.py`
+- ✅ T020 — Implement `export_run()` — scrub → validate → outbox → detached `dkify telemetry flush --quiet`; `DK_TELEMETRY=0` short-circuits; hung-endpoint ≤ one spawn; wire where run records finalize — `exporter.py`, `ledger/store.py`
+- ✅ T021 — Implement `flush.py` — re-validate → derive spans via `spans_from_run` → POST → journal; backoff; 4xx dead-letters immediately; honours current consent gate — `flush.py`
+- ✅ T022 — Implement `journal.py` — `sent.jsonl` append-only + `payload_sha256`; deterministic audit re-render — `journal.py`
+- ✅ T023 — CLI wiring: `telemetry flush --quiet`, `telemetry status`, `telemetry audit <run_id>` — `cli.py`
+- ✅ T024 — Ignore the local artifacts: `.dk/telemetry/` → `GITIGNORE_ENTRIES` + root `.gitignore` — `init.py`, `.gitignore`
 
 **Deferred from Stage 4** (with explicit reason + natural reschedule):
 - (none yet)
@@ -149,4 +149,4 @@ gate itself.)
 
 ## Next action
 
-Run `/dk.stage close` — Stage 3's task range T015–T018 is fully ✅ (swarm 2026-09-06T12-03-51Z; T016 recovered as 42205c8, B002; full suite 1483 passed / 11 skipped). Open the Stage 3 PR first.
+Run `/dk.stage close` — Stage 4's task range T019–T024 is fully ✅ (swarm 2026-09-06T13-01-21Z, 6 workers / 4 waves, all committed; no B001-class anomaly; full suite 1536 passed / 11 skipped). Open the Stage 4 PR first.
