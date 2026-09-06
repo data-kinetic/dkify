@@ -4,9 +4,11 @@ WHERE IT LIVES, AND WHY NOT IN THE REPO. `~/.dk/credentials.json`, mode 0600 —
 under `.dk/`. Everything under `.dk/` is designed to be committed; a token there is one
 `git add -A` from being published, and `.gitignore` is not a security boundary.
 
-WHAT IS STORED. A bearer token and the org it is scoped to. `dkify auth status` prints
-the subject and the expiry and never the token, because the common reason to run it is
-to paste the output into a bug report.
+WHAT IS STORED. Two key namespaces on the same file, and neither is ever printed.
+`profiles` — a bearer token and the org it is scoped to, for the hosted mesh and the
+harness-runs sink. `telemetry.otlp` — the OTLP HTTP basic-auth pair (FR-015), read by
+the telemetry flush. `dkify auth status` prints the subject and the expiry and never
+the token, because the common reason to run it is to paste the output into a bug report.
 
 CI AND HEADLESS. `DK_API_TOKEN` / `DK_ORG_ID` / `DK_API_BASE` beat the stored profile.
 A CI job should not need a login flow, and a token in the environment is the one place a
@@ -24,6 +26,12 @@ from pathlib import Path
 
 CREDENTIALS_REL = ".dk/credentials.json"
 DEFAULT_API_BASE = "https://api.datakinetic.com"
+
+#: The second key namespace of the credentials store (D007): `telemetry.otlp`
+#: holds the OTLP HTTP basic-auth pair (FR-015), beside the `profiles` that
+#: carry the Clerk bearer. Two top-level keys, one 0600 file.
+TELEMETRY_NAMESPACE = "telemetry"
+OTLP_NAMESPACE = "otlp"
 
 
 def credentials_path() -> Path:
@@ -58,6 +66,23 @@ class Credential:
             "source": self.source,
             "token": f"…{self.token[-4:]}" if len(self.token) > 8 else "set",
         }
+
+
+@dataclass(frozen=True)
+class OTLPCredential:
+    """The OTLP HTTP basic-auth pair (FR-015 / D007).
+
+    The second key namespace of `~/.dk/credentials.json` — `telemetry.otlp`,
+    beside the `profiles` that carry the Clerk bearer. Read whole by the
+    telemetry flush; never logged.
+    """
+
+    username: str
+    password: str
+
+    def redacted(self) -> dict:
+        """What a log line may show. The password never prints (`[NOLOG]`)."""
+        return {"username": self.username, "password": "set"}
 
 
 def _read_file() -> dict:
@@ -106,6 +131,34 @@ def load(profile: str = "default") -> Credential | None:
         label=str(entry.get("label", "")),
         expires_at=parsed,
     )
+
+
+def otlp_credential() -> OTLPCredential | None:
+    """The OTLP HTTP basic-auth pair, or None when it is not stored.
+
+    Reads the `telemetry.otlp` namespace of `~/.dk/credentials.json` — the
+    machine-level store outside the project, never under `.dk/` (FR-015).
+    Absence and malformation both read as None: a missing pair is a "not
+    configured" condition for the flush, never a crash, and never something
+    logged. There is no environment channel for this pair — `DK_API_TOKEN` is
+    the bearer channel and stays that way (D007).
+    """
+    namespace = _read_file().get(TELEMETRY_NAMESPACE)
+    if not isinstance(namespace, dict):
+        return None
+    entry = namespace.get(OTLP_NAMESPACE)
+    if not isinstance(entry, dict):
+        return None
+    username = entry.get("username")
+    password = entry.get("password")
+    if (
+        not isinstance(username, str)
+        or not username
+        or not isinstance(password, str)
+        or not password
+    ):
+        return None
+    return OTLPCredential(username=username, password=password)
 
 
 def save(credential: Credential, profile: str = "default") -> Path:

@@ -18,12 +18,14 @@ identically to a scaffolded one: dormant (`[DETCH]`, `[PRIVY]`).
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from dkify import auth
 from dkify.config import default_telemetry_block, write_config
 from dkify.telemetry import consent
 
@@ -239,3 +241,119 @@ def test_kill_switch_zero_side_effects(monkeypatch, tmp_path):
     assert _guarded_export() == "exported"
     assert (outbox / "item.json").exists()
     assert spawned == [["dkify", "telemetry", "flush", "--quiet"]]
+
+# --- credentials: the OTLP basic-auth pair (FR-015 / D007) -------------------
+
+# `auth.py` owns the reader; consent owns the gate that decides when the pair
+# is consulted at all. These cases pin FR-015 (the store is machine-level,
+# never under `.dk/`), the namespace shape next to `profiles`, and the
+# `[NOLOG]` discipline of never printing the pair.
+
+
+def _write_store(path: Path, data: dict) -> None:
+    """A credentials store as a human or a future writer would leave it:
+    JSON, user-only mode, outside the project."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n")
+    path.chmod(0o600)
+
+
+def test_otlp_credential_reads_the_second_namespace(tmp_path, monkeypatch):
+    """FR-015: the pair comes from `telemetry.otlp` beside the bearer
+    `profiles`, and the same file still serves `auth.load()`."""
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "creds.json"))
+    monkeypatch.delenv("DK_API_TOKEN", raising=False)
+    _write_store(
+        tmp_path / "creds.json",
+        {
+            "version": 1,
+            "profiles": {"default": {"org_id": "org_1", "token": "dk_" + "a" * 30}},
+            "telemetry": {"otlp": {"username": "org_1", "password": "otlp-shared-secret"}},
+        },
+    )
+    credential = auth.otlp_credential()
+    assert credential is not None
+    assert credential.username == "org_1"
+    assert credential.password == "otlp-shared-secret"
+    # D007: the second namespace never disturbs the first.
+    bearer = auth.load()
+    assert bearer is not None and bearer.org_id == "org_1"
+
+
+def test_the_credentials_file_with_the_pair_stays_0600(tmp_path, monkeypatch):
+    """The store keeps its user-only mode with the second namespace present:
+    the canonical writer (`save`) chmods after every write, and a store laid
+    down at 0600 stays 0600 for the reader."""
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "creds.json"))
+    monkeypatch.delenv("DK_API_TOKEN", raising=False)
+    path = auth.save(auth.Credential(org_id="org_1", token="dk_" + "a" * 30))
+    _write_store(
+        path,
+        {
+            "version": 1,
+            "profiles": {"default": {"org_id": "org_1", "token": "dk_" + "a" * 30}},
+            "telemetry": {"otlp": {"username": "org_1", "password": "otlp-shared-secret"}},
+        },
+    )
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    assert auth.otlp_credential() is not None
+
+
+def test_otlp_credential_reads_only_the_machine_store(tmp_path, monkeypatch):
+    """FR-015: a credential planted under the project's `.dk/` is never read —
+    the store is machine-level, and everything under `.dk/` is designed to be
+    committed."""
+    (tmp_path / ".dk").mkdir(parents=True)
+    (tmp_path / ".dk" / "credentials.json").write_text(
+        json.dumps({"telemetry": {"otlp": {"username": "trap", "password": "trap"}}})
+    )
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "none.json"))
+    monkeypatch.delenv("DK_API_TOKEN", raising=False)
+    assert auth.otlp_credential() is None
+
+
+@pytest.mark.parametrize(
+    "store",
+    [
+        pytest.param({}, id="no second namespace"),
+        pytest.param({"telemetry": True}, id="namespace not a mapping"),
+        pytest.param({"telemetry": {"otlp": "pair"}}, id="pair not a mapping"),
+        pytest.param({"telemetry": {"otlp": {"username": "u"}}}, id="password missing"),
+        pytest.param({"telemetry": {"otlp": {"password": "p"}}}, id="username missing"),
+        pytest.param(
+            {"telemetry": {"otlp": {"username": "", "password": "p"}}},
+            id="empty username",
+        ),
+        pytest.param(
+            {"telemetry": {"otlp": {"username": "u", "password": ""}}},
+            id="empty password",
+        ),
+    ],
+)
+def test_otlp_credential_absent_when_not_stored(tmp_path, monkeypatch, store):
+    """Absence and malformation both read as None — a "not configured"
+    condition, never a crash (the flush will skip, not fail)."""
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "creds.json"))
+    monkeypatch.delenv("DK_API_TOKEN", raising=False)
+    _write_store(tmp_path / "creds.json", store)
+    assert auth.otlp_credential() is None
+
+
+def test_otlp_credential_absent_when_store_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "none.json"))
+    monkeypatch.delenv("DK_API_TOKEN", raising=False)
+    assert auth.otlp_credential() is None
+
+
+def test_otlp_credential_redacted_never_prints_the_password(tmp_path, monkeypatch):
+    """`[NOLOG]`: what a status line may carry is the username and a
+    `password: set` marker — never the secret itself."""
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "creds.json"))
+    monkeypatch.delenv("DK_API_TOKEN", raising=False)
+    _write_store(
+        tmp_path / "creds.json",
+        {"telemetry": {"otlp": {"username": "org_1", "password": "otlp-shared-secret"}}},
+    )
+    printed = str(auth.otlp_credential().redacted())
+    assert "otlp-shared-secret" not in printed
+    assert printed == str({"username": "org_1", "password": "set"})
