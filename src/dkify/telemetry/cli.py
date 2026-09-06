@@ -7,20 +7,33 @@ is set, renders the exact payload a real local run would produce, requires the
 org id typed back as confirmation, and only then writes the three consent keys
 into `.dk/config.yaml` (FR-011).
 
-Both commands read ONLY the ledger and the consent keys. They never consult a
-sink and never make a network call — a project with telemetry untouched
-renders the same payload as one fully enabled, and `DK_TELEMETRY=0` governs
-EGRESS, not inspection or consent, so the switch never hides the very payload a
-user must see before deciding anything (FR-008). The payload is scrubbed
-(`project.scrub_run`, total whitelist) and validated
-(`validate.validate_payload`) before it is shown: the thing on screen is
-exactly what would egress under consent, and an invalid projection is refused
-rather than displayed as if it were the real thing (`[ZVAL]`).
+`flush` is the delivery half of the export path (US-6 / FR-009): the same loop
+the exporter spawns detached at command end (`dkify telemetry flush --quiet`),
+run by hand — every due outbox item re-validated, delivered, journaled, or
+retried on the backoff, honoring the current consent gate and kill switch.
+`status` is a local readout — consent keys, outbox, sent journal — that never
+egresses anything. `audit` is the determinism check (US-10 / SC-011): it
+re-renders the payload for a run from the ledger record and the projection
+alone and compares its sha256 to what `.dk/telemetry/sent.jsonl` recorded — an
+alteration of either side flips the verdict, which is exactly the point of an
+append-only journal.
+
+The inspection commands (`preview`, `status`, `audit`) read ONLY the ledger,
+the outbox and the consent keys. They never consult a sink and never make a
+network call — a project with telemetry untouched renders the same payload as
+one fully enabled, and `DK_TELEMETRY=0` governs EGRESS, not inspection or
+consent, so the switch never hides the very payload a user must see before
+deciding anything (FR-008). The payload is scrubbed (`project.scrub_run`,
+total whitelist) and validated (`validate.validate_payload`) before it is
+shown: the thing on screen is exactly what would egress under consent, and an
+invalid projection is refused rather than displayed as if it were the real
+thing (`[ZVAL]`).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import typer
 from rich.console import Console
@@ -28,7 +41,9 @@ from rich.console import Console
 from dkify import auth
 from dkify.config import update_config
 from dkify.ledger import Ledger
-from dkify.telemetry import consent
+from dkify.telemetry import consent, journal
+from dkify.telemetry.flush import flush as flush_outbox
+from dkify.telemetry.outbox import Outbox
 from dkify.telemetry.project import scrub_run
 from dkify.telemetry.validate import validate_payload
 
@@ -207,3 +222,200 @@ def enable(
         "The events sink is consented; telemetry.otlp.enabled stays false while "
         "dk-alchemy#1597 is open (see `dkify doctor`)."
     )
+
+
+# ---------- the delivery half (US-6 / FR-009) ---------------------------------
+
+
+@telemetry_app.command("flush")
+def flush_cmd(
+    quiet: bool = typer.Option(
+        False,
+        "--quiet",
+        help="Suppress the summary line — the exporter spawns the flush this way.",
+    ),
+) -> None:
+    """Deliver every due outbox item now.
+
+    This is the loop the exporter spawns detached at command end
+    (`dkify telemetry flush --quiet`), run by hand: each due item is
+    re-validated (`[ZVAL]`), POSTed to its sink, journaled on success
+    (`[IMMUT]`), retried on the backoff (1m → 5m → 30m → 2h → 12h), and
+    dead-lettered under `.dk/telemetry/outbox/dead/` when exhausted (FR-009).
+    The CURRENT consent gate and `DK_TELEMETRY=0` are honored exactly as in
+    the detached run, so a manual flush never delivers what consent withdrew
+    (FR-011/12). Dead-letter lines still reach stderr in quiet mode — a
+    dead-letter is an event a human may need to find, not chatter.
+    """
+    root = Path.cwd()
+    dk_dir = root / _LEDGER_REL
+    if not dk_dir.is_dir():
+        console.print(
+            "[red]No .dk directory here[/red] — flush delivers this project's "
+            "own outbox (.dk/telemetry/outbox/)."
+        )
+        raise typer.Exit(1)
+
+    result = flush_outbox(root, quiet=quiet)
+    if not quiet:
+        console.print(
+            f"telemetry: flush complete — {result.delivered} delivered, "
+            f"{result.dead_lettered} dead-lettered, {result.deferred} deferred, "
+            f"{result.retried} retried ({result.total} due item(s) touched)."
+        )
+
+
+# ---------- the local readout (US-10 / FR-014) --------------------------------
+
+
+@telemetry_app.command("status")
+def status() -> None:
+    """Show this project's telemetry state at a glance.
+
+    Reads only local state — the consent keys in `.dk/config.yaml`, the outbox,
+    and the sent journal. Nothing egresses and nothing is spawned: status is a
+    readout, not a delivery (the flush command is the delivery half). `audit`
+    is the deeper check; this is the version that tells you whether to run it.
+    """
+    root = Path.cwd()
+    dk_dir = root / _LEDGER_REL
+    if not dk_dir.is_dir():
+        console.print(
+            "[red]No .dk directory here[/red] — status reads this project's "
+            "own .dk/config.yaml, outbox and sent journal."
+        )
+        raise typer.Exit(1)
+
+    block = consent.telemetry_config(root)
+    kill = consent.kill_switch_on()
+    effective = consent.enabled(root)
+    org_id = block.get("org_id") or "(unset)"
+
+    console.print(f"Telemetry status for {root}:\n")
+
+    # The consent gate: what the flush will honor right now (FR-011/12).
+    console.print("Consent (.dk/config.yaml):")
+    state = "[red]ON (DK_TELEMETRY=0)[/red]" if kill else "off"
+    console.print(f"  kill switch     {state}")
+    if effective:
+        eff = "[green]on[/green]"
+    elif kill:
+        eff = "[red]off — DK_TELEMETRY=0[/red]"
+    elif not block.get("enabled"):
+        eff = "[yellow]off — telemetry.enabled is false (run `dkify telemetry enable`)[/yellow]"
+    elif not block.get("org_id"):
+        eff = "[yellow]off — org_id unset (run `dkify auth login --org <org>`)[/yellow]"
+    else:
+        eff = "[yellow]off — no sink is enabled[/yellow]"
+    console.print(f"  effective       {eff}")
+    console.print(f"  org id          {org_id}")
+
+    # The sinks: their own consent key, plus the readiness note a doctor should
+    # stand behind (FR-013 for otlp, FR-017 for events).
+    console.print("Sinks:")
+    otlp = (
+        "[green]on[/green]" if consent.sink_enabled(block, "otlp") else "[yellow]off[/yellow]"
+    )
+    events = (
+        "[green]on[/green]"
+        if consent.sink_enabled(block, "events")
+        else "[yellow]off[/yellow]"
+    )
+    console.print(
+        f"  otlp            {otlp} — egress stays off until dk-alchemy#1597 (FR-013)"
+    )
+    console.print(
+        f"  events          {events} — sealed until the harness-runs probe flips (FR-017)"
+    )
+
+    # The queue and the journal — the two local artifacts under .dk/telemetry/.
+    outbox = Outbox(root)
+    dead = 0
+    if outbox.dead_dir.exists():
+        dead = len(
+            [p for p in outbox.dead_dir.glob("*.json") if not p.name.endswith(".meta.json")]
+        )
+    console.print("Queue (.dk/telemetry/outbox/):")
+    console.print(f"  pending         {len(outbox.items())}")
+    console.print(f"  dead-lettered   {dead}")
+
+    entries = journal.read(root)
+    console.print("Journal (.dk/telemetry/sent.jsonl):")
+    console.print(f"  entries         {len(entries)}")
+    if entries:
+        last: dict[str, Any] = entries[-1]
+        console.print(
+            f"  last delivery   {last.get('ts', '?')}  {last.get('kind', '?')}  "
+            f"http {last.get('http_status', '?')}"
+        )
+
+
+@telemetry_app.command("audit")
+def audit(
+    run_id: str = typer.Argument(
+        ..., help="The run id, as recorded in .dk/runs/<run_id>/run.json."
+    ),
+) -> None:
+    """Re-render what was sent for a run and compare it to sent.jsonl (SC-011).
+
+    The determinism check behind `[IMMUT]` (US-10 / FR-014): the payload is
+    re-rendered from the ledger record and the total-whitelist projection
+    alone, and its sha256 must equal every `payload_sha256` the journal
+    recorded for the run. A match prints the exact payload and exits 0; no
+    recorded delivery or a mismatching line exits 1 — the journal or the
+    record has been altered (or nothing was ever sent). Nothing egresses:
+    audit is a local verification, like every inspection command.
+    """
+    root = Path.cwd()
+    dk_dir = root / _LEDGER_REL
+    if not dk_dir.is_dir():
+        console.print(
+            "[red]No .dk directory here[/red] — audit re-renders what this "
+            "project's own sent journal (.dk/telemetry/sent.jsonl) recorded."
+        )
+        raise typer.Exit(1)
+
+    # A missing or invalid ledger record is a refusal, not a verdict: with
+    # nothing to re-render, the answer is "cannot audit", never "matches".
+    try:
+        verdict = journal.audit(root, run_id)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+    rendered = verdict.rendered_sha[:12]
+    if verdict.matches:
+        console.print(
+            f"[green]Audit OK[/green] — run {run_id} re-renders to the payload "
+            f"sent.jsonl recorded (sha {rendered}…, {len(verdict.entries)} "
+            f"delivery line{'s' if len(verdict.entries) != 1 else ''})."
+        )
+    elif not verdict.entries:
+        console.print(
+            f"[red]Audit MISMATCH[/red] — run {run_id} re-renders to sha "
+            f"{rendered}…, but sent.jsonl has no delivery line for it. "
+            "Nothing was recorded; audit certifies deliveries, not runs."
+        )
+    else:
+        recorded = ", ".join(
+            str(entry.get("payload_sha256", "?"))[:12] for entry in verdict.entries
+        )
+        console.print(
+            f"[red]Audit MISMATCH[/red] — run {run_id} re-renders to sha "
+            f"{rendered}…, but sent.jsonl recorded {recorded}. "
+            "The journal or the ledger record has been altered."
+        )
+
+    # What the journal recorded, in append order, then the re-render itself —
+    # the exact payload whose sha the journal certified (SC-011).
+    for entry in verdict.entries:
+        console.print(
+            f"  {entry.get('ts', '?')}  {entry.get('kind', '?')}  "
+            f"http {entry.get('http_status', '?')}  {entry.get('bytes', '?')} B  "
+            f"sha {str(entry.get('payload_sha256', ''))[:12]}…"
+        )
+    console.print("Re-render (exactly what was sent):")
+    console.print_json(data=verdict.payload)
+
+    if not verdict.matches:
+        raise typer.Exit(1)

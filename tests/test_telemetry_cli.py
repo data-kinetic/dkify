@@ -199,6 +199,9 @@ def test_telemetry_app_is_registered_in_the_root_cli():
     assert result.exit_code == 0, result.output
     assert "preview" in result.output
     assert "enable" in result.output
+    assert "flush" in result.output
+    assert "status" in result.output
+    assert "audit" in result.output
 
 
 # --- `telemetry enable` — consent is explicit and typed (US-7 / FR-011) -------
@@ -450,3 +453,249 @@ def test_audit_refuses_when_the_record_cannot_be_re_rendered(tmp_path):
     (run_dir / "run.json").write_text(json.dumps(record, indent=2))
     with pytest.raises(ValueError, match="valid payload"):
         journal.audit(tmp_path, record["run_id"])
+
+
+# --- the CLI wiring (T023): flush --quiet, status, audit <run_id> ------------
+
+
+def _stub_transport(status: int):
+    """The delivery seam for CLI tests: no socket is ever opened.
+
+    The CLI flush command reaches `flush.flush()`, which reads the transport
+    global at call time — monkeypatching `dkify.telemetry.flush.post_to_sink`
+    replaces it, exactly as the exporter tests drive the same state machine
+    through the `transport=` argument.
+    """
+
+    def _transport(item, payload, spans):
+        return status
+
+    return _transport
+
+
+def test_flush_command_quiet_delivers_and_journals(tmp_path, monkeypatch):
+    """`dkify telemetry flush --quiet` — the detached loop, run by hand.
+
+    Drives the REAL CLI command through the REAL delivery path (consent +
+    outbox + journal) with a stubbed transport at the module seam: the item is
+    delivered, the journal gains exactly one append-only line, the outbox is
+    emptied, and `--quiet` produces no chatter on stdout (the exporter spawns
+    with stdio devnulled, so the quiet contract is what keeps that spawn from
+    writing anywhere).
+    """
+    run = _write_run(tmp_path)
+    _consented_otlp(tmp_path)
+    outbox = Outbox(tmp_path)
+    outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
+    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "flush", "--quiet"])
+    assert result.exit_code == 0, result.output
+    assert result.output == ""  # quiet: nothing on stdout
+
+    entries = journal.read(tmp_path)
+    assert len(entries) == 1
+    assert entries[0]["run_id"] == run.run_id
+    assert entries[0]["kind"] == "otlp-send"
+    assert entries[0]["http_status"] == 201
+    assert outbox.load(run.run_id) is None  # a delivered item leaves the queue
+
+
+def test_flush_command_reports_counts_without_quiet(tmp_path, monkeypatch):
+    """Without `--quiet`, the flush's summary names what the pass touched.
+
+    The numbers come from `FlushResult` — the same object the detached spawn
+    would have produced — so a manual run and an automatic one agree.
+    """
+    run = _write_run(tmp_path)
+    _consented_otlp(tmp_path)
+    outbox = Outbox(tmp_path)
+    outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
+    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(503))  # retry
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "flush"])
+    assert result.exit_code == 0, result.output
+    assert "1 delivered" not in result.output
+    assert "1 retried" in result.output
+    assert outbox.load(run.run_id) is not None  # a retried item stays in the queue
+    assert journal.read(tmp_path) == []  # and nothing was journaled
+
+
+def test_flush_command_kill_switch_is_zero_side_effects(tmp_path, monkeypatch):
+    """SC-009 through the CLI: `DK_TELEMETRY=0` suppresses even a manual flush
+    — no journal append, the outbox item simply waits."""
+    run = _write_run(tmp_path)
+    _consented_otlp(tmp_path)
+    outbox = Outbox(tmp_path)
+    outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
+    monkeypatch.setenv("DK_TELEMETRY", "0")
+    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "flush", "--quiet"])
+    assert result.exit_code == 0, result.output
+    assert result.output == ""
+    assert journal.read(tmp_path) == []
+    assert outbox.load(run.run_id) is not None  # still pending — nothing was sent
+
+
+# --- `telemetry status` — the local readout -----------------------------------
+
+
+def test_status_reports_a_dormant_project(tmp_path, monkeypatch):
+    """A project telemetry has never touched: effective off, empty queue and
+    journal — and the readout says WHY (which key is missing), not just "off"."""
+    _write_run(tmp_path)
+    assert not (tmp_path / ".dk" / "config.yaml").exists(), "fixture must be pre-enable"
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "status"])
+    assert result.exit_code == 0, result.output
+    assert "kill switch     off" in result.output
+    assert "effective" in result.output and "telemetry.enabled is false" in result.output
+    assert "org id          (unset)" in result.output
+    assert "pending         0" in result.output
+    assert "dead-lettered   0" in result.output
+    assert "entries         0" in result.output
+
+
+def test_status_reports_consent_queue_and_journal(tmp_path, monkeypatch):
+    """status with everything live: consent on for the otlp sink, then a
+    delivered item — pending falls to 0 and the journal says 1 entry."""
+    run = _write_run(tmp_path)
+    _consented_otlp(tmp_path)
+    outbox = Outbox(tmp_path)
+    outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
+    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.chdir(tmp_path)
+
+    before = runner.invoke(app, ["telemetry", "status"])
+    assert before.exit_code == 0, before.output
+    assert "on" in before.output
+    assert "org id          acme" in before.output
+    assert "pending         1" in before.output
+    assert "entries         0" in before.output
+    assert "otlp            on" in before.output
+    assert "events          off" in before.output
+
+    runner.invoke(app, ["telemetry", "flush", "--quiet"])
+    after = runner.invoke(app, ["telemetry", "status"])
+    assert after.exit_code == 0, after.output
+    assert "pending         0" in after.output
+    assert "entries         1" in after.output
+    assert "last delivery" in after.output
+    assert "otlp-send" in after.output
+    assert "http 201" in after.output
+
+
+def test_status_shows_the_kill_switch(tmp_path, monkeypatch):
+    """`DK_TELEMETRY=0` is visible in the readout: the gate says ON and the
+    effective state explains the switch, not the config."""
+    _write_run(tmp_path)
+    monkeypatch.setenv("DK_TELEMETRY", "0")
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "status"])
+    assert result.exit_code == 0, result.output
+    assert "kill switch     ON (DK_TELEMETRY=0)" in result.output
+    assert "effective" in result.output and "DK_TELEMETRY=0" in result.output
+
+
+# --- `telemetry audit <run_id>` — the determinism check (SC-011) --------------
+
+
+def test_audit_command_reproduces_exactly_what_sent_jsonl_recorded(
+    tmp_path, monkeypatch
+):
+    """SC-011 through the CLI: `telemetry audit <run_id>` re-renders EXACTLY
+    what the journal recorded — the payload JSON printed is the same object
+    whose sha `sent.jsonl` certified, and the verdict is exit 0.
+
+    The whole path is real except the wire: a ledger run → outbox → `telemetry
+    flush --quiet` (transport stubbed) → journal line → `telemetry audit`.
+    """
+    run = _write_run(tmp_path)
+    _consented_otlp(tmp_path)
+    outbox = Outbox(tmp_path)
+    outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
+    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.chdir(tmp_path)
+
+    flushed = runner.invoke(app, ["telemetry", "flush", "--quiet"])
+    assert flushed.exit_code == 0, flushed.output
+
+    result = runner.invoke(app, ["telemetry", "audit", run.run_id])
+    assert result.exit_code == 0, result.output
+    assert "Audit OK" in result.output
+    assert "otlp-send" in result.output
+    assert "http 201" in result.output
+
+    # The re-render IS the exact payload (projection is deterministic), and its
+    # printed JSON equals scrub_run's output — what sent.jsonl actually holds.
+    payload_text = result.output.split("Re-render (exactly what was sent):", 1)[1].strip()
+    assert json.loads(payload_text) == scrub_run(run.to_dict())
+    # The whitelist held end-to-end: secrets never reached the audit screen.
+    assert CLIENT_PATH not in result.output
+    assert CREDENTIAL not in result.output
+
+
+def test_audit_command_flags_a_rewritten_journal_line(tmp_path, monkeypatch):
+    """A journal line whose sha was altered flips the CLI verdict to exit 1
+    while the re-render stays deterministic (the journal is the lie)."""
+    run = _write_run(tmp_path)
+    payload = scrub_run(run.to_dict())
+    journal.append(tmp_path, _otlp_item(run), journal.canonical_bytes(payload), 200, utc_now())
+
+    lines = journal.read(tmp_path)
+    lines[0]["payload_sha256"] = "0" * 64
+    journal.journal_path(tmp_path).write_text(
+        "\n".join(json.dumps(line, sort_keys=True) for line in lines) + "\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "audit", run.run_id])
+    assert result.exit_code == 1
+    assert "Audit MISMATCH" in result.output
+    assert "altered" in result.output
+    # the re-render is printed anyway — the audit shows both sides
+    assert "Re-render (exactly what was sent):" in result.output
+
+
+def test_audit_command_nothing_recorded_exits_nonzero(tmp_path, monkeypatch):
+    """No journal line for the run → exit 1 with the honest reason: audit
+    certifies deliveries, and silence is not a certification."""
+    run = _write_run(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "audit", run.run_id])
+    assert result.exit_code == 1
+    assert "Audit MISMATCH" in result.output
+    assert "no delivery line" in result.output
+    assert "Re-render (exactly what was sent):" in result.output
+
+
+def test_audit_command_unknown_run(tmp_path, monkeypatch):
+    """A run that is not in the ledger is a refusal with the reason on screen
+    — never a fabricated verdict."""
+    _write_run(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["telemetry", "audit", "no-such-run"])
+    assert result.exit_code == 1
+    assert "no-such-run" in result.output
+
+
+def test_flush_status_audit_outside_a_project(tmp_path, monkeypatch):
+    """All three wired commands refuse outside a `.dk` directory, naming the
+    thing they read — the same posture as preview and enable."""
+    monkeypatch.chdir(tmp_path)
+    for args in (
+        ["telemetry", "flush"],
+        ["telemetry", "status"],
+        ["telemetry", "audit", "whatever"],
+    ):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 1, f"{args}: {result.output}"
+        assert ".dk" in result.output, f"{args}: {result.output}"
