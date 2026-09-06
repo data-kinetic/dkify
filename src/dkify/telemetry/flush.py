@@ -21,14 +21,14 @@ checked before the outbox is even read (SC-009 — even the detached flush is
 suppressed), and each item's sink is re-checked against the three-key gate, so
 a sink the user has since turned off never egresses and its items simply wait.
 
-Sink readiness is a second gate. `harness-events` is SEALED here — it must not
-be reached until `events.py` (T025) opens it behind a live probe showing
-`POST /orgs/:orgId/harness/runs` returns 401, never 404 (FR-017 / SC-012).
-Until then a harness item is deferred (no attempt burned) and the exporter
-keeps queueing — exactly "the exporter continues on the outbox path until the
-probe flips". The `otlp-send` sink is ready but stays off by consent until
-dk-alchemy#1597 (A-1); its transport is delivered and tested against a stubbed
-sink.
+Sink readiness is a second gate (FR-017 / SC-012). `harness-events` is never
+reached until `events.py`'s live probe shows `POST /orgs/:orgId/harness/runs`
+exists (401, never 404): the flush consults the probe once per pass, and a
+harness item is deferred (no attempt burned) while it says not-ready — the
+exporter keeps queueing, exactly "continues on the outbox path until the probe
+flips". The `otlp-send` sink is readiness-unrestricted but stays off by consent
+until dk-alchemy#1597 (A-1); its transport is delivered and tested against a
+stubbed sink.
 
 Transport is a plain `urllib.request` POST — the same seam the mesh backend
 uses, and the one the exporter's SC-007 test proves is off the command's path
@@ -54,7 +54,7 @@ from typing import Any, Literal
 
 from dkify import auth
 from dkify.ledger.schema import utc_now
-from dkify.telemetry import consent, journal
+from dkify.telemetry import consent, events, journal
 from dkify.telemetry.outbox import Outbox, OutboxItem
 from dkify.telemetry.spans import SpanRecord, spans_from_run
 from dkify.telemetry.validate import validate_payload
@@ -72,15 +72,6 @@ NETWORK_ERROR = 0
 _KIND_SINK: dict[str, str] = {
     "otlp-send": "otlp",
     "harness-events": "events",
-}
-
-#: Sink readiness (FR-017 / SC-012). `otlp` is ready — its egress is governed
-#: by the consent gate and stays off until dk-alchemy#1597. `events` is SEALED
-#: here: it must not be reached until `events.py` (T025) opens it behind a live
-#: 401-not-404 probe, so a harness item is deferred (never emitted) until then.
-_SINK_READY: dict[str, bool] = {
-    "otlp": True,
-    "events": False,
 }
 
 #: Client-side validation statuses — dead-letter immediately; retrying cannot
@@ -247,13 +238,14 @@ def _flush_item(
     at: datetime,
     *,
     transport: Transport,
+    sink_ready: Callable[[str], bool],
     quiet: bool,
 ) -> _Outcome:
     """One due item through the delivery state machine (`data-model.md`).
 
     Order is load-bearing: consent and sink readiness are checked BEFORE the
-    payload is even read, so a dormant, sealed, or kill-switched project has
-    zero egress side effects on the flush path (SC-009, FR-017).
+    payload is even read, so a dormant, probe-gated, or kill-switched project
+    has zero egress side effects on the flush path (SC-009, FR-017).
     """
     # The CURRENT consent gate, per sink (FR-011): a sink the user has turned
     # off never egresses, and its items simply wait — deferral is not a
@@ -261,8 +253,12 @@ def _flush_item(
     sink = _KIND_SINK.get(item.kind)
     if sink is None or not consent.enabled(root, sink=sink):
         return "deferred"
-    if not _SINK_READY.get(sink, False):
-        return "deferred"  # events is sealed until the T025 probe flips (FR-017)
+    # Sink readiness (FR-017 / SC-012): `events` waits on the live probe —
+    # `events.py`'s 401-not-404 gate decides per flush pass whether the
+    # harness route exists. Until it flips, a harness item is deferred: no
+    # attempt burned, and the outbox keeps the exporter's queue alive.
+    if not sink_ready(sink):
+        return "deferred"
 
     payload = outbox.load_payload(item.run_id)
     if payload is None:
@@ -327,6 +323,7 @@ def flush(
     *,
     now: datetime | None = None,
     transport: Transport | None = None,
+    harness_probe: Callable[[Path], bool] | None = None,
     quiet: bool = False,
 ) -> FlushResult:
     """Deliver every due outbox item, then report what happened.
@@ -338,12 +335,15 @@ def flush(
          result BEFORE the outbox is even read: zero reads, zero writes, zero
          egress, even in the detached process;
       2. **the due worklist** (`Outbox.due(now)`) — each item through
-         `_flush_item`: consent gate, sink readiness, re-validate, POST,
-         journal+delete, or backoff, or dead-letter.
+         `_flush_item`: consent gate, sink readiness (the harness probe,
+         FR-017), re-validate, POST, journal+delete, or backoff, or
+         dead-letter.
 
-    `now` and `transport` are the determinism seams: every timestamp (backoff
-    schedule, journal `ts`) is computed from `now`, never wall time, and the
-    transport is injectable so tests drive the whole state machine without a
+    `now`, `transport` and `harness_probe` are the determinism seams: every
+    timestamp (backoff schedule, journal `ts`) is computed from `now`, never
+    wall time, and the two network seams — `transport` for deliveries,
+    `harness_probe` for the FR-017 sink-readiness probe — are injectable so
+    tests drive the whole state machine (and the 404/401 answers) without a
     socket. One pass, no clock mocking, no network in the suite.
     """
     root = Path(project_root)
@@ -354,6 +354,29 @@ def flush(
     use = transport if transport is not None else post_to_sink
     outbox = Outbox(root)
     result = FlushResult()
+
+    # FR-017/SC-012: the harness route is the one readiness-gated sink. The
+    # probe is a network call, so it is answered at most ONCE per pass, and
+    # only when a harness item actually needs the answer (the probe is never
+    # consulted for an `otlp`-only pass). `otlp` is readiness-unrestricted:
+    # its egress is already governed by the consent gate alone.
+    probe = harness_probe if harness_probe is not None else events.harness_ready
+    probed = False
+    harness_ready_value = False
+
+    def sink_ready(sink: str) -> bool:
+        nonlocal probed, harness_ready_value
+        if sink != "events":
+            return True
+        if not probed:
+            harness_ready_value = probe(root)
+            probed = True
+        return harness_ready_value
+
     for item in outbox.due(at):
-        result.record(_flush_item(outbox, root, item, at, transport=use, quiet=quiet))
+        result.record(
+            _flush_item(
+                outbox, root, item, at, transport=use, sink_ready=sink_ready, quiet=quiet
+            )
+        )
     return result
