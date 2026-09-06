@@ -153,7 +153,7 @@ When doctor runs
 Then it states plainly why telemetry.otlp.enabled is false — no silent or unexplained state
 ```
 
-**[NEEDS CLARIFICATION]** — What should `doctor` do when telemetry is on for a repo whose git remote is outside the known orgs: **warn** (design as written) or **refuse**? Plan §7.3; affects security posture, undecided.
+**RESOLVED (T028, 2026-09-06)** — `doctor` **warns** (design as written, plan §7.3 / Phase 0): a DK045 warn-level finding when telemetry is on for a repo whose git remote is outside the known orgs. Flipping to **refuse** stays an open question — a one-line change in the DK045 finding if product overrules (D005).
 
 ### US-8: Traces reflect the runs that really happened (P1)
 
@@ -174,7 +174,7 @@ Then it matches the vocabulary the core ledger actually emits (run_start | run_e
 And it does not claim tool_call or gate_end events the ledger never emits
 ```
 
-**[NEEDS CLARIFICATION]** — Shallower core-ledger spans are the recommended trade (a thin true tree beats a rich invented one) versus enriching the transcript hot path to produce deeper spans. Plan §7.2; affects trace depth and hot-path risk.
+**RESOLVED (T028, 2026-09-06)** — accept **shallower core-ledger spans** (A-3, plan §7.2): `dk.gate` spans projected from `Run.gates`, never transcript hot-path enrichment — a thin true tree beats a rich invented one. Flipping to deeper spans stays an open question: it trades hot-path risk (NFR-002) for trace depth and needs a product call (D002).
 
 ### US-9: Goose runs chain in autonomous phases (P2)
 
@@ -276,7 +276,7 @@ And it matches what is recorded in .dk/telemetry/sent.jsonl
 
 - **A-1**: dk-alchemy#1597 (OTLP tenancy partition) remains open; `telemetry.otlp.enabled` therefore stays `false`, and shipping OTLP traffic is out of scope for this feature until it lands.
 - **A-2**: The Carbon `HarnessRun` route (model + routes, RLS) is delivered by the separate carbon monorepo plan; this feature's events delivery is gated on the live 401-not-404 probe (FR-017) and is not built against a non-existent sink.
-- **A-3**: Shallower core-ledger spans are accepted (plan §7.2 recommendation) rather than enriching the transcript hot path — see US-8 clarification marker.
+- **A-3**: Shallower core-ledger spans are accepted (plan §7.2 recommendation) rather than enriching the transcript hot path — resolved in the US-8 clarification note (D002).
 - **A-4**: Telemetry credentials live in the existing credentials store outside the project directory; a single shared OTLP credential remains until #1597 rolls out per-tenant credentials.
 - **A-5**: Every run is a `dk.run.v1` ledger record regardless of which agent runtime produced it; telemetry must handle every result channel (`file | sentinel | artifacts | none`).
 - **A-6**: "Foreign `.dk/`" means a directory with non-scaffold content that did not originate from the current scaffold; adopt/upgrade is the on-ramp, `init --force` is a reinstall.
@@ -289,7 +289,7 @@ And it matches what is recorded in .dk/telemetry/sent.jsonl
 
 *Populated by `/dk.clarify` sessions.*
 
-Open items carried from the source plan:
+Open items carried from the source plan — **all resolved (T028, 2026-09-06)**:
 
-1. `[NEEDS CLARIFICATION]` — doctor **warn vs refuse** when telemetry is on for a repo whose remote is outside known orgs (US-7, plan §7.3). Design says warn; nobody has been asked.
-2. `[NEEDS CLARIFICATION]` — **shallower core-ledger spans** (accepted) vs enriching the transcript hot path for deeper spans (US-8, plan §7.2). Recommendation is accept.
+1. **RESOLVED → D005** — doctor **warns** (does not refuse) when telemetry is on for a repo whose remote is outside known orgs (US-7, plan §7.3 / Phase 0). Design as written; the new DK045 finding also states plainly why `telemetry.otlp.enabled` stays off until dk-alchemy#1597. Open question: flipping to **refuse** is a one-line change in the DK045 finding if product overrules — nobody has been asked.
+2. **RESOLVED → D002** — **shallower core-ledger spans** accepted (US-8, plan §7.2, A-3): `dk.gate` from `Run.gates`, never the transcript hot path. Open question: flipping to deeper spans (enriching the transcript) remains possible but trades hot-path risk (NFR-002) for trace depth — needs a product call.
