@@ -34,7 +34,8 @@ until a venv exists and three keys are set. Exit code stays 0 — these are "to 
 CODE RANGES. DK001–DK005 portability and manifest · DK010–DK017 packs and their suites ·
 DK020–DK027 agents, their context files, the session brief, runtimes and MCP ·
 DK030–DK035 the distributor ·
-DK040–DK044 the mesh.
+DK040–DK044 the mesh ·
+DK045 telemetry state (beside DK027).
 """
 
 from __future__ import annotations
@@ -63,6 +64,38 @@ class Finding:
     title: str
     detail: str
     remedy: str
+
+
+#: The GitHub org owners dkify's telemetry backend serves (DK045). A repo whose origin
+#: resolves to one of these is in-org; anything else gets a WARN when telemetry is enabled.
+#: Kept deliberately tight — the known set is Data Kinetic's own orgs, not every fork.
+_KNOWN_REMOTE_ORGS = frozenset({"data-kinetic", "data-kinetic-projects"})
+
+
+def _remote_owner(url: str) -> str | None:
+    """Best-effort owner of a git remote URL — the first path segment after the host.
+
+    Git writes origins in two shapes and a couple of host spellings:
+
+        https://github.com/data-kinetic/dkify.git      → data-kinetic
+        git@github.com:data-kinetic/dkify.git          → data-kinetic
+
+    A remote with no owner segment (a bare `file://` path, a host-only URL) yields
+    `None`, and `doctor` treats that as "not provably outside", so it never warns on a
+    remote it cannot read. The URL is a local diagnostic input only — it never leaves the
+    machine and never appears in a payload (`[PRIVY]`).
+    """
+    if not url:
+        return None
+    # SCP-style `user@host:owner/repo.git` → `host/owner/repo.git`
+    if "@" in url and ":" in url:
+        url = url.split("@", 1)[1].replace(":", "/", 1)
+    if "://" in url:
+        url = url.split("://", 1)[1]
+    parts = [p for p in url.strip("/").split("/") if p]
+    if len(parts) < 2:
+        return None
+    return parts[1].lower()
 
 
 @contextmanager
@@ -508,6 +541,75 @@ def collect(project_root: Path) -> list[Finding]:
                 "dkify upgrade   # registration is merge-aware; your own servers are kept",
             )
         )
+
+    # ---- DK045 telemetry state (beside DK027) ------------------------------
+    #
+    # `doctor` is where "no silent or unexplained state" (FR-013) is enforced. The
+    # telemetry block ships dormant, so a project that never opted in gets no finding at
+    # all — the default is the explanation. But the moment telemetry is enabled, two
+    # things deserve a plain sentence:
+    #
+    #   1. WHY `otlp.enabled` is still false. OTLP is the only internet-facing ingest
+    #      path, and its tenant partition (data-kinetic/dk-alchemy#1597) is still open, so
+    #      there is no tenant-safe place to send OTLP-shaped spans yet. `enable` and the
+    #      consent gate keep the sink off until that lands; a user who enabled telemetry
+    #      and sees OTLP silent must be told it is deliberate, not broken.
+    #   2. An out-of-org remote, WARNED (not refused). Telemetry egress is governed by the
+    #      whitelist projection (what leaves), not by which repo sends, so an enabled repo
+    #      whose origin is outside the known Data Kinetic orgs is a thing to look at, not a
+    #      hard block — refusal would make telemetry unusable for legitimate out-of-org
+    #      repos (plan §7.3, D005; flip to refuse is a one-line change if product says so).
+    #
+    # Both read through `dkify.telemetry.consent` and `dkify.telemetry.remote` — the same
+    # code the exporter consults — so `doctor` can never disagree with the gate about what
+    # "enabled" means, and the remote URL stays a local diagnostic input (never a payload
+    # field, `[PRIVY]`).
+    from dkify.telemetry.consent import enabled as _telem_enabled
+    from dkify.telemetry.consent import telemetry_config as _telemetry_config
+    from dkify.telemetry.remote import repo_remote as _repo_remote
+
+    _telem_block = _telemetry_config(project_root)
+    if _telem_block.get("enabled"):
+        _otlp = _telem_block.get("otlp") or {}
+        if not (isinstance(_otlp, dict) and _otlp.get("enabled")):
+            findings.append(
+                Finding(
+                    "info",
+                    "DK045",
+                    "telemetry.otlp.enabled is false — OTLP egress is off by design",
+                    "Telemetry is enabled but the OTLP sink is deliberately off: the OTLP "
+                    "tenancy partition (data-kinetic/dk-alchemy#1597) is still open, so there "
+                    "is no tenant-safe ingest path for OTLP-shaped spans. This is expected, "
+                    "not broken — nothing OTLP-shaped leaves this machine until that lands, "
+                    "and any other enabled sink (events) still exports via the outbox.",
+                    "no action — tracked as data-kinetic/dk-alchemy#1597; dkify flips "
+                    "otlp.enabled to true when it lands",
+                )
+            )
+
+        # Telemetry counts as effectively on only when the three-key gate passes AND at
+        # least one sink is live (consent.enabled). Only then is an out-of-org origin worth
+        # a sentence — with every sink off, nothing egresses and the remote is moot.
+        if _telem_enabled(project_root):
+            _url = _repo_remote(project_root)
+            _owner = _remote_owner(_url) if _url else None
+            if _owner is not None and _owner not in _KNOWN_REMOTE_ORGS:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK045",
+                        f"telemetry is enabled for a repo outside the known orgs ({_owner})",
+                        f"This checkout's origin resolves to '{_owner}', which is not one of "
+                        "the Data Kinetic orgs dkify's telemetry backend serves "
+                        f"({', '.join(sorted(_KNOWN_REMOTE_ORGS))}). With telemetry on, "
+                        "scrubbed payloads are attributed to this org_id and sent to the "
+                        "Data Kinetic ingest path. Warned, not refused: egress is gated by "
+                        "the whitelist projection, and refusing would block legitimate "
+                        "out-of-org repos — but confirm this repo is meant to send.",
+                        "if this repo should send telemetry, leave it on; otherwise set "
+                        "telemetry.enabled: false in .dk/config.yaml",
+                    )
+                )
 
     # ---- DK024/DK025 agent runtimes ---------------------------------------
     #

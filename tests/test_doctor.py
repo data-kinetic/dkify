@@ -766,3 +766,91 @@ def test_nothing_mesh_shaped_is_reported_when_the_mode_is_off(tmp_path, monkeypa
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     assert not {c for c in _codes(proj) if c.startswith("DK04")}
+
+
+# ---------- DK045: telemetry state ----------
+
+
+def _enable_telemetry(root: Path) -> None:
+    """Turn telemetry on the way `dkify telemetry enable` would: three keys + a live sink.
+
+    `events` is the sink that ships before #1597; `otlp` stays off (see FR-013).
+    """
+    _edit_config(
+        root,
+        telemetry={
+            "enabled": True,
+            "org_id": "acme-corp",
+            "events": {"enabled": True, "endpoint": "https://api.datakinetic.com"},
+        },
+    )
+
+
+def _set_remote(root: Path, url: str) -> None:
+    subprocess.run(["git", "remote", "add", "origin", url], cwd=root, capture_output=True)
+
+
+def test_telemetry_is_dormant_by_default(tmp_path, monkeypatch):
+    """A project that never opted in gets NO telemetry finding — the dormant default IS the
+    explanation. This is what keeps a fresh clone quiet."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    monkeypatch.delenv("DK_TELEMETRY", raising=False)
+    assert "DK045" not in _codes(proj)
+
+
+def test_otlp_off_is_explained_when_telemetry_is_enabled(tmp_path, monkeypatch):
+    """FR-013: once telemetry is on, why `otlp.enabled` is still false must be said plainly —
+    no silent state. The tenancy partition (dk-alchemy#1597) is the reason, and it is a
+    note, not a fault."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    monkeypatch.delenv("DK_TELEMETRY", raising=False)
+    _enable_telemetry(proj)
+
+    finding = _finding(proj, "DK045")
+    assert finding.level == "info"
+    assert "otlp" in finding.detail.lower()
+    assert "dk-alchemy#1597" in finding.detail
+
+
+def test_out_of_org_remote_warns_but_does_not_refuse(tmp_path, monkeypatch):
+    """A repo outside the known orgs with telemetry on is WARNED, not refused (US-7 open
+    question — resolved: warn, per plan Phase 0)."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    monkeypatch.delenv("DK_TELEMETRY", raising=False)
+    _enable_telemetry(proj)
+    _set_remote(proj, "https://github.com/acme-corp/ledger.git")
+
+    findings = [f for f in collect(proj) if f.code == "DK045"]
+    warns = [f for f in findings if f.level == "warn"]
+    assert warns, [f.title for f in findings]
+    assert "acme-corp" in warns[0].detail
+    # warn, not refuse: no DK045 is an error, so `doctor` still exits 0 on telemetry alone.
+    assert not [f for f in findings if f.level == "error"]
+
+
+def test_known_org_remote_does_not_warn(tmp_path, monkeypatch):
+    """A Data Kinetic org remote with telemetry on gets the OTLP note but NO out-of-org
+    warning — both URL spellings read the same owner."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    monkeypatch.delenv("DK_TELEMETRY", raising=False)
+    _enable_telemetry(proj)
+    _set_remote(proj, "git@github.com:data-kinetic/dkify.git")
+
+    findings = [f for f in collect(proj) if f.code == "DK045"]
+    assert findings  # the OTLP note is still there
+    assert not [f for f in findings if f.level == "warn"], [f.title for f in findings]
+
+
+def test_telemetry_on_with_no_remote_is_not_warned(tmp_path, monkeypatch):
+    """No remote is 'not provably outside' — doctor never warns on a remote it cannot
+    read."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    monkeypatch.delenv("DK_TELEMETRY", raising=False)
+    _enable_telemetry(proj)
+    findings = [f for f in collect(proj) if f.code == "DK045"]
+    assert not [f for f in findings if f.level == "warn"]
