@@ -3,12 +3,12 @@
 **Branch**: feature/001-phase7-telemetry
 **Feature dir**: .dk/specs/001-phase7-telemetry/
 **Pipeline state**: in-progress
-**Current stage pointer**: Stage 3
-**Last updated by**: /dk.stage close 2026-09-06T12:30Z (Stage 2 closed: PR #30 merged b54fd10)
+**Current stage pointer**: Stage 4
+**Last updated by**: /dk.stage close 2026-09-06T14:30Z (Stage 3 closed: PR #34 merged e4a8c82)
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ⏳  Stage 5 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -60,14 +60,14 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 ---
 
-## Stage 3 — Consent gate + credentials ⏳
+## Stage 3 — Consent gate + credentials ✅
 
 **Entry gate**: Stage 2 merged + post-merge validation passed
 **Exit gate type**: code-only-safe
 **Exit gate**: code compiles + unit tests pass + fallback-safe (telemetry enabled: false by default; nothing egresses until three keys + kill switch permit) + PR merged
 **Task range**: T015-T018
 **Delegated via**: /dk.implement (sequential chain T015 → T016/T017/T018)
-**PR**: not opened
+**PR**: #34 merged → `main` as e4a8c82 (2026-09-06)
 
 - ✅ T015 — Implement `consent.py` — three-key gate (`telemetry.enabled` + `telemetry.org_id` + per-sink `enabled`), config defaults, `DK_TELEMETRY=0` hard kill switch — `consent.py`, `config.py`
 - ✅ T016 — Implement `telemetry enable` — refuses when `org_id` unset; renders exact payload from a real local run; typed confirmation; writes the three keys — `cli.py`
@@ -125,6 +125,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 |---|---|---|
 | no runtime state changed | — | — |
 | no runtime state changed (scaffold-only: telemetry config backfill lands disabled) | — | — |
+| no runtime state changed (consent keys written only on explicit `telemetry enable`; OTLP remains disabled until dk-alchemy#1597) | — | — |
 
 ---
 
@@ -132,6 +133,7 @@ Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
 - **Stage 1** — D011 (track operating `.dk/` state; stop blanket-ignoring it), D012 (T006 no-op worker recovered inside T009 — B001)
 - **Stage 2** — none (scaffold repairs; implementations specified by plan)
+- **Stage 3** — none new (consent design specified by plan; B002 recorded as blocker/lesson)
 
 ---
 

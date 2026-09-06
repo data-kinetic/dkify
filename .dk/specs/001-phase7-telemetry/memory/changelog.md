@@ -34,3 +34,12 @@
 - Deferred: none
 - Decisions: none new (implementations specified by plan)
 - Prod state: no runtime state changed
+
+## Session 2026-09-06T14:30:00Z — Stage 3 closed (PR #34 merged e4a8c82)
+- Stage 3 — Consent gate + credentials — passed gate `code-only-safe`
+  (full suite 1483 passed / 11 skipped; telemetry enabled: false by default,
+  nothing egresses until three keys + kill switch permit)
+- T015-T018 ✅ (swarm 2026-09-06T12-03-51Z; T016 recovered as 42205c8 — B002)
+- Deferred: none
+- Decisions: none new (consent design per plan; B002 recorded in blockers/lessons)
+- Prod state: no runtime state changed
