@@ -26,7 +26,7 @@ venv/
 .dk/distributor/.pytest_cache/
 .dk/distributor/.ruff_cache/
 .dk/distributor/**/__pycache__/
-.dk/telemetry/runs/
+.dk/telemetry/
 .dk/runs/
 
 # DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);
