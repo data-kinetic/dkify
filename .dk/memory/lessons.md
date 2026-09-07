@@ -57,3 +57,18 @@ stranded diff, run its tests, commit with Dkify identity + trailer, update the r
 — but that should be the exception, not the normal path.
 
 **Tags**: swarm, b001, b002, commit_sha, no_result, verify-before-done, guard
+
+## 2026-09-07 — A red gate's `git clean -fd` deleted the pipeline's own untracked plan; the ledger's "done" hid absent work
+
+**Context**: Feature 002 (telemetry-flip-on) `dkify implement run`. T001 failed its gates (venv 127) and the engine's rollback — `git reset --hard` + `git clean -fd` — deleted the ENTIRE untracked feature-002 artifact tree (spec, plan, tasks, contracts, memory, graph.json, prior memory edits) because `dk.auto` had never committed any of it. Recovery required reconstructing everything byte-for-byte from the goose session DB. Separately, T021–T030 were ticked `[x]` while their work was absent — the implementing agents had honestly stopped on the open G2 gate (blockers B002–B011) but the engine recorded `done`.
+
+**What happened**: (1) `rollback_to`'s blanket `clean -fd` treats every untracked file as disposable — but a pipeline's planning artifacts are untracked by design (dk.auto phases never commit them). (2) implement_task treated `blocked` as safe-to-commit like `done` — the ledger said done, the tree said not.
+
+**Root cause**: (1) no scoped rollback: the engine never distinguished "files THIS task created" from "pre-existing pipeline state". (2) no honest `deferred` outcome: blocked was coerced into done.
+
+**Lesson**: 
+- Rollback must be scoped to the task's own files, never blanket `git clean -fd`. `rollback_scoped` + the keep-set (.dk/specs|graph|memory|plans|bugs|packs) is now the guard, and dk.auto checkpoints artifacts after each phase so a later rollback can never erase the plan (commit 67bf5d1).
+- A deliberate stop on an external gate is `deferred`, not `done`, and must not tick/commit (3929bdb). The ledger must never outrun the tree: no op-worker "done" (B001/B002) and no gated-work "done" (T021–T030) — both now hard-checked.
+- `dkify agents conformance` now runs in CI so a misdeclared adapter fails the build (87d4b45); goose session names carry the repo so concurrent pipelines are distinguishable (b1e18e3).
+
+**Tags**: rollback, clean-fd, sev1, deferred, ledger-truth, dk.auto, conformance, verify-before-done

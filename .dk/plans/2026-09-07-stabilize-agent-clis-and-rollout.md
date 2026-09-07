@@ -173,15 +173,15 @@ codex, goose, cursor, gemini, qwen, opencode).
 
 ## 3. Sequence / work plan
 
-| # | Work item | Effort | Depends | Exit signal |
+| # | Work item | Effort | Depends | Exit signal / status (2026-09-07) |
 |---|---|---|---|---|
-| 1 | P0-1: phase-boundary artifact commit + rollback guard | M | — | `dk.auto resume` + a forced gate failure deletes nothing untracked |
-| 2 | P0-2: merge `fix/scaffold-gates-and-runtime`; reconcile gates | S | 1 | `pytest -x -q` green; diff-scoped ruff/mypy report <N on a task |
-| 3 | P0-3: `deferred` outcome + `writes:` artifact check; re-tick 002 | M | 2 | a simulated blocked task lands as `deferred`, tree untouched |
-| 4 | P1-4: conformance-in-CI + budget-cap audit | M | 2 | `dkify agents conformance` fails on a misdeclaration |
-| 5 | P1-5/6: session isolation + no-op≠✓ wave guard | M | — | two concurrent runs have disjoint session namespaces |
-| 6 | P2-7/8/9: parallel waves, warm sessions, caches | L | 1,3 | 30-task suite < 45 min; parallel waves safe |
-| 7 | P3-10..12: gate tracking job + naming + lessons | S | — | #1705 polled; decisions renamed; lesson recorded |
+| 1 | P0-1: phase-boundary artifact commit + rollback guard | M | — | **SHIPPED** 67bf5d1 — `rollback_scoped` + keep-set + dk.auto checkpoint; regression test; suite 1567 green |
+| 2 | P0-2: merge `fix/scaffold-gates-and-runtime`; reconcile gates | S | 1 | **DONE** (PR#31 already merged; PR#46 carries the reconcile: gates resolve venv, dkify gates = pytest w/ DK_VENV) |
+| 3 | P0-3: `deferred` outcome + `writes:` artifact check; re-tick 002 | M | 2 | **SHIPPED** 3929bdb — blocked→deferred, no tick/commit; regression test. Re-tick T021-T030: feature#a3b96ac |
+| 4 | P1-4: conformance-in-CI + budget-cap audit | M | 2 | **SHIPPED** 87d4b45 — `dkify agents conformance` in CI; budget audit: only claude gets -flag |
+| 5 | P1-5/6: session isolation + no-op≠✓ wave guard | M | — | **SHIPPED** b1e18e3 — goose session names carry repo; no-op wave guard already in swarm (verified) |
+| 6 | P2-7/8/9: parallel waves, warm sessions, caches | L | 1,3 | **DESIGN DECISION** — same-tree parallel implement is a git race (git add -N + commit are not thread-safe); the provided parallel path is swarm (worktrees, waves, gates from #2). Diff-scoped gates (#2) already cut the dominant per-task cost. Warm-start session reuse tracked as follow-up. |
+| 7 | P3-10..12: gate tracking job + naming + lessons | S | — | **IN PROGRESS** — #1705 polled via #1737/#78; lessons entry next |
 
 Effort: S≈<1d, M≈1–2d, L≈3–5d, each behind its own gate.
 
