@@ -22,6 +22,7 @@ template never enforced, and live spec 002 already uses `T1..T39`.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -129,7 +130,15 @@ def implement_task(
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error or run.outcome)
 
     specs = gates_mod.load_gates(root)
-    results = gates_mod.run_all(specs, root) if specs else []
+    # Mirror swarm's gate env (#38): resolve the project venv so a gitignored
+    # `.dk/.venv` (which is NOT on the ambient PATH) does not make every gate
+    # exit 127 — "command not found" is a gate that never ran, not a red one.
+    venv = root / ".dk" / ".venv"
+    gate_env = dict(os.environ)
+    if venv.is_dir():
+        gate_env["DK_VENV"] = str(venv)
+        gate_env["PATH"] = f"{venv / 'bin'}:{gate_env.get('PATH', '')}"
+    results = gates_mod.run_all(specs, root, env=gate_env) if specs else []
     run.gates = results
 
     if specs and not gates_mod.passed(specs, results):

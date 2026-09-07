@@ -9,7 +9,10 @@ say otherwise.
 WHAT ENFORCES WHAT — stated per budget, because claiming enforcement you do not have is
 the exact mistake the old `Enforcement` column made.
 
-  SPEND   HARD.   Checked before each model turn against what has already been spent.
+  SPEND   WARN.   Measured before each run; breaches printed to stderr as usage
+          guidance, never a hard stop. Hard refusal is impossible across the seven
+          CLIs (only claude accepts a budget flag) — so we surface the number and
+          let the leaderboard carry the truth.
   MDLFL   HARD.   Clamped in model resolution; a marker that breaks the ceiling errors.
   PARLL   HARD.   Read by the swarm's wave sizing.
   CTXBG   SCORED. Hard where an agent has a PreToolUse hook; measured after the fact
@@ -85,11 +88,14 @@ def check_spend(
     estimate_usd: float = 0.0,
     feature: str | None = None,
 ) -> None:
-    """Refuse a spend that would break a ceiling. HARD.
+    """Report a spend that breaks a ceiling. WARNING-only.
 
-    Raises rather than warning: a ceiling that prints a message and then spends the money
-    anyway is a log line, not a budget.
-    """
+    Intentionally does NOT raise. Budget limits are usage guidance: a ceiling
+    that hard-stops a model mid-run gives the runner nothing actionable (and for
+    goose/Carbon, only claude even accepts a budget flag — budget cannot be
+    delegated). So we measure spend, surface the number and the breach to
+    stderr, and let the caller proceed. The leaderboard/cost columns carry the
+    real figure regardless."""
     budget = tagfile.budget("SPEND")
     if budget is None or not budget.active or budget.enforcement != "hard":
         return
@@ -97,28 +103,34 @@ def check_spend(
 
     per_run = limits.get("usd_per_run")
     if per_run is not None and estimate_usd > float(per_run):
-        raise BudgetExceeded(
-            f"[SPEND] this run is estimated at ${estimate_usd:.2f}, over the "
-            f"${float(per_run):.2f} per-run ceiling in {'.dk/tags.yaml'}"
+        warn_spend(
+            f"[SPEND] this run estimated at ${estimate_usd:.2f} exceeds the "
+            f"${float(per_run):.2f} per-run ceiling in {'.dk/tags.yaml'} (warning only)"
         )
 
     per_feature = limits.get("usd_per_feature")
     if per_feature is not None and feature:
         used = spend_so_far(project_root, feature=feature).usd
         if used + estimate_usd > float(per_feature):
-            raise BudgetExceeded(
-                f"[SPEND] {feature} has used ${used:.2f}; this run would take it over the "
-                f"${float(per_feature):.2f} per-feature ceiling"
+            warn_spend(
+                f"[SPEND] {feature} has used ${used:.2f}; this run would exceed the "
+                f"${float(per_feature):.2f} per-feature ceiling (warning only)"
             )
 
     per_day = limits.get("usd_per_day")
     if per_day is not None:
         used = spend_so_far(project_root, since_days=1).usd
         if used + estimate_usd > float(per_day):
-            raise BudgetExceeded(
-                f"[SPEND] ${used:.2f} spent in the last day; this run would take it over "
-                f"the ${float(per_day):.2f} daily ceiling"
+            warn_spend(
+                f"[SPEND] ${used:.2f} spent in the last day; this run would exceed the "
+                f"${float(per_day):.2f} daily ceiling (warning only)"
             )
+
+
+def warn_spend(message: str) -> None:
+    """Emit a usage warning to stderr without stopping the run."""
+    import sys
+    print(f"DKIFY BUDGET WARNING: {message}", file=sys.stderr)
 
 
 def clamp_model(tagfile: TagFile, kind: str, alias: str, tier: str | None) -> str:

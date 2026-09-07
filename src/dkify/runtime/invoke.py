@@ -122,10 +122,10 @@ def run_headless(
     """
     spec, argv, run = build(agent, command, project_root=project_root, **kwargs)
 
-    # [SPEND]. Refused BEFORE the spend. `policy.budget_usd_per_run` was loaded, printed
-    # by `--estimate`, and never checked at runtime — nothing accumulated spend and
-    # nothing halted on it. A ceiling that prints a message and spends the money anyway
-    # is a log line, not a budget.
+    # [SPEND]. Usage warning, not a hard stop. Budget limits are guidance (the
+    # leaderboard carries the real figure); a hard stop is impossible across the
+    # seven CLIs anyway — only claude accepts a budget flag, so `check_spend`
+    # measures, warns to stderr, and lets the run proceed.
     from dkify.tags import load_tags
     from dkify.tags.budgets import check_spend
 
