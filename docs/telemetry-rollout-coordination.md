@@ -57,10 +57,10 @@ Verified **live** against GitHub, the DK mesh (tag `dk`), and direct API probes 
 
 | dkify#42 step | Depends on | Live-verified state | Vetted location | Open? |
 |---|---|---|---|---|
-| Wire harness delivery | `POST /orgs/:orgId/harness/runs` answering **401 not 404** | **404** (probed: bogus bearer + `{}` → 404) → `events.py` stays inert | [carbon#1](https://github.com/data-kinetic/carbon/issues/1) — `data-kinetic/carbon` | ✅ OPEN |
+| Wire harness delivery | `POST /orgs/:orgId/harness/runs` answering **401 not 404** | **404** (re-probed 2026-09-07: bogus bearer + `{}` → 404) → `events.py` stays inert | [monorepo#69](https://github.com/data-kinetic/data-kinetic-carbon-monorepo/issues/69) — refiled from the now-archived `data-kinetic/carbon#1` | ✅ OPEN |
 | Flip on OTLP consent | per-org tenancy at `otlp.datakinetic.com` | no per-org partition | [dk-alchemy#1705](https://github.com/data-kinetic/dk-alchemy/issues/1705) | ✅ OPEN |
 | (background) | original single-tenant finding | single shared credential/tenant | [dk-alchemy#1597](https://github.com/data-kinetic/dk-alchemy/issues/1597) | ✅ OPEN |
-| Live acceptance | real credentials | none — no `~/.dk/credentials.json`, no `DK_API_TOKEN` | (local env) | — |
+| Live acceptance | real credentials | none — no `~/.dk/credentials.json`, no `DK_API_TOKEN`, **and none obtainable**: the product API has no machine-to-machine auth yet | [monorepo#65](https://github.com/data-kinetic/data-kinetic-carbon-monorepo/issues/65) | ✅ OPEN |
 | API reachability | — | **200 ok** | `api.datakinetic.com/health` | ✅ |
 
 **No dkify-side gate is currently unblocked.** All flip-on work sits on those external
@@ -75,17 +75,17 @@ progresses the *platform* side, not dkify's own ingest gates:
 
 | Peer | Branch / stage (2026-09-07) | Notes |
 |---|---|---|
-| **dk-os** (rev 7) | `feature/007-tenancy-leverage` — "A1 reconciled in 007 (T006/T007 done); A17 flip pending pooler rollout" | A1 reconciliation landed: carbon#67 folded into 007; deploying 007 impl wave next |
+| **carbon** (rev 9) | `feature/007-tenancy-leverage` — "A17 prod flip live; rls-check fix committed; staging flip gated on platform pooler sync" | Renamed from `dk-os` (and before that `dk-web`) on 2026-09-07 — see the mesh decision under tag `dk`. A17 executed in prod; PgBouncer rejected `statement_timeout` on the rls-role health check, fixed to `query_timeout` (9ee9e57) |
 | **dk-alchemy** (rev 3) | `feature/carbon-consumer-enrollment` — "A17 executed, A1 in review, A2 decided" | **#1706 MERGED** (pooler placement), A1 in review, **A2 decided as D-MT-01** |
 | **dkify** (rev 1) | `main` — "mesh join" | joined fresh; nothing flags dkify |
 
-### Handoff — `2026-09-07-dk-os-to-dk-alchemy-multitenancy-leverage-platform-asks` (OPEN)
+### Handoff — `2026-09-07-carbon-to-dk-alchemy-multitenancy-leverage-platform-asks` (OPEN)
 
 Three asks, two merged / decided:
 
 - **A17 — Pooler placement**: **executed** — dk-alchemy#1706 moved the CNPG Pooler into
   `k8s/infrastructure/carbon-postgres` (transaction-mode pooling preserved, extra
-  NetworkPolicy added). `MERGED`. dk-os flips the DSN after rollout.
+  NetworkPolicy added). `MERGED`. carbon flips the DSN after rollout.
 - **A1 — carbon enrollment**: **in review** — registry row (status `unknown`, per audit
   contract) + consumer-enrollment/coupling checks wired (carbon#67 closed).
 - **A2 — telemetry multi-tenancy**: **decided (D-MT-01)** — the Tempo exporter is a plain
@@ -102,8 +102,11 @@ Three asks, two merged / decided:
   carbon-prod 2026-09-06 12:32:17Z — [monorepo#62](https://github.com/data-kinetic/data-kinetic-carbon-monorepo/issues/62) (one path hits RLS with no context).
 - [monorepo#35](https://github.com/data-kinetic/data-kinetic-carbon-monorepo/issues/35) — the
   RLS tenant-context **500s** (autocommit drops `set_config LOCAL`) blocking ship-it.
-- The `carbon#` references in mesh statuses resolve to **`data-kinetic/data-kinetic-carbon-monorepo`**,
-  not the `data-kinetic/carbon` API repo (which holds only dkify's carbon#1).
+- `carbon#NN` resolves to **`data-kinetic/data-kinetic-carbon-monorepo`** — unambiguously,
+  as of 2026-09-07. That repo is now also the project's mesh identity (`carbon`), and the
+  separate `data-kinetic/carbon` repo has been archived after its only issue was refiled
+  as monorepo#69. Older records in this doc and in the mesh still say `dk-os`/`dk-web`;
+  those are historical.
 
 ---
 
@@ -128,7 +131,7 @@ This is the key coordination insight — D-MT-01 covers **carbon's** span emissi
 ## 6. Critical path & next actions
 
 ```
-carbon#1 (harness route 404 → 401)   ← CRITICAL PATH — nothing schedules it
+monorepo#69 (harness route 404 → 401)   ← CRITICAL PATH — now filed, not yet scheduled
    └─> dkify#42 item 1 (wire events.py) + item 3 (live acceptance)
 dk-alchemy#1705 (ingest tenancy, reconciled vs D-MT-01)
    └─> dkify#42 item 2 (flip OTLP default)
@@ -136,28 +139,34 @@ dk-alchemy#1705 (ingest tenancy, reconciled vs D-MT-01)
    └─> dkify#42 item 3 (live acceptance) once 1+2 land
 ```
 
-1. **carbon#1** is the true unblocker — no monorepo task schedules the harness-runs route.
-   Draft the route against `contracts/harness-runs-api.md` (ClerkGuard, `Idempotency-Key:
-   run_id`, 400/401/403/404/409 semantics).
+1. **monorepo#69** is the true unblocker. Refiled 2026-09-07 from `data-kinetic/carbon#1`
+   (wrong repo — now archived) onto the monorepo, where the route's sibling
+   `apps/api/src/mesh/` already lives. Draft the route against
+   `contracts/harness-runs-api.md` (ClerkGuard, `Idempotency-Key: run_id`,
+   400/401/403/404/409 semantics). **Contract conflict resolved in dkify's favour**: the
+   monorepo plan had drafted an upsert-on-`id` with no `Idempotency-Key`; since shipped
+   `flush.py` treats 2xx-or-409 as delivered, #69 implements the header + 409.
 2. **dk-alchemy#1705** — reconcile acceptance with D-MT-01; provision per-org-credential-safe
    ingest.
 3. **Provision `~/.dk/credentials.json`** (Clerk profile + `otlp` namespace) — required for
-   the live acceptance checklist.
+   the live acceptance checklist, and itself blocked on **monorepo#65** (no machine-to-machine
+   auth for the product API; three tasks already blocked on a human with a browser).
 4. Re-run the harness probe (`curl` bogus bearer → expect **401**) before wiring `events.py`.
 
 ---
 
 ## 7. Verification sources
 
-- Mesh: `~/.dk-mesh/projects/dk/{dk-os,dk-alchemy,dkify}.md`, handoff
-  `~/.dk-mesh/handoffs/dk/open/2026-09-07-dk-os-to-dk-alchemy-multitenancy-leverage-platform-asks.md`
+- Mesh: `~/.dk-mesh/projects/dk/{carbon,dk-alchemy,dkify}.md`, handoff
+  `~/.dk-mesh/handoffs/dk/open/2026-09-07-carbon-to-dk-alchemy-multitenancy-leverage-platform-asks.md`,
+  decision `2026-09-07-carbon-is-the-mesh-identity-for-this-repo-was-dk-os-was-dk-web`
 - Live probes: `curl api.datakinetic.com/health` → 200; harness route with bogus bearer →
   404
-- GitHub: dkify#13/#42, dk-alchemy#1597/#1705/#1706, carbon#1,
-  data-kinetic-carbon-monorepo#35/#62/#67
+- GitHub: dkify#13/#42, dk-alchemy#1597/#1705/#1706,
+  data-kinetic-carbon-monorepo#35/#62/#65/#67/#69 (`data-kinetic/carbon` archived)
 - Contracts: `.dk/specs/001-phase7-telemetry/contracts/{harness-runs-api,otlp-spans,dk.run.v1-telemetry}.md`
 - Checklist: `.dk/specs/001-phase7-telemetry/checklists/requirements.md` (Environment Prerequisites)
 
 ---
 
-*Maintained by dkify coordination. Last updated 2026-09-07.*
+*Maintained by dkify coordination. Last updated 2026-09-07 (carbon rename + carbon#1 refile reconciled).*
