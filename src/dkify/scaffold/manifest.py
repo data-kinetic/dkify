@@ -92,6 +92,11 @@ class Manifest:
     schema: int = SCHEMA_VERSION
     dkify_version: str = ""
     entries: dict[str, Entry] = field(default_factory=dict)
+    #: Seed tombstones (issue #32). A `.dk/` seed a project DELIBERATELY deleted stays
+    #: deleted: `classify` honours a tombstone before the "absent → restore" rule, so the
+    #: next `init`/`upgrade`/`context refresh` does not resurrect it. A tombstone is cleared
+    #: when the seed is written again (presence wins), so re-seeding is a decision, not a trap.
+    tombstones: list[str] = field(default_factory=list)
     #: How `load` fared. Callers branch on this rather than on exceptions, because every
     #: failure mode here has a sane conservative answer and none of them should stop an upgrade.
     #:   ok       read and understood
@@ -206,18 +211,47 @@ def load(project_root: Path) -> Manifest:
             volatile=bool(data.get("volatile", False)),
             tree=bool(data.get("tree", False)),
         )
+    tombstones = raw.get("tombstones")
+    if not isinstance(tombstones, list):
+        tombstones = []
+    tombstones = [t for t in tombstones if isinstance(t, str)]
+
     return Manifest(
         schema=schema,
         dkify_version=raw.get("dkify_version", ""),
         entries=entries,
+        tombstones=tombstones,
         state="ok",
     )
+
+
+def tombstone(m: Manifest, rel: str) -> bool:
+    """Record a deliberate seed deletion. Returns whether it changed.
+
+    The one surface for making a deletion stick BEFORE the next upgrade would resurrect it.
+    `apply` also auto-records when it finds an installed seed missing — this is the explicit
+    half, for when the file is about to be deleted or already is and the operator wants the
+    record to exist now. Presence wins: re-seeding clears the tombstone elsewhere.
+    """
+    if rel in m.tombstones:
+        return False
+    m.tombstones.append(rel)
+    return True
+
+
+def untombstone(m: Manifest, rel: str) -> bool:
+    """Clear a seed tombstone — the file is back, however it got here. Returns whether it changed."""
+    if rel not in m.tombstones:
+        return False
+    m.tombstones.remove(rel)
+    return True
 
 
 def _serialize(m: Manifest, dkify_version: str) -> str:
     payload = {
         "schema": SCHEMA_VERSION,
         "dkify_version": dkify_version or m.dkify_version,
+        "tombstones": sorted(set(m.tombstones)),
         "entries": {
             rel: {
                 # `class` in the file, `cls` on the dataclass — `class` is a keyword.

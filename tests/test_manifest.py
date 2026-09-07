@@ -66,6 +66,36 @@ def test_a_future_manifest_is_not_overwritten(tmp_path):
 # ---------- round trip + stability ----------
 
 
+def test_tombstones_survive_a_round_trip(tmp_path):
+    m = mf.Manifest(
+        schema=1, dkify_version="2.0.0",
+        tombstones=[".dk/plane-bindings.yaml", ".dk/tags.yaml"],
+    )
+    mf.save(tmp_path, m, dkify_version="2.0.0")
+    loaded = mf.load(tmp_path)
+    assert loaded.tombstones == [".dk/plane-bindings.yaml", ".dk/tags.yaml"]
+    assert loaded.state == "ok"
+
+
+def test_an_old_manifest_without_tombstones_loads_with_none(tmp_path):
+    # A manifest written before tombstones existed must load cleanly (default []).
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "manifest.json").write_text(
+        '{"schema": 1, "dkify_version": "2.0.0", "entries": {}}'
+    )
+    loaded = mf.load(tmp_path)
+    assert loaded.tombstones == []
+
+
+def test_tombstone_and_untombstone_are_idempotent(tmp_path):
+    m = mf.Manifest(schema=1, dkify_version="2.0.0")
+    assert mf.tombstone(m, ".dk/plane-bindings.yaml") is True
+    assert mf.tombstone(m, ".dk/plane-bindings.yaml") is False  # already there
+    assert mf.untombstone(m, ".dk/plane-bindings.yaml") is True
+    assert mf.untombstone(m, ".dk/plane-bindings.yaml") is False  # already gone
+    assert m.tombstones == []
+
+
 def test_round_trip_preserves_every_field(tmp_path):
     m = mf.Manifest(dkify_version="9.9.9", state="ok")
     mf.record(m, ".claude/skills/dk.plan/SKILL.md", _entry(
