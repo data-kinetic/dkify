@@ -187,6 +187,14 @@ class GooseIntegration(AgentIntegration):
             "--params", f"dk_result_path={spec.result_path}",
             "--name", spec.run_id,
         ]
+        # Session-name isolation across concurrent pipelines (P1-5). Run ids are unique, so
+        # two concurrent pipelines never collide on a session name — but they DO share one
+        # goose sessions.db per HOME, and an operator reading that DB can't tell which repo
+        # a session belongs to. Prefix the name with the repo basename so cross-repo
+        # interleavings are visibly distinct.
+        cwd = spec.cwd or Path(".")
+        repo_tag = f"{cwd.name}:{spec.run_id}"
+        argv[argv.index("--name") + 1] = repo_tag
         prewrite = {}
         if spec.model:
             provider = self.resolve_model(spec.model, spec.cwd)
