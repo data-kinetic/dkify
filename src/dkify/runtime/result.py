@@ -52,6 +52,7 @@ Outcome = Literal[
     "agent_error",    # non-zero exit with no usable result
     "no_result",      # ran, exited 0, reported nothing recognisable
     "cancelled",
+    "deferred",       # legitimate stop: external gate open, work correctly not attempted
 ]
 
 
@@ -225,7 +226,9 @@ Shape:
 
 `outcome` is one of: done, blocked, gate_failed, timeout, agent_error, no_result.
 Use `blocked` with a populated `blockers` array if you could not finish — that is a
-report, not a failure, and it is more useful than a partial `done`.
+report, not a failure, and it is more useful than a partial `done`. `deferred` means
+a legitimate external gate is open and the task did NOT attempt the work — it is not
+a failure, and re-running it will not change the answer.
 {schema_note}
 Write this file last, and write it even if the work did not go well. A run that reports
 nothing is indistinguishable from a run that crashed.

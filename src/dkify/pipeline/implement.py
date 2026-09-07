@@ -35,6 +35,19 @@ from dkify.pipeline import gitops
 #: Attribution, per `.dk/memory/principles.md` rule 6.
 COMMIT_AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
 
+#: Pipeline state that MUST survive a task's rollback. These dirs hold untracked artifacts
+#: a prior pipeline phase wrote and did not commit (specs, graph, memory, plans, bugs); a
+#: blanket `git clean -fd` deleted them in the feature-002 rollout (SEV-1). `rollback_scoped`
+#: keeps anything under these prefixes.
+_PIPELINE_ARTIFACT_DIRS = {
+    ".dk/specs/",
+    ".dk/graph/",
+    ".dk/memory/",
+    ".dk/plans/",
+    ".dk/bugs/",
+    ".dk/packs/",
+}
+
 _TASK_LINE = re.compile(r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+)(?P<id>T\d+)\b")
 
 
@@ -42,7 +55,7 @@ _TASK_LINE = re.compile(r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+)(?P<id>T
 class TaskOutcome:
     task_id: str
     run_id: str | None
-    status: str          # done | gate_failed | failed | skipped
+    status: str          # done | gate_failed | failed | skipped | deferred
     commit_sha: str | None = None
     gates: list = field(default_factory=list)
     detail: str = ""
@@ -125,9 +138,27 @@ def implement_task(
     run.feature = feature
 
     if run.outcome not in ("done", "blocked"):
-        gitops.rollback_to(root, pre_sha)
+        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
         ledger.save(run)
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error or run.outcome)
+
+    if run.outcome in ("blocked", "deferred"):
+        # The agent stopped deliberately: an external gate is open (dk-alchemy#1705 etc.)
+        # and the work was correctly NOT attempted. This is a real outcome, not a failure —
+        # nothing to tick, nothing to commit. Re-running will not change the answer until
+        # the gate does. (The feature-002 rollout recorded these as `done` — T021-T030 +
+        # B002-B011 — which is where the ledger/tree mismatch came from.)
+        #
+        # Scoped rollback: discard whatever the ran may have left (the agent may write
+        # exploratory files before realising it is blocked), but NEVER touch pre-existing
+        # pipeline artifacts.
+        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
+        run.outcome = "deferred"
+        run.error = "; ".join(getattr(run, "blockers", []) or []) or (
+            "external gate open — work deliberately not attempted"
+        )
+        ledger.save(run)
+        return TaskOutcome(task_id, run.run_id, "deferred", detail=run.error)
 
     specs = gates_mod.load_gates(root)
     # Mirror swarm's gate env (#38): resolve the project venv so a gitignored
@@ -145,7 +176,9 @@ def implement_task(
         failed = next((r for r in results if r.exit_code != 0), None)
         # ROLLBACK. This is the half `/dk.implement` never had: work that fails its gates
         # is removed, rather than left in the tree with a tick beside it in tasks.md.
-        gitops.rollback_to(root, pre_sha)
+        # Scoped so pre-existing untracked pipeline state (specs/graph/memory) survives —
+        # the blanket `clean -fd` destroyed it in the feature-002 rollout (SEV-1).
+        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
         run.outcome = "gate_failed"
         run.error = f"{failed.name}: exit {failed.exit_code}" if failed else "gates failed"
         ledger.save(run)
@@ -229,9 +262,18 @@ def implement_feature(
         if outcome.status != "done" and stop_on_failure:
             break
 
+    # Parent outcome: `done` only if every task landed; `deferred` if every not-done
+    # task was deliberately deferred (external gate); `blocked` if anything actually failed.
+    parent_outcome = "done"
+    if not all(o.status == "done" for o in outcomes):
+        parent_outcome = (
+            "deferred"
+            if all(o.status in ("deferred", "done") for o in outcomes)
+            else "blocked"
+        )
     ledger.save(Run(
         run_id=parent_id, command="dk.implement", kind="command",
         agent=agent, feature=feature, started_at=utc_now(), ended_at=utc_now(),
-        outcome="done" if all(o.status == "done" for o in outcomes) else "blocked",
+        outcome=parent_outcome,
     ))
     return parent_id, outcomes
