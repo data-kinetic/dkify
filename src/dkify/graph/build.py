@@ -22,6 +22,10 @@ GRAPH_REL = ".dk/graph/graph.json"
 
 _TASK_RE = re.compile(r"^-\s+\[(?P<done>[ xX])\]\s+(?P<rest>.+)$")
 _ID_RE = re.compile(r"^(?P<id>T\d+)\b")
+#: A task id with a letter suffix (T033a). Not a valid id — ids are `T` plus digits —
+#: but worth a distinct diagnostic rather than a silent skip that later surfaces as a
+#: misleading GRAPH-MISSING-DEP (issue #33).
+_SUFFIXED_ID_RE = re.compile(r"^(?P<id>T\d+[a-zA-Z])\b")
 _PARALLEL_RE = re.compile(r"\[P\]")
 _STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
 _MODEL_RE = re.compile(r"\[model:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
@@ -75,6 +79,18 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
         rest = m.group("rest")
         id_match = _ID_RE.match(rest)
         if not id_match:
+            # A suffixed id (T033a) is not valid, but the failure should name the row
+            # rather than later reading as a missing dependency on a task that is visibly
+            # in the file. Kept distinct from the generic "not a task" skip so the row is
+            # called out, not silently dropped and then misattributed (issue #33).
+            suffix_match = _SUFFIXED_ID_RE.match(rest)
+            if suffix_match:
+                diags.append(Diagnostic(
+                    "error", "GRAPH-TASK-ID-SUFFIX",
+                    f"{suffix_match.group('id')} is not a valid task id — ids are `T` plus "
+                    f"digits (renumber, or append), and the row is being skipped",
+                    [f"task:{feature}/{suffix_match.group('id')}"],
+                ))
             continue
         task_id = id_match.group("id")
         node_id = f"task:{feature}/{task_id}"

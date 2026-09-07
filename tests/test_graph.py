@@ -108,6 +108,20 @@ def test_a_dependency_on_a_task_that_does_not_exist_is_an_error():
     assert any(d.code == "GRAPH-MISSING-DEP" for d in g.diagnostics)
 
 
+def test_a_suffixed_task_id_is_called_out_not_misattributed():
+    """Issue #33. A suffixed id (T033a) is skipped silently today, so a later
+    `[needs:T033a]` fails with GRAPH-MISSING-DEP pointing at a task that is visibly in the
+    file. It should instead produce a distinct diagnostic naming the offending row."""
+    g = _graph(
+        "- [ ] T900 A — `x.ts`\n"
+        "- [ ] T900a Another — `y.ts`\n"
+        "- [ ] T901 [needs:T900a] Third — `z.ts`\n"
+    )
+    suffixes = [d for d in g.diagnostics if d.code == "GRAPH-TASK-ID-SUFFIX"]
+    assert any("T900a" in d.message for d in suffixes), \
+        "the suffix diagnostic names the offending id"
+
+
 # ---------- the queries ----------
 
 def test_waves_respect_declared_order():
