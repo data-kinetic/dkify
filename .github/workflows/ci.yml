@@ -255,6 +255,11 @@ jobs:
           sys.exit(1 if fail else 0)
           ARGV
 
+      - name: Agent conformance — static, spends nothing, fails on a misdeclaration
+        working-directory: /tmp/runtime
+        run: |
+          dkify agents conformance
+
       - name: The graph is built from tasks.md, not guessed from prose
         working-directory: /tmp/runtime
         run: |
