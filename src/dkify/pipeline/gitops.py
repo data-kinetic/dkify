@@ -118,6 +118,44 @@ def rollback_to(root: Path, sha: str | None) -> None:
     _git(root, "clean", "-fd", check=False)
 
 
+def rollback_scoped(root: Path, sha: str | None, *, keep: set[str] | None = None) -> None:
+    """Discard a run's changes since `sha` WITHOUT touching pre-existing untracked state.
+
+    Why this and not `rollback_to`: `rollback_to` ends with `git clean -fd`, which deletes
+    EVERY untracked file — including pipeline artifacts a prior phase left uncommitted
+    (`.dk/specs/*`, `.dk/graph/`, `.dk/memory/*` edits, other features' state). The
+    feature-002 rollout lost its entire spec/plan/tasks to exactly that (SEV-1): a passing
+    phase wrote them, a later red gate ran `clean -fd`, and they were gone because nothing
+    had committed them.
+
+    This variant:
+      1. `git reset --hard <sha>` — reverts tracked files to the pre-task commit.
+      2. removes only the *untracked* files that THIS task actually created, determined by
+         the same `changed_files(root, sha)` set the commit path uses — never the blanket
+         `clean -fd`.
+
+    `keep` is an optional set of relative paths (or prefixes, trailing `/`) that must not
+    be deleted even if untracked — used to protect pipeline state a caller knows it wants.
+    """
+    if sha is None:
+        return
+    _git(root, "reset", "--hard", sha, check=False)
+    touched = changed_files(root, sha)  # includes untracked files created by the task
+    keep = keep or set()
+    for rel in touched:
+        p = Path(rel)
+        rels = rel.rstrip("/")
+        if any(
+            rels == k.rstrip("/") or rels.startswith(k.rstrip("/") + "/")
+            for k in keep
+        ):
+            continue
+        if not (root / rel).exists() and not (root / rel).is_symlink():
+            # already reset (tracked) or never existed cleanly
+            continue
+        _git(root, "clean", "-fd", "--", rel, check=False)
+
+
 def worktree_add(root: Path, path: Path, branch: str, *, base: str | None = None) -> None:
     args = ["worktree", "add", "-b", branch, str(path)]
     if base:

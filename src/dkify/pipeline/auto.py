@@ -30,6 +30,7 @@ from typing import Callable, Literal
 import yaml
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
+from dkify.pipeline import gitops
 
 PIPELINE_REL = ".dk/pipelines/auto.yaml"
 
@@ -137,6 +138,44 @@ def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
     return out
 
 
+#: SEV-1: pipeline state that a phase produces and that must be committed so a later
+#: red-gate rollback's scoped clean can never destroy it. Mirrors implement's keep-set.
+_PIPELINE_ARTIFACT_DIRS = (
+    ".dk/specs/",
+    ".dk/graph/",
+    ".dk/memory/",
+    ".dk/plans/",
+    ".dk/bugs/",
+    ".dk/packs/",
+)
+
+_ARTIFACT_COMMIT_AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
+
+
+def _commit_pipeline_artifacts(project_root: Path) -> None:
+    """Commit untracked/changed pipeline artifacts after a phase completes.
+
+    A phase (dk.specify/clarify/plan/tasks/graph) writes load-bearing planning output —
+    spec.md, plan.md, tasks.md, graph.json, decisions.md, memory context — that nothing
+    else in the pipeline commits. Committing them here means a later red task's rollback
+    (which is intentionally scoped to the task's own files) can never be the thing that
+    erases the feature's plan. No-op when there is nothing new to commit.
+    """
+    try:
+        gitops.commit(
+            project_root,
+            "dk.auto: checkpoint pipeline artifacts after phase\n\n"
+            "BUY THE TICKET. TAKE THE RIDE.\n\n"
+            f"Co-Authored-By: Dkify <dkify@datakinetic.com>",
+            author=_ARTIFACT_COMMIT_AUTHOR,
+            paths=list(_PIPELINE_ARTIFACT_DIRS),
+        )
+    except Exception:
+        # Committing is a safety net, never a hard failure: a commit problem must not
+        # abort the pipeline phase that just succeeded.
+        pass
+
+
 def run_pipeline(
     project_root: Path,
     *,
@@ -232,6 +271,13 @@ def run_pipeline(
         outcomes.append(outcome)
         if on_phase:
             on_phase(phase, outcome.status)
+
+        # SEV-1 guard: commit the pipeline artifacts a phase produced (specs/graph/memory)
+        # so a later red-gate rollback's scoped clean can never destroy them. dk.auto
+        # phases generate load-bearing planning output that nothing else commits; without
+        # this, a fixture-deleted tree (git clean) lost feature 002's entire spec/plan.
+        if outcome and outcome.status == "done":
+            _commit_pipeline_artifacts(project_root)
 
         if feature is None:
             feature = _feature_from(ledger, parent_id)

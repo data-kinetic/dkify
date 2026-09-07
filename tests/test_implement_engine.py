@@ -490,3 +490,27 @@ def test_a_swarm_worker_that_fails_gates_is_not_merged(project):
     assert "Swarm: merge" not in subprocess.run(
         ["git", "log", "--oneline"], cwd=project, capture_output=True, text=True,
     ).stdout
+
+
+def test_a_rollback_preserves_untracked_pipeline_artifacts(project):
+    """SEV-1 regression. The feature-002 rollout's rollback ran `git clean -fd`, which
+    deleted the untracked spec/plan/tasks/graph/memory that an EARLIER pipeline phase
+    wrote but never committed — the pipeline effectively deleted its own plan. A red
+    task's rollback must restore tracked changes and remove only the files that task
+    created, leaving pre-existing untracked pipeline state intact."""
+    project_dir = Path(project)
+    # An untracked pipeline artifact from a prior phase (never committed, like dk.auto
+    # leaves spec/graph/memory).
+    artifact = project_dir / ".dk" / "specs" / "002-z" / "memory" / "context.md"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_text("## prior phase wrote this uncommitted\n")
+    assert artifact.exists()
+
+    _gates(project_dir, "false")  # red gate forces the rollback
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent(writes={"src/broken.txt": "broken\n"}),
+    )
+    assert outcomes[0].status == "gate_failed"
+    assert not (project_dir / "src" / "broken.txt").exists(), "task's own file must be cleaned"
+    assert artifact.exists(), "untracked pipeline artifact was destroyed by rollback"

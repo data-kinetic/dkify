@@ -35,6 +35,19 @@ from dkify.pipeline import gitops
 #: Attribution, per `.dk/memory/principles.md` rule 6.
 COMMIT_AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
 
+#: Pipeline state that MUST survive a task's rollback. These dirs hold untracked artifacts
+#: a prior pipeline phase wrote and did not commit (specs, graph, memory, plans, bugs); a
+#: blanket `git clean -fd` deleted them in the feature-002 rollout (SEV-1). `rollback_scoped`
+#: keeps anything under these prefixes.
+_PIPELINE_ARTIFACT_DIRS = {
+    ".dk/specs/",
+    ".dk/graph/",
+    ".dk/memory/",
+    ".dk/plans/",
+    ".dk/bugs/",
+    ".dk/packs/",
+}
+
 _TASK_LINE = re.compile(r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+)(?P<id>T\d+)\b")
 
 
@@ -125,7 +138,7 @@ def implement_task(
     run.feature = feature
 
     if run.outcome not in ("done", "blocked"):
-        gitops.rollback_to(root, pre_sha)
+        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
         ledger.save(run)
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error or run.outcome)
 
@@ -145,7 +158,9 @@ def implement_task(
         failed = next((r for r in results if r.exit_code != 0), None)
         # ROLLBACK. This is the half `/dk.implement` never had: work that fails its gates
         # is removed, rather than left in the tree with a tick beside it in tasks.md.
-        gitops.rollback_to(root, pre_sha)
+        # Scoped so pre-existing untracked pipeline state (specs/graph/memory) survives —
+        # the blanket `clean -fd` destroyed it in the feature-002 rollout (SEV-1).
+        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
         run.outcome = "gate_failed"
         run.error = f"{failed.name}: exit {failed.exit_code}" if failed else "gates failed"
         ledger.save(run)
