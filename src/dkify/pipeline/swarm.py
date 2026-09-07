@@ -25,12 +25,14 @@ WHAT THIS REPLACES, point by point.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline.implement import mark_done
+from dkify.pipeline import gates as gates_mod
 from dkify.pipeline import gitops
 
 #: Deliberately not 2. The old cap existed because the overlap check could not be
@@ -207,11 +209,61 @@ def run_swarm(
                     gitops.worktree_remove(root, wt_path)
                     continue
 
-                gitops.commit(
+                # ISSUE #38: verify the worker's work in the worktree before it is allowed
+                # to land. A worker is *expected* to verify itself, but nothing checked
+                # that it did, and the merge happened regardless. Run the project's gates
+                # here, in the worktree, before commit. Pass the main checkout's venv
+                # through as DK_VENV and on PATH so a gitignored venv (which a fresh
+                # worktree lacks) resolves instead of every gate exiting 127.
+                venv = root / ".dk" / ".venv"
+                gate_env = dict(os.environ)
+                if venv.is_dir():
+                    gate_env["DK_VENV"] = str(venv)
+                    gate_env["PATH"] = f"{venv / 'bin'}:{gate_env.get('PATH', '')}"
+                gate_specs = gates_mod.load_gates(wt_path)
+                gate_results = (
+                    gates_mod.run_all(gate_specs, wt_path, env=gate_env)
+                    if gate_specs else []
+                )
+                run.gates = gate_results
+                if gate_specs and not gates_mod.passed(gate_specs, gate_results):
+                    failed = next((r for r in gate_results if r.exit_code != 0), None)
+                    detail = (
+                        f"gate_failed: {failed.name}: exit {failed.exit_code}"
+                        if failed else "gates failed"
+                    )
+                    if failed is not None and failed.exit_code == gates_mod.EXIT_NOT_FOUND:
+                        # Distinguish "the check never ran" (tool missing) from a red gate.
+                        detail += " — tool not found (gate never ran; check DK_VENV/PATH)"
+                    run.outcome = "gate_failed"
+                    run.error = detail
+                    ledger.save(run)
+                    outcome.workers.append(
+                        WorkerOutcome(task_id, run.run_id, "failed", branch, detail)
+                    )
+                    gitops.worktree_remove(root, wt_path)
+                    continue
+
+                # A worker that produced no changes commits nothing (commit -> None).
+                # Treat it as failed rather than merging an empty branch as "merged" —
+                # that no-op "merged" is exactly the B001/B002 hole.
+                sha = gitops.commit(
                     wt_path,
                     f"{task_id}: swarm worker\n\nRun-Id: {run.run_id}\n",
                     author="Dkify by Data Kinetic <dkify@datakinetic.com>",
                 )
+                run.commit_sha = sha
+                if sha is None:
+                    run.outcome = "no_result"
+                    run.error = "worker produced no changes (no commit sha)"
+                    ledger.save(run)
+                    outcome.workers.append(
+                        WorkerOutcome(task_id, run.run_id, "failed", branch,
+                                      "worker produced no changes (no commit sha)")
+                    )
+                    gitops.worktree_remove(root, wt_path)
+                    continue
+                ledger.save(run)
                 gitops.worktree_remove(root, wt_path)
 
                 ok, conflicted = gitops.merge(

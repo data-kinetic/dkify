@@ -409,3 +409,84 @@ def test_ticking_a_row_that_is_already_done_commits_nothing(project):
     _tick_merged(project, "001-x", "T001")
 
     assert gitops.head_sha(project) == after_first
+
+
+# ---------- issue #37: the tick rides in its own commit ----------
+
+def test_a_task_commit_carries_its_own_checkbox(project):
+    """#37. `implement_task` committed and THEN ticked, so task N's box rode in task N+1's
+    `git add .` and the last task's tick was never committed (a run always ended with
+    `tasks.md` dirty). The tick must ride in its own task's commit."""
+    _gates(project, "true")
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent(writes={"src/a.txt": "hello\n"}),
+    )
+    assert outcomes[0].status == "done"
+    # the last (only) task's tick was committed — the tree is clean afterwards
+    assert not subprocess.run(
+        ["git", "status", "--porcelain"], cwd=project,
+        capture_output=True, text=True,
+    ).stdout.strip(), "tasks.md must be clean after the run — its tick was committed"
+    tasks_at_head = subprocess.run(
+        ["git", "show", "HEAD:.dk/specs/001-x/tasks.md"],
+        cwd=project, capture_output=True, text=True,
+    ).stdout
+    assert "- [x] T001" in tasks_at_head, \
+        "the commit that sealed T001 carries its own checkbox"
+
+
+def test_a_rollback_does_not_untick_a_passing_task(project):
+    """#37's point 3. Because the tick rides in its own commit, rolling back a later task
+    cannot un-tick an earlier one that passed its gates."""
+    _gates(project, "true")
+    implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                      invoke=FakeAgent(writes={"src/a.txt": "good\n"}))
+    assert "- [x] T001" in (project / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+
+    _gates(project, "false")
+    implement_feature(project, agent="claude", feature="001-x", only=["T002"],
+                      invoke=FakeAgent(writes={"src/b.txt": "bad\n"}))
+    # T002 was rolled back; T001's box survives
+    tasks = (project / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+    assert "- [x] T001" in tasks
+    assert "- [ ] T002" in tasks
+
+
+# ---------- issue #38: swarm gates + no-op worker ----------
+
+def _swarm_run(project, gates_spec: str, writes: dict[str, str] | None):
+    from dkify.pipeline.swarm import run_swarm
+    _gates(project, gates_spec)
+    # gates must be committed so a worktree (a checkout of the branch) can see them
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "gates"], cwd=project, capture_output=True)
+    runner.invoke(app, ["graph", "build"])
+    _rid, outcomes = run_swarm(
+        project, agent="claude", feature="001-x", max_workers=4,
+        invoke=FakeAgent(writes=writes),
+    )
+    return outcomes
+
+
+def test_a_no_op_swarm_worker_is_failed_not_merged(project):
+    """#38. A worker that produces no changes commits nothing (commit -> None). It must be
+    reported failed, not merged as an empty branch — the B001/B002 hole."""
+    outcomes = _swarm_run(project, "true", writes=None)
+    worker = outcomes[0].workers[0]
+    assert worker.status == "failed"
+    assert "no changes" in worker.detail
+
+
+def test_a_swarm_worker_that_fails_gates_is_not_merged(project):
+    """#38. Gates now run in the worktree before merge; a worker whose work fails a gate is
+    reported and NOT merged — the strongest statement becomes "it failed a gate", not "an
+    agent said it was fine"."""
+    outcomes = _swarm_run(project, "false", writes={"src/a.txt": "hello\n"})
+    worker = outcomes[0].workers[0]
+    assert worker.status == "failed"
+    assert "gate_failed" in worker.detail
+    # nothing was merged — the branch tip is still the base
+    assert "Swarm: merge" not in subprocess.run(
+        ["git", "log", "--oneline"], cwd=project, capture_output=True, text=True,
+    ).stdout

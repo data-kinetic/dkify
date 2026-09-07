@@ -145,6 +145,11 @@ def implement_task(
             detail=run.error,
         )
 
+    # Tick BEFORE committing so the checkbox rides in its own task's commit.
+    # Committing first and ticking after meant task N's tick was swept into task
+    # N+1's `git add .`, the last task's tick was never committed (dirty tree),
+    # and a rollback of N un-ticked N-1 (issue #37).
+    mark_done(root, feature, task_id)
     sha = None
     if commit_on_green:
         subject = description or f"complete {task_id}"
@@ -155,10 +160,10 @@ def implement_task(
             author=COMMIT_AUTHOR,
         )
     run.commit_sha = sha
+    # `tasks.md` now legitimately appears in files_touched (its tick is in this commit).
     run.files_touched = gitops.changed_files(root, pre_sha) or run.files_touched
     ledger.save(run)
 
-    mark_done(root, feature, task_id)
     return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)
 
 
