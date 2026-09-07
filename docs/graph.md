@@ -1,0 +1,122 @@
+# The dependency graph
+
+`dkify graph` turns `.dk/specs/<feature>/tasks.md` into a real dependency DAG at
+`.dk/graph/graph.json` — and then answers questions about it. The graph is the thing
+`dkify swarm` plans waves from and `dkify implement` uses to know what a task can touch.
+
+```bash
+dkify graph build          # rebuild .dk/graph/graph.json from the task files
+dkify graph waves          # safe parallel waves — the plan /dk.swarm executes
+dkify graph render         # draw it (mermaid or dot)
+```
+
+## Where the graph comes from
+
+`tasks.md` is a checklist with a machine-readable shape. The
+[tasks template](../templates/scaffold/tasks-template.md) defines the row grammar:
+
+```text
+- [ ] [ID] [P?] [Story?] [needs:IDs?] [model:alias?] Description — `file/path.ext`
+```
+
+Three fields are load-bearing for the graph:
+
+| field | what the graph does with it |
+|---|---|
+| `[ID]` (`T001`, …) | the node id. Zero-padded on purpose: commit messages and the run ledger match on it. |
+| `` `path` `` (backtick file) | the file the task **writes**. Two tasks writing the same path conflict. |
+| `[needs:T004,T007]` | declared dependencies — the only ordering signal a row states outright. |
+
+Markers are parsed **outside** backtick spans, so a body that quotes
+`` `[needs:...]` `` in prose is not misread as a declaration.
+
+### What `build` infers, and what it refuses to guess
+
+- **Declared edges** come from `[needs:]`.
+- **Inferred conflict edges** come from shared file writes. If `T004` and `T007` both
+  write `src/auth.py`, the graph records `T004 conflicts-with T007` and marks it
+  `inferred` — the only ordering signal available in a list with no `[needs:]` at all.
+- **Orphan detection.** A task that declares neither a file nor a dependency is not an
+  error — "read the docs" is a real task — but a list where most rows are orphans is one
+  the graph knows nothing about, and its wave plan is a guess. `dkify graph orphans`
+  lists them.
+
+`build` also emits **diagnostics**: a `[needs:]` target that is not in the feature is
+reported rather than silently dropped.
+
+## The subcommands
+
+```bash
+dkify graph build --feature <name>   # only this feature dir
+dkify graph build --check            # fail if the committed graph is out of date; writes nothing
+```
+
+`--check` is the CI-friendly form: it exits non-zero when `graph.json` is stale relative
+to the task files, so a pull request that edits `tasks.md` without rebuilding is caught.
+Staleness is per-source-file-hash; see `dkify graph waves --strict`, which refuses to
+answer from a stale graph.
+
+| command | answers |
+|---|---|
+| `build` | regenerate `.dk/graph/graph.json` |
+| `waves` | the safe parallel schedule — see below |
+| `cycles` | dependency cycles — **a real check**, where `dk.analyze` had prose review. A cycle means no topological order exists. |
+| `blast-radius <path>` | every task that touches a file, and everything downstream of them. The question to ask **before starting work** — and the one nothing in the harness could answer before the graph existed. |
+| `critical-path` | the longest dependency chain — what actually sets the schedule. |
+| `orphans` | tasks with neither file nor dependency; see above. |
+| `why <task-id>` | what this task waits on, what waits on it, and which of that dkify **inferred** (so a `conflicts-with` edge is labelled). |
+| `render` | draw it — see below. |
+
+### Waves
+
+```bash
+dkify graph waves                # all features
+dkify graph waves --feature <n>  # one feature
+dkify graph waves --max 3        # cap tasks per wave
+dkify graph waves --json         # machine-readable, for CI or /dk.swarm
+dkify graph waves --strict       # refuse to answer from a stale graph
+```
+
+A **wave** is a set of tasks whose dependencies are already satisfied **and** which do not
+write the same files as each other. That second half is what a `[P]` marker alone cannot
+promise, and what the grep planner had no way to check. The waves are what
+[`dkify swarm`](swarm.md) executes.
+
+### Render
+
+```bash
+dkify graph render                       # mermaid, to stdout
+dkify graph render --format dot          # graphviz dot
+dkify graph render --files               # include file nodes (verbose)
+dkify graph render --feature <name>      # one feature
+dkify graph render -o /tmp/graph.mmd     # write to a file
+```
+
+The picture is rendered from the **same model the planners read** — `graph.json` — so it
+cannot disagree with the plan, which is exactly what the hand-written "Dependencies &
+Execution Order" prose section always could. It is documentation that cannot drift.
+
+## Staleness
+
+`graph.json` is derived data, like everything else durable in `.dk/`. The graph is
+considered stale when any task file has a hash newer than the build that produced it:
+
+- `graph build --check` exits non-zero (CI).
+- `graph waves --strict` refuses to answer (a wave plan from a stale graph is a guess).
+- Every other `graph` command reads whatever is on disk and reports the staleness when it
+  is relevant; none of them silently rebuild.
+
+The same manifest discipline as every other generated file applies: `graph.json` records
+what produced it, and regeneration never clobbers a manual edit.
+
+## Where it sits in the pipeline
+
+```
+/dk.tasks  →  task rows with [needs:] + backtick paths
+dkify graph build  →  .dk/graph/graph.json (edges declared + inferred)
+dkify graph waves  →  the schedule /dk.swarm executes
+dkify graph blast-radius  →  "what breaks if I touch this file"
+```
+
+`graph` reads `.dk/specs/*/tasks.md` and writes `.dk/graph/graph.json`. It never touches
+your specs, plans, or memory — those are inputs, not outputs, of the graph.

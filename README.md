@@ -215,15 +215,15 @@ queue with `dkify mesh sync` cannot double-apply.
 Every agent gets the same commands in its own native format. Tiers reflect how far each is
 certified for *headless* execution — all seven get artifacts regardless.
 
-| agent | commands land at | context file | tier |
-|---|---|---|---|
-| Claude Code | `.claude/skills/<name>/SKILL.md` | `CLAUDE.md` | A — certified |
-| Codex | `.codex/skills/<name>/SKILL.md` | `AGENTS.md` | A — certified |
-| goose | `.goose/recipes/<name>.yaml` | `.goosehints` | A — certified |
-| Cursor | `.cursor/commands/<name>.md` | `AGENTS.md` | B — best effort |
-| Gemini CLI | `.gemini/commands/<name>.toml` | `GEMINI.md` | B — best effort |
-| Qwen Code | `.qwen/commands/<name>.toml` | `QWEN.md` | B — best effort |
-| opencode | `.opencode/commands/<name>.md` | `AGENTS.md` | C — emit only |
+| agent       | commands land at                   | context file    | tier             |
+| ----------- | ---------------------------------- | --------------- | ---------------- |
+| Claude Code | `.claude/skills/<name>/SKILL.md` | `CLAUDE.md`   | A — certified   |
+| Codex       | `.codex/skills/<name>/SKILL.md`  | `AGENTS.md`   | A — certified   |
+| goose       | `.goose/recipes/<name>.yaml`     | `.goosehints` | A — certified   |
+| Cursor      | `.cursor/commands/<name>.md`     | `AGENTS.md`   | B — best effort |
+| Gemini CLI  | `.gemini/commands/<name>.toml`   | `GEMINI.md`   | B — best effort |
+| Qwen Code   | `.qwen/commands/<name>.toml`     | `QWEN.md`     | B — best effort |
+| opencode    | `.opencode/commands/<name>.md`   | `AGENTS.md`   | C — emit only   |
 
 Adding an agent is one module in `src/dkify/agents/` plus one line in its registry.
 Everything downstream picks it up with no further edits. See [docs/agents.md](docs/agents.md).

@@ -9,14 +9,14 @@ profile_overrides:
   remove: []
 packs: []
 mesh:
-  mode: 'off'
-  tag: default
-  remote: null
+  mode: on-git
+  tag: dk
+  remote: https://github.com/data-kinetic-projects/dk-mesh-coordinator.git
   default_remote: null
   read_only: false
   stale_days: 7
   handoff_expiry_days: 30
-  session_start_hook: false
+  session_start_hook: true
 distributor:
   mode: 'off'
   session_start_hook: false
