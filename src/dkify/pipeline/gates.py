@@ -60,7 +60,14 @@ def load_gates(project_root: Path) -> list[GateSpec]:
     return out
 
 
-def run_gate(gate: GateSpec, root: Path) -> GateResult:
+#: Exit code meaning "the tool/command was not found" (shell). A gate that resolves a
+#: tool under `.dk/.venv` in a git worktree (which has no venv) exits 127 — "command not
+#: found", not "the checks failed". Distinguishing the two is the difference between a
+#: red gate and a gate that never ran (issue #38).
+EXIT_NOT_FOUND = 127
+
+
+def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -> GateResult:
     start = time.monotonic()
     try:
         proc = subprocess.run(  # noqa: S602 — the command comes from the project's own config
@@ -71,6 +78,7 @@ def run_gate(gate: GateSpec, root: Path) -> GateResult:
             text=True,
             timeout=gate.timeout_s,
             check=False,
+            env=env,
         )
         return GateResult(
             name=gate.name,
@@ -90,7 +98,7 @@ def run_gate(gate: GateSpec, root: Path) -> GateResult:
         )
 
 
-def run_all(gates: list[GateSpec], root: Path) -> list[GateResult]:
+def run_all(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None = None) -> list[GateResult]:
     """Every gate, in order, stopping at the first failure.
 
     Stopping is deliberate: once `ruff` has failed there is nothing to learn from running
@@ -99,7 +107,7 @@ def run_all(gates: list[GateSpec], root: Path) -> list[GateResult]:
     """
     results: list[GateResult] = []
     for gate in gates:
-        result = run_gate(gate, root)
+        result = run_gate(gate, root, env=env)
         results.append(result)
         if result.exit_code != gate.must_exit:
             break
