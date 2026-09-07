@@ -155,7 +155,40 @@ dk-alchemy#1705 (ingest tenancy, reconciled vs D-MT-01)
 
 ---
 
-## 7. Verification sources
+## 7. dkify pipeline stabilization (PR #46 + #47) — shipped 2026-09-07
+
+The feature-002 rollout surfaced four pipeline defects that ARE now fixed and merged
+(PR #46 `4f4801d`, PR #47 `1113596`; suite **1567 passed, 11 skipped** on main):
+
+- **SEV-1 — rollback data loss**: a red gate's `git clean -fd` deleted the entire untracked
+  feature 002 spec/plan/tasks/graph/memory. Now `rollback_scoped` reverts only a task's own
+  files (keep-set protects `.dk/specs|graph|memory|plans|bugs|packs`) and `dk.auto`
+  checkpoints pipeline artifacts after each phase (`67bf5d1`). Regression test added.
+- **SEV-3 — ledger/tree mismatch**: T021–T030 were ticked `[x]` while work was absent
+  (agents had deliberately stopped on the open G2 gate, B002–B011). Now `blocked`/`deferred`
+  lands as **`deferred`** — no tick, no commit, parent ledger says `deferred`
+  (`3929bdb`). T021–T030 re-ticked `⏸ deferred` on `feature/002-telemetry-flip-on`
+  (`a3b96ac`).
+- **Gates**: `implement.py` resolves the project venv (no more exit-127, issue #38);
+  dkify's own `.dk/gates.yaml` uses pytest via `${DK_VENV}` and ships `gate-changed.sh`
+  (`0e83e03`).
+- **Budget**: SPEND caps → usage warnings, never a hard stop (only claude has a flag)
+  (`0e83e03`); `dkify agents conformance` now runs in CI (`87d4b45`); goose session names
+  carry the repo (`b1e18e3`).
+
+**Tracking updates (2026-09-07)**:
+- dk-alchemy **#1737** filed — reconcile #1705 against D-MT-01 (trace half already available);
+  platform to confirm what still blocks the OTLP flip.
+- carbon **#78** filed — set `org` on spans (carbon's sender-side half of D-MT-01 trace
+  tenancy).
+- dkify **#42** commented with the full cross-repo chain.
+
+The flip-on (dkify#42) is unchanged: still gated on **monorepo#69** (G1), **#1705→#1737**
+(G2), **monorepo#65** (G3).
+
+---
+
+## 8. Verification sources
 
 - Mesh: `~/.dk-mesh/projects/dk/{carbon,dk-alchemy,dkify}.md`, handoff
   `~/.dk-mesh/handoffs/dk/open/2026-09-07-carbon-to-dk-alchemy-multitenancy-leverage-platform-asks.md`,
