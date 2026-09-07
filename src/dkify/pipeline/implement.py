@@ -55,7 +55,7 @@ _TASK_LINE = re.compile(r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+)(?P<id>T
 class TaskOutcome:
     task_id: str
     run_id: str | None
-    status: str          # done | gate_failed | failed | skipped
+    status: str          # done | gate_failed | failed | skipped | deferred
     commit_sha: str | None = None
     gates: list = field(default_factory=list)
     detail: str = ""
@@ -141,6 +141,24 @@ def implement_task(
         gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
         ledger.save(run)
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error or run.outcome)
+
+    if run.outcome in ("blocked", "deferred"):
+        # The agent stopped deliberately: an external gate is open (dk-alchemy#1705 etc.)
+        # and the work was correctly NOT attempted. This is a real outcome, not a failure —
+        # nothing to tick, nothing to commit. Re-running will not change the answer until
+        # the gate does. (The feature-002 rollout recorded these as `done` — T021-T030 +
+        # B002-B011 — which is where the ledger/tree mismatch came from.)
+        #
+        # Scoped rollback: discard whatever the ran may have left (the agent may write
+        # exploratory files before realising it is blocked), but NEVER touch pre-existing
+        # pipeline artifacts.
+        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
+        run.outcome = "deferred"
+        run.error = "; ".join(getattr(run, "blockers", []) or []) or (
+            "external gate open — work deliberately not attempted"
+        )
+        ledger.save(run)
+        return TaskOutcome(task_id, run.run_id, "deferred", detail=run.error)
 
     specs = gates_mod.load_gates(root)
     # Mirror swarm's gate env (#38): resolve the project venv so a gitignored
@@ -244,9 +262,18 @@ def implement_feature(
         if outcome.status != "done" and stop_on_failure:
             break
 
+    # Parent outcome: `done` only if every task landed; `deferred` if every not-done
+    # task was deliberately deferred (external gate); `blocked` if anything actually failed.
+    parent_outcome = "done"
+    if not all(o.status == "done" for o in outcomes):
+        parent_outcome = (
+            "deferred"
+            if all(o.status in ("deferred", "done") for o in outcomes)
+            else "blocked"
+        )
     ledger.save(Run(
         run_id=parent_id, command="dk.implement", kind="command",
         agent=agent, feature=feature, started_at=utc_now(), ended_at=utc_now(),
-        outcome="done" if all(o.status == "done" for o in outcomes) else "blocked",
+        outcome=parent_outcome,
     ))
     return parent_id, outcomes

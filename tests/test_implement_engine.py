@@ -514,3 +514,26 @@ def test_a_rollback_preserves_untracked_pipeline_artifacts(project):
     assert outcomes[0].status == "gate_failed"
     assert not (project_dir / "src" / "broken.txt").exists(), "task's own file must be cleaned"
     assert artifact.exists(), "untracked pipeline artifact was destroyed by rollback"
+
+
+def test_a_blocked_task_is_deferred_not_ticked_and_not_committed(project):
+    """SEV-3. T021-T030 recorded `done` when the agents had deliberately stopped on the
+    open G2 gate (B002-B011) — the ledger said done, the tree said not. An agent that
+    reports blocked (external gate) must be recorded `deferred`, leave tasks.md unticked,
+    and make no commit — re-running won't change anything until the gate does."""
+    project_dir = Path(project)
+    _gates(project_dir, "true")
+    agent = FakeAgent(writes={"src/maybe.txt": "exploratory\n"}, outcome="blocked")
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert outcomes[0].status == "deferred"
+    assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text(), \
+        "a deferred task must not be ticked done"
+    # nothing was committed by the deferred task
+    tip = subprocess.run(["git", "log", "--oneline", "-1"], cwd=project_dir,
+                         capture_output=True, text=True).stdout
+    assert "T001" not in tip
+    # ledger records the parent as deferred, not blocked
+    rec = Ledger(project_dir).load(_rid) or {}
+    assert rec.get("outcome") == "deferred"
