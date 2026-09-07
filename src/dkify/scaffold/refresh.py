@@ -57,6 +57,9 @@ class Status(str, Enum):
     CONFLICT = "conflict"
     UNTRACKED = "untracked"
     SEEDED_PRESENT = "seeded-present"
+    #: A seed the project DELIBERATELY deleted (recorded in manifest.tombstones). Presence
+    #: of the tombstone, not absence of the file, is what stops the restore (issue #32).
+    SEEDED_DELETED = "seeded-deleted"
     MERGED = "merged"
     BLOCKED = "blocked"
 
@@ -162,11 +165,24 @@ def classify(
             return Status.UPTODATE, None
         return Status.MERGED, merged
 
+    # SEEDED files are the user's once written. A seed the project deleted must not grow
+    # back on the next run — that is the whole point of a tombstone: a project can decline a
+    # seed. Two signals count as "deliberately deleted", and both keep the file away:
+    #
+    #   * an explicit tombstone in the manifest (`tombstones`), and
+    #   * a recorded seed entry (we installed it) whose file is now gone — the only actor
+    #     who can remove a file dkify seeded is the project, so absence after installation
+    #     IS the decline. A seed that was never installed (no entry) still installs.
+    if art.kind == "seeded" and not path.exists():
+        entry = m.entries.get(art.rel)
+        if art.rel in m.tombstones or (entry is not None and entry.cls == "seeded"):
+            return Status.SEEDED_DELETED, None
+        return Status.ADD, art.render()
+
     if not path.exists():
         return Status.ADD, art.render()
 
-    # SEEDED: written once, then the user's. Present means done, forever. Deliberately checked
-    # after the absence test so a deleted seed file is restored.
+    # SEEDED: written once, then the user's. Present means done, forever.
     if art.kind == "seeded":
         return Status.SEEDED_PRESENT, None
 
@@ -231,6 +247,18 @@ def apply(
         path = project_root / art.rel
         diff = None
 
+        if status is Status.SEEDED_DELETED:
+            # Persist the decision: the file WAS seeded (or explicitly tombstoned) and is
+            # gone, so record the tombstone so the next run agrees without re-deriving it.
+            # (CHECK mode reports only — tombstones are bookkeeping, written with everything
+            # else, never by a dry run.)
+            if mode is not Mode.CHECK and art.rel not in m.tombstones:
+                m.tombstones.append(art.rel)
+        elif status is Status.SEEDED_PRESENT and art.rel in m.tombstones:
+            # Presence wins: the seed is back (however it got there), so it is no longer
+            # deliberately deleted.
+            m.tombstones.remove(art.rel)
+
         if status is Status.CONFLICT and want_diff and payload is not None:
             diff = _unified(art.rel, path.read_bytes(), payload, dkify_version)
 
@@ -260,6 +288,9 @@ def apply(
             if art.executable:
                 path.chmod(path.stat().st_mode | stat.S_IEXEC)
             _record(m, art, mf.sha256_bytes(payload), dkify_version)
+            # Presence wins: writing the seed clears any tombstone recording a deletion.
+            if art.rel in m.tombstones:
+                m.tombstones.remove(art.rel)
         elif status is Status.CONVERGED:
             # Nothing to write; record so the next run is quiet.
             _record(m, art, mf.sha256_file(path), dkify_version)

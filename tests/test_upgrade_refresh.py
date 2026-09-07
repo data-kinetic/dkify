@@ -153,6 +153,67 @@ def test_a_deleted_generated_file_is_restored(project):
     assert skill.is_file()
 
 
+def test_a_deleted_seed_stays_deleted_when_its_manifest_entry_survives(project):
+    """Issue #32 — a project can decline a seed. Easiest case to hit in the wild: a seed that
+    was INSTALLED (so the manifest has a `seeded` entry for it) and is then deleted. The only
+    actor who can remove a file dkify seeded is the project, so absence after installation IS
+    the decline — the next upgrade must not resurrect it."""
+    seed = project / ".dk" / "plane-bindings.yaml"
+    assert seed.is_file(), "test precondition: the seed was installed"
+    seed.unlink()
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    assert not seed.exists(), "a deleted seed must not grow back"
+    # the deletion was recorded so the next run agrees without re-deriving it
+    m = mf.load(project)
+    assert ".dk/plane-bindings.yaml" in m.tombstones
+
+
+def test_a_deleted_seed_stays_deleted_across_two_upgrades(project):
+    """…and stays away — the tombstone persists, so a second run is not the moment it comes
+    back."""
+    seed = project / ".dk" / "plane-bindings.yaml"
+    seed.unlink()
+    runner.invoke(app, ["upgrade"])
+    assert not seed.exists()
+
+    runner.invoke(app, ["upgrade"])
+    assert not seed.exists()
+
+
+def test_recreating_a_tombstoned_seed_clears_the_tombstone(project):
+    """Presence wins. Whatever brings the seed back — a `git checkout`, a hand-write, a
+    re-init — clears the tombstone so the file is treated as the project's again."""
+    seed = project / ".dk" / "plane-bindings.yaml"
+    seed.unlink()
+    runner.invoke(app, ["upgrade"])
+    m = mf.load(project)
+    assert ".dk/plane-bindings.yaml" in m.tombstones
+
+    seed.write_text("# the project brought it back\n")
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0
+    m = mf.load(project)
+    assert ".dk/plane-bindings.yaml" not in m.tombstones
+
+
+def test_a_seed_that_was_never_installed_still_installs(project):
+    """A seed with NO manifest entry is a seed the project never received — installing it is
+    still correct. Only DELETED seeds stay deleted."""
+    # remove the manifest entry + tombstone for a seed, then delete the file: now it looks
+    # like a seed that was never installed.
+    m = mf.load(project)
+    m.entries.pop(".dk/plane-bindings.yaml", None)
+    m.tombstones[:] = [t for t in m.tombstones if t != ".dk/plane-bindings.yaml"]
+    mf.save(project, m, dkify_version="0.0.0")
+    (project / ".dk" / "plane-bindings.yaml").unlink()
+
+    runner.invoke(app, ["upgrade"])
+    assert (project / ".dk" / "plane-bindings.yaml").is_file(), \
+        "a seed never installed is an ADD, not a tombstone"
+
+
 def test_a_custom_settings_hook_survives_a_refresh(project):
     """MERGE. Whole-file hashing would put every project with one custom hook into permanent
     conflict — and a permanent conflict is a thing people resolve with --force."""
