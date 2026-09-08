@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "dkify": {
+      "type": "stdio",
+      "command": "dkify",
+      "args": [
+        "mcp",
+        "serve"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+---
+description: dkify project conventions
+alwaysApply: true
+---
+
+This project is managed by dkify. Read `AGENTS.md` for the command catalog,
+the layout, and the active principle tags, and `.dk/memory/principles.md`
+before starting any task.
+
+Commands live in `.cursor/commands/` and are also available agent-neutrally
+in `.dk/commands/`.
