@@ -1,6 +1,12 @@
 name: dkify
 ai:
+- claude
+- codex
+- cursor
+- gemini
 - goose
+- opencode
+- qwen
 version: 2.0.0
 branch_numbering: sequential
 profile: dev

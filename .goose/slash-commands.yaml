@@ -13,6 +13,8 @@ slash_commands:
   recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.checklist.yaml
 - command: dk.clarify
   recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.clarify.yaml
+- command: dk.conductor
+  recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.conductor.yaml
 - command: dk.constitution
   recipe_path: /Users/nick/Code/dkify/.goose/recipes/dk.constitution.yaml
 - command: dk.debug
