@@ -47,7 +47,7 @@ landed.
 `--budget` is a ceiling for the whole run, not per worker. dkify enforces it **itself**
 (pre-flight against accumulated ledger spend, with a timeout as the hard stop) because
 only claude among the agent CLIs has a native `--max-budget-usd`; the rest have neither.
-See [agents.md](agents.md), "Budget cannot be delegated". `--budget` on a `goose` worker
+See [agents.md](../tech/agents.md), "Budget cannot be delegated". `--budget` on a `goose` worker
 is advisory by construction, and `dkify doctor` (`DK025`) says so plainly.
 
 ## What makes a wave unsafe

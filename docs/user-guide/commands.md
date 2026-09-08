@@ -89,7 +89,7 @@ record on both sides.
 `dkify telemetry` is the local face of run telemetry — the projection, consent, delivery
 and audit surface. It is **off by default** and never egresses without explicit consent;
 the design, the whitelist and the why-it-is-off notes live in
-[telemetry.md](telemetry.md).
+[telemetry.md](../tech/telemetry.md).
 
 ```bash
 dkify telemetry preview <run_id>   # the exact outbound payload for a run, offline, pre-consent

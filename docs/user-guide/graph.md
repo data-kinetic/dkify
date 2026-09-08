@@ -13,7 +13,7 @@ dkify graph render         # draw it (mermaid or dot)
 ## Where the graph comes from
 
 `tasks.md` is a checklist with a machine-readable shape. The
-[tasks template](../templates/scaffold/tasks-template.md) defines the row grammar:
+[tasks template](../../templates/scaffold/tasks-template.md) defines the row grammar:
 
 ```text
 - [ ] [ID] [P?] [Story?] [needs:IDs?] [model:alias?] Description — `file/path.ext`

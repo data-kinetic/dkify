@@ -1,17 +1,36 @@
 # dkify documentation
 
-| | |
+Two sections — **user guides** (install, configure, operate) and **technical
+architecture** (design, protocols, internals).
+
+## User guides — `docs/user-guide/`
+
+| doc | what it covers |
 |---|---|
-| [install.md](install.md) | installing, including the piped `curl` form and why it needs a header |
-| [migrating.md](migrating.md) | coming from `dk-cli` 0.6.x: `dkify migrate --from dk-cli` |
-| [commands.md](commands.md) | the pipeline, profiles, and what each command reads and writes |
-| [agents.md](agents.md) | the seven runtimes, tiers, model aliases, and how a result comes back |
-| [auth.md](auth.md) | `dkify auth`, credential storage, and CI |
-| [mcp.md](mcp.md) | `dkify mcp serve` — project state as MCP tools, and the fallback it replaces |
-| [mesh.md](mesh.md) | cross-project coordination: modes, handoffs, offline, migration |
-| [tags.md](tags.md) | principle tags that execute, and efficiency budgets |
-| [handover-phase-7.md](handover-phase-7.md) | picking up the last unbuilt phase: the blocker, the order, and what the design gets wrong |
-| [telemetry.md](telemetry.md) | the design, and why it is not switched on |
+| [install.md](user-guide/install.md) | installing, including the piped `curl` form and why it needs a header |
+| [migrating.md](user-guide/migrating.md) | coming from `dk-cli` 0.6.x: `dkify migrate --from dk-cli` |
+| [commands.md](user-guide/commands.md) | the pipeline, profiles, and what each command reads and writes |
+| [auth.md](user-guide/auth.md) | `dkify auth`, credential storage, and CI |
+| [auto.md](user-guide/auto.md) | `dkify auto` — the autonomous spec pipeline |
+| [implement.md](user-guide/implement.md) | `dkify implement` — task execution with verification gates |
+| [swarm.md](user-guide/swarm.md) | `dkify swarm` — parallel implementation in worktrees |
+| [graph.md](user-guide/graph.md) | `dkify graph` — the dependency DAG |
+| [mcp.md](user-guide/mcp.md) | `dkify mcp serve` — project state as MCP tools |
+| [tags.md](user-guide/tags.md) | principle tags that execute, and efficiency budgets |
+
+## Technical architecture — `docs/tech/`
+
+| doc | what it covers |
+|---|---|
+| [agents.md](tech/agents.md) | the seven runtimes, tiers, model aliases, and how a result comes back |
+| [mesh.md](tech/mesh.md) | cross-project coordination: modes, handoffs, offline, migration |
+| [ledger.md](tech/ledger.md) | the run ledger — every invocation, typed |
+| [telemetry.md](tech/telemetry.md) | the telemetry design, and why it is not switched on |
+
+## Deployment status
+
+A live breakdown of dkify's functionality and its deployment status lives in the
+project-root **`index.html`** — open it in a browser, or read on.
 
 ## Start here
 

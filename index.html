@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dkify — Functionality & Deployment Status</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171e2e; --panel2: #1d2740; --ink: #e6e9ef;
+    --muted: #8b96a8; --accent: #4ade80; --warn: #f59e0b; --bad: #ef4444; --info: #38bdf8;
+    --border: #26324a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 system-ui, sans-serif; }
+  header { padding: 28px 40px 20px; border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0; font-size: 26px; letter-spacing: .3px; }
+  header .sub { color: var(--muted); margin: 6px 0 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .badge { background: var(--panel2); border: 1px solid var(--border); color: var(--ink);
+           border-radius: 6px; padding: 4px 10px; font-size: 12.5px; }
+  .badge b { color: var(--accent); }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 40px 60px; }
+  h2 { font-size: 19px; margin: 36px 0 6px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  p.intro { color: var(--muted); margin: 4px 0 18px; font-size: 13.5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 4px; font-size: 14.5px; color: var(--info); }
+  .card p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .card code { font-size: 12px; color: var(--ink); background: #0b1020; padding: 1px 5px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13.5px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--ink); background: var(--panel2); font-weight: 600; }
+  td { color: var(--ink); }
+  .ok { color: var(--accent); } .warn { color: var(--warn); } .bad { color: var(--bad); } .info { color: var(--info); }
+  a { color: var(--info); text-decoration: none; } a:hover { text-decoration: underline; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; }
+  .tag.ok { background: #14331c; color: var(--accent); }
+  .tag.warn { background: #3b2a08; color: var(--warn); }
+  .tag.bad { background: #3b1216; color: var(--bad); }
+  .tag.info { background: #0d2a3f; color: var(--info); }
+  footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; text-align: center; }
+  details { border: 1px solid var(--border); border-radius: 6px; margin: 6px 0; padding: 8px 12px; }
+  summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>dkify — Functionality &amp; Deployment Status</h1>
+  <p class="sub">Spec-driven development CLI for seven agent runtimes. This page is the project-root overview of what dkify does and where the rollout stands.</p>
+  <div class="badges">
+    <span class="badge">version <b>v2.0.0</b></span>
+    <span class="badge">main <b>728512d</b></span>
+    <span class="badge">suite <b>1567 passed · 11 skipped</b></span>
+    <span class="badge">agents <b>7</b></span>
+    <span class="badge">stabilization <b>PR #46 + #47 merged</b></span>
+  </div>
+</header>
+
+<main>
+
+  <h2>What it is</h2>
+  <p class="intro">dkify keeps one canonical copy of each command and renders it into every agent runtime a project uses — then, for the ones that can be driven headlessly, actually <em>runs</em> them. Everything durable (specs, ledger, graph, gates, memory) lives under <code>.dk/</code>, versioned with the project.</p>
+
+  <h2>Functionality</h2>
+  <p class="intro">The full command surface, grouped by role.</p>
+
+  <div class="grid">
+    <div class="card"><h3>init</h3><p>Scaffold a spec-driven project: config, gates, models, agent context files.</p></div>
+    <div class="card"><h3>constitution / specify / clarify / plan / tasks</h3><p>The spec pipeline: context → spec → clarifications → implementation plan → dependency-ordered tasks.</p></div>
+    <div class="card"><h3>auto</h3><p>Autonomous pipeline: specify → clarify → plan → tasks → graph → analyze, resumable.</p></div>
+    <div class="card"><h3>implement</h3><p>One task at a time, gated: pre-sha → agent → gates → commit or scoped rollback. <code>deferred</code> is a real outcome.</p></div>
+    <div class="card"><h3>swarm</h3><p>Parallel implementation in isolated worktrees, wave-by-wave off the dependency graph.</p></div>
+    <div class="card"><h3>graph</h3><p>Build/query the task DAG — waves, blast radius, cycles, critical path.</p></div>
+    <div class="card"><h3>stage / checklist / analyze</h3><p>Stage grouping with entry/exit gates, pre-merge verification checklists, cross-artifact consistency audit.</p></div>
+    <div class="card"><h3>agents</h3><p>The seven runtimes (claude, codex, goose, cursor, gemini, qwen, opencode) — tiers, capabilities, conformance, model aliases.</p></div>
+    <div class="card"><h3>mesh</h3><p>Cross-project coordination: durable handshake, handoffs, session briefs.</p></div>
+    <div class="card"><h3>distributor</h3><p>Multi-model task dispatcher — routing, escalation, gates, telemetry.</p></div>
+    <div class="card"><h3>mcp</h3><p>Serve dkify project state to an agent over stdio MCP.</p></div>
+    <div class="card"><h3>tag</h3><p>Principle tags that execute + efficiency budgets (SPEND = warnings, MDLFL/PARLL enforced).</p></div>
+    <div class="card"><h3>telemetry</h3><p>Run-harness and OTLP telemetry: probe journal, consent gate, live-acceptance harness.</p></div>
+    <div class="card"><h3>context</h3><p>Regenerate agent context files (CLAUDE.md, GEMINI.md, QWEN.md, AGENTS.md, .goosehints).</p></div>
+    <div class="card"><h3>doctor / check / upgrade / migrate</h3><p>Audit a checkout, validate setup, upgrade the scaffold, migrate from dk-cli 0.6.x.</p></div>
+    <div class="card"><h3>profile / pack / services</h3><p>Command-set profiles, domain packs, machine-global shared services (Postgres, Metabase).</p></div>
+    <div class="card"><h3>ledger</h3><p>Every invocation typed under <code>.dk/runs/</code> — <code>dk.run.v1</code> JSON Schema, resumable pipelines.</p></div>
+  </div>
+
+  <h2>Agent runtimes</h2>
+  <table>
+    <tr><th>Agent</th><th>Binary</th><th>Tier</th><th>Headless</th><th>Result channel</th></tr>
+    <tr><td>claude</td><td><code>claude -p</code></td><td><span class="tag ok">A — certified</span></td><td>✓</td><td>json stdout + result file</td></tr>
+    <tr><td>codex</td><td><code>codex exec</code></td><td><span class="tag ok">A — certified</span></td><td>✓</td><td>result file</td></tr>
+    <tr><td>goose</td><td><code>goose run --recipe</code></td><td><span class="tag ok">A — certified</span></td><td>✓</td><td>result file (no machine-readable stdout)</td></tr>
+    <tr><td>cursor</td><td><code>cursor-agent -p</code></td><td><span class="tag info">B — best effort</span></td><td>✓</td><td>result file</td></tr>
+    <tr><td>gemini</td><td><code>gemini -p</code></td><td><span class="tag info">B — best effort</span></td><td>✓</td><td>result file</td></tr>
+    <tr><td>qwen</td><td><code>qwen -p</code></td><td><span class="tag info">B — best effort</span></td><td>✓</td><td>result file</td></tr>
+    <tr><td>opencode</td><td><code>opencode</code></td><td><span class="tag warn">C — emit only</span></td><td>—</td><td>artifacts only</td></tr>
+  </table>
+  <p class="intro">Only <b>claude</b> has a native budget flag (<code>--max-budget-usd</code>); goose runs on turn caps, everything else has neither. So dkify enforces spend as <b>usage warnings</b>, never a hard mid-run cap, and <code>dkify agents conformance</code> (in CI) fails on any misdeclared capability.</p>
+
+  <h2>Verification gates</h2>
+  <table>
+    <tr><th>Gate</th><th>Command (this repo)</th><th>Scope</th><th>Status</th></tr>
+    <tr><td>pytest</td><td><code>${DK_VENV:-.dk/.venv}/bin/pytest -x -q</code></td><td>whole suite</td><td><span class="tag ok">1567 passed · 11 skipped</span></td></tr>
+    <tr><td>ruff / mypy</td><td><code>gate-changed.sh ruff check</code> · <code>mypy --strict</code></td><td>diff-scoped (shipped for new projects)</td><td><span class="tag info">scaffold</span> (dkify tree: pytest-only; pre-existing debt)</td></tr>
+  </table>
+  <p class="intro">The implement loop resolves the project venv before running gates (no more exit-127 “command not found”), and rollback is <b>scoped</b> to a task’s own files — pipeline artifacts (<code>.dk/specs|graph|memory</code>) are never deleted by a red gate.</p>
+
+  <h2>Telemetry — flip-on status</h2>
+  <table>
+    <tr><th>Step (dkify#42)</th><th>Gate</th><th>Owner</th><th>Live state</th></tr>
+    <tr><td>1. wire harness delivery</td><td>G1 — route answers 401 not 404</td><td>monorepo#69</td><td><span class="tag warn">404 — closed</span></td></tr>
+    <tr><td>2. flip OTLP consent default</td><td>G2 — per-org ingest tenancy</td><td>dk-alchemy#1705 → #1737</td><td><span class="tag warn">open — trace half re-scoped by D-MT-01 (#1706)</span></td></tr>
+    <tr><td>3. live acceptance</td><td>G3 — real credentials</td><td>monorepo#65 (no M2M auth)</td><td><span class="tag warn">none obtainable</span></td></tr>
+  </table>
+  <p class="intro">
+    Feature <b>002-telemetry-flip-on</b>: M0–M2 (probe journal, flip-wiring proofs, live-acceptance harness) are <span class="ok">shipped and merged</span>.
+    M3 (default flip) and M4 (close-out) are <span class="warn">deferred</span> — T021–T030 re-ticked <code>⏸</code> pending the G2 re-scope (dk-alchemy#1737, carbon#78 set <code>org</code> on spans).
+  </p>
+
+  <h2>Rollout — what shipped 2026-09-07</h2>
+  <table>
+    <tr><th>Change</th><th>Commit / PR</th><th>What it fixed</th></tr>
+    <tr><td>Gates + budget</td><td>PR #46 (merged)</td><td>venv gate resolution, honest gates.yaml, SPEND caps → usage warnings</td></tr>
+    <tr><td>Rollback safety (SEV-1)</td><td>PR #47 · 67bf5d1</td><td><code>rollback_scoped</code> + <code>dk.auto</code> checkpoint — a red gate can no longer delete the plan</td></tr>
+    <tr><td>Deferred outcome (SEV-3)</td><td>PR #47 · 3929bdb</td><td>blocked → <code>deferred</code> (no false <code>done</code>, neither tick nor commit)</td></tr>
+    <tr><td>Conformance in CI</td><td>PR #47 · 87d4b45</td><td>a misdeclared agent adapter fails the build</td></tr>
+    <tr><td>Session isolation</td><td>PR #47 · b1e18e3</td><td>goose session names carry the repo</td></tr>
+    <tr><td>Cross-repo issues</td><td>dk-alchemy#1737 · carbon#78</td><td>G2 re-scope (D-MT-01) + sender-side <code>org</code> on spans</td></tr>
+  </table>
+
+  <h2>Documentation</h2>
+  <table>
+    <tr><th>Section</th><th>Contents</th></tr>
+    <tr><td><a href="docs/user-guide/">user-guide</a></td><td>install · migrating · commands · auth · auto · implement · swarm · graph · mcp · tags</td></tr>
+    <tr><td><a href="docs/tech/">tech</a></td><td>agents · mesh · ledger · telemetry</td></tr>
+    <tr><td><a href="docs/README.md">docs index</a></td><td>entry point with the “start here” quickstart</td></tr>
+  </table>
+
+  <details>
+    <summary>Cross-repo dependency map (read-only)</summary>
+    <pre style="color:var(--muted); font-size:12px;">
+monorepo#69 (harness route 404→401)              ← CRITICAL PATH — filed, not scheduled
+   └─> dkify#42 item 1 (wire events.py) + item 3 (live acceptance)
+dk-alchemy#1705 → #1737 (ingest tenancy, re-scoped vs D-MT-01)
+   └─> dkify#42 item 2 (flip OTLP default) — M3/M4 of feature 002 deferred behind this
+carbon#78 (set org on spans)                     — sender-side half of D-MT-01 trace path
+monorepo#65 (no M2M auth)                        — G3: credentials unobtainable; blocks live acceptance
+    </pre>
+  </details>
+
+</main>
+
+<footer>
+  Generated 2026-09-07 · dkify v2.0.0 · docs reorganized into <code>docs/user-guide/</code> and <code>docs/tech/</code>
+</footer>
+</body>
+</html>

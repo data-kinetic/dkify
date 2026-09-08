@@ -18,8 +18,8 @@ dkify telemetry audit <run_id>       # re-render must equal what sent.jsonl reco
 ```
 
 A worked preview → enable → audit walkthrough lives in the
-[phase-7 quickstart](../.dk/specs/001-phase7-telemetry/quickstart.md), and the five
-commands are in the [command reference](commands.md).
+[phase-7 quickstart](../../.dk/specs/001-phase7-telemetry/quickstart.md), and the five
+commands are in the [command reference](../user-guide/commands.md).
 
 ## Why it is not on
 
@@ -39,9 +39,6 @@ Tracked as **data-kinetic/dk-alchemy#1597**. Until it lands, `telemetry.otlp.ena
 stays `false` and `doctor` says why — the exporter architecture is
 partition-independent, so what does not need the partition (the projection, validation
 and span derivation) is pure, offline, and ships regardless.
-
-Picking this up? The two findings that shaped this design are in
-**[handover-phase-7.md](handover-phase-7.md)**.
 
 ## What it would send
 

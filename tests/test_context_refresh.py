@@ -462,7 +462,7 @@ def test_the_restore_docs_teach_refresh_not_git_checkout():
     is on the fences, not on the words.
     """
     repo_root = Path(__file__).parent.parent
-    docs = (repo_root / "README.md").read_text() + (repo_root / "docs" / "migrating.md").read_text()
+    docs = (repo_root / "README.md").read_text() + (repo_root / "docs" / "user-guide" / "migrating.md").read_text()
 
     assert "dkify context refresh" in docs, "the restore path must name the refresh command"
 

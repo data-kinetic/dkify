@@ -45,7 +45,7 @@ def _config_text(tmp_path: Path) -> str:
 def test_default_telemetry_block_is_dormant_and_fresh():
     """The documented default shape: disabled, no org, both sinks off.
 
-    This is the `[VERSN]` pin for `docs/telemetry.md`'s consent block — the
+    This is the `[VERSN]` pin for `docs/tech/telemetry.md`'s consent block — the
     gate's in-memory defaults (`config.py`) and the scaffolded block
     (`init`/`upgrade`) are the same function, so they cannot drift.
     """

@@ -35,7 +35,7 @@ That last step is the whole point. The command's own help is blunt about what it
 
 ## Gates
 
-`.dk/gates.yaml` (see the [scaffold template](../templates/scaffold/gates.yaml)) declares
+`.dk/gates.yaml` (see the [scaffold template](../../templates/scaffold/gates.yaml)) declares
 the project's verification:
 
 ```yaml
@@ -57,8 +57,7 @@ gates:
 - Each gate result is recorded in the ledger (`GateResult`: name, command, exit code,
   elapsed ms, bounded stdout/stderr tails).
 - `gates.yaml` is consulted by `dkify implement` and — when the distributor is enabled —
-  by `dkify distributor run`, where failures kick off the escalation chain
-  (see [distributor.md](distributor.md)).
+  by `dkify distributor run`, where failures kick off the escalation chain.
 
 ### The reviewer pass
 
@@ -66,7 +65,7 @@ When the distributor is enabled, `gates.yaml` also drives an optional **reviewer
 a second model, from a *different family*, reads the diff and emits a verdict before
 commit. `reviewer_rejected` is a distinct ledger outcome, deliberately not `gate_failed`:
 a lint failure and a human-style "this design is wrong" are different kinds of refusal.
-See [distributor.md](distributor.md) for the family rule.
+The family rule is set in `distributor.yaml`.
 
 ## The ledger's role
 
@@ -79,7 +78,7 @@ what is pending and what the recent attempts did — so a task that failed three
 
 - **`gate_failed`** — work removed, ledger records which gate refused it.
 - **`no_result`** — the agent produced nothing through any result channel. A real outcome,
-  not an exception (see [agents.md](agents.md), "How a result comes back").
+  not an exception (see [agents.md](../tech/agents.md), "How a result comes back").
 - **`budget_halt` / `turn_halt` / `timeout` / `stuck_loop`** — the run stopped itself.
   `--keep-going` continues past failures but not past a budget halt.
 - **`conflict`** — a task whose work collided with something already committed

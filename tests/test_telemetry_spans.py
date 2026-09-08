@@ -7,7 +7,7 @@ The trace half of the telemetry core (FR-007, SC-005, SC-013):
     run_end" only) and still yields every gate span (SC-005)
   * the vocabulary is exactly the core ledger's four events
     (`run_start | run_end | exception | timeout`); `tool_call` and `gate_end`
-    are asserted absent from `docs/telemetry.md` as well as from the span names
+    are asserted absent from `docs/tech/telemetry.md` as well as from the span names
     (SC-013)
   * every attribute is whitelisted by `contracts/otlp-spans.md` — like the
     projection test, the fixture is a real `Run` record with a client path and
@@ -112,9 +112,9 @@ def test_run_without_gates_yields_only_the_root_span():
 
 
 def test_documented_vocabulary_matches_core_ledger():
-    """`docs/telemetry.md`'s mapping uses exactly the core ledger's four events
+    """`docs/tech/telemetry.md`'s mapping uses exactly the core ledger's four events
     and claims neither `tool_call` nor `gate_end`; span names never do either."""
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "telemetry.md").read_text()
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "tech" / "telemetry.md").read_text()
     for event in ("run_start", "run_end", "exception", "timeout"):
         assert event in doc
     assert "tool_call" not in doc

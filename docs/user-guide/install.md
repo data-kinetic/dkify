@@ -76,7 +76,7 @@ keep running a different build.
   TOML at import, which is stdlib from 3.11.
 - **git**, for feature branches and worktrees.
 - At least one agent CLI, if you want to run commands rather than only emit them. See
-  [agents.md](agents.md).
+  [agents.md](../tech/agents.md).
 
 ## Uninstalling
 

@@ -31,7 +31,7 @@ repository, and an anonymous request returns **404** — which reads as "no such
 rather than "you are not authenticated".
 
 Prefers `uv`, falls back to `pipx`, then `pip`. Needs **Python 3.11+**.
-See [docs/install.md](docs/install.md) for pinning a version, forks, and ssh.
+See [docs/user-guide/install.md](docs/user-guide/install.md) for pinning a version, forks, and ssh.
 
 ### Upgrading an existing install
 
@@ -143,7 +143,7 @@ dkify telemetry enable               # explicit consent — renders a real run, 
 
 The consent gate is three keys in `.dk/config.yaml` plus a `DK_TELEMETRY=0` kill switch;
 `dkify telemetry audit <run_id>` later certifies that what `sent.jsonl` recorded is
-exactly what the projection re-renders. Design and status: [docs/telemetry.md](docs/telemetry.md).
+exactly what the projection re-renders. Design and status: [docs/tech/telemetry.md](docs/tech/telemetry.md).
 
 ## Signing in to carbon
 
@@ -156,7 +156,7 @@ carbon, and a separate Basic-auth credential for the OTLP endpoint at
 `otlp.datakinetic.com`. Neither is needed to use dkify — telemetry ships **off by
 default**, egresses only under explicit consent, and neither sink is live yet
 (OTLP waits on a tenancy partition, harness events on a live route). See
-[docs/telemetry.md](docs/telemetry.md) and the quickstart usage below.)
+[docs/tech/telemetry.md](docs/tech/telemetry.md) and the quickstart usage below.)
 
 ```bash
 dkify auth login --org org_...   # prompts for the token; verifies it before storing
@@ -176,7 +176,7 @@ published.
 
 For CI, `DK_API_TOKEN` / `DK_ORG_ID` / `DK_API_BASE` beat the stored profile, so a job
 never needs a login flow. `--profile` keeps more than one identity on the same machine.
-Full detail in [docs/auth.md](docs/auth.md).
+Full detail in [docs/user-guide/auth.md](docs/user-guide/auth.md).
 
 ### Pointing a project at the hosted mesh
 
@@ -226,7 +226,7 @@ certified for *headless* execution — all seven get artifacts regardless.
 | opencode    | `.opencode/commands/<name>.md`   | `AGENTS.md`   | C — emit only   |
 
 Adding an agent is one module in `src/dkify/agents/` plus one line in its registry.
-Everything downstream picks it up with no further edits. See [docs/agents.md](docs/agents.md).
+Everything downstream picks it up with no further edits. See [docs/tech/agents.md](docs/tech/agents.md).
 
 ## What it gives you beyond the prompts
 
@@ -241,11 +241,11 @@ gates, outcome, and a `parent_run_id` that makes `dkify auto resume` possible.
 
 **Tags that execute.** `.dk/tags.yaml` holds runnable checks, and a tag with no check is
 refused at load. Plus efficiency budgets for what the harness itself spends —
-[docs/tags.md](docs/tags.md).
+[docs/user-guide/tags.md](docs/user-guide/tags.md).
 
 **Cross-project coordination.** The mesh: status, directed handoffs, and shared decisions
 across repositories, on a local directory, a git remote, or the hosted API —
-[docs/mesh.md](docs/mesh.md).
+[docs/tech/mesh.md](docs/tech/mesh.md).
 
 ## Profiles and packs
 
@@ -298,10 +298,10 @@ the hand-written prose the splice exists to preserve.
 
 ## Documentation
 
-[install](docs/install.md) · [migrating](docs/migrating.md) ·
-[commands](docs/commands.md) · [agents](docs/agents.md) · [auth](docs/auth.md) ·
-[mcp](docs/mcp.md) · [mesh](docs/mesh.md) · [tags](docs/tags.md) ·
-[telemetry](docs/telemetry.md)
+[install](docs/user-guide/install.md) · [migrating](docs/user-guide/migrating.md) ·
+[commands](docs/user-guide/commands.md) · [agents](docs/tech/agents.md) · [auth](docs/user-guide/auth.md) ·
+[mcp](docs/user-guide/mcp.md) · [mesh](docs/tech/mesh.md) · [tags](docs/user-guide/tags.md) ·
+[telemetry](docs/tech/telemetry.md)
 
 ## Relationship to `dk-cli`
 
@@ -319,7 +319,7 @@ dkify migrate --from dk-cli
 It pins the profile the project has been running on, carries the `tags.md` table into the
 executable `tags.yaml` without losing which tags were active, and delegates every file to
 the same non-destructive engine described above. `dkify upgrade --check` is clean
-immediately afterwards. See [docs/migrating.md](docs/migrating.md) — in particular for a
+immediately afterwards. See [docs/user-guide/migrating.md](docs/user-guide/migrating.md) — in particular for a
 0.5.x project, which has no manifest and so cannot be migrated without you choosing between
 keeping your files and taking dkify's.
 

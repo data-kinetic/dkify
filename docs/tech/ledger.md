@@ -12,7 +12,7 @@ dkify implement status            # pending tasks + what the ledger says about a
 
 ## The record
 
-Every record conforms to [`dk.run.v1`](../schemas/dk.run.v1.json) — the exported JSON
+Every record conforms to [`dk.run.v1`](../../schemas/dk.run.v1.json) — the exported JSON
 Schema that ships inside the package. The three required fields are `run_id`, `command`
 and `schema`; everything else is nullable or optional and filled in as the run proceeds.
 

@@ -70,7 +70,7 @@ the ledger makes it a fact.
 
 `--budget <usd>` is a ceiling for the whole run. dkify enforces it itself — pre-flight
 against accumulated ledger spend, with a timeout as the hard stop — because only claude
-among the agent CLIs has a native `--max-budget-usd` (see [agents.md](agents.md), "Budget
+among the agent CLIs has a native `--max-budget-usd` (see [agents.md](../tech/agents.md), "Budget
 cannot be delegated"). On agents without a native cap, the flag is advisory by
 construction and `dkify doctor` (`DK025`) says where.
 
@@ -80,7 +80,7 @@ recorded as having done so, and `resume` treats the halted phase as incomplete.
 ## Phases as invocations
 
 `dkify auto run` is a *pipeline operator* command in the agent
-[template](../templates/commands/dk.auto.md): the agent starts the run, reads the phase
+[template](../../templates/commands/dk.auto.md): the agent starts the run, reads the phase
 table it reports, and acts on what failed. The rules in the command body are worth
 restating, because they are the discipline that keeps the ledger honest:
 
