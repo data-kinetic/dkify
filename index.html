@@ -49,8 +49,8 @@
   <h1>dkify — Functionality &amp; Deployment Status</h1>
   <p class="sub">Spec-driven development CLI for seven agent runtimes. This page is the project-root overview of what dkify does and where the rollout stands.</p>
   <div class="badges">
-    <span class="badge">version <b>v2.0.0</b></span>
-    <span class="badge">main <b>728512d</b></span>
+    <span class="badge">version <b>v2.0.1</b></span>
+    <span class="badge">main <b>447d69e</b></span>
     <span class="badge">suite <b>1567 passed · 11 skipped</b></span>
     <span class="badge">agents <b>7</b></span>
     <span class="badge">stabilization <b>PR #46 + #47 merged</b></span>
@@ -80,7 +80,8 @@
     <div class="card"><h3>tag</h3><p>Principle tags that execute + efficiency budgets (SPEND = warnings, MDLFL/PARLL enforced).</p></div>
     <div class="card"><h3>telemetry</h3><p>Run-harness and OTLP telemetry: probe journal, consent gate, live-acceptance harness.</p></div>
     <div class="card"><h3>context</h3><p>Regenerate agent context files (CLAUDE.md, GEMINI.md, QWEN.md, AGENTS.md, .goosehints).</p></div>
-    <div class="card"><h3>doctor / check / upgrade / migrate</h3><p>Audit a checkout, validate setup, upgrade the scaffold, migrate from dk-cli 0.6.x.</p></div>
+    <div class="card"><h3>check / doctor / upgrade / migrate</h3><p>Audit a checkout, validate setup, upgrade the scaffold, migrate from dk-cli 0.6.x. <code>check --updates</code> reports fixes available offline; <code>upgrades scan</code> evaluates fixes across repo deployments.</p></div>
+    <div class="card"><h3>conductor</h3><p>Delivery supervisor — reads spec/plan/tasks/graph, ranks implement/swarm/distribute/stage/analyze/checklist/hold with rationale, records decisions in <code>conductor-status.md</code>.</p></div>
     <div class="card"><h3>profile / pack / services</h3><p>Command-set profiles, domain packs, machine-global shared services (Postgres, Metabase).</p></div>
     <div class="card"><h3>ledger</h3><p>Every invocation typed under <code>.dk/runs/</code> — <code>dk.run.v1</code> JSON Schema, resumable pipelines.</p></div>
   </div>

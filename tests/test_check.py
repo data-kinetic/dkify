@@ -152,3 +152,51 @@ def test_check_reports_a_pack_in_both_layouts_without_crashing(tmp_path, monkeyp
     result = runner.invoke(app, ["check"])
     assert result.exception is None, f"check raised: {result.exception!r}"
     assert "both layouts" in result.output
+
+
+def test_check_updates_reports_up_to_date_after_init(tmp_path, monkeypatch):
+    """A fresh init has nothing behind: check --updates reports up to date."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    result = runner.invoke(app, ["check", "--updates"])
+    assert result.exit_code == 0
+    assert "Updates available" in result.output
+    assert ("Up to date" in result.output) or ("0 file(s) behind" in result.output)
+
+
+def test_check_updates_detects_a_newer_template(tmp_path, monkeypatch):
+    """A template change in a newer dkify makes the untouched install show as behind —
+    the offline manifest-vs-template comparison, no network."""
+    import shutil
+
+    from dkify.scaffold.init import _find_templates_dir
+
+    # A "templates tree" we control: the real one, copied so we can mutate it.
+    real = _find_templates_dir()
+    trees = tmp_path / "templates"
+    shutil.copytree(real, trees)
+
+    monkeypatch.setenv("DK_TEMPLATES_DIR", str(trees))
+    proj = tmp_path / "proj"
+    proj.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(proj)
+    _git_init(proj)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+
+    # ship a NEWER create-new-feature.sh in the (copied) templates tree
+    script = trees / "scripts" / "create-new-feature.sh"
+    script.write_text(script.read_text() + "\n# newer template marker\n")
+    result = runner.invoke(app, ["check", "--updates"])
+    assert result.exit_code == 0
+    assert "create-new-feature.sh" in result.output
+
+
+def test_upgrades_scan_scaffolded(tmp_path, monkeypatch):
+    """`dkify upgrades scan` reports the per-repo drift count."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "repo-a", "--ai", "claude", "--profile", "dev", "--no-git"])
+    result = runner.invoke(app, ["upgrades", "scan", "."])
+    assert "fixes available across deployments" in result.output
+    assert result.exit_code in (0, 1)  # 0 up-to-date, 1 when a fix is pending

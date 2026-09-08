@@ -32,6 +32,13 @@ architecture** (design, protocols, internals).
 A live breakdown of dkify's functionality and its deployment status lives in the
 project-root **`index.html`** — open it in a browser, or read on.
 
+## Staying current
+
+- `dkify check --updates` — offline report of which of this project's scaffolded
+  files are behind the current dkify templates (no network).
+- `dkify upgrades scan [paths...]` — evaluate available fixes across repo deployments
+  (e.g. the adjacent carbon-monorepo / dk-alchemy checkouts) in one table.
+
 ## Start here
 
 ```bash

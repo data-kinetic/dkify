@@ -30,8 +30,63 @@ def _installed_manifest(pack_path: Path) -> dict | None:
         return None
 
 
+def _print_updates_report(project_root: Path) -> None:
+    """Offline report of files behind the current dkify templates.
+
+    Reuses the same manifest + `refresh.apply(..., mode=CHECK)` machinery that `doctor`
+    uses, so this can never disagree with what `dkify upgrade` would actually change. No
+    network — pure comparison of the manifest's recorded source vs the rendered template.
+    """
+    from dkify import __version__
+    from dkify.config import resolve_profile
+    from dkify.scaffold.manifest import load as load_manifest
+    from dkify.scaffold.refresh import Mode, Status, apply
+
+    m = load_manifest(project_root)
+    if m.state in ("future", "corrupt"):
+        console.print(
+            f"[yellow]updates: manifest is {m.state}; cannot compare against current templates.[/yellow]"
+        )
+        return
+
+    templates_dir = _find_templates_dir()
+    config = yaml.safe_load((project_root / ".dk" / "config.yaml").read_text())
+    _profile, _overrides = resolve_profile(config)
+    ai = config.get("ai", [])
+    if isinstance(ai, str):
+        ai = [ai]
+    from dkify.scaffold.artifacts import build_core_plan
+
+    plan = build_core_plan(
+        project_root, config, templates_dir, agents=ai,
+    )
+    report = apply(plan, m, project_root, mode=Mode.CHECK, dkify_version=__version__)
+
+    behind = report.of(Status.UPDATE)
+    missing = report.of(Status.ADD)
+    conflicts = report.of(Status.CONFLICT)
+
+    console.print(f"[bold]Updates available vs current dkify[/bold]  (your dkify {__version__})")
+    console.print(
+        f"  [yellow]{len(behind)} file(s) behind[/yellow] · "
+        f"[yellow]{len(missing)} missing[/yellow] · "
+        f"[red]{len(conflicts)} conflict(s)[/red]\n"
+    )
+    for label, group in (("behind", behind), ("missing", missing), ("conflict", conflicts)):
+        if not group:
+            continue
+        console.print(f"  [bold]{label}:[/bold]")
+        for o in group[:15]:
+            console.print(f"    - {o.artifact.rel}")
+        if len(group) > 15:
+            console.print(f"    … and {len(group) - 15} more")
+    if not (behind or missing or conflicts):
+        console.print("  [green]Up to date — nothing to upgrade.[/green]")
+
+
 def check_command(
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show detailed check results"),
+    updates: bool = typer.Option(False, "--updates", help="Report files behind the current dkify templates (offline; no network)."),
 ):
     """Validate the DK project setup and agent command files."""
     project_root = Path.cwd()
@@ -85,6 +140,21 @@ def check_command(
             issues.append(f".dk/scripts/bash/{script} missing")
             if verbose:
                 console.print(f"  [red]MISSING[/red] .dk/scripts/bash/{script}")
+
+    # Conductor wiring (dev/full projects): the decision-log seed must ship so a fresh
+    # feature dir can be cold-started by `/dk.conductor resume`. The seed is write-once —
+    # presence is the check (a written log must never be reported missing, and must never
+    # be overwritten by re-running the feature script).
+    checks_total += 1
+    _conductor_seed = dk_dir / "scripts" / "bash" / "create-new-feature.sh"
+    if _conductor_seed.is_file() and "conductor-status.md" in _conductor_seed.read_text():
+        checks_passed += 1
+        if verbose:
+            console.print("  [green]OK[/green] conductor-status seed in create-new-feature.sh")
+    else:
+        issues.append("create-new-feature.sh does not seed conductor-status.md (run dkify upgrade)")
+        if verbose:
+            console.print("  [red]MISSING[/red] conductor-status seed (run `dkify upgrade`)")
 
     # Check scaffold files
     for scaffold_file in [
@@ -396,6 +466,10 @@ def check_command(
                     )
             if not missing_env:
                 console.print(f"  [green]OK[/green]    pack '{slug}' installed")
+
+    # Updates report (offline): what's behind the current dkify templates, and how many.
+    if updates:
+        _print_updates_report(project_root)
 
     # Summary
     console.print()
