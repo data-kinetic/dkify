@@ -30,7 +30,7 @@ import yaml
 from rich.console import Console
 
 from dkify.agents import INTEGRATIONS
-from dkify.config import default_telemetry_block
+from dkify.config import default_store_block, default_telemetry_block
 from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK
 from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
 from dkify.scaffold import makefiles
@@ -159,6 +159,31 @@ def _ensure_telemetry_block(config: dict) -> bool:
                         changed = True
         return changed
     config["telemetry"] = default
+    return True
+
+
+def _ensure_store_block(config: dict) -> bool:
+    """Add or backfill the `store:` block. Merge-not-clobber nested maps."""
+    default = default_store_block()
+    block = config.get("store")
+    if isinstance(block, dict):
+        changed = False
+        for key, value in default.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+            elif isinstance(value, dict) and isinstance(block.get(key), dict):
+                for sub_key, sub_value in value.items():
+                    if sub_key not in block[key]:
+                        block[key][sub_key] = sub_value
+                        changed = True
+                    elif isinstance(sub_value, dict) and isinstance(block[key].get(sub_key), dict):
+                        for k3, v3 in sub_value.items():
+                            if k3 not in block[key][sub_key]:
+                                block[key][sub_key][k3] = v3
+                                changed = True
+        return changed
+    config["store"] = default
     return True
 
 
@@ -624,6 +649,9 @@ def run_upgrade(
     if _ensure_telemetry_block(config):
         config_changed = True
 
+    if _ensure_store_block(config):
+        config_changed = True
+
     # Validate mesh.mode if present
     mode = (config.get("mesh") or {}).get("mode")
     if mode and mode not in VALID_MESH_MODES:
@@ -652,6 +680,14 @@ def run_upgrade(
 
         if ensure_gitignore(project_root):
             added.append(".gitignore (rules added)")
+
+        from dkify.store.db import db_path, init_store
+
+        store_path = db_path(project_root, config)
+        existed = store_path.exists()
+        init_store(project_root, config)
+        if not existed:
+            added.append(".dk/dkify.sqlite")
 
         # Repair absolute paths left behind by a clone or a move. Runs automatically because
         # the symptom otherwise appears far from the cause: goose says "recipe not found", which

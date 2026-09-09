@@ -824,7 +824,7 @@ def test_init_mesh_key_flags_land_in_the_config(tmp_path, monkeypatch):
 
 
 def test_read_only_is_a_flag_not_a_fifth_mesh_mode(tmp_path, monkeypatch):
-    """`--mesh-read-only` composes with a mode; VALID_MESH_MODES stays four long.
+    """`--mesh-read-only` composes with a mode; it is not itself a mesh mode.
 
     Read-only was deliberately kept orthogonal to mode. As a fifth mode, every mode comparison
     in the codebase would have grown an "…or the read-only variant" arm, and `mesh enroll` would
@@ -832,7 +832,12 @@ def test_read_only_is_a_flag_not_a_fifth_mesh_mode(tmp_path, monkeypatch):
     """
     from dkify.scaffold.init import VALID_MESH_MODES
 
-    assert VALID_MESH_MODES == ("off", "on-local", "on-gh-default", "on-gh-custom")
+    assert "on-sqlite" in VALID_MESH_MODES
+    assert "on-git" in VALID_MESH_MODES
+    assert "on-http" in VALID_MESH_MODES
+    # Read-only is still a flag, not a mode.
+    assert "read-only" not in VALID_MESH_MODES
+    assert "on-local" in VALID_MESH_MODES
 
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)

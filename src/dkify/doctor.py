@@ -35,7 +35,8 @@ CODE RANGES. DK001–DK005 portability and manifest · DK010–DK017 packs and t
 DK020–DK027 agents, their context files, the session brief, runtimes and MCP ·
 DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
-DK045 telemetry state (beside DK027).
+DK045 telemetry state (beside DK027) ·
+DK046 local sqlite store.
 """
 
 from __future__ import annotations
@@ -611,6 +612,46 @@ def collect(project_root: Path) -> list[Finding]:
                     )
                 )
 
+    # ---- DK046 local sqlite store -------------------------------------------
+    from dkify.store.db import SCHEMA_VERSION, current_version, db_path, open_store
+
+    _store_path = db_path(project_root, config)
+    if not _store_path.exists():
+        findings.append(
+            Finding(
+                "info",
+                "DK046",
+                "the local sqlite store has not been created",
+                "Telemetry remaining-work, errors, mesh on-sqlite, and the model scorecard "
+                "read `.dk/dkify.sqlite`. It is created by init/upgrade, and is gitignored.",
+                "dkify store init",
+            )
+        )
+    else:
+        try:
+            with open_store(project_root, config) as _con:
+                _ver = current_version(_con)
+            if _ver is None or _ver < SCHEMA_VERSION:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK046",
+                        "the local sqlite schema is behind this dkify",
+                        f"store is at version {_ver}; this dkify expects {SCHEMA_VERSION}.",
+                        "dkify store migrate",
+                    )
+                )
+        except Exception as _exc:  # noqa: BLE001
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK046",
+                    "the local sqlite store could not be opened",
+                    str(_exc),
+                    "dkify store init",
+                )
+            )
+
     # ---- DK024/DK025 agent runtimes ---------------------------------------
     #
     # `check` answers "was this scaffolded correctly?". This answers the question
@@ -1038,7 +1079,9 @@ def collect(project_root: Path) -> list[Finding]:
         tag = m["tag"]
 
         try:
-            backend = resolve_backend(config, mesh_root=root, project=project_name)
+            backend = resolve_backend(
+                config, mesh_root=root, project=project_name, project_root=project_root
+            )
             health = backend.health()
         except MeshError as exc:
             backend, health = None, str(exc)

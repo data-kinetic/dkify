@@ -26,14 +26,15 @@ from dkify.mesh.backends.local import LocalBackend
 #: `on-gh-default` and `on-gh-custom` are 0.6.x names kept as aliases. They only ever
 #: differed in where the remote came from, which is a config question, not a mode.
 MODE_ALIASES = {"on-gh-default": "on-git", "on-gh-custom": "on-git"}
-VALID_MODES = ("off", "on-local", "on-git", "on-http")
+VALID_MODES = ("off", "on-local", "on-git", "on-http", "on-sqlite")
 
 
 def normalize_mode(mode: str) -> str:
     return MODE_ALIASES.get(mode, mode)
 
 
-def resolve_backend(config: dict, *, mesh_root: Path, project: str = ""):
+def resolve_backend(config: dict, *, mesh_root: Path, project: str = "",
+                    project_root: Path | None = None):
     """The backend a project's config asks for.
 
     Raises for `off` rather than returning a null backend: a command that runs against a
@@ -49,6 +50,10 @@ def resolve_backend(config: dict, *, mesh_root: Path, project: str = ""):
         return LocalBackend(mesh_root, writable=writable)
     if mode == "on-git":
         return GitBackend(mesh_root, writable=writable, project=project)
+    if mode == "on-sqlite":
+        from dkify.mesh.backends.sqlite import SqliteBackend
+
+        return SqliteBackend(Path(project_root or Path.cwd()), writable=writable)
     if mode == "on-http":
         from dkify import auth
 

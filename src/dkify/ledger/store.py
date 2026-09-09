@@ -95,12 +95,28 @@ class Ledger:
     # ---------- writing ----------
 
     def save(self, run: Run) -> Path:
+        self._save_sqlite(run)
         path = self.run_path(run.run_id)
         _atomic_write(path, redact(json.dumps(run.to_dict(), indent=2, default=_default)))
         self._index(run)
         if run.ended_at is not None:
             self._export_telemetry(run)
         return path
+
+    def _save_sqlite(self, run: Run) -> None:
+        """Sqlite is the query source of truth; files remain the one-release archive.
+
+        Lazy import: the store package imports `redact` from this module.
+        A failure here must never break the run path — same rule as telemetry export.
+        """
+        try:
+            from dkify.store.runs import upsert_run
+        except ImportError:
+            return
+        try:
+            upsert_run(self.project_root, run)
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"store: sqlite write failed: {exc}\n")
 
     def _index(self, run: Run) -> None:
         """One line per run, append-only.
@@ -168,11 +184,27 @@ class Ledger:
 
     def load(self, run_id: str) -> dict | None:
         try:
+            from dkify.store.runs import load_run
+
+            row = load_run(self.project_root, run_id)
+            if row is not None:
+                return row
+        except Exception:  # noqa: BLE001 — files remain the fallback
+            pass
+        try:
             return json.loads(self.run_path(run_id).read_text())
         except (OSError, json.JSONDecodeError):
             return None
 
     def index(self) -> list[dict]:
+        try:
+            from dkify.store.runs import index_rows
+
+            rows = index_rows(self.project_root)
+            if rows:
+                return rows
+        except Exception:  # noqa: BLE001
+            pass
         if not self.index_path.exists():
             return []
         out = []

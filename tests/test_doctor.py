@@ -854,3 +854,22 @@ def test_telemetry_on_with_no_remote_is_not_warned(tmp_path, monkeypatch):
     _enable_telemetry(proj)
     findings = [f for f in collect(proj) if f.code == "DK045"]
     assert not [f for f in findings if f.level == "warn"]
+
+
+# ---------- DK046: local sqlite store ----------
+
+
+def test_missing_store_is_dk046(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".dk" / "dkify.sqlite").unlink()
+    finding = _finding(proj, "DK046")
+    assert finding.level == "info"
+    assert finding.remedy == "dkify store init"
+
+
+def test_fresh_project_has_a_store_and_no_dk046(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    assert (proj / ".dk" / "dkify.sqlite").is_file()
+    assert "DK046" not in _codes(proj)

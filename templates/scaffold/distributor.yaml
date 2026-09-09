@@ -127,10 +127,19 @@ models:
     ctx: 131072
     tags: [review, judge, "family:glm"]
 
+  # High-capacity OpenRouter planner — plans/reasons, then cheaper workers execute.
+  plan-premium:
+    provider: openrouter
+    id: anthropic/claude-opus-4.1
+    thinking: true
+    ctx: 1000000
+    tags: [reasoning, long, "family:anthropic"]
+
 routes:
   # Cost-first defaults — cheap-by-default, escalation_chain below is the
   # safety net that retries up the chain on failure. See the [CHEAP] tag.
   default: deepseek-flash
+  planner: plan-premium
   by_task_kind:
     setup:    deepseek-flash
     code:     deepseek-flash

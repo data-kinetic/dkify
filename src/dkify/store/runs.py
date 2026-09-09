@@ -1,0 +1,303 @@
+"""Write and read run records in the local sqlite store."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from dkify.ledger.schema import GateResult, Run
+from dkify.ledger.store import redact
+from dkify.store.db import dumps, open_store, utc_now_iso
+
+
+_ERROR_OUTCOMES = frozenset({
+    "gate_failed",
+    "timeout",
+    "model_error",
+    "sandbox_violation",
+    "conflict",
+    "stuck_loop",
+    "no_result",
+    "cancelled",
+    "rejected",
+    "interrupted",
+    "reviewer_rejected",
+    "budget_halt",
+    "turn_halt",
+})
+
+
+def upsert_run(project_root: Path, run: Run, *, source: str = "ledger") -> None:
+    """Persist a Run as sqlite source of truth. Also records gates and error events."""
+    payload = json.loads(redact(json.dumps(run.to_dict(), default=str)))
+    error = redact(run.error) if run.error else None
+    with open_store(project_root) as con:
+        con.execute(
+            """
+            INSERT INTO runs (
+                run_id, parent_run_id, command, kind, agent, model_alias, model_id,
+                feature, task_id, outcome, error, commit_sha, started_at, ended_at,
+                source, payload, ingested_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(run_id) DO UPDATE SET
+                parent_run_id = excluded.parent_run_id,
+                command = excluded.command,
+                kind = excluded.kind,
+                agent = excluded.agent,
+                model_alias = excluded.model_alias,
+                model_id = excluded.model_id,
+                feature = excluded.feature,
+                task_id = excluded.task_id,
+                outcome = excluded.outcome,
+                error = excluded.error,
+                commit_sha = excluded.commit_sha,
+                started_at = excluded.started_at,
+                ended_at = excluded.ended_at,
+                source = excluded.source,
+                payload = excluded.payload,
+                ingested_at = excluded.ingested_at
+            """,
+            (
+                run.run_id,
+                run.parent_run_id,
+                run.command,
+                run.kind,
+                run.agent,
+                run.model_alias,
+                run.model_id,
+                run.feature,
+                run.task_id,
+                run.outcome,
+                error,
+                run.commit_sha,
+                run.started_at.isoformat() if run.started_at else None,
+                run.ended_at.isoformat() if run.ended_at else None,
+                source,
+                dumps(payload),
+                utc_now_iso(),
+            ),
+        )
+        con.execute("DELETE FROM gates WHERE run_id = ?", (run.run_id,))
+        for gate in run.gates:
+            _insert_gate(con, run.run_id, gate)
+        if run.ended_at is not None and (
+            run.outcome in _ERROR_OUTCOMES or error or any(not g.passed for g in run.gates)
+        ):
+            con.execute(
+                """
+                INSERT INTO events (run_id, kind, feature, task_id, detail, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run.run_id,
+                    run.outcome if run.outcome in _ERROR_OUTCOMES else "exception",
+                    run.feature,
+                    run.task_id,
+                    error or run.outcome,
+                    utc_now_iso(),
+                ),
+            )
+
+
+def _insert_gate(con: Any, run_id: str, gate: GateResult) -> None:
+    con.execute(
+        """
+        INSERT INTO gates (run_id, name, command, exit_code, elapsed_ms, passed)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            run_id,
+            gate.name,
+            gate.command,
+            gate.exit_code,
+            gate.elapsed_ms,
+            1 if gate.passed else 0,
+        ),
+    )
+
+
+def load_run(project_root: Path, run_id: str) -> dict | None:
+    with open_store(project_root) as con:
+        row = con.execute("SELECT payload FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    try:
+        return json.loads(row["payload"])
+    except json.JSONDecodeError:
+        return None
+
+
+def index_rows(project_root: Path) -> list[dict]:
+    with open_store(project_root) as con:
+        rows = con.execute(
+            """
+            SELECT run_id, parent_run_id, kind, command, agent, outcome,
+                   COALESCE(ended_at, started_at) AS ts
+            FROM runs
+            ORDER BY COALESCE(ended_at, started_at, ingested_at)
+            """
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def upsert_payload(project_root: Path, payload: dict, *, source: str) -> None:
+    """Ingest a distributor-shaped or ledger-shaped JSON dict."""
+    run_id = str(payload.get("run_id") or "")
+    if not run_id:
+        return
+    model = payload.get("model") or {}
+    if isinstance(model, dict):
+        alias = model.get("alias")
+        model_id = model.get("id")
+    else:
+        alias = payload.get("model_alias")
+        model_id = payload.get("model_id")
+    error = payload.get("error")
+    if error:
+        error = redact(str(error))
+    gates = payload.get("gates") or []
+    with open_store(project_root) as con:
+        con.execute(
+            """
+            INSERT INTO runs (
+                run_id, parent_run_id, command, kind, agent, model_alias, model_id,
+                feature, task_id, outcome, error, commit_sha, started_at, ended_at,
+                source, payload, ingested_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(run_id) DO UPDATE SET
+                outcome = excluded.outcome,
+                error = excluded.error,
+                commit_sha = excluded.commit_sha,
+                ended_at = excluded.ended_at,
+                payload = excluded.payload,
+                ingested_at = excluded.ingested_at
+            """,
+            (
+                run_id,
+                payload.get("parent_run_id"),
+                str(payload.get("command") or "dkd"),
+                payload.get("kind") or "task",
+                payload.get("agent"),
+                alias,
+                model_id,
+                payload.get("feature"),
+                payload.get("task_id"),
+                str(payload.get("outcome") or "no_result"),
+                error,
+                payload.get("commit_sha"),
+                payload.get("started_at"),
+                payload.get("ended_at"),
+                source,
+                dumps(payload),
+                utc_now_iso(),
+            ),
+        )
+        con.execute("DELETE FROM gates WHERE run_id = ?", (run_id,))
+        for g in gates:
+            if not isinstance(g, dict):
+                continue
+            exit_code = int(g.get("exit_code") or 0)
+            con.execute(
+                """
+                INSERT INTO gates (run_id, name, command, exit_code, elapsed_ms, passed)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_id,
+                    str(g.get("name") or ""),
+                    g.get("command"),
+                    exit_code,
+                    int(g.get("elapsed_ms") or 0),
+                    1 if exit_code == 0 else 0,
+                ),
+            )
+        outcome = str(payload.get("outcome") or "")
+        if payload.get("ended_at") and (outcome in _ERROR_OUTCOMES or error):
+            con.execute(
+                """
+                INSERT INTO events (run_id, kind, feature, task_id, detail, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_id,
+                    outcome or "exception",
+                    payload.get("feature"),
+                    payload.get("task_id"),
+                    error or outcome,
+                    utc_now_iso(),
+                ),
+            )
+
+
+def ingest_file_runs(project_root: Path) -> int:
+    """Backfill sqlite from `.dk/runs/` and `.dk/telemetry/runs/`."""
+    count = 0
+    ledger_root = Path(project_root) / ".dk" / "runs"
+    if ledger_root.is_dir():
+        for run_json in ledger_root.glob("*/run.json"):
+            try:
+                payload = json.loads(run_json.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict) and payload.get("run_id"):
+                upsert_payload(project_root, payload, source="ledger")
+                count += 1
+    dist_root = Path(project_root) / ".dk" / "telemetry" / "runs"
+    if dist_root.is_dir():
+        for path in dist_root.glob("*.json"):
+            if path.name.endswith(".transcript.json"):
+                continue
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict) and payload.get("run_id"):
+                upsert_payload(project_root, payload, source="distributor")
+                count += 1
+    return count
+
+
+def remaining_rows(project_root: Path) -> list[dict]:
+    with open_store(project_root) as con:
+        rows = con.execute(
+            """
+            SELECT feature, task_id, stage, tick, last_outcome, last_run_id, last_error, updated_at
+            FROM work_items
+            WHERE tick = 0
+            ORDER BY feature, task_id
+            """
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def error_rows(project_root: Path, *, limit: int = 50) -> list[dict]:
+    with open_store(project_root) as con:
+        rows = con.execute(
+            """
+            SELECT id, run_id, kind, feature, task_id, detail, created_at
+            FROM events
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def scorecard_rows(project_root: Path) -> list[dict]:
+    with open_store(project_root) as con:
+        rows = con.execute(
+            """
+            SELECT alias, provider_id,
+                   COUNT(*) AS n,
+                   SUM(CASE WHEN outcome IN ('pass', 'done') THEN 1 ELSE 0 END) AS passes,
+                   AVG(latency_s) AS mean_latency_s,
+                   AVG(cost_usd) AS mean_cost_usd,
+                   MAX(reviewed_at) AS last_reviewed_at
+            FROM model_scores
+            GROUP BY alias, provider_id
+            ORDER BY passes * 1.0 / COUNT(*) DESC, n DESC
+            """
+        ).fetchall()
+    return [dict(r) for r in rows]

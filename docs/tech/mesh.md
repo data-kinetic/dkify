@@ -16,9 +16,14 @@ the enum and break every `mode == "on-local"` comparison in the codebase.
 | `on-local` | `~/.dk-mesh/` | one machine, no sharing |
 | `on-git` | a clone of a shared remote | a team, no server |
 | `on-http` | the Carbon API | a team, with joins onto work items |
+| `on-sqlite` | this checkout's `.dk/dkify.sqlite` | query locally or via Tailscale; not `~/.dk-mesh/` |
 
 `on-gh-default` and `on-gh-custom` are accepted as aliases for `on-git`. They only ever
 differed in where the remote came from, which is a config question rather than a mode.
+
+`on-sqlite` is **this checkout's** mesh. Other projects on the same laptop do not share
+it unless they query this repo over Tailscale or keep `on-git` / `on-http`. See
+[store.md](store.md).
 
 ## Starting
 

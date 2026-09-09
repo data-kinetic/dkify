@@ -3,6 +3,10 @@
 **Off by default, and not shippable end-to-end until the OTLP tenancy partition
 lands.** This documents the design and says plainly why it is not switched on.
 
+Local query (remaining work, status, errors) is the sqlite store at
+`.dk/dkify.sqlite` — see [store.md](store.md). OTLP export is a later whitelist
+projection of the same `Run` records and stays off until dk-alchemy#1597.
+
 ## Using it
 
 `dkify telemetry` is the whole surface: `preview` and `status` work **before** anything

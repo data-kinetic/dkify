@@ -9,7 +9,6 @@ build/
 .pytest_cache/
 .venv/
 venv/
-
 # Local env / secrets — never commit
 .env
 .env.local
@@ -28,6 +27,11 @@ venv/
 .dk/distributor/**/__pycache__/
 .dk/telemetry/
 .dk/runs/
+
+# Per-repo sqlite store (WAL sidecars included). Schema lives in .dk/store/schema.sql.
+.dk/dkify.sqlite
+.dk/dkify.sqlite-wal
+.dk/dkify.sqlite-shm
 
 # DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);
 # it does not match .envrc, which is commonly committed.

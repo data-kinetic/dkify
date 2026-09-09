@@ -63,6 +63,7 @@ class Routes:
     default: str
     by_task_kind: dict[str, str] = field(default_factory=dict)
     by_phase_label: dict[str, str] = field(default_factory=dict)
+    planner: str | None = None
 
 
 @dataclass(frozen=True)
@@ -133,7 +134,10 @@ class DistributorConfig:
             by_phase_label={
                 k: str(v) for k, v in (routes_raw.get("by_phase_label") or {}).items()
             },
+            planner=str(routes_raw["planner"]) if routes_raw.get("planner") else None,
         )
+        if routes.planner:
+            registry.get(routes.planner)
         for tgt in (
             *routes.by_task_kind.values(),
             *routes.by_phase_label.values(),

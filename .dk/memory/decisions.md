@@ -159,4 +159,18 @@ lands in T009's commit.
 attribution anomaly is explicit and tracked.
 **Tags**: `[SWRM]`, `[VERIF]`
 
-<!-- Next ID: D013 -->
+## D019 — Per-repo sqlite store as source of truth (2026-09-08)
+
+**Context**: Telemetry was a file ledger with OTLP off; mesh used markdown under
+`~/.dk-mesh/` or a shared GitHub clone; distributor scores were JSON files. Remaining
+work and errors were not queryable in one place.
+**Decision**: `.dk/dkify.sqlite` is the per-repo source of truth. Schema ships via
+init/upgrade; live data stays in the checkout; `dkify store serve --tailscale` exposes
+it on the tailnet (not Funnel). Mesh `on-sqlite` is a new backend; `on-git`/`on-http`
+remain. Distributor `routes.planner` + `--plan-first` then cheaper workers; weekly
+`dkify models review` writes the scorecard into the same DB.
+**Rationale**: One local query store without a shared GitHub tenant or OTLP tenancy.
+No new runtime deps (stdlib sqlite3 + http.server).
+**Tags**: `[PRIVY]`, `[TESTE]`, `[VERSN]`
+
+<!-- Next ID: D020 -->

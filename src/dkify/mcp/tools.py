@@ -282,7 +282,10 @@ def mesh_digest(project_root: Path) -> dict[str, Any]:
 
     try:
         backend = resolve_backend(
-            read_config(root), mesh_root=mesh_root(), project=str(read_config(root).get("name") or "")
+            read_config(root),
+            mesh_root=mesh_root(),
+            project=str(read_config(root).get("name") or ""),
+            project_root=root,
         )
         health = backend.health()
         if health != "ok":
