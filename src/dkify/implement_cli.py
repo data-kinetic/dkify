@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.table import Table
 
 from dkify.ledger import Ledger
+from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
 from dkify.pipeline.implement import implement_feature, pending_tasks
 from dkify.pipeline.swarm import DEFAULT_MAX_WORKERS, plan_waves, run_swarm
@@ -18,7 +19,8 @@ swarm_app = typer.Typer(help="Execute tasks in parallel worktrees.", no_args_is_
 console = Console()
 
 _MARK = {"done": "[green]✓[/green]", "merged": "[green]✓[/green]",
-         "gate_failed": "[yellow]⊘[/yellow]", "conflict": "[yellow]≠[/yellow]",
+         "gate_failed": "[yellow]⊘[/yellow]", "gate_unavailable": "[yellow]![/yellow]",
+         "conflict": "[yellow]≠[/yellow]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]",
          "rejected": "[red]∅[/red]", "deferred": "[cyan]⏸[/cyan]"}
 
@@ -117,6 +119,11 @@ def cmd_implement(
             "(the ledger is the record, tick or no tick)."
         )
         raise typer.Exit(130)
+    except gitops.GitError as exc:
+        # #57.5 pre-flight: raised before any dispatch when commit identity is missing,
+        # so nothing was spent and nothing was rolled back — print the remedy.
+        console.print(f"\n[red]{exc}[/red]")
+        raise typer.Exit(1)
 
     if skipped:
         console.print(f"  [dim]{len(skipped)} already-landed task(s) skipped (ledger): "
@@ -134,8 +141,16 @@ def cmd_implement(
 
     failed = [o for o in outcomes if o.status != "done"]
     if failed:
-        console.print(f"\n[yellow]{len(failed)} task(s) did not land.[/yellow]  "
-                      f"Rolled back; tasks.md is unchanged for them.\n")
+        n_unavail = sum(1 for o in outcomes if o.status == "gate_unavailable")
+        if n_unavail:
+            console.print(
+                f"\n[yellow]{len(failed)} task(s) did not land — {n_unavail} stopped "
+                f"before dispatch because a gate could not run.[/yellow]  No agent was "
+                f"spent and nothing was rolled back; fix the gate's tool and re-run.\n"
+            )
+        else:
+            console.print(f"\n[yellow]{len(failed)} task(s) did not land.[/yellow]  "
+                          f"Rolled back; tasks.md is unchanged for them.\n")
         raise typer.Exit(1)
     console.print(f"\n  {len(outcomes)} task(s) committed.\n")
 

@@ -111,6 +111,7 @@
         "deferred",
         "done",
         "gate_failed",
+        "gate_unavailable",
         "interrupted",
         "model_error",
         "no_result",

@@ -117,7 +117,7 @@ _TASK_LINE = re.compile(r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+)(?P<id>T
 class TaskOutcome:
     task_id: str
     run_id: str | None
-    status: str          # done | gate_failed | failed | skipped | deferred
+    status: str          # done | gate_failed | gate_unavailable | failed | skipped | deferred
     commit_sha: str | None = None
     gates: list = field(default_factory=list)
     detail: str = ""
@@ -151,6 +151,30 @@ def mark_done(project_root: Path, feature: str, task_id: str) -> bool:
         m = _TASK_LINE.match(line.strip())
         if m and m.group("id") == task_id and m.group("mark") == " ":
             lines[i] = line.replace(f"[{m.group('mark')}]", "[x]", 1)
+            changed = True
+            break
+    if changed:
+        path.write_text("".join(lines))
+    return changed
+
+
+def mark_pending(project_root: Path, feature: str, task_id: str) -> bool:
+    """Un-tick the row — the exact inverse of `mark_done`.
+
+    #57.5. The commit that carries the tick can fail (missing identity, disk, hook). When
+    it does, the tick must not outlive the failure: the ledger is the record, and a task
+    that is visually ticked with no ledger row and no commit is the exact inversion #56
+    set out to prevent. Idempotent — un-ticking an already-unchecked row is a no-op.
+    """
+    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
+    if not path.exists():
+        return False
+    lines = path.read_text().splitlines(keepends=True)
+    changed = False
+    for i, line in enumerate(lines):
+        m = _TASK_LINE.match(line.strip())
+        if m and m.group("id") == task_id and m.group("mark") == "x":
+            lines[i] = line.replace("[x]", "[ ]", 1)
             changed = True
             break
     if changed:
@@ -306,6 +330,32 @@ def implement_task(
                 f"in .dk/config.yaml or to .gitignore, then re-run. Reason: {reason}"
             )
 
+    # #63: a gate that cannot run is an environment fault, never a code fault. Resolve
+    # every gate's tool BEFORE the first dispatch — an agent run spent just to roll its
+    # own work back for a missing interpreter is the SC-001 family this engine stopped
+    # committing to in #55/#58. The venv env is built here too; the "done" path below
+    # reuses it instead of re-deriving it.
+    specs = gates_mod.load_gates(root)
+    venv = root / ".dk" / ".venv"
+    gate_env = dict(os.environ)
+    if venv.is_dir():
+        gate_env["DK_VENV"] = str(venv)
+        gate_env["PATH"] = f"{venv / 'bin'}:{gate_env.get('PATH', '')}"
+    if specs:
+        unresolved = gates_mod.preflight(specs, root)
+        if unresolved:
+            # No agent was spent and no work was created, so there is nothing to roll
+            # back — the task simply never ran. The record says why, with a repair.
+            run = Run(
+                run_id=make_run_id("dk.implement", agent), command="dk.implement",
+                kind="task", feature=feature, task_id=task_id, agent=agent,
+                parent_run_id=parent_run_id,
+                started_at=utc_now(), ended_at=utc_now(), outcome="gate_unavailable",
+                error="gates cannot run (preflight): " + "; ".join(unresolved),
+            )
+            ledger.save(run)
+            return TaskOutcome(task_id, run.run_id, "gate_unavailable", detail=run.error)
+
     # G4: the agent decides deferral against ledger ground truth, not the task text.
     # A sibling the ledger shows done must not be re-cited as pending; the running task
     # excludes itself. Rides the `arguments` string — no adapter changes, no scratch file.
@@ -358,12 +408,22 @@ def implement_task(
         if real:
             subject = (description or f"complete {task_id}")
             subject = re.sub(r"^-\s+\[[ xX]\]\s+", "", subject)[:72]
-            sha = gitops.commit(
-                root,
-                f"{task_id}: {subject} (deferred)\n\nRun-Id: {run.run_id}\n",
-                author=COMMIT_AUTHOR,
-                paths=real,
-            )
+            try:
+                sha = gitops.commit(
+                    root,
+                    f"{task_id}: {subject} (deferred)\n\nRun-Id: {run.run_id}\n",
+                    author=COMMIT_AUTHOR,
+                    paths=real,
+                )
+            except gitops.GitError as exc:
+                # #57.5: a commit failure must not become a silent no-record. The work
+                # stays in the tree (visible and recoverable); the ledger gets a honest
+                # row rather than nothing, and the task stays pending for the resume
+                # substrate — no tick was written on this path, so nothing to un-tick.
+                run.outcome = "failed"
+                run.error = f"commit failed ({exc}) — work left uncommitted in the tree"
+                ledger.save(run)
+                return TaskOutcome(task_id, run.run_id, "failed", detail=run.error) 
         run.commit_sha = sha
         run.outcome = "deferred"
 
@@ -406,20 +466,29 @@ def implement_task(
         ledger.save(run)
         return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
 
-    specs = gates_mod.load_gates(root)
-    # Mirror swarm's gate env (#38): resolve the project venv so a gitignored
-    # `.dk/.venv` (which is NOT on the ambient PATH) does not make every gate
-    # exit 127 — "command not found" is a gate that never ran, not a red one.
-    venv = root / ".dk" / ".venv"
-    gate_env = dict(os.environ)
-    if venv.is_dir():
-        gate_env["DK_VENV"] = str(venv)
-        gate_env["PATH"] = f"{venv / 'bin'}:{gate_env.get('PATH', '')}"
+    # Gates were resolved by the #63 preflight above; the agent has run, so run them.
     results = gates_mod.run_all(specs, root, env=gate_env) if specs else []
     run.gates = results
 
     if specs and not gates_mod.passed(specs, results):
         failed = next((r for r in results if r.exit_code != 0), None)
+        # #63 runtime half: a gate that exited 127 ("command not found") NEVER ran. The
+        # tree holds unjudged work, not failed work — recording it as gate_failed would
+        # roll back a task whose only crime was a missing tool. Leave the tree alone and
+        # say what to repair. (The preflight above makes this a rare path — only a tool
+        # that vanished between preflight and run, or a gate the preflight cannot see.)
+        if failed is not None and failed.exit_code == gates_mod.EXIT_NOT_FOUND:
+            run.outcome = "gate_unavailable"
+            run.error = (
+                f"{failed.name}: command not found (exit {gates_mod.EXIT_NOT_FOUND}) — "
+                f"the gate never ran and the tree was left as-is; re-run after "
+                f"`{gates_mod.SETUP_RUNTIME_REMEDY}` or installing the missing tool"
+            )
+            ledger.save(run)
+            return TaskOutcome(
+                task_id, run.run_id, "gate_unavailable", gates=results,
+                detail=run.error,
+            )
         # ROLLBACK. This is the half `/dk.implement` never had: work that fails its gates
         # is removed, rather than left in the tree with a tick beside it in tasks.md.
         # Scoped so pre-existing untracked pipeline state (specs/graph/memory) survives —
@@ -442,11 +511,24 @@ def implement_task(
     if commit_on_green:
         subject = description or f"complete {task_id}"
         subject = re.sub(r"^-\s+\[[ xX]\]\s+", "", subject)[:72]
-        sha = gitops.commit(
-            root,
-            f"{task_id}: {subject}\n\nRun-Id: {run.run_id}\n",
-            author=COMMIT_AUTHOR,
-        )
+        try:
+            sha = gitops.commit(
+                root,
+                f"{task_id}: {subject}\n\nRun-Id: {run.run_id}\n",
+                author=COMMIT_AUTHOR,
+            )
+        except gitops.GitError as exc:
+            # #57.5: the ORDER was mark_done → commit → ledger.save, so a GitError from
+            # the commit left tasks.md ticked, NO ledger record, and the work uncommitted
+            # — a task invisible to the resume substrate while visibly done to a human.
+            # The tick is reverted, the record is written (failed, not nothing), and the
+            # work stays in the tree for recovery. Resume re-runs the task, which is the
+            # honest answer to "it was never committed".
+            mark_pending(root, feature, task_id)
+            run.outcome = "failed"
+            run.error = f"commit failed ({exc}) — tick reverted; uncommitted work left in tree"
+            ledger.save(run)
+            return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
     run.commit_sha = sha
     # `tasks.md` now legitimately appears in files_touched (its tick is in this commit).
     run.files_touched = [
@@ -479,6 +561,15 @@ def implement_feature(
     """
     root = Path(project_root)
     ledger = Ledger(root)
+
+    # #57.5 pre-flight: `git commit` with no author configured fails AFTER an agent ran
+    # and AFTER tasks.md was ticked. Catch it here, before the first dispatch, with the
+    # remedy in the error. Raised so the CLI prints it as a clean failure — this is not
+    # a run, nothing is recorded.
+    identity_problem = gitops.git_identity_ok(root)
+    if identity_problem:
+        raise gitops.GitError(identity_problem)
+
     parent_id = make_run_id("dk.implement", agent)
     ledger.save(Run(
         run_id=parent_id, command="dk.implement", kind="command",

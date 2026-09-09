@@ -1,0 +1,98 @@
+"""`gate-changed.sh` — the diff-scoped ruff/mypy gate (issue #38, #57.3).
+
+#57.3: the old collection ran inside a `<(…)` process substitution, which `set -euo
+pipefail` cannot reach — ANY git failure degraded to "no Python files changed, exit 0",
+silently disabling the gate. The rewrite collects into a temp file, checks the git exit
+status, and REFUSES to report green when git fails.
+"""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "scripts" / "gate-changed.sh"
+
+
+@pytest.fixture
+def project(tmp_path):
+    subprocess.run(["git", "init", "-b", "main", str(tmp_path)], capture_output=True)
+    for k, v in (("user.email", "t@example.com"), ("user.name", "T")):
+        subprocess.run(["git", "config", k, v], cwd=tmp_path, capture_output=True)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "README.md").write_text("base\n")  # a real file, so the base commit exists
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=tmp_path, capture_output=True)
+    return tmp_path
+
+
+def _run(project: Path, tool: str = "fake", *, env_extra: dict | None = None):
+    env = dict(os.environ)
+    env.update(env_extra or {})
+    return subprocess.run(
+        ["bash", str(TEMPLATE), tool],
+        cwd=str(project), capture_output=True, text=True, env=env,
+    )
+
+
+def test_no_python_changed_reports_green(project):
+    """A task that edited only markdown has nothing for the tools to say — exit 0."""
+    (project / "README.md").write_text("hi\n")
+    proc = _run(project)
+    assert proc.returncode == 0, proc.stderr
+    assert "no Python files changed" in proc.stdout
+
+
+def test_a_git_failure_refuses_to_report_green(project, tmp_path):
+    """#57.3. The old script turned ANY git failure into "no Python files changed, exit
+    0". A git that errors mid-enumeration must exit non-zero with a refusal, never a
+    green — a gate that reports green without running is worse than a red one."""
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    (fakebin / "git").write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "$1" = "diff" ]; then echo "fatal: corrupt index" >&2; exit 1; fi\n'
+        'exec /usr/bin/git "$@"\n'
+    )
+    (fakebin / "git").chmod(0o755)
+
+    (project / "src" / "a.py").write_text("x = 1\n")
+    proc = _run(project, env_extra={"PATH": f"{fakebin}:{os.environ['PATH']}"})
+    assert proc.returncode != 0
+    assert "refusing to report green" in proc.stderr
+    assert "no Python files changed" not in proc.stdout
+
+
+def test_a_missing_tool_exits_127_not_green(project):
+    """A tool that isn't installed is 'never ran' (127), the runtime half of #63 — the
+    distinction the engine maps to gate_unavailable instead of a rollback."""
+    venv = project / ".dk" / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    (project / "src" / "a.py").write_text("x = 1\n")
+    proc = _run(project, tool="ruff")
+    assert proc.returncode == 127
+    assert "setup-runtime.sh" in proc.stderr
+
+
+def test_the_tool_runs_over_the_changed_python_files(project):
+    """The happy path: a tool whose name is passed through, run over ONLY the changed
+    python files (the whole point of the diff scoping, issue #38)."""
+    venv = project / ".dk" / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    log = project / "call.log"
+    (venv / "bin" / "fake").write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$@" >> {log}\n'
+        "exit 0\n"
+    )
+    (venv / "bin" / "fake").chmod(0o755)
+
+    (project / "src" / "a.py").write_text("x = 1\n")
+    (project / "src" / "b.py").write_text("y = 2\n")
+    (project / "README.md").write_text("noise\n")  # not python — must not be passed
+    proc = _run(project, tool="fake")
+    assert proc.returncode == 0, proc.stderr
+    args = log.read_text().splitlines()
+    assert sorted(args) == ["src/a.py", "src/b.py"], args

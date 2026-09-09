@@ -13,6 +13,8 @@ the interactive path read this file, and `/dk.implement`'s entire verification w
 
 from __future__ import annotations
 
+import re
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass
@@ -67,10 +69,56 @@ def load_gates(project_root: Path) -> list[GateSpec]:
 EXIT_NOT_FOUND = 127
 
 
+#: The one script the shipped template gates resolve their tools through. Kept as its
+#: own constant so the preflight remedy stays in sync with the template.
+SETUP_RUNTIME_REMEDY = "bash .dk/scripts/bash/setup-runtime.sh"
+
+
+def preflight(gates: list[GateSpec], root: Path) -> list[str]:
+    """Gates whose tools cannot resolve, one remedy string each — BEFORE any dispatch.
+
+    #63. A gate that cannot run is an environment fault, never a code fault. The engine
+    must learn that before it spends an agent dispatch, so a missing interpreter or a
+    missing tool stops the batch with a repair offered instead of failing the task and
+    rolling back work that was never judged.
+
+    Covers the two shapes the shipped templates use:
+      * the command resolves its tool through the venv — `"${DK_VENV:-.dk/.venv}/bin/pytest"`
+        or `bash .dk/scripts/bash/gate-changed.sh ruff …` — so the venv (and the named
+        tool) must exist;
+      * a bare tool name on PATH (`pytest`, `ruff` …) — resolvable via `shutil.which`.
+
+    Returns [] when every gate can run.
+    """
+    venv = root / ".dk" / ".venv"
+    out: list[str] = []
+    for gate in gates:
+        cmd = gate.command
+        venv_resolved = "DK_VENV" in cmd or ".dk/.venv" in cmd
+        m = re.search(r"bin/([\w.-]+)", cmd)
+        m2 = re.search(r"gate-changed\.sh\s+([\w.-]+)", cmd)
+        tool = (m.group(1) if m else None) or (m2.group(1) if m2 else None)
+
+        if venv_resolved and not venv.is_dir():
+            out.append(
+                f"{gate.name}: resolves its tool through .dk/.venv, which is absent — "
+                f"run `{SETUP_RUNTIME_REMEDY}`"
+            )
+            continue
+        if tool is not None:
+            in_venv = (venv / "bin" / tool).is_file() if venv.is_dir() else False
+            if not in_venv and shutil.which(tool) is None:
+                out.append(
+                    f"{gate.name}: tool '{tool}' is not installed — "
+                    f"run `{SETUP_RUNTIME_REMEDY}`"
+                )
+    return out
+
+
 def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -> GateResult:
     start = time.monotonic()
     try:
-        proc = subprocess.run(  # noqa: S602 — the command comes from the project's own config
+        proc = subprocess.run(  # the command comes from the project's own config
             gate.command,
             shell=True,
             cwd=str(root),

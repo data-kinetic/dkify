@@ -17,6 +17,13 @@
 #
 # Exit 0 when nothing Python changed. A task that edits only YAML or Markdown has nothing
 # for these tools to say, and inventing a failure there would be noise.
+#
+# #57.3: this script must NEVER report green without having run the tool. The old
+# implementation collected changed files through a `<(…)` process substitution, which
+# `set -euo pipefail` does not reach — any git failure (bad pathspec, not a repo, corrupt
+# index, a `safe.directory` refusal) degraded to "no Python files changed, exit 0" and
+# silently disabled the gate on every task. Files are now collected into a temp file with
+# the git exit status checked; any git failure refuses to report green.
 set -euo pipefail
 
 TOOL="${1:?usage: gate-changed.sh <ruff|mypy> [extra args...]}"
@@ -29,6 +36,26 @@ VENV_BIN="${DK_VENV:-.dk/.venv}/bin"
 
 # Tracked changes (excluding deletions, hence --diff-filter=d) plus untracked files.
 #
+# Collected into a temp file, NOT a process substitution: a failed `git` (bad pathspec,
+# corrupt index, safe.directory refusal — the #57.3 failure class) must surface as a red
+# gate here, and `set -euo pipefail` does not reach inside `<(...)`.
+_tmp="$(mktemp)"
+trap 'rm -f "$_tmp"' EXIT
+# Tracked changes (excluding deletions) and untracked files are collected SEPARATELY,
+# each with its own exit-status check — inside a `{ a; b; }` group only the LAST
+# command's status decides, so a failing `git diff` followed by a green `git ls-files`
+# would otherwise still report green. Any git failure refuses to report green.
+if ! git diff --name-only --diff-filter=d HEAD -- '*.py' >"$_tmp" 2>/dev/null; then
+  echo "gate-changed($TOOL): git failed to enumerate changed files — refusing to report green" >&2
+  echo "  fix the repository state (git status) and re-run; the gate is not waived." >&2
+  exit 2
+fi
+if ! git ls-files --others --exclude-standard -- '*.py' >>"$_tmp" 2>/dev/null; then
+  echo "gate-changed($TOOL): git failed to enumerate untracked files — refusing to report green" >&2
+  echo "  fix the repository state (git status) and re-run; the gate is not waived." >&2
+  exit 2
+fi
+
 # A read loop rather than `mapfile`: this runs under whatever `/usr/bin/env bash` finds, and
 # on macOS that is bash 3.2, where `mapfile` does not exist. The gate failing with
 # "mapfile: command not found" would be indistinguishable, in the ledger, from the task's
@@ -36,12 +63,7 @@ VENV_BIN="${DK_VENV:-.dk/.venv}/bin"
 CHANGED=()
 while IFS= read -r _f; do
   [ -n "$_f" ] && CHANGED+=("$_f")
-done < <(
-  {
-    git diff --name-only --diff-filter=d HEAD -- '*.py'
-    git ls-files --others --exclude-standard -- '*.py'
-  } | sort -u
-)
+done < <(sort -u "$_tmp")
 
 # `${#CHANGED[@]}` on an unset array trips `set -u` in bash 3.2, so the array is always
 # initialised above and expanded with the `+` guard below.
@@ -51,8 +73,9 @@ if [ "${#CHANGED[@]}" -eq 0 ]; then
 fi
 
 if [ ! -x "$VENV_BIN/$TOOL" ]; then
-  echo "gate-changed($TOOL): $VENV_BIN/$TOOL is not installed." >&2
-  echo "  Run: bash .dk/scripts/bash/setup-runtime.sh && $VENV_BIN/pip install -e 'src/gladys[dev]'" >&2
+  echo "gate-changed($TOOL): $VENV_BIN/$TOOL is not executable." >&2
+  echo "  Run: bash .dk/scripts/bash/setup-runtime.sh" >&2
+  echo "  (that script installs ruff/mypy/pytest into .dk/.venv)" >&2
   exit 127
 fi
 
