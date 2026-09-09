@@ -134,6 +134,9 @@ def index_rows(project_root: Path) -> list[dict]:
             """
             SELECT run_id, parent_run_id, kind, command, agent, outcome,
                    task_id, feature,
+                   -- #44: dry_run is not a runs column; read it out of the payload JSON
+                   -- (which carries the full run dict). 1/0, missing on pre-#44 rows.
+                   COALESCE(json_extract(payload, '$.dry_run') = 1, 0) AS dry_run,
                    COALESCE(ended_at, started_at) AS ts
             FROM runs
             ORDER BY COALESCE(ended_at, started_at, ingested_at)

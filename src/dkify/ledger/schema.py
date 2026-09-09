@@ -117,6 +117,12 @@ class Run:
     superseded_by: str | None = None
     error: str | None = None
 
+    #: True when this record describes a run that PLANNED but did not EXECUTE (dk.auto
+    #: --dry-run). The record stays — it is the audit signal — but nothing claiming to
+    #: have happened actually did: children are absent and `_completed()` must not treat
+    #: the parent's all-skipped phases as real completions (#44).
+    dry_run: bool = False
+
     @property
     def duration_s(self) -> float | None:
         if self.started_at is None or self.ended_at is None:

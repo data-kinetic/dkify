@@ -133,7 +133,11 @@ def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
     """Commands that already finished successfully under this pipeline run."""
     out = set()
     for row in ledger.children(parent_run_id):
-        if row.get("outcome") in ("done", "blocked"):
+        # #44: a child row of a dry-run parent must not count as completed. The guard is
+        # a property of the record (dry_run on the row), not of child-counting luck —
+        # and a dry-run parent has no children today, so this is what makes a resumed
+        # dry-run parent re-execute its phases instead of reading as done.
+        if row.get("outcome") in ("done", "blocked") and not row.get("dry_run"):
             out.add(row.get("command"))
     return out
 
@@ -214,6 +218,7 @@ def run_pipeline(
             model_alias=model,
             budget_usd=budget_usd,
             started_at=utc_now(),
+            dry_run=dry_run,
         )
         ledger.save(parent)
         already = set()
@@ -298,6 +303,7 @@ def run_pipeline(
         feature=feature,
         started_at=utc_now() if not parent_record.get("started_at") else None,
         ended_at=utc_now(),
+        dry_run=dry_run,
         outcome="done" if all(o.status in ("done", "skipped", "blocked") for o in outcomes) else "blocked",
     )
     if parent_record.get("started_at"):

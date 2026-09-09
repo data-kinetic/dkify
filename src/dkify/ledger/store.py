@@ -135,6 +135,9 @@ class Ledger:
             "agent": run.agent,
             "outcome": run.outcome,
             "ts": (run.ended_at or run.started_at or utc_now()).isoformat(),
+            # #44: the record must say a dry run was a dry run — an all-skipped run that
+            # reads `done` is indistinguishable from a real completion otherwise.
+            "dry_run": bool(run.dry_run),
             # Landed-query keys (G4/G5): the ledger is the record of whether a task is
             # done/deferred/blocked, so the line-scan needs these without opening run.json.
             # Old rows without them simply never match — a non-match, never an error.
