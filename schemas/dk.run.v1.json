@@ -238,6 +238,9 @@
         }
       ]
     },
+    "dry_run": {
+      "type": "boolean"
+    },
     "schema": {
       "const": "dk.run.v1"
     }

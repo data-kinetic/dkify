@@ -168,6 +168,46 @@ def test_dry_run_spends_nothing(project):
     _rid, outcomes = run_pipeline(project, agent="claude", dry_run=True, invoke=inv)
     assert inv.calls == []
     assert all(o.status == "skipped" for o in outcomes)
+    # #44: the record must SAY it was a dry run — an all-skipped run that reads
+    # identically to a real completion is how a resumed dry run got re-executed
+    # as if nothing had happened, and how the ledger lied about what landed.
+    rec = Ledger(project).load(_rid) or {}
+    assert rec["outcome"] == "done", "the parent row still closes 'done'"
+    assert rec["dry_run"] is True, "but it must carry the dry_run flag"
+    index = [r for r in Ledger(project).index() if r["run_id"] == _rid]
+    assert index and index[0]["dry_run"], "the index row must surface dry_run"
+
+
+def test_a_real_run_is_not_marked_dry(project):
+    inv = FakeInvoker(outcomes={"dk.tasks": "model_error"})
+    _rid, _ = run_pipeline(project, agent="claude", invoke=inv)
+    rec = Ledger(project).load(_rid) or {}
+    assert rec.get("dry_run") is False
+    index = [r for r in Ledger(project).index() if r["run_id"] == _rid][0]
+    assert index.get("dry_run") in (False, 0, None), index
+
+
+def test_completed_skips_dry_run_rows(project):
+    """#44. `_completed()` drives resume; a dry-run row must never count as a real
+    completion. Today a dry-run parent has no children, so this guard is what carries the
+    property of the RECORD rather than of child-counting luck."""
+    from dkify.pipeline.auto import _completed
+
+    ledger = Ledger(project)
+    parent = make_run_id("dk.auto", "claude")
+    ledger.save(Run(
+        run_id=parent, command="dk.auto", kind="command", agent="claude",
+        started_at=utc_now(), ended_at=utc_now(),
+    ))
+    for cmd, dry in (("dk.specify", False), ("dk.clarify", True)):
+        ledger.save(Run(
+            run_id=make_run_id(cmd, "claude"), command=cmd, kind="phase",
+            parent_run_id=parent, agent="claude", outcome="done",
+            started_at=utc_now(), ended_at=utc_now(), dry_run=dry,
+        ))
+    completed = _completed(ledger, parent)
+    assert completed == {"dk.specify"}, \
+        f"a dry-run child must not count as completed: {completed}"
 
 
 # ---------- the record, and resuming from it ----------
