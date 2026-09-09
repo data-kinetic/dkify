@@ -110,17 +110,35 @@ done
 # `pytest-asyncio` is required by the distributor's own suite, which sets
 # `asyncio_mode = "auto"` — without it every async test errors at collection rather than
 # failing, which is a noisier and less obvious way to say the same thing.
-"$PY" -m pip install --quiet pytest
+#
+# ruff and mypy are NEVER conditional: the shipped gates (gate-changed.sh) resolve them
+# from this venv, so a bootstrap that skipped them would leave every ruff/mypy gate
+# exiting 127 and — since #63 — refusing to dispatch at all (issue #57.1). "The project
+# has no ruff config yet" is a task concern, not a reason to skip the install.
+"$PY" -m pip install --quiet ruff mypy pytest
 if [[ -f "$REPO_ROOT/.dk/distributor/pyproject.toml" ]]; then
   "$PY" -m pip install --quiet pytest-asyncio
 fi
 
-# Assert the one import every pack makes. Pack-specific dependencies are the pack's business —
-# a check that names them here goes stale the moment a pack changes its own pyproject.
-if "$PY" -c "import dk_runtime" 2>/dev/null; then
-  ok "runtime ready — $PY"
+# Assert the one import every pack makes — when there IS a shared base. A zero-pack
+# project (packs: []) has no dk_runtime to import; that is a success, not a failure,
+# and the old unconditional assertion made it impossible to bootstrap the venv the
+# stock gates.yaml requires (issue #57.1). Pack-specific dependencies are the pack's
+# business — a check that names them here goes stale the moment a pack changes.
+if [[ -d "$REPO_ROOT/.dk/runtime-base" ]]; then
+  if "$PY" -c "import dk_runtime" 2>/dev/null; then
+    ok "runtime ready — $PY"
+  else
+    err "dk_runtime does not import under $PY"
+    err "  re-run 'bash $0' after installing the packs (it is vendored when the"
+    err "  first pack is installed)"
+    exit 1
+  fi
 else
-  err "dk_runtime does not import under $PY"
-  err "  is .dk/runtime-base/ present? (it is vendored when the first pack is installed)"
-  exit 1
+  ok "runtime ready — $PY (no shared base; packs: [])"
 fi
+# Show the operator the gate tools really are on the venv's PATH — the whole reason
+# this script exists since #57.1 is that the shipped gates resolve them from here.
+for _tool in ruff mypy pytest; do
+  if [[ -x "$VENV/bin/$_tool" ]]; then ok "$_tool installed"; else err "$_tool NOT found in $VENV/bin"; fi
+done

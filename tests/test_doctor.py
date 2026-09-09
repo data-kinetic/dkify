@@ -74,7 +74,9 @@ def test_doctor_needs_a_project(tmp_path, monkeypatch):
 # DK024 joins them: "you configured this agent but its CLI is not installed here" is the
 # same kind of statement as "the venv is not bootstrapped" — a machine that has not been
 # set up yet, not a scaffold that is wrong.
-_PROVISIONING_CODES = {"DK024", "DK033", "DK034", "DK035"}
+# DK016 joins them too: a fresh project's gates resolve through .dk/.venv, which does not
+# exist until setup-runtime.sh has run once (#63) — provisioning, not a defect.
+_PROVISIONING_CODES = {"DK016", "DK024", "DK033", "DK034", "DK035"}
 
 
 def test_a_fresh_project_reports_only_what_has_not_been_provisioned_yet(tmp_path, monkeypatch):
@@ -873,3 +875,27 @@ def test_fresh_project_has_a_store_and_no_dk046(tmp_path, monkeypatch):
     _init(proj, monkeypatch)
     assert (proj / ".dk" / "dkify.sqlite").is_file()
     assert "DK046" not in _codes(proj)
+
+
+def test_gates_referencing_a_missing_venv_are_flagged_even_without_packs(tmp_path, monkeypatch):
+    """#63 (S4b). The shared venv used to be checked only inside the installed_packs
+    loop, so a project with `packs: []` whose gates resolve through DK_VENV was checked
+    by nothing — and every task exited 127 and rolled back. The check must key on the
+    gates, not on the packs."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    # The scaffold ships with the gtm pack (the default) — strip it so this is a true
+    # zero-pack project, the state that used to be invisible to doctor.
+    cfg = proj / ".dk" / "config.yaml"
+    data = yaml.safe_load(cfg.read_text())
+    data["packs"] = []
+    cfg.write_text(yaml.dump(data))
+
+    findings = [f for f in collect(proj) if f.code == "DK016"]
+    assert findings, [f.code for f in collect(proj)]
+    assert "setup-runtime.sh" in findings[0].remedy
+    assert ".dk/.venv" in findings[0].title
+
+    # Provisioned — the same project with a venv present is clean.
+    (proj / ".dk" / ".venv" / "bin").mkdir(parents=True)
+    assert not [f for f in collect(proj) if f.code == "DK016"]
