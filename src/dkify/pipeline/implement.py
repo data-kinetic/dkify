@@ -64,15 +64,51 @@ def is_pipeline_path(rel: str) -> bool:
     return any(r == k.rstrip("/") or r.startswith(k.rstrip("/") + "/") for k in PIPELINE_PATHS)
 
 
-def real_diff(root: Path, pre_sha: str | None) -> list[str]:
-    """The task's changes that are NOT pipeline state.
+def real_diff(
+    root: Path, pre_sha: str | None, preexisting_untracked: set[str] | None = None
+) -> list[str]:
+    """The task's changes that are NOT pipeline state and NOT pre-existing untracked files.
 
     `changed_files` includes tasks.md ticks, blockers.md writes, graph rebuilds — the
     harness's own bookkeeping. A deferred task that only edited those has nothing to
     preserve; one that also touched `src/` does. This is the one predicate both G1 (keep)
     and G3 (reject) consult, so they cannot disagree about what "real work" means.
+
+    `preexisting_untracked` closes the #55 hole on BOTH sides of that agreement. Without
+    it every untracked file in the tree counted as the task's work, which meant (a) a
+    deferred task `git add`-ed unrelated files — on the reporting project, an 8.6GB corpus
+    — and (b) G3's empty-`done` rejection could never fire, because a single stray
+    untracked file made `real` non-empty no matter what the agent did.
     """
-    return [rel for rel in gitops.changed_files(root, pre_sha) if not is_pipeline_path(rel)]
+    pre = preexisting_untracked or set()
+    return [
+        rel for rel in gitops.changed_files(root, pre_sha)
+        if not is_pipeline_path(rel) and rel not in pre
+    ]
+
+
+def rollback_limits(project_root: Path) -> dict:
+    """D022 thresholds from `.dk/config.yaml`, falling back to the shipped defaults.
+
+    ```yaml
+    rollback:
+      max_files: 100
+      max_bytes: 104857600
+      protected_paths: ["_data/"]   # never cleaned, even if this task created them
+    ```
+    """
+    from dkify.config import read_config
+
+    try:
+        block = (read_config(project_root) or {}).get("rollback") or {}
+    except Exception:  # pragma: no cover — a broken config must not break rollback
+        block = {}
+    protected = block.get("protected_paths") or []
+    return {
+        "max_files": int(block.get("max_files", gitops.DEFAULT_MAX_CLEAN_FILES)),
+        "max_bytes": int(block.get("max_bytes", gitops.DEFAULT_MAX_CLEAN_BYTES)),
+        "protected_paths": {str(p) for p in protected},
+    }
 
 _TASK_LINE = re.compile(r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+)(?P<id>T\d+)\b")
 
@@ -241,6 +277,34 @@ def implement_task(
     ledger = Ledger(root)
 
     pre_sha = gitops.head_sha(root)
+    # #55: the "before" half of every scoped rollback. Taken here, beside the pre-sha and
+    # BEFORE the agent runs, because after the fact nothing can tell a file the task wrote
+    # from one that had been sitting untracked in the tree for a year — which is how an
+    # unrelated failing task deleted an 8.6GB corpus and a whole `.claude/` tree.
+    pre_untracked = gitops.untracked_files(root)
+    limits = rollback_limits(root)
+    keep_paths = PIPELINE_PATHS | limits["protected_paths"]
+
+    def _rollback(reason: str) -> str:
+        """Scoped rollback with the D022 guard. Returns text to append to `run.error`."""
+        try:
+            gitops.rollback_scoped(
+                root, pre_sha,
+                keep=keep_paths,
+                preexisting_untracked=pre_untracked,
+                max_files=limits["max_files"],
+                max_bytes=limits["max_bytes"],
+                on_warn=lambda msg: print(f"  {msg}"),
+            )
+            return ""
+        except gitops.RollbackRefused as exc:
+            # The tree is untouched. Say so loudly: the work is still there to recover,
+            # which is the entire point of refusing rather than deleting.
+            return (
+                f" — ROLLBACK REFUSED ({exc}); the working tree was left as-is. "
+                f"Recover or discard by hand, add the path to `rollback.protected_paths` "
+                f"in .dk/config.yaml or to .gitignore, then re-run. Reason: {reason}"
+            )
 
     # G4: the agent decides deferral against ledger ground truth, not the task text.
     # A sibling the ledger shows done must not be re-cited as pending; the running task
@@ -265,9 +329,10 @@ def implement_task(
     run.feature = feature
 
     if run.outcome not in ("done", "blocked", "deferred"):
-        gitops.rollback_scoped(root, pre_sha, keep=PIPELINE_PATHS)
+        refused = _rollback(run.error or run.outcome)
+        run.error = (run.error or run.outcome) + refused
         ledger.save(run)
-        return TaskOutcome(task_id, run.run_id, "failed", detail=run.error or run.outcome)
+        return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
 
     if run.outcome in ("blocked", "deferred"):
         # G1 — the work-loss fix. The agent completed the CODE half of its task and then
@@ -279,7 +344,7 @@ def implement_task(
         # Gates are meaningless against an open external blocker, and a tick would tell
         # the ledger the whole task landed. The commit carries the run id so the deferred
         # record and the preserved work stay linked. No real diff → no commit (FR-002).
-        real = real_diff(root, pre_sha)
+        real = real_diff(root, pre_sha, pre_untracked)
         sha = None
         if real:
             subject = (description or f"complete {task_id}")
@@ -316,7 +381,9 @@ def implement_task(
     # ledger then carried a false done. Rejection happens before any tick or commit so
     # nothing to undo exists (Q5).
     is_docs = bool(_DOCS_RE.search(description or ""))
-    touched = gitops.changed_files(root, pre_sha)
+    # #55 defect 2: `touched` must exclude files that were already untracked before the
+    # run, or a single stray file in the tree makes `real` non-empty and G3 can never fire.
+    touched = [r for r in gitops.changed_files(root, pre_sha) if r not in pre_untracked]
     real = [rel for rel in touched if not is_pipeline_path(rel)]
     declared = declared_paths(description or "") if not is_docs else []
     missing = [p for p in declared if p not in touched]
@@ -326,9 +393,8 @@ def implement_task(
             if not real
             else f"rejected: declared output(s) not touched: {', '.join(missing)}"
         )
-        gitops.rollback_scoped(root, pre_sha, keep=PIPELINE_PATHS)
         run.outcome = "rejected"
-        run.error = reason
+        run.error = reason + _rollback(reason)
         ledger.save(run)
         return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
 
@@ -350,9 +416,9 @@ def implement_task(
         # is removed, rather than left in the tree with a tick beside it in tasks.md.
         # Scoped so pre-existing untracked pipeline state (specs/graph/memory) survives —
         # the blanket `clean -fd` destroyed it in the feature-002 rollout (SEV-1).
-        gitops.rollback_scoped(root, pre_sha, keep=PIPELINE_PATHS)
         run.outcome = "gate_failed"
-        run.error = f"{failed.name}: exit {failed.exit_code}" if failed else "gates failed"
+        reason = f"{failed.name}: exit {failed.exit_code}" if failed else "gates failed"
+        run.error = reason + _rollback(reason)
         ledger.save(run)
         return TaskOutcome(
             task_id, run.run_id, "gate_failed", gates=results,
@@ -375,7 +441,9 @@ def implement_task(
         )
     run.commit_sha = sha
     # `tasks.md` now legitimately appears in files_touched (its tick is in this commit).
-    run.files_touched = gitops.changed_files(root, pre_sha) or run.files_touched
+    run.files_touched = [
+        r for r in gitops.changed_files(root, pre_sha) if r not in pre_untracked
+    ] or run.files_touched
     ledger.save(run)
 
     return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)

@@ -9,10 +9,29 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 
 class GitError(RuntimeError):
     pass
+
+
+class RollbackRefused(GitError):
+    """A scoped rollback would delete more than the safety threshold allows.
+
+    Raised INSTEAD of deleting. The tree is left exactly as it was, so the caller's choice
+    is between `force=True` and fixing the classification — never between "lose the data"
+    and "lose the data". Carries the numbers so the caller can report them.
+    """
+
+    def __init__(self, paths: list[str], *, n_files: int, n_bytes: int, limit: str):
+        self.paths = paths
+        self.n_files = n_files
+        self.n_bytes = n_bytes
+        self.limit = limit
+        super().__init__(
+            f"refusing to clean {n_files} file(s) / {n_bytes / 1_048_576:.1f} MB — {limit}"
+        )
 
 
 def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -52,6 +71,21 @@ def changed_files(root: Path, since: str | None = None) -> list[str]:
     finally:
         _git(root, "reset", check=False)
     return sorted({line.strip() for line in out.splitlines() if line.strip()})
+
+
+def untracked_files(root: Path) -> set[str]:
+    """Untracked, un-ignored paths as of RIGHT NOW.
+
+    The "before" half of a scoped rollback. `changed_files` cannot answer "did this task
+    create it?" — after a `reset --hard` every untracked file in the tree looks identical
+    to one the task just wrote, which is exactly how `rollback_scoped` came to delete an
+    8.6GB evidence corpus and a whole `.claude/` tree that no task had touched (#55).
+
+    Taken BEFORE the agent runs, the difference between then and now IS the task's own
+    untracked output, and nothing else.
+    """
+    out = _git(root, "ls-files", "--others", "--exclude-standard", check=False).stdout
+    return {line.strip() for line in out.splitlines() if line.strip()}
 
 
 @dataclass(frozen=True)
@@ -107,10 +141,14 @@ def commit(root: Path, message: str, *, author: str, paths: list[str] | None = N
 
 
 def rollback_to(root: Path, sha: str | None) -> None:
-    """Discard everything since `sha`.
+    """DO NOT USE — see `rollback_scoped`.
 
-    Called when gates fail. The alternative — the current `/dk.implement` behaviour — is
-    to leave failing work in the tree with a `[x]` beside it in tasks.md.
+    Blanket `git clean -fd`: deletes EVERY untracked file in the tree, whether or not the
+    task created it. That is the SEV-1 of the feature-002 rollout and, in a different
+    project, of #55. It is unreachable from `dkify implement` (all three of its rollback
+    sites call `rollback_scoped`) and is kept only so an external importer does not break.
+
+    Any new caller wants `rollback_scoped(root, sha, keep=..., preexisting_untracked=...)`.
     """
     if sha is None:
         return
@@ -118,42 +156,119 @@ def rollback_to(root: Path, sha: str | None) -> None:
     _git(root, "clean", "-fd", check=False)
 
 
-def rollback_scoped(root: Path, sha: str | None, *, keep: set[str] | None = None) -> None:
-    """Discard a run's changes since `sha` WITHOUT touching pre-existing untracked state.
+#: D022 defaults. A rollback that would remove more than this refuses instead, because this
+#: bug class has now recurred twice through two different mechanisms and one guard is not
+#: enough. Overridable per project under `rollback:` in `.dk/config.yaml`.
+DEFAULT_MAX_CLEAN_FILES = 100
+DEFAULT_MAX_CLEAN_BYTES = 100 * 1_048_576  # 100 MB
 
-    Why this and not `rollback_to`: `rollback_to` ends with `git clean -fd`, which deletes
-    EVERY untracked file — including pipeline artifacts a prior phase left uncommitted
-    (`.dk/specs/*`, `.dk/graph/`, `.dk/memory/*` edits, other features' state). The
-    feature-002 rollout lost its entire spec/plan/tasks to exactly that (SEV-1): a passing
-    phase wrote them, a later red gate ran `clean -fd`, and they were gone because nothing
-    had committed them.
 
-    This variant:
-      1. `git reset --hard <sha>` — reverts tracked files to the pre-task commit.
-      2. removes only the *untracked* files that THIS task actually created, determined by
-         the same `changed_files(root, sha)` set the commit path uses — never the blanket
-         `clean -fd`.
+def _tree_size(path: Path) -> tuple[int, int]:
+    """(file count, total bytes) for a path, following no symlinks."""
+    if path.is_symlink() or path.is_file():
+        try:
+            return 1, path.stat().st_size
+        except OSError:
+            return 1, 0
+    n, total = 0, 0
+    if path.is_dir():
+        for p in path.rglob("*"):
+            if p.is_file() and not p.is_symlink():
+                n += 1
+                try:
+                    total += p.stat().st_size
+                except OSError:
+                    pass
+    return n, total
 
-    `keep` is an optional set of relative paths (or prefixes, trailing `/`) that must not
-    be deleted even if untracked — used to protect pipeline state a caller knows it wants.
+
+def _under(rel: str, prefixes: set[str]) -> bool:
+    """True when `rel` is one of `prefixes` or lives under one of them."""
+    r = rel.rstrip("/")
+    return any(r == k.rstrip("/") or r.startswith(k.rstrip("/") + "/") for k in prefixes)
+
+
+def rollback_scoped(
+    root: Path,
+    sha: str | None,
+    *,
+    keep: set[str] | None = None,
+    preexisting_untracked: set[str] | None = None,
+    max_files: int = DEFAULT_MAX_CLEAN_FILES,
+    max_bytes: int = DEFAULT_MAX_CLEAN_BYTES,
+    force: bool = False,
+    on_warn: Callable[[str], None] | None = None,
+) -> list[str]:
+    """Discard a run's changes since `sha`, touching ONLY what the task itself created.
+
+    Returns the paths actually removed.
+
+    THE BUG THIS FIXES (#55). The previous version claimed to remove "only the untracked
+    files that THIS task created" and could not: it derived that set from
+    `changed_files(root, sha)` computed AFTER the `reset --hard`, at which point `git add
+    -N .` marks every untracked file in the tree as new. A file that had sat there for a
+    year was indistinguishable from one written a minute ago, so an unrelated failing task
+    deleted an 8.6GB evidence corpus and an entire untracked `.claude/` tree. That is the
+    same SEV-1 as the blanket `clean -fd` this function was written to replace — the keep
+    list was never the problem, the touched-set was.
+
+    `preexisting_untracked` is the answer: the untracked set captured BEFORE the agent ran
+    (`untracked_files(root)`). Anything in it existed first and is never the task's to
+    delete. Omitting it is treated as "nothing pre-existed", which is only true for a
+    freshly-cleaned tree — callers inside the engine always pass it.
+
+    `keep` is the second guard: paths (or prefixes, trailing `/`) that survive regardless,
+    used for pipeline state a caller knows it wants (`PIPELINE_PATHS`).
+
+    THE THIRD GUARD (D022). What is about to be removed is always reported through
+    `on_warn` — silence is what made both incidents invisible. Above `max_files` or
+    `max_bytes` the whole rollback REFUSES with `RollbackRefused` and touches nothing, so
+    the operator chooses between `force=True` and fixing the classification, never between
+    losing the data and losing the data. The tracked reset is deliberately deferred until
+    after that check, so a refusal leaves the tree exactly as it was found.
     """
     if sha is None:
-        return
-    _git(root, "reset", "--hard", sha, check=False)
-    touched = changed_files(root, sha)  # includes untracked files created by the task
+        return []
     keep = keep or set()
-    for rel in touched:
-        p = Path(rel)
-        rels = rel.rstrip("/")
-        if any(
-            rels == k.rstrip("/") or rels.startswith(k.rstrip("/") + "/")
-            for k in keep
-        ):
-            continue
-        if not (root / rel).exists() and not (root / rel).is_symlink():
-            # already reset (tracked) or never existed cleanly
-            continue
-        _git(root, "clean", "-fd", "--", rel, check=False)
+    preexisting = preexisting_untracked if preexisting_untracked is not None else set()
+
+    # Decide BEFORE mutating anything. `git ls-files --others` is the same question
+    # `untracked_files` asked before the run, so the difference is the task's own output.
+    now_untracked = untracked_files(root)
+    doomed = sorted(
+        rel for rel in now_untracked
+        if rel not in preexisting and not _under(rel, keep) and not _under(rel, preexisting)
+    )
+
+    n_files, n_bytes = 0, 0
+    for rel in doomed:
+        f, b = _tree_size(root / rel)
+        n_files += f
+        n_bytes += b
+
+    if doomed and on_warn:
+        on_warn(
+            f"rollback will remove {n_files} file(s) / {n_bytes / 1_048_576:.1f} MB:\n  "
+            + "\n  ".join(doomed[:20])
+            + (f"\n  … and {len(doomed) - 20} more" if len(doomed) > 20 else "")
+        )
+
+    if not force:
+        if n_files > max_files:
+            raise RollbackRefused(
+                doomed, n_files=n_files, n_bytes=n_bytes,
+                limit=f"over the {max_files}-file limit",
+            )
+        if n_bytes > max_bytes:
+            raise RollbackRefused(
+                doomed, n_files=n_files, n_bytes=n_bytes,
+                limit=f"over the {max_bytes / 1_048_576:.0f} MB limit",
+            )
+
+    _git(root, "reset", "--hard", sha, check=False)
+    for rel in doomed:
+        _git(root, "clean", "-fdx", "--", rel, check=False)
+    return doomed
 
 
 def worktree_add(root: Path, path: Path, branch: str, *, base: str | None = None) -> None:
