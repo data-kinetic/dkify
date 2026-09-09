@@ -148,6 +148,69 @@ def test_max_size_caps_a_wave():
     assert all(len(w) <= 2 for w in g.waves(max_size=2))
 
 
+# ---------- G6: declared edges constrain waves (009 field notes) ----------
+
+def test_declared_edge_lands_the_dependency_in_an_earlier_wave():
+    """G6/FR-011, the 009 case. `graph waves` scheduled verify-before-trigger and
+    test-before-code WRONG for 009 (T008/T009 in wave 1, T007 in wave 2; T013 in wave 1,
+    T012 in wave 2) because file conflicts were the only ordering signal. A declared
+    `[needs:]` edge must pull the dependency into an earlier wave — whatever the files
+    alone would have done."""
+    g = _graph(
+        "- [ ] T007 Trigger — `trig.ts`\n"
+        "- [ ] T008 [needs:T007] Verify — `verify.ts`\n"
+    )
+    waves = [_s(w) for w in g.waves()]
+    assert waves == [["T007"], ["T008"]], f"verify-before-trigger: {waves}"
+
+    g2 = _graph(
+        "- [ ] T012 Ship — `ship.ts`\n"
+        "- [ ] T013 [needs:T012] Test — `test.ts`\n"
+    )
+    assert [_s(w) for w in g2.waves()] == [["T012"], ["T013"]], \
+        "test-before-code must follow the declared edge"
+
+
+def test_absent_declarations_leave_waves_unchanged():
+    """G6. Without `[needs:]` the wave planner must behave exactly as before — the
+    declared-edge support is additive, never a rewrite of the file-conflict heuristic."""
+    g = _graph("- [ ] T001 A — `a.ts`\n- [ ] T002 B — `b.ts`\n- [ ] T003 C — `c.ts`\n")
+    assert [_s(w) for w in g.waves()] == [["T001", "T002", "T003"]]
+
+    # Same-file writers still conflict without any declaration (the inferred half).
+    g2 = _graph("- [ ] T001 A — `a.ts`\n- [ ] T002 A too — `a.ts`\n")
+    assert [_s(w) for w in g2.waves()] == [["T001"], ["T002"]]
+
+
+def test_declared_edge_to_a_missing_task_is_a_diagnostic():
+    """G6. A declared edge to a task that is not in the feature is checked, not trusted —
+    the graph says so at build time rather than mid-wave."""
+    g = _graph("- [ ] T001 [needs:T999] A — `a.ts`\n")
+    assert any(d.code == "GRAPH-MISSING-DEP" for d in g.diagnostics)
+    assert [_s(w) for w in g.waves()] == [["T001"]]
+
+
+def test_a_declared_cycle_yields_no_wave_plan_and_a_diagnostic(tmp_path, monkeypatch):
+    """G6. A declared cycle is the one ordering that cannot be satisfied; `waves()`
+    returns [] and the diagnostic names the loop."""
+    g = _graph(
+        "- [ ] T001 [needs:T002] A — `a.ts`\n"
+        "- [ ] T002 [needs:T001] B — `b.ts`\n"
+    )
+    assert g.waves() == []
+    # parse_tasks carries the edges; the GRAPH-CYCLE diagnostic is raised at the
+    # project-level build, where the cycle detector runs over the assembled graph.
+    root = _project(
+        tmp_path, monkeypatch,
+        "- [ ] T001 [needs:T002] A — `a.ts`\n"
+        "- [ ] T002 [needs:T001] B — `b.ts`\n",
+    )
+    full = build_graph(root, feature="001-x")
+    cycle = [d for d in full.diagnostics if d.code == "GRAPH-CYCLE"]
+    assert cycle, "a declared cycle must be diagnosed"
+    assert set(_s(cycle[0].nodes)) == {"T001", "T002"}
+
+
 def test_a_cycle_produces_no_wave_plan_rather_than_a_guess():
     """Guessing an order out of a contradictory graph would be worse than refusing."""
     g = _graph(

@@ -72,3 +72,29 @@ stranded diff, run its tests, commit with Dkify identity + trailer, update the r
 - `dkify agents conformance` now runs in CI so a misdeclared adapter fails the build (87d4b45); goose session names carry the repo so concurrent pipelines are distinguishable (b1e18e3).
 
 **Tags**: rollback, clean-fd, sev1, deferred, ledger-truth, dk.auto, conformance, verify-before-done
+
+## 2026-09-08 — G1/G2/G3 fixes shipped: deferred diffs are preserved, blockers are harness-written, empty "done" is rejected
+
+**Context**: 002-conductor-finalization implemented the outcome-handling fixes D013–D018:
+`real_diff()`/`PIPELINE_PATHS` (G1), `record_blockers()` (G2), empty-done rejection (G3),
+ledger task-state injection (G4), resume/interrupt (G5), declared-edge wave tests (G6).
+
+**What happened**: (1) A deferred task with a real diff is now COMMITTED (no tick, no
+gates) — the old `test_a_blocked_task_is_deferred_not_ticked_and_not_committed` asserted
+the G1 bug and was rewritten. (2) An engine PATH gotcha: the repo's own scaffold uses
+`~/.local/bin/dkify` (a stale installed build reading older templates) on PATH while the
+editable dev install lives at `.venv/bin/dkify` — running `dkify upgrade` through the
+former reported "0 updates" and left the rendered recipes stale; the venv binary reports
+the real 18 (conductor+implement across the seven agents).
+
+**Lesson**:
+- A deferred task's completed half is committed with `(deferred)` subject + Run-Id; no
+  diff → no commit. Gates do not run against an open external blocker.
+- Blockers are written by the harness into `memory/blockers.md`, idempotent by `B\d+`;
+  the file is under `PIPELINE_PATHS` so a later red task's rollback cannot erase it.
+- "done" touching only pipeline files, or missing a declared backtick output, is
+  `rejected` before tick/commit; `[docs]` on the row whitelists doc-only completions.
+- When a repo dogfoods dkify, run `dkify upgrade`/`check` with the venv binary
+  (`.venv/bin/dkify`), not a PATH-installed one — the two can drift.
+
+**Tags**: g1, g2, g3, deferred, rejected, blockers, pipeline_paths, dogfood, verify-before-done

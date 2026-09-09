@@ -115,6 +115,14 @@ def test_dev_leaves_out_exactly_what_needs_an_external_system(catalog):
         assert name not in dev, f"{name} is in dev but has nothing to talk to"
 
 
+def test_conductor_is_registered_under_dev(catalog):
+    """FR-012. The conductor was shipped as a template (PR #49) but never registered — the
+    catalog is the declaration, so a fresh `dev` install must resolve it like any other
+    command."""
+    dev = {s.name for s in resolve(catalog, "dev")}
+    assert "dk.conductor" in dev, "dk.conductor is missing from the dev profile"
+
+
 def test_an_override_names_a_real_command(catalog):
     with pytest.raises(CatalogError, match="not a command"):
         resolve(catalog, "dev", {"add": ["dk.nonexistent"]})

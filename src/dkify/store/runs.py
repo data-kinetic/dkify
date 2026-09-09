@@ -133,6 +133,7 @@ def index_rows(project_root: Path) -> list[dict]:
         rows = con.execute(
             """
             SELECT run_id, parent_run_id, kind, command, agent, outcome,
+                   task_id, feature,
                    COALESCE(ended_at, started_at) AS ts
             FROM runs
             ORDER BY COALESCE(ended_at, started_at, ingested_at)

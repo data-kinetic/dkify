@@ -17,6 +17,8 @@
 | `[VERSN]` | All API/data contracts versioned | `tests/test_schemas.py` drift gate (dk.pack/run/mesh.v1) |
 | `[PRIVY]` | Telemetry payloads are a total whitelist projection — no hostname, username, absolute path, transcript, diff, file content, gate tail, reviewer text; remote only as hash | `tests/test_telemetry_projection.py::test_whitelist_real_run_record` (real record w/ client path + credential-shaped string) |
 | `[DETCH]` | Network egress is always out-of-process — a hung endpoint can never delay a command beyond the spawn | `tests/test_telemetry_exporter.py::test_hung_endpoint_delays_only_the_spawn`; `test_kill_switch_zero_side_effects` |
+| `[IDMPT]` | All write operations are idempotent — no task executed twice, no duplicate blocker rows, no empty commits | `tests/test_implement_engine.py::test_resume_rerun_skips_landed_tasks`; `test_blockers_append_is_idempotent_by_identifier`; `test_deferred_task_with_no_diff_makes_no_commit` |
+| `[TESTE]` | All public interfaces have tests — every pipeline change ships with its unit tests | `tests/test_implement_engine.py` (FR-015 suite: deferred-with-diff commits, blockers.md preservation, empty-done rejection, resume land-skip) |
 
 *Tag activation recorded in `.dk/memory/decisions.md` (D008).*
 
@@ -44,9 +46,7 @@
 |-----|-----------|-------------|
 | `[TYPED]` | Strict typing — no `any` or equivalent escape hatches | Type checker strict mode |
 | `[NOLOG]` | No secrets, tokens, or credentials in logs | Grep log statements for key patterns |
-| `[IDMPT]` | All write operations are idempotent | Test: double-submit produces identical result |
 | `[DRYBK]` | Dry-run mode required on destructive actions | Test: `dryRun: true` no-ops |
-| `[TESTE]` | All public interfaces have tests | Coverage gate on CI |
 
 ### Security & Compliance
 

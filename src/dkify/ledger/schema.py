@@ -22,6 +22,9 @@ RunKind = Literal["command", "phase", "task", "wave", "worker"]
 Outcome = Literal[
     "done",
     "blocked",
+    "deferred",          # deliberately stopped on an external gate; work may be half-done
+    "interrupted",       # the batch was stopped between tasks (KeyboardInterrupt)
+    "rejected",          # "done" with no real implementation — refused before tick/commit
     "gate_failed",
     "reviewer_rejected",
     "budget_halt",       # money — see the note on turn_halt
@@ -94,6 +97,10 @@ class Run:
     files_touched: list[str] = field(default_factory=list)
     gates: list[GateResult] = field(default_factory=list)
     commit_sha: str | None = None
+    #: Human-readable blocker ids/notes (B001, …). Copied from the agent's result at the
+    #: end of `run_headless`; the harness persists them to `memory/blockers.md` for a
+    #: deferred/blocked outcome (G2). Empty for anything that was not deliberately blocked.
+    blockers: list[str] = field(default_factory=list)
 
     #: Which of the four result channels answered — file | sentinel | artifacts | none.
     #: Recorded so a silent degradation to the sentinel shows up rather than passing for

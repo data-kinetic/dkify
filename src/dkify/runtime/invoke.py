@@ -194,6 +194,9 @@ def run_headless(
         run.result = {"outcome": result.outcome, "summary": result.summary,
                        "artifacts": [a.path for a in result.artifacts]}
         run.files_touched = [a.path for a in result.artifacts]
+        # G2: the agent's blockers reach the record only if we copy them — `run` was
+        # built from argv/spec before the result existed, so its blockers are still [].
+        run.blockers = list(result.blockers)
         if run.outcome != "timeout":
             run.outcome = result.outcome if result.channel != "none" else (
                 "done" if rc == 0 else "model_error"

@@ -135,6 +135,11 @@ class Ledger:
             "agent": run.agent,
             "outcome": run.outcome,
             "ts": (run.ended_at or run.started_at or utc_now()).isoformat(),
+            # Landed-query keys (G4/G5): the ledger is the record of whether a task is
+            # done/deferred/blocked, so the line-scan needs these without opening run.json.
+            # Old rows without them simply never match — a non-match, never an error.
+            "task_id": run.task_id,
+            "feature": run.feature,
         }
         self.root.mkdir(parents=True, exist_ok=True)
         existing = []

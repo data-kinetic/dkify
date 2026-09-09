@@ -84,6 +84,22 @@ what is pending and what the recent attempts did — so a task that failed three
 - **`conflict`** — a task whose work collided with something already committed
   (relevant when tasks are dispatched with parallel intent outside `swarm`).
 
+## Outcomes the engine decides
+
+- **`deferred`** — the agent stopped on an external gate (credential, live verify, human),
+  possibly with a **code half already written**. The engine preserves that half: a real
+  diff (anything outside `.dk/` pipeline state) is committed with a `(deferred)` subject
+  and the run id, the row is **not** ticked, and the agent's blockers are appended to
+  `memory/blockers.md` (idempotently, by `B\d+` id). No diff → no commit. Re-running the
+  task once the gate opens starts from the preserved half.
+- **`rejected`** — the agent reported `done` with no real implementation: only pipeline
+  files touched, or a declared output path missing. Rejected **before** any tick or
+  commit; the ledger records it, and nothing is left to undo. Documentation-only rows
+  carry the `[docs]` marker in `tasks.md` to be allowed this.
+- **`interrupted`** — the batch was stopped between tasks (Ctrl-C). The parent record is
+  finalized `interrupted`, and re-running the **same command** resumes: tasks the ledger
+  already shows landed (`done`/`deferred`/`blocked`) are skipped — tick or no tick.
+
 ## Relationship to `dkify swarm`
 
 `implement` is the single-task loop; [`swarm`](swarm.md) is the parallel, isolated-worktree
