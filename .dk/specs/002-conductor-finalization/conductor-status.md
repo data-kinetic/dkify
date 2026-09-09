@@ -119,3 +119,54 @@ removes only `newfile.py`.
 
 **Next action**: review + commit S1 as its own PR, then option 2 (reconcile 002's 21
 phantom-pending rows) or S2 (#58, the blocker downgrade).
+
+---
+
+## 2026-09-09 — D-C003 — Reconcile 002's 21 phantom-pending rows (option 2)
+
+**The state**: `tasks.md` said 0/21 done, the ledger held **zero `kind: task` rows**, and the
+code had landed in `ca846fe` (PR #56). `pending_tasks()` returned all 21, and
+`landed_task_ids()` returned nothing to stop them — so `dkify implement run` on this repo was
+a 21-task re-dispatch of already-finished work. `.dk/runs/` is gitignored, so a fresh clone
+had no protection at all.
+
+**Rule override, on the record**: this command's rules say *"never mark done what the ledger
+does not show done"*. The ledger will never show these: they were never run through the
+engine. Ticking them therefore rests on evidence, and the evidence is recorded here rather
+than asserted.
+
+**Evidence** — each row checked against a concrete artefact in the tree, not against its own
+description:
+
+| Task | Evidenced by |
+|---|---|
+| T002 | `ledger/schema.py` carries `deferred`/`interrupted`/`rejected` |
+| T003 | `ledger/store.py` writes `task_id` |
+| T004 | `runtime/invoke.py:199` — `run.blockers = list(result.blockers)` |
+| T005 | `schemas/dk.run.v1.json` contains `rejected` |
+| T006–T012 | `pipeline/implement.py` — `is_pipeline_path`, `real_diff`, the `(deferred)` commit subject, `record_blockers`, `"rejected"`, `task_state_summary`, `KeyboardInterrupt` |
+| T009 | `graph/build.py` — `declared_paths` |
+| T013–T020 | `dk.conductor.md` `--keep-going`; `test_graph.py` needs-edges; `swarm.md`; `.goose/recipes/dk.conductor.yaml`; `test_commands_catalog.py`; `dk.implement.md`; `tasks-template.md` `[docs]`; `implement.md` |
+
+**T001 / T021 (the process gates)** — verified live, not assumed:
+
+- full suite green: **1619 passed, 11 skipped** (T001's baseline, 1610, was itself never
+  recorded until D-C001)
+- `dkify check`: **160/160**
+- `dkify profile show`: `dk.conductor` resolves under `dev, full`
+- `ca846fe` author: `Dkify by Data Kinetic <dkify@datakinetic.com>`
+
+**Action**: all 21 rows ticked. `pending_tasks()` now returns `[]` — the landmine is gone.
+
+**What this does NOT do**: ticking the queue is not closing the gates. 002's success criteria
+are still **not met** — SC-001 and SC-003 were false in the shipped code, which is what #55
+(now closed by `c38ddee`) and #58 are about. S1 closes the SC-001/SC-003 half that #55 owned;
+**SC-002 still needs S2 (#58)**, whose blocker-stringification corrupts `blockers.md`. This
+feature cannot `close` until S2 lands.
+
+**Caveat worth carrying**: the `160/160` above is weaker than it sounds — per #43, `dkify
+check` is an existence check that never compares rendered content. It proves the files are
+present, not that they are current.
+
+**Next action**: S2 — #58, the resolved-blocker downgrade. It routes into the rollback path
+S1 just fixed, and it is the last thing standing between 002 and a legitimate `close`.

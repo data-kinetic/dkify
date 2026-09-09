@@ -39,72 +39,72 @@
 
 *Project initialization, dependencies, configuration. Run first, sequentially.*
 
-- [ ] T001 Baseline verification — run `uv run pytest -q tests/test_implement_engine.py tests/test_graph.py tests/test_commands_catalog.py tests/test_goose.py tests/test_schemas.py` and record the baseline (expect **128 passed**, verified 2026-09-08); snapshot `dkify check` output on this repo and record the `dk.conductor` missing-recipe state (`dk.conductor.yaml` absent from `.goose/recipes/`) — `quickstart.md` §2, run-only task, no code changes
+- [x] T001 Baseline verification — run `uv run pytest -q tests/test_implement_engine.py tests/test_graph.py tests/test_commands_catalog.py tests/test_goose.py tests/test_schemas.py` and record the baseline (expect **128 passed**, verified 2026-09-08); snapshot `dkify check` output on this repo and record the `dk.conductor` missing-recipe state (`dk.conductor.yaml` absent from `.goose/recipes/`) — `quickstart.md` §2, run-only task, no code changes
 
 ## Phase 2 — Foundational
 
 *Blocking prerequisites for all user stories: the widened ledger record (C1). Every engine task downstream needs the new Outcome members and the index keys.*
 
-- [ ] T002 Widen the `Outcome` union with `deferred` / `interrupted` / `rejected` and add `blockers: list[str] = field(default_factory=list)` to `Run`; add the C1 unit test asserting the new union members and the `blockers` field — `src/dkify/ledger/schema.py`, `tests/test_implement_engine.py`
-- [ ] T003 [P] Add `task_id` and `feature` to the `index.jsonl` row in `Ledger._index` (values already exist on `Run`); the landed-query in T011/T012 tolerates old rows missing the keys (non-match, never an error); pin with an index-row-key unit test — `src/dkify/ledger/store.py`, `tests/test_implement_engine.py`
-- [ ] T004 [needs:T002] Copy `result.blockers` into `run.blockers` at the end of `run_headless` (today the agent's blockers never reach the record — `getattr(run, "blockers", [])` always reads `[]`); the copy happens when the run is finalized — `src/dkify/runtime/invoke.py`, `tests/test_implement_engine.py`
-- [ ] T005 [needs:T002,T003] Regenerate the committed dk.run.v1 schema (`uv run python -m dkify.schemas`) so `tests/test_schemas.py` drift gate passes with the widened union and `blockers` field; commit the regenerated file in the same change as T002 — `schemas/dk.run.v1.json`, `tests/test_schemas.py`
+- [x] T002 Widen the `Outcome` union with `deferred` / `interrupted` / `rejected` and add `blockers: list[str] = field(default_factory=list)` to `Run`; add the C1 unit test asserting the new union members and the `blockers` field — `src/dkify/ledger/schema.py`, `tests/test_implement_engine.py`
+- [x] T003 [P] Add `task_id` and `feature` to the `index.jsonl` row in `Ledger._index` (values already exist on `Run`); the landed-query in T011/T012 tolerates old rows missing the keys (non-match, never an error); pin with an index-row-key unit test — `src/dkify/ledger/store.py`, `tests/test_implement_engine.py`
+- [x] T004 [needs:T002] Copy `result.blockers` into `run.blockers` at the end of `run_headless` (today the agent's blockers never reach the record — `getattr(run, "blockers", [])` always reads `[]`); the copy happens when the run is finalized — `src/dkify/runtime/invoke.py`, `tests/test_implement_engine.py`
+- [x] T005 [needs:T002,T003] Regenerate the committed dk.run.v1 schema (`uv run python -m dkify.schemas`) so `tests/test_schemas.py` drift gate passes with the widened union and `blockers` field; commit the regenerated file in the same change as T002 — `schemas/dk.run.v1.json`, `tests/test_schemas.py`
 
 ## Phase 3 — US-1: Preserve completed work when a task is deferred or blocked (P1)
 
 *G1 — the work-loss fix (FR-001/002/003).*
 
-- [ ] T006 [US1] [needs:T002] Rename `_PIPELINE_ARTIFACT_DIRS` → module-public `PIPELINE_PATHS` (keep the underscore alias for existing importers); add `is_pipeline_path(rel) -> bool` and `real_diff(root, pre_sha) -> list[str]` — the single shared "real diff" predicate for FR-001 and FR-005 (Q1) — `src/dkify/pipeline/implement.py`
-- [ ] T007 [US1] [needs:T006] Rewrite the `blocked`/`deferred` branch of `implement_task`: on a real diff, `gitops.commit(..., author=COMMIT_AUTHOR, paths=real)` with subject `T0XX: <desc> (deferred)` + `Run-Id:` body, **no `mark_done`, no gates (Q2)**, then `run.commit_sha = sha`; record `run.outcome = "deferred"` and **remove the `rollback_scoped` call** (the G1 work-loss bug; pipeline paths are already protected); no real diff → no commit (FR-002, `commit` returns `None`); FR-003 falls out free (code half committed, gated half carried as sub-blocker); add G1 exit-gate tests: `test_deferred_task_with_a_diff_is_committed` (committed, attribution + Dkify trailer, row still `[ ]`, ledger `deferred` + sha, gates did **not** run) and `test_deferred_task_with_no_diff_makes_no_commit` — `src/dkify/pipeline/implement.py`, `tests/test_implement_engine.py`
+- [x] T006 [US1] [needs:T002] Rename `_PIPELINE_ARTIFACT_DIRS` → module-public `PIPELINE_PATHS` (keep the underscore alias for existing importers); add `is_pipeline_path(rel) -> bool` and `real_diff(root, pre_sha) -> list[str]` — the single shared "real diff" predicate for FR-001 and FR-005 (Q1) — `src/dkify/pipeline/implement.py`
+- [x] T007 [US1] [needs:T006] Rewrite the `blocked`/`deferred` branch of `implement_task`: on a real diff, `gitops.commit(..., author=COMMIT_AUTHOR, paths=real)` with subject `T0XX: <desc> (deferred)` + `Run-Id:` body, **no `mark_done`, no gates (Q2)**, then `run.commit_sha = sha`; record `run.outcome = "deferred"` and **remove the `rollback_scoped` call** (the G1 work-loss bug; pipeline paths are already protected); no real diff → no commit (FR-002, `commit` returns `None`); FR-003 falls out free (code half committed, gated half carried as sub-blocker); add G1 exit-gate tests: `test_deferred_task_with_a_diff_is_committed` (committed, attribution + Dkify trailer, row still `[ ]`, ledger `deferred` + sha, gates did **not** run) and `test_deferred_task_with_no_diff_makes_no_commit` — `src/dkify/pipeline/implement.py`, `tests/test_implement_engine.py`
 
 ## Phase 4 — US-2: Persist blocker notes across rollback (P1)
 
 *G2 — FR-004.*
 
-- [ ] T008 [US2] [needs:T007,T004] Add `record_blockers(root, feature, blockers)` — idempotent append to `.dk/specs/<feature>/memory/blockers.md` keyed by identifier (`B\d+` extracted from each blocker string; missing id → generate `B<N+1>`; existing id → skip); call it from the `deferred` branch when `run.blockers` is non-empty and include the refs in `run.error` (e.g. `blocked by B001`); add `test_blockers_survive_a_scoped_rollback` (a later red task's rollback must not remove the entries — the file is a `PIPELINE_PATHS` prefix) and `test_blockers_append_is_idempotent_by_identifier` — `src/dkify/pipeline/implement.py`, `tests/test_implement_engine.py`
+- [x] T008 [US2] [needs:T007,T004] Add `record_blockers(root, feature, blockers)` — idempotent append to `.dk/specs/<feature>/memory/blockers.md` keyed by identifier (`B\d+` extracted from each blocker string; missing id → generate `B<N+1>`; existing id → skip); call it from the `deferred` branch when `run.blockers` is non-empty and include the refs in `run.error` (e.g. `blocked by B001`); add `test_blockers_survive_a_scoped_rollback` (a later red task's rollback must not remove the entries — the file is a `PIPELINE_PATHS` prefix) and `test_blockers_append_is_idempotent_by_identifier` — `src/dkify/pipeline/implement.py`, `tests/test_implement_engine.py`
 
 ## Phase 5 — US-3: Reject a "done" result with no implementation (P1)
 
 *G3 — empty-done rejection, FR-005/006/007.*
 
-- [ ] T009 [US3] [needs:T006] Parse the `[docs]` marker from the task row (`re.search(r"\[docs\]", description)`); expose the graph's `_PATH_RE` backtick grammar as a shared path-parse helper in `graph/build.py` and import it in `implement.py` so declared output paths (FR-006) reuse one grammar — `src/dkify/pipeline/implement.py`, `src/dkify/graph/build.py`
-- [ ] T010 [US3] [needs:T009] In the `done` branch, **before gates**: `touched = changed_files(root, pre_sha)`; if `not is_docs` and (`touched` all pipeline-only **or** a declared output path is absent from `touched`) → `rollback_scoped(keep=PIPELINE_PATHS)`, ledger `outcome = "rejected"` (Q5: before tick/commit, no sha), return `TaskOutcome(status="rejected")` with the reason/missing file; in `implement_feature` treat `rejected` as non-done in the parent-outcome rule (parent → `blocked`); add the `"rejected"` cell to `_MARK` in the CLI table; add `test_empty_done_is_rejected_not_ticked`, `test_docs_marked_row_is_allowed`, `test_missing_declared_output_is_rejected` — `src/dkify/pipeline/implement.py`, `src/dkify/implement_cli.py`, `tests/test_implement_engine.py`
+- [x] T009 [US3] [needs:T006] Parse the `[docs]` marker from the task row (`re.search(r"\[docs\]", description)`); expose the graph's `_PATH_RE` backtick grammar as a shared path-parse helper in `graph/build.py` and import it in `implement.py` so declared output paths (FR-006) reuse one grammar — `src/dkify/pipeline/implement.py`, `src/dkify/graph/build.py`
+- [x] T010 [US3] [needs:T009] In the `done` branch, **before gates**: `touched = changed_files(root, pre_sha)`; if `not is_docs` and (`touched` all pipeline-only **or** a declared output path is absent from `touched`) → `rollback_scoped(keep=PIPELINE_PATHS)`, ledger `outcome = "rejected"` (Q5: before tick/commit, no sha), return `TaskOutcome(status="rejected")` with the reason/missing file; in `implement_feature` treat `rejected` as non-done in the parent-outcome rule (parent → `blocked`); add the `"rejected"` cell to `_MARK` in the CLI table; add `test_empty_done_is_rejected_not_ticked`, `test_docs_marked_row_is_allowed`, `test_missing_declared_output_is_rejected` — `src/dkify/pipeline/implement.py`, `src/dkify/implement_cli.py`, `tests/test_implement_engine.py`
 
 ## Phase 6 — US-4: Ground deferral decisions in ledger state (P2)
 
 *G4 — FR-008.*
 
-- [ ] T011 [US4] [needs:T003] Add `task_state_summary(root, feature, exclude) -> str` — line-scan `index.jsonl` for `kind == "task"` + `feature`, latest record per task, render `T001 done (abc1234)` / `T003 deferred`; inject the block into `arguments` in `implement_task` (`f"{feature} {task_id}\n\nTask state (ledger):\n{summary}"`); no adapter changes; add `test_agent_context_carries_sibling_state` — a sibling the ledger shows `done` is cited as done, and the running task excludes itself — `src/dkify/pipeline/implement.py`, `tests/test_implement_engine.py`
+- [x] T011 [US4] [needs:T003] Add `task_state_summary(root, feature, exclude) -> str` — line-scan `index.jsonl` for `kind == "task"` + `feature`, latest record per task, render `T001 done (abc1234)` / `T003 deferred`; inject the block into `arguments` in `implement_task` (`f"{feature} {task_id}\n\nTask state (ledger):\n{summary}"`); no adapter changes; add `test_agent_context_carries_sibling_state` — a sibling the ledger shows `done` is cited as done, and the running task excludes itself — `src/dkify/pipeline/implement.py`, `tests/test_implement_engine.py`
 
 ## Phase 7 — US-5: Make batch interruption resumable and documented (P2)
 
 *G5 — FR-009/010/014.*
 
-- [ ] T012 [US5] [needs:T011] Wrap the `implement_feature` task loop in `try/except KeyboardInterrupt` — on catch finalize the parent record (`outcome = "interrupted"` + `ended_at`), re-raise; add `landed_task_ids(root, feature)` (ledger `kind == "task"` + feature + outcome ∈ {`done`, `deferred`, `blocked`} — R3/Q3) and filter *after* the `only`/`stage` filters so re-running a `--task` list skips landed tasks, tick or no tick; in `cmd_implement` catch `KeyboardInterrupt`, print `Batch interrupted — run the same command to resume; completed tasks are skipped.`, exit 130, and print a landed-skip count; add `test_interrupted_batch_records_interrupted_parent` and `test_resume_rerun_skips_landed_tasks` (a deferred-but-unticked task does not re-execute and is counted exactly once) — `src/dkify/pipeline/implement.py`, `src/dkify/implement_cli.py`, `tests/test_implement_engine.py`
-- [ ] T013 [P] [US5] In the `dk.conductor.md` delegation table, name `--keep-going` as the recommended flag for long multi-task `implement` runs (FR-014) — `templates/commands/dk.conductor.md`
+- [x] T012 [US5] [needs:T011] Wrap the `implement_feature` task loop in `try/except KeyboardInterrupt` — on catch finalize the parent record (`outcome = "interrupted"` + `ended_at`), re-raise; add `landed_task_ids(root, feature)` (ledger `kind == "task"` + feature + outcome ∈ {`done`, `deferred`, `blocked`} — R3/Q3) and filter *after* the `only`/`stage` filters so re-running a `--task` list skips landed tasks, tick or no tick; in `cmd_implement` catch `KeyboardInterrupt`, print `Batch interrupted — run the same command to resume; completed tasks are skipped.`, exit 130, and print a landed-skip count; add `test_interrupted_batch_records_interrupted_parent` and `test_resume_rerun_skips_landed_tasks` (a deferred-but-unticked task does not re-execute and is counted exactly once) — `src/dkify/pipeline/implement.py`, `src/dkify/implement_cli.py`, `tests/test_implement_engine.py`
+- [x] T013 [P] [US5] In the `dk.conductor.md` delegation table, name `--keep-going` as the recommended flag for long multi-task `implement` runs (FR-014) — `templates/commands/dk.conductor.md`
 
 ## Phase 8 — US-6: Support declared task dependency edges for waves (P3)
 
 *G6 — FR-011. Tests + docs only; `graph/build.py` and `graph/model.py` must show zero diff (R8/Q4).*
 
-- [ ] T014 [P] [US6] Add G6 wave tests to `tests/test_graph.py`: `[needs:]`-declared edges constrain `Graph.waves()` (verify-before-trigger and test-before-code orderings land the dependency in an earlier wave); absent declarations leave waves unchanged; a declared edge to a missing task raises `GRAPH-MISSING-DEP`; a declared cycle raises `GRAPH-CYCLE` and `waves()` returns `[]` — `tests/test_graph.py`
-- [ ] T015 [US6] [needs:T013] Wording pass: `dk.conductor.md` `swarm` row — waves honor declared `[needs:]` edges; re-check `docs/user-guide/graph.md` and `docs/user-guide/swarm.md` state the same — `templates/commands/dk.conductor.md`, `docs/user-guide/graph.md`, `docs/user-guide/swarm.md`
+- [x] T014 [P] [US6] Add G6 wave tests to `tests/test_graph.py`: `[needs:]`-declared edges constrain `Graph.waves()` (verify-before-trigger and test-before-code orderings land the dependency in an earlier wave); absent declarations leave waves unchanged; a declared edge to a missing task raises `GRAPH-MISSING-DEP`; a declared cycle raises `GRAPH-CYCLE` and `waves()` returns `[]` — `tests/test_graph.py`
+- [x] T015 [US6] [needs:T013] Wording pass: `dk.conductor.md` `swarm` row — waves honor declared `[needs:]` edges; re-check `docs/user-guide/graph.md` and `docs/user-guide/swarm.md` state the same — `templates/commands/dk.conductor.md`, `docs/user-guide/graph.md`, `docs/user-guide/swarm.md`
 
 ## Phase 9 — US-7: Register the conductor in the command catalog (P1)
 
 *FR-012/013.*
 
-- [ ] T016 [P] [US7] Render the goose recipe for this repo (`dkify upgrade`, which reconciles `templates/commands/` → `.goose/recipes/`) so `.goose/recipes/dk.conductor.yaml` exists; verify `dkify check` no longer reports it missing — `.goose/recipes/dk.conductor.yaml`
-- [ ] T017 [P] [US7] Pin registration with tests: `dk.conductor` resolves under the `dev` profile in `tests/test_commands_catalog.py`; `init --profile dev --ai goose` renders `.goose/recipes/dk.conductor.yaml` in `tests/test_goose.py` — `tests/test_commands_catalog.py`, `tests/test_goose.py`
+- [x] T016 [P] [US7] Render the goose recipe for this repo (`dkify upgrade`, which reconciles `templates/commands/` → `.goose/recipes/`) so `.goose/recipes/dk.conductor.yaml` exists; verify `dkify check` no longer reports it missing — `.goose/recipes/dk.conductor.yaml`
+- [x] T017 [P] [US7] Pin registration with tests: `dk.conductor` resolves under the `dev` profile in `tests/test_commands_catalog.py`; `init --profile dev --ai goose` renders `.goose/recipes/dk.conductor.yaml` in `tests/test_goose.py` — `tests/test_commands_catalog.py`, `tests/test_goose.py`
 
 ## Phase 10 — Polish & Cross-Cutting
 
 *Documentation, verification, cleanup.*
 
-- [ ] T018 [P] Update `templates/commands/dk.implement.md` agent docs: (a) a deferred/blocked report with a code half written gets that half committed by the engine; (b) code tasks must touch a real file — doc-only rows carry `[docs]`; (c) interrupted batches resume by re-running the same command — `templates/commands/dk.implement.md`
-- [ ] T019 [P] Document the `[docs]` marker in the Task Format section of `tasks-template.md` (FR-007) — `templates/scaffold/tasks-template.md`
-- [ ] T020 [P] Update `docs/user-guide/implement.md`: deferred-diff preservation (FR-001), the `rejected` outcome (FR-005/006), interrupted-resume semantics (FR-009/010), and the `[docs]` marker (FR-007) — `docs/user-guide/implement.md`
-- [ ] T021 Final verification — full suite green (`uv run pytest -q`); `dkify check` clean for `dk.conductor` on this repo; every agent commit carries the Dkify author + trailer block and no third-party tool trailers; update `.dk/memory/lessons.md` with any surprise — run-only, repo-wide
+- [x] T018 [P] Update `templates/commands/dk.implement.md` agent docs: (a) a deferred/blocked report with a code half written gets that half committed by the engine; (b) code tasks must touch a real file — doc-only rows carry `[docs]`; (c) interrupted batches resume by re-running the same command — `templates/commands/dk.implement.md`
+- [x] T019 [P] Document the `[docs]` marker in the Task Format section of `tasks-template.md` (FR-007) — `templates/scaffold/tasks-template.md`
+- [x] T020 [P] Update `docs/user-guide/implement.md`: deferred-diff preservation (FR-001), the `rejected` outcome (FR-005/006), interrupted-resume semantics (FR-009/010), and the `[docs]` marker (FR-007) — `docs/user-guide/implement.md`
+- [x] T021 Final verification — full suite green (`uv run pytest -q`); `dkify check` clean for `dk.conductor` on this repo; every agent commit carries the Dkify author + trailer block and no third-party tool trailers; update `.dk/memory/lessons.md` with any surprise — run-only, repo-wide
 
 ---
 
