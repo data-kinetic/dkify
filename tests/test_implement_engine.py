@@ -801,3 +801,174 @@ def test_resume_rerun_skips_landed_tasks(project):
     )
     assert skipped == ["T002"], f"resume re-executed a landed task: {agent.calls}"
     assert agent.calls == [], f"a landed task was re-executed: {agent.calls}"
+
+
+# ---------- #55: a rollback must touch ONLY what the task itself created ----------
+#
+# `rollback_scoped` was the FIX for the feature-002 SEV-1 and carried the same defect: it
+# derived "the task's files" from `changed_files(root, sha)` computed AFTER the reset, at
+# which point `git add -N .` marks every untracked file in the tree as new. A year-old
+# directory was indistinguishable from one written a minute ago, so an unrelated failing
+# task deleted an 8.6GB evidence corpus and a whole untracked `.claude/` tree.
+
+
+def _untracked(project, rel: str, content: str = "x") -> Path:
+    p = Path(project) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content)
+    return p
+
+
+def test_rollback_preserves_preexisting_untracked_files(project):
+    """#55. Files that were untracked BEFORE the task are never the task's to delete."""
+    pre_sha = gitops.head_sha(project)
+    corpus = _untracked(project, "_data/evidence.csv", "8GB of evidence")
+    skill = _untracked(project, "_notes/keep.md")
+    before = gitops.untracked_files(project)
+
+    mine = _untracked(project, "src/created_by_task.txt")
+
+    removed = gitops.rollback_scoped(
+        project, pre_sha, keep=set(), preexisting_untracked=before
+    )
+
+    assert corpus.exists(), "a pre-existing untracked file was deleted by an unrelated task"
+    assert skill.exists()
+    assert not mine.exists(), "the task's own file should still be rolled back"
+    assert removed == ["src/created_by_task.txt"]
+
+
+def test_rollback_without_a_snapshot_is_the_old_unsafe_behaviour(project):
+    """The guard is the snapshot, not the keep-list: omitting it means 'nothing pre-existed'."""
+    pre_sha = gitops.head_sha(project)
+    stray = _untracked(project, "_data/stray.txt")
+
+    gitops.rollback_scoped(project, pre_sha, keep=set(), preexisting_untracked=set())
+
+    assert not stray.exists()
+
+
+def test_deferred_commit_excludes_preexisting_untracked_files(project):
+    """#55 defect 1. A deferred task must not `git add` an unrelated untracked corpus."""
+    from dkify.pipeline.implement import real_diff
+
+    pre_sha = gitops.head_sha(project)
+    _untracked(project, "_data/evidence.csv", "8GB")
+    before = gitops.untracked_files(project)
+    _untracked(project, "src/real_work.py", "print(1)")
+
+    assert real_diff(project, pre_sha, before) == ["src/real_work.py"]
+    assert "_data/evidence.csv" in real_diff(project, pre_sha, set()), (
+        "guard test: without the snapshot the corpus is wrongly claimed as the task's work"
+    )
+
+
+def test_empty_done_is_rejected_despite_preexisting_untracked_files(project):
+    """#55 defect 2. A stray untracked file must not defeat G3's empty-`done` rejection.
+
+    Isolating the `not real` branch takes care: a row that DECLARES a path is rejected by
+    the `missing` branch instead, which hides the bug. So this uses a row with no declared
+    path, and commits the tree first, leaving the stray file as the only non-pipeline
+    entry in the diff — exactly the shape that used to make an empty `done` look real.
+    """
+    _gates(project, "true")
+    (Path(project) / ".dk" / "specs" / "001-x" / "tasks.md").write_text(
+        "- [ ] T009 Refactor the thing, no declared output\n"
+    )
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "clean"], cwd=project, capture_output=True)
+
+    _untracked(project, "_data/stray.csv", "unrelated")
+
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T009"],
+        invoke=FakeAgent(outcome="done"),  # writes NOTHING
+    )
+
+    assert outcomes[0].status == "rejected", (
+        "an agent that wrote nothing was accepted because an unrelated file was untracked"
+    )
+
+
+def test_files_touched_excludes_preexisting_untracked_files(project):
+    """#55 defect 3. The ledger must not attribute unrelated files to the task."""
+    _gates(project, "true")
+    _untracked(project, "_data/stray.csv", "unrelated")
+
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent(writes={"src/a.txt": "hello"}, outcome="done"),
+    )
+
+    assert outcomes[0].status == "done"
+    row = Ledger(project).load(outcomes[0].run_id) or {}
+    assert "_data/stray.csv" not in (row.get("files_touched") or [])
+
+
+# ---------- D022: warn always, refuse above the threshold ----------
+
+
+def test_oversized_rollback_refuses_without_force(project):
+    """D022. Above the limit the rollback refuses and leaves the tree EXACTLY as it was."""
+    pre_sha = gitops.head_sha(project)
+    before = gitops.untracked_files(project)
+    for i in range(5):
+        _untracked(project, f"build/out{i}.bin", "x" * 10)
+
+    warned: list[str] = []
+    with pytest.raises(gitops.RollbackRefused) as exc:
+        gitops.rollback_scoped(
+            project, pre_sha, keep=set(), preexisting_untracked=before,
+            max_files=3, on_warn=warned.append,
+        )
+
+    assert exc.value.n_files == 5
+    assert all((Path(project) / f"build/out{i}.bin").exists() for i in range(5)), (
+        "a refused rollback must not delete anything"
+    )
+    assert warned, "the set about to be removed is always reported"
+
+
+def test_oversized_rollback_proceeds_with_force(project):
+    """D022. `force` is the deliberate override, and it does delete."""
+    pre_sha = gitops.head_sha(project)
+    before = gitops.untracked_files(project)
+    for i in range(5):
+        _untracked(project, f"build/out{i}.bin", "x" * 10)
+
+    removed = gitops.rollback_scoped(
+        project, pre_sha, keep=set(), preexisting_untracked=before,
+        max_files=3, force=True,
+    )
+
+    assert len(removed) == 5
+    assert not (Path(project) / "build/out0.bin").exists()
+
+
+def test_protected_paths_survive_even_when_the_task_created_them(project):
+    """D022's secondary guard: a project can name a path that is never cleaned."""
+    pre_sha = gitops.head_sha(project)
+    before = gitops.untracked_files(project)
+    _untracked(project, "_corpus/big.csv", "data")
+
+    gitops.rollback_scoped(
+        project, pre_sha, keep={"_corpus/"}, preexisting_untracked=before,
+    )
+
+    assert (Path(project) / "_corpus/big.csv").exists()
+
+
+def test_rollback_limits_read_from_config(project):
+    """The thresholds are project-overridable, per D022."""
+    from dkify.config import read_config, write_config
+    from dkify.pipeline.implement import rollback_limits
+
+    assert rollback_limits(project)["max_files"] == gitops.DEFAULT_MAX_CLEAN_FILES
+
+    cfg = read_config(project)
+    cfg["rollback"] = {"max_files": 7, "protected_paths": ["_corpus/"]}
+    write_config(project, cfg)
+
+    limits = rollback_limits(project)
+    assert limits["max_files"] == 7
+    assert limits["protected_paths"] == {"_corpus/"}

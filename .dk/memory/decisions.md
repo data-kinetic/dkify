@@ -267,4 +267,114 @@ committed; the own-work files travel on `wip/scaffold-own-work`.
 feature next to the install files.
 **Tags**: `[GITOP]`, `[VERSN]`
 
-<!-- Next ID: D021 -->
+## D021 — A blocker with no parseable status is ACTIVE (2026-09-09)
+
+**Context**: `runtime/result.py:118` downgraded `done` → `blocked` whenever the `blockers`
+array was non-empty, discarding verified work from agents that documented a blocker they
+had resolved themselves (dkify#58, hit twice in one run). Separately, `str(b)` stringified
+structured blockers into a Python dict repr, destroying the `status` field before anything
+could read it.
+**Decision**: Parse structured blockers before stringifying; downgrade only when at least
+one blocker is ACTIVE. A blocker reported as a bare string carries no status and is treated
+as **active**. Resolved blockers are still recorded to `blockers.md` for provenance.
+**Rationale**: The conservative reading keeps the anti-rubber-stamping guard the original
+code was written for, and changes nothing for agents reporting prose blockers today. The
+cost is that an agent must use the structured form with `"status": "Resolved"` to keep its
+`done` — documented in the agent-facing reporting template rather than left to be
+discovered.
+**Tags**: `[ZVAL]`, `[TESTE]`
+
+## D022 — Rollback warns always, refuses above a threshold, `--force-rollback` overrides (2026-09-09)
+
+**Context**: dkify#55. `rollback_scoped` — itself the fix for the feature-002 SEV-1 —
+deletes every pre-existing untracked file, because `changed_files(root, sha)` runs after
+`reset --hard` and cannot distinguish task-created from pre-existing. Reproduced: an
+untracked data dir and the whole `.claude/` tree deleted by an unrelated task's rollback.
+The same mis-scoped set also feeds the deferred commit (committing unrelated files), the
+empty-`done` rejection (defeating it), and `run.files_touched`.
+**Decision**: Primary fix is a pre-dispatch snapshot of the untracked set, taken beside
+`pre_sha`, scoping the rollback, `real_diff` and `files_touched`. PLUS a second independent
+guard: always print the set about to be deleted; above 100 files or 100 MB (config-
+overridable) refuse, leave the tree untouched, record `failed`, and name the ways forward
+(`--force-rollback`, or `protected_paths:`/`.gitignore`). `rollback_to` is quarantined.
+**Rationale**: This bug class has now recurred twice through two different mechanisms, so
+one mechanism is not enough. Refusal leaves work recoverable; deletion does not. Rejected
+`git stash -u` as the primary (a stash also captures pre-existing untracked state, and a
+failed `pop` on a later task is a worse state than a scoped clean).
+**Tags**: `[GITOP]`, `[TESTE]`
+
+## D023 — `dkify implement` gets a real reviewer, built on the agent runtime (2026-09-09)
+
+**Context**: dkify#57 item 4 reported `--allow-self-review` as documented-but-absent.
+Review found more: `dkify implement run` never reads the `reviewer:` block of `gates.yaml`
+at all (`load_gates` parses only `gates:`), so there is no reviewer on the interactive path
+and the config key is inert on every project.
+**Decision**: Build the reviewer rather than correct the docs down. It dispatches a
+`dk.review` command body through the EXISTING headless agent runtime (`run_headless` +
+`result_schema`), NOT through dkd's provider SDK registry. `[FAMLY]` on this path means the
+reviewer **agent** must differ from the implementer agent — the agent is the family, since
+`.dk/models.yaml` has no family field and each agent is a different vendor's CLI. The
+candidate set is the project's own `ai:` list in `.dk/config.yaml`: explicit
+`--reviewer <agent>` / `reviewer.agent:` wins (an agent absent from `ai:` is an error, not a
+silent fallback), otherwise auto-pick from `ai:` excluding the implementer and preferring one
+whose CLI is actually installed (`shutil.which(cli_binary)`, the probe `dkify agents` uses).
+Verdict shape is deliberately identical to dkd's `ReviewerVerdict`. Reviewer unavailability is
+NOT rejection and must not roll back. `reviewer.enabled` ships `false` (opt-in). Tracked as
+dkify#62, split out of #57 so a five-part bug report is not held open behind a feature.
+Scheduled last, own PR, `/dk.specify` first.
+**Rationale**: Reusing the agent runtime avoids giving dkify a hard dependency on provider
+API keys and SDKs — precisely what the distributor exists to contain and what is off by
+default. One verdict shape, not two, so the leaderboard and store read both without
+branching. Selecting from `ai:` means the reviewer is always an agent the project has already
+chosen and configured, and the installed-CLI preference avoids turning every task into a
+`reviewer_unavailable` on a project that lists an agent it has not installed (the exact
+situation in dkify#57 item 5). `false` by default because shipping it `true` would silently
+double every upgraded project's per-task cost. The docs correction still ships in the interim
+so no release carries a knowingly false statement.
+**Tags**: `[FAMLY]`, `[SPEND]`, `[VERSN]`
+
+## D024 — Stale rendered command bodies fail `dkify check` immediately (2026-09-09)
+
+**Context**: dkify#43 — six commands materially diverged between `.dk/commands/` and
+`.claude/skills/` in a live project while `dkify check` reported 91/91. Cause: `check.py:213`
+is an existence check (`cmd_path.is_file()`) that never reads the file. `doctor` does compare
+content, but a file with no manifest entry classifies as `UNTRACKED` and is reported at
+`info` — exactly the pre-manifest projects most likely to be stale.
+**Decision**: `dkify check` renders the expected body and compares bytes, reporting
+`OK`/`MISSING`/`STALE`, with `STALE` failing the exit code from the first release — no grace
+period. The `UNTRACKED` doctor finding is raised to `warn` for agent command surfaces. The
+remedy (`dkify upgrade`, not `--adopt`) must appear in the failure text.
+**Rationale**: A warning that does not fail is exactly what let six commands diverge
+unnoticed. Accepted cost: this breaks CI on upgrade for projects carrying drift, which is
+most of them — so the release notes lead with it. Rejected rendering skills as pointers to
+the canonical body for now: each agent CLI loads its own file automatically, and a pointer
+trades a certainty for a hope (the same argument `CLAUDE.md` makes for the per-agent copies).
+**Tags**: `[VERSN]`, `[TESTE]`
+
+## D025 — A gate that cannot run is an environment fault, not a code fault (2026-09-09)
+
+**Context**: `/dk.conductor status` on this repo found `.dk/.venv` absent while the only gate
+in `.dk/gates.yaml` resolves through `${DK_VENV:-.dk/.venv}/bin/pytest`. The shell exits 127,
+`passed()` scores it red, and `rollback_scoped` discards the task's work — every task,
+unconditionally. `gates.EXIT_NOT_FOUND` was added for exactly this distinction (#38) but is
+consulted only in `swarm.py:235`, and only to append a message; `implement.py` never consults
+it. Separately, `doctor` checks `.dk/.venv` only inside the `installed_packs` loop, so a
+`packs: []` project is checked by nothing — while `DK034` already ships the right pattern
+(warn + `--bootstrap`) for the distributor's optional venv.
+**Decision**: A gate that cannot run never rolls back work. On `EXIT_NOT_FOUND` record a
+distinct outcome, leave the tree alone, do not tick. Preflight every gate's tool before the
+first dispatch so the spend never happens. Trigger the doctor finding on "do this project's
+gates reference `DK_VENV`?", not on whether packs are installed. Offer provisioning rather
+than reporting failure — prompting on a first run, and running `doctor` instead when the
+ledger shows gates were previously green (a regression, not an unprovisioned project).
+Provisioning installs packages: prompt interactively, explicit `--provision` otherwise, never
+silent. Tracked as dkify#63.
+**Rationale**: Deleting an agent's correct work because a *checker* was missing is the same
+class of harm as D021/D022 — it is an SC-001 violation with a different trigger. The ledger
+already stores per-run gate results, so first-run and regression are distinguishable without
+new state, and they deserve different answers: do not offer to build something that used to
+exist. dkify had already reasoned its way to provision-on-demand for the distributor; this
+applies it to the venv its own gates depend on.
+**Tags**: `[GITOP]`, `[TESTE]`, `[SPEND]`
+
+<!-- Next ID: D026 -->
