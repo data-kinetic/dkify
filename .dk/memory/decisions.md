@@ -250,4 +250,21 @@ remain. Distributor `routes.planner` + `--plan-first` then cheaper workers; week
 No new runtime deps (stdlib sqlite3 + http.server).
 **Tags**: `[PRIVY]`, `[TESTE]`, `[VERSN]`
 
-<!-- Next ID: D020 -->
+## D020 — Scaffold/install commits are clean-scoped; own-work is excluded to its own branch (2026-09-09)
+
+**Context**: After the store (#53) and conductor-outcome (#56) PRs, the working tree still
+carried unrelated in-flight work (`setup-runtime.sh` python-floor fix, telemetry
+`.gitignore` hunks, the `dk.state` plan) alongside genuine scaffold bookkeeping (an
+untracked generated `Makefile`, `uv.lock`, a config `version` bump, and a re-rendered
+manifest). Mixing them made the scaffold commit unreproducible and left `git status` dirty.
+**Decision**: Scaffold/install commits contain ONLY the files dkify owns. Unrelated
+own-work is moved to a `wip/` branch and never mixed in; the exclusion is now a standing
+principle (`.dk/memory/principles.md` Rule 7). The generated root `Makefile` (manifest
+records it as `generated`) and the in-sync `uv.lock` are part of the install state and are
+committed; the own-work files travel on `wip/scaffold-own-work`.
+**Rationale**: A scaffold commit anyone can re-apply from a clean clone, and a clean
+`git status` on main, are worth more than a commit that happens to sweep up a half-finished
+feature next to the install files.
+**Tags**: `[GITOP]`, `[VERSN]`
+
+<!-- Next ID: D021 -->
