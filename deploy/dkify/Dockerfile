@@ -45,6 +45,17 @@ RUN apt-get update \
 COPY --from=build /out /dkify/dist
 RUN pip install --no-cache-dir /dkify/dist/*.whl
 
+# Drop perl from the runtime (same fix as the Gladys image, DA-8/FR-020). The base
+# python:3.12-slim carries perl-base + perl-modules-5.40 with three CRITICAL OS-package CVEs
+# (CVE-2026-13221, CVE-2026-42496 fix_deferred, CVE-2026-8376), so Trivy fails the build on
+# CRITICAL before push. dkify is a Python CLI; it never executes perl. Removing a
+# Priority: required package needs --allow-remove-essential; safe because nothing the runner
+# does invokes perl. Verified against the built image: `dkify --version` and the wheel install
+# both still work, and Trivy exits clean at CRITICAL.
+RUN apt-get remove -y --allow-remove-essential perl-base perl-modules-5.40 \
+ && apt-get autoremove -y \
+ && rm -rf /var/lib/apt/lists/*
+
 # The wheel depot, for a host that wants the same pinned bits pip-installed into its venv.
 # Verify the CLI is the sealed one.
 RUN dkify --version
