@@ -16,6 +16,7 @@ Mirrors the structural pattern of `dkify/mesh.py` and `dkify/distributor.py`.
 from __future__ import annotations
 
 import os
+import stat
 import re
 import secrets
 import shutil
@@ -86,8 +87,17 @@ def read_state() -> dict:
 
 
 def write_state(state: dict) -> None:
+    """Persist the services state, and make sure it is not group- or world-readable.
+
+    `chmod` after the write rather than trusting the umask, exactly as `auth.save()` does
+    and for the same reason. This file is not only bookkeeping: `provision` stores the
+    generated Postgres role password here in cleartext under `provisioned[...]`, and a
+    permissive umask — common on a developer machine — left it 0644.
+    """
     services_dir().mkdir(parents=True, exist_ok=True)
-    _state_path().write_text(yaml.dump(state, default_flow_style=False, sort_keys=False))
+    path = _state_path()
+    path.write_text(yaml.dump(state, default_flow_style=False, sort_keys=False))
+    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
 
 
 def _compose_env(state: dict) -> dict:

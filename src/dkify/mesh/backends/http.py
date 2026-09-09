@@ -24,6 +24,7 @@ import uuid
 from datetime import date
 from pathlib import Path
 
+from dkify import __version__
 from dkify.mesh.backends.base import (
     MeshConflict,
     MeshForbidden,
@@ -46,6 +47,10 @@ from dkify.mesh.records import (
 CONNECT_TIMEOUT_S = 10
 CACHE_REL = ".dk/mesh-cache"
 QUEUE_REL = ".dk/mesh-queue"
+
+#: Carbon's edge (and Clerk's) 401s Python's default `Python-urllib/…`
+#: User-Agent as a banned client signature. curl with the same bearer gets 200.
+USER_AGENT = f"dkify/{__version__}"
 
 
 class HttpBackend:
@@ -89,6 +94,7 @@ class HttpBackend:
         idempotency_key: str | None = None,
     ):
         request = urllib.request.Request(self._url(path, params), method=method)
+        request.add_header("User-Agent", USER_AGENT)
         request.add_header("Authorization", f"Bearer {self.token}")
         request.add_header("Accept", "application/json")
         if if_match is not None:
@@ -119,10 +125,19 @@ class HttpBackend:
                 raise MeshConflict(
                     f"{method} {path}: another writer got there first", current
                 ) from exc
-            if exc.code in (401, 403):
+            if exc.code == 401:
+                # 401 and 403 are different findings and were reported as one guess. 401
+                # is "this credential was not accepted" — revoked, rotated server-side, or
+                # never valid — and no amount of scope will fix it. Saying "expired or not
+                # scoped" sends people to check an org id when the token is simply dead.
                 raise MeshForbidden(
-                    f"{method} {path}: {exc.code}. `dkify auth status` — the token may have "
-                    f"expired, or may not be scoped to {self.org_id}."
+                    f"{method} {path}: 401 — the credential was rejected. It has been "
+                    f"revoked or rotated server-side; `dkify auth login` to replace it."
+                ) from exc
+            if exc.code == 403:
+                raise MeshForbidden(
+                    f"{method} {path}: 403 — the credential is valid but not permitted "
+                    f"here. It is probably not scoped to {self.org_id}."
                 ) from exc
             if exc.code == 404:
                 raise MeshNotFound(f"{method} {path}: not found") from exc

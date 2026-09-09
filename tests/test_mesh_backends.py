@@ -374,9 +374,24 @@ def test_a_409_carries_the_revision_to_rebase_on(api, tmp_path):
 
 
 def test_a_401_names_the_fix(api, tmp_path):
+    """A rejected credential is one finding, and its fix is a new one — not a diagnostic.
+
+    This used to answer 401 and 403 with the same sentence, offering "expired, or may not
+    be scoped to {org}" as a guess and pointing at `dkify auth status`. Two of those three
+    were wrong on any given failure, and the third sends you to re-run the command that
+    just told you. A 401 means the token was not accepted at all; no scope will fix it.
+    """
     server, handler = api
     handler.routes[("GET", "/orgs/org_1/mesh/projects")] = (401, {"message": "no"})
-    with pytest.raises(MeshForbidden, match="dkify auth status"):
+    with pytest.raises(MeshForbidden, match="dkify auth login"):
+        _backend(server, tmp_path).list_projects()
+
+
+def test_a_403_is_reported_as_scope_not_as_a_dead_token(api, tmp_path):
+    """403 is the opposite finding: the credential is fine and the org is wrong."""
+    server, handler = api
+    handler.routes[("GET", "/orgs/org_1/mesh/projects")] = (403, {"message": "no"})
+    with pytest.raises(MeshForbidden, match="not scoped to org_1"):
         _backend(server, tmp_path).list_projects()
 
 

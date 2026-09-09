@@ -33,6 +33,7 @@ from dkify.scaffold.init import init_command  # noqa: E402
 from dkify.check import check_command  # noqa: E402
 from dkify.agents_cli import agents_app  # noqa: E402
 from dkify.auth_cli import auth_app  # noqa: E402
+from dkify.secrets_cli import secrets_app  # noqa: E402
 from dkify.auto_cli import auto_app  # noqa: E402
 from dkify.implement_cli import implement_app, swarm_app  # noqa: E402
 from dkify.tags_cli import tag_app  # noqa: E402
@@ -59,6 +60,7 @@ app.add_typer(upgrades_app, name="upgrades")
 app.command(name="migrate")(migrate_command)
 app.add_typer(agents_app, name="agents")
 app.add_typer(auth_app, name="auth")
+app.add_typer(secrets_app, name="secrets")
 app.add_typer(auto_app, name="auto")
 app.add_typer(implement_app, name="implement")
 app.add_typer(swarm_app, name="swarm")
