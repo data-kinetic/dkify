@@ -190,15 +190,12 @@ def check_command(
 
     _profile, _overrides = resolve_profile(config)
     try:
-        expected_commands = [
-            s.name
-            for s in commands.resolve(
-                commands.load_catalog(_find_templates_dir()), _profile, _overrides
-            )
-        ]
+        expected_specs = commands.resolve(
+            commands.load_catalog(_find_templates_dir()), _profile, _overrides
+        )
     except Exception as exc:  # a broken catalog is reportable, not fatal
         issues.append(f"command catalog unreadable: {exc}")
-        expected_commands = []
+        expected_specs = ()
 
     for agent_name in agents:
         if agent_name not in INTEGRATIONS:
@@ -207,13 +204,29 @@ def check_command(
 
         integration = INTEGRATIONS[agent_name]()
 
-        for cmd_name in expected_commands:
+        for spec in expected_specs:
+            cmd_name = spec.name
             checks_total += 1
             cmd_path = integration.command_path(project_root, cmd_name)
             if cmd_path.is_file():
-                checks_passed += 1
-                if verbose:
-                    console.print(f"  [green]OK[/green] {cmd_path.relative_to(project_root)}")
+                # #43: `check` used to be an EXISTENCE check — a SKILL.md from three
+                # versions ago passed identically to a current one (the 91/91 mystery).
+                # The expected body is rendered and compared byte-for-byte; STALE fails
+                # the exit code, per D024 (a warning that does not fail is what let six
+                # commands diverge unnoticed). The remedy is `dkify upgrade` — `--adopt`
+                # would bless the stale bytes as canonical.
+                expected = integration.render_command(spec.name, spec.summary, spec.body)
+                if cmd_path.read_text() == expected:
+                    checks_passed += 1
+                    if verbose:
+                        console.print(f"  [green]OK[/green] {cmd_path.relative_to(project_root)}")
+                else:
+                    issues.append(
+                        f"{cmd_path.relative_to(project_root)} STALE — differs from the "
+                        f"rendered command body; run `dkify upgrade`"
+                    )
+                    if verbose:
+                        console.print(f"  [yellow]STALE[/yellow] {cmd_path.relative_to(project_root)}")
             else:
                 issues.append(f"{cmd_path.relative_to(project_root)} missing")
                 if verbose:
@@ -473,13 +486,16 @@ def check_command(
     if updates:
         _print_updates_report(project_root)
 
-    # Summary
+    # Summary. D024: any structural issue FAILS the exit code — the existence-only check
+    # that stayed green with six divergent commands is exactly what this is meant to kill.
     console.print()
     if issues:
         console.print(f"[yellow]{checks_passed}/{checks_total} checks passed[/yellow]")
         console.print("\n[red]Issues found:[/red]")
         for issue in issues:
             console.print(f"  - {issue}")
-        console.print("\n[dim]Run 'dkify init <name> --force' to regenerate.[/dim]")
+        console.print("\n[dim]Run 'dkify upgrade' to refresh generated files; "
+                      "'dkify doctor' diagnoses the rest.[/dim]")
+        raise typer.Exit(1)
     else:
         console.print(f"[green]{checks_passed}/{checks_total} checks passed — all good![/green]")

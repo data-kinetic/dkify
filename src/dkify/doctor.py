@@ -302,13 +302,34 @@ def collect(project_root: Path) -> list[Finding]:
                             )
                         )
                     if untracked:
+                        # #43: "cannot tell whether this is ours or your edit" is
+                        # informational for a config file but load-bearing for a command
+                        # body an agent will execute. The projects that classify their
+                        # rendered surfaces as UNTRACKED are exactly the old ones — the
+                        # ones most likely to be stale — so command surfaces get warn,
+                        # and the remedy is `dkify upgrade`, NOT `--adopt` (which would
+                        # bless the stale bytes as canonical).
+                        from dkify.agents import INTEGRATIONS
+
+                        surface_prefixes = {
+                            str(INTEGRATIONS[a]().command_dir(project_root).relative_to(project_root))
+                            for a in agents if a in INTEGRATIONS
+                        }
+                        surfaces = [
+                            o for o in untracked
+                            if any(o.artifact.rel.startswith(p + "/") for p in surface_prefixes)
+                        ]
                         findings.append(
                             Finding(
-                                "info",
+                                "warn" if surfaces else "info",
                                 "DK002",
                                 f"{len(untracked)} {label} file(s) have no recorded history",
-                                "dkify cannot tell whether these are its output or your edits.",
-                                "dkify upgrade --adopt",
+                                (
+                                    f"{len(surfaces)} look(s) like rendered agent command "
+                                    f"surfaces dkify cannot verify. "
+                                    if surfaces else ""
+                                ) + "dkify cannot tell whether these are its output or your edits.",
+                                "dkify upgrade" if surfaces else "dkify upgrade --adopt",
                             )
                         )
             except Exception as e:  # pragma: no cover — diagnosis must not itself fail
