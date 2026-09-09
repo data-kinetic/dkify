@@ -328,6 +328,15 @@ def implement_task(
     run.task_id = task_id
     run.feature = feature
 
+    # G2 + #58: the agent's blockers are persisted for EVERY outcome, not only a deferred
+    # one. A blocker the agent resolved itself no longer downgrades the task (D021), so
+    # recording only on the deferred branch would silently drop exactly the notes the
+    # `/dk.implement` skill asks agents to write and later tasks read for context.
+    # `blockers.md` lives under a PIPELINE_PATHS prefix, so no scoped rollback erases it.
+    reported_blockers = list(getattr(run, "blockers", []) or [])
+    if reported_blockers:
+        record_blockers(root, feature, reported_blockers)
+
     if run.outcome not in ("done", "blocked", "deferred"):
         refused = _rollback(run.error or run.outcome)
         run.error = (run.error or run.outcome) + refused
@@ -361,9 +370,8 @@ def implement_task(
         # G2: persist the agent's blockers — the harness writes the file, idempotently,
         # so a scoped rollback of a LATER task cannot erase them (T006's note said
         # "recorded as B001" and the file was empty when the run finished).
-        blockers = list(getattr(run, "blockers", []) or [])
+        blockers = reported_blockers  # already persisted above, for every outcome
         if blockers:
-            record_blockers(root, feature, blockers)
             refs = ", ".join(
                 m.group(0)
                 for b in blockers
