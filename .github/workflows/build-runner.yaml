@@ -1,0 +1,102 @@
+name: build-runner
+
+# The versioned dkify runner — built on every push to `main` and published to GHCR as
+# `ghcr.io/data-kinetic/dkify:<sha>`, so every consumer (CI, an agent worktree, a sandboxed
+# job) runs the EXACT bits of one reviewed commit rather than whatever a laptop happened to
+# have installed.
+#
+# WHY IT IS A CONTAINER AND WHY IT CARRIES A WHEEL. `dkify tag check` shells out to
+# `make`/`mypy`/`pytest` against the CONSUMER's tree and venv (DK_VENV is a make knob in
+# .dk/make/common.mk), so a consumer installs the pinned wheel into its own venv and runs
+# dkify there — the image's /dkify/dist is the wheel depot, and its own `dkify` entrypoint
+# is the sealed CLI for a mount-and-run workflow.
+#
+# The GHCR package is `data-kinetic/dkify`, built from the repo of the same name, so the
+# workflow's GITHUB_TOKEN can create and push it (this is the repo-nested case — NOT the
+# org-flat Gladys one that needs a one-time PAT grant). No moving tag: `type=sha,format=long`
+# yields the bare 40-char sha and nothing else, so a consumer pins exactly what it reviewed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'templates/**'
+      - 'schemas/**'
+      - 'deploy/dkify/**'
+      - '.github/workflows/build-runner.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/data-kinetic/dkify
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ONE TAG, AND IT IS IMMUTABLE. The bare 40-char sha, `latest=false` — a moving tag is
+      # one a consumer could pin to by accident, which is exactly the deployment this image
+      # exists to prevent.
+      - name: Image metadata — the sha tag, and nothing else
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: type=sha,format=long,prefix=
+
+      - name: Build for scanning
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          file: ./deploy/dkify/Dockerfile
+          load: true
+          tags: ${{ env.IMAGE }}:scan
+          cache-from: type=gha
+          platforms: linux/amd64
+
+      # Gate BEFORE the push, never after (the same discipline build-gladys.yaml applies to
+      # the Gladys image). The runner is the thing every job executes, so it must not carry
+      # a CRITICAL.
+      - name: Trivy — fail the build on CRITICAL
+        uses: aquasecurity/trivy-action@d2a0b60797ff03db6132bd4e2b293f9b37081297 # master
+        with:
+          image-ref: ${{ env.IMAGE }}:scan
+          severity: 'CRITICAL'
+          exit-code: '1'
+
+      # Only reached when the scan passed; same layers, pushed.
+      - name: Push
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          file: ./deploy/dkify/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64
+
+      # The wheel a consumer will pip-install lives at /dkify/dist in the image. Print the
+      # reference so pinning is a copy, not a trip to the registry UI.
+      - name: The reference to pin
+        run: |
+          echo "Pin this in a consumer's CI:"
+          echo "${{ steps.meta.outputs.tags }}"
