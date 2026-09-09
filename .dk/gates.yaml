@@ -3,8 +3,9 @@
 # Gates fail the run if the command exits non-zero. Failure triggers retry up
 # the escalation_chain (see distributor.yaml). All commands run from repo_root.
 #
-# This file is consulted by `dkd run` (when distributor is enabled) and by the
-# /dk.implement skill (when running unprotected).
+# The `gates:` block is consulted by `dkd run` (when the distributor is enabled)
+# and by `dkify implement`/`dkify swarm` on the interactive path. The `reviewer:`
+# block is distributor-only (`--allow-self-review` is a `dkd` flag).
 #
 # Why only pytest in THIS repo:
 #   CI (.github/workflows/ci.yml) enforces pytest only. ruff (0.16.x preview

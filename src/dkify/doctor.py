@@ -340,6 +340,31 @@ def collect(project_root: Path) -> list[Finding]:
     provisioned = svc_state.get("provisioned") or {}
     shared_venv = project_root / ".dk" / ".venv"
 
+    # ---- #63 (S4b): gates that resolve their tools through .dk/.venv ---------
+    # The shared venv used to be checked only INSIDE the packs loop, so a project with
+    # `packs: []` — whose shipped gates still resolve `${DK_VENV:-.dk/.venv}/bin/pytest`
+    # — was checked by nothing, and every task exited 127 and rolled the work back.
+    # Key the check on "do THIS project's gates reference the venv?", not on whether
+    # packs are installed; the preflight (`gates.preflight`) is the implement-time half,
+    # this is the operator-time half (issue #63).
+    from dkify.pipeline.gates import load_gates
+
+    gates_reference_venv = any(
+        "DK_VENV" in g.command or ".dk/.venv" in g.command
+        for g in load_gates(project_root)
+    )
+    if gates_reference_venv and not shared_venv.exists():
+        findings.append(
+            Finding(
+                "warn",
+                "DK016",
+                "gates resolve their tools through .dk/.venv, which does not exist",
+                "Every task's gates will exit 127 ('command not found'); dkify implement "
+                "refuses to dispatch until this is fixed.",
+                "bash .dk/scripts/bash/setup-runtime.sh",
+            )
+        )
+
     for slug in installed_packs:
         try:
             path = pack_dir(project_root, slug)

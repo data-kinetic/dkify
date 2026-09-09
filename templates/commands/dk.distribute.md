@@ -51,6 +51,7 @@ You are a **dispatcher driver**. Your job is to invoke `dkd` so individual `task
 - The dispatcher **never** pushes to a remote (`[NOPSH]`).
 - Commit messages **never** contain a model alias / id (`[NOMDL]`).
 - Reviewer's `family:*` tag must differ from the implementer's (`[FAMLY]`); pass `--allow-self-review` only for benchmark cases.
+- `--allow-self-review` is a **`dkd`** flag. `dkify implement` has no reviewer and no such flag (data-kinetic/dkify#62); do not steer operators there.
 - Working tree must be clean before `dkd run` (override with `--allow-dirty` rarely).
 - Auto-commit uses `Dkify by Data Kinetic <dkify@datakinetic.com>` author + the canonical trailer block.
 
