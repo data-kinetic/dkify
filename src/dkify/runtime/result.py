@@ -89,6 +89,47 @@ class Result:
         return json.dumps(asdict(self), indent=2, sort_keys=False)
 
 
+#: Blocker `status` values that mean "no longer in the way". Everything else — including
+#: an absent status — is ACTIVE (D021). Conservative on purpose: the guard this feeds
+#: exists to stop an agent rubber-stamping `done` over unresolved blockers, and assuming
+#: "resolved unless stated" would re-open exactly that hole.
+RESOLVED_STATUSES = frozenset({"resolved", "closed", "fixed", "done"})
+
+
+def is_active_blocker(b: object) -> bool:
+    """True when this blocker is still in the way.
+
+    A structured blocker is judged on its own `status` field, which is what the
+    `/dk.implement` skill tells agents to write (`**Status**: Active|Resolved`). A bare
+    string carries no status and is treated as ACTIVE — an agent reporting prose is
+    describing something it is stuck on, and reading that as "resolved" would silently
+    change the meaning of every existing agent's report.
+    """
+    if isinstance(b, dict):
+        status = str(b.get("status") or "").strip().lower()
+        return status not in RESOLVED_STATUSES
+    return True
+
+
+def render_blocker(b: object) -> str:
+    """A blocker as one human-readable line.
+
+    `str(b)` on a structured blocker produced a PYTHON DICT REPR, which `record_blockers`
+    then wrote verbatim into `blockers.md` — so the `status` field was destroyed at the
+    boundary and no consumer could act on it, which is why #58's primary defect could not
+    be fixed without fixing this first.
+    """
+    if not isinstance(b, dict):
+        return str(b)
+    ident = str(b.get("id") or "").strip()
+    title = str(b.get("title") or b.get("summary") or b.get("detail") or "").strip()
+    status = str(b.get("status") or "").strip()
+    head = " — ".join(p for p in (ident, title) if p)
+    if not head:  # a shape we do not recognise: keep the data rather than inventing one
+        head = ", ".join(f"{k}={v}" for k, v in b.items() if k != "status")
+    return f"{head} ({status})" if status else head
+
+
 def _coerce(data: dict, *, run_id: str, command: str, channel: Channel) -> Result:
     """Build a Result from whatever the agent actually produced.
 
@@ -112,10 +153,13 @@ def _coerce(data: dict, *, run_id: str, command: str, channel: Channel) -> Resul
 
     ok = bool(data.get("ok", False))
     outcome = str(data.get("outcome") or ("done" if ok else "no_result"))
-    # An agent that says ok:true and then lists blockers has contradicted itself; the
-    # blockers are the more specific claim, so they win.
-    blockers = [str(b) for b in (data.get("blockers") or [])]
-    if blockers and outcome == "done":
+    # An agent that says ok:true and then lists an ACTIVE blocker has contradicted itself;
+    # the blocker is the more specific claim, so it wins. A blocker the agent RESOLVED is
+    # not a contradiction — it is the provenance the `/dk.implement` skill asks for, and
+    # the old non-emptiness test threw away verified work for reporting it (#58).
+    raw = list(data.get("blockers") or [])
+    blockers = [render_blocker(b) for b in raw]
+    if any(is_active_blocker(b) for b in raw) and outcome == "done":
         outcome = "blocked"
         ok = False
 
@@ -229,6 +273,18 @@ Use `blocked` with a populated `blockers` array if you could not finish — that
 report, not a failure, and it is more useful than a partial `done`. `deferred` means
 a legitimate external gate is open and the task did NOT attempt the work — it is not
 a failure, and re-running it will not change the answer.
+
+BLOCKERS AND OUTCOME ARE SEPARATE QUESTIONS. Report every blocker you hit, including
+ones you fixed yourself — a later task reads them for context. A blocker you resolved
+does NOT cost you your `done`, but you must say so, as an object with a status:
+
+    "blockers": [{{"id": "B004", "title": "gate script argv bug", "status": "Resolved"}}]
+
+An entry whose status is absent, or anything other than resolved/closed/fixed/done, is
+read as STILL OPEN, and an open blocker with `outcome: done` is downgraded to `blocked`
+— a plain string is always read as open. So if you finished the work, say `done` and
+mark your resolved blockers resolved; if something is genuinely still in the way, say
+`blocked` and leave its status alone.
 {schema_note}
 Write this file last, and write it even if the work did not go well. A run that reports
 nothing is indistinguishable from a run that crashed.

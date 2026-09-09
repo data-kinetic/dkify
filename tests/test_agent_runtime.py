@@ -370,3 +370,89 @@ def test_agents_plan_spends_nothing_and_shows_the_real_argv(project):
     assert result.exit_code == 0, result.output
     assert "--output-format json" in result.output
     assert "--model sonnet" in result.output
+
+
+# ---------- #58: a blocker the agent RESOLVED must not cost it the result ----------
+#
+# `_coerce` downgraded `done` -> `blocked` on a merely NON-EMPTY blockers array. The
+# `/dk.implement` skill separately tells agents to log every blocker they hit, resolved
+# ones included, so an agent following both instructions in good faith had its verified
+# work rolled back and re-dispatched. Twice, in one run, on the reporting project.
+
+
+def _res(tmp_path, **payload):
+    p = tmp_path / "result.json"
+    p.write_text(json.dumps({"ok": True, "outcome": "done", "summary": "s", **payload}))
+    return read_result(p, "", run_id="r", command="dk.implement")
+
+
+def test_a_resolved_blocker_does_not_downgrade_done(tmp_path):
+    """#58. The exact payload from the report: verified work, one resolved blocker."""
+    r = _res(tmp_path, blockers=[
+        {"id": "B004", "title": "gate-changed.sh argv bug", "status": "Resolved"},
+    ])
+    assert r.outcome == "done"
+    assert r.ok is True
+
+
+def test_an_active_blocker_still_downgrades_done(tmp_path):
+    """The guard the original code existed for is intact: ok+open blocker is a contradiction."""
+    r = _res(tmp_path, blockers=[{"id": "B005", "title": "live verify", "status": "Active"}])
+    assert r.outcome == "blocked"
+    assert r.ok is False
+
+
+def test_a_blocker_with_no_status_is_treated_as_active(tmp_path):
+    """D021. Absent status means open — 'resolved unless stated' would re-open the hole."""
+    r = _res(tmp_path, blockers=[{"id": "B006", "title": "no status field"}])
+    assert r.outcome == "blocked"
+
+
+def test_a_bare_string_blocker_is_treated_as_active(tmp_path):
+    """D021. Prose carries no status, so it keeps meaning 'I am stuck'."""
+    r = _res(tmp_path, blockers=["B007 waiting on the webhook switchover"])
+    assert r.outcome == "blocked"
+
+
+def test_one_active_blocker_among_resolved_ones_still_downgrades(tmp_path):
+    """The test is ANY active blocker, not the first or the last one."""
+    r = _res(tmp_path, blockers=[
+        {"id": "B008", "title": "fixed in passing", "status": "Resolved"},
+        {"id": "B009", "title": "still open", "status": "Active"},
+        {"id": "B010", "title": "also fixed", "status": "closed"},
+    ])
+    assert r.outcome == "blocked"
+
+
+def test_structured_blockers_are_rendered_not_repred(tmp_path):
+    """#58's second defect. `str(dict)` destroyed `status` at the boundary — and
+    `record_blockers` wrote that repr verbatim into blockers.md, so nothing downstream
+    could read the field the fix above depends on."""
+    r = _res(tmp_path, blockers=[
+        {"id": "B004", "title": "gate-changed.sh argv bug", "status": "Resolved"},
+    ])
+    assert r.blockers == ["B004 — gate-changed.sh argv bug (Resolved)"]
+    assert "{" not in r.blockers[0], "a Python dict repr reached the blocker record"
+
+
+def test_an_unrecognised_blocker_shape_keeps_its_data(tmp_path):
+    """Forgiving, per `_coerce`'s contract: an odd shape is preserved, not dropped."""
+    r = _res(tmp_path, blockers=[{"note": "something else", "status": "Resolved"}])
+    assert "something else" in r.blockers[0]
+    assert r.outcome == "done"
+
+
+def test_resolved_blockers_are_still_recorded_for_a_done_task(tmp_path, monkeypatch):
+    """D021. Provenance survives the fix: `record_blockers` must not be reachable only
+    from the deferred branch, or the notes the skill asks for vanish on success."""
+    import subprocess
+
+    from dkify.pipeline.implement import record_blockers
+
+    feature = "001-x"
+    (tmp_path / ".dk" / "specs" / feature / "memory").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], capture_output=True)
+    record_blockers(tmp_path, feature, ["B004 — argv bug (Resolved)"])
+    written = (tmp_path / ".dk" / "specs" / feature / "memory" / "blockers.md").read_text()
+    assert "B004" in written and "Resolved" in written
+    assert "{" not in written
