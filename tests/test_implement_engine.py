@@ -59,6 +59,18 @@ def _gates(project, *specs: str) -> None:
     (project / ".dk" / "gates.yaml").write_text(body if specs else "gates: []\n")
 
 
+def _gates_committed(project, *specs: str) -> None:
+    """`_gates` then a commit, so pre_sha already contains the gate config.
+
+    The deferred/blocker path never rolls back, so an UNCOMMITTED gates.yaml edit would
+    be swept into the deferred commit as if the task wrote it. Real projects keep
+    .dk/gates.yaml as committed config; model that.
+    """
+    _gates(project, *specs)
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "gates"], cwd=project, capture_output=True)
+
+
 @dataclass
 class _Completed:
     run: Run
@@ -531,6 +543,9 @@ def test_a_blocked_task_is_deferred_not_ticked_and_not_committed(project):
     nothing is committed."""
     project_dir = Path(project)
     agent = FakeAgent(outcome="blocked")
+    # #63 preflight: the scaffolded gates cannot resolve in a tmp project (no .dk/.venv),
+    # so state the intent — committed, because the deferred path never rolls back.
+    _gates_committed(project_dir, "false")
     _rid, outcomes = implement_feature(
         project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
     )
@@ -586,6 +601,8 @@ def test_deferred_task_with_no_diff_makes_no_commit(project):
     agent = FakeAgent(
         writes={".dk/memory/scratch.md": "pipeline-only note\n"}, outcome="deferred"
     )
+    # #63 preflight + committed config (see above).
+    _gates_committed(project_dir, "false")
     _rid, outcomes = implement_feature(
         project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
     )
@@ -621,6 +638,7 @@ def test_index_rows_carry_task_id_and_feature(project):
     """C1. The landed-query (G4/G5) line-scans index rows for kind==task + feature; an
     old row without the keys must be tolerated as a non-match, never an error."""
     agent = FakeAgent(writes={"src/a.txt": "hello\n"})
+    _gates(project, "true")
     implement_feature(
         project, agent="claude", feature="001-x", only=["T001"], invoke=agent
     )
@@ -638,7 +656,10 @@ def test_blockers_survive_a_scoped_rollback(project):
     empty when the run finished — the rollback reverted the un-committed write. A later
     red task's rollback must NOT remove the entries (the file is a PIPELINE_PATHS prefix)."""
     project_dir = Path(project)
-    # T001 defers with a blocker note
+    # T001 defers with a blocker note. #63 preflight: declare the gates intent in a tmp
+    # project (the scaffold's gates cannot resolve without .dk/.venv); committed,
+    # because the deferred path never rolls back.
+    _gates_committed(project_dir, "false")
     implement_feature(
         project_dir, agent="claude", feature="001-x", only=["T001"],
         invoke=FakeAgent(outcome="deferred", blockers=["B001 live verify pending"]),
@@ -661,6 +682,8 @@ def test_blockers_append_is_idempotent_by_identifier(project):
     """G2/FR-004. Re-running (resume) must not duplicate a blocker already recorded."""
     project_dir = Path(project)
     agent = FakeAgent(outcome="deferred", blockers=["B001 live verify pending"])
+    # #63 preflight + committed config (see above).
+    _gates_committed(project_dir, "false")
     implement_feature(project_dir, agent="claude", feature="001-x", only=["T001"],
                       invoke=agent)
     implement_feature(project_dir, agent="claude", feature="001-x", only=["T001"],
@@ -972,3 +995,119 @@ def test_rollback_limits_read_from_config(project):
     limits = rollback_limits(project)
     assert limits["max_files"] == 7
     assert limits["protected_paths"] == {"_corpus/"}
+
+
+# ---------- #63: a gate that cannot run must not roll back work ----------
+
+def test_a_gate_that_cannot_run_is_gate_unavailable_not_rolled_back(project):
+    """#63. A gate that exits 127 ("command not found") NEVER ran — the tree holds
+    unjudged work, not failed work. The old code scored 127 != 0 as red and rolled the
+    task back. Now: recorded `gate_unavailable`, tree untouched, row still unticked."""
+    project_dir = Path(project)
+    _gates(project_dir, "nonexistent-command-xyz")  # shell exits 127
+    agent = FakeAgent(writes={"src/a.txt": "fine work\n"})
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert [o.status for o in outcomes] == ["gate_unavailable"]
+    assert (project_dir / "src" / "a.txt").read_text() == "fine work\n", \
+        "gate_unavailable must leave the work in the tree"
+    assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+    rows = [r for r in Ledger(project_dir).index() if r.get("kind") == "task"]
+    assert rows[0]["outcome"] == "gate_unavailable"
+    rec = Ledger(project_dir).load(rows[0]["run_id"]) or {}
+    assert "command not found" in rec.get("error", "")
+
+
+def test_gates_are_preflighted_before_the_first_dispatch(project):
+    """#63. The scaffold's gates resolve their tools through .dk/.venv; in a tmp project
+    there is no venv, so NO dispatch may happen — the agent must never run, nothing is
+    spent, nothing is rolled back, and the record says why with a remedy."""
+    project_dir = Path(project)
+    body = (
+        "gates:\n"
+        f"  - name: pytest\n"
+        f"    command: 'bash -c \"\\\"${{DK_VENV:-.dk/.venv}}/bin/pytest\\\" -x -q'\n"
+        f"    must_exit: 0\n    timeout_s: 30\n"
+    )
+    (project_dir / ".dk" / "gates.yaml").write_text(body)
+    agent = FakeAgent(writes={"src/a.txt": "never written\n"})
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert [o.status for o in outcomes] == ["gate_unavailable"]
+    assert agent.calls == [], "a dispatch was spent before the preflight refused it"
+    assert not (project_dir / "src" / "a.txt").exists()
+    rows = [r for r in Ledger(project_dir).index() if r.get("kind") == "task"]
+    rec = Ledger(project_dir).load(rows[0]["run_id"]) or {}
+    assert "setup-runtime.sh" in rec.get("error", "")
+
+
+def test_preflight_passes_when_the_venv_and_tool_exist(project):
+    """#63. A project WITH a venv (and the named tool in it) resolves — still
+    gate_unavailable is not raised and the task proceeds to the gate itself."""
+    project_dir = Path(project)
+    venv = project_dir / ".dk" / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "pytest").write_text("#!/bin/sh\nexit 0\n")
+    (venv / "bin" / "pytest").chmod(0o755)
+    _gates(
+        project_dir,
+        'bash -c \'"${DK_VENV:-.dk/.venv}/bin/pytest" -x -q\'',
+    )
+    agent = FakeAgent(writes={"src/a.txt": "hello\n"})
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert [o.status for o in outcomes] == ["done"], outcomes
+
+
+# ---------- #57.5: a failed commit must not leave a phantom tick ----------
+
+def test_commit_failure_unticked_recorded_and_work_preserved(project):
+    """#57.5. The order was mark_done → commit → ledger.save: a GitError left tasks.md
+    ticked, NO ledger row, and the work uncommitted. Now the tick is reverted, the row
+    is written (failed, not nothing), and the work survives for recovery."""
+    project_dir = Path(project)
+    _gates(project_dir, "true")
+
+    # A pre-commit hook that fails forces `git commit` to error out.
+    hooks = project_dir / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-commit").write_text("#!/bin/sh\nexit 1\n")
+    (hooks / "pre-commit").chmod(0o755)
+
+    agent = FakeAgent(writes={"src/a.txt": "hello\n"})
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert [o.status for o in outcomes] == ["failed"]
+    assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text(), \
+        "the tick must not outlive the failed commit"
+    assert (project_dir / "src" / "a.txt").read_text() == "hello\n", \
+        "the work stays in the tree for recovery"
+    rows = [r for r in Ledger(project_dir).index() if r.get("kind") == "task"]
+    assert rows[0]["outcome"] == "failed"
+    rec = Ledger(project_dir).load(rows[0]["run_id"]) or {}
+    assert "commit failed" in rec.get("error", "")
+
+
+def test_missing_identity_fails_fast_before_any_dispatch(project, monkeypatch):
+    """#57.5 pre-flight. Without user.email/user.name, `git commit` fails AFTER an agent
+    ran and AFTER the tick. `implement_feature` must raise before the first dispatch, and
+    the remedy must name the two keys."""
+    project_dir = Path(project)
+    # Isolate HOME so this machine's GLOBAL git identity cannot mask the missing local
+    # one — `git config --get user.email` falls back to global by design.
+    monkeypatch.setenv("HOME", str(project_dir / "fake-home"))
+    for key in ("user.email", "user.name"):
+        subprocess.run(["git", "config", "--unset", key], cwd=project_dir,
+                       capture_output=True)
+
+    agent = FakeAgent(writes={"src/a.txt": "never\n"})
+    with pytest.raises(gitops.GitError) as exc:
+        implement_feature(
+            project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+        )
+    assert agent.calls == [], "a dispatch was spent despite the missing identity"
+    assert "user.email" in str(exc.value) and "user.name" in str(exc.value)

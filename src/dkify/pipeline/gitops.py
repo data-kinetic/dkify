@@ -48,6 +48,28 @@ def head_sha(root: Path) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
+def git_identity_ok(root: Path) -> str | None:
+    """None when commit identity is configured; otherwise a remedy string.
+
+    #57.5 pre-flight. `git commit` with no author configured fails AFTER the agent spent
+    a run and AFTER tasks.md was ticked. Both halves are avoidable: check the two config
+    keys before the first dispatch.
+    """
+    missing = [
+        key for key in ("user.email", "user.name")
+        if not _git(root, "config", "--get", key, check=False).stdout.strip()
+    ]
+    if not missing:
+        return None
+    return (
+        "git commit identity is not configured for this repository "
+        f"({' and '.join(missing)} missing). Fix with:\n"
+        "  git config user.email you@example.com\n"
+        "  git config user.name  \"Your Name\"\n"
+        "or set it for every repo: `git config --global …`"
+    )
+
+
 def current_branch(root: Path) -> str | None:
     proc = _git(root, "branch", "--show-current", check=False)
     return proc.stdout.strip() or None

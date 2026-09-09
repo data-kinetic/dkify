@@ -26,6 +26,8 @@ Outcome = Literal[
     "interrupted",       # the batch was stopped between tasks (KeyboardInterrupt)
     "rejected",          # "done" with no real implementation — refused before tick/commit
     "gate_failed",
+    "gate_unavailable",  # a gate could NOT run (exit 127 / missing tool) — an environment
+                         # fault, never a code fault; work is left in the tree (#63)
     "reviewer_rejected",
     "budget_halt",       # money — see the note on turn_halt
     "turn_halt",         # ran out of turns, which is NOT the same thing
