@@ -75,6 +75,20 @@ def default_telemetry_block() -> dict[str, Any]:
     }
 
 
+def default_store_block() -> dict[str, Any]:
+    """Canonical `store:` block — per-repo sqlite path and serve settings.
+
+    Fresh dict per call so init/upgrade can merge without mutating the default.
+    """
+    from dkify.store.db import DEFAULT_STORE_BLOCK
+
+    return {
+        "path": DEFAULT_STORE_BLOCK["path"],
+        "serve": dict(DEFAULT_STORE_BLOCK["serve"]),
+        "models": {"review": dict(DEFAULT_STORE_BLOCK["models"]["review"])},
+    }
+
+
 def resolve_profile(config: dict) -> tuple[str, dict]:
     """The `(profile, overrides)` pair, defaulted.
 

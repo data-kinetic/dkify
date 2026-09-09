@@ -17,7 +17,7 @@ from dkify.agents import INTEGRATIONS
 # The telemetry consent block's defaults are stated once, in `dkify.config`, and
 # consumed by `consent.py`, `init` and `upgrade` alike — a scaffolded block and
 # the gate's in-memory defaults can never drift (see `default_telemetry_block`).
-from dkify.config import default_telemetry_block
+from dkify.config import default_store_block, default_telemetry_block
 # Shipped mesh defaults live in `dkify.mesh` and are imported, never restated. `mesh_config()`
 # defaults every key it reads, so a config that omits them behaves identically — but the whole
 # point of writing them into the scaffolded `mesh:` block is discoverability, and a block that
@@ -29,7 +29,15 @@ console = Console()
 
 # Command template metadata: (name, description)
 
-VALID_MESH_MODES = ("off", "on-local", "on-gh-default", "on-gh-custom")
+VALID_MESH_MODES = (
+    "off",
+    "on-local",
+    "on-git",
+    "on-http",
+    "on-sqlite",
+    "on-gh-default",
+    "on-gh-custom",
+)
 VALID_DISTRIBUTOR_MODES = ("off", "on")
 
 # Scaffold files routed into .dk/ root (alongside config.yaml). These ride
@@ -249,6 +257,11 @@ GITIGNORE_ENTRIES: list[str] = [
     # captured tool output, and the directory grows without bound — none of which belongs
     # in a diff. `.dk/runs/index.jsonl` is derived from the records, so it goes too.
     ".dk/runs/",
+    # Per-repo sqlite store (WAL sidecars included). Schema is tracked under
+    # `.dk/store/schema.sql`; the database itself is local state.
+    ".dk/dkify.sqlite",
+    ".dk/dkify.sqlite-wal",
+    ".dk/dkify.sqlite-shm",
     "\n# DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);",
     "# it does not match .envrc, which is commonly committed.",
     ".env",
@@ -608,7 +621,7 @@ def init_command(
     force: bool = typer.Option(False, "--force", "-f", help="Overwrite existing .dk/ directory"),
     no_git: bool = typer.Option(False, "--no-git", help="Skip git initialization"),
     branch_numbering: str = typer.Option("sequential", "--branch-numbering", help="Branch numbering: sequential or timestamp"),
-    mesh_mode: str = typer.Option("off", "--mesh-mode", help="Mesh mode: off | on-local | on-gh-default | on-gh-custom. Default is off; enable later with `dkify mesh init` + `dkify mesh enroll`."),
+    mesh_mode: str = typer.Option("off", "--mesh-mode", help="Mesh mode: off | on-local | on-git | on-http | on-sqlite | on-gh-default | on-gh-custom. Default is off; enable later with `dkify mesh init` + `dkify mesh enroll`."),
     mesh_tag: str = typer.Option("default", "--mesh-tag", help="Mesh tag (path-prefix scope for multi-team coordinator repos)"),
     mesh_remote: str = typer.Option("", "--mesh-remote", help="Git remote URL for on-gh-custom mode"),
     mesh_stale_days: int = typer.Option(7, "--mesh-stale-days", help="Days before a peer status is considered stale"),
@@ -726,6 +739,9 @@ def init_command(
         console.print(
             "  [dim]off[/dim]            — disable the mesh (default; enable later)\n"
             "  [dim]on-local[/dim]       — ~/.dk-mesh/ on this machine only\n"
+            "  [dim]on-sqlite[/dim]     — this checkout's .dk/dkify.sqlite (Tailscale-queryable)\n"
+            "  [dim]on-git[/dim]         — clone of a shared git remote (alias: on-gh-*)\n"
+            "  [dim]on-http[/dim]        — Carbon hosted mesh\n"
             f"{default_remote_line}\n"
             "  [dim]on-gh-custom[/dim]   — clone of a custom git remote"
         )
@@ -888,10 +904,16 @@ def init_command(
         },
         "plane": default_plane_block(enabled=plane, spawn_cmd=plane_spawn_cmd),
         "telemetry": default_telemetry_block(),
+        "store": default_store_block(),
     }
     config_path = dk_dir / "config.yaml"
     with open(config_path, "w") as f:
         yaml.dump(config, f, default_flow_style=False, sort_keys=False)
+
+    from dkify.store.db import init_store
+
+    init_store(project_root, config)
+    console.print("[dim]Initialized .dk/dkify.sqlite[/dim]")
 
     # Step 2: Copy shell scripts
     console.print("[dim]Installing scripts...[/dim]")

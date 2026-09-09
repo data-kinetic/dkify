@@ -9,9 +9,10 @@ from routing decisions per FR-021.
 
 from __future__ import annotations
 
+import sqlite3
 import statistics
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,56 @@ class ScoreRow:
     last_seen_at: str  # ISO 8601
 
 
+def _sqlite_db(start: Path) -> Path | None:
+    for parent in [start, *start.parents]:
+        candidate = parent / ".dk" / "dkify.sqlite"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _table_from_sqlite(start: Path) -> dict[tuple[str, str], ScoreRow]:
+    db = _sqlite_db(start)
+    if db is None:
+        return {}
+    try:
+        con = sqlite3.connect(str(db))
+        con.row_factory = sqlite3.Row
+        rows = con.execute(
+            """
+            SELECT alias,
+                   COUNT(*) AS n,
+                   SUM(CASE WHEN outcome IN ('pass', 'done') THEN 1 ELSE 0 END) AS passes,
+                   AVG(latency_s) AS mean_latency_s,
+                   AVG(cost_usd) AS mean_cost_usd,
+                   MAX(reviewed_at) AS last_seen_at
+            FROM model_scores
+            GROUP BY alias
+            """
+        ).fetchall()
+        con.close()
+    except sqlite3.OperationalError:
+        return {}
+    table: dict[tuple[str, str], ScoreRow] = {}
+    for row in rows:
+        n = int(row["n"] or 0)
+        if n == 0:
+            continue
+        passes = int(row["passes"] or 0)
+        alias = str(row["alias"])
+        table[(alias, "code")] = ScoreRow(
+            alias=alias,
+            kind="code",
+            n=n,
+            pass_rate=passes / n,
+            mean_cost_usd=float(row["mean_cost_usd"]) if row["mean_cost_usd"] is not None else None,
+            mean_latency_s=float(row["mean_latency_s"] or 0.0),
+            mean_review_score=None,
+            last_seen_at=str(row["last_seen_at"] or ""),
+        )
+    return table
+
+
 def build_table(
     runs_dir: Path,
     specs_dir: Path,
@@ -43,11 +94,10 @@ def build_table(
     since: datetime | None = None,
     prices: dict[str, PriceRow] | None = None,
 ) -> dict[tuple[str, str], ScoreRow]:
-    """Build the per-(alias, kind) score table from .dk/telemetry/runs/.
-
-    `since` filters runs by `ended_at` (inclusive lower bound).
-    `prices` overrides; default is to load `.dk/distributor/prices.yaml`.
-    """
+    """Build the per-(alias, kind) score table from sqlite when present, else JSON runs."""
+    sqlite_table = _table_from_sqlite(runs_dir)
+    if sqlite_table:
+        return sqlite_table
     runs = load_runs(runs_dir)
     if since is not None:
         runs = [

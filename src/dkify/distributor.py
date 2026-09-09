@@ -962,7 +962,7 @@ def cmd_route(
     bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
 ):
     """Resolve which model would execute a task (no execution)."""
-    raise typer.Exit(_passthrough(["route", "--task", task], bootstrap=bootstrap))
+    raise typer.Exit(_passthrough(["route", task], bootstrap=bootstrap))
 
 
 @distributor_app.command("allocate")
@@ -974,7 +974,7 @@ def cmd_allocate(
     """Auto-fill [model:..] markers across a tasks.md."""
     args = ["allocate"]
     if feature:
-        args.extend(["--feature", feature])
+        args.append(feature)
     if tasks_file:
         args.extend(["--tasks", str(tasks_file)])
     raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
@@ -1010,6 +1010,9 @@ def cmd_run(
     reviewer: bool = typer.Option(
         True, "--reviewer/--no-reviewer", help="Include the reviewer pass in the estimate."
     ),
+    plan_first: bool = typer.Option(
+        False, "--plan-first", help="Premium planner assigns [model:] then workers run."
+    ),
     bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
 ):
     """Dispatch a task or feature through the router."""
@@ -1043,11 +1046,13 @@ def cmd_run(
 
     args = ["run"]
     if task_id:
-        args.extend(["--task", task_id])
+        args.append(task_id)
     if feature:
         args.extend(["--feature", feature])
     if dry_run:
         args.append("--dry-run")
+    if plan_first:
+        args.append("--plan-first")
     raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
 
 

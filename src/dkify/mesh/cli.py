@@ -72,7 +72,10 @@ def _backend(project_root: Path | None = None, *, need_write: str | None = None)
     root = project_root or Path.cwd()
     try:
         backend = resolve_backend(
-            _config(root), mesh_root=mesh_root(), project=project_name(root) or ""
+            _config(root),
+            mesh_root=mesh_root(),
+            project=project_name(root) or "",
+            project_root=root,
         )
     except MeshReadOnly as exc:
         console.print(f"[red]{exc}[/red]")
@@ -511,7 +514,10 @@ def cmd_migrate(
     config.setdefault("mesh", {})
     config["mesh"] = {**config["mesh"], "mode": "on-http"}
     try:
-        target = resolve_backend(config, mesh_root=mesh_root(), project=_project(project_root))
+        target = resolve_backend(
+            config, mesh_root=mesh_root(), project=_project(project_root),
+            project_root=project_root,
+        )
     except MeshError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)

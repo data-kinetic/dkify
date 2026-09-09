@@ -88,6 +88,24 @@ def test_git_ignores_the_telemetry_artifacts(tmp_path, monkeypatch):
         assert r.returncode == 0, f"{candidate} is not ignored"
 
 
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git to resolve ignore rules")
+def test_git_ignores_the_sqlite_store(tmp_path, monkeypatch):
+    """`.dk/dkify.sqlite` and WAL sidecars must never be staged."""
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init"], cwd=tmp_path, capture_output=True, check=False)
+    _init(tmp_path)
+
+    for candidate in (
+        ".dk/dkify.sqlite",
+        ".dk/dkify.sqlite-wal",
+        ".dk/dkify.sqlite-shm",
+    ):
+        r = subprocess.run(
+            ["git", "check-ignore", "-q", candidate], cwd=tmp_path, capture_output=True, check=False
+        )
+        assert r.returncode == 0, f"{candidate} is not ignored"
+
+
 def test_secrets_are_covered_in_both_layouts(tmp_path, monkeypatch):
     """THE OTHER LEAK: `secrets/` was absent for BOTH layouts, and always had been.
 

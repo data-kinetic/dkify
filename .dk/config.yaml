@@ -75,3 +75,21 @@ plane:
   spawn_cmd: claude -p
   poll_interval_s: 300
   autonomy: branch-pr
+telemetry:
+  enabled: false
+  org_id: null
+  otlp:
+    enabled: false
+    endpoint: https://otlp.datakinetic.com
+  events:
+    enabled: false
+    endpoint: https://api.datakinetic.com
+store:
+  path: .dk/dkify.sqlite
+  serve:
+    port: 7420
+    tailscale: false
+  models:
+    review:
+      budget_usd: 2.0
+      max_new_models: 3

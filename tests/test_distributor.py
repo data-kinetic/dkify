@@ -557,7 +557,8 @@ def test_run_with_bootstrap_flag_builds_the_venv_then_runs_without_asking(tmp_pa
     assert fake.bootstraps[0][1].endswith("distributor-bootstrap.sh")
     # And it went on to run the thing that was asked for.
     assert fake.calls[-1][0].endswith("/bin/dkd")
-    assert fake.calls[-1][1:] == ["run", "--task", "T001"]
+    # dkd run takes a positional task id; do not forward the wrapper's --task flag.
+    assert fake.calls[-1][1:] == ["run", "T001"]
 
 
 def test_no_bootstrap_flag_refuses_to_build_even_with_a_tty(tmp_path, monkeypatch):
@@ -989,6 +990,53 @@ def test_shipped_distributor_yaml_loads_in_the_vendored_runtime(tmp_path, monkey
     est = estimate_run(tmp_path, feature="001-demo")
 
     assert est.rows
+
+
+def test_plan_first_is_forwarded_to_dkd(tmp_path, monkeypatch):
+    """`--plan-first` is a dkd flag; the wrapper must pass it through, not swallow it."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--task", "T001", "--plan-first", "--bootstrap"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert fake.calls[-1][1:] == ["run", "T001", "--plan-first"]
+
+
+def test_plan_first_without_key_writes_markers_and_does_not_call_workers(
+    tmp_path, monkeypatch
+):
+    """Offline fallback: heuristic allocate writes [model:] and never hits the executor."""
+    import sys
+
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    tasks = _with_tasks(
+        tmp_path,
+        body="- [ ] T010 implement the loader module\n",
+        feature="001-demo",
+    )
+    src = (tmp_path / ".dk" / "distributor" / "src").resolve()
+    cached = [n for n in list(sys.modules) if n == "dkd" or n.startswith("dkd.")]
+    for name in cached:
+        del sys.modules[name]
+    monkeypatch.syspath_prepend(str(src))
+    from dkd.config import DistributorConfig
+    from dkd.planner import plan_first
+
+    config = DistributorConfig.load(tmp_path / ".dk" / "distributor.yaml")
+    classifications, source = plan_first(
+        tasks, config, feature="001-demo", repo_root=tmp_path
+    )
+
+    assert source == "allocate"
+    assert classifications
+    assert "[model:" in tasks.read_text()
+    plans = list((tmp_path / ".dk" / "telemetry" / "dispatch_plans").glob("*.json"))
+    assert plans, "planner records a dispatch plan even on the allocate fallback"
 
 
 def test_tasks_flag_is_rejected_outside_estimate_rather_than_forwarded(tmp_path, monkeypatch):

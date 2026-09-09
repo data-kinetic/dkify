@@ -66,6 +66,7 @@ exclude = ["**/__pycache__", "**/*.pyc"]
 # The exported contracts ship with the package, so an installed dkify can point a
 # consumer at the file rather than at a docstring.
 "schemas" = "dkify/schemas/exported"
+"src/dkify/store/schema.sql" = "dkify/store/schema.sql"
 
 [tool.hatch.build.targets.sdist]
 include = [

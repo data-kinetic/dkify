@@ -346,6 +346,10 @@ def cmd_run(
     allow_dirty: Annotated[bool, typer.Option("--allow-dirty")] = False,
     allow_self_review: Annotated[bool, typer.Option("--allow-self-review")] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+    plan_first: Annotated[
+        bool,
+        typer.Option("--plan-first", help="Premium planner assigns [model:] then workers run."),
+    ] = False,
 ) -> None:
     """Execute one task or walk a feature."""
     repo_root = _repo_root()
@@ -359,6 +363,15 @@ def cmd_run(
         raise typer.Exit(2)
 
     tasks_path, resolved_feature = _find_tasks_file(repo_root, feature)
+    if plan_first:
+        from dkd.planner import plan_first as do_plan
+
+        classifications, source = do_plan(
+            tasks_path, config, feature=resolved_feature, repo_root=repo_root
+        )
+        console.print(
+            f"[dim]plan-first ({source}): {sum(1 for c in classifications if c.would_modify)} markers[/dim]"
+        )
     tasks = load_tasks_md(tasks_path, feature=resolved_feature)
 
     if task_id is None:

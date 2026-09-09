@@ -1,6 +1,486 @@
 {
   "dkify_version": "2.0.0",
   "entries": {
+    ".claude/hooks/plan-before-edit.sh": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "acd5af62f37e591cd5f481990c11c982d6ad92271c7c059621a6548dce82d707",
+      "source": "agents.claude:PLAN_BEFORE_EDIT_HOOK",
+      "version": "2.0.0"
+    },
+    ".claude/hooks/tag-check.sh": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5800e9d49ec1a5d2ef22e9d76f82bb9626973cf86d7ab46946a03c1aaba31518",
+      "source": "agents.claude:TAG_CHECK_HOOK",
+      "version": "2.0.0"
+    },
+    ".claude/settings.json": {
+      "agent": "claude",
+      "class": "merge",
+      "owner": "core",
+      "sha256": "55766a60b040a1f2269e8665b26e1b4484a8b034ba554778fa8673e8305bb9d1",
+      "source": "integrations.claude:CLAUDE_SETTINGS",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.allocate/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "6ea28cfd4490313b4ec24a4c0b9bf5527f81930ec090128ce5bd6ff2b3df6239",
+      "source": "templates/commands/dk.allocate.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.analyze/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "831c416a0999f8b59bd8a684134de9e3379c28f216699370a7ba6fa28ecc6773",
+      "source": "templates/commands/dk.analyze.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.auto/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "acac72fb36cf49c07bde271fbbf2bd65530c07db10a59fc05f0dbaf8a8604b78",
+      "source": "templates/commands/dk.auto.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.checklist/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "67b04d85e1b8194a88e4b55556462ceb675a48c0bd582c30840c3c2ca5d9e2f1",
+      "source": "templates/commands/dk.checklist.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.clarify/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2b412550e9e3e061953a8dc0994d7edcee0124634c8aeac43442bd698351a4e3",
+      "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.conductor/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "74a192b1270343700045540f7e558e255713bbfb7bc7cceaa0482795f68eb93b",
+      "source": "templates/commands/dk.conductor.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.constitution/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "42f9a7c758bbec3c41e0645dcc8d40cd1fcd5935409deeb41c5d5c6726a39ee5",
+      "source": "templates/commands/dk.constitution.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.debug/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c64ab743cbeda0f877bb67f0cb6f113724dff683a7e083468e713b1cdd5a2022",
+      "source": "templates/commands/dk.debug.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.distribute/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "fca08cc145c67b2b15cb8776557456f2e4ca4394e9dc88a80491694948be5d00",
+      "source": "templates/commands/dk.distribute.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.graph/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a1afb465f9666d061fab64b899269f755e4d35161470d5037c4e31577ac357b3",
+      "source": "templates/commands/dk.graph.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.implement/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2b5276d99789352fac98c00fc4afc57391d5b46112c046f6e748910fcba9a186",
+      "source": "templates/commands/dk.implement.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.plan/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5443d17b5201233b763debd98a17c1d9b481d45c5dae77a358577c205f19e7a7",
+      "source": "templates/commands/dk.plan.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.specify/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "244ddff484dee8104ae917ce060d65cfaca9827219eac0f748a8363b9ef63ea8",
+      "source": "templates/commands/dk.specify.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.stage/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "d8345edfcc0eb8b93d5a5ede20b91fabb1149c83318142c442fd07dcadf3120e",
+      "source": "templates/commands/dk.stage.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.swarm/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e48a602a0892531fe93ab9ca4d5bad9b95bb82a31e523f915b47cd5d67fa2e24",
+      "source": "templates/commands/dk.swarm.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.tag/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "263ea9d3d42c83f46457f93bf093e4c3faa6af89e67b1716b116c2c61666885f",
+      "source": "templates/commands/dk.tag.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.tasks/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "17aa3163742be6e33c4974e02763c64779d4a5af3e70639df3a639539ca4e359",
+      "source": "templates/commands/dk.tasks.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/dk.taskstoissues/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5665e16edf73ba8543d3bf365218ae5e2651014caf97247bbb406926454a6e8b",
+      "source": "templates/commands/dk.taskstoissues.md",
+      "version": "2.0.0"
+    },
+    ".claude/skills/lessons-learned/SKILL.md": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "33c81b19c023baf089482ea1874bfa9e5e8e8d1cc9a96f99fcf6a64bff437224",
+      "source": "integrations.base:SHARED_SKILLS:lessons-learned",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.allocate/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "6ea28cfd4490313b4ec24a4c0b9bf5527f81930ec090128ce5bd6ff2b3df6239",
+      "source": "templates/commands/dk.allocate.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.analyze/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "831c416a0999f8b59bd8a684134de9e3379c28f216699370a7ba6fa28ecc6773",
+      "source": "templates/commands/dk.analyze.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.auto/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "acac72fb36cf49c07bde271fbbf2bd65530c07db10a59fc05f0dbaf8a8604b78",
+      "source": "templates/commands/dk.auto.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.checklist/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "67b04d85e1b8194a88e4b55556462ceb675a48c0bd582c30840c3c2ca5d9e2f1",
+      "source": "templates/commands/dk.checklist.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.clarify/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2b412550e9e3e061953a8dc0994d7edcee0124634c8aeac43442bd698351a4e3",
+      "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.conductor/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "74a192b1270343700045540f7e558e255713bbfb7bc7cceaa0482795f68eb93b",
+      "source": "templates/commands/dk.conductor.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.constitution/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "42f9a7c758bbec3c41e0645dcc8d40cd1fcd5935409deeb41c5d5c6726a39ee5",
+      "source": "templates/commands/dk.constitution.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.debug/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c64ab743cbeda0f877bb67f0cb6f113724dff683a7e083468e713b1cdd5a2022",
+      "source": "templates/commands/dk.debug.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.distribute/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "fca08cc145c67b2b15cb8776557456f2e4ca4394e9dc88a80491694948be5d00",
+      "source": "templates/commands/dk.distribute.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.graph/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a1afb465f9666d061fab64b899269f755e4d35161470d5037c4e31577ac357b3",
+      "source": "templates/commands/dk.graph.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.implement/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2b5276d99789352fac98c00fc4afc57391d5b46112c046f6e748910fcba9a186",
+      "source": "templates/commands/dk.implement.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.plan/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5443d17b5201233b763debd98a17c1d9b481d45c5dae77a358577c205f19e7a7",
+      "source": "templates/commands/dk.plan.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.specify/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "244ddff484dee8104ae917ce060d65cfaca9827219eac0f748a8363b9ef63ea8",
+      "source": "templates/commands/dk.specify.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.stage/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "d8345edfcc0eb8b93d5a5ede20b91fabb1149c83318142c442fd07dcadf3120e",
+      "source": "templates/commands/dk.stage.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.swarm/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e48a602a0892531fe93ab9ca4d5bad9b95bb82a31e523f915b47cd5d67fa2e24",
+      "source": "templates/commands/dk.swarm.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.tag/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "263ea9d3d42c83f46457f93bf093e4c3faa6af89e67b1716b116c2c61666885f",
+      "source": "templates/commands/dk.tag.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.tasks/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "17aa3163742be6e33c4974e02763c64779d4a5af3e70639df3a639539ca4e359",
+      "source": "templates/commands/dk.tasks.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/dk.taskstoissues/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5665e16edf73ba8543d3bf365218ae5e2651014caf97247bbb406926454a6e8b",
+      "source": "templates/commands/dk.taskstoissues.md",
+      "version": "2.0.0"
+    },
+    ".codex/skills/lessons-learned/SKILL.md": {
+      "agent": "codex",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "33c81b19c023baf089482ea1874bfa9e5e8e8d1cc9a96f99fcf6a64bff437224",
+      "source": "integrations.base:SHARED_SKILLS:lessons-learned",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.allocate.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "6ea28cfd4490313b4ec24a4c0b9bf5527f81930ec090128ce5bd6ff2b3df6239",
+      "source": "templates/commands/dk.allocate.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.analyze.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "831c416a0999f8b59bd8a684134de9e3379c28f216699370a7ba6fa28ecc6773",
+      "source": "templates/commands/dk.analyze.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.auto.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "acac72fb36cf49c07bde271fbbf2bd65530c07db10a59fc05f0dbaf8a8604b78",
+      "source": "templates/commands/dk.auto.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.checklist.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "67b04d85e1b8194a88e4b55556462ceb675a48c0bd582c30840c3c2ca5d9e2f1",
+      "source": "templates/commands/dk.checklist.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.clarify.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2b412550e9e3e061953a8dc0994d7edcee0124634c8aeac43442bd698351a4e3",
+      "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.conductor.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "74a192b1270343700045540f7e558e255713bbfb7bc7cceaa0482795f68eb93b",
+      "source": "templates/commands/dk.conductor.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.constitution.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "42f9a7c758bbec3c41e0645dcc8d40cd1fcd5935409deeb41c5d5c6726a39ee5",
+      "source": "templates/commands/dk.constitution.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.debug.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c64ab743cbeda0f877bb67f0cb6f113724dff683a7e083468e713b1cdd5a2022",
+      "source": "templates/commands/dk.debug.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.distribute.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "fca08cc145c67b2b15cb8776557456f2e4ca4394e9dc88a80491694948be5d00",
+      "source": "templates/commands/dk.distribute.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.graph.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a1afb465f9666d061fab64b899269f755e4d35161470d5037c4e31577ac357b3",
+      "source": "templates/commands/dk.graph.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.implement.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2b5276d99789352fac98c00fc4afc57391d5b46112c046f6e748910fcba9a186",
+      "source": "templates/commands/dk.implement.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.plan.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5443d17b5201233b763debd98a17c1d9b481d45c5dae77a358577c205f19e7a7",
+      "source": "templates/commands/dk.plan.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.specify.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "244ddff484dee8104ae917ce060d65cfaca9827219eac0f748a8363b9ef63ea8",
+      "source": "templates/commands/dk.specify.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.stage.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "d8345edfcc0eb8b93d5a5ede20b91fabb1149c83318142c442fd07dcadf3120e",
+      "source": "templates/commands/dk.stage.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.swarm.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e48a602a0892531fe93ab9ca4d5bad9b95bb82a31e523f915b47cd5d67fa2e24",
+      "source": "templates/commands/dk.swarm.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.tag.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "263ea9d3d42c83f46457f93bf093e4c3faa6af89e67b1716b116c2c61666885f",
+      "source": "templates/commands/dk.tag.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.tasks.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "17aa3163742be6e33c4974e02763c64779d4a5af3e70639df3a639539ca4e359",
+      "source": "templates/commands/dk.tasks.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/dk.taskstoissues.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5665e16edf73ba8543d3bf365218ae5e2651014caf97247bbb406926454a6e8b",
+      "source": "templates/commands/dk.taskstoissues.md",
+      "version": "2.0.0"
+    },
+    ".cursor/commands/lessons-learned.md": {
+      "agent": "cursor",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "33c81b19c023baf089482ea1874bfa9e5e8e8d1cc9a96f99fcf6a64bff437224",
+      "source": "integrations.base:SHARED_SKILLS:lessons-learned",
+      "version": "2.0.0"
+    },
     ".dk/commands/dk.allocate.md": {
       "class": "generated",
       "owner": "core",
@@ -34,6 +514,13 @@
       "owner": "core",
       "sha256": "0c6926e26abf5a3d4c525ba67857073297de1f0caae5d0dba357272670bd0338",
       "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".dk/commands/dk.conductor.md": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "6a381f354745a8bd1ef4571f5d0da853376bc86206b721c9683221e8e57ae8d2",
+      "source": "templates/commands/dk.conductor.md",
       "version": "2.0.0"
     },
     ".dk/commands/dk.constitution.md": {
@@ -358,6 +845,13 @@
       "source": "templates/scripts/distributor-status-brief.sh",
       "version": "2.0.0"
     },
+    ".dk/scripts/bash/gate-changed.sh": {
+      "class": "generated",
+      "owner": "core",
+      "sha256": "89d3a5e97863c4ebe1337a42990bf5f9763fef1cceffef3bd5f8af1580c76651",
+      "source": "templates/scripts/gate-changed.sh",
+      "version": "2.0.0"
+    },
     ".dk/scripts/bash/mesh-git-sync.sh": {
       "class": "generated",
       "owner": "core",
@@ -396,7 +890,7 @@
     ".dk/scripts/bash/setup-runtime.sh": {
       "class": "generated",
       "owner": "core",
-      "sha256": "ac0846158be1fc5f51e52322ff9cae813f286db75656fbc88cb8adf7ee39d22f",
+      "sha256": "c62c1823f9c7a05a905b46188f131a96ad525fd424da9ad0bd9f71a61420689b",
       "source": "templates/scripts/setup-runtime.sh",
       "version": "2.0.0"
     },
@@ -519,6 +1013,158 @@
       "source": "templates/scaffold/tasks-template.md",
       "version": "2.0.0"
     },
+    ".gemini/commands/dk.allocate.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "76db976ec34e9c3dd8467d9302987da6b4f9f02c16e30d2a2078289ef7f877ea",
+      "source": "templates/commands/dk.allocate.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.analyze.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2e2f93c822b9648d34ccb624200a80278939eb2fb705f9922b98581b5a2ab44c",
+      "source": "templates/commands/dk.analyze.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.auto.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c17b73e40a79de5e948aae369be0c840d217fc7153e2a4550cf5ecdf400eb1f2",
+      "source": "templates/commands/dk.auto.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.checklist.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "b981eee90e71f7705d0e89cf85a1ae873f47812c466fe59b392755410ecb4d46",
+      "source": "templates/commands/dk.checklist.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.clarify.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c8b65b4cdaa1c6d21bfb3ede5ccea232f3278b0f18903a27361b9fe268ed8ac2",
+      "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.conductor.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a9b89e74579a79259a37b77e6a4a6e55c4bf021a8aad7cd0afa397a6e181757b",
+      "source": "templates/commands/dk.conductor.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.constitution.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "524ff6225ac6ac4f331d11082080ba0b8413e8465907818b33744c0e9f18d218",
+      "source": "templates/commands/dk.constitution.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.debug.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "92a2325fe918db4728df14198d20a860436b0d419b9ce1e34386dfac40ea1374",
+      "source": "templates/commands/dk.debug.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.distribute.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "d387dd9720cd0847d641004e68e78d1435b509b5135bd49b52da917f24ddc284",
+      "source": "templates/commands/dk.distribute.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.graph.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "95bcb96959609692c64b04b6520b2ddbc8fbf4feb63946296f72bc8575dd4523",
+      "source": "templates/commands/dk.graph.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.implement.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "8183fd54b0d077f70172cbecd0de3007bb7411c1376cae947e060f68354f024c",
+      "source": "templates/commands/dk.implement.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.plan.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5147b85e16f32cc3dc966a2affcb994abca16613ace12b29305f58817db24853",
+      "source": "templates/commands/dk.plan.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.specify.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "34bbb8054de3da8469ad7e8398d5666dac961e5ca0e2b831eb3597741adbbbe0",
+      "source": "templates/commands/dk.specify.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.stage.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "9a2bf174d0c6f7d152bc07db893b09df9a9846af6c024ce22898d1a6219184c3",
+      "source": "templates/commands/dk.stage.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.swarm.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e04603e982ca04dc67c0db9725dcc7578ad600b5d04f207f141b5928eca5e12d",
+      "source": "templates/commands/dk.swarm.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.tag.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "acff4021833da7e3c646643f1f821351cde093db5f0c59d3859ca377acfa4840",
+      "source": "templates/commands/dk.tag.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.tasks.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "3c67288ae9dcf7ddd42f4a363eb9b6829e8b7d98a382be81fc0153e12f8dccd7",
+      "source": "templates/commands/dk.tasks.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/dk.taskstoissues.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "98a539448190d4ba0f0d1c28a2ba87d923b50817ff38395fe037beb928206322",
+      "source": "templates/commands/dk.taskstoissues.md",
+      "version": "2.0.0"
+    },
+    ".gemini/commands/lessons-learned.toml": {
+      "agent": "gemini",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "29e504eb13722eff0eb31e62735d725e1744f02bf90343faf4072ef601b887ae",
+      "source": "integrations.base:SHARED_SKILLS:lessons-learned",
+      "version": "2.0.0"
+    },
     ".goose/recipes/dk.allocate.yaml": {
       "agent": "goose",
       "class": "generated",
@@ -557,6 +1203,14 @@
       "owner": "core",
       "sha256": "6b377fd239e4bd8a71e7aa9c6e51f7d175c143876091b241f07564df908e2dc7",
       "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".goose/recipes/dk.conductor.yaml": {
+      "agent": "goose",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a29c5a11e5c02544672e9bce44433afad3893af9f4d4b6c2ed1e78c083f07ed9",
+      "source": "templates/commands/dk.conductor.md",
       "version": "2.0.0"
     },
     ".goose/recipes/dk.constitution.yaml": {
@@ -667,14 +1321,335 @@
       "agent": "goose",
       "class": "merge",
       "owner": "core",
-      "sha256": "59a7472869da0dfa7bde4b7477ad4854f66a7b824adee8b7354f4795555b1d2b",
+      "sha256": "3a1a688b5e79854d447b90930f494c116c67bc5f0ca068830a2c0b810a067438",
       "source": "dkify.scaffold.context:render_generated_block",
       "version": "2.0.0"
     },
+    ".opencode/commands/dk.allocate.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "6ea28cfd4490313b4ec24a4c0b9bf5527f81930ec090128ce5bd6ff2b3df6239",
+      "source": "templates/commands/dk.allocate.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.analyze.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "831c416a0999f8b59bd8a684134de9e3379c28f216699370a7ba6fa28ecc6773",
+      "source": "templates/commands/dk.analyze.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.auto.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "acac72fb36cf49c07bde271fbbf2bd65530c07db10a59fc05f0dbaf8a8604b78",
+      "source": "templates/commands/dk.auto.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.checklist.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "67b04d85e1b8194a88e4b55556462ceb675a48c0bd582c30840c3c2ca5d9e2f1",
+      "source": "templates/commands/dk.checklist.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.clarify.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2b412550e9e3e061953a8dc0994d7edcee0124634c8aeac43442bd698351a4e3",
+      "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.conductor.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "74a192b1270343700045540f7e558e255713bbfb7bc7cceaa0482795f68eb93b",
+      "source": "templates/commands/dk.conductor.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.constitution.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "42f9a7c758bbec3c41e0645dcc8d40cd1fcd5935409deeb41c5d5c6726a39ee5",
+      "source": "templates/commands/dk.constitution.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.debug.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c64ab743cbeda0f877bb67f0cb6f113724dff683a7e083468e713b1cdd5a2022",
+      "source": "templates/commands/dk.debug.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.distribute.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "fca08cc145c67b2b15cb8776557456f2e4ca4394e9dc88a80491694948be5d00",
+      "source": "templates/commands/dk.distribute.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.graph.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a1afb465f9666d061fab64b899269f755e4d35161470d5037c4e31577ac357b3",
+      "source": "templates/commands/dk.graph.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.implement.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2b5276d99789352fac98c00fc4afc57391d5b46112c046f6e748910fcba9a186",
+      "source": "templates/commands/dk.implement.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.plan.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5443d17b5201233b763debd98a17c1d9b481d45c5dae77a358577c205f19e7a7",
+      "source": "templates/commands/dk.plan.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.specify.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "244ddff484dee8104ae917ce060d65cfaca9827219eac0f748a8363b9ef63ea8",
+      "source": "templates/commands/dk.specify.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.stage.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "d8345edfcc0eb8b93d5a5ede20b91fabb1149c83318142c442fd07dcadf3120e",
+      "source": "templates/commands/dk.stage.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.swarm.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e48a602a0892531fe93ab9ca4d5bad9b95bb82a31e523f915b47cd5d67fa2e24",
+      "source": "templates/commands/dk.swarm.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.tag.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "263ea9d3d42c83f46457f93bf093e4c3faa6af89e67b1716b116c2c61666885f",
+      "source": "templates/commands/dk.tag.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.tasks.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "17aa3163742be6e33c4974e02763c64779d4a5af3e70639df3a639539ca4e359",
+      "source": "templates/commands/dk.tasks.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/dk.taskstoissues.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5665e16edf73ba8543d3bf365218ae5e2651014caf97247bbb406926454a6e8b",
+      "source": "templates/commands/dk.taskstoissues.md",
+      "version": "2.0.0"
+    },
+    ".opencode/commands/lessons-learned.md": {
+      "agent": "opencode",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "33c81b19c023baf089482ea1874bfa9e5e8e8d1cc9a96f99fcf6a64bff437224",
+      "source": "integrations.base:SHARED_SKILLS:lessons-learned",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.allocate.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "76db976ec34e9c3dd8467d9302987da6b4f9f02c16e30d2a2078289ef7f877ea",
+      "source": "templates/commands/dk.allocate.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.analyze.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "2e2f93c822b9648d34ccb624200a80278939eb2fb705f9922b98581b5a2ab44c",
+      "source": "templates/commands/dk.analyze.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.auto.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c17b73e40a79de5e948aae369be0c840d217fc7153e2a4550cf5ecdf400eb1f2",
+      "source": "templates/commands/dk.auto.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.checklist.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "b981eee90e71f7705d0e89cf85a1ae873f47812c466fe59b392755410ecb4d46",
+      "source": "templates/commands/dk.checklist.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.clarify.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "c8b65b4cdaa1c6d21bfb3ede5ccea232f3278b0f18903a27361b9fe268ed8ac2",
+      "source": "templates/commands/dk.clarify.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.conductor.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "a9b89e74579a79259a37b77e6a4a6e55c4bf021a8aad7cd0afa397a6e181757b",
+      "source": "templates/commands/dk.conductor.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.constitution.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "524ff6225ac6ac4f331d11082080ba0b8413e8465907818b33744c0e9f18d218",
+      "source": "templates/commands/dk.constitution.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.debug.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "92a2325fe918db4728df14198d20a860436b0d419b9ce1e34386dfac40ea1374",
+      "source": "templates/commands/dk.debug.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.distribute.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "d387dd9720cd0847d641004e68e78d1435b509b5135bd49b52da917f24ddc284",
+      "source": "templates/commands/dk.distribute.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.graph.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "95bcb96959609692c64b04b6520b2ddbc8fbf4feb63946296f72bc8575dd4523",
+      "source": "templates/commands/dk.graph.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.implement.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "8183fd54b0d077f70172cbecd0de3007bb7411c1376cae947e060f68354f024c",
+      "source": "templates/commands/dk.implement.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.plan.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5147b85e16f32cc3dc966a2affcb994abca16613ace12b29305f58817db24853",
+      "source": "templates/commands/dk.plan.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.specify.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "34bbb8054de3da8469ad7e8398d5666dac961e5ca0e2b831eb3597741adbbbe0",
+      "source": "templates/commands/dk.specify.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.stage.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "9a2bf174d0c6f7d152bc07db893b09df9a9846af6c024ce22898d1a6219184c3",
+      "source": "templates/commands/dk.stage.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.swarm.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e04603e982ca04dc67c0db9725dcc7578ad600b5d04f207f141b5928eca5e12d",
+      "source": "templates/commands/dk.swarm.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.tag.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "acff4021833da7e3c646643f1f821351cde093db5f0c59d3859ca377acfa4840",
+      "source": "templates/commands/dk.tag.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.tasks.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "3c67288ae9dcf7ddd42f4a363eb9b6829e8b7d98a382be81fc0153e12f8dccd7",
+      "source": "templates/commands/dk.tasks.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/dk.taskstoissues.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "98a539448190d4ba0f0d1c28a2ba87d923b50817ff38395fe037beb928206322",
+      "source": "templates/commands/dk.taskstoissues.md",
+      "version": "2.0.0"
+    },
+    ".qwen/commands/lessons-learned.toml": {
+      "agent": "qwen",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "29e504eb13722eff0eb31e62735d725e1744f02bf90343faf4072ef601b887ae",
+      "source": "integrations.base:SHARED_SKILLS:lessons-learned",
+      "version": "2.0.0"
+    },
     "AGENTS.md": {
+      "agent": "codex",
       "class": "merge",
       "owner": "core",
-      "sha256": "59a7472869da0dfa7bde4b7477ad4854f66a7b824adee8b7354f4795555b1d2b",
+      "sha256": "52ff411337275862268d672562ac8215356eab8724599f116a7d1a4b9032d3a7",
+      "source": "dkify.scaffold.context:render_generated_block",
+      "version": "2.0.0"
+    },
+    "CLAUDE.md": {
+      "agent": "claude",
+      "class": "merge",
+      "owner": "core",
+      "sha256": "1c79855d176cf9b8baa24862d1d880857b57e1fb506384d68e9f7198b94e0fb9",
+      "source": "dkify.scaffold.context:render_generated_block",
+      "version": "2.0.0"
+    },
+    "GEMINI.md": {
+      "agent": "gemini",
+      "class": "merge",
+      "owner": "core",
+      "sha256": "9692b079ffdd3a3150de6dfb6c6dee2ccd506d48644fb5fe4653d2757f0fb7df",
       "source": "dkify.scaffold.context:render_generated_block",
       "version": "2.0.0"
     },
@@ -684,7 +1659,18 @@
       "sha256": "772935e03fb4441c573c0e5b3386c49ebb213d41d038ef9fdbc64f47319b4ce2",
       "source": "templates/scaffold-make/Makefile",
       "version": "2.0.0"
+    },
+    "QWEN.md": {
+      "agent": "qwen",
+      "class": "merge",
+      "owner": "core",
+      "sha256": "90c1f4eb7bd0ab77286b5a239ae65ff6e4e2b77f18f994d6f22654c47b8a3573",
+      "source": "dkify.scaffold.context:render_generated_block",
+      "version": "2.0.0"
     }
   },
-  "schema": 1
+  "schema": 1,
+  "tombstones": [
+    ".dk/plane-bindings.yaml"
+  ]
 }

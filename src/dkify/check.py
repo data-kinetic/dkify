@@ -342,7 +342,9 @@ def check_command(
         tag = mesh_cfg.get("tag", "default")
         console.print()
         try:
-            backend = resolve_backend(config, mesh_root=mesh_root(), project=project_name)
+            backend = resolve_backend(
+                config, mesh_root=mesh_root(), project=project_name, project_root=project_root
+            )
             health = backend.health()
         except MeshError as e:
             backend, health = None, str(e)

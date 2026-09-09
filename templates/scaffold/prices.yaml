@@ -61,6 +61,12 @@ claude-opus-reviewer:
   thinking_per_mtok: 25.00
   last_verified: 2026-05-03
 
+plan-premium:
+  prompt_per_mtok: 5.00
+  completion_per_mtok: 25.00
+  thinking_per_mtok: 25.00
+  last_verified: 2026-05-03
+
 claude-sonnet-impl:
   prompt_per_mtok: 3.00
   completion_per_mtok: 15.00
