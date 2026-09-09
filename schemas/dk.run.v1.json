@@ -108,10 +108,13 @@
         "budget_halt",
         "cancelled",
         "conflict",
+        "deferred",
         "done",
         "gate_failed",
+        "interrupted",
         "model_error",
         "no_result",
+        "rejected",
         "reviewer_rejected",
         "sandbox_violation",
         "stuck_loop",
@@ -169,6 +172,12 @@
           "type": "null"
         }
       ]
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "result_channel": {
       "type": "string"

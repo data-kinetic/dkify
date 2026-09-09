@@ -63,6 +63,18 @@ def test_init_creates_recipe_files(tmp_path, monkeypatch):
         assert path.is_file(), f"missing {path}"
 
 
+def test_init_renders_the_conductor_recipe(tmp_path, monkeypatch):
+    """FR-013. PR #49 shipped the dk.conductor template but the recipe was never rendered
+    on disk — `dkify check` flagged `.goose/recipes/dk.conductor.yaml` missing until the
+    scaffold pass caught up. `init --profile dev --ai goose` must ship it."""
+    _init_with_goose(tmp_path, monkeypatch)
+    recipe = tmp_path / ".goose" / "recipes" / "dk.conductor.yaml"
+    assert recipe.is_file(), "dk.conductor recipe missing from a fresh goose init"
+    recipe_yaml = yaml.safe_load(recipe.read_text())
+    assert recipe_yaml["title"] == "dk.conductor"
+    assert recipe_yaml["prompt"] == "{{ arguments }}"
+
+
 def test_init_recipes_are_valid_recipe_yaml(tmp_path, monkeypatch):
     _init_with_goose(tmp_path, monkeypatch)
     recipe = yaml.safe_load(

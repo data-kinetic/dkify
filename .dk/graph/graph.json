@@ -1,0 +1,3201 @@
+{
+  "schema": "dk.graph.v1",
+  "scope": "project",
+  "built_from": {
+    ".dk/specs/001-phase7-telemetry/tasks.md": "68ae69a8ef8a8b6e86f3b1e073c60f15dca7dbb170b287e53b712eb1bf5efa47",
+    ".dk/specs/002-conductor-finalization/tasks.md": "9af300e132edc7cae1abd94b65286e0543b475a854198eaf1baf95d0dcfa73ee"
+  },
+  "nodes": [
+    {
+      "id": "feature:001-phase7-telemetry",
+      "type": "feature",
+      "label": "001-phase7-telemetry"
+    },
+    {
+      "id": "feature:002-conductor-finalization",
+      "type": "feature",
+      "label": "002-conductor-finalization"
+    },
+    {
+      "id": "file:.dk/",
+      "type": "file",
+      "label": ".dk/"
+    },
+    {
+      "id": "file:.dk/.upgrade-backup/NNN/",
+      "type": "file",
+      "label": ".dk/.upgrade-backup/NNN/"
+    },
+    {
+      "id": "file:.dk/memory/attribution.md",
+      "type": "file",
+      "label": ".dk/memory/attribution.md"
+    },
+    {
+      "id": "file:.dk/memory/decisions.md",
+      "type": "file",
+      "label": ".dk/memory/decisions.md"
+    },
+    {
+      "id": "file:.dk/memory/lessons.md",
+      "type": "file",
+      "label": ".dk/memory/lessons.md"
+    },
+    {
+      "id": "file:.dk/runs/",
+      "type": "file",
+      "label": ".dk/runs/"
+    },
+    {
+      "id": "file:.dk/telemetry/",
+      "type": "file",
+      "label": ".dk/telemetry/"
+    },
+    {
+      "id": "file:.goose/recipes/",
+      "type": "file",
+      "label": ".goose/recipes/"
+    },
+    {
+      "id": "file:.goose/recipes/dk.conductor.yaml",
+      "type": "file",
+      "label": ".goose/recipes/dk.conductor.yaml"
+    },
+    {
+      "id": "file:AGENTS.md",
+      "type": "file",
+      "label": "AGENTS.md"
+    },
+    {
+      "id": "file:CLAUDE.md",
+      "type": "file",
+      "label": "CLAUDE.md"
+    },
+    {
+      "id": "file:Graph.waves()",
+      "type": "file",
+      "label": "Graph.waves()"
+    },
+    {
+      "id": "file:Ledger._index",
+      "type": "file",
+      "label": "Ledger._index"
+    },
+    {
+      "id": "file:README.md",
+      "type": "file",
+      "label": "README.md"
+    },
+    {
+      "id": "file:Run.gates",
+      "type": "file",
+      "label": "Run.gates"
+    },
+    {
+      "id": "file:auth.py",
+      "type": "file",
+      "label": "auth.py"
+    },
+    {
+      "id": "file:config.yaml",
+      "type": "file",
+      "label": "config.yaml"
+    },
+    {
+      "id": "file:consent.py",
+      "type": "file",
+      "label": "consent.py"
+    },
+    {
+      "id": "file:contracts/dk.run.v1-telemetry.md",
+      "type": "file",
+      "label": "contracts/dk.run.v1-telemetry.md"
+    },
+    {
+      "id": "file:data-model.md",
+      "type": "file",
+      "label": "data-model.md"
+    },
+    {
+      "id": "file:dk.conductor",
+      "type": "file",
+      "label": "dk.conductor"
+    },
+    {
+      "id": "file:dk.conductor.md",
+      "type": "file",
+      "label": "dk.conductor.md"
+    },
+    {
+      "id": "file:dk.conductor.yaml",
+      "type": "file",
+      "label": "dk.conductor.yaml"
+    },
+    {
+      "id": "file:dk.gate",
+      "type": "file",
+      "label": "dk.gate"
+    },
+    {
+      "id": "file:dk.run",
+      "type": "file",
+      "label": "dk.run"
+    },
+    {
+      "id": "file:dkify.config.read_config",
+      "type": "file",
+      "label": "dkify.config.read_config"
+    },
+    {
+      "id": "file:docs/commands.md",
+      "type": "file",
+      "label": "docs/commands.md"
+    },
+    {
+      "id": "file:docs/migrating.md",
+      "type": "file",
+      "label": "docs/migrating.md"
+    },
+    {
+      "id": "file:docs/telemetry.md",
+      "type": "file",
+      "label": "docs/telemetry.md"
+    },
+    {
+      "id": "file:docs/user-guide/graph.md",
+      "type": "file",
+      "label": "docs/user-guide/graph.md"
+    },
+    {
+      "id": "file:docs/user-guide/implement.md",
+      "type": "file",
+      "label": "docs/user-guide/implement.md"
+    },
+    {
+      "id": "file:docs/user-guide/swarm.md",
+      "type": "file",
+      "label": "docs/user-guide/swarm.md"
+    },
+    {
+      "id": "file:events.py",
+      "type": "file",
+      "label": "events.py"
+    },
+    {
+      "id": "file:flush.py",
+      "type": "file",
+      "label": "flush.py"
+    },
+    {
+      "id": "file:graph/build.py",
+      "type": "file",
+      "label": "graph/build.py"
+    },
+    {
+      "id": "file:implement.py",
+      "type": "file",
+      "label": "implement.py"
+    },
+    {
+      "id": "file:index.jsonl",
+      "type": "file",
+      "label": "index.jsonl"
+    },
+    {
+      "id": "file:journal.py",
+      "type": "file",
+      "label": "journal.py"
+    },
+    {
+      "id": "file:outbox.py",
+      "type": "file",
+      "label": "outbox.py"
+    },
+    {
+      "id": "file:outbox/dead/",
+      "type": "file",
+      "label": "outbox/dead/"
+    },
+    {
+      "id": "file:pyproject.toml",
+      "type": "file",
+      "label": "pyproject.toml"
+    },
+    {
+      "id": "file:quickstart.md",
+      "type": "file",
+      "label": "quickstart.md"
+    },
+    {
+      "id": "file:result.blockers",
+      "type": "file",
+      "label": "result.blockers"
+    },
+    {
+      "id": "file:run.blockers",
+      "type": "file",
+      "label": "run.blockers"
+    },
+    {
+      "id": "file:run.error",
+      "type": "file",
+      "label": "run.error"
+    },
+    {
+      "id": "file:schemas/dk.run.v1.json",
+      "type": "file",
+      "label": "schemas/dk.run.v1.json"
+    },
+    {
+      "id": "file:sent.jsonl",
+      "type": "file",
+      "label": "sent.jsonl"
+    },
+    {
+      "id": "file:spec.md",
+      "type": "file",
+      "label": "spec.md"
+    },
+    {
+      "id": "file:src/dkify/agents/goose.py",
+      "type": "file",
+      "label": "src/dkify/agents/goose.py"
+    },
+    {
+      "id": "file:src/dkify/auth.py",
+      "type": "file",
+      "label": "src/dkify/auth.py"
+    },
+    {
+      "id": "file:src/dkify/cli.py",
+      "type": "file",
+      "label": "src/dkify/cli.py"
+    },
+    {
+      "id": "file:src/dkify/config.py",
+      "type": "file",
+      "label": "src/dkify/config.py"
+    },
+    {
+      "id": "file:src/dkify/doctor.py",
+      "type": "file",
+      "label": "src/dkify/doctor.py"
+    },
+    {
+      "id": "file:src/dkify/graph/build.py",
+      "type": "file",
+      "label": "src/dkify/graph/build.py"
+    },
+    {
+      "id": "file:src/dkify/implement_cli.py",
+      "type": "file",
+      "label": "src/dkify/implement_cli.py"
+    },
+    {
+      "id": "file:src/dkify/ledger/schema.py",
+      "type": "file",
+      "label": "src/dkify/ledger/schema.py"
+    },
+    {
+      "id": "file:src/dkify/ledger/store.py",
+      "type": "file",
+      "label": "src/dkify/ledger/store.py"
+    },
+    {
+      "id": "file:src/dkify/pipeline/implement.py",
+      "type": "file",
+      "label": "src/dkify/pipeline/implement.py"
+    },
+    {
+      "id": "file:src/dkify/runtime/invoke.py",
+      "type": "file",
+      "label": "src/dkify/runtime/invoke.py"
+    },
+    {
+      "id": "file:src/dkify/scaffold/init.py",
+      "type": "file",
+      "label": "src/dkify/scaffold/init.py"
+    },
+    {
+      "id": "file:src/dkify/scaffold/refresh.py",
+      "type": "file",
+      "label": "src/dkify/scaffold/refresh.py"
+    },
+    {
+      "id": "file:src/dkify/scaffold/upgrade.py",
+      "type": "file",
+      "label": "src/dkify/scaffold/upgrade.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/__init__.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/__init__.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/cli.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/cli.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/consent.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/consent.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/events.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/events.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/exporter.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/exporter.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/flush.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/flush.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/journal.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/journal.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/outbox.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/outbox.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/project.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/project.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/remote.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/remote.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/spans.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/spans.py"
+    },
+    {
+      "id": "file:src/dkify/telemetry/validate.py",
+      "type": "file",
+      "label": "src/dkify/telemetry/validate.py"
+    },
+    {
+      "id": "file:tasks-template.md",
+      "type": "file",
+      "label": "tasks-template.md"
+    },
+    {
+      "id": "file:telemetry.enabled",
+      "type": "file",
+      "label": "telemetry.enabled"
+    },
+    {
+      "id": "file:telemetry.org_id",
+      "type": "file",
+      "label": "telemetry.org_id"
+    },
+    {
+      "id": "file:telemetry.otlp.enabled",
+      "type": "file",
+      "label": "telemetry.otlp.enabled"
+    },
+    {
+      "id": "file:telemetry/",
+      "type": "file",
+      "label": "telemetry/"
+    },
+    {
+      "id": "file:templates/commands/",
+      "type": "file",
+      "label": "templates/commands/"
+    },
+    {
+      "id": "file:templates/commands/dk.conductor.md",
+      "type": "file",
+      "label": "templates/commands/dk.conductor.md"
+    },
+    {
+      "id": "file:templates/commands/dk.implement.md",
+      "type": "file",
+      "label": "templates/commands/dk.implement.md"
+    },
+    {
+      "id": "file:templates/scaffold/tasks-template.md",
+      "type": "file",
+      "label": "templates/scaffold/tasks-template.md"
+    },
+    {
+      "id": "file:tests/",
+      "type": "file",
+      "label": "tests/"
+    },
+    {
+      "id": "file:tests/test_commands_catalog.py",
+      "type": "file",
+      "label": "tests/test_commands_catalog.py"
+    },
+    {
+      "id": "file:tests/test_context_refresh.py",
+      "type": "file",
+      "label": "tests/test_context_refresh.py"
+    },
+    {
+      "id": "file:tests/test_doctor.py",
+      "type": "file",
+      "label": "tests/test_doctor.py"
+    },
+    {
+      "id": "file:tests/test_gitignore.py",
+      "type": "file",
+      "label": "tests/test_gitignore.py"
+    },
+    {
+      "id": "file:tests/test_goose.py",
+      "type": "file",
+      "label": "tests/test_goose.py"
+    },
+    {
+      "id": "file:tests/test_graph.py",
+      "type": "file",
+      "label": "tests/test_graph.py"
+    },
+    {
+      "id": "file:tests/test_implement_engine.py",
+      "type": "file",
+      "label": "tests/test_implement_engine.py"
+    },
+    {
+      "id": "file:tests/test_init.py",
+      "type": "file",
+      "label": "tests/test_init.py"
+    },
+    {
+      "id": "file:tests/test_schemas.py",
+      "type": "file",
+      "label": "tests/test_schemas.py"
+    },
+    {
+      "id": "file:tests/test_telemetry_cli.py",
+      "type": "file",
+      "label": "tests/test_telemetry_cli.py"
+    },
+    {
+      "id": "file:tests/test_telemetry_consent.py",
+      "type": "file",
+      "label": "tests/test_telemetry_consent.py"
+    },
+    {
+      "id": "file:tests/test_telemetry_events.py",
+      "type": "file",
+      "label": "tests/test_telemetry_events.py"
+    },
+    {
+      "id": "file:tests/test_telemetry_exporter.py",
+      "type": "file",
+      "label": "tests/test_telemetry_exporter.py"
+    },
+    {
+      "id": "file:tests/test_telemetry_projection.py",
+      "type": "file",
+      "label": "tests/test_telemetry_projection.py"
+    },
+    {
+      "id": "file:tests/test_telemetry_schema.py",
+      "type": "file",
+      "label": "tests/test_telemetry_schema.py"
+    },
+    {
+      "id": "file:tests/test_telemetry_spans.py",
+      "type": "file",
+      "label": "tests/test_telemetry_spans.py"
+    },
+    {
+      "id": "file:tests/test_upgrade.py",
+      "type": "file",
+      "label": "tests/test_upgrade.py"
+    },
+    {
+      "id": "file:upgrade.py",
+      "type": "file",
+      "label": "upgrade.py"
+    },
+    {
+      "id": "file:~/.dk/credentials.json",
+      "type": "file",
+      "label": "~/.dk/credentials.json"
+    },
+    {
+      "id": "task:001-phase7-telemetry/T001",
+      "type": "task",
+      "label": "[needs:] Verify the baseline: full suite green (1376 passed / 11 skipped / 1 known environment-only failure) and the working tree contains the uncommitted goose fix",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T001",
+        "done": true,
+        "parallel": false,
+        "phase": "Setup (M0: goose result-channel ride-along \u2014 US-9 foundation)"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T002",
+      "type": "task",
+      "label": "Commit the goose #27 ride-along (`REPORTING_BLOCK`, `RESULT_PATH_PARAM` + regression test) as the first change, with the Dkify author identity and trailer; commit **only** the #27 change, not the untr",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T002",
+        "done": true,
+        "parallel": false,
+        "phase": "Setup (M0: goose result-channel ride-along \u2014 US-9 foundation)",
+        "story": "US9"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T003",
+      "type": "task",
+      "label": "Create the `telemetry` package skeleton",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T003",
+        "done": true,
+        "parallel": true,
+        "phase": "Foundational (M2: pure projection core, network-free \u2014 US-4/5/8)"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T004",
+      "type": "task",
+      "label": "Implement `scrub_run()` \u2014 the **total whitelist** projection per `contracts/dk.run.v1-telemetry.md`; `files_touched` \u2192 `[]`, gate tails \u2192 `\"\"`, `worktree`/`session_token`/`error` \u2192 `null`, `result` re",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T004",
+        "done": true,
+        "parallel": false,
+        "phase": "Foundational (M2: pure projection core, network-free \u2014 US-4/5/8)",
+        "story": "US4"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T005",
+      "type": "task",
+      "label": "Implement `remote_hash(url)` \u2014 sha256 of the git remote; pure, git-read only; the raw URL never appears in a payload (only in the outbox meta sidecar)",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T005",
+        "done": true,
+        "parallel": true,
+        "phase": "Foundational (M2: pure projection core, network-free \u2014 US-4/5/8)",
+        "story": "US4"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T006",
+      "type": "task",
+      "label": "Implement hand-rolled `validate_payload()` \u2014 required keys, no key outside the projected surface, type checks; no runtime `jsonschema` import; dual validation test proves `validate_payload == jsonsche",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T006",
+        "done": true,
+        "parallel": true,
+        "phase": "Foundational (M2: pure projection core, network-free \u2014 US-4/5/8)"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T007",
+      "type": "task",
+      "label": "Implement `spans_from_run()` \u2014 root `dk.run` span + one `dk.gate` span per `Run.gates` entry, **never** from transcript events (FR-007); fixture test: run_start-only transcript still yields gate spans",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T007",
+        "done": true,
+        "parallel": true,
+        "phase": "Foundational (M2: pure projection core, network-free \u2014 US-4/5/8)",
+        "story": "US8"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T008",
+      "type": "task",
+      "label": "Fix `docs/telemetry.md`: correct the event\u2192span mapping table to the core ledger's actual vocabulary (`run_start | run_end | exception | timeout`; remove `tool_call`/`gate_end` claims \u2014 SC-013) and ma",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T008",
+        "done": true,
+        "parallel": true,
+        "phase": "Foundational (M2: pure projection core, network-free \u2014 US-4/5/8)",
+        "story": "US8"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T009",
+      "type": "task",
+      "label": "Implement `telemetry preview <run_id>` \u2014 renders the exact outbound payload **offline, pre-enable**, via scrub + validate; register `telemetry_app` in the root app (existing one-line pattern); offline",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T009",
+        "done": true,
+        "parallel": false,
+        "phase": "Foundational (M2: pure projection core, network-free \u2014 US-4/5/8)",
+        "story": "US5"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T010",
+      "type": "task",
+      "label": "upgrade --adopt` on a `.dk/` with no `config.yaml`: seed a **minimal** config (`name`, `ai: [default]`, `version`) + manifest and continue, writing nothing else; **or** exit non-zero with a diagnosis ",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T010",
+        "done": true,
+        "parallel": true,
+        "phase": "User Story: Scaffold Repairs (M1: upgrade/init/doctor \u2014 US-1/2/3, P1)",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T011",
+      "type": "task",
+      "label": "init --force` over a foreign `.dk/`: before any write, list every non-scaffold file, back them up under `.dk/.upgrade-backup/NNN/` (existing `--force` contract/numbering), and print what will be overw",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T011",
+        "done": true,
+        "parallel": true,
+        "phase": "User Story: Scaffold Repairs (M1: upgrade/init/doctor \u2014 US-1/2/3, P1)",
+        "story": "US2"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T012",
+      "type": "task",
+      "label": "Doctor adopt guidance: never suggest `upgrade --adopt` when the manifest is absent **unless** `config.yaml` is present; distinguish \"pre-manifest dkify project\" from \"`.dk/` is not a dkify project\" (F",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T012",
+        "done": true,
+        "parallel": true,
+        "phase": "User Story: Scaffold Repairs (M1: upgrade/init/doctor \u2014 US-1/2/3, P1)",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T013",
+      "type": "task",
+      "label": "Restore-doc honesty: replace the documented `git checkout AGENTS.md CLAUDE.md` restore with the marker-aware `dkify context refresh` path; whatever restore remains operates only on files that exist an",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T013",
+        "done": true,
+        "parallel": true,
+        "phase": "User Story: Scaffold Repairs (M1: upgrade/init/doctor \u2014 US-1/2/3, P1)",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T014",
+      "type": "task",
+      "label": "Add `_ensure_telemetry_block` backfill in `upgrade.py` \u2014 merge-not-clobber, same rule as `mesh:`/`plane:`/`distributor:`; writes the documented default block (`enabled: false`, `org_id: null`, `otlp:`",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T014",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Scaffold Repairs (M1: upgrade/init/doctor \u2014 US-1/2/3, P1)"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T015",
+      "type": "task",
+      "label": "Implement `consent.py` \u2014 three-key gate (`telemetry.enabled` + `telemetry.org_id` + per-sink `enabled`), config-block defaults via `dkify.config.read_config`, and the `DK_TELEMETRY=0` hard kill switch",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T015",
+        "done": true,
+        "parallel": true,
+        "phase": "User Story: Consent Gate, Enable, Doctor Finding (M4 \u2014 US-7, P1)",
+        "story": "US7"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T016",
+      "type": "task",
+      "label": "Implement `telemetry enable` \u2014 refuses when `org_id` is unset (FR-011); renders the exact payload from a real local run (from `.dk/runs/`) and requires typed confirmation; writes the three keys; exerc",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T016",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Consent Gate, Enable, Doctor Finding (M4 \u2014 US-7, P1)",
+        "story": "US7"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T017",
+      "type": "task",
+      "label": "Doctor finding **DK045** beside DK027: telemetry state; states plainly why `telemetry.otlp.enabled` is `false` while dk-alchemy#1597 is open (FR-013); **warn**-level (not refuse) when enabled for a re",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T017",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Consent Gate, Enable, Doctor Finding (M4 \u2014 US-7, P1)",
+        "story": "US7"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T018",
+      "type": "task",
+      "label": "Credentials: `auth.py` gains a reader for the second key namespace \u2014 the OTLP basic-auth pair in `~/.dk/credentials.json` (mode stays 0600, never under `.dk/`; FR-015)",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T018",
+        "done": true,
+        "parallel": true,
+        "phase": "User Story: Consent Gate, Enable, Doctor Finding (M4 \u2014 US-7, P1)",
+        "story": "US7"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T019",
+      "type": "task",
+      "label": "Implement `outbox.py",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T019",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Exporter, Outbox, Journal, Audit (M3 \u2014 US-6/10, P1)",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T020",
+      "type": "task",
+      "label": "Implement `export_run()` \u2014 scrub \u2192 validate \u2192 write outbox \u2192 spawn `dkify telemetry flush --quiet` **detached** (`start_new_session=True`, stdio devnulled); `DK_TELEMETRY=0` short-circuits before any ",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T020",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Exporter, Outbox, Journal, Audit (M3 \u2014 US-6/10, P1)",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T021",
+      "type": "task",
+      "label": "Implement `flush.py` \u2014 per due item: re-validate (nothing unvalidated egresses, SC-008) \u2192 derive spans via `spans_from_run` \u2192 POST / sink \u2192 2xx: journal + delete; failure: backoff; exhausted: `outbox/",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T021",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Exporter, Outbox, Journal, Audit (M3 \u2014 US-6/10, P1)",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T022",
+      "type": "task",
+      "label": "Implement `journal.py",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T022",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Exporter, Outbox, Journal, Audit (M3 \u2014 US-6/10, P1)",
+        "story": "US10"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T023",
+      "type": "task",
+      "label": "CLI wiring: `telemetry flush --quiet`, `telemetry status`, `telemetry audit <run_id>` (reproduces exactly what `sent.jsonl` recorded \u2014 SC-011)",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T023",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Exporter, Outbox, Journal, Audit (M3 \u2014 US-6/10, P1)",
+        "story": "US10"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T024",
+      "type": "task",
+      "label": "Ignore the local artifacts: add `.dk/telemetry/` to `GITIGNORE_ENTRIES` and the committed root `.gitignore` so outbox + journal can never be staged (migration note in `data-model.md`)",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T024",
+        "done": true,
+        "parallel": true,
+        "phase": "User Story: Exporter, Outbox, Journal, Audit (M3 \u2014 US-6/10, P1)",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T025",
+      "type": "task",
+      "label": "Implement `events.py` \u2014 harness delivery behind `probe_harness_runs()` returning not-ready (404); `Idempotency-Key: run_id` (409 counts as delivered); SC-012 asserted with a stubbed probe: no harness ",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T025",
+        "done": true,
+        "parallel": false,
+        "phase": "User Story: Harness Events, Probe-Gated (M5 \u2014 FR-017/SC-012)",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T026",
+      "type": "task",
+      "label": "Verify the whole feature: full suite green; invoke preview/status/enable/audit against a real ledger run in a fixture project; confirm no new runtime dependencies and the wheel ships `telemetry/` (hat",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T026",
+        "done": true,
+        "parallel": false,
+        "phase": "Polish & Cross-Cutting"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T027",
+      "type": "task",
+      "label": "Commands doc: add `dkify telemetry enable|preview|audit|flush|status` to the command reference and cross-link `docs/telemetry.md` / quickstart usage",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T027",
+        "done": true,
+        "parallel": false,
+        "phase": "Polish & Cross-Cutting"
+      }
+    },
+    {
+      "id": "task:001-phase7-telemetry/T028",
+      "type": "task",
+      "label": "[needs:] Close the two `[NEEDS CLARIFICATION]` items in the spec (spans: shallow accepted per A-3; doctor: warn per plan Phase 0) and record both decisions with the open-question note for flipping to ",
+      "attrs": {
+        "feature": "001-phase7-telemetry",
+        "task_id": "T028",
+        "done": true,
+        "parallel": false,
+        "phase": "Polish & Cross-Cutting"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T001",
+      "type": "task",
+      "label": "Baseline verification \u2014 run `uv run pytest -q tests/test_implement_engine.py tests/test_graph.py tests/test_commands_catalog.py tests/test_goose.py tests/test_schemas.py` and record the baseline (expe",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T001",
+        "done": false,
+        "parallel": false,
+        "phase": "Setup"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T002",
+      "type": "task",
+      "label": "Widen the `Outcome` union with `deferred` / `interrupted` / `rejected` and add `blockers: list[str] = field(default_factory=list)` to `Run`; add the C1 unit test asserting the new union members and th",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T002",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T003",
+      "type": "task",
+      "label": "Add `task_id` and `feature` to the `index.jsonl` row in `Ledger._index` (values already exist on `Run`); the landed-query in T011/T012 tolerates old rows missing the keys (non-match, never an error); ",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T003",
+        "done": false,
+        "parallel": true,
+        "phase": "Foundational"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T004",
+      "type": "task",
+      "label": "Copy `result.blockers` into `run.blockers` at the end of `run_headless` (today the agent's blockers never reach the record",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T004",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T005",
+      "type": "task",
+      "label": "Regenerate the committed dk.run.v1 schema (`uv run python -m dkify.schemas`) so `tests/test_schemas.py` drift gate passes with the widened union and `blockers` field; commit the regenerated file in th",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T005",
+        "done": false,
+        "parallel": false,
+        "phase": "Foundational"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T006",
+      "type": "task",
+      "label": "Rename `_PIPELINE_ARTIFACT_DIRS` \u2192 module-public `PIPELINE_PATHS` (keep the underscore alias for existing importers); add `is_pipeline_path(rel) -> bool` and `real_diff(root, pre_sha) -> list[str]` \u2014 ",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T006",
+        "done": false,
+        "parallel": false,
+        "phase": "US-1: Preserve completed work when a task is deferred or blocked (P1)",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T007",
+      "type": "task",
+      "label": "Rewrite the `blocked`/`deferred` branch of `implement_task`: on a real diff, `gitops.commit(..., author=COMMIT_AUTHOR, paths=real)` with subject `T0XX: <desc> (deferred)` + `Run-Id:` body, **no `mark_",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T007",
+        "done": false,
+        "parallel": false,
+        "phase": "US-1: Preserve completed work when a task is deferred or blocked (P1)",
+        "story": "US1"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T008",
+      "type": "task",
+      "label": "Add `record_blockers(root, feature, blockers)` \u2014 idempotent append to `.dk/specs/<feature>/memory/blockers.md` keyed by identifier (`B\\d+` extracted from each blocker string; missing id \u2192 generate `B<",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T008",
+        "done": false,
+        "parallel": false,
+        "phase": "US-2: Persist blocker notes across rollback (P1)",
+        "story": "US2"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T009",
+      "type": "task",
+      "label": "Parse the `[docs]` marker from the task row (`re.search(r\"\\[docs\\]\", description)`); expose the graph's `_PATH_RE` backtick grammar as a shared path-parse helper in `graph/build.py` and import it in `",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T009",
+        "done": false,
+        "parallel": false,
+        "phase": "US-3: Reject a \"done\" result with no implementation (P1)",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T010",
+      "type": "task",
+      "label": "In the `done` branch, **before gates**: `touched = changed_files(root, pre_sha)`; if `not is_docs` and (`touched` all pipeline-only **or** a declared output path is absent from `touched`) \u2192 `rollback_",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T010",
+        "done": false,
+        "parallel": false,
+        "phase": "US-3: Reject a \"done\" result with no implementation (P1)",
+        "story": "US3"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T011",
+      "type": "task",
+      "label": "Add `task_state_summary(root, feature, exclude) -> str` \u2014 line-scan `index.jsonl` for `kind == \"task\"` + `feature`, latest record per task, render `T001 done (abc1234)` / `T003 deferred`; inject the b",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T011",
+        "done": false,
+        "parallel": false,
+        "phase": "US-4: Ground deferral decisions in ledger state (P2)",
+        "story": "US4"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T012",
+      "type": "task",
+      "label": "Wrap the `implement_feature` task loop in `try/except KeyboardInterrupt` \u2014 on catch finalize the parent record (`outcome = \"interrupted\"` + `ended_at`), re-raise; add `landed_task_ids(root, feature)` ",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T012",
+        "done": false,
+        "parallel": false,
+        "phase": "US-5: Make batch interruption resumable and documented (P2)",
+        "story": "US5"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T013",
+      "type": "task",
+      "label": "In the `dk.conductor.md` delegation table, name `--keep-going` as the recommended flag for long multi-task `implement` runs (FR-014)",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T013",
+        "done": false,
+        "parallel": true,
+        "phase": "US-5: Make batch interruption resumable and documented (P2)",
+        "story": "US5"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T014",
+      "type": "task",
+      "label": "Add G6 wave tests to `tests/test_graph.py`: `[needs:]`-declared edges constrain `Graph.waves()` (verify-before-trigger and test-before-code orderings land the dependency in an earlier wave); absent de",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T014",
+        "done": false,
+        "parallel": true,
+        "phase": "US-6: Support declared task dependency edges for waves (P3)",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T015",
+      "type": "task",
+      "label": "Wording pass: `dk.conductor.md` `swarm` row \u2014 waves honor declared `[needs:]` edges; re-check `docs/user-guide/graph.md` and `docs/user-guide/swarm.md` state the same",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T015",
+        "done": false,
+        "parallel": false,
+        "phase": "US-6: Support declared task dependency edges for waves (P3)",
+        "story": "US6"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T016",
+      "type": "task",
+      "label": "Render the goose recipe for this repo (`dkify upgrade`, which reconciles `templates/commands/` \u2192 `.goose/recipes/`) so `.goose/recipes/dk.conductor.yaml` exists; verify `dkify check` no longer reports",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T016",
+        "done": false,
+        "parallel": true,
+        "phase": "US-7: Register the conductor in the command catalog (P1)",
+        "story": "US7"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T017",
+      "type": "task",
+      "label": "Pin registration with tests: `dk.conductor` resolves under the `dev` profile in `tests/test_commands_catalog.py`; `init --profile dev --ai goose` renders `.goose/recipes/dk.conductor.yaml` in `tests/t",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T017",
+        "done": false,
+        "parallel": true,
+        "phase": "US-7: Register the conductor in the command catalog (P1)",
+        "story": "US7"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T018",
+      "type": "task",
+      "label": "Update `templates/commands/dk.implement.md` agent docs: (a) a deferred/blocked report with a code half written gets that half committed by the engine; (b) code tasks must touch a real file \u2014 doc-only ",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T018",
+        "done": false,
+        "parallel": true,
+        "phase": "Polish & Cross-Cutting"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T019",
+      "type": "task",
+      "label": "Document the `[docs]` marker in the Task Format section of `tasks-template.md` (FR-007)",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T019",
+        "done": false,
+        "parallel": true,
+        "phase": "Polish & Cross-Cutting"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T020",
+      "type": "task",
+      "label": "Update `docs/user-guide/implement.md`: deferred-diff preservation (FR-001), the `rejected` outcome (FR-005/006), interrupted-resume semantics (FR-009/010), and the `[docs]` marker (FR-007)",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T020",
+        "done": false,
+        "parallel": true,
+        "phase": "Polish & Cross-Cutting"
+      }
+    },
+    {
+      "id": "task:002-conductor-finalization/T021",
+      "type": "task",
+      "label": "Final verification \u2014 full suite green (`uv run pytest -q`); `dkify check` clean for `dk.conductor` on this repo; every agent commit carries the Dkify author + trailer block and no third-party tool tra",
+      "attrs": {
+        "feature": "002-conductor-finalization",
+        "task_id": "T021",
+        "done": false,
+        "parallel": false,
+        "phase": "Polish & Cross-Cutting"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "task:001-phase7-telemetry/T001",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T001",
+      "to": "task:001-phase7-telemetry/T026",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write pyproject.toml"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T001",
+      "to": "file:pyproject.toml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T001",
+      "to": "file:tests/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T002",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T002",
+      "to": "task:001-phase7-telemetry/T001",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T002",
+      "to": "file:.dk/memory/attribution.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T002",
+      "to": "file:src/dkify/agents/goose.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T002",
+      "to": "file:tests/test_goose.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T003",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T003",
+      "to": "file:src/dkify/telemetry/__init__.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T004",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T004",
+      "to": "task:001-phase7-telemetry/T005",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_telemetry_projection.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T004",
+      "to": "task:001-phase7-telemetry/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T004",
+      "to": "file:contracts/dk.run.v1-telemetry.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T004",
+      "to": "file:src/dkify/telemetry/project.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T004",
+      "to": "file:tests/test_telemetry_projection.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T005",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T005",
+      "to": "task:001-phase7-telemetry/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T005",
+      "to": "file:src/dkify/telemetry/remote.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T005",
+      "to": "file:tests/test_telemetry_projection.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T006",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T006",
+      "to": "task:001-phase7-telemetry/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T006",
+      "to": "file:schemas/dk.run.v1.json",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T006",
+      "to": "file:src/dkify/telemetry/validate.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T006",
+      "to": "file:tests/test_telemetry_schema.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T007",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T007",
+      "to": "task:001-phase7-telemetry/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T007",
+      "to": "file:Run.gates",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T007",
+      "to": "file:dk.gate",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T007",
+      "to": "file:dk.run",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T007",
+      "to": "file:src/dkify/telemetry/spans.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T007",
+      "to": "file:tests/test_telemetry_spans.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T008",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T008",
+      "to": "task:001-phase7-telemetry/T008",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write docs/telemetry.md"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T008",
+      "to": "task:001-phase7-telemetry/T027",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write docs/telemetry.md"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T008",
+      "to": "file:docs/telemetry.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "task:001-phase7-telemetry/T016",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/telemetry/cli.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "task:001-phase7-telemetry/T022",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_telemetry_cli.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "task:001-phase7-telemetry/T023",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/telemetry/cli.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "task:001-phase7-telemetry/T004",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "task:001-phase7-telemetry/T006",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "file:src/dkify/cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "file:src/dkify/telemetry/cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T009",
+      "to": "file:tests/test_telemetry_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "task:001-phase7-telemetry/T010",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "task:001-phase7-telemetry/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "task:001-phase7-telemetry/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "task:001-phase7-telemetry/T014",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/scaffold/upgrade.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "task:001-phase7-telemetry/T018",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "file:.dk/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "file:AGENTS.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "file:CLAUDE.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "file:config.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "file:src/dkify/scaffold/upgrade.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T010",
+      "to": "file:tests/test_upgrade.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T011",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T011",
+      "to": "task:001-phase7-telemetry/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T011",
+      "to": "task:001-phase7-telemetry/T018",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T011",
+      "to": "task:001-phase7-telemetry/T024",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/scaffold/init.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T011",
+      "to": "file:.dk/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T011",
+      "to": "file:.dk/.upgrade-backup/NNN/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T011",
+      "to": "file:src/dkify/scaffold/init.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T011",
+      "to": "file:tests/test_init.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T012",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T012",
+      "to": "task:001-phase7-telemetry/T017",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/doctor.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T012",
+      "to": "task:001-phase7-telemetry/T018",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .dk/"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T012",
+      "to": "file:.dk/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T012",
+      "to": "file:config.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T012",
+      "to": "file:src/dkify/doctor.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T012",
+      "to": "file:tests/test_doctor.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T013",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T013",
+      "to": "task:001-phase7-telemetry/T027",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write README.md"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T013",
+      "to": "file:README.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T013",
+      "to": "file:docs/migrating.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T013",
+      "to": "file:src/dkify/scaffold/refresh.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T013",
+      "to": "file:tests/test_context_refresh.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T014",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T014",
+      "to": "task:001-phase7-telemetry/T010",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T014",
+      "to": "file:src/dkify/scaffold/upgrade.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T014",
+      "to": "file:tests/test_upgrade.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T014",
+      "to": "file:upgrade.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "task:001-phase7-telemetry/T018",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_telemetry_consent.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "task:001-phase7-telemetry/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "file:consent.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "file:dkify.config.read_config",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "file:src/dkify/config.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "file:src/dkify/telemetry/consent.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "file:telemetry.enabled",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "file:telemetry.org_id",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T015",
+      "to": "file:tests/test_telemetry_consent.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T016",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T016",
+      "to": "task:001-phase7-telemetry/T022",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_telemetry_cli.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T016",
+      "to": "task:001-phase7-telemetry/T023",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/telemetry/cli.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T016",
+      "to": "task:001-phase7-telemetry/T009",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T016",
+      "to": "task:001-phase7-telemetry/T015",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T016",
+      "to": "file:.dk/runs/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T016",
+      "to": "file:src/dkify/telemetry/cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T016",
+      "to": "file:tests/test_telemetry_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T017",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T017",
+      "to": "task:001-phase7-telemetry/T005",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T017",
+      "to": "task:001-phase7-telemetry/T012",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T017",
+      "to": "task:001-phase7-telemetry/T015",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T017",
+      "to": "file:src/dkify/doctor.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T017",
+      "to": "file:telemetry.otlp.enabled",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T017",
+      "to": "file:tests/test_doctor.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T018",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T018",
+      "to": "task:001-phase7-telemetry/T015",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T018",
+      "to": "file:.dk/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T018",
+      "to": "file:auth.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T018",
+      "to": "file:src/dkify/auth.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T018",
+      "to": "file:tests/test_telemetry_consent.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T018",
+      "to": "file:~/.dk/credentials.json",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T019",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T019",
+      "to": "task:001-phase7-telemetry/T020",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_telemetry_exporter.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T019",
+      "to": "task:001-phase7-telemetry/T021",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write outbox/dead/"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T019",
+      "to": "task:001-phase7-telemetry/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T019",
+      "to": "file:outbox.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T019",
+      "to": "file:outbox/dead/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T019",
+      "to": "file:src/dkify/telemetry/outbox.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T019",
+      "to": "file:tests/test_telemetry_exporter.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "task:001-phase7-telemetry/T021",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_telemetry_exporter.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "task:001-phase7-telemetry/T004",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "task:001-phase7-telemetry/T006",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "task:001-phase7-telemetry/T015",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "task:001-phase7-telemetry/T019",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "file:src/dkify/ledger/store.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "file:src/dkify/telemetry/exporter.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T020",
+      "to": "file:tests/test_telemetry_exporter.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "task:001-phase7-telemetry/T025",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/telemetry/flush.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "task:001-phase7-telemetry/T007",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "task:001-phase7-telemetry/T018",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "task:001-phase7-telemetry/T020",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "file:flush.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "file:outbox/dead/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "file:src/dkify/telemetry/flush.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T021",
+      "to": "file:tests/test_telemetry_exporter.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "task:001-phase7-telemetry/T023",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_telemetry_cli.py"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "task:001-phase7-telemetry/T024",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write data-model.md"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "task:001-phase7-telemetry/T004",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "task:001-phase7-telemetry/T019",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "task:001-phase7-telemetry/T020",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "file:data-model.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "file:journal.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "file:sent.jsonl",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "file:src/dkify/telemetry/journal.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T022",
+      "to": "file:tests/test_telemetry_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T023",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T023",
+      "to": "task:001-phase7-telemetry/T021",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T023",
+      "to": "task:001-phase7-telemetry/T022",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T023",
+      "to": "file:sent.jsonl",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T023",
+      "to": "file:src/dkify/telemetry/cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T023",
+      "to": "file:tests/test_telemetry_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T024",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T024",
+      "to": "file:.dk/telemetry/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T024",
+      "to": "file:data-model.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T024",
+      "to": "file:src/dkify/scaffold/init.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T024",
+      "to": "file:tests/test_gitignore.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T025",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T025",
+      "to": "task:001-phase7-telemetry/T021",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T025",
+      "to": "file:events.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T025",
+      "to": "file:src/dkify/telemetry/events.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T025",
+      "to": "file:src/dkify/telemetry/flush.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T025",
+      "to": "file:tests/test_telemetry_events.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T026",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T026",
+      "to": "task:001-phase7-telemetry/T025",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T026",
+      "to": "file:pyproject.toml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T026",
+      "to": "file:telemetry/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T026",
+      "to": "file:tests/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T027",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T027",
+      "to": "task:001-phase7-telemetry/T027",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write docs/telemetry.md"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T027",
+      "to": "task:001-phase7-telemetry/T009",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T027",
+      "to": "task:001-phase7-telemetry/T023",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T027",
+      "to": "file:README.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T027",
+      "to": "file:docs/commands.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T027",
+      "to": "file:docs/telemetry.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T028",
+      "to": "feature:001-phase7-telemetry",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T028",
+      "to": "file:.dk/memory/decisions.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:001-phase7-telemetry/T028",
+      "to": "file:spec.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T001",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T001",
+      "to": "task:002-conductor-finalization/T016",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .goose/recipes/"
+    },
+    {
+      "from": "task:002-conductor-finalization/T001",
+      "to": "task:002-conductor-finalization/T017",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write dk.conductor"
+    },
+    {
+      "from": "task:002-conductor-finalization/T001",
+      "to": "task:002-conductor-finalization/T021",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write dk.conductor"
+    },
+    {
+      "from": "task:002-conductor-finalization/T001",
+      "to": "file:.goose/recipes/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T001",
+      "to": "file:dk.conductor",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T001",
+      "to": "file:dk.conductor.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T001",
+      "to": "file:quickstart.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "task:002-conductor-finalization/T003",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "task:002-conductor-finalization/T004",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "task:002-conductor-finalization/T007",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "task:002-conductor-finalization/T008",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "task:002-conductor-finalization/T010",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "file:src/dkify/ledger/schema.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T002",
+      "to": "file:tests/test_implement_engine.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "task:002-conductor-finalization/T004",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "task:002-conductor-finalization/T007",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "task:002-conductor-finalization/T008",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "task:002-conductor-finalization/T010",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "file:Ledger._index",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "file:index.jsonl",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "file:src/dkify/ledger/store.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T003",
+      "to": "file:tests/test_implement_engine.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "task:002-conductor-finalization/T007",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "task:002-conductor-finalization/T008",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "task:002-conductor-finalization/T010",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "task:002-conductor-finalization/T002",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "file:result.blockers",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "file:run.blockers",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "file:src/dkify/runtime/invoke.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T004",
+      "to": "file:tests/test_implement_engine.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T005",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T005",
+      "to": "task:002-conductor-finalization/T005",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_schemas.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T005",
+      "to": "task:002-conductor-finalization/T002",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T005",
+      "to": "task:002-conductor-finalization/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T005",
+      "to": "file:schemas/dk.run.v1.json",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T005",
+      "to": "file:tests/test_schemas.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "task:002-conductor-finalization/T007",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "task:002-conductor-finalization/T008",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "task:002-conductor-finalization/T009",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "task:002-conductor-finalization/T010",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "task:002-conductor-finalization/T002",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T006",
+      "to": "file:src/dkify/pipeline/implement.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "task:002-conductor-finalization/T008",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "task:002-conductor-finalization/T009",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "task:002-conductor-finalization/T010",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "task:002-conductor-finalization/T006",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "file:src/dkify/pipeline/implement.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T007",
+      "to": "file:tests/test_implement_engine.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "task:002-conductor-finalization/T009",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "task:002-conductor-finalization/T010",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "task:002-conductor-finalization/T004",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "task:002-conductor-finalization/T007",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "file:run.blockers",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "file:run.error",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "file:src/dkify/pipeline/implement.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T008",
+      "to": "file:tests/test_implement_engine.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "task:002-conductor-finalization/T010",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write src/dkify/pipeline/implement.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "task:002-conductor-finalization/T006",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "file:graph/build.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "file:implement.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "file:src/dkify/graph/build.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T009",
+      "to": "file:src/dkify/pipeline/implement.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T010",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T010",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T010",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T010",
+      "to": "task:002-conductor-finalization/T009",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T010",
+      "to": "file:src/dkify/implement_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T010",
+      "to": "file:src/dkify/pipeline/implement.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T010",
+      "to": "file:tests/test_implement_engine.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T011",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T011",
+      "to": "task:002-conductor-finalization/T012",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_implement_engine.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T011",
+      "to": "task:002-conductor-finalization/T003",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T011",
+      "to": "file:index.jsonl",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T011",
+      "to": "file:src/dkify/pipeline/implement.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T011",
+      "to": "file:tests/test_implement_engine.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T012",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T012",
+      "to": "task:002-conductor-finalization/T011",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T012",
+      "to": "file:src/dkify/implement_cli.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T012",
+      "to": "file:src/dkify/pipeline/implement.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T012",
+      "to": "file:tests/test_implement_engine.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T013",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T013",
+      "to": "task:002-conductor-finalization/T015",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write dk.conductor.md"
+    },
+    {
+      "from": "task:002-conductor-finalization/T013",
+      "to": "file:dk.conductor.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T013",
+      "to": "file:templates/commands/dk.conductor.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T014",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T014",
+      "to": "task:002-conductor-finalization/T014",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_graph.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T014",
+      "to": "file:Graph.waves()",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T014",
+      "to": "file:tests/test_graph.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T015",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T015",
+      "to": "task:002-conductor-finalization/T015",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write docs/user-guide/graph.md"
+    },
+    {
+      "from": "task:002-conductor-finalization/T015",
+      "to": "task:002-conductor-finalization/T013",
+      "type": "depends-on",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T015",
+      "to": "file:dk.conductor.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T015",
+      "to": "file:docs/user-guide/graph.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T015",
+      "to": "file:docs/user-guide/swarm.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T015",
+      "to": "file:templates/commands/dk.conductor.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T016",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T016",
+      "to": "task:002-conductor-finalization/T016",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .goose/recipes/dk.conductor.yaml"
+    },
+    {
+      "from": "task:002-conductor-finalization/T016",
+      "to": "task:002-conductor-finalization/T017",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write .goose/recipes/dk.conductor.yaml"
+    },
+    {
+      "from": "task:002-conductor-finalization/T016",
+      "to": "file:.goose/recipes/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T016",
+      "to": "file:.goose/recipes/dk.conductor.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T016",
+      "to": "file:templates/commands/",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T017",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T017",
+      "to": "task:002-conductor-finalization/T017",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write tests/test_commands_catalog.py"
+    },
+    {
+      "from": "task:002-conductor-finalization/T017",
+      "to": "task:002-conductor-finalization/T021",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write dk.conductor"
+    },
+    {
+      "from": "task:002-conductor-finalization/T017",
+      "to": "file:.goose/recipes/dk.conductor.yaml",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T017",
+      "to": "file:dk.conductor",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T017",
+      "to": "file:tests/test_commands_catalog.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T017",
+      "to": "file:tests/test_goose.py",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T018",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T018",
+      "to": "task:002-conductor-finalization/T018",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write templates/commands/dk.implement.md"
+    },
+    {
+      "from": "task:002-conductor-finalization/T018",
+      "to": "file:templates/commands/dk.implement.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T019",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T019",
+      "to": "file:tasks-template.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T019",
+      "to": "file:templates/scaffold/tasks-template.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T020",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T020",
+      "to": "task:002-conductor-finalization/T020",
+      "type": "conflicts-with",
+      "source": "inferred",
+      "why": "both write docs/user-guide/implement.md"
+    },
+    {
+      "from": "task:002-conductor-finalization/T020",
+      "to": "file:docs/user-guide/implement.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T021",
+      "to": "feature:002-conductor-finalization",
+      "type": "belongs-to",
+      "source": "inferred"
+    },
+    {
+      "from": "task:002-conductor-finalization/T021",
+      "to": "file:.dk/memory/lessons.md",
+      "type": "touches-file",
+      "source": "declared"
+    },
+    {
+      "from": "task:002-conductor-finalization/T021",
+      "to": "file:dk.conductor",
+      "type": "touches-file",
+      "source": "declared"
+    }
+  ],
+  "diagnostics": []
+}

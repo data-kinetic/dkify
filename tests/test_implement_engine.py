@@ -67,9 +67,11 @@ class _Completed:
 class FakeAgent:
     """Writes files, then reports. Stands in for a real headless agent."""
 
-    def __init__(self, writes: dict[str, str] | None = None, outcome: str = "done"):
+    def __init__(self, writes: dict[str, str] | None = None, outcome: str = "done",
+                 blockers: list[str] | None = None):
         self.writes = writes or {}
         self.outcome = outcome
+        self.blockers = blockers or []
         self.calls: list[str] = []
 
     def __call__(self, agent, command, *, project_root, arguments="", model=None,
@@ -83,7 +85,8 @@ class FakeAgent:
             run_id=make_run_id(command, agent), command=command, kind="task",
             parent_run_id=parent_run_id, agent=agent,
             started_at=utc_now(), ended_at=utc_now(), outcome=self.outcome,
-            error=None if self.outcome in ("done", "blocked") else "scripted failure",
+            error=None if self.outcome in ("done", "blocked", "deferred") else "scripted failure",
+            blockers=self.blockers,
         )
         Ledger(project_root).save(run)
         return _Completed(run=run)
@@ -509,10 +512,10 @@ def test_a_rollback_preserves_untracked_pipeline_artifacts(project):
     _gates(project_dir, "false")  # red gate forces the rollback
     _rid, outcomes = implement_feature(
         project_dir, agent="claude", feature="001-x", only=["T001"],
-        invoke=FakeAgent(writes={"src/broken.txt": "broken\n"}),
+        invoke=FakeAgent(writes={"src/a.txt": "broken\n"}),
     )
     assert outcomes[0].status == "gate_failed"
-    assert not (project_dir / "src" / "broken.txt").exists(), "task's own file must be cleaned"
+    assert not (project_dir / "src" / "a.txt").exists(), "task's own file must be cleaned"
     assert artifact.exists(), "untracked pipeline artifact was destroyed by rollback"
 
 
@@ -520,20 +523,281 @@ def test_a_blocked_task_is_deferred_not_ticked_and_not_committed(project):
     """SEV-3. T021-T030 recorded `done` when the agents had deliberately stopped on the
     open G2 gate (B002-B011) — the ledger said done, the tree said not. An agent that
     reports blocked (external gate) must be recorded `deferred`, leave tasks.md unticked,
-    and make no commit — re-running won't change anything until the gate does."""
+    and make no commit — re-running won't change anything until the gate does.
+
+    G1 changes one half: a deferred task with a REAL diff (code half written) keeps that
+    diff — it is committed with a `(deferred)` subject, no tick, no gates. This test is
+    the no-real-diff case (a blocked agent that wrote nothing): nothing to preserve, so
+    nothing is committed."""
     project_dir = Path(project)
-    _gates(project_dir, "true")
-    agent = FakeAgent(writes={"src/maybe.txt": "exploratory\n"}, outcome="blocked")
+    agent = FakeAgent(outcome="blocked")
     _rid, outcomes = implement_feature(
         project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
     )
     assert outcomes[0].status == "deferred"
     assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text(), \
         "a deferred task must not be ticked done"
-    # nothing was committed by the deferred task
+    # nothing was committed by the deferred task (there was nothing real to preserve)
     tip = subprocess.run(["git", "log", "--oneline", "-1"], cwd=project_dir,
                          capture_output=True, text=True).stdout
     assert "T001" not in tip
     # ledger records the parent as deferred, not blocked
     rec = Ledger(project_dir).load(_rid) or {}
     assert rec.get("outcome") == "deferred"
+
+
+def test_deferred_task_with_a_diff_is_committed_not_ticked(project):
+    """G1 — the work-loss fix. T013/T019 agents completed the code half (53 deleted
+    routes, 13 green tests), reported `deferred` on the externally-gated second half, and
+    the old scoped rollback DELETED the completed half — in T019 the same deletion was
+    done, discarded, and redone in a later session. The completed half must be preserved:
+    committed (attribution + run id), row still `[ ]`, ledger `deferred` + sha, and the
+    gates must NOT run (they are meaningless against an open external blocker)."""
+    project_dir = Path(project)
+    _gates(project_dir, "false")  # would fail — proving gates did not run
+    agent = FakeAgent(writes={"src/controller.py": "half done\n"}, outcome="deferred")
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert outcomes[0].status == "deferred"
+    assert outcomes[0].commit_sha, "the completed half must be committed"
+    assert (project_dir / "src" / "controller.py").read_text() == "half done\n", \
+        "completed work was discarded by the defer path"
+    # row not ticked — the whole task did NOT land
+    assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+    # the commit carries the Dkify author + (deferred) subject + run id
+    show = subprocess.run(
+        ["git", "show", "--format=%an <%ae>%n%B", "-s", outcomes[0].commit_sha],
+        cwd=project_dir, capture_output=True, text=True,
+    ).stdout
+    assert show.startswith("Dkify by Data Kinetic <dkify@datakinetic.com>")
+    assert "(deferred)" in show
+    assert f"Run-Id: {outcomes[0].run_id}" in show
+    # ledger: deferred, with the sha
+    rec = Ledger(project_dir).load(outcomes[0].run_id) or {}
+    assert rec.get("outcome") == "deferred"
+    assert rec.get("commit_sha") == outcomes[0].commit_sha
+
+
+def test_deferred_task_with_no_diff_makes_no_commit(project):
+    """G1/FR-002. A deferred agent that only wrote pipeline state (a blockers note, say —
+    nothing outside .dk/) has nothing real to preserve, so no commit happens."""
+    project_dir = Path(project)
+    agent = FakeAgent(
+        writes={".dk/memory/scratch.md": "pipeline-only note\n"}, outcome="deferred"
+    )
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert outcomes[0].status == "deferred"
+    assert outcomes[0].commit_sha is None
+    tip = subprocess.run(["git", "log", "--oneline", "-1"], cwd=project_dir,
+                         capture_output=True, text=True).stdout
+    assert "T001" not in tip
+
+
+# ---------- C1: the widened ledger record ----------
+
+
+def test_outcome_union_gains_deferred_interrupted_rejected():
+    """C1. The engine records `deferred` (external gate), `interrupted` (batch stopped
+    between tasks) and `rejected` (empty "done") — none of which the old union allowed,
+    which is why T024's false done and the deleted deferrals were recorded as other things."""
+    from dkify.ledger.schema import Outcome
+
+    assert "deferred" in Outcome.__args__
+    assert "interrupted" in Outcome.__args__
+    assert "rejected" in Outcome.__args__
+
+
+def test_run_carries_blockers():
+    """C1. The agent's blockers must reach the record — the only durable copy if the
+    harness (not the agent) writes memory/blockers.md, and the ledger is the record."""
+    run = Run(run_id="r", command="dk.implement", blockers=["B001 live verify pending"])
+    assert run.blockers == ["B001 live verify pending"]
+
+
+def test_index_rows_carry_task_id_and_feature(project):
+    """C1. The landed-query (G4/G5) line-scans index rows for kind==task + feature; an
+    old row without the keys must be tolerated as a non-match, never an error."""
+    agent = FakeAgent(writes={"src/a.txt": "hello\n"})
+    implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    rows = [r for r in Ledger(project).index() if r.get("kind") == "task"]
+    assert rows
+    assert rows[0]["task_id"] == "T001"
+    assert rows[0]["feature"] == "001-x"
+
+
+# ---------- G2: blockers survive rollback ----------
+
+
+def test_blockers_survive_a_scoped_rollback(project):
+    """G2/FR-004. T006's result said "recorded as blocker B001" and memory/blockers.md was
+    empty when the run finished — the rollback reverted the un-committed write. A later
+    red task's rollback must NOT remove the entries (the file is a PIPELINE_PATHS prefix)."""
+    project_dir = Path(project)
+    # T001 defers with a blocker note
+    implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent(outcome="deferred", blockers=["B001 live verify pending"]),
+    )
+    blockers_path = project_dir / ".dk" / "specs" / "001-x" / "memory" / "blockers.md"
+    assert blockers_path.exists()
+    assert "B001" in blockers_path.read_text()
+
+    # T002 then fails its gates and rolls back — the blocker file must survive
+    _gates(project_dir, "false")
+    implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T002"],
+        invoke=FakeAgent(writes={"src/b.txt": "broken\n"}),
+    )
+    assert blockers_path.exists(), "blockers.md was destroyed by a later rollback"
+    assert "B001" in blockers_path.read_text()
+
+
+def test_blockers_append_is_idempotent_by_identifier(project):
+    """G2/FR-004. Re-running (resume) must not duplicate a blocker already recorded."""
+    project_dir = Path(project)
+    agent = FakeAgent(outcome="deferred", blockers=["B001 live verify pending"])
+    implement_feature(project_dir, agent="claude", feature="001-x", only=["T001"],
+                      invoke=agent)
+    implement_feature(project_dir, agent="claude", feature="001-x", only=["T001"],
+                      invoke=agent)
+    body = (project_dir / ".dk" / "specs" / "001-x" / "memory" / "blockers.md").read_text()
+    assert body.count("B001") == 1, f"blocker duplicated across resume:\n{body}"
+
+
+# ---------- G3: empty "done" is rejected ----------
+
+
+def test_empty_done_is_rejected_not_ticked(project):
+    """G3/FR-005. T024 returned done with a commit touching only tasks.md — no controller
+    file. Gates passed vacuously. Rejection happens before tick/commit, so nothing to
+    undo exists."""
+    project_dir = Path(project)
+    _gates(project_dir, "true")
+    agent = FakeAgent(writes={".dk/specs/001-x/tasks.md": "touched only the task row\n"})
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert outcomes[0].status == "rejected"
+    assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text(), \
+        "a rejected task must not be ticked"
+    rec = Ledger(project_dir).load(outcomes[0].run_id) or {}
+    assert rec.get("outcome") == "rejected"
+
+
+def test_docs_marked_row_is_allowed(project):
+    """G3/FR-007. A row carrying `[docs]` legitimately completes with a pipeline-only diff
+    (tasks.md tick). The whitelist is per-row and explicit — never a global flag."""
+    project_dir = Path(project)
+    d = project_dir / ".dk" / "specs" / "003-docs"
+    d.mkdir(parents=True)
+    (d / "tasks.md").write_text(
+        "- [ ] T001 [docs] Write the README — `README.md`\n"
+    )
+    _gates(project_dir, "true")
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="003-docs", only=["T001"],
+        invoke=FakeAgent(writes={"README.md": "# ok\n"}),
+    )
+    assert outcomes[0].status == "done"
+
+
+def test_missing_declared_output_is_rejected(project):
+    """G3/FR-006. The task declares `src/controller.py` but the agent touched something
+    else — a lie the old gates could not see (they pass when nothing was built)."""
+    project_dir = Path(project)
+    _gates(project_dir, "true")
+    agent = FakeAgent(writes={"src/other.txt": "not the declared output\n"})
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert outcomes[0].status == "rejected"
+    assert "declared output" in outcomes[0].detail
+
+
+# ---------- G4: agent context carries sibling state ----------
+
+
+def test_agent_context_carries_sibling_state(project):
+    """G4/FR-008. T019 re-deferred citing "WS4/T024 has not landed" after T024 HAD landed
+    — the agent read the task text, not the ledger. The sibling's done state must be in
+    the arguments the agent receives; the running task excludes itself."""
+    project_dir = Path(project)
+    _gates(project_dir, "true")
+    # T001 lands done via the real engine (ledger + tick).
+    implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent(writes={"src/a.txt": "hello\n"}),
+    )
+    agent = FakeAgent(outcome="deferred")
+    implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T002"], invoke=agent
+    )
+    context = agent.calls[-1]
+    assert "Task state (ledger):" in context
+    assert "T001 done" in context, f"sibling state missing from agent context:\n{context}"
+    assert "T002" not in context.split("Task state (ledger):")[1], \
+        "the running task must exclude itself from the summary"
+
+
+# ---------- G5: interrupt and resume ----------
+
+
+def test_interrupted_batch_records_interrupted_parent(project):
+    """G5/FR-009. A batch killed between tasks must finalize the parent as `interrupted`,
+    not leave it as a no_result row that reads like the batch never ran."""
+    project_dir = Path(project)
+    _gates(project_dir, "true")
+    calls = {"n": 0}
+
+    def _kill_on_second(agent, command, *, project_root, arguments="", **kwargs):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise KeyboardInterrupt
+        return FakeAgent(writes={"src/a.txt": "x\n"}, outcome="done")(
+            agent, command, project_root=project_root, arguments=arguments, **kwargs
+        )
+
+    with pytest.raises(KeyboardInterrupt):
+        implement_feature(
+            project_dir, agent="claude", feature="001-x", invoke=_kill_on_second,
+        )
+    # the parent row records interrupted
+    rows = [
+        r for r in Ledger(project_dir).index()
+        if r.get("kind") == "command" and r.get("command") == "dk.implement"
+    ]
+    assert rows, "parent run was never recorded"
+    assert rows[-1]["outcome"] == "interrupted"
+
+
+def test_resume_rerun_skips_landed_tasks(project):
+    """G5/FR-010. A deferred-but-unticked task must not re-execute on resume: the ledger
+    says it landed (deferred), even though tasks.md still shows `[ ]`. tick or no tick —
+    the ledger is the record."""
+    project_dir = Path(project)
+    _gates(project_dir, "true")
+
+    # A deferred task is never ticked (T007) — set up exactly that state: the ledger
+    # holds outcome=deferred for T002 while tasks.md still shows `[ ] T002`.
+    from dkify.ledger import Run, make_run_id, utc_now, Ledger
+
+    Ledger(project_dir).save(Run(
+        run_id=make_run_id("dk.implement", "claude"), command="dk.implement", kind="task",
+        agent="claude", feature="001-x", task_id="T002", outcome="deferred",
+        started_at=utc_now(), ended_at=utc_now(),
+    ))
+    assert "- [ ] T002" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+
+    agent = FakeAgent(writes={"src/z.txt": "should not run\n"}, outcome="done")
+    skipped: list[str] = []
+    implement_feature(
+        project_dir, agent="claude", feature="001-x", only=["T002"], invoke=agent,
+        skipped=skipped,
+    )
+    assert skipped == ["T002"], f"resume re-executed a landed task: {agent.calls}"
+    assert agent.calls == [], f"a landed task was re-executed: {agent.calls}"

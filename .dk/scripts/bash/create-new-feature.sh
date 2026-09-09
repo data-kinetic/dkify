@@ -10,6 +10,7 @@ set -euo pipefail
 #   - A spec directory: .dk/specs/<number>-<short-name>/
 #   - A spec file: .dk/specs/<number>-<short-name>/spec.md
 #   - A checklists dir: .dk/specs/<number>-<short-name>/checklists/
+#   - A conductor decision-log seed: .dk/specs/<number>-<short-name>/conductor-status.md
 
 DK_DIR=".dk"
 SPECS_DIR="$DK_DIR/specs"
@@ -95,6 +96,27 @@ cat > "$FEATURE_DIR/memory/changelog.md" << MEMEOF
 ## Session $(date -u +"%Y-%m-%dT%H:%M:%SZ")
 - Feature created: $SHORT_NAME
 MEMEOF
+
+# Seed the conductor decision log — write-once: a log the conductor already wrote must
+# never be overwritten by feature creation (a conductor decision log is append-only).
+if [[ ! -f "$FEATURE_DIR/conductor-status.md" ]]; then
+  cat > "$FEATURE_DIR/conductor-status.md" << CONEOF
+# Conductor Status — $FEATURE_NAME
+
+Append-only decision log for the delivery conductor. Each entry records date, ranked options,
+the chosen option, rationale, and the verification gate. \`resume\` cold-starts from the last
+\`next-action\` line.
+
+---
+
+## D-001 — pending
+
+_No decision recorded yet. Run \`/dk.conductor status\` to establish the feature and produce the
+first ranked option list._
+
+**Next action**: \`Run /dk.conductor status\`
+CONEOF
+fi
 
 # Create branch
 git checkout -b "$BRANCH_NAME" 2>/dev/null || git checkout "$BRANCH_NAME" 2>/dev/null || true

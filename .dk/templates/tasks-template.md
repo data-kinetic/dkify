@@ -13,6 +13,9 @@
 - `[ID]`: Sequential, zero-padded (T001, T002, ...). The padding is load-bearing: commit
   messages and the run ledger match on it.
 - `[P]`: Parallelizable (different files, no dependencies)
+- `[docs]`: This row is documentation-only — a completion that touches only pipeline
+  files (`tasks.md`, `memory/`) is legitimate. Explicit and per-task; a code row without
+  it whose `done` touches no real file is rejected by `dkify implement`.
 - `[needs:T004,T007]`: Tasks that must finish first. Optional, and worth writing — it is
   the only DECLARED ordering signal the file has. Without it `dkify graph` can still infer
   that two tasks writing the same file conflict, but it cannot know that one must precede

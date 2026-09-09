@@ -17,6 +17,9 @@
 | CI | GitHub Actions | — | pytest matrix, wheel-install check, scaffold e2e |
 | Telemetry (this feature) | stdlib only | — | outbox + detached flush + sent.jsonl; OTLP gated on dk-alchemy#1597; harness gated on live 401 probe |
 | Agent runtime | goose (configured) + 6 more | RECIPE 1.0.0 | recipes under `.goose/recipes/`; `dk.result.v1` reporting block (dkify#27 fix) |
+| Command catalog | frontmatter-declared | — | `templates/commands/*.md` IS the registry (`commands.py`); profiles minimal/dev/full filter; dk.conductor in dev/full |
+| Task graph | `dk.graph.v1` JSON | — | `.dk/graph/graph.json`; `[needs:]` declared edges + inferred file-conflict edges; `waves()` orders topologically, cycle/missing-dep diagnostics |
+| Gated task engine | `dk.run.v1` + gitops | — | `pipeline/implement.py`: pre-sha → agent → gates → commit/rollback; ledger is the record, tasks.md tick is the human view |
 
 ## Patterns
 
@@ -41,6 +44,16 @@
 - **Agent result channels**: `dk.result.v1` via file | sentinel | artifacts | none
   (`runtime/result.py`); goose recipes carry a Jinja-guarded reporting block
   (`dk_result_path`).
+- **Outcome handling (conductor finalization, 002)**: one shared `PIPELINE_PATHS`
+  predicate defines "real diff" — deferred/blocked tasks commit their non-pipeline
+  diff (no tick, no gates); empty code "done" is `rejected` before tick/commit;
+  `[docs]` row marker whitelists doc-only tasks; a task is *landed* iff the ledger
+  holds `done`/`deferred`/`blocked` for it, tick or no tick.
+- **Blocker durability**: `record_blockers` appends agent result blockers to
+  `.dk/specs/<feature>/memory/blockers.md` by `B\d+` identifier, idempotently; the
+  file lives under a `PIPELINE_PATHS` prefix so scoped rollbacks never touch it.
+- **Agent context injection**: derived summaries (e.g. ledger task-state for
+  `dk.implement`) ride the `arguments` string — never a second file, no adapter churn.
 - **Telemetry safety shapes** (new): total-whitelist projection (scrub in shape,
   validate with hand-rolled checker), outbox + detached flush, append-only sent journal,
   three-key consent + `DK_TELEMETRY=0` kill switch.

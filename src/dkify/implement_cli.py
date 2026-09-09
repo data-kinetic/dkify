@@ -19,7 +19,8 @@ console = Console()
 
 _MARK = {"done": "[green]✓[/green]", "merged": "[green]✓[/green]",
          "gate_failed": "[yellow]⊘[/yellow]", "conflict": "[yellow]≠[/yellow]",
-         "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]"}
+         "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]",
+         "rejected": "[red]∅[/red]", "deferred": "[cyan]⏸[/cyan]"}
 
 
 def _root() -> Path:
@@ -98,12 +99,28 @@ def cmd_implement(
         console.print(f"[dim]No pending tasks in {name}.[/dim]")
         return
 
-    _rid, outcomes = implement_feature(
-        root, agent=_agent(root, agent), feature=name, only=list(task) if task else None,
-        model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
-        on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}") if s == "start" else None,
-    )
+    skipped: list[str] = []
+    try:
+        _rid, outcomes = implement_feature(
+            root, agent=_agent(root, agent), feature=name, only=list(task) if task else None,
+            model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
+            on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}") if s == "start" else None,
+            skipped=skipped,
+        )
+    except KeyboardInterrupt:
+        # G5: the batch was stopped between tasks. The parent record is `interrupted`
+        # (finalized in implement_feature); say plainly that the same command resumes it
+        # and landed tasks are skipped — a resume reads like a resume, not a retry.
+        console.print("\n[yellow]Batch interrupted.[/yellow]")
+        console.print(
+            "  Run the same command to resume; completed tasks are skipped "
+            "(the ledger is the record, tick or no tick)."
+        )
+        raise typer.Exit(130)
 
+    if skipped:
+        console.print(f"  [dim]{len(skipped)} already-landed task(s) skipped (ledger): "
+                      f"{', '.join(skipped)}[/dim]")
     console.print()
     table = Table(show_header=True, header_style="dim")
     table.add_column("", width=2)
