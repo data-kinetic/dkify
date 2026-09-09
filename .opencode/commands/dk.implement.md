@@ -99,6 +99,21 @@ committed unverified, which is worth knowing before it happens rather than after
 - **Never disable a gate to get a task through.** A gate that gets switched off to land
   work is not a gate. Report it and let a human decide.
 
+## When you stop before the gates
+
+- **Deferred/blocked with a code half written is not lost work.** If you completed part
+  of the task and the rest is externally gated (live verify, credential, human), report
+  [`deferred`] with the blockers in your result — the engine commits the real diff (no
+  tick, no gates) and records the sha against your deferred row. Say clearly what is done
+  and what is blocking the rest.
+- **A code task that reports `done` must have touched a real file.** `done` with changes
+  only to `tasks.md`/`memory/` is rejected by the engine before anything is recorded.
+  Documentation-only rows carry the `[docs]` marker in `tasks.md`; if yours does not,
+  touch the file the task names.
+- **Interrupted batches resume.** If the run is stopped between tasks, re-running the
+  same command skips tasks the ledger already shows landed (`done`/`deferred`/`blocked`) —
+  tick or no tick.
+
 ## Output
 
 The task id, what changed, and either the commit or the gate that stopped it.

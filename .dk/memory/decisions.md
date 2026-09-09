@@ -159,6 +159,83 @@ lands in T009's commit.
 attribution anomaly is explicit and tracked.
 **Tags**: `[SWRM]`, `[VERIF]`
 
+## D013 — One shared "real diff" predicate; deferred/blocked tasks keep their commit (2026-09-08)
+
+**Context**: G1 — T006/T013/T019 agents completed the code half of their task, reported
+`deferred`, and the scoped rollback deleted the completed half (009 delivery).
+**Decision**: `_PIPELINE_ARTIFACT_DIRS` becomes public `PIPELINE_PATHS` with
+`real_diff()`/`is_pipeline_path()`; on deferred/blocked with a real diff,
+`implement_task` commits ONLY the non-pipeline files (no tick, no gates) and records
+`deferred` + `commit_sha`; no diff → no commit; the rollback call on the defer path is
+removed (it was the work-loss bug).
+**Rationale**: One predicate serves both the preserve path (FR-001) and the reject path
+(FR-005), so they cannot disagree; gates are meaningless against an open external blocker
+(Q2).
+**Tags**: `[IDMPT]`, `[TESTE]`
+
+## D014 — Blocker notes are written by the harness, not trusted to the agent (2026-09-08)
+
+**Context**: G2 — T006's result claimed "recorded as blocker B001" while
+`memory/blockers.md` was empty; humans re-derived blockers from result JSON.
+**Decision**: `Run` gains a `blockers` field, `run_headless` copies `result.blockers`
+into it, and the deferred/blocked path calls `record_blockers()` — idempotent append by
+`B\d+` identifier to `.dk/specs/<feature>/memory/blockers.md`, a `PIPELINE_PATHS` prefix
+that scoped rollbacks already protect.
+**Rationale**: The harness writing the file beats hoping a model wrote it in the right
+place; identifier-keyed append makes resume duplicate-free (FR-004).
+**Tags**: `[IDMPT]`, `[TESTE]`
+
+## D015 — Empty code "done" is rejected before tick/commit; whitelist is per-row `[docs]` (2026-09-08)
+
+**Context**: G3 — T024's "done" touched only tasks.md; gates passed vacuously and a
+false done polluted the ledger.
+**Decision**: In the `done` branch, if the touched set is non-empty, all pipeline-only,
+and the row lacks a `[docs]` marker (or a declared backtick output path is absent from
+the touched set), record ledger outcome `rejected` and `rollback_scoped` — before any
+tick or commit (Q5). The `[docs]` marker is per-task in tasks.md, never global.
+**Rationale**: Rejection before the ledger/tree is polluted; a per-task explicit marker
+cannot launder a code task.
+**Tags**: `[TESTE]`
+
+## D016 — Resume reads "landed" from the ledger, never from the `[x]` tick (2026-09-08)
+
+**Context**: G5/Q3 — a deferred task is never ticked, so a resume that filtered on
+`[x]` would re-execute it; the field notes' interrupted batch ended `no_result` and read
+like a failure.
+**Decision**: A task is landed iff the ledger holds `kind == "task"` with this feature
+and outcome ∈ {`done`, `deferred`, `blocked`}; `index.jsonl` rows gain `task_id` and
+`feature` so the query is a line-scan. `implement_feature` filters landed tasks after
+`--task`/`--stage` filtering, and a KeyboardInterrupt finalizes the parent as
+`interrupted` with an explicit resume line (FR-009/FR-010).
+**Rationale**: The ledger is already declared the record; no marker-syntax churn, no
+double execution.
+**Tags**: `[IDMPT]`
+
+## D017 — Agent context rides the `arguments` string; G6 is tests + docs only (2026-09-08)
+
+**Context**: G4 needs the ledger state in the agent's context; G6 needs declared
+dependencies to constrain waves. Two separate questions, one discipline.
+**Decision**: (a) `implement_task` injects the ledger task-state summary as a block in
+the `arguments` string (`<feature> <task_id>` + `Task state (ledger): …`) — no adapter
+changes, no scratch files. (b) No graph engine changes: `[needs:]` edges already order
+`waves()` and `GRAPH-MISSING-DEP`/`GRAPH-CYCLE` already diagnose invalid declared edges —
+the work is pinning tests plus delegation-table wording (Q4).
+**Rationale**: (a) visible to every agent via `$ARGUMENTS`, testable at the FakeAgent
+seam; (b) replacing working machinery to prove it works is the wrong order.
+**Tags**: `[TESTE]`
+
+## D018 — Tag activation for 002-conductor-finalization (2026-09-08)
+
+**Context**: The feature adds constraints the active tag set did not name.
+**Decision**: Activate `[IDMPT]` (no task executed twice, idempotent blockers append, no
+empty commits — enforced by `test_implement_engine.py::test_resume_rerun_skips_landed_tasks`
+et al.) and `[TESTE]` (FR-015: every pipeline change ships with its unit tests — enforced
+by the `test_implement_engine.py` suite).
+**Rationale**: Both constraints are test-enforced, which is the bar for a tag. Left in
+Available: `[TYPED]` (no strict checking in this repo's suite), `[DRYBK]` (no new
+destructive operation in scope).
+**Tags**: `[IDMPT]`, `[TESTE]`
+
 ## D019 — Per-repo sqlite store as source of truth (2026-09-08)
 
 **Context**: Telemetry was a file ledger with OTLP off; mesh used markdown under

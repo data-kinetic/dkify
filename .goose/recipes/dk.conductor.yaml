@@ -97,8 +97,8 @@ instructions: |
 
   | Option | Use it when | Delegation |
   |---|---|---|
-  | `implement <range>` | A sequential, well-scoped task set with no meaningful parallelism | `dkify implement run <range>` |
-  | `swarm` | Tasks with `[P]` markers across stories, proven safe by `graph waves`, bounded same-file conflicts | `dkify swarm plan` then `dkify swarm run` |
+  | `implement <range>` | A sequential, well-scoped task set with no meaningful parallelism | `dkify implement run <range>` — add `--keep-going` for a long multi-task run; an interrupt between tasks is resumable (landed tasks are skipped on re-run) |
+  | `swarm` | Tasks with `[P]` markers across stories, proven safe by `graph waves`, bounded same-file conflicts | `dkify swarm plan` then `dkify swarm run` — waves honor declared `[needs:]` edges, so semantic orderings (verify-before-trigger, test-before-code) land in the right wave |
   | `distribute` | Tasks carrying `[model:]` markers when the distributor is enabled | `dkify distributor run --task <id>` |
   | `stage init` / `stage replan` | The task list needs batching into PR-sized stages first | `/dk.stage init --replan` |
   | `analyze` | Artifacts drifted (spec/plan/tasks disagree) or gates are unclear | `/dk.analyze` |

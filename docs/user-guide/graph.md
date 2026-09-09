@@ -82,6 +82,12 @@ write the same files as each other. That second half is what a `[P]` marker alon
 promise, and what the grep planner had no way to check. The waves are what
 [`dkify swarm`](swarm.md) executes.
 
+Satisfied dependencies include **declared `[needs:]` edges**, not just file conflicts —
+so a semantic ordering the files cannot express (verify-before-trigger, test-before-code)
+still lands the dependency in an earlier wave. A declared edge is a promise the graph
+checks: a target that is not in the feature is a `GRAPH-MISSING-DEP` error, and a declared
+cycle yields no wave plan at all (`GRAPH-CYCLE`).
+
 ### Render
 
 ```bash

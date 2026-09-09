@@ -48,6 +48,21 @@ def _looks_like_path(text: str) -> bool:
     return "/" in text or "." in text.strip(".")
 
 
+def declared_paths(text: str) -> list[str]:
+    """The backtick spans in a task row that are file paths, in row order.
+
+    Shared with `pipeline.implement` (G3/FR-006): a task's declared output paths — the
+    `` `path` `` clauses at the end of its row — are the same grammar the graph reads to
+    build file nodes. One function so the graph's ordering signal and the engine's
+    "did the task touch what it said it would" check cannot drift apart.
+    """
+    return [
+        raw.strip()
+        for raw in _PATH_RE.findall(text)
+        if _looks_like_path(raw.strip())
+    ]
+
+
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -157,10 +172,7 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
         for dep in needs:
             edges.append(Edge(node_id, f"task:{feature}/{dep}", "depends-on", "declared"))
 
-        for raw in _PATH_RE.findall(rest):
-            path = raw.strip()
-            if not _looks_like_path(path):
-                continue
+        for path in declared_paths(rest):
             file_id = f"file:{path}"
             edges.append(Edge(node_id, file_id, "touches-file", "declared"))
             nodes.append(Node(id=file_id, type="file", label=path))

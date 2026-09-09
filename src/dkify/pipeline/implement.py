@@ -39,7 +39,7 @@ COMMIT_AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
 #: a prior pipeline phase wrote and did not commit (specs, graph, memory, plans, bugs); a
 #: blanket `git clean -fd` deleted them in the feature-002 rollout (SEV-1). `rollback_scoped`
 #: keeps anything under these prefixes.
-_PIPELINE_ARTIFACT_DIRS = {
+PIPELINE_PATHS = {
     ".dk/specs/",
     ".dk/graph/",
     ".dk/memory/",
@@ -47,6 +47,32 @@ _PIPELINE_ARTIFACT_DIRS = {
     ".dk/bugs/",
     ".dk/packs/",
 }
+
+#: Back-compat alias. The underscore name shipped first; keep it importable so an external
+#: caller or a pack that imported it does not break on the rename.
+_PIPELINE_ARTIFACT_DIRS = PIPELINE_PATHS
+
+
+def is_pipeline_path(rel: str) -> bool:
+    """True when `rel` is pipeline state a task's rollback must never delete.
+
+    The single shared predicate for "real diff" on BOTH sides: the preserve path (G1
+    commits a deferred task's real diff, and pipeline-only edits do not count) and the
+    reject path (G3 — a "done" whose only changes are pipeline files is empty).
+    """
+    r = rel.rstrip("/")
+    return any(r == k.rstrip("/") or r.startswith(k.rstrip("/") + "/") for k in PIPELINE_PATHS)
+
+
+def real_diff(root: Path, pre_sha: str | None) -> list[str]:
+    """The task's changes that are NOT pipeline state.
+
+    `changed_files` includes tasks.md ticks, blockers.md writes, graph rebuilds — the
+    harness's own bookkeeping. A deferred task that only edited those has nothing to
+    preserve; one that also touched `src/` does. This is the one predicate both G1 (keep)
+    and G3 (reject) consult, so they cannot disagree about what "real work" means.
+    """
+    return [rel for rel in gitops.changed_files(root, pre_sha) if not is_pipeline_path(rel)]
 
 _TASK_LINE = re.compile(r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+)(?P<id>T\d+)\b")
 
@@ -96,6 +122,98 @@ def mark_done(project_root: Path, feature: str, task_id: str) -> bool:
     return changed
 
 
+#: The per-row `[docs]` marker: this row is documentation-only, so a pipeline-only diff is
+#: a legitimate completion (G3/FR-007). Explicit and per-task — never a global flag.
+_DOCS_RE = re.compile(r"\[docs\]")
+
+#: A blocker identifier, from an agent's note ("blocked by B001") or a line's own heading.
+_BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")
+
+
+def record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
+    """Persist blockers to `memory/blockers.md`, idempotent by identifier. Returns added.
+
+    G2. The agent's notes are the only copy of a blocker (T006 wrote "recorded as B001"
+    and the rollback deleted the file), so the harness writes them: an idempotent append
+    keyed on `B\\d+` — an id already present is skipped, an id-less note gets the next
+    number. The file lives under `.dk/specs/<feature>/memory/`, a `PIPELINE_PATHS` prefix,
+    so a later red task's scoped rollback never touches it.
+    """
+    if not blockers:
+        return 0
+    path = Path(project_root) / ".dk" / "specs" / feature / "memory" / "blockers.md"
+    existing: set[int] = set()
+    if path.exists():
+        existing = {int(m) for m in _BLOCKER_ID_RE.findall(path.read_text())}
+    next_num = max(existing, default=0) + 1
+    lines: list[str] = []
+    seen: set[int] = set()
+    for note in blockers:
+        text = str(note).strip()
+        if not text:
+            continue
+        m = _BLOCKER_ID_RE.search(text)
+        if m:
+            num = int(m.group(1))
+            if num in seen or num in existing:
+                continue
+            seen.add(num)
+            lines.append(f"- {text}")
+        else:
+            while next_num in seen or next_num in existing:
+                next_num += 1
+            seen.add(next_num)
+            lines.append(f"- B{next_num:03d} — {text}")
+    if not lines:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return len(lines)
+
+
+#: Outcomes that mean a task has LANDED — the ledger's answer to "did this task finish",
+#: tick or no tick. A deferred task is never ticked, so a resume that filtered on `[x]`
+#: would re-execute it (G5/Q3); the ledger does not have that blind spot.
+LANDED_OUTCOMES = frozenset({"done", "deferred", "blocked"})
+
+
+def landed_task_ids(project_root: Path, feature: str) -> set[str]:
+    """Task ids the ledger says have landed, whatever tasks.md's checkbox shows."""
+    out: set[str] = set()
+    for row in Ledger(project_root).index():
+        if row.get("kind") != "task" or row.get("feature") != feature:
+            continue
+        tid = row.get("task_id")
+        if tid and row.get("outcome") in LANDED_OUTCOMES:
+            out.add(str(tid))
+    return out
+
+
+def task_state_summary(
+    project_root: Path, feature: str, *, exclude: set[str] | None = None
+) -> str:
+    """Latest ledger outcome per sibling task — the ground truth a deferral consults.
+
+    G4. The agent reads the task text + repo, not the ledger, so a sibling's `done` is
+    invisible to it and T019 re-deferred citing work that had already landed. One line
+    per task, from `index.jsonl` (or the sqlite view), latest record wins. The running
+    task excludes itself so its own pending state is not described back to it.
+    """
+    exclude = exclude or set()
+    latest: dict[str, str] = {}
+    for row in Ledger(project_root).index():
+        if row.get("kind") != "task" or row.get("feature") != feature:
+            continue
+        tid = row.get("task_id")
+        if not tid or str(tid) in exclude:
+            continue
+        latest[str(tid)] = str(row.get("outcome") or "no_result")
+    if not latest:
+        return ""
+    return "\n".join(f"{tid} {latest[tid]}" for tid in sorted(latest))
+
+
 def implement_task(
     project_root: Path,
     *,
@@ -115,6 +233,7 @@ def implement_task(
     taken BEFORE the agent runs, so a rollback returns the tree to a state that was
     green, not to whatever the previous task happened to leave behind.
     """
+    from dkify.graph.build import declared_paths
     from dkify.runtime.invoke import run_headless
 
     invoke = invoke or run_headless
@@ -123,11 +242,19 @@ def implement_task(
 
     pre_sha = gitops.head_sha(root)
 
+    # G4: the agent decides deferral against ledger ground truth, not the task text.
+    # A sibling the ledger shows done must not be re-cited as pending; the running task
+    # excludes itself. Rides the `arguments` string — no adapter changes, no scratch file.
+    summary = task_state_summary(root, feature, exclude={task_id})
+    arguments = f"{feature} {task_id}"
+    if summary:
+        arguments += f"\n\nTask state (ledger):\n{summary}"
+
     completed = invoke(
         agent,
         "dk.implement",
         project_root=root,
-        arguments=f"{feature} {task_id}".strip(),
+        arguments=arguments,
         model=model,
         budget_usd=budget_usd,
         parent_run_id=parent_run_id,
@@ -137,28 +264,73 @@ def implement_task(
     run.task_id = task_id
     run.feature = feature
 
-    if run.outcome not in ("done", "blocked"):
-        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
+    if run.outcome not in ("done", "blocked", "deferred"):
+        gitops.rollback_scoped(root, pre_sha, keep=PIPELINE_PATHS)
         ledger.save(run)
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error or run.outcome)
 
     if run.outcome in ("blocked", "deferred"):
-        # The agent stopped deliberately: an external gate is open (dk-alchemy#1705 etc.)
-        # and the work was correctly NOT attempted. This is a real outcome, not a failure —
-        # nothing to tick, nothing to commit. Re-running will not change the answer until
-        # the gate does. (The feature-002 rollout recorded these as `done` — T021-T030 +
-        # B002-B011 — which is where the ledger/tree mismatch came from.)
+        # G1 — the work-loss fix. The agent completed the CODE half of its task and then
+        # reported deferred because the second half is externally gated (live verify,
+        # webhook switchover). The old code rolled that half back — completed work that
+        # was done, discarded, and in T019 redone in a later session by a different agent.
         #
-        # Scoped rollback: discard whatever the ran may have left (the agent may write
-        # exploratory files before realising it is blocked), but NEVER touch pre-existing
-        # pipeline artifacts.
-        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
+        # A real diff (anything outside PIPELINE_PATHS) is COMMITTED: no tick, no gates.
+        # Gates are meaningless against an open external blocker, and a tick would tell
+        # the ledger the whole task landed. The commit carries the run id so the deferred
+        # record and the preserved work stay linked. No real diff → no commit (FR-002).
+        real = real_diff(root, pre_sha)
+        sha = None
+        if real:
+            subject = (description or f"complete {task_id}")
+            subject = re.sub(r"^-\s+\[[ xX]\]\s+", "", subject)[:72]
+            sha = gitops.commit(
+                root,
+                f"{task_id}: {subject} (deferred)\n\nRun-Id: {run.run_id}\n",
+                author=COMMIT_AUTHOR,
+                paths=real,
+            )
+        run.commit_sha = sha
         run.outcome = "deferred"
-        run.error = "; ".join(getattr(run, "blockers", []) or []) or (
-            "external gate open — work deliberately not attempted"
-        )
+
+        # G2: persist the agent's blockers — the harness writes the file, idempotently,
+        # so a scoped rollback of a LATER task cannot erase them (T006's note said
+        # "recorded as B001" and the file was empty when the run finished).
+        blockers = list(getattr(run, "blockers", []) or [])
+        if blockers:
+            record_blockers(root, feature, blockers)
+            refs = ", ".join(
+                m.group(0)
+                for b in blockers
+                for m in [_BLOCKER_ID_RE.search(str(b))] if m
+            )
+            run.error = f"deferred — {refs}" if refs else "; ".join(blockers)
+        else:
+            run.error = run.error or "external gate open — work deliberately not attempted"
         ledger.save(run)
-        return TaskOutcome(task_id, run.run_id, "deferred", detail=run.error)
+        return TaskOutcome(task_id, run.run_id, "deferred", commit_sha=sha, detail=run.error)
+
+    # ---- done: G3 — reject an empty "done" BEFORE gates/tick/commit (FR-005/006/007).
+    # A commit touching only tasks.md — no controller file — passed the old gates
+    # vacuously (build/typecheck/lint/test do not fail when nothing was built). The
+    # ledger then carried a false done. Rejection happens before any tick or commit so
+    # nothing to undo exists (Q5).
+    is_docs = bool(_DOCS_RE.search(description or ""))
+    touched = gitops.changed_files(root, pre_sha)
+    real = [rel for rel in touched if not is_pipeline_path(rel)]
+    declared = declared_paths(description or "") if not is_docs else []
+    missing = [p for p in declared if p not in touched]
+    if (not is_docs and not real) or missing:
+        reason = (
+            f"rejected: 'done' touched only pipeline files ({touched})"
+            if not real
+            else f"rejected: declared output(s) not touched: {', '.join(missing)}"
+        )
+        gitops.rollback_scoped(root, pre_sha, keep=PIPELINE_PATHS)
+        run.outcome = "rejected"
+        run.error = reason
+        ledger.save(run)
+        return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
 
     specs = gates_mod.load_gates(root)
     # Mirror swarm's gate env (#38): resolve the project venv so a gitignored
@@ -178,7 +350,7 @@ def implement_task(
         # is removed, rather than left in the tree with a tick beside it in tasks.md.
         # Scoped so pre-existing untracked pipeline state (specs/graph/memory) survives —
         # the blanket `clean -fd` destroyed it in the feature-002 rollout (SEV-1).
-        gitops.rollback_scoped(root, pre_sha, keep=_PIPELINE_ARTIFACT_DIRS)
+        gitops.rollback_scoped(root, pre_sha, keep=PIPELINE_PATHS)
         run.outcome = "gate_failed"
         run.error = f"{failed.name}: exit {failed.exit_code}" if failed else "gates failed"
         ledger.save(run)
@@ -221,8 +393,14 @@ def implement_feature(
     stage_scoped: bool = False,
     invoke: Callable | None = None,
     on_task: Callable[[str, str], None] | None = None,
+    skipped: list[str] | None = None,
 ) -> tuple[str, list[TaskOutcome]]:
-    """Every pending task in the feature, each through the gated cycle."""
+    """Every pending task in the feature, each through the gated cycle.
+
+    `skipped` is an optional out-list: filled with the task ids the ledger says have
+    already landed, so the CLI can print a resume count. Kept out of the return value
+    so the `(parent_id, outcomes)` contract is unchanged for existing callers.
+    """
     root = Path(project_root)
     ledger = Ledger(root)
     parent_id = make_run_id("dk.implement", agent)
@@ -248,22 +426,48 @@ def implement_feature(
         wanted = set(only)
         tasks = [t for t in tasks if t[0] in wanted]
 
+    # G5: the ledger is the record of "landed", tick or no tick. A deferred task was
+    # never ticked, so it still reads as pending — re-running the same `--task` list
+    # must skip it (and any other landed task) rather than execute it twice. Filtered
+    # AFTER `only`/`stage`, so the caller's list is honoured and then pruned.
+    landed = landed_task_ids(root, feature)
+    if landed:
+        landed_rows = [t for t in tasks if t[0] in landed]
+        tasks = [t for t in tasks if t[0] not in landed]
+    else:
+        landed_rows = []
+    if skipped is not None:
+        skipped.extend(tid for tid, _ in landed_rows)
+
     outcomes: list[TaskOutcome] = []
-    for task_id, description in tasks:
-        if on_task:
-            on_task(task_id, "start")
-        outcome = implement_task(
-            root, agent=agent, feature=feature, task_id=task_id, description=description,
-            model=model, budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
-        )
-        outcomes.append(outcome)
-        if on_task:
-            on_task(task_id, outcome.status)
-        if outcome.status != "done" and stop_on_failure:
-            break
+    try:
+        for task_id, description in tasks:
+            if on_task:
+                on_task(task_id, "start")
+            outcome = implement_task(
+                root, agent=agent, feature=feature, task_id=task_id, description=description,
+                model=model, budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
+            )
+            outcomes.append(outcome)
+            if on_task:
+                on_task(task_id, outcome.status)
+            if outcome.status != "done" and stop_on_failure:
+                break
+    except KeyboardInterrupt:
+        # G5: an interrupted batch is a real outcome, not a silent no_result. Finalize
+        # the parent so a later `dkify auto status` reads "interrupted — re-run to
+        # resume" instead of a row that looks like the batch never ran. Re-raise; the
+        # CLI prints the resume line (FR-009/FR-010).
+        ledger.save(Run(
+            run_id=parent_id, command="dk.implement", kind="command",
+            agent=agent, feature=feature, started_at=utc_now(), ended_at=utc_now(),
+            outcome="interrupted",
+        ))
+        raise
 
     # Parent outcome: `done` only if every task landed; `deferred` if every not-done
-    # task was deliberately deferred (external gate); `blocked` if anything actually failed.
+    # task was deliberately deferred (external gate); `blocked` if anything actually
+    # failed or was rejected (an empty "done" is not done).
     parent_outcome = "done"
     if not all(o.status == "done" for o in outcomes):
         parent_outcome = (
