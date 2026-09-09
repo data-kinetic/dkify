@@ -899,3 +899,32 @@ def test_gates_referencing_a_missing_venv_are_flagged_even_without_packs(tmp_pat
     # Provisioned — the same project with a venv present is clean.
     (proj / ".dk" / ".venv" / "bin").mkdir(parents=True)
     assert not [f for f in collect(proj) if f.code == "DK016"]
+
+
+def test_untracked_agent_command_surface_is_warn_not_info(tmp_path, monkeypatch):
+    """#43. An old project (predating the manifest) classifies its rendered command
+    surfaces as UNTRACKED — and doctor used to call that *info*, the severity that does
+    not read as a problem, on exactly the projects most likely to be stale. A command
+    surface is load-bearing (an agent will execute it): warn, remedy `dkify upgrade`,
+    never `--adopt` (which would bless the stale bytes as canonical)."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+
+    # Simulate a pre-manifest project: the surface file exists but has NO manifest entry.
+    from dkify.scaffold import manifest as mf
+
+    m = mf.load(proj)
+    rel = ".claude/skills/dk.specify/SKILL.md"
+    assert rel in m.entries, "the scaffold records command surfaces in the manifest"
+    del m.entries[rel]
+    mf.save(proj, m)
+    surface = proj / rel
+    surface.write_text(surface.read_text() + "\n# stale pre-manifest bytes\n")
+
+    findings = [f for f in collect(proj) if f.code == "DK002" and "no recorded history" in f.title]
+    assert findings, [f.title for f in collect(proj)]
+    untracked = findings[0]
+    assert untracked.level == "warn", f"command surface must warn, not {untracked.level}"
+    assert "agent command surfaces" in untracked.detail
+    assert untracked.remedy == "dkify upgrade"
+    assert "adopt" not in untracked.remedy

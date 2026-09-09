@@ -395,6 +395,10 @@ def render_generated_block(
             "- `.dk/specs/<feature>/` — spec, plan, tasks, checklist for one feature",
             "- `.dk/plans/`, `.dk/bugs/` — ad-hoc plans and bug investigations",
             "- `.dk/scripts/bash/` — helper scripts the commands call",
+            "- `.dk/commands/<name>.md` — canonical command body; the per-agent surface"
+            " (CLAUDE.md skills, goose recipes, …) is rendered FROM it. Edit the canonical"
+            " copy, then run `dkify upgrade` — never `--adopt` unless you mean to bless the"
+            " rendered bytes as canonical",
             "- `.dk/packs/<slug>/` — an installed domain pack (config, runtime, processes);"
             " older projects keep theirs at `.dk-<slug>/`",
             "- `.dk/.venv/` — the ONE interpreter for every pack runtime; `make test` uses it",

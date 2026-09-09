@@ -200,3 +200,33 @@ def test_upgrades_scan_scaffolded(tmp_path, monkeypatch):
     result = runner.invoke(app, ["upgrades", "scan", "."])
     assert "fixes available across deployments" in result.output
     assert result.exit_code in (0, 1)  # 0 up-to-date, 1 when a fix is pending
+
+
+def test_check_flags_a_stale_command_body_and_fails(tmp_path, monkeypatch):
+    """#43 + D024. `check` used to be an existence check — a SKILL.md from three versions
+    ago passed identically to a current one (the 91/91 mystery). Now the expected body is
+    rendered and compared byte-for-byte: STALE appears in the output, names the remedy
+    (`dkify upgrade`, NOT --adopt), and FAILS the exit code."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+
+    skill = tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md"
+    assert skill.is_file()
+    skill.write_text(skill.read_text() + "\n# an old hand-edit that is not the render\n")
+
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 1, result.output
+    assert "STALE" in result.output
+    assert "dkify upgrade" in result.output
+    assert "adopt" not in result.output, "the remedy must not bless stale bytes as canonical"
+
+
+def test_check_does_not_flag_a_fresh_rendered_command(tmp_path, monkeypatch):
+    """A freshly rendered command matches its expected body byte-for-byte."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 0, result.output
+    assert "STALE" not in result.output
