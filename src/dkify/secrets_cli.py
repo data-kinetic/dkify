@@ -179,7 +179,9 @@ def cmd_sync(
         console.print("[red]No store declared in .dk/secrets.yaml — nothing to sync from.[/red]")
         raise typer.Exit(1)
 
-    wanted = frozenset(b.name for b in manifest.bindings)
+    target = secrets.DEPLOY if fmt == "env" else secrets.LOCAL
+    wanted = frozenset(b.name for b in manifest.bindings if b.wanted_for(target))
+    skipped = sorted(b.name for b in manifest.bindings if not b.wanted_for(target))
     try:
         available = secrets.store_names(manifest.store)
     except secrets.StoreUnavailable as exc:
@@ -190,7 +192,9 @@ def cmd_sync(
     absent = sorted(wanted - available)
 
     if dry_run:
-        console.print(f"\n  would fetch {len(fetch)} of {len(wanted)} declared")
+        console.print(f"\n  would fetch {len(fetch)} of {len(wanted)} declared for `{target}`")
+        for name in skipped:
+            console.print(f"  [dim]not for {target}[/dim]  {name}")
         for name in absent:
             console.print(f"  [yellow]not in store[/yellow]  {name}")
         console.print()
@@ -208,6 +212,8 @@ def cmd_sync(
 
     added, updated = secrets.write_env_local(_root(), values)
     console.print(f"\n  [green]{added} added[/green], {updated} updated in .env.local")
+    for name in skipped:
+        console.print(f"  [dim]not for {target}[/dim]  {name}")
     for name in absent:
         console.print(f"  [yellow]not in store[/yellow]  {name}")
     console.print("  [dim]mode 0600 · values quoted[/dim]\n")

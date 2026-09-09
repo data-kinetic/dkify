@@ -59,7 +59,7 @@ SECRETS_REL = ".dk/secrets.yaml"
 TOP_LEVEL = {"schema", "store", "secrets"}
 REQUIRED = ("schema", "secrets")
 STORE_KEYS = {"provider", "workspace", "project", "config"}
-SECRET_KEYS = {"name", "secret", "why", "consumers", "required"}
+SECRET_KEYS = {"name", "secret", "why", "consumers", "required", "targets"}
 
 #: Doppler is the only provider wired today. The field exists so the manifest names its
 #: store rather than assuming one, and so a second provider is a new branch here instead of
@@ -74,6 +74,16 @@ PROVIDERS = {"doppler"}
 LEGACY_WORKSPACE = "e1f9a4d5d5e4011fa6b3"
 
 _NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+#: Where a credential is supposed to be bound. `local` is a developer machine's
+#: `.env.local`; `deploy` is the env file a deployment reads. Most rows are both. The
+#: distinction is not bookkeeping: `DATABASE_URL` for the deployed worker names a compose
+#: service (`postgresql://…@gladys-db:5432/…`) that does not resolve anywhere else, so
+#: syncing it onto a laptop points the local surface at a host that is not there. A row
+#: with `targets: [deploy]` is rendered for a deploy target and skipped for `.env.local`.
+LOCAL = "local"
+DEPLOY = "deploy"
+TARGETS = {LOCAL, DEPLOY}
 
 # Provenance, in the order `_raw` consults the sources. `store` means the value is in the
 # backing store but is not bound in this process — sync would place it.
@@ -120,6 +130,10 @@ class Binding:
     why: str = ""
     consumers: tuple[str, ...] = ()
     required: bool = True
+    targets: tuple[str, ...] = (LOCAL, DEPLOY)
+
+    def wanted_for(self, target: str) -> bool:
+        return target in self.targets
 
 
 @dataclass(frozen=True)
@@ -238,6 +252,18 @@ def _bindings(raw: Any) -> tuple[Binding, ...]:
         consumers = row.get("consumers") or []
         if not isinstance(consumers, list) or not all(isinstance(c, str) for c in consumers):
             raise SecretsError(f"{where}: consumers must be a list of pack slugs")
+        targets = row.get("targets")
+        if targets is None:
+            targets = sorted(TARGETS)
+        if not isinstance(targets, list) or not set(targets) <= TARGETS:
+            raise SecretsError(
+                f"{where}: targets must be a list drawn from {sorted(TARGETS)}"
+            )
+        if not targets:
+            raise SecretsError(
+                f"{where}: targets is empty — a credential bound nowhere is a row that "
+                f"cannot be acted on. Delete it, or name where it belongs."
+            )
         out.append(
             Binding(
                 name=name,
@@ -245,6 +271,7 @@ def _bindings(raw: Any) -> tuple[Binding, ...]:
                 why=str(row.get("why") or ""),
                 consumers=tuple(consumers),
                 required=bool(row.get("required", True)),
+                targets=tuple(sorted(targets)),
             )
         )
     return tuple(out)

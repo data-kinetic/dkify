@@ -323,3 +323,73 @@ def test_init_refuses_to_clobber_without_force(
     result = runner.invoke(app, ["secrets", "init"])
     assert result.exit_code == 1
     assert "--force" in result.output
+
+
+# -- targets ------------------------------------------------------------------------------
+
+DEPLOY_ONLY = MANIFEST + """\
+  - name: DEPLOY_ONLY_DSN
+    secret: true
+    targets: [deploy]
+    consumers: [gladys]
+    why: "names a compose service that resolves nowhere else"
+"""
+
+
+def test_a_deploy_only_row_is_skipped_for_env_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The concrete hazard: the deployed DATABASE_URL is `postgresql://…@gladys-db:5432/…`.
+
+    That host resolves on the compose network and nowhere else, so syncing it onto a
+    laptop points the local surface at a database that is not there — and gladys prefers
+    Postgres the moment DATABASE_URL is bound.
+    """
+    root = _project(tmp_path, DEPLOY_ONLY)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(
+        secrets, "store_names", lambda store: frozenset({"PLANE_API_KEY", "DEPLOY_ONLY_DSN"})
+    )
+    captured: dict[str, dict[str, str]] = {}
+    monkeypatch.setattr(
+        secrets, "render", lambda store, names: captured.setdefault("n", {n: "v" for n in names})
+    )
+
+    result = runner.invoke(app, ["secrets", "sync"])
+    assert result.exit_code == 0
+    assert "DEPLOY_ONLY_DSN" not in captured["n"]
+    assert "PLANE_API_KEY" in captured["n"]
+
+
+def test_a_deploy_only_row_is_rendered_for_a_deploy_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path, DEPLOY_ONLY)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(
+        secrets, "store_names", lambda store: frozenset({"PLANE_API_KEY", "DEPLOY_ONLY_DSN"})
+    )
+    monkeypatch.setattr(secrets, "render", lambda store, names: {n: "v" for n in names})
+
+    result = runner.invoke(app, ["secrets", "sync", "--format", "env"])
+    assert result.exit_code == 0
+    assert "DEPLOY_ONLY_DSN='v'" in result.output
+
+
+def test_a_row_targeting_nothing_is_refused(tmp_path: Path) -> None:
+    """A credential bound nowhere is a row nothing can act on."""
+    bad = MANIFEST + '  - name: NOWHERE\n    secret: true\n    targets: []\n    why: ""\n'
+    with pytest.raises(secrets.SecretsError, match="targets is empty"):
+        secrets.load(_project(tmp_path, bad))
+
+
+def test_an_unknown_target_is_refused(tmp_path: Path) -> None:
+    bad = MANIFEST + '  - name: ODD\n    secret: true\n    targets: [staging]\n    why: ""\n'
+    with pytest.raises(secrets.SecretsError, match="targets must be"):
+        secrets.load(_project(tmp_path, bad))
+
+
+def test_targets_defaults_to_both(tmp_path: Path) -> None:
+    """Most rows are both, so the common case needs no field."""
+    binding = secrets.load(_project(tmp_path)).by_name("PLANE_API_KEY")
+    assert binding.targets == (secrets.DEPLOY, secrets.LOCAL)
