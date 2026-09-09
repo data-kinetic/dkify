@@ -170,3 +170,63 @@ present, not that they are current.
 
 **Next action**: S2 — #58, the resolved-blocker downgrade. It routes into the rollback path
 S1 just fixed, and it is the last thing standing between 002 and a legitimate `close`.
+
+---
+
+## 2026-09-09 — D-C004 — S2 / #58, the resolved-blocker downgrade (option 3)
+
+**Role note**: same narrow exception as D-C002 — no task row exists for S2, so no mechanism
+could take it. Gate run and recorded exactly as the engine would.
+
+**Rationale**: last of 002's open gates (SC-002), and it routes directly into the rollback
+path S1 had just fixed.
+
+**Changed**: `runtime/result.py` — `is_active_blocker` / `render_blocker` /
+`RESOLVED_STATUSES`; the downgrade tests for an ACTIVE blocker, not a non-empty list; the
+agent-facing reporting template now states the rule and shows the shape.
+`pipeline/implement.py` — blockers persisted for every outcome, not only a deferred one
+(recording on the deferred branch alone would have dropped exactly the notes the skill asks
+for, since a resolved blocker no longer routes there). +9 tests.
+
+**Two defects, ordered**: the dict-repr stringification had to be fixed first — `str(b)`
+destroyed `status` at the boundary, so the primary fix had nothing to read.
+
+**D021 honoured**: no-status and bare-string blockers are ACTIVE. Six of the nine tests pin
+behaviour that must NOT change.
+
+**Verification gate**
+
+```
+bash -c '"${DK_VENV:-.dk/.venv}/bin/pytest" -x -q'
+1627 passed, 11 skipped      # baseline 1619
+exit 0
+```
+
+Red-before/green-after proven by reverting `result.py`: 3 of 9 fail on pre-fix code.
+Acceptance — the reporter's exact payload now yields `outcome: done | ok: True` with
+`['B004 — gate-changed.sh argv bug (Resolved)']`.
+
+**Landed**: PR #66, squashed as `97dc021`. CI green on py3.11/3.13/3.14. #58 CLOSED.
+
+## Gate scorecard after S1+S2
+
+| SC | Status |
+|---|---|
+| SC-001 no completed work lost to a deferred/blocked rollback | **MET** — #55 (`c38ddee`) + #58 (`97dc021`) |
+| SC-002 blocker notes remain in `memory/blockers.md` | **MET** — rendered legibly, recorded on every outcome |
+| SC-003 no empty code-diff "done" recorded | **MET** — G3 can fire again (#55 defect 2) |
+| SC-004 deferral cites ledger, not task text | code present (`task_state_summary`), **never exercised by a real run** |
+| SC-005 interrupted batch resumes without duplicate execution | code present, **never exercised by a real run** |
+| SC-006 waves respect declared dependencies | tested in `test_graph.py` |
+| SC-007 `dk.conductor` registered, `dkify check` passes | **MET** — 160/160, resolves in `dev, full` |
+| SC-008 G1/G2/G3 ship with passing unit tests | **MET** — and now with the coverage the originals lacked |
+
+**Not closing the feature.** SC-004 and SC-005 have implementation and unit tests but no
+evidence from an actual `dkify implement run` — the ledger still holds zero `kind: task`
+rows. Section 5 of this command's own contract requires evidence, not code-reading, so
+claiming them would be the same hand-wave that let 002 land without its gates the first time.
+
+**Next action**: either `/dk.conductor close` after one real gated `dkify implement run`
+produces ledger evidence for SC-004/SC-005, or continue the batch at S3 (#57.5, #57.3 and
+#63's defect half — all three stop work being destroyed for reasons that are not the work's
+fault).
