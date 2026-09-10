@@ -17,7 +17,8 @@ Neither is checked out under `~/Code`.
 
 ## A-02 — The decision, and the three defects it deletes
 
-`dk-api` and `dk-cli` are **defunct** (D5, below). Three of US-1's four defects were in
+`dk-api` and `dk-cli` are **defunct** (D5 — now recorded in `memory/context.md`, and the
+capabilities with no home yet are catalogued in dkify#90). Three of US-1's four defects were in
 those two codebases:
 
 - **R-03a** dk-cli's `chmodSync` imported and never called
