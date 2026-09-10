@@ -20,6 +20,8 @@ from __future__ import annotations
 import json
 import os
 import stat
+import tempfile
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -161,14 +163,63 @@ def otlp_credential() -> OTLPCredential | None:
     return OTLPCredential(username=username, password=password)
 
 
-def save(credential: Credential, profile: str = "default") -> Path:
-    """Write the profile, and make sure the file is not group- or world-readable.
+#: Owner read/write only. The one mode a credential file may ever have.
+_FILE_MODE = stat.S_IRUSR | stat.S_IWUSR
 
-    `chmod` after the write rather than relying on the umask: a permissive umask is
-    common on a developer machine and would leave a token readable by everyone.
+
+def _write_secure(path: Path, body: str) -> None:
+    """Write a credential file that is NEVER briefly readable by anyone else.
+
+    The previous version wrote the file and then chmod'd it. Between those two calls the
+    token existed on disk at whatever the umask allowed — 0644 on a typical developer
+    machine. That is a window, not a race anyone has to win: whoever is watching the
+    directory just opens it.
+
+    So the mode goes on a temp file BEFORE any secret is written into it, and the temp is
+    then renamed over the destination. Same directory, so `os.replace` is a rename within
+    one filesystem rather than a copy with a window of its own. The pattern is gladys's
+    file vault (`store/file/vault.py`), which got it right first — NFR-002 names that as
+    the reference for this reason.
+
+    A failed write leaves the previous file untouched and no half-written credential
+    beside it.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f"{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_name = tmp.name
+            os.chmod(tmp_name, _FILE_MODE)  # BEFORE the body. This is the whole point.
+            tmp.write(body)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            with suppress(OSError):
+                os.unlink(tmp_name)
+    # `os.replace` carries the temp file's mode across, so this is already 0600. Kept as
+    # a second pass for the case where the destination pre-existed at a wider mode on a
+    # filesystem that preserves the target's permissions instead.
+    with suppress(OSError):
+        path.chmod(_FILE_MODE)
+
+
+def save(credential: Credential, profile: str = "default") -> Path:
+    """Write the profile. The file is never group- or world-readable, not even briefly.
+
+    See `_write_secure`: the mode is set on a temp file before the token is written into
+    it, and the temp is renamed into place.
     """
     path = credentials_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     data = _read_file()
     data.setdefault("version", 1)
     profiles = data.setdefault("profiles", {})
@@ -180,20 +231,22 @@ def save(credential: Credential, profile: str = "default") -> Path:
         "label": credential.label,
         "expires_at": credential.expires_at.isoformat() if credential.expires_at else None,
     }
-    path.write_text(json.dumps(data, indent=2) + "\n")
-    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    _write_secure(path, json.dumps(data, indent=2) + "\n")
     return path
 
 
 def forget(profile: str = "default") -> bool:
+    """Drop a profile.
+
+    Goes through `_write_secure` too: the file still holds every OTHER profile's token
+    after this returns, so a logout must not be the one write that leaves them at 0644.
+    """
     data = _read_file()
     profiles = data.get("profiles") or {}
     if profile not in profiles:
         return False
     del profiles[profile]
-    path = credentials_path()
-    path.write_text(json.dumps(data, indent=2) + "\n")
-    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    _write_secure(credentials_path(), json.dumps(data, indent=2) + "\n")
     return True
 
 
