@@ -208,8 +208,16 @@ def test_telemetry_app_is_registered_in_the_root_cli():
 
 
 def test_enable_refuses_when_org_unset(tmp_path, monkeypatch, no_network):
-    """No org id anywhere → refuse, and never write config (FR-011)."""
+    """No org id anywhere → refuse, and never write config (FR-011).
+
+    "Anywhere" includes `~/.dk/credentials.json`, so the stored profile has to be pointed
+    somewhere empty. Without this the test passes on CI and fails on any machine that has
+    run `dkify auth login` — it reads the developer's real org id and finds one set, which
+    is a test whose result depends on who runs it. `test_mesh_backends.py` already isolates
+    this way; this one did not.
+    """
     _write_run(tmp_path)
+    monkeypatch.setenv("DK_CREDENTIALS", str(tmp_path / "no-credentials.json"))
     monkeypatch.delenv("DK_API_TOKEN", raising=False)
     monkeypatch.delenv("DK_ORG_ID", raising=False)
     monkeypatch.chdir(tmp_path)

@@ -65,6 +65,15 @@ def cmd_status(profile: str = typer.Option("default", "--profile")) -> None:
     if credential.expired:
         console.print("\n[yellow]This credential has expired.[/yellow]  dkify auth login")
         raise typer.Exit(1)
+    if credential.expires_at is None:
+        # Say so rather than letting a silent `expires_at: null` read as "not expired".
+        # `login` has never recorded an expiry, so the check above cannot fire for any
+        # credential this CLI created — and a status line that omits that is claiming a
+        # check ran when nothing was compared.
+        console.print(
+            "\n  [dim]no expiry recorded — this cannot tell you whether the token has "
+            "lapsed; only the live check below can.[/dim]"
+        )
 
     from dkify.mesh.backends.http import HttpBackend
 
