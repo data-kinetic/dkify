@@ -64,9 +64,19 @@ def test_two_logins_never_share_a_verifier_or_a_state():
 # --------------------------------------------------------------------- the request
 
 
-def test_the_redirect_is_loopback_by_ip_never_by_name():
-    # RFC 8252 §7.3. `localhost` can resolve somewhere else; 127.0.0.1 cannot.
-    assert req().redirect_uri == "http://127.0.0.1:51789/callback"
+def test_the_redirect_matches_what_is_registered_not_what_rfc8252_prefers():
+    # RFC 8252 §7.3 prefers the IP literal, because `localhost` goes through name
+    # resolution. That preference LOSES to the registry: Clerk matches redirect URIs
+    # exactly, so a "more correct" 127.0.0.1 would simply never authenticate.
+    # The listener binds both families instead — see dkify.oauth_listener.
+    assert req().redirect_uri == "http://localhost:51789/callback"
+
+
+def test_the_redirect_host_is_never_a_wildcard():
+    # A callback listener on 0.0.0.0 or :: is reachable from the whole network, and
+    # hands the authorization code to whoever answers first. RFC 8252 §8.3.
+    for bad in ("0.0.0.0", "::", "[::]", "*"):
+        assert bad not in req().redirect_uri
 
 
 def test_the_authorize_url_carries_pkce_and_state():
@@ -287,3 +297,37 @@ def test_revoking_nothing_is_a_no_op_rather_than_a_request():
 
     assert oauth.revoke("", "client_abc", transport=transport) is False
     assert called is False
+
+
+# ------------------------------------------------- offline is not the same as refused
+
+
+def test_an_unreachable_issuer_raises_OAuthUnavailable(monkeypatch):
+    # The distinction decides whether a caller may carry on. dkify's whole offline story
+    # — the mesh queue, the unattended telemetry flush — depends on "the network is down"
+    # not being treated as "your login is over".
+    #
+    # The mapping lives in `_post`, so `_post` is what is exercised — with urlopen
+    # monkeypatched, because a test that reaches a real host is exactly what NFR-003
+    # forbids. (The first draft of this test passed the real `_post` and made a live
+    # request to Clerk, which answered 401. It went green for the wrong reason.)
+    def unreachable(*args, **kwargs):
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setattr(oauth.urllib.request, "urlopen", unreachable)
+    with pytest.raises(oauth.OAuthUnavailable, match="Could not reach"):
+        oauth._post("https://clerk.datakinetic.com/oauth/token", {}, {})
+
+
+def test_a_refused_grant_is_NOT_OAuthUnavailable():
+    def transport(url, form, headers):
+        return 400, json.dumps({"error": "invalid_grant"})
+
+    with pytest.raises(oauth.OAuthError) as caught:
+        oauth.exchange_code(req(), "code123", transport=transport)
+    assert not isinstance(caught.value, oauth.OAuthUnavailable)
+
+
+def test_OAuthUnavailable_is_still_caught_as_OAuthError():
+    # A subclass, so every existing `except OAuthError` keeps working.
+    assert issubclass(oauth.OAuthUnavailable, oauth.OAuthError)
