@@ -14,7 +14,8 @@ What it is instead: **authorization code + PKCE (S256) on a loopback redirect** 
 
     public client, no secret   a secret shipped inside a CLI is not a secret, and
                                PKCE is what makes one unnecessary
-    loopback redirect          127.0.0.1 on an ephemeral port, never a wildcard host
+    loopback redirect          localhost on a FIXED port, never a wildcard host —
+                               fixed because Clerk matches the redirect exactly
     state, checked             a callback whose state does not match is discarded
     S256 only                  `plain` is a downgrade this never offers
 
@@ -49,9 +50,31 @@ DEFAULT_ISSUER = "https://clerk.datakinetic.com"
 #: a refresh token possible, and therefore FR-004 possible at all.
 DEFAULT_SCOPES: tuple[str, ...] = ("email", "profile", "user:org:read", "offline_access")
 
-#: RFC 8252 §7.3 — loopback, and the OS picks the port. Never a wildcard host: a
-#: redirect to anything but 127.0.0.1 hands the code to whoever answers.
-LOOPBACK_HOST = "127.0.0.1"
+#: The loopback host, and it is `localhost` for one reason only: Clerk matches redirect
+#: URIs EXACTLY, and `http://localhost:8765/callback` is what is registered.
+#:
+#: RFC 8252 §7.3 prefers the IP literal `127.0.0.1`, because `localhost` goes through
+#: name resolution and can land on `::1` instead. That preference loses to the registry:
+#: an unregistered redirect is refused outright, so a "more correct" 127.0.0.1 would
+#: simply never authenticate. The listener therefore binds BOTH families — see
+#: `dkify.oauth_listener.bind_loopback`, which lives in its own module so that this one
+#: stays pure and socket-free. `localhost` resolves to `::1` FIRST on macOS, so an
+#: IPv4-only listener loses the browser's first attempt every time.
+LOOPBACK_HOST = "localhost"
+
+#: Fixed, not ephemeral — for the same reason. RFC 8252 §7.3 asks servers to allow any
+#: port on a loopback redirect precisely so a CLI can take whatever the OS gives it, but
+#: Clerk requires an exact string match, so the port is part of the registration.
+#: Changing it means changing the dashboard entry in the same breath.
+DEFAULT_REDIRECT_PORT = 8765
+
+#: The `gladys-remote-connector` application in the `dkc` Clerk instance — a PUBLIC
+#: client, which is what permits PKCE with no secret. A client id is a public
+#: identifier, not a credential: it is in the authorize URL of every sign-in, so it
+#: belongs in source rather than in the credential store. `DKIFY_OAUTH_CLIENT_ID`
+#: overrides it, which is how a dedicated dkify application gets adopted without a
+#: release.
+DEFAULT_CLIENT_ID = "TZQnALpHPHAyn5ig"
 
 USER_AGENT = "dkify/2.0 (+https://github.com/data-kinetic/dkify)"
 
@@ -62,6 +85,18 @@ _HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json"}
 
 class OAuthError(RuntimeError):
     """A failure the user can act on, phrased as a sentence that says what to do."""
+
+
+class OAuthUnavailable(OAuthError):
+    """The issuer could not be reached at all — as distinct from refusing us.
+
+    The difference decides whether a caller may carry on. A refused refresh means the
+    login is over and the user must sign in again; an unreachable issuer means the
+    network is down, and dkify's whole offline story (the mesh queue, the unattended
+    telemetry flush) depends on that NOT being treated as a logout.
+
+    A subclass rather than a flag, so every existing `except OAuthError` still catches it.
+    """
 
 
 class Transport(Protocol):
@@ -266,7 +301,9 @@ def _post(url: str, form: dict[str, str], headers: dict[str, str]) -> tuple[int,
     except urllib.error.HTTPError as exc:
         return int(exc.code), exc.read().decode(errors="replace")
     except Exception as exc:  # noqa: BLE001 — surfaced as a sentence, never a traceback
-        raise OAuthError(f"Could not reach {urllib.parse.urlsplit(url).netloc}: {exc}") from exc
+        raise OAuthUnavailable(
+            f"Could not reach {urllib.parse.urlsplit(url).netloc}: {exc}"
+        ) from exc
 
 
 def exchange_code(

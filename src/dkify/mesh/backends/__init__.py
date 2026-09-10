@@ -57,7 +57,12 @@ def resolve_backend(config: dict, *, mesh_root: Path, project: str = "",
     if mode == "on-http":
         from dkify import auth
 
-        credential = auth.load()
+        # `active_credential`, not `load`: this is the one place a hosted-mesh backend is
+        # constructed, so renewing here covers every read and write with one hook
+        # (FR-004/SC-005). Refreshing BEFORE construction rather than giving HttpBackend a
+        # token callable — the backend holds a plain string, and nothing in this codebase
+        # keeps one past a token lifetime (`store/http.py` resolves per request).
+        credential = auth.active_credential()
         if credential is None:
             raise MeshForbidden(
                 "mesh.mode is 'on-http' but there is no credential — `dkify auth login`, "

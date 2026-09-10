@@ -17,11 +17,34 @@ def cmd_login(
     api_base: str = typer.Option(auth.DEFAULT_API_BASE, "--api-base"),
     token: str = typer.Option(
         None, "--token",
-        help="A Clerk API key. Omit to be prompted, so it is not left in your shell history.",
+        help="A Clerk API key. Implies --api-key. Omit to sign in through the browser.",
     ),
+    api_key: bool = typer.Option(False, "--api-key", help="Paste an API key instead of signing in."),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Print the URL; do not open it."),
+    client_id: str = typer.Option(None, "--client-id", help="OAuth client id (or DKIFY_OAUTH_CLIENT_ID)."),
+    issuer: str = typer.Option(None, "--issuer", help="OAuth issuer base URL."),
+    port: int = typer.Option(None, "--port", help="Loopback port for the callback."),
+    timeout: int = typer.Option(None, "--timeout", help="Seconds to wait for the callback."),
     profile: str = typer.Option("default", "--profile"),
 ) -> None:
-    """Store a credential for this machine.
+    """Sign in.
+
+    Through the browser by default — authorization code with PKCE against Clerk. Pass
+    `--api-key` (or `--token`, which implies it) for the org-API-key path, which is what
+    CI wants and what this command used to do exclusively.
+
+    Both paths coexist because they are different KINDS of credential: an OAuth token
+    states its lifetime and can be refreshed and revoked; an org API key does neither,
+    and RQ-1 — whether Clerk issues those with an expiry at all — is still open.
+    """
+    if token or api_key:
+        _login_api_key(token, org, api_base, profile)
+        return
+    _login_browser(org, api_base, profile, client_id, issuer, port, timeout, no_browser)
+
+
+def _login_api_key(token: str, org: str, api_base: str, profile: str) -> None:
+    """The original flow, unchanged but for recording `source`.
 
     The token is prompted for rather than passed as an argument by default: an argument
     lands in shell history and in the process list, where anyone on the box can read it.
@@ -34,7 +57,7 @@ def cmd_login(
     if not org:
         org = typer.prompt("Organization id (org_...)").strip()
 
-    credential = auth.Credential(org_id=org, token=token, api_base=api_base)
+    credential = auth.Credential(org_id=org, token=token, api_base=api_base, source="api-key")
 
     # Verify before storing. A credential that is saved and then turns out not to work
     # sends the user looking at their mesh config instead of at their token.
@@ -47,7 +70,94 @@ def cmd_login(
         raise typer.Exit(1)
 
     path = auth.save(credential, profile)
+    _saved(path, org, api_base)
+
+
+def _login_browser(
+    org: str, api_base: str, profile: str, client_id: str | None,
+    issuer: str | None, port: int | None, timeout: int | None, no_browser: bool,
+) -> None:
+    import os
+    import queue
+
+    from dkify import oauth, oauth_listener
+
+    resolved_client = client_id or os.environ.get("DKIFY_OAUTH_CLIENT_ID") or oauth.DEFAULT_CLIENT_ID
+    resolved_issuer = issuer or os.environ.get("DKIFY_OAUTH_ISSUER") or oauth.DEFAULT_ISSUER
+    resolved_port = port or oauth.DEFAULT_REDIRECT_PORT
+    resolved_timeout = timeout or oauth_listener.DEFAULT_TIMEOUT_S
+
+    if os.environ.get("DK_API_TOKEN"):
+        # This footgun exists today and is silent: `load()` prefers the environment, so a
+        # credential saved here would be masked the moment the command returns.
+        console.print(
+            "[yellow]DK_API_TOKEN is set — it beats the stored profile, so what you sign "
+            "in as here will be ignored until you unset it.[/yellow]\n"
+        )
+
+    slot: queue.Queue = queue.Queue(maxsize=1)
+    # Bind BEFORE opening a browser. A tab that opens and then fails against a dead port
+    # is a far worse diagnostic than a refusal on the terminal.
+    try:
+        servers, bound = oauth_listener.bind_loopback(resolved_port, slot)
+    except oauth_listener.ListenerError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+    try:
+        request = oauth.begin(resolved_client, bound, issuer=resolved_issuer)
+        oauth_listener.serve(servers)
+        console.print(f"  Sign in at:\n  [cyan]{request.authorize_url}[/cyan]\n")
+        if not no_browser and not oauth_listener.open_browser(request.authorize_url):
+            console.print("  [dim](could not open a browser — use the URL above)[/dim]\n")
+        console.print(f"  [dim]waiting for the callback on localhost:{bound}…[/dim]")
+
+        code = oauth_listener.wait_for_callback(slot, request.state, resolved_timeout)
+        tokens = oauth.exchange_code(request, code)
+    except (oauth.OAuthError, oauth_listener.ListenerError) as exc:
+        console.print(f"\n[red]{exc}[/red]")
+        console.print("  Nothing was saved.")
+        raise typer.Exit(1)
+    finally:
+        oauth_listener.shutdown(servers)
+
+    profile_info = oauth.fetch_userinfo(tokens.access_token, issuer=resolved_issuer)
+    subject = str(profile_info.get("sub") or "")
+    email = str(profile_info.get("email") or "")
+
+    if not org:
+        org = typer.prompt("Organization id (org_...)").strip()
+
+    credential = auth.Credential(
+        org_id=org, token=tokens.access_token, api_base=api_base,
+        subject=subject, label=email, expires_at=tokens.expires_at, source="oauth",
+    )
+    path = auth.save_oauth(
+        credential,
+        auth.OAuthState(
+            refresh_token=tokens.refresh_token, client_id=resolved_client,
+            issuer=resolved_issuer, scopes=tokens.scopes,
+        ),
+        profile,
+    )
+    _saved(path, org, api_base, who=email or subject)
+
+    # Saved BEFORE the health check, unlike the api-key path. Clerk just issued this
+    # token, so it is provably valid; a non-ok health here is almost always an
+    # org-scoping question, and throwing away a fresh token would force a second trip
+    # through the browser to recover from something `auth status` could have explained.
+    from dkify.mesh.backends.http import HttpBackend
+
+    health = HttpBackend(api_base=api_base, org_id=org, token=tokens.access_token).health()
+    if health != "ok":
+        console.print(f"  [yellow]saved, but the hosted mesh said:[/yellow] {health}")
+        console.print("  [dim]the credential is good; check the org id. dkify auth status[/dim]\n")
+
+
+def _saved(path, org: str, api_base: str, who: str = "") -> None:
     console.print(f"  [green]saved[/green] {path}  [dim](mode 0600)[/dim]")
+    if who:
+        console.print(f"  signed in as {who}")
     console.print(f"  org: {org}   api: {api_base}\n")
     console.print("  Point a project at it:  dkify mesh init --mode on-http\n")
 
@@ -67,13 +177,19 @@ def cmd_status(profile: str = typer.Option("default", "--profile")) -> None:
         raise typer.Exit(1)
     if credential.expires_at is None:
         # Say so rather than letting a silent `expires_at: null` read as "not expired".
-        # `login` has never recorded an expiry, so the check above cannot fire for any
-        # credential this CLI created — and a status line that omits that is claiming a
-        # check ran when nothing was compared.
+        # A browser sign-in now records a real expiry, so this line no longer applies to
+        # every credential — only to an API key, for which RQ-1 (does Clerk issue org
+        # keys with an expiry at all?) is still open. "No expiry recorded" is not the
+        # same claim as "does not expire", and the difference is the whole of FR-003.
         console.print(
             "\n  [dim]no expiry recorded — this cannot tell you whether the token has "
             "lapsed; only the live check below can.[/dim]"
         )
+
+    state = auth.oauth_state(profile)
+    if state is not None:
+        for key, value in state.redacted().items():
+            console.print(f"  {key:12} {value}")
 
     from dkify.mesh.backends.http import HttpBackend
 
@@ -87,9 +203,51 @@ def cmd_status(profile: str = typer.Option("default", "--profile")) -> None:
 
 
 @auth_app.command("logout")
-def cmd_logout(profile: str = typer.Option("default", "--profile")) -> None:
-    """Forget the stored credential."""
-    if auth.forget(profile):
+def cmd_logout(
+    profile: str = typer.Option("default", "--profile"),
+    no_revoke: bool = typer.Option(False, "--no-revoke", help="Delete locally; tell nobody."),
+) -> None:
+    """Revoke at the issuer, then forget locally — and forget locally either way.
+
+    THE REFRESH TOKEN IS REVOKED FIRST. It outlives the access token, so if only one call
+    gets through it must be that one. platform-api's R-04a was exactly this bug in
+    reverse: it deleted the access key and left the refresh key live for up to 24 hours.
+
+    The local file is deleted whether or not the revoke succeeded. A logout that aborts
+    because the network is down would mean an offline user cannot log out at all and
+    keeps the token on disk — strictly worse than a server-side token they believe is
+    gone, and they are told which happened.
+    """
+    from dkify import oauth
+
+    # Read before deleting: you cannot revoke what you have already erased.
+    credential = auth.load(profile)
+    state = auth.oauth_state(profile)
+
+    revoked = None
+    if state is not None and not no_revoke:
+        client = state.client_id or oauth.DEFAULT_CLIENT_ID
+        issuer = state.issuer or oauth.DEFAULT_ISSUER
+        try:
+            revoked = oauth.revoke(state.refresh_token, client, issuer=issuer)
+            if credential is not None and credential.token:
+                oauth.revoke(credential.token, client, issuer=issuer)
+        except oauth.OAuthError:
+            revoked = False
+
+    removed = auth.forget(profile)
+    if removed:
         console.print(f"  [green]removed[/green] profile {profile}")
     else:
         console.print(f"  [dim]no profile {profile} to remove[/dim]")
+
+    if revoked is True:
+        console.print("  [green]revoked[/green] at the issuer")
+    elif revoked is False:
+        console.print(
+            "  [yellow]could not reach the issuer[/yellow] — the local credential is "
+            "gone, but the token may stay live until it expires."
+        )
+        console.print("  [dim]Revoke it in the Clerk dashboard if that matters.[/dim]")
+    elif state is not None and no_revoke:
+        console.print("  [dim]--no-revoke: the issuer was not told[/dim]")
