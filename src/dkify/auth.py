@@ -25,6 +25,12 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Callable
+
+    from dkify.oauth import TokenSet
 
 CREDENTIALS_REL = ".dk/credentials.json"
 DEFAULT_API_BASE = "https://api.datakinetic.com"
@@ -32,6 +38,17 @@ DEFAULT_API_BASE = "https://api.datakinetic.com"
 #: The second key namespace of the credentials store (D007): `telemetry.otlp`
 #: holds the OTLP HTTP basic-auth pair (FR-015), beside the `profiles` that
 #: carry the Clerk bearer. Two top-level keys, one 0600 file.
+#: The third key namespace (003 FR-004/FR-006): `oauth.<profile>` holds the REFRESH
+#: material for a browser sign-in, beside the `profiles` that carry the access token.
+#:
+#: Deliberately not fields on `Credential`. Two reasons, and the first is structural:
+#: this reader has NO environment branch, so `DK_API_TOKEN` cannot reach it — whereas a
+#: `Credential.refresh_token` would depend on `load()`'s env path remembering to blank it
+#: forever. And `Credential.redacted()` is what `auth status` dumps into bug reports; the
+#: cheapest guarantee a refresh token never lands in one is for it not to be on that
+#: object at all.
+OAUTH_NAMESPACE = "oauth"
+
 TELEMETRY_NAMESPACE = "telemetry"
 OTLP_NAMESPACE = "otlp"
 
@@ -87,6 +104,25 @@ class OTLPCredential:
         return {"username": self.username, "password": "set"}
 
 
+@dataclass(frozen=True)
+class OAuthState:
+    """The refresh material for one profile. Never printed, never in `Credential`."""
+
+    refresh_token: str = ""
+    client_id: str = ""
+    issuer: str = ""
+    scopes: tuple[str, ...] = ()
+
+    def redacted(self) -> dict:
+        """What a log line or `auth status` may show. [NOLOG]"""
+        return {
+            "refresh_token": "set" if self.refresh_token else "none",
+            "client_id": self.client_id,
+            "issuer": self.issuer,
+            "scopes": list(self.scopes),
+        }
+
+
 def _read_file() -> dict:
     path = credentials_path()
     if not path.exists():
@@ -132,6 +168,7 @@ def load(profile: str = "default") -> Credential | None:
         subject=str(entry.get("subject", "")),
         label=str(entry.get("label", "")),
         expires_at=parsed,
+        source=str(entry.get("source") or "profile"),
     )
 
 
@@ -223,16 +260,28 @@ def save(credential: Credential, profile: str = "default") -> Path:
     data = _read_file()
     data.setdefault("version", 1)
     profiles = data.setdefault("profiles", {})
-    profiles[profile] = {
+    profiles[profile] = _profile_entry(credential)
+    _write_secure(path, json.dumps(data, indent=2) + "\n")
+    return path
+
+
+def _profile_entry(credential: Credential) -> dict:
+    """The stored shape of a profile — one definition, so the three writers cannot drift.
+
+    `source` is here because it was NOT: `save()` wrote six keys and dropped it, so
+    `load()` hardcoded `"profile"` and FR-003's "a stored credential MUST record its
+    source" was not actually met. Values: `oauth` | `api-key` | `env`. An old file with
+    no `source` reads back as `profile`, so nothing breaks.
+    """
+    return {
         "org_id": credential.org_id,
         "token": credential.token,
         "api_base": credential.api_base,
         "subject": credential.subject,
         "label": credential.label,
         "expires_at": credential.expires_at.isoformat() if credential.expires_at else None,
+        "source": credential.source,
     }
-    _write_secure(path, json.dumps(data, indent=2) + "\n")
-    return path
 
 
 def forget(profile: str = "default") -> bool:
@@ -243,11 +292,149 @@ def forget(profile: str = "default") -> bool:
     """
     data = _read_file()
     profiles = data.get("profiles") or {}
-    if profile not in profiles:
+    oauth_ns = data.get(OAUTH_NAMESPACE) or {}
+    had_profile = profile in profiles
+    had_oauth = profile in oauth_ns
+    if not had_profile and not had_oauth:
         return False
-    del profiles[profile]
+    profiles.pop(profile, None)
+    # The refresh token outlives the access token, so leaving it behind would mean a
+    # logout that did not log anything out.
+    oauth_ns.pop(profile, None)
+    if oauth_ns or OAUTH_NAMESPACE in data:
+        data[OAUTH_NAMESPACE] = oauth_ns
     _write_secure(credentials_path(), json.dumps(data, indent=2) + "\n")
     return True
+
+
+#: How long before expiry a credential is renewed. Twelve times the mesh backend's
+#: 10-second request timeout, and a rounding error against a one-hour Clerk token — so a
+#: `mesh sync` making several sequential calls plus a queue drain cannot cross the line
+#: mid-run.
+REFRESH_SKEW_SECONDS = 120
+
+
+def oauth_state(profile: str = "default") -> OAuthState | None:
+    """The refresh material for a profile, or None.
+
+    NOTE THE ABSENCE: there is no environment branch here, unlike `load()`. A
+    `DK_API_TOKEN` in CI must never appear to carry a refresh token, and the structural
+    way to guarantee that is for the environment to have no path into this function.
+    """
+    namespace = _read_file().get(OAUTH_NAMESPACE)
+    if not isinstance(namespace, dict):
+        return None
+    entry = namespace.get(profile)
+    if not isinstance(entry, dict):
+        return None
+    scopes = entry.get("scopes")
+    return OAuthState(
+        refresh_token=str(entry.get("refresh_token") or ""),
+        client_id=str(entry.get("client_id") or ""),
+        issuer=str(entry.get("issuer") or ""),
+        scopes=tuple(scopes) if isinstance(scopes, (list, tuple)) else (),
+    )
+
+
+def save_oauth(credential: Credential, state: OAuthState, profile: str = "default") -> Path:
+    """Persist a browser sign-in: the access token AND its refresh material, in ONE write.
+
+    One write, not two, so a crash cannot leave a fresh access token beside a wiped
+    refresh token — which is exactly the state that costs an unnecessary re-login.
+    """
+    path = credentials_path()
+    data = _read_file()
+    data.setdefault("version", 1)
+    data.setdefault("profiles", {})[profile] = _profile_entry(credential)
+    data.setdefault(OAUTH_NAMESPACE, {})[profile] = {
+        "refresh_token": state.refresh_token,
+        "client_id": state.client_id,
+        "issuer": state.issuer,
+        "scopes": list(state.scopes),
+    }
+    _write_secure(path, json.dumps(data, indent=2) + "\n")
+    return path
+
+
+def record_refresh(tokens: "TokenSet", profile: str = "default") -> Credential:
+    """Store a refreshed token set, WITHOUT losing the refresh token when it is not rotated.
+
+    `oauth.refresh()` returns an empty `refresh_token` when Clerk does not rotate, and an
+    empty string means UNCHANGED, never revoked. So the rule is `new or stored` — never a
+    `dict.update()` or a `{**stored, **new}`, both of which would cheerfully overwrite a
+    live refresh token with `""`. That is a silent logout on the next call, and it is the
+    single easiest way to get this wrong.
+    """
+    existing = load(profile)
+    stored = oauth_state(profile) or OAuthState()
+    credential = Credential(
+        org_id=existing.org_id if existing else "",
+        token=tokens.access_token,
+        api_base=existing.api_base if existing else DEFAULT_API_BASE,
+        subject=existing.subject if existing else "",
+        label=existing.label if existing else "",
+        expires_at=tokens.expires_at,
+        source="oauth",
+    )
+    save_oauth(
+        credential,
+        OAuthState(
+            refresh_token=tokens.refresh_token or stored.refresh_token,
+            client_id=stored.client_id,
+            issuer=stored.issuer,
+            scopes=tuple(tokens.scopes) or stored.scopes,
+        ),
+        profile,
+    )
+    return credential
+
+
+def active_credential(
+    profile: str = "default", *, now: "Callable[[], datetime] | None" = None
+) -> Credential | None:
+    """The credential to make a call with — renewed first if it is about to lapse.
+
+    This is FR-004/SC-005: no command should spend a 401 to discover its credential
+    expired. Called at the one point where a hosted-mesh backend is constructed, so a
+    single hook covers every read and write.
+
+    Three refusals to refresh, each deliberate:
+
+      * `source == "env"` — CI owns its own token lifecycle. Never touch it.
+      * no `expires_at` — nothing to reason about, and an API key is a different class.
+      * no stored refresh token — there is nothing to refresh WITH.
+
+    And one that matters more: an issuer that cannot be REACHED leaves the existing
+    credential in place and returns it. dkify's offline story — the mesh queue, the
+    unattended telemetry flush — depends on a dead network not being treated as a logout.
+    An issuer that REFUSES us is a different thing, and that exception is allowed out.
+    """
+    from datetime import datetime as _dt
+
+    credential = load(profile)
+    if credential is None or credential.source == "env" or credential.expires_at is None:
+        return credential
+
+    clock = now or (lambda: _dt.now(UTC))
+    remaining = (credential.expires_at - clock()).total_seconds()
+    if remaining > REFRESH_SKEW_SECONDS:
+        return credential
+
+    state = oauth_state(profile)
+    if state is None or not state.refresh_token:
+        return credential
+
+    from dkify import oauth as _oauth
+
+    try:
+        tokens = _oauth.refresh(
+            state.refresh_token,
+            state.client_id or _oauth.DEFAULT_CLIENT_ID,
+            issuer=state.issuer or _oauth.DEFAULT_ISSUER,
+        )
+    except _oauth.OAuthUnavailable:
+        return credential  # offline is not a logout
+    return record_refresh(tokens, profile)
 
 
 def token_shaped(text: str) -> bool:
