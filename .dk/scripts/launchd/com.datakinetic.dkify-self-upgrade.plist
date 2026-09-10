@@ -17,8 +17,12 @@
   installed, not at whatever hour the calendar next comes round. A tool that will not
   be current until tomorrow is not obviously better than one that is stale today.
 
-  The script refuses to pull over a dirty tree or a non-main branch, so an unattended
-  run cannot disturb another session's work. A blocked upgrade is reported, not forced.
+  `dkify fleet upgrade` refuses to pull over a dirty tree or a non-main branch, so an
+  unattended run cannot disturb another session's work. A blocked upgrade is reported,
+  not forced.
+
+  It runs through a login shell so ~/.local/bin is on PATH; launchd's own PATH is not
+  the user's.
 -->
 <plist version="1.0">
 <dict>
@@ -29,7 +33,7 @@
     <array>
         <string>/bin/bash</string>
         <string>-lc</string>
-        <string>"$HOME/Code/dkify/.dk/scripts/bash/dkify-self-upgrade.sh" --quiet</string>
+        <string>dkify fleet upgrade</string>
     </array>
 
     <!-- Daily at 09:15. Off the hour on purpose: every scheduler on the machine fires

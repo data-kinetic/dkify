@@ -1,0 +1,625 @@
+"""`dk.fleet.v1` — what every active project is doing, and what is worth fixing.
+
+Two questions that look alike and are not:
+
+    stability   is it up RIGHT NOW?          a verdict, an exit code
+    watch       what did we learn?           findings, remembered across runs
+
+`stability` is a gate. `watch` is a notebook. Conflating them produces a check that
+either fails on things nobody can act on, or stays quiet about things everybody should.
+
+The shape here exists because the shell version taught it. Detectors are PURE functions
+over a `FleetState`; a separate `gather()` does every subprocess call. That split is not
+architecture for its own sake — the bash D9 shipped with `-maxdepth 2` against a path
+three levels deep, found nothing, and read as a clean bill of health for two commits.
+Nothing could unit-test it, because the search and the judgement were the same line.
+Here the judgement is a function that takes a list and returns findings, and a test can
+hand it a list.
+
+A finding's `slug` is its identity across runs. Same slug, same finding — reported once,
+dated from when it first appeared. That matters because the loudest finding this thing
+has ever produced was "60 auto-filed alert issues have buried the real work", and a
+watcher that re-filed its own findings every run would be building the same pile.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable, Iterator, Sequence
+
+SCHEMA = "dk.fleet.v1"
+
+#: Ordered worst-first, which is the order findings are reported in.
+SEVERITIES: tuple[str, ...] = ("high", "medium", "low", "info")
+
+#: The tag the fleet coordinates under. A project enrolled under any other tag is
+#: invisible to its peers while reporting perfect health — see `detect_mesh_drift`.
+FLEET_TAG = "dk"
+
+#: Modes that write somewhere the fleet actually reads.
+HOSTED_MODES = frozenset({"on-http"})
+
+USER_AGENT = "dkify-fleet/1"
+
+
+class FleetError(RuntimeError):
+    """Raised for a condition the caller can fix, with a sentence saying how."""
+
+
+# --------------------------------------------------------------------------- findings
+
+
+@dataclass(frozen=True, order=True)
+class Finding:
+    """One thing worth fixing.
+
+    `slug` is the identity, not the title: titles carry counts ("60 open alert issues")
+    and would mint a new finding every time the count moved.
+    """
+
+    severity: str
+    repo: str
+    slug: str
+    title: str
+    evidence: str
+
+    def __post_init__(self) -> None:
+        if self.severity not in SEVERITIES:
+            raise FleetError(
+                f"unknown severity {self.severity!r}; expected one of {', '.join(SEVERITIES)}"
+            )
+        if not self.slug:
+            raise FleetError("a finding without a slug cannot be deduped across runs")
+
+    @property
+    def rank(self) -> int:
+        return SEVERITIES.index(self.severity)
+
+
+# ----------------------------------------------------------------------------- state
+
+
+@dataclass
+class RepoState:
+    """One repository, as measured. Every field is a fact, never a judgement."""
+
+    name: str
+    path: Path
+    slug: str = ""  # github owner/repo, when there is one
+    branch: str = ""
+    dirty: tuple[str, ...] = ()
+    behind_main: int = 0
+    merged_branches: tuple[str, ...] = ()
+    mesh_mode: str | None = None
+    mesh_tag: str | None = None
+    mesh_read_only: bool = False
+    open_alert_issues: int = 0
+    exists: bool = True
+
+
+@dataclass
+class FleetState:
+    """Everything the detectors are allowed to look at.
+
+    Anything not on here cannot influence a finding, which is what makes the detectors
+    testable: a test builds one of these by hand.
+    """
+
+    repos: list[RepoState] = field(default_factory=list)
+    enrolled: frozenset[str] = frozenset()
+    queue_depth: int = 0
+    queue_dir: Path | None = None
+    dkify_checkout_behind: int = 0
+    dkify_install_drift: int | None = 0  # None = could not be compared
+    dkify_repo: Path | None = None
+    hosted_probe: dict[str, int] = field(default_factory=dict)  # path -> status
+    credential_has_expiry: bool | None = None
+    #: Every writable checkout claiming each mesh project name.
+    project_claims: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+# ------------------------------------------------------------------------- detectors
+#
+# Each takes a FleetState and yields Findings. No I/O. No subprocess. That is the
+# whole contract, and it is what makes the negative cases testable — a detector that
+# cannot be shown to fire is indistinguishable from one that is broken.
+
+
+def detect_merged_branches(state: FleetState) -> Iterator[Finding]:
+    for repo in state.repos:
+        for branch in repo.merged_branches:
+            yield Finding(
+                "low",
+                repo.name,
+                f"stale-branch-{repo.name}-{branch.replace('/', '-')}",
+                f"Local branch {branch!r} is fully merged into main and can be deleted",
+                f"git cherry origin/main {branch} -> 0 unmerged commits",
+            )
+
+
+def detect_uncommitted(state: FleetState) -> Iterator[Finding]:
+    for repo in state.repos:
+        if repo.dirty:
+            yield Finding(
+                "info",
+                repo.name,
+                f"dirty-tree-{repo.name}",
+                f"Working tree has {len(repo.dirty)} uncommitted change(s)",
+                " ".join(repo.dirty[:5]),
+            )
+
+
+def detect_mesh_drift(state: FleetState) -> Iterator[Finding]:
+    """A repo that publishes somewhere the fleet does not read.
+
+    Three shapes, all of which report perfect health from inside the repo:
+
+    * a filesystem backend after the cutover — every publish succeeds, into an archive;
+    * the wrong `tag` — dk-mcp enrolled under `default`, was the only project there, and
+      `mesh check` said `health ok` while it could see none of its ten peers;
+    * `off` on a project still enrolled hosted — peers keep seeing a row this checkout
+      will never update again. The status does not vanish, it rots, which is worse,
+      because a stale row still looks like an answer.
+    """
+    for repo in state.repos:
+        mode = repo.mesh_mode
+        if mode is None:
+            continue
+        if mode == "off":
+            if repo.name in state.enrolled:
+                yield Finding(
+                    "high",
+                    repo.name,
+                    f"mesh-off-but-enrolled-{repo.name}",
+                    f"Mesh is 'off' locally but {repo.name!r} is enrolled in the hosted mesh",
+                    "Peers see a row this checkout can no longer update. Its status will silently rot.",
+                )
+            continue
+        if mode not in HOSTED_MODES:
+            yield Finding(
+                "high",
+                repo.name,
+                f"mesh-mode-drift-{repo.name}",
+                f"Mesh mode is {mode!r}, not 'on-http' — publishes go to the archive, not the fleet",
+                "The fleet cut over to the hosted mesh; this repo still writes to a filesystem backend.",
+            )
+            continue
+        if repo.mesh_tag and repo.mesh_tag != FLEET_TAG:
+            yield Finding(
+                "high",
+                repo.name,
+                f"mesh-tag-drift-{repo.name}",
+                f"Mesh tag is {repo.mesh_tag!r}, not {FLEET_TAG!r} — this repo is isolated from every peer",
+                "Enrolled under a different tag; mesh status will look healthy and show nobody.",
+            )
+
+
+def detect_mesh_queue(state: FleetState) -> Iterator[Finding]:
+    """Depth is the only signal that cross-project coordination has stopped.
+
+    A queued handoff looks like success to the sender and never arrives for the
+    recipient — carbon's handoff route 500'd on an Idempotency-Key for a day, dkify read
+    the 5xx as "offline, queue and retry", and 63 writes sat here while everyone was
+    told they had succeeded.
+    """
+    if state.queue_depth > 0:
+        where = str(state.queue_dir) if state.queue_dir else "the mesh queue"
+        yield Finding(
+            "high",
+            "mesh",
+            "mesh-queue-pending",
+            f"{state.queue_depth} mesh write(s) stuck in the offline queue — senders think they succeeded",
+            f"{where} holds {state.queue_depth} record(s). `dkify mesh sync` drains it; "
+            "if it drains 0, the endpoint is rejecting.",
+        )
+
+
+def detect_name_collision(state: FleetState) -> Iterator[Finding]:
+    for project, paths in sorted(state.project_claims.items()):
+        if len(paths) > 1:
+            yield Finding(
+                "medium",
+                "mesh",
+                f"mesh-name-collision-{project}",
+                f"Two writable checkouts both publish as {project!r} — last write wins",
+                " · ".join(paths) + " — set one to read-only with `dkify mesh init --read-only`.",
+            )
+
+
+def detect_dkify_currency(state: FleetState) -> Iterator[Finding]:
+    """Is the binary every repo actually runs current with GitHub?
+
+    Not answerable from `dkify --version`: that reads pyproject, which moves on a
+    release and not a commit. The installed build reported v2.0.1 while missing the
+    User-Agent pin, `secrets.py`, and `mesh migrate` entirely.
+    """
+    if state.dkify_checkout_behind > 0:
+        yield Finding(
+            "medium",
+            "dkify",
+            "dkify-checkout-behind",
+            f"The dkify checkout is {state.dkify_checkout_behind} commit(s) behind origin/main",
+            f"{state.dkify_repo} — everything installed from it is that far behind GitHub. "
+            "Fix: `dkify fleet upgrade`.",
+        )
+    if state.dkify_install_drift:
+        yield Finding(
+            "high",
+            "dkify",
+            "dkify-install-stale",
+            "The globally-installed dkify differs from the checkout — every repo runs the old build",
+            f"{state.dkify_install_drift} shipped package file(s) differ. Fix: `dkify fleet upgrade`.",
+        )
+
+
+def detect_hosted_mesh(state: FleetState) -> Iterator[Finding]:
+    """Probe endpoint by endpoint.
+
+    The hosted mesh refused every call for a day on a banned User-Agent while the
+    credential was perfectly valid. A check that hit one path would have called that
+    healthy — fail-closed and broken are the same shape from outside.
+    """
+    for path, status in sorted(state.hosted_probe.items()):
+        if status == 200:
+            continue
+        severity = "high" if path.startswith("projects") else "low"
+        yield Finding(
+            severity,
+            "carbon",
+            f"hosted-mesh-{path.split('?')[0]}",
+            f"Hosted mesh GET mesh/{path.split('?')[0]} returns {status}, expected 200",
+            f"/orgs/<org>/mesh/{path} -> {status}",
+        )
+
+
+def detect_credential_expiry(state: FleetState) -> Iterator[Finding]:
+    if state.credential_has_expiry is False:
+        yield Finding(
+            "medium",
+            "dkify",
+            "credential-no-expiry",
+            "Stored credential records no expires_at — expiry cannot be checked before use",
+            "~/.dk/credentials.json profiles.default.expires_at is null; `auth login` never populates it.",
+        )
+
+
+def detect_alert_noise(state: FleetState, threshold: int = 5) -> Iterator[Finding]:
+    for repo in state.repos:
+        if repo.open_alert_issues >= threshold:
+            yield Finding(
+                "medium",
+                repo.name,
+                f"alert-noise-{repo.name}",
+                f"{repo.open_alert_issues} open auto-filed alert issues — real work is buried",
+                f"{repo.open_alert_issues} open issue titles match ^[WARNING|CRITICAL]. "
+                "Suggest dedupe-on-fingerprint before filing.",
+            )
+
+
+#: Registry. `--only` selects by key, and a test can call one in isolation.
+DETECTORS = {
+    "merged_branches": detect_merged_branches,
+    "uncommitted": detect_uncommitted,
+    "mesh_drift": detect_mesh_drift,
+    "mesh_queue": detect_mesh_queue,
+    "name_collision": detect_name_collision,
+    "dkify_currency": detect_dkify_currency,
+    "hosted_mesh": detect_hosted_mesh,
+    "credential_expiry": detect_credential_expiry,
+    "alert_noise": detect_alert_noise,
+}
+
+
+def run_detectors(state: FleetState, only: Sequence[str] | None = None) -> list[Finding]:
+    """Every finding, worst first. Unknown names in `only` are refused, not ignored —
+    a typo that silently disables a detector is the failure this module exists to catch."""
+    names = list(only) if only else list(DETECTORS)
+    unknown = [n for n in names if n not in DETECTORS]
+    if unknown:
+        raise FleetError(
+            f"unknown detector(s): {', '.join(sorted(unknown))}. "
+            f"Known: {', '.join(sorted(DETECTORS))}"
+        )
+    found: list[Finding] = []
+    for name in names:
+        found.extend(DETECTORS[name](state))
+    return sorted(found, key=lambda f: (f.rank, f.repo, f.slug))
+
+
+# ------------------------------------------------------------------------- the ledger
+
+
+class Ledger:
+    """Remembers a finding so it is reported once, dated from when it first appeared.
+
+    Tab-separated, one row per first sighting, append-only. The format is the shell
+    version's, so an existing ledger keeps working: a slug already recorded there is
+    still recognised here.
+    """
+
+    COLUMNS = ("first_seen", "slug", "severity", "repo", "title", "evidence")
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._seen: dict[str, str] = {}
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                parts = line.split("\t")
+                if len(parts) >= 2 and parts[1] not in self._seen:
+                    self._seen[parts[1]] = parts[0]
+
+    def first_seen(self, slug: str) -> str | None:
+        return self._seen.get(slug)
+
+    def record(self, finding: Finding, when: str) -> None:
+        """Record a first sighting. Recording a slug twice is a no-op, not an error —
+        two runs racing must not produce two rows for one finding."""
+        if finding.slug in self._seen:
+            return
+        self._seen[finding.slug] = when
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        row = "\t".join(
+            _clean(v)
+            for v in (when, finding.slug, finding.severity, finding.repo, finding.title, finding.evidence)
+        )
+        with self.path.open("a", encoding="utf-8") as handle:
+            handle.write(row + "\n")
+
+
+def _clean(value: str) -> str:
+    """A tab or newline inside a field would silently shift every column after it."""
+    return value.replace("\t", " ").replace("\n", " ").strip()
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# --------------------------------------------------------------------------- gather
+#
+# Everything below shells out. Nothing below decides anything.
+
+
+def _git_raw(repo: Path, *args: str, timeout: int = 60) -> str:
+    """Output with LEADING whitespace intact.
+
+    `git status --porcelain` encodes state in columns 1 and 2, so ` M path` and `M  path`
+    mean different things and the leading space is data. Stripping it shifts every path
+    left by one — which is how `src/dkify/cli.py` was first recorded as `rc/dkify/cli.py`.
+    """
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+        return done.stdout.rstrip("\n")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _git(repo: Path, *args: str, timeout: int = 60) -> str:
+    """Output stripped, for the scalar answers (`rev-parse`, `rev-list --count`).
+
+    Never use this for `--porcelain`: see `_git_raw`.
+    """
+    return _git_raw(repo, *args, timeout=timeout).strip()
+
+
+def porcelain_paths(output: str, ignore_prefixes: Sequence[str] = ("?? .cursor/",)) -> tuple[str, ...]:
+    """Paths out of `git status --porcelain`, without losing a character to the columns."""
+    paths = []
+    for line in output.splitlines():
+        if not line or any(line.startswith(p) for p in ignore_prefixes):
+            continue
+        paths.append(line[3:])
+    return tuple(paths)
+
+
+def read_mesh_config(repo: Path) -> tuple[str | None, str | None, bool]:
+    """(mode, tag, read_only) from `.dk/config.yaml`, or (None, None, False).
+
+    `mode: off` unquoted is a YAML boolean, so `False` is normalised back to the string
+    every other reader expects. That bit us writing vertex-explore's exclusion.
+    """
+    config = repo / ".dk" / "config.yaml"
+    if not config.is_file():
+        return None, None, False
+    try:
+        import yaml
+
+        loaded = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return None, None, False
+    mesh = loaded.get("mesh") or {}
+    mode = mesh.get("mode")
+    if mode is False:
+        mode = "off"
+    elif mode is True:
+        mode = "on"
+    elif mode is not None:
+        mode = str(mode)
+    tag = mesh.get("tag")
+    return mode, (str(tag) if tag is not None else None), bool(mesh.get("read_only"))
+
+
+def project_name(repo: Path) -> str | None:
+    config = repo / ".dk" / "config.yaml"
+    if not config.is_file():
+        return None
+    try:
+        import yaml
+
+        loaded = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return None
+    project = loaded.get("project") or {}
+    name = project.get("name") or loaded.get("name")
+    return str(name) if name else None
+
+
+def gather_repo(name: str, path: Path, slug: str = "", *, fetch: bool = True) -> RepoState:
+    if not (path / ".git").is_dir():
+        return RepoState(name=name, path=path, slug=slug, exists=False)
+    if fetch:
+        _git(path, "fetch", "-q", "origin")
+    branch = _git(path, "rev-parse", "--abbrev-ref", "HEAD")
+    dirty = porcelain_paths(_git_raw(path, "status", "--porcelain"))
+    behind_raw = _git(path, "rev-list", "--count", "HEAD..origin/main")
+    behind = int(behind_raw) if behind_raw.isdigit() else 0
+    merged = []
+    for candidate in _git(path, "branch", "--format=%(refname:short)").splitlines():
+        candidate = candidate.strip()
+        if not candidate or candidate == "main":
+            continue
+        # A branch still on main's tip is freshly cut, not merged-and-stale.
+        if _git(path, "rev-parse", candidate) == _git(path, "rev-parse", "origin/main"):
+            continue
+        # `git cherry` is patch-equivalence, so it sees through a squash-merge.
+        cherry = _git(path, "cherry", "origin/main", candidate)
+        if cherry and not any(line.startswith("+") for line in cherry.splitlines()):
+            merged.append(candidate)
+        elif not cherry:
+            merged.append(candidate)
+    mode, tag, read_only = read_mesh_config(path)
+    return RepoState(
+        name=name, path=path, slug=slug, branch=branch, dirty=dirty,
+        behind_main=behind, merged_branches=tuple(merged),
+        mesh_mode=mode, mesh_tag=tag, mesh_read_only=read_only,
+    )
+
+
+def count_alert_issues(slug: str) -> int:
+    if not slug:
+        return 0
+    try:
+        done = subprocess.run(
+            ["gh", "issue", "list", "-R", slug, "--state", "open", "--limit", "200",
+             "--json", "title",
+             "--jq", '[.[].title | select(test("^\\\\[(WARNING|CRITICAL)\\\\]"))] | length'],
+            capture_output=True, text=True, timeout=90, check=False,
+        )
+        return int(done.stdout.strip() or 0)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0
+
+
+def find_project_claims(search_root: Path, depth: int = 3) -> dict[str, tuple[str, ...]]:
+    """Every WRITABLE checkout claiming each mesh project name.
+
+    `depth` is 3 because `<root>/<repo>/.dk/config.yaml` is three levels down. The shell
+    version used 2, matched nothing, and reported a clean bill of health.
+    """
+    claims: dict[str, list[str]] = {}
+    if not search_root.is_dir():
+        return {}
+    for config in search_root.glob("/".join(["*"] * (depth - 2)) + "/.dk/config.yaml"):
+        repo = config.parent.parent
+        name = project_name(repo)
+        mode, _tag, read_only = read_mesh_config(repo)
+        if not name or mode in (None, "off") or read_only:
+            continue
+        claims.setdefault(name, []).append(str(config))
+    return {k: tuple(sorted(v)) for k, v in claims.items()}
+
+
+def installed_package_drift(repo: Path) -> int | None:
+    """How many shipped package files differ between the checkout and the install.
+
+    Compares only paths present in BOTH trees: the installed tree also carries bundled
+    pack templates with no counterpart under `src/`, so a file-count mismatch is normal
+    and means nothing. `None` when there is no install to compare against.
+    """
+    src = repo / "src" / "dkify"
+    if not src.is_dir():
+        return None
+    interpreter = Path.home() / ".local/share/uv/tools/dkify/bin/python"
+    if not interpreter.exists():
+        return None
+    try:
+        done = subprocess.run(
+            [str(interpreter), "-c", "import dkify,os;print(os.path.dirname(dkify.__file__))"],
+            capture_output=True, text=True, timeout=45, check=False,
+        )
+        site = done.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not site or not Path(site).is_dir():
+        return None
+    inst = Path(site)
+
+    def rels(root: Path) -> set[str]:
+        return {
+            f.relative_to(root).as_posix()
+            for f in root.rglob("*.py")
+            if "__pycache__" not in f.parts
+        }
+
+    here, there = rels(src), rels(inst)
+    differing = sum(
+        1 for rel in (here & there) if (src / rel).read_bytes() != (inst / rel).read_bytes()
+    )
+    return differing + len(here - there)
+
+
+def probe_hosted_mesh(
+    api_base: str, org_id: str, token: str, paths: Iterable[str] = ()
+) -> dict[str, int]:
+    """Status per endpoint. One path is not a health check — see `detect_hosted_mesh`."""
+    results: dict[str, int] = {}
+    for path in paths or ("projects?tag=dk", "handoffs?tag=dk", "decisions?tag=dk"):
+        url = f"{api_base}/orgs/{org_id}/mesh/{path}"
+        request = urllib.request.Request(url)
+        request.add_header("Authorization", f"Bearer {token}")
+        request.add_header("User-Agent", USER_AGENT)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                results[path] = int(response.status)
+        except urllib.error.HTTPError as exc:
+            results[path] = int(exc.code)
+        except Exception:
+            results[path] = 0
+    return results
+
+
+def load_profile() -> dict | None:
+    path = Path.home() / ".dk" / "credentials.json"
+    if not path.is_file():
+        return None
+    try:
+        return (json.loads(path.read_text(encoding="utf-8")).get("profiles") or {}).get("default")
+    except Exception:
+        return None
+
+
+def fetch_enrolled(profile: dict, tag: str = FLEET_TAG) -> frozenset[str]:
+    """The project names enrolled in the hosted mesh under `tag`.
+
+    An empty set on failure, deliberately: `detect_mesh_drift` uses this only to
+    ESCALATE (an `off` repo that peers can still see). Failing open here turns a network
+    blip into silence, never into a false accusation that someone's config is wrong.
+    """
+    url = f"{profile.get('api_base', '')}/orgs/{profile.get('org_id', '')}/mesh/projects?tag={tag}"
+    request = urllib.request.Request(url)
+    request.add_header("Authorization", f"Bearer {profile.get('token', '')}")
+    request.add_header("User-Agent", USER_AGENT)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return frozenset(
+                str(row.get("name", "")) for row in json.loads(response.read().decode()) if row.get("name")
+            )
+    except Exception:
+        return frozenset()
+
+
+def queue_depth(org_id: str) -> tuple[int, Path]:
+    directory = Path(os.environ.get("DK_MESH_QUEUE", Path.home() / ".dk" / "mesh-queue")) / org_id
+    if not directory.is_dir():
+        return 0, directory
+    return len(list(directory.glob("*.json"))), directory
