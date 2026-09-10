@@ -360,6 +360,7 @@ def test_the_http_backend_calls_the_carbon_routes(api, tmp_path):
     assert [p.name for p in backend.list_projects()] == ["p"]
     assert handler.seen[0][1].startswith("/orgs/org_1/mesh/projects?tag=default")
     assert handler.seen[0][2]["Authorization"] == "Bearer tok"
+    assert handler.seen[0][2]["User-Agent"].startswith("dkify/")
 
 
 def test_a_409_carries_the_revision_to_rebase_on(api, tmp_path):

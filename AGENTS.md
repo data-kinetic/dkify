@@ -82,3 +82,13 @@ Getting the status brief:
 - `opencode` — no session-hook surface; run the commands above yourself at the start of a session
 
 <!-- dk:generated:end -->
+
+## Learned User Preferences
+
+- Dogfood this repo with `.dk/.venv/bin/dkify`, not a PATH-installed binary — the two can drift.
+
+## Learned Workspace Facts
+
+- Carbon/Clerk edge 401s Python urllib’s default User-Agent; `HttpBackend` must send `User-Agent: dkify/<version>`.
+- `dkify auth login` does not mint keys; Clerk machine API keys are org-scoped; `--org` is `org_…`, not Clerk `app_…`.
+- Multi-org is not first-class (issue #67); one org per credential profile.
