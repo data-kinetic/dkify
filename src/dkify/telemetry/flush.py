@@ -137,7 +137,13 @@ def _authorization(item: OutboxItem) -> str:
             return ""
         raw = f"{credential.username}:{credential.password}".encode()
         return "Basic " + base64.b64encode(raw).decode("ascii")
-    profile = auth.load()
+    # This runs unattended under launchd, where an expired token has nobody to
+    # notice it. Any failure returns "" exactly as the no-profile branch does — a
+    # flush must never raise.
+    try:
+        profile = auth.active_credential()
+    except Exception:  # noqa: BLE001
+        profile = None
     if profile is None or not profile.token:
         return ""
     return "Bearer " + profile.token

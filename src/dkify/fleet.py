@@ -589,13 +589,32 @@ def probe_hosted_mesh(
 
 
 def load_profile() -> dict | None:
-    path = Path.home() / ".dk" / "credentials.json"
-    if not path.is_file():
-        return None
+    """The active credential, as the flat dict the callers here already expect.
+
+    This used to read `~/.dk/credentials.json` by hand, which meant it saw neither the
+    environment override nor — once refresh existed — a renewal, and would have gone on
+    using an expired token forever while reporting the fleet healthy. Delegating to
+    `auth.active_credential()` is what puts it on the same footing as every other
+    consumer; the dict shape is unchanged so `fleet_cli` needs no edit.
+
+    Still tolerant of everything: the watcher must report on a machine that has never
+    logged in, so any failure here is "no profile", never an exception.
+    """
     try:
-        return (json.loads(path.read_text(encoding="utf-8")).get("profiles") or {}).get("default")
-    except Exception:
+        from dkify import auth
+
+        credential = auth.active_credential()
+    except Exception:  # noqa: BLE001 — a watcher must not die on a credential problem
         return None
+    if credential is None:
+        return None
+    return {
+        "org_id": credential.org_id,
+        "token": credential.token,
+        "api_base": credential.api_base,
+        "subject": credential.subject,
+        "expires_at": credential.expires_at.isoformat() if credential.expires_at else None,
+    }
 
 
 def fetch_enrolled(profile: dict, tag: str = FLEET_TAG) -> frozenset[str]:
