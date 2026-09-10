@@ -35,7 +35,10 @@ DKIFY_BIN="${DKIFY_BIN:-$HOME/Code/dkify/.dk/.venv/bin/dkify}"
 REPOS='dk-mcp|'"$HOME"'/Code/dk-mcp|data-kinetic/dk-mcp
 dkify|'"$HOME"'/Code/dkify|data-kinetic/dkify
 dk-alchemy|'"$HOME"'/Code/dk-alchemy|data-kinetic/dk-alchemy
-carbon|'"$HOME"'/Code/data-kinetic-carbon-monorepo|data-kinetic/data-kinetic-carbon-monorepo'
+carbon|'"$HOME"'/Code/data-kinetic-carbon-monorepo|data-kinetic/data-kinetic-carbon-monorepo
+dk-data|'"$HOME"'/Code/dk-data|data-kinetic-research/dk-data
+vertex-explore|'"$HOME"'/Code/vertex-exploration|data-kinetic-projects/vertex-exploration
+ship-it-2.0|'"$HOME"'/Code/ship-it-2.0|data-kinetic/ship-it-2.0'
 
 repo_names() { echo "$REPOS" | cut -d'|' -f1; }
 repo_dir()   { echo "$REPOS" | awk -F'|' -v n="$1" '$1==n{print $2}'; }
@@ -148,6 +151,93 @@ d_alert_noise() {
   done
 }
 
+
+# ── D7 · mesh cutover drift ───────────────────────────────────────────────────
+# After the move to the hosted mesh, a repo left on the filesystem backend still
+# accepts every publish and reports success — into an archive nobody reads. It goes
+# silently invisible to the fleet. Same for a wrong `tag`: dk-mcp enrolled under
+# `default` during the cutover and was isolated from all ten peers while looking fine.
+d_mesh_drift() {
+  ENROLLED=$(python3 -c "
+import json,pathlib,urllib.request
+p=pathlib.Path.home()/'.dk/credentials.json'
+if p.exists():
+    c=json.load(open(p))['profiles']['default']
+    r=urllib.request.Request(f\"{c['api_base']}/orgs/{c['org_id']}/mesh/projects?tag=dk\")
+    r.add_header('Authorization',f\"Bearer {c['token']}\"); r.add_header('User-Agent','dkify-fleet-watch/1')
+    print(' '.join(x['name'] for x in json.load(urllib.request.urlopen(r,timeout=20))))
+" 2>/dev/null)
+  for name in $(repo_names); do
+    d=$(repo_dir "$name"); [ -f "$d/.dk/config.yaml" ] || continue
+    read -r mode tag ro <<EOF
+$(python3 -c "
+import yaml
+m=(yaml.safe_load(open('$d/.dk/config.yaml')) or {}).get('mesh') or {}
+print(m.get('mode','?'), m.get('tag','?'), m.get('read_only',False))" 2>/dev/null)
+EOF
+    [ "${mode:-?}" = "?" ] && continue
+    if [ "$mode" = "off" ]; then
+      # `off` is a legitimate opt-out — UNLESS the project is enrolled in the hosted
+      # mesh, in which case peers see a row that this checkout will never update again.
+      case " $ENROLLED " in
+        *" $name "*)
+          emit high "$name" "mesh-off-but-enrolled-$name" \
+            "Mesh is 'off' locally but '$name' is enrolled in the hosted mesh" \
+            "Peers see a row that this checkout can no longer update. Its status will silently rot." ;;
+      esac
+      continue
+    fi
+    if [ "$mode" != "on-http" ]; then
+      emit high "$name" "mesh-mode-drift-$name" \
+        "Mesh mode is '$mode', not 'on-http' — publishes go to the archive, not the fleet" \
+        "The fleet cut over to the hosted mesh; this repo still writes to a filesystem backend."
+    fi
+    if [ "$mode" = "on-http" ] && [ "$tag" != "dk" ]; then
+      emit high "$name" "mesh-tag-drift-$name" \
+        "Mesh tag is '$tag', not 'dk' — this repo is isolated from every peer" \
+        "Enrolled under a different tag; mesh status will look healthy and show nobody."
+    fi
+  done
+}
+
+# ── D8 · the offline queue is a silent coordination outage ────────────────────
+# A queued handoff looks like a success to the sender and never arrives for the
+# recipient. Depth is the only signal that cross-project coordination has stopped.
+d_mesh_queue() {
+  org=$(python3 -c "
+import json,pathlib
+p=pathlib.Path.home()/'.dk/credentials.json'
+print(json.load(open(p))['profiles']['default']['org_id'] if p.exists() else '')" 2>/dev/null)
+  [ -n "$org" ] || return 0
+  q="$HOME/.dk/mesh-queue/$org"
+  [ -d "$q" ] || return 0
+  n=$(ls -1 "$q"/*.json 2>/dev/null | wc -l | tr -d ' ')
+  if [ "${n:-0}" -gt 0 ]; then
+    emit high mesh "mesh-queue-pending" \
+      "$n mesh write(s) stuck in the offline queue — senders think they succeeded" \
+      "$q holds $n record(s). \`dkify mesh sync\` drains it; if it drains 0, the endpoint is rejecting."
+  fi
+}
+
+# ── D9 · two checkouts, one mesh identity ─────────────────────────────────────
+d_name_collision() {
+  find "$HOME/Code" -maxdepth 3 -name config.yaml -path "*/.dk/*" 2>/dev/null \
+    | while read -r c; do
+        python3 -c "
+import yaml,sys
+d=yaml.safe_load(open('$c')) or {}
+m=d.get('mesh') or {}
+n=(d.get('project') or {}).get('name') or d.get('name')
+if n and m.get('mode') not in (None,'off') and not m.get('read_only'):
+    print(n, '$c')" 2>/dev/null
+      done | sort | awk '{c[$1]=c[$1]" "$2; n[$1]++} END {for (k in n) if (n[k]>1) print k, c[k]}' \
+    | while read -r nm paths; do
+        emit medium mesh "mesh-name-collision-$nm" \
+          "Two writable checkouts both publish as '$nm' — last write wins" \
+          "$paths — set one to read-only with \`dkify mesh init --read-only\`."
+      done
+}
+
 # ── ledger: report a finding once, and say when it first appeared ─────────────
 main() {
   tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
@@ -158,6 +248,9 @@ main() {
     run hosted_mesh    && d_hosted_mesh
     run secrets        && d_secrets
     run alert_noise    && d_alert_noise
+    run mesh_drift     && d_mesh_drift
+    run mesh_queue     && d_mesh_queue
+    run name_collision && d_name_collision
   } > "$tmp"
 
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ); new=0; seen=0
