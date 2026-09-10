@@ -21,8 +21,9 @@
   unattended run cannot disturb another session's work. A blocked upgrade is reported,
   not forced.
 
-  It runs through a login shell so ~/.local/bin is on PATH; launchd's own PATH is not
-  the user's.
+  PATH is set explicitly rather than trusted. launchd inherits nothing, and `bash -lc`
+  reads bash's login files — which on a machine whose shell is zsh never add
+  ~/.local/bin. The job exited 127 every run and said so only in a file nobody reads.
 -->
 <plist version="1.0">
 <dict>
@@ -33,7 +34,7 @@
     <array>
         <string>/bin/bash</string>
         <string>-lc</string>
-        <string>dkify fleet upgrade</string>
+        <string>PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" exec dkify fleet upgrade</string>
     </array>
 
     <!-- Daily at 09:15. Off the hour on purpose: every scheduler on the machine fires
