@@ -98,3 +98,11 @@ the real 18 (conductor+implement across the seven agents).
   (`.venv/bin/dkify`), not a PATH-installed one — the two can drift.
 
 **Tags**: g1, g2, g3, deferred, rejected, blockers, pipeline_paths, dogfood, verify-before-done
+
+## 2026-09-09 — Carbon 401s Python-urllib User-Agent; same bearer via curl is 200
+
+**Context**: `dkify auth login` stored a Clerk org API key (`ak_…`, last-4 `9ES9`) for `org_36l9oJ4UmMJNa2HRVgGJBRCNlev`. `dkify auth status` reported 401.
+**What happened**: curl `--ipv4` with `User-Agent: curl/8.7.1` got HTTP 200 and `[]` on `GET /orgs/…/mesh/projects`. urllib with the default `Python-urllib/…` User-Agent got 401 `{message: Unauthorized}` on the same URL and token. Clerk's API had already banned that urllib signature (Cloudflare 1010).
+**Root cause**: Carbon's edge treats Python's default urllib User-Agent as a banned client. The token was fine. An earlier "health ok" from a save script was a false pass: it treated any HTTP 200 as success without requiring a JSON mesh body (`content-type: text/event-stream`).
+**Lesson**: Send `User-Agent: dkify/<version>` on HttpBackend (do not keep Python-urllib). Health checks must require a JSON body, not just status 200. Verify `auth status` with the venv binary after a local fix — PATH `dkify` will not have it.
+**Tags**: auth, urllib, user-agent, carbon, clerk, 401
