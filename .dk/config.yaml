@@ -15,7 +15,7 @@ profile_overrides:
   remove: []
 packs: []
 mesh:
-  mode: on-git
+  mode: on-http
   tag: dk
   remote: https://github.com/data-kinetic-projects/dk-mesh-coordinator.git
   default_remote: null
