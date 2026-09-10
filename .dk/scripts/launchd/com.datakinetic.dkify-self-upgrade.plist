@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  dkify self-upgrade — the routine cycle that keeps the one globally-installed dkify
+  current with GitHub.
+
+  Install:
+      cp .dk/scripts/launchd/com.datakinetic.dkify-self-upgrade.plist ~/Library/LaunchAgents/
+      launchctl load ~/Library/LaunchAgents/com.datakinetic.dkify-self-upgrade.plist
+
+  Uninstall:
+      launchctl unload ~/Library/LaunchAgents/com.datakinetic.dkify-self-upgrade.plist
+
+  Run it now, without waiting for the schedule:
+      launchctl start com.datakinetic.dkify-self-upgrade
+
+  RunAtLoad is deliberately true: the first upgrade should happen when the agent is
+  installed, not at whatever hour the calendar next comes round. A tool that will not
+  be current until tomorrow is not obviously better than one that is stale today.
+
+  The script refuses to pull over a dirty tree or a non-main branch, so an unattended
+  run cannot disturb another session's work. A blocked upgrade is reported, not forced.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.datakinetic.dkify-self-upgrade</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>-lc</string>
+        <string>"$HOME/Code/dkify/.dk/scripts/bash/dkify-self-upgrade.sh" --quiet</string>
+    </array>
+
+    <!-- Daily at 09:15. Off the hour on purpose: every scheduler on the machine fires
+         at :00, and a job that competes with all of them for the network is a job that
+         intermittently reports a fetch failure it did not have. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>9</integer>
+        <key>Minute</key>
+        <integer>15</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Its own log, not the shared upgrade ledger the script appends to. stdout here is
+         the transcript of a run; ~/.dk/upgrade.log is the durable one-line-per-run record. -->
+    <key>StandardOutPath</key>
+    <string>/tmp/dkify-self-upgrade.out</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/dkify-self-upgrade.err</string>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <!-- Do not wake a sleeping machine for this. If it is asleep at 09:15, launchd runs
+         the job at the next wake, which is the correct behaviour for a maintenance task. -->
+    <key>LowPriorityIO</key>
+    <true/>
+</dict>
+</plist>

@@ -238,6 +238,32 @@ if n and m.get('mode') not in (None,'off') and not m.get('read_only'):
       done
 }
 
+
+# ── D10 · is the ONE globally-installed dkify current with GitHub? ────────────
+# Every repo but the dkify checkout resolves `dkify` from ~/.local/bin, a uv tool
+# install of a LOCAL DIRECTORY. `--version` cannot answer this: it reads pyproject,
+# which moves on a release and not on a commit. On 2026-09-10 that binary sat a full
+# minor behind — no User-Agent pin, no secrets.py, no `mesh migrate` at all — while
+# reporting a version that looked perfectly fine. So compare commits and content.
+d_dkify_version() {
+  repo="$HOME/Code/dkify"
+  [ -d "$repo/.git" ] || return 0
+  git -C "$repo" fetch -q origin 2>/dev/null
+  behind=$(git -C "$repo" rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
+  if [ "${behind:-0}" -gt 0 ]; then
+    emit medium dkify "dkify-checkout-behind" \
+      "The dkify checkout is $behind commit(s) behind origin/main" \
+      "$repo — everything installed from it is that far behind GitHub. Fix: .dk/scripts/bash/dkify-self-upgrade.sh"
+  fi
+  if [ -x "$repo/.dk/scripts/bash/dkify-self-upgrade.sh" ]; then
+    if ! "$repo/.dk/scripts/bash/dkify-self-upgrade.sh" --check --quiet >/dev/null 2>&1; then
+      emit high dkify "dkify-install-stale" \
+        "The globally-installed dkify differs from the checkout — every repo runs the old build" \
+        "Content comparison over the shipped package files disagrees. Fix: .dk/scripts/bash/dkify-self-upgrade.sh"
+    fi
+  fi
+}
+
 # ── ledger: report a finding once, and say when it first appeared ─────────────
 main() {
   tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
@@ -251,6 +277,7 @@ main() {
     run mesh_drift     && d_mesh_drift
     run mesh_queue     && d_mesh_queue
     run name_collision && d_name_collision
+    run dkify_version  && d_dkify_version
   } > "$tmp"
 
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ); new=0; seen=0
