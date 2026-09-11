@@ -57,3 +57,6 @@ venv/
 .dk-*/runtime/**/.venv/
 .dk-*/data/
 .dk-*/secrets/
+
+# Build-generated source provenance, shipped in wheels.
+src/dkify/_build.json

@@ -67,6 +67,7 @@ jobs:
         with:
           context: .
           file: ./deploy/dkify/Dockerfile
+          build-args: DKIFY_SOURCE_SHA=${{ github.sha }}
           load: true
           tags: ${{ env.IMAGE }}:scan
           cache-from: type=gha
@@ -88,6 +89,7 @@ jobs:
         with:
           context: .
           file: ./deploy/dkify/Dockerfile
+          build-args: DKIFY_SOURCE_SHA=${{ github.sha }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
