@@ -78,19 +78,14 @@ def preview(
         raise typer.Exit(1)
 
     ledger = Ledger(root)
-    if not ledger.run_path(run_id).exists():
-        console.print(
-            f"[red]No run '{run_id}' in the ledger[/red] — expected "
-            f"{ledger.run_path(run_id).relative_to(root)}."
-        )
+    from dkify.ledger.store import LedgerError
+    try:
+        record = ledger.load(run_id)
+    except LedgerError as exc:
+        console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
-
-    record = ledger.load(run_id)
     if record is None:
-        console.print(
-            f"[red]Run '{run_id}' could not be read[/red] — "
-            f"{ledger.run_path(run_id).relative_to(root)} is not valid JSON."
-        )
+        console.print(f"[red]No run '{run_id}' in the authoritative SQLite ledger.[/red]")
         raise typer.Exit(1)
 
     try:
@@ -165,19 +160,14 @@ def enable(
             )
             raise typer.Exit(1)
         selected = str(latest["run_id"])
-    if not ledger.run_path(selected).exists():
-        console.print(
-            f"[red]No run '{selected}' in the ledger[/red] — expected "
-            f"{ledger.run_path(selected).relative_to(root)}."
-        )
+    from dkify.ledger.store import LedgerError
+    try:
+        record = ledger.load(selected)
+    except LedgerError as exc:
+        console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
-
-    record = ledger.load(selected)
     if record is None:
-        console.print(
-            f"[red]Run '{selected}' could not be read[/red] — "
-            f"{ledger.run_path(selected).relative_to(root)} is not valid JSON."
-        )
+        console.print(f"[red]No run '{selected}' in the authoritative SQLite ledger.[/red]")
         raise typer.Exit(1)
 
     try:

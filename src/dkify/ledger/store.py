@@ -204,7 +204,7 @@ class Ledger:
         except Exception as exc:
             raise LedgerError("SQLite run read failed; refusing an archive fallback") from exc
         if row is None and self.run_path(run_id).exists():
-            raise RecoveryRequired("Run archive has no authoritative row; inspect Ledger.recover_archive()")
+            raise RecoveryRequired("Run archive has no authoritative row; run `dkify store recover` to inspect recovery")
         return row
 
     def index(self) -> list[dict]:
@@ -215,7 +215,7 @@ class Ledger:
         except Exception as exc:
             raise LedgerError("SQLite index read failed; refusing an archive fallback") from exc
         if not rows and self.index_path.exists() and self.index_path.stat().st_size:
-            raise RecoveryRequired("Run index archive has no authoritative rows; inspect Ledger.recover_archive()")
+            raise RecoveryRequired("Run index archive has no authoritative rows; run `dkify store recover` to inspect recovery")
         return rows
 
     def recover_archive(self, *, apply: bool = False) -> dict[str, list[str]]:

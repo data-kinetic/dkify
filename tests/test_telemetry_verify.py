@@ -103,9 +103,8 @@ def _real_run(**overrides) -> Run:
 def _write_run(tmp_path: Path, **overrides) -> Run:
     """A ledger record on disk — the only thing preview/enable/audit may read."""
     run = _real_run(**overrides)
-    run_dir = tmp_path / ".dk" / "runs" / run.run_id
-    run_dir.mkdir(parents=True)
-    (run_dir / "run.json").write_text(json.dumps(run.to_dict(), indent=2))
+    from dkify.ledger import Ledger
+    Ledger(tmp_path).save(run, export=False)
     return run
 
 
