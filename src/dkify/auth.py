@@ -320,7 +320,9 @@ def forget(profile: str = "default") -> bool:
     oauth_ns = data.get(OAUTH_NAMESPACE) or {}
     had_profile = profile in profiles
     had_oauth = profile in oauth_ns
-    if not had_profile and not had_oauth:
+    from dkify.credential_broker import remove_profile_tokens
+    removed_broker = remove_profile_tokens(data, profile)
+    if not had_profile and not had_oauth and not removed_broker:
         return False
     profiles.pop(profile, None)
     legacy = ((data.get("legacy") or {}).get("typescript-dk-cli") or {}).get(profile)

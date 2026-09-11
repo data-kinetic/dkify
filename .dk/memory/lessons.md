@@ -149,3 +149,20 @@ the real 18 (conductor+implement across the seven agents).
 **Lesson**: Load task publication's canonical schema instead of rebuilding a similar shape. Composed invocations suppress intermediate terminal exports, retain their local evidence, and export once after verification and returned-artifact validation. Cross-provider tests must launch a real child process, execute a gate, check the committed diff and decode returned artifact bytes; a simulated provider success is insufficient evidence.
 
 **Tags**: execution, schemas, receipts, gates, telemetry, sqlite, verify-before-done
+
+## 2026-09-11 — Reusable profiles do not identify the actor that received a grant
+
+**Context**: Final unified credential review tested logout followed by another actor
+logging into the same profile and organization.
+
+**What happened**: OAuth credentials were removed, but broker grant tokens survived
+in the shared store. Destination validation alone allowed the next actor to recover
+the previous actor's grant.
+
+**Lesson**: Bind derived credentials to the issuing actor as well as destination.
+Logout must revoke derived grants before the primary session and remove usable
+local tokens even when revocation is uncertain. Retain the grant ID and expiry as
+evidence without retaining a usable secret. Test account replacement as well as
+ordinary refresh and direct logout.
+
+**Tags**: credentials, logout, broker, actor, revocation, NOLOG

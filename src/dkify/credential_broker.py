@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 import json
+import hashlib
 from urllib.parse import quote
 import urllib.error
 import urllib.request
@@ -72,6 +73,53 @@ def _permissions(value):
     return {"metadata": "read", **value}
 
 
+def _actor_binding(credential):
+    # OAuth subjects come from the verified userinfo response. API keys and env
+    # overrides have no verified local subject, so changing their token is a new identity.
+    if credential.source == "oauth" and credential.subject:
+        return {"subject": credential.subject}
+    return {"credential_sha256": hashlib.sha256(credential.token.encode()).hexdigest()}
+
+
+def _assert_actor(record, binding):
+    credential = auth.bound_credential(**binding)
+    expected = record.get("credentialActor")
+    if expected is None:
+        # Legacy grants may be retained for audit/revocation, but are not silently
+        # handed to a different login when there is no immutable issuing identity.
+        raise BrokerError("GitHub grant has no issuing credential binding; request a new grant")
+    if expected != _actor_binding(credential):
+        raise BrokerError("GitHub grant belongs to another issuing credential or actor")
+    return credential
+
+
+def remove_profile_tokens(data, profile):
+    """Drop usable broker tokens on logout while keeping uncertain provider evidence."""
+    removed = 0
+    for record in ((data.get("broker") or {}).get("github") or {}).values():
+        if isinstance(record, dict) and (record.get("binding") or {}).get("profile") == profile and "token" in record:
+            record.pop("token")
+            record["localTokenRemovedAt"] = datetime.now(UTC).isoformat()
+            record["revocationStatus"] = "confirmed" if record.get("state") == "revoked" else "unconfirmed"
+            removed += 1
+    return removed
+
+
+def revoke_profile(profile):
+    """Best effort before OAuth logout; failed revocations stay visible after local purge."""
+    records = ((auth._read_file().get("broker") or {}).get("github") or {}).values()
+    report = {"revoked": 0, "unconfirmed": 0}
+    for record in list(records):
+        if not isinstance(record, dict) or (record.get("binding") or {}).get("profile") != profile or not record.get("token"):
+            continue
+        try:
+            revoke(record["grantId"], **record["binding"])
+            report["revoked"] += 1
+        except (CredentialStoreError, KeyError, ValueError, OSError):
+            report["unconfirmed"] += 1
+    return report
+
+
 def _safe(record):
     return {key: value for key, value in record.items() if key != "token"}
 
@@ -96,6 +144,7 @@ def issue(*, repository_id, permissions, profile="default", org_id, api_base=aut
     """Issue once; lost responses are uncertain, never queued or automatically retried."""
     binding = _binding(profile, org_id, api_base)
     repository_id, expected = _uuid(repository_id), _permissions(permissions)
+    issuer = _actor_binding(auth.bound_credential(**binding))
     body = _call(binding, "POST", body={"repositoryId": repository_id, "permissions": permissions})
     if not isinstance(body, dict):
         raise BrokerError("Broker response is not a grant; issuance remains unconfirmed")
@@ -109,7 +158,7 @@ def issue(*, repository_id, permissions, profile="default", org_id, api_base=aut
         raise BrokerError("Broker grant does not match the requested repository, scope or expiry")
     record = {"schema": body["schema"], "grantId": grant_id, "binding": binding,
               "repositoryId": repository_id, "permissions": expected, "expiresAt": expiry.isoformat(),
-              "issuedBy": body["issuedBy"], "token": body["token"], "state": "issued"}
+              "issuedBy": body["issuedBy"], "credentialActor": issuer, "token": body["token"], "state": "issued"}
     try:
         _save(record)
     except (CredentialStoreError, OSError):
@@ -147,8 +196,8 @@ def inspect(grant_id, *, profile="default", org_id, api_base=auth.DEFAULT_API_BA
 def token(grant_id, *, profile="default", org_id, api_base=auth.DEFAULT_API_BASE):
     binding = _binding(profile, org_id, api_base)
     _, _, record = _load(_uuid(grant_id), binding)
-    # Profile reassignment must not make an old grant available in another organization.
-    auth.bound_credential(**binding)
+    # A reusable profile name and organization are not an actor identity.
+    _assert_actor(record, binding)
     if record["state"] != "issued" or _expiry(record["expiresAt"]) <= datetime.now(UTC) or not record.get("token"):
         raise BrokerError("GitHub grant is expired or revoked; request a new grant")
     return record["token"]

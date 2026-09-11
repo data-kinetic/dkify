@@ -181,7 +181,16 @@ is the explicit stdout handoff for a consuming process. `status` reads broker au
 and expiry, and `revoke` submits the saved original token before removing it from
 local storage. Use the same organization, origin and profile for every operation.
 A lost issue response is unconfirmed and is never retried automatically. A lost
-revocation response retains the token so the same grant can be retried safely.
+explicit `revoke` response retains the token so the same grant can be retried safely.
+
+`auth logout` attempts GitHub grant revocation before revoking the OAuth session,
+then removes every locally usable grant token for that profile. Local removal also
+occurs when Carbon is unavailable or `--no-revoke` is selected. Grant IDs, provider
+expiry and uncertain revocation evidence remain; logout does not claim that an
+unconfirmed grant was revoked remotely. A different actor logging into the same
+profile cannot recover the previous actor's grant. Grants are bound to the verified
+OAuth subject, or to the issuing credential when no verified subject is available;
+historical grants without that binding require fresh issuance before token handoff.
 
 These are GitHub installation grants with the provider's actual lifetime (normally
 about one hour), not a claimed shorter lease. No production credential is issued

@@ -145,3 +145,58 @@ def test_cli_issue_is_nonsecret_and_explicit_token_handoff_is_narrow(store, monk
     output = CliRunner().invoke(app, ["auth", "github", "token", GRANT, *args])
     assert output.exit_code == 0, output.output
     assert output.output == SECRET + "\n"
+
+
+def test_logout_removes_old_admin_grant_before_another_actor_reuses_profile(store, monkeypatch):
+    issue(monkeypatch)
+    assert auth.forget("one") is True
+    data = json.loads(store.read_text())
+    saved = next(iter(data["broker"]["github"].values()))
+    assert "token" not in saved and saved["revocationStatus"] == "unconfirmed"
+    assert saved["issuedBy"] == "user_one" and saved["expiresAt"]
+    auth.save(auth.Credential(org_id=ORG, api_base=BASE, token="MEMBER_SECRET", subject="other-user"), "one")
+    with pytest.raises(broker.BrokerError):
+        broker.token(GRANT, **BINDING)
+    assert SECRET not in store.read_text()
+
+
+def test_actor_binding_refuses_profile_replacement_without_logout(store, monkeypatch):
+    auth.save(auth.Credential(org_id=ORG, api_base=BASE, token="ADMIN_OAUTH", subject="admin", source="oauth"), "one")
+    issue(monkeypatch)
+    # An ordinary refresh for the same verified OAuth subject keeps the grant usable.
+    auth.save(auth.Credential(org_id=ORG, api_base=BASE, token="REFRESHED_OAUTH", subject="admin", source="oauth"), "one")
+    assert broker.token(GRANT, **BINDING) == SECRET
+    auth.save(auth.Credential(org_id=ORG, api_base=BASE, token="MEMBER_OAUTH", subject="member", source="oauth"), "one")
+    with pytest.raises(broker.BrokerError, match="another issuing"):
+        broker.token(GRANT, **BINDING)
+
+
+def test_logout_revoke_precedes_oauth_and_uncertain_broker_grant_cannot_resurrect(store, monkeypatch):
+    from dkify import oauth
+    auth.save_oauth(auth.Credential(org_id=ORG, api_base=BASE, token="ACCESS", subject="admin", source="oauth"),
+                    auth.OAuthState(refresh_token="REFRESH"), "one")
+    issue(monkeypatch)
+    calls = []
+    def failed_broker(*a, **kw):
+        calls.append("broker")
+        raise broker.BrokerError("offline")
+    monkeypatch.setattr(broker, "_call", failed_broker)
+    monkeypatch.setattr(oauth, "revoke", lambda value, *a, **kw: calls.append(value) or True)
+    result = CliRunner().invoke(app, ["auth", "logout", "--profile", "one"])
+    assert result.exit_code == 0, result.output
+    assert calls == ["broker", "REFRESH", "ACCESS"]
+    assert "GitHub grant revocation(s) unconfirmed" in result.output
+    assert auth.load("one") is None and auth.oauth_state("one") is None
+    assert SECRET not in store.read_text()
+    auth.save(auth.Credential(org_id=ORG, api_base=BASE, token="ACCESS", subject="admin", source="oauth"), "one")
+    with pytest.raises(broker.BrokerError, match="expired or revoked"):
+        broker.token(GRANT, **BINDING)
+
+
+def test_no_revoke_logout_still_purges_broker_token_and_preserves_other_profiles(store, monkeypatch):
+    issue(monkeypatch)
+    auth.save(auth.Credential(org_id="org_other", api_base=BASE, token="OTHER"), "two")
+    monkeypatch.setattr(broker, "_call", lambda *a, **kw: pytest.fail("no-revoke sent request"))
+    result = CliRunner().invoke(app, ["auth", "logout", "--profile", "one", "--no-revoke"])
+    assert result.exit_code == 0, result.output
+    assert SECRET not in store.read_text() and auth.load("two").token == "OTHER"

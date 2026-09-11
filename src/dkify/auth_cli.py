@@ -290,6 +290,10 @@ def cmd_logout(
     credential = auth.load(profile)
     state = auth.oauth_state(profile)
 
+    # Revoke grants while the Carbon bearer still works, before OAuth revocation.
+    # Forget always purges remaining local tokens even when the broker is offline.
+    from dkify.credential_broker import revoke_profile
+    broker_report = revoke_profile(profile) if not no_revoke else {"revoked": 0, "unconfirmed": 0}
     revoked = None
     if state is not None and not no_revoke:
         client = state.client_id or oauth.DEFAULT_CLIENT_ID
@@ -307,6 +311,10 @@ def cmd_logout(
     else:
         console.print(f"  [dim]no profile {profile} to remove[/dim]")
 
+    if broker_report["revoked"]:
+        console.print(f"  revoked {broker_report['revoked']} GitHub grant(s)")
+    if broker_report["unconfirmed"]:
+        console.print(f"  {broker_report['unconfirmed']} GitHub grant revocation(s) unconfirmed; local tokens removed, expiry evidence retained")
     if revoked is True:
         console.print("  [green]revoked[/green] at the issuer")
     elif revoked is False:
