@@ -17,6 +17,7 @@ the server has no way to tell the two apart.
 from __future__ import annotations
 
 import json
+import re
 import hashlib
 import urllib.error
 import urllib.parse
@@ -125,39 +126,33 @@ class HttpBackend:
                 text = response.read().decode()
                 return json.loads(text) if text.strip() else None
         except urllib.error.HTTPError as exc:
-            detail = ""
-            try:
-                detail = exc.read().decode()
-            except Exception:  # noqa: BLE001 — the body is a nicety, not the error
-                pass
-            if exc.code in (409, 422):
+            # Echo only a constrained correlation ID, never the untrusted response body.
+            request_id = exc.headers.get("X-Request-ID") if exc.headers else None
+            if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
+                request_id = None
+            diagnostic = {"status": exc.code, "request_id": request_id}
+            if exc.code in (409, 412, 422):
                 current = None
                 try:
-                    current = (json.loads(detail) or {}).get("currentRevision")
-                except json.JSONDecodeError:
+                    current = json.loads(exc.read(64_000)).get("currentRevision")
+                except (ValueError, AttributeError, OSError):
                     pass
-                raise MeshConflict(
-                    f"{method} {path}: another writer got there first", current
-                ) from exc
+                raise MeshConflict(f"{method} {path}: HTTP {exc.code} — mutation conflicts with current evidence",
+                                   current, kind="conflict", **diagnostic) from exc
             if exc.code == 401:
-                # 401 and 403 are different findings and were reported as one guess. 401
-                # is "this credential was not accepted" — revoked, rotated server-side, or
-                # never valid — and no amount of scope will fix it. Saying "expired or not
-                # scoped" sends people to check an org id when the token is simply dead.
-                raise MeshForbidden(
-                    f"{method} {path}: 401 — the credential was rejected. It has been "
-                    f"revoked or rotated server-side; `dkify auth login` to replace it."
-                ) from exc
+                raise MeshForbidden(f"{method} {path}: 401 — credential rejected; use dkify auth login",
+                                    kind="authentication", **diagnostic) from exc
             if exc.code == 403:
-                raise MeshForbidden(
-                    f"{method} {path}: 403 — the credential is valid but not permitted "
-                    f"here. It is probably not scoped to {self.org_id}."
-                ) from exc
+                raise MeshForbidden(f"{method} {path}: 403 — authorization refused for this operation",
+                                    kind="authorization", **diagnostic) from exc
             if exc.code == 404:
-                raise MeshNotFound(f"{method} {path}: not found") from exc
-            raise MeshUnavailable(f"{method} {path}: HTTP {exc.code}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            raise MeshUnavailable(f"{self.api_base} returned no usable response") from exc
+                raise MeshNotFound(f"{method} {path}: not found", kind="not_found", **diagnostic) from exc
+            raise MeshUnavailable(f"{method} {path}: HTTP {exc.code}",
+                                  kind="server_error" if exc.code >= 500 else "http_error", **diagnostic) from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise MeshUnavailable(f"{self.api_base}: network request failed", kind="network") from exc
+        except ValueError as exc:
+            raise MeshUnavailable(f"{self.api_base}: response was not usable JSON", kind="invalid_response") from exc
 
     # ---------- cache and queue ----------
 
@@ -341,20 +336,41 @@ class HttpBackend:
         project: str | None = None,
         role: str | None = None,
     ) -> list[MeshHandoff]:
-        params = {
-            "tag": tag,
-            "state": state.upper() if state else None,
-            "project": project,
-            "role": role,
-        }
+        state = state.lower() if state else None
+        role = role.lower() if role else None
+        if state not in (None, "open", "closed") or role not in (None, "from", "to") or (role and not project):
+            raise ValueError("Handoff state must be open or closed; role must be from or to with a project")
+        params = {"tag": tag, "state": state.upper() if state else None, "project": project, "role": role}
+
+        def checked(rows):
+            if not isinstance(rows, list):
+                raise MeshUnavailable("Handoff listing is not a collection", kind="invalid_response")
+            result = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise MeshUnavailable("Handoff listing contains an invalid record", kind="invalid_response")
+                # Missing state is tolerated by unfiltered old-client reads only.
+                returned = str(row.get("state", "")).lower()
+                handoff = MeshHandoff.from_dict(row)
+                if ((state and returned != state) or row.get("tag", tag) != tag
+                        or (project and role == "from" and handoff.frm != project)
+                        or (project and role == "to" and handoff.to != project)
+                        or (project and not role and project not in (handoff.frm, handoff.to))):
+                    raise MeshUnavailable("Handoff response does not honor the requested filters", kind="filter_mismatch")
+                result.append(handoff)
+            return result
+
+        key = self._query_key("handoffs", params)
         try:
             data = self._list("handoffs", params)
-            self._cache_write(self._query_key("handoffs", params), data)
+            result = checked(data)
+            self._cache_write(key, data)
         except MeshUnavailable:
-            data = self._cache_read(self._query_key("handoffs", params))
+            data = self._cache_read(key)
             if data is None:
                 raise
-        return [MeshHandoff.from_dict(row) for row in data]
+            result = checked(data)
+        return result
 
     def respond(self, handoff_id: str, author: str, message: str,
                 tag: str = DEFAULT_TAG) -> MeshHandoff:
@@ -375,6 +391,8 @@ class HttpBackend:
     # ---------- decisions ----------
 
     def create_decision(self, decision: MeshDecision) -> tuple[MeshDecision, bool]:
+        if not decision.title.strip():
+            raise ValueError("Decision title must not be blank")
         body = {
             "tag": decision.tag,
             "title": decision.title,
@@ -428,13 +446,13 @@ class HttpBackend:
             data = self._request("GET", "digest", params=params) or {}
             self._cache_write(self._query_key("digest", params), data)
             stale_read = None
-        except MeshUnavailable:
+        except MeshUnavailable as exc:
             data = self._cache_read(self._query_key("digest", params))
             if data is None:
                 raise
             # Said out loud. A session brief that silently serves a week-old cache is
             # worse than one that says it could not reach the mesh.
-            stale_read = "served from cache — the mesh was unreachable"
+            stale_read = f"served from cache — {exc}"
         return MeshDigest(
             tag=data.get("tag", tag),
             projects=int(data.get("projects") or 0),

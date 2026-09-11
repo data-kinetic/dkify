@@ -61,7 +61,7 @@ def test_destination_query_cache_isolation_and_complete_pagination(tmp_path, mon
     requests = []
     def paged(method, path, params):
         requests.append(params)
-        return [{"id": str(i), "fromProject": "a", "toProject": "b", "topic": "test"}
+        return [{"id": str(i), "fromProject": "a", "toProject": "b", "topic": "test", "state": "OPEN"}
                 for i in range(params["offset"], min(params["offset"] + params["limit"], 1007))]
     monkeypatch.setattr(target, "_request", paged)
     assert len(target.list_handoffs("dk", state="open")) == 1007

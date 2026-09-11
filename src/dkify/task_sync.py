@@ -204,17 +204,19 @@ def sync(root: Path, *, profile: str, org_id: str, api_base: str) -> dict:
         pending = [dict(row) for row in connection.execute(
             "SELECT * FROM feature_publications WHERE profile=? AND org_id=? AND api_base=? AND state='pending' ORDER BY created_at,id",
             (profile, org_id, base))]
-    report = {"delivered": 0, "superseded": 0, "conflicted": 0, "pending": len(pending)}
+    report = {"delivered": 0, "superseded": 0, "conflicted": 0, "pending": len(pending), "findings": []}
     if not pending:
         return report
     try:
         status, capabilities = _request(profile, org_id, base, "GET", "capabilities")
     except CredentialStoreError:
+        report["findings"].append("Selected credential is unavailable or does not match the queued destination")
         return report
     if (status != 200 or not isinstance(capabilities, dict) or capabilities.get("schema") != "dk.capabilities.v1"
             or capabilities.get("orgId") != org_id or not isinstance(capabilities.get("schemas"), list)
             or SCHEMA not in capabilities["schemas"] or not isinstance(capabilities.get("capabilities"), dict)
             or capabilities["capabilities"].get("taskPublication") is not True):
+        report["findings"].append(f"Compatible {SCHEMA} taskPublication capability is unavailable (HTTP {status}); writes remain pending")
         return report
     for item in pending:
         try:

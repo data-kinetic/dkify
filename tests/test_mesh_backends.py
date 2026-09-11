@@ -389,10 +389,10 @@ def test_a_401_names_the_fix(api, tmp_path):
 
 
 def test_a_403_is_reported_as_scope_not_as_a_dead_token(api, tmp_path):
-    """403 is the opposite finding: the credential is fine and the org is wrong."""
+    """403 proves authorization refusal; it does not prove which scope or organization is wrong."""
     server, handler = api
     handler.routes[("GET", "/orgs/org_1/mesh/projects")] = (403, {"message": "no"})
-    with pytest.raises(MeshForbidden, match="not scoped to org_1"):
+    with pytest.raises(MeshForbidden, match="authorization refused"):
         _backend(server, tmp_path).list_projects()
 
 
@@ -422,7 +422,7 @@ def test_a_read_falls_back_to_cache_and_says_it_is_stale(api, tmp_path):
     assert offline.projects == 3
     # Said out loud. A brief that silently serves a week-old cache is worse than one
     # that admits it could not reach the mesh.
-    assert offline.stale_read and "unreachable" in offline.stale_read
+    assert offline.stale_read and "network request failed" in offline.stale_read
 
 
 def test_a_read_with_no_cache_raises_rather_than_inventing_an_answer(api, tmp_path):

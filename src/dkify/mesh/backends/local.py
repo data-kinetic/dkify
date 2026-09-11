@@ -415,6 +415,8 @@ class LocalBackend:
     # ---------- decisions ----------
 
     def create_decision(self, decision: MeshDecision) -> tuple[MeshDecision, bool]:
+        if not decision.title.strip():
+            raise ValueError("Decision title must not be blank")
         self._require_writable()
         self.ensure(decision.tag)
         slug = decision.slug or decision_slug(decision.decided_on, decision.title)
