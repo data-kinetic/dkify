@@ -45,6 +45,10 @@ format was verified against `data-kinetic/dk-cli` revision
 Doppler token, unknown settings and source digest are preserved. API-key
 precedence follows that CLI. The source file is unchanged, and unrelated Python
 profiles are retained. Conflicting destination profiles refuse an overwrite.
+Replay reports `already-present` only when the requested organization, stored
+profile and every preserved legacy setting still match the source. A changed
+profile token, destination or Doppler value remains a conflict, including in a
+dry run; a matching source digest alone does not establish a completed migration.
 
 `github_org` is not a Carbon organization ID: the operator supplies the latter.
 Imported platform tokens remain bound to their original `api_url`; legacy

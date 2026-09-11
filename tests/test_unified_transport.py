@@ -122,6 +122,36 @@ def test_dual_sinks_are_independent_and_optout_does_not_clear_data(tmp_path, mon
     assert Outbox(tmp_path).load(event.delivery_id) is not None
 
 
+@pytest.mark.parametrize("failed_sink", ["otlp", "events"])
+@pytest.mark.parametrize("failure", ["destination", "storage", "credential"])
+def test_one_sink_export_failure_does_not_suppress_the_other(tmp_path, monkeypatch, capsys, failed_sink, failure):
+    from dkify.credential_store import CredentialStoreError
+    configure(tmp_path, otlp=True)
+    monkeypatch.setattr("dkify.telemetry.exporter.repo_remote", lambda root: None)
+    monkeypatch.setattr("dkify.telemetry.exporter._otlp_subject", lambda: "")
+    if failure == "destination":
+        config = read_config(tmp_path)
+        config["telemetry"][failed_sink]["endpoint"] = "https://user:DO_NOT_PRINT@invalid.example.test"
+        write_config(tmp_path, config)
+    else:
+        write = Outbox.write
+        failed_kind = "otlp-send" if failed_sink == "otlp" else "harness-events"
+        def refuse_one(outbox, item, payload):
+            if item.kind == failed_kind:
+                error = OSError if failure == "storage" else CredentialStoreError
+                raise error("DO_NOT_PRINT")
+            return write(outbox, item, payload)
+        monkeypatch.setattr(Outbox, "write", refuse_one)
+    spawned = []
+    monkeypatch.setattr("dkify.telemetry.exporter._spawn_flush", lambda root: spawned.append(root))
+    assert export_run(run(), tmp_path) == 1
+    expected = "harness-events" if failed_sink == "otlp" else "otlp-send"
+    assert [item.kind for item in Outbox(tmp_path).items()] == [expected]
+    assert spawned == [tmp_path]
+    diagnostic = capsys.readouterr().err
+    assert failed_sink in diagnostic and "DO_NOT_PRINT" not in diagnostic
+
+
 @pytest.mark.parametrize("config", [{"org": "org_other"}, {"profile": "other"}])
 def test_switching_tenant_or_profile_does_not_rebind_existing_queue(tmp_path, monkeypatch, config):
     _, items = enqueue(tmp_path, monkeypatch)

@@ -128,6 +128,25 @@ def test_migration_refuses_profile_collision_without_changing_either_store(store
     assert store.read_bytes() == before
 
 
+@pytest.mark.parametrize("change", ["requested-org", "token", "api_base", "doppler"])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_migration_replay_checks_current_binding_and_preserved_material(store, tmp_path, change, dry_run):
+    source, _ = legacy(tmp_path)
+    original = source.read_bytes()
+    migrate_typescript(source, org_id="org_original")
+    data = auth._read_file()
+    if change == "doppler":
+        data["legacy"]["typescript-dk-cli"]["legacy-dk-cli"]["doppler_token"] = "REPLACED"
+    elif change != "requested-org":
+        data["profiles"]["legacy-dk-cli"][change] = "https://other.example.test" if change == "api_base" else "REPLACED"
+    auth._write_store(data)
+    before = store.read_bytes()
+    requested = "org_other" if change == "requested-org" else "org_original"
+    with pytest.raises(CredentialStoreError, match="different binding or material"):
+        migrate_typescript(source, org_id=requested, dry_run=dry_run)
+    assert store.read_bytes() == before and source.read_bytes() == original
+
+
 def test_status_is_local_and_reports_storage_provenance(store, monkeypatch):
     auth.save(auth.Credential(org_id="org_one", token="secret"))
     monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: pytest.fail("local status made a network call"))

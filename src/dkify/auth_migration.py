@@ -48,11 +48,6 @@ def migrate_typescript(source: Path, *, org_id: str, profile: str = "legacy-dk-c
     data = auth._read_file()
     existing = (data.get("profiles") or {}).get(profile)
     imported = (((data.get("legacy") or {}).get("typescript-dk-cli") or {}).get(profile) or {})
-    if existing and imported.get("source_sha256") == digest:
-        return {"state": "already-present", "profile": profile, "api_base": endpoint,
-                "doppler": "preserved" if config.get("doppler_token") else "absent"}
-    if existing:
-        raise CredentialStoreError("Destination profile already exists with different material; choose another profile")
     expiry = None
     if legacy_auth.get("expires_at"):
         try:
@@ -63,13 +58,19 @@ def migrate_typescript(source: Path, *, org_id: str, profile: str = "legacy-dk-c
     result = {"state": "preview" if dry_run else "migrated", "profile": profile, "api_base": endpoint,
               "org_id": org_id, "doppler": "preserved" if config.get("doppler_token") else "absent",
               "credential_kind": "legacy-platform-api-key" if legacy_auth.get("api_key") else "legacy-platform-token"}
-    if dry_run:
-        return result
     credential = auth.Credential(org_id=org_id, token=selected, api_base=endpoint,
                                  subject=str(legacy_auth.get("user") or ""), expires_at=expiry,
                                  label="Imported TypeScript dk-cli", source=result["credential_kind"])
+    expected_profile = auth._profile_entry(credential)
+    if existing:
+        if (existing == expected_profile and imported.get("source_sha256") == digest
+                and all(key in imported and imported[key] == value for key, value in config.items())):
+            return {**result, "state": "already-present"}
+        raise CredentialStoreError("Destination profile already exists with different binding or material; choose another profile")
+    if dry_run:
+        return result
     data.setdefault("version", 2)
-    data.setdefault("profiles", {})[profile] = auth._profile_entry(credential)
+    data.setdefault("profiles", {})[profile] = expected_profile
     # Keep BOTH token kinds, refresh material, Doppler and all unknown settings. The
     # platform refresh token has no route into the Clerk OAuth namespace.
     data.setdefault("legacy", {}).setdefault("typescript-dk-cli", {})[profile] = {

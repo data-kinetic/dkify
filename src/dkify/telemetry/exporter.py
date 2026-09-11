@@ -39,6 +39,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, quote
 from typing import Any
 
+from dkify.credential_store import CredentialStoreError
 from dkify.ledger.schema import Run, utc_now
 from dkify.telemetry import consent
 from dkify.telemetry.outbox import Outbox, OutboxItem
@@ -132,38 +133,41 @@ def _export_run(run: Run | Mapping[str, Any], project_root: Path, *, detach: boo
         endpoint = sink_block.get("endpoint")
         if not endpoint:
             continue
-        from dkify.run_sync import project_sync_run, envelope, content_hash
-        parsed = urlsplit(str(endpoint))
-        if parsed.scheme not in ("https", "http") or parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError("telemetry endpoint must be an HTTP origin without credentials/query")
-        if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
-            raise ValueError("remote telemetry endpoints require HTTPS")
-        org_id = str(block["org_id"])
-        profile = str(block.get("profile") or "default")
-        api_base = str(endpoint).rstrip("/")
-        if sink == "events":
-            projection = project_sync_run(run, remote_hash=rhash)
-            queued = envelope(projection, binding=f"{api_base}|{org_id}|{profile}")
-            endpoint = f"{api_base}/orgs/{quote(org_id, safe='')}/runs/sync"
-            mutation_id, digest = queued["mutation_id"], queued["content_hash"]
-        else:
-            queued = project_sync_run(run, remote_hash=rhash)
-            from uuid import NAMESPACE_URL, uuid5
-            digest = content_hash(queued)
-            mutation_id = str(uuid5(NAMESPACE_URL, f"{api_base}|{org_id}|{profile}|{digest}"))
-            endpoint = api_base if api_base.endswith("/v1/traces") else f"{api_base}/v1/traces"
-        item = OutboxItem(
-            run_id=payload["run_id"],  # validated above: a string
-            kind=_SINK_KINDS[sink],
-            created_at=utc_now().isoformat(),
-            remote_hash=rhash,
-            endpoint=endpoint,
-            org_id=org_id, profile=profile, mutation_id=mutation_id,
-            content_hash=digest, api_base=api_base,
-            credential_subject=_otlp_subject() if sink == "otlp" else "",
-        )
-        outbox.write(item, queued)
-        written += 1
+        try:
+            from dkify.run_sync import project_sync_run, envelope, content_hash
+            parsed = urlsplit(str(endpoint))
+            if parsed.scheme not in ("https", "http") or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                raise ValueError("telemetry endpoint must be an HTTP origin without credentials/query")
+            if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
+                raise ValueError("remote telemetry endpoints require HTTPS")
+            org_id = str(block["org_id"])
+            profile = str(block.get("profile") or "default")
+            api_base = str(endpoint).rstrip("/")
+            if sink == "events":
+                projection = project_sync_run(run, remote_hash=rhash)
+                queued = envelope(projection, binding=f"{api_base}|{org_id}|{profile}")
+                endpoint = f"{api_base}/orgs/{quote(org_id, safe='')}/runs/sync"
+                mutation_id, digest = queued["mutation_id"], queued["content_hash"]
+            else:
+                queued = project_sync_run(run, remote_hash=rhash)
+                from uuid import NAMESPACE_URL, uuid5
+                digest = content_hash(queued)
+                mutation_id = str(uuid5(NAMESPACE_URL, f"{api_base}|{org_id}|{profile}|{digest}"))
+                endpoint = api_base if api_base.endswith("/v1/traces") else f"{api_base}/v1/traces"
+            item = OutboxItem(
+                run_id=payload["run_id"],  # validated above: a string
+                kind=_SINK_KINDS[sink],
+                created_at=utc_now().isoformat(),
+                remote_hash=rhash,
+                endpoint=endpoint,
+                org_id=org_id, profile=profile, mutation_id=mutation_id,
+                content_hash=digest, api_base=api_base,
+                credential_subject=_otlp_subject() if sink == "otlp" else "",
+            )
+            outbox.write(item, queued)
+            written += 1
+        except (ValueError, TypeError, OSError, CredentialStoreError):
+            sys.stderr.write(f"telemetry: {sink} export rejected invalid contract, destination or storage; local run retained\n")
 
     if written and detach:
         _spawn_flush(root)

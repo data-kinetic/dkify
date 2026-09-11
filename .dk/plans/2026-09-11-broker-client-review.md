@@ -30,3 +30,19 @@ Retain grant metadata and uncertain revocation evidence without retaining its to
 Verification: 77 broker, credential-store, OAuth and auth CLI regression tests pass,
 including actor replacement, same-actor refresh, offline revocation and no-revoke
 logout. No live credentials or providers were used.
+
+## Sink isolation and migration replay review
+
+Two additional source regressions were reproduced: malformed OTLP configuration
+prevented Carbon export because the entire sink loop shared one error boundary;
+a matching legacy source digest reported an already completed migration despite a
+different requested organization or replaced profile material.
+
+Each enabled sink now handles destination, contract, storage and credential errors
+independently, reports a non-secret diagnostic and allows successful sibling queues
+to start their detached flush. Legacy migration compares the intended profile and
+preserved settings before accepting a replay, retaining conflicts without mutation.
+
+Verification: 81 unified transport, exporter and credential tests pass. Six sink
+failure cases exercise both directions; eight migration replay cases cover changed
+organization, destination, credential and Doppler material in normal and dry runs.
