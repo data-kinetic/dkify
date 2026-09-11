@@ -6,6 +6,7 @@ import base64
 import contextlib
 import hashlib
 import importlib.metadata
+import math
 import json
 import os
 import re
@@ -484,7 +485,7 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
         result["tokensIn"] = (record.get("tokens") or {}).get("prompt")
         result["tokensOut"] = (record.get("tokens") or {}).get("completion")
         cost = record.get("cost_actual_usd")
-        result["costCents"] = None if cost is None else round(cost * 100)
+        result["costCents"] = None if cost is None else math.floor(cost * 100 + 0.5)
         result["artifacts"] = artifacts(root, request, record)
         # Gate summaries do not include output, which can contain credentials.
         result["gates"] = [

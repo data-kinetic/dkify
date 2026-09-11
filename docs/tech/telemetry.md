@@ -70,3 +70,12 @@ Capability observations persist in SQLite scoped to organization and endpoint.
 The shared schemas and Python golden fixture are described in
 [the run-sync contract](../../contracts/dk.run.sync.v1.md). Live release evidence
 belongs to the accepted shared release manifest, separately from source progress.
+
+## Event and span vocabulary
+
+The durable runtime journal records `run_start`, `run_end`, `exception` and
+`timeout`. The exporter creates a `dk.run` root span from the completed run and
+one `dk.gate` span for each persisted gate measurement. Gate spans come from the
+run's structured `gates` collection, so they remain available when the journal
+contains only start and end events. Missing usage and timing remain unavailable;
+they are not measured zeros.
