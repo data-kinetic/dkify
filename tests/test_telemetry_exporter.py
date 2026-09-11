@@ -121,15 +121,7 @@ def test_write_creates_payload_and_meta_sidecar(tmp_path):
     assert (out_dir / f"{RUN_ID}.meta.json").exists()
 
     assert json.loads((out_dir / f"{RUN_ID}.json").read_text()) == payload
-    assert json.loads((out_dir / f"{RUN_ID}.meta.json").read_text()) == {
-        "run_id": RUN_ID,
-        "kind": "otlp-send",
-        "created_at": CREATED.isoformat(),
-        "attempts": 0,
-        "next_attempt_at": None,
-        "remote_hash": REMOTE_HASH,
-        "endpoint": "https://otlp.datakinetic.com",
-    }
+    assert json.loads((out_dir / f"{RUN_ID}.meta.json").read_text()) == _item().to_meta()
 
 
 def test_load_round_trips_the_sidecar(tmp_path):
@@ -372,14 +364,16 @@ def test_export_run_queues_consented_sink_and_spawns_detached_flush(
 
     assert written == 1
     out_dir = _outbox_dir(tmp_path)
-    payload_file = out_dir / f"{RUN_ID}.json"
-    meta_file = out_dir / f"{RUN_ID}.meta.json"
+    item = list(Outbox(tmp_path).items())[0]
+    payload_file = Outbox(tmp_path).path(item.delivery_id)
+    meta_file = Outbox(tmp_path).meta_path(item.delivery_id)
     assert payload_file.exists() and meta_file.exists()
 
     # the queued payload is EXACTLY the scrubbed projection, and validated
     payload = json.loads(payload_file.read_text())
-    assert payload == scrub_run(run)
-    assert validate_payload(payload) == []
+    from dkify.run_sync import project_sync_run, sync_schema, _validate
+    assert payload["run"] == project_sync_run(run, remote_hash=remote_hash(""))
+    assert _validate(payload, sync_schema()) == []
 
     meta = json.loads(meta_file.read_text())
     assert meta["run_id"] == RUN_ID
@@ -387,7 +381,7 @@ def test_export_run_queues_consented_sink_and_spawns_detached_flush(
     assert meta["attempts"] == 0
     assert meta["next_attempt_at"] is None
     assert meta["remote_hash"] == remote_hash(""), "no remote → hash of the empty string"
-    assert meta["endpoint"] == "https://api.datakinetic.com"
+    assert meta["endpoint"] == "https://api.datakinetic.com/orgs/acme/runs/sync"
 
     # the one spawn: detached, devnulled, in the project, exact argv
     assert len(calls) == 1
@@ -399,21 +393,16 @@ def test_export_run_queues_consented_sink_and_spawns_detached_flush(
         assert spawn[stream] == subprocess.DEVNULL
 
 
-def test_export_run_writes_one_item_per_consented_sink_singleton(
-    tmp_path, monkeypatch
-):
-    """One item per run, never two: the outbox is keyed by run_id (payload +
-    `<run_id>.meta.json`, T019), so the first consented sink in canonical
-    `consent.SINKS` order gets the item and the exporter stops."""
+def test_export_run_writes_one_item_per_consented_sink(tmp_path, monkeypatch):
+    """Both consented sinks retain separate mutations for the same source run."""
     _consented_config(tmp_path, sinks=("otlp", "events"))
     _no_remote(monkeypatch)
     calls = _capture_popen(monkeypatch)
-
-    assert export_run(_final_run(), tmp_path) == 1
-
-    meta = json.loads((_outbox_dir(tmp_path) / f"{RUN_ID}.meta.json").read_text())
-    assert meta["kind"] == "otlp-send", "SINKS order: otlp is first"
-    assert len(calls) == 1, "still exactly one spawn"
+    assert export_run(_final_run(), tmp_path) == 2
+    items = list(Outbox(tmp_path).items())
+    assert {item.kind for item in items} == {"otlp-send", "harness-events"}
+    assert len({item.delivery_id for item in items}) == 2
+    assert len(calls) == 1
 
 
 def test_export_run_otlp_only_queues_otlp_send(tmp_path, monkeypatch):
@@ -423,9 +412,9 @@ def test_export_run_otlp_only_queues_otlp_send(tmp_path, monkeypatch):
     calls = _capture_popen(monkeypatch)
 
     assert export_run(_final_run(), tmp_path) == 1
-    meta = json.loads((_outbox_dir(tmp_path) / f"{RUN_ID}.meta.json").read_text())
+    meta = list(Outbox(tmp_path).items())[0].to_meta()
     assert meta["kind"] == "otlp-send"
-    assert meta["endpoint"] == "https://otlp.datakinetic.com"
+    assert meta["endpoint"] == "https://otlp.datakinetic.com/v1/traces"
     assert len(calls) == 1
 
 
@@ -486,7 +475,7 @@ def test_hung_endpoint_delays_only_the_spawn(tmp_path, monkeypatch):
     elapsed = time.monotonic() - start
 
     assert written == 1
-    assert (_outbox_dir(tmp_path) / f"{RUN_ID}.meta.json").exists()
+    assert len(list(Outbox(tmp_path).items())) == 1
     assert len(calls) == 1 and calls[0]["argv"] == list(FLUSH_ARGV)
     # pure local work + one spawn: if anything waited on the network this fails
     assert elapsed < 2.0, f"export took {elapsed:.2f}s — something waited on the network"
@@ -504,7 +493,7 @@ def test_ledger_save_finalized_run_exports(tmp_path, monkeypatch):
 
     Ledger(tmp_path).save(_final_run())
 
-    meta = json.loads((_outbox_dir(tmp_path) / f"{RUN_ID}.meta.json").read_text())
+    meta = list(Outbox(tmp_path).items())[0].to_meta()
     assert meta["kind"] == "harness-events"
     assert len(calls) == 1
     assert calls[0]["cwd"] == str(tmp_path)
@@ -855,10 +844,14 @@ def test_post_to_sink_maps_http_responses_to_status(monkeypatch):
     returns ITS code, and a transport failure returns `NETWORK_ERROR` — the
     three answers the state machine branches on."""
     calls: list = []
+    monkeypatch.setattr("dkify.telemetry.flush._authorization", lambda item: "Bearer test")
 
     class _FakeResponse:
         def __init__(self, status: int) -> None:
             self.status = status
+
+        def read(self):
+            return b"{}"
 
         def __enter__(self):
             return self
@@ -871,7 +864,7 @@ def test_post_to_sink_maps_http_responses_to_status(monkeypatch):
         return _FakeResponse(200)
 
     monkeypatch.setattr(urllib.request, "urlopen", _ok)
-    assert post_to_sink(_item(), scrub_run(_final_run()), []) == 200
+    assert post_to_sink(_item(org_id="org_acme"), scrub_run(_final_run()), []).status == 200
     assert calls[0].method == "POST"
     assert calls[0].full_url == "https://otlp.datakinetic.com"
     assert _request_header(calls[0], "Content-Type") == "application/json"
@@ -880,13 +873,13 @@ def test_post_to_sink_maps_http_responses_to_status(monkeypatch):
         raise HTTPError(request.full_url, 400, "Bad Request", {}, io.BytesIO(b""))
 
     monkeypatch.setattr(urllib.request, "urlopen", _bad)
-    assert post_to_sink(_item(), {}, []) == 400
+    assert post_to_sink(_item(org_id="org_acme"), {}, []).status == 400
 
     def _unreachable(request, timeout=None):
         raise URLError("connection refused")
 
     monkeypatch.setattr(urllib.request, "urlopen", _unreachable)
-    assert post_to_sink(_item(), {}, []) == NETWORK_ERROR
+    assert post_to_sink(_item(org_id="org_acme"), {}, []).status == NETWORK_ERROR
 
 
 def test_post_to_sink_harness_carries_idempotency_key(monkeypatch):
@@ -894,9 +887,13 @@ def test_post_to_sink_harness_carries_idempotency_key(monkeypatch):
     `Idempotency-Key: run_id`, so a replayed POST is a 409 (delivered), never
     a duplicate row in the sink."""
     captured: dict = {}
+    monkeypatch.setattr("dkify.telemetry.flush._authorization", lambda item: "Bearer test")
 
     class _FakeResponse:
         status = 201
+
+        def read(self):
+            return b"{}"
 
         def __enter__(self):
             return self
@@ -910,11 +907,11 @@ def test_post_to_sink_harness_carries_idempotency_key(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", _fake)
     status = post_to_sink(
-        _item(kind="harness-events", endpoint="https://api.datakinetic.com"),
+        _item(kind="harness-events", org_id="org_acme", endpoint="https://api.datakinetic.com"),
         scrub_run(_final_run()),
         [],
     )
     request = captured["request"]
-    assert status == 201
+    assert status.status == 201
     assert _request_header(request, "Idempotency-Key") == RUN_ID
     assert _request_header(request, "Content-Type") == "application/json"

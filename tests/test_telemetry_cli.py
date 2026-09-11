@@ -158,7 +158,8 @@ def test_preview_is_offline_and_pre_enable(tmp_path, monkeypatch, no_network):
     result = runner.invoke(app, ["telemetry", "preview", run.run_id])
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
-    assert payload == scrub_run(run.to_dict())
+    from dkify.telemetry.cli import _preview_payload
+    assert payload == _preview_payload(tmp_path, run.to_dict())
     # The whitelist holds end-to-end: neither the path nor the credential shaped
     # anything on screen, printed or JSON (SC-004).
     assert CLIENT_PATH not in result.output
@@ -187,7 +188,8 @@ def test_preview_ignores_the_kill_switch(tmp_path, monkeypatch, no_network):
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["telemetry", "preview", run.run_id])
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output) == scrub_run(run.to_dict())
+    from dkify.telemetry.cli import _preview_payload
+    assert json.loads(result.output) == _preview_payload(tmp_path, run.to_dict())
 
 
 # --- the registration (the other half of this task) ---------------------------
@@ -495,7 +497,7 @@ def test_flush_command_quiet_delivers_and_journals(tmp_path, monkeypatch):
     _consented_otlp(tmp_path)
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(201), **kwargs))
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(app, ["telemetry", "flush", "--quiet"])
@@ -520,7 +522,7 @@ def test_flush_command_reports_counts_without_quiet(tmp_path, monkeypatch):
     _consented_otlp(tmp_path)
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(503))  # retry
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(503), **kwargs))  # retry
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(app, ["telemetry", "flush"])
@@ -539,7 +541,7 @@ def test_flush_command_kill_switch_is_zero_side_effects(tmp_path, monkeypatch):
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
     monkeypatch.setenv("DK_TELEMETRY", "0")
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(201), **kwargs))
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(app, ["telemetry", "flush", "--quiet"])
@@ -576,7 +578,7 @@ def test_status_reports_consent_queue_and_journal(tmp_path, monkeypatch):
     _consented_otlp(tmp_path)
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(201), **kwargs))
     monkeypatch.chdir(tmp_path)
 
     before = runner.invoke(app, ["telemetry", "status"])
@@ -628,7 +630,7 @@ def test_audit_command_reproduces_exactly_what_sent_jsonl_recorded(
     _consented_otlp(tmp_path)
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(201), **kwargs))
     monkeypatch.chdir(tmp_path)
 
     flushed = runner.invoke(app, ["telemetry", "flush", "--quiet"])

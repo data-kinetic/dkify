@@ -16,6 +16,7 @@ dependencies = [
     "pyyaml>=6.0",
     "tomli-w>=1.0",
     "rich>=13.0",
+    "rfc8785>=0.1.4,<0.2",
 ]
 
 [project.urls]

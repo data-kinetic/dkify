@@ -29,6 +29,7 @@ Outcome = Literal[
     "gate_unavailable",  # a gate could NOT run (exit 127 / missing tool) — an environment
                          # fault, never a code fault; work is left in the tree (#63)
     "reviewer_rejected",
+    "reviewer_unavailable",
     "budget_halt",       # money — see the note on turn_halt
     "turn_halt",         # ran out of turns, which is NOT the same thing
     "timeout",
@@ -43,13 +44,14 @@ Outcome = Literal[
 
 @dataclass
 class TokenUsage:
-    prompt: int = 0
-    completion: int = 0
-    thinking: int = 0
+    prompt: int | None = None
+    completion: int | None = None
+    thinking: int | None = None
 
     @property
-    def total(self) -> int:
-        return self.prompt + self.completion + self.thinking
+    def total(self) -> int | None:
+        values = (self.prompt, self.completion, self.thinking)
+        return sum(values) if all(value is not None for value in values) else None
 
 
 @dataclass
@@ -82,13 +84,19 @@ class Run:
     model_id: str | None = None
     feature: str | None = None
     task_id: str | None = None
+    repository_id: str | None = None
+    workspace_id: str | None = None
+    agent_session_id: str | None = None
+    source_revision: str | None = None
+    attempt: int = 1
+    revision: int = 1
 
     started_at: datetime | None = None
     ended_at: datetime | None = None
     outcome: Outcome = "no_result"
 
     tokens: TokenUsage = field(default_factory=TokenUsage)
-    turns: int = 0
+    turns: int | None = None
     cost_estimate_usd: float | None = None
     cost_actual_usd: float | None = None
     #: True when the price table used to compute an estimate is older than the staleness

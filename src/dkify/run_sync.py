@@ -1,0 +1,178 @@
+"""Canonical run synchronization contract (Carbon 011, FR006–010).
+
+The local record remains dk.run.v1. This named envelope carries a whitelist
+projection, never transcripts, paths, reviewer text or credentials. Hashes use
+RFC8785 so Python and JavaScript agree on numbers and Unicode.
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any, get_args
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+import rfc8785
+
+from dkify.ledger.schema import Outcome, Run, RunKind
+
+SCHEMA = "dk.run.sync.v1"
+RECEIPT_SCHEMA = "dk.run.receipt.v1"
+HASH_PATTERN = r"^sha256:[0-9a-f]{64}$"
+
+
+def canonical_bytes(value: Any) -> bytes:
+    return rfc8785.dumps(value)
+
+
+def content_hash(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
+
+
+def _nullable(kind: str, **kwargs: Any) -> dict:
+    return {"type": [kind, "null"], **kwargs}
+
+
+def run_projection_schema() -> dict:
+    strings = ("parent_run_id", "repository_id", "feature", "task_id", "workspace_id",
+               "agent_session_id", "source_revision", "agent", "model_alias", "model_id",
+               "result_channel", "commit_sha")
+    props = {name: _nullable("string") for name in strings}
+    props.update({
+        "schema": {"const": "dk.run.v1"},
+        "run_id": {"type": "string", "minLength": 1, "maxLength": 200},
+        "command": {"type": "string", "pattern": r"^dk\.[a-z][a-z0-9._-]*$"},
+        "kind": {"enum": list(get_args(RunKind))},
+        "outcome": {"enum": list(get_args(Outcome))},
+        "dry_run": {"type": "boolean"},
+        "revision": {"type": "integer", "minimum": 1},
+        "attempt": {"type": "integer", "minimum": 1},
+        "started_at": _nullable("string", format="date-time"),
+        "ended_at": _nullable("string", format="date-time"),
+        "remote_hash": _nullable("string", pattern=HASH_PATTERN),
+        "turns": _nullable("integer", minimum=0),
+        "files_touched_count": {"type": "integer", "minimum": 0},
+        "cost_estimate_usd": _nullable("number", minimum=0),
+        "cost_actual_usd": _nullable("number", minimum=0),
+        "cost_is_stale": _nullable("boolean"),
+        "tokens": {"type": "object", "additionalProperties": False,
+                   "properties": {k: _nullable("integer", minimum=0)
+                                  for k in ("prompt", "completion", "thinking")}},
+        "gates": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["name", "command", "exit_code", "elapsed_ms", "passed"],
+            "properties": {
+                "name": {"type": "string"}, "command": {"type": "string"},
+                "exit_code": {"type": "integer"}, "elapsed_ms": {"type": "integer", "minimum": 0},
+                "passed": {"type": "boolean"},
+            }}},
+    })
+    return {"type": "object", "additionalProperties": False, "properties": props,
+            "required": ["schema", "run_id", "command", "kind", "outcome", "dry_run",
+                         "revision", "attempt", "files_touched_count", "gates"]}
+
+
+def sync_schema() -> dict:
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://schemas.datakinetic.com/dkify/dk.run.sync.v1.json",
+        "type": "object", "additionalProperties": False,
+        "required": ["schema", "mutation_id", "content_hash", "run"],
+        "properties": {"schema": {"const": SCHEMA},
+                       "mutation_id": {"type": "string", "format": "uuid"},
+                       "content_hash": {"type": "string", "pattern": HASH_PATTERN},
+                       "run": run_projection_schema()},
+    }
+
+
+def _validate(value: Any, schema: dict, path: str = "run") -> list[str]:
+    """Small validator for exactly the schema vocabulary emitted above."""
+    if "const" in schema and value != schema["const"]:
+        return [f"{path}: wrong discriminator"]
+    if "enum" in schema and value not in schema["enum"]:
+        return [f"{path}: unsupported value"]
+    kind = schema.get("type")
+    kinds = kind if isinstance(kind, list) else [kind]
+    if value is None and "null" in kinds:
+        return []
+    valid = {"object": isinstance(value, dict), "array": isinstance(value, list),
+             "string": isinstance(value, str), "boolean": isinstance(value, bool),
+             "integer": type(value) is int,
+             "number": type(value) in (int, float) and math.isfinite(value)}
+    if kind and not any(valid.get(k, False) for k in kinds):
+        return [f"{path}: expected {kind}"]
+    errors = []
+    if isinstance(value, dict):
+        props = schema.get("properties", {})
+        errors += [f"{path}.{k}: required" for k in schema.get("required", []) if k not in value]
+        for key, item in value.items():
+            if key not in props:
+                if schema.get("additionalProperties") is False:
+                    errors.append(f"{path}.{key}: not permitted")
+            else:
+                errors += _validate(item, props[key], f"{path}.{key}")
+    if isinstance(value, list):
+        for i, item in enumerate(value):
+            errors += _validate(item, schema.get("items", {}), f"{path}[{i}]")
+    if isinstance(value, str):
+        if not schema.get("minLength", 0) <= len(value) <= schema.get("maxLength", math.inf):
+            errors.append(f"{path}: length out of bounds")
+        if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
+            errors.append(f"{path}: invalid format")
+        try:
+            if schema.get("format") == "uuid":
+                UUID(value)
+            if schema.get("format") == "date-time":
+                if datetime.fromisoformat(value).tzinfo is None:
+                    raise ValueError("timezone required")
+        except ValueError:
+            errors.append(f"{path}: invalid {schema['format']}")
+    if type(value) in (int, float) and value < schema.get("minimum", -math.inf):
+        errors.append(f"{path}: below minimum")
+    return errors
+
+
+def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = None) -> dict:
+    data = run.to_dict() if isinstance(run, Run) else dict(run)
+    properties = run_projection_schema()["properties"]
+    result = {key: data[key] for key in properties if key in data}
+    result.update(schema="dk.run.v1", dry_run=data.get("dry_run", False),
+                  revision=data.get("revision", 1), attempt=data.get("attempt", 1),
+                  files_touched_count=len(data.get("files_touched") or []))
+    result["gates"] = [{"name": g["name"], "command": g["command"],
+                        "exit_code": g["exit_code"], "elapsed_ms": g.get("elapsed_ms", 0),
+                        "passed": g["exit_code"] == 0} for g in data.get("gates", [])]
+    if remote_hash is not None:
+        result["remote_hash"] = remote_hash
+    errors = _validate(result, run_projection_schema())
+    if errors:
+        raise ValueError("; ".join(errors))
+    canonical_bytes(result)  # reject non-finite/unsafe values before any queue write
+    return result
+
+
+def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None) -> dict:
+    digest = content_hash(run)
+    result = {"schema": SCHEMA, "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + digest)),
+              "content_hash": digest, "run": run}
+    errors = _validate(result, sync_schema(), "envelope")
+    if errors:
+        raise ValueError("; ".join(errors))
+    return result
+
+
+def valid_receipt(body: Any, submitted: Mapping[str, Any]) -> bool:
+    if not isinstance(body, dict):
+        return False
+    matches = (body.get("schema") == RECEIPT_SCHEMA and body.get("stored") is True
+               and type(body.get("replayed")) is bool
+               and body.get("mutation_id") == submitted["mutation_id"]
+               and body.get("run_id") == submitted["run"]["run_id"]
+               and body.get("content_hash") == submitted["content_hash"])
+    try:
+        UUID(body.get("id", ""))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return matches

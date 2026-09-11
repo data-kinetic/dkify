@@ -80,6 +80,52 @@
         }
       ]
     },
+    "repository_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "workspace_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "agent_session_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source_revision": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "attempt": {
+      "type": "integer"
+    },
+    "revision": {
+      "type": "integer"
+    },
     "started_at": {
       "anyOf": [
         {
@@ -117,6 +163,7 @@
         "no_result",
         "rejected",
         "reviewer_rejected",
+        "reviewer_unavailable",
         "sandbox_violation",
         "stuck_loop",
         "timeout",
@@ -127,7 +174,14 @@
       "$ref": "#/$defs/TokenUsage"
     },
     "turns": {
-      "type": "integer"
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "cost_estimate_usd": {
       "anyOf": [
@@ -286,13 +340,34 @@
       "type": "object",
       "properties": {
         "prompt": {
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "completion": {
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "thinking": {
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false

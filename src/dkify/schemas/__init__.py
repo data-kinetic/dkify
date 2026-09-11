@@ -299,6 +299,7 @@ def pack_schema() -> dict:
 
 
 EXPORTS = {
+    "dk.run.sync.v1": lambda: __import__("dkify.run_sync", fromlist=["sync_schema"]).sync_schema(),
     "dk.pack.v1": pack_schema,
     "dk.run.v1": run_schema,
     "dk.mesh.v1": mesh_schema,

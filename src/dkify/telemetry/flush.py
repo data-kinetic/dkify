@@ -52,7 +52,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from dkify import auth
+from dkify import auth, __version__
+from dkify.run_sync import envelope, valid_receipt, _validate, sync_schema, run_projection_schema
 from dkify.ledger.schema import utc_now
 from dkify.telemetry import consent, events, journal
 from dkify.telemetry.outbox import Outbox, OutboxItem
@@ -87,7 +88,13 @@ _IDEMPOTENT_ALREADY = 409
 _Outcome = Literal["delivered", "dead-lettered", "deferred", "retried"]
 
 #: The transport seam: POST one item, return the HTTP status (or `NETWORK_ERROR`).
-Transport = Callable[[OutboxItem, Mapping[str, Any], list[SpanRecord]], int]
+@dataclass(frozen=True)
+class DeliveryResponse:
+    status: int
+    body: Any = None
+
+
+Transport = Callable[[OutboxItem, Mapping[str, Any], list[SpanRecord]], int | DeliveryResponse]
 
 
 @dataclass
@@ -135,16 +142,22 @@ def _authorization(item: OutboxItem) -> str:
         credential = auth.otlp_credential()
         if credential is None:
             return ""
+        if item.org_id:
+            import hashlib
+            if not item.credential_subject or hashlib.sha256(credential.username.encode()).hexdigest() != item.credential_subject:
+                return ""
         raw = f"{credential.username}:{credential.password}".encode()
         return "Basic " + base64.b64encode(raw).decode("ascii")
     # This runs unattended under launchd, where an expired token has nobody to
     # notice it. Any failure returns "" exactly as the no-profile branch does — a
     # flush must never raise.
     try:
-        profile = auth.active_credential()
+        profile = auth.active_credential(item.profile) if item.org_id else auth.active_credential()
     except Exception:  # noqa: BLE001
         profile = None
     if profile is None or not profile.token:
+        return ""
+    if item.org_id and (profile.org_id != item.org_id or profile.api_base.rstrip('/') != item.api_base):
         return ""
     return "Bearer " + profile.token
 
@@ -159,15 +172,16 @@ def _wire(
     replay is a 409, which the journal treats as delivered (at-least-once).
     """
     if item.kind == "otlp-send":
-        body = json.dumps([s.to_dict() for s in spans], sort_keys=True).encode("utf-8")
+        from dkify.telemetry.otlp import encode
+        body = json.dumps(encode(spans), allow_nan=False).encode("utf-8")
     else:  # harness-events
         body = journal.canonical_bytes(payload)
-    headers: dict[str, str] = {"Content-Type": "application/json"}
+    headers: dict[str, str] = {"Content-Type": "application/json", "User-Agent": f"dkify/{__version__}"}
     authorization = _authorization(item)
     if authorization:
         headers["Authorization"] = authorization
     if item.kind == "harness-events":
-        headers["Idempotency-Key"] = item.run_id
+        headers["Idempotency-Key"] = item.mutation_id or item.run_id
     return body, headers
 
 
@@ -175,7 +189,7 @@ def post_to_sink(
     item: OutboxItem,
     payload: Mapping[str, Any],
     spans: list[SpanRecord],
-) -> int:
+) -> DeliveryResponse:
     """POST one item to its sink; returns the HTTP status (or `NETWORK_ERROR`).
 
     The seam every flush test drives: production uses `urllib.request.urlopen`;
@@ -186,17 +200,26 @@ def post_to_sink(
     (unreachable, refused, timeout) comes back as `NETWORK_ERROR`, which the
     state machine retries on the outbox schedule.
     """
+    if not item.org_id or not _authorization(item):
+        return DeliveryResponse(401)
     body, headers = _wire(item, payload, spans)
     request = urllib.request.Request(
-        item.endpoint, data=body, method="POST", headers=headers
+        item.endpoint, data=body, method="POST",
+        headers={key: value for key, value in headers.items() if key != "Authorization"}
     )
+    request.add_unredirected_header("Authorization", headers["Authorization"])
     try:
         with urllib.request.urlopen(request, timeout=POST_TIMEOUT_S) as response:
-            return int(response.status)
+            raw = response.read()
+            try:
+                parsed = json.loads(raw) if raw else {}
+            except (ValueError, UnicodeDecodeError):
+                parsed = None
+            return DeliveryResponse(int(response.status), parsed)
     except urllib.error.HTTPError as exc:
-        return int(exc.code)
+        return DeliveryResponse(int(exc.code))
     except (urllib.error.URLError, TimeoutError, OSError):
-        return NETWORK_ERROR
+        return DeliveryResponse(NETWORK_ERROR)
 
 
 # ---------- the journal (`[IMMUT]`; journal.py owns the append + audit) -------
@@ -204,7 +227,7 @@ def post_to_sink(
 
 def _delete_item(outbox: Outbox, item: OutboxItem) -> None:
     """Remove a delivered item — both files; already gone is success."""
-    for name in (outbox.path(item.run_id), outbox.meta_path(item.run_id)):
+    for name in (outbox.path(item.delivery_id), outbox.meta_path(item.delivery_id)):
         try:
             name.unlink()
         except FileNotFoundError:
@@ -263,17 +286,27 @@ def _flush_item(
     # `events.py`'s 401-not-404 gate decides per flush pass whether the
     # harness route exists. Until it flips, a harness item is deferred: no
     # attempt burned, and the outbox keeps the exporter's queue alive.
-    if not sink_ready(sink):
+    if not item.org_id and not sink_ready(sink):
         return "deferred"
 
-    payload = outbox.load_payload(item.run_id)
+    payload = outbox.load_payload(item.delivery_id)
     if payload is None:
         return "deferred"  # not a complete item in the worklist anyway
 
     # SC-008: re-validate at flush time, the last local choke point before the
     # wire. Nothing unvalidated egresses — and a payload that no longer passes
     # is a client bug retrying cannot fix, so it dead-letters immediately.
-    violations = validate_payload(payload)
+    if item.org_id:
+        from dkify.run_sync import content_hash
+        expected = payload.get("run") if item.kind == "harness-events" else payload
+        violations = _validate(payload, sync_schema(), "envelope") if item.kind == "harness-events" else _validate(payload, run_projection_schema())
+        try:
+            if content_hash(expected) != item.content_hash:
+                violations.append("queued content hash mismatch")
+        except (ValueError, TypeError):
+            violations.append("queued content cannot be canonicalized")
+    else:
+        violations = validate_payload(payload)
     if violations:
         _dead_letter(
             outbox,
@@ -284,11 +317,41 @@ def _flush_item(
 
     # The projected trace (T007): root `dk.run` + one `dk.gate` per gate.
     # `remote_hash` comes from the sidecar — the raw remote never appears here.
-    spans = spans_from_run(payload, remote_hash=item.remote_hash)
-    status = transport(item, payload, spans)
+    projected = payload.get("run", payload)
+    spans = spans_from_run(projected, remote_hash=item.remote_hash)
+    try:
+        response = transport(item, payload, spans)
+    except (ValueError, OSError):
+        response = DeliveryResponse(0)
+    status = response.status if isinstance(response, DeliveryResponse) else response
+    if item.org_id:
+        if item.kind == "harness-events":
+            acknowledged = isinstance(response, DeliveryResponse) and status in (200, 201) and valid_receipt(response.body, payload)
+        else:
+            partial = response.body.get("partialSuccess", {}) if isinstance(response, DeliveryResponse) and isinstance(response.body, dict) else None
+            acknowledged = (isinstance(response, DeliveryResponse) and status == 200
+                            and isinstance(response.body, dict) and set(response.body) <= {"partialSuccess"}
+                            and isinstance(partial, dict) and str(partial.get("rejectedSpans", 0)) == "0")
+    else:
+        acknowledged = _delivered(status)  # compatibility for old injected transports; real transport refuses unbound items
 
-    if _delivered(status):
-        journal.append(root, item, journal.canonical_bytes(payload), status, at)
+    if acknowledged:
+        if item.org_id:
+            if item.kind == "otlp-send":
+                from dkify.telemetry.otlp import encode
+                sent_bytes = json.dumps(encode(spans), allow_nan=False).encode("utf-8")
+            else:
+                sent_bytes = journal.canonical_bytes(payload)
+        else:
+            sent_bytes = journal.canonical_bytes(payload)
+        receipt = None
+        if item.org_id and isinstance(response, DeliveryResponse):
+            if item.kind == "harness-events":
+                fields = ("schema", "id", "mutation_id", "run_id", "content_hash", "stored", "replayed")
+                receipt = {key: response.body[key] for key in fields}
+            else:
+                receipt = {"accepted": True, "rejected_spans": 0}
+        journal.append(root, item, sent_bytes, status, at, receipt=receipt)
         _delete_item(outbox, item)
         _status_line(
             f"telemetry: delivered run {item.run_id} ({item.kind}, http {status})",
@@ -324,12 +387,13 @@ def _flush_item(
 # ---------- the loop ----------
 
 
-def flush(
+def _flush(
     project_root: Path | str,
     *,
     now: datetime | None = None,
     transport: Transport | None = None,
     harness_probe: Callable[[Path], bool] | None = None,
+    capability_probe: Callable[[Path, OutboxItem], bool] | None = None,
     quiet: bool = False,
 ) -> FlushResult:
     """Deliver every due outbox item, then report what happened.
@@ -379,10 +443,75 @@ def flush(
             probed = True
         return harness_ready_value
 
+    capability_results = {}
     for item in outbox.due(at):
+        if item.org_id:
+            block = consent.telemetry_config(root)
+            sink = _KIND_SINK[item.kind]
+            configured_endpoint = str((block.get(sink) or {}).get("endpoint") or "").rstrip('/')
+            if (block.get("org_id") != item.org_id or str(block.get("profile") or "default") != item.profile
+                    or configured_endpoint != item.api_base or not consent.enabled(root, sink=sink)):
+                result.deferred += 1
+                continue
+            if item.kind == "harness-events":
+                binding = (item.org_id, item.profile, item.api_base)
+                if binding not in capability_results:
+                    capability_results[binding] = (capability_probe or capabilities_ready)(root, item)
+                if not capability_results[binding]:
+                    result.deferred += 1
+                    continue
+        elif transport is None:
+            result.deferred += 1
+            _status_line("telemetry: legacy unbound delivery retained; re-export from its original org/profile", quiet=quiet)
+            continue
         result.record(
             _flush_item(
                 outbox, root, item, at, transport=use, sink_ready=sink_ready, quiet=quiet
             )
         )
     return result
+
+
+def capabilities_ready(root: Path, item: OutboxItem) -> bool:
+    from urllib.parse import quote
+    from dkify.telemetry import probes
+    authorization = _authorization(item)
+    status, body = 0, None
+    if authorization:
+        request = urllib.request.Request(f"{item.api_base}/orgs/{quote(item.org_id, safe='')}/capabilities",
+                  headers={"User-Agent": f"dkify/{__version__}"})
+        request.add_unredirected_header("Authorization", authorization)
+        try:
+            with urllib.request.urlopen(request, timeout=POST_TIMEOUT_S) as response:
+                status = response.status
+                body = json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+        except (OSError, ValueError):
+            pass
+    ready = (status == 200 and isinstance(body, dict) and body.get("schema") == "dk.capabilities.v1"
+             and body.get("orgId") == item.org_id and isinstance(body.get("schemas"), list)
+             and "dk.run.sync.v1" in body["schemas"]
+             and isinstance(body.get("capabilities"), dict) and body["capabilities"].get("runSync") is True)
+    probes.record(root, org_id=item.org_id, endpoint=item.api_base, status=status, ready=ready,
+                  detail="compatible" if ready else "credentials or compatible runSync capability unavailable")
+    return ready
+
+
+def flush(project_root: Path | str, **kwargs) -> FlushResult:
+    """Serialize journal/deletion and replay within one project. [NOLOG]"""
+    if consent.kill_switch_on():
+        return FlushResult()
+    import fcntl
+    root = Path(project_root)
+    lock_path = root / ".dk" / "telemetry" / "flush.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return FlushResult()
+        try:
+            return _flush(root, **kwargs)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)

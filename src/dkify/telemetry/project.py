@@ -46,9 +46,9 @@ def _project_tokens(tokens: Mapping[str, Any]) -> dict[str, Any]:
     three keeps a record that carried a stray key schema-valid.
     """
     return {
-        "prompt": tokens.get("prompt", 0),
-        "completion": tokens.get("completion", 0),
-        "thinking": tokens.get("thinking", 0),
+        "prompt": tokens.get("prompt"),
+        "completion": tokens.get("completion"),
+        "thinking": tokens.get("thinking"),
     }
 
 
