@@ -102,7 +102,7 @@ class Ledger:
 
     # ---------- writing ----------
 
-    def save(self, run: Run) -> Path:
+    def save(self, run: Run, *, export: bool = True) -> Path:
         self._save_sqlite(run)
         path = self.run_path(run.run_id)
         try:
@@ -111,7 +111,7 @@ class Ledger:
         except OSError:
             # SQLite committed. A failed compatible export cannot undo that receipt.
             sys.stderr.write("ledger: SQLite saved; JSON archive export failed; regenerate the archive\n")
-        if run.ended_at is not None:
+        if export and run.ended_at is not None:
             self._export_telemetry(run)
         return path
 

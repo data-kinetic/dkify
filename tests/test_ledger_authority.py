@@ -40,3 +40,34 @@ def test_recovery_reports_conflicts_and_only_imports_missing(tmp_path):
     assert report["imported"] == ["y"]
     assert ledger.load("x")["outcome"] == "blocked"
     assert ledger.recover_archive(apply=True)["imported"] == []
+
+
+def test_save_can_defer_delivery_after_durable_acknowledgement(tmp_path, monkeypatch):
+    from dkify.ledger import utc_now
+    ledger = Ledger(tmp_path)
+    monkeypatch.setattr(ledger, "_export_telemetry", lambda *a: pytest.fail("unexpected detached export"))
+    ledger.save(Run("deferred-delivery", "dk.verify", outcome="done", ended_at=utc_now()), export=False)
+    assert ledger.load("deferred-delivery")["outcome"] == "done"
+    assert ledger.run_path("deferred-delivery").exists()
+
+
+def test_store_reads_never_reimport_conflicting_archive_and_recovery_is_explicit(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    from dkify.cli import app
+    monkeypatch.chdir(tmp_path)
+    ledger = Ledger(tmp_path)
+    ledger.save(Run("x", "dk.implement", outcome="blocked"))
+    ledger.run_path("x").write_text(json.dumps(Run("x", "dk.implement", outcome="done").to_dict()))
+    archive = ledger.run_path("y")
+    archive.parent.mkdir(parents=True)
+    archive.write_text(json.dumps(Run("y", "dk.implement").to_dict()))
+    runner = CliRunner()
+    assert runner.invoke(app, ["store", "status"]).exit_code == 0
+    assert ledger.load("x")["outcome"] == "blocked"
+    report = runner.invoke(app, ["store", "recover", "--json"])
+    assert report.exit_code == 1
+    assert json.loads(report.output)["missing"] == ["y"]
+    applied = runner.invoke(app, ["store", "recover", "--apply", "--json"])
+    assert applied.exit_code == 1  # conflict remains an explicit operator decision
+    assert json.loads(applied.output)["imported"] == ["y"]
+    assert ledger.load("x")["outcome"] == "blocked"
