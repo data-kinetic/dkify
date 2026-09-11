@@ -106,3 +106,14 @@ the real 18 (conductor+implement across the seven agents).
 **Root cause**: Carbon's edge treats Python's default urllib User-Agent as a banned client. The token was fine. An earlier "health ok" from a save script was a false pass: it treated any HTTP 200 as success without requiring a JSON mesh body (`content-type: text/event-stream`).
 **Lesson**: Send `User-Agent: dkify/<version>` on HttpBackend (do not keep Python-urllib). Health checks must require a JSON body, not just status 200. Verify `auth status` with the venv binary after a local fix — PATH `dkify` will not have it.
 **Tags**: auth, urllib, user-agent, carbon, clerk, 401
+
+## 2026-09-10 — User-facing auth docs described the retired API-key prompt flow after OAuth shipped
+
+**Context**: Consistency review of the dkify repo surfaced that `README.md` and `docs/user-guide/auth.md` still described `dkify auth login` as "prompts for the token" / "a Clerk API key".
+
+**What happened**: The CLI had shipped OAuth-first in v2.0.1 (`3c1f501` browser sign-in — authorization code + PKCE, refresh lifecycle, revoke-on-logout), but both user-facing docs still told readers the login was an interactive API-key prompt, that `logout` does not revoke, and that an API key is "the right shape for a CLI". Docs and shipped behavior told opposite stories about the most-used credential path.
+
+**Root cause**: The docs were written for the pre-#88 flow and were never reviewed when the OAuth change landed — nothing in the change forced a doc sweep, and the old text was plausible enough to read past.
+
+**Lesson**: When a CLI's auth shape changes (login mode, logout semantics, env-var precedence), sweep every user-facing doc in the same PR: README, docs/user-guide/*, and the dk.mesh template. Cross-check docs against `src/` behaviors (`_login_browser` vs `_login_api_key`, revoke-on-logout, the `DK_API_TOKEN` footgun warning) rather than against memory. The shipped `--help` text was already correct — it is the cheapest source of truth for a rewrite.
+**Tags**: docs, auth, oauth, api-key, consistency, dogfood

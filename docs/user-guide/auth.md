@@ -9,16 +9,39 @@ things that leave your machine: the **hosted mesh** and **telemetry**.
 dkify auth login
 ```
 
-It prompts for the token rather than taking it as an argument, because an argument lands
-in your shell history and in the process list, where anyone on the box can read it. If
-you need it non-interactive, `--token` exists and you should expect it to be recorded.
+Opens your **browser** by default — an OAuth 2.0 authorization-code flow with PKCE
+against Clerk. A loopback listener receives the callback, exchanges the code for a token
+set, and stores it. The token set carries an expiry and a refresh token.
+
+Headless? Pass an **org API key** instead:
 
 ```bash
-dkify auth login --org org_xxxxx --api-base https://api.datakinetic.com
+dkify auth login --api-key --api-base https://api.datakinetic.com
 ```
 
-**The credential is verified before it is stored.** A token that is saved and then turns
-out not to work sends you looking at your mesh config instead of at your token.
+`--token` is an alias that implies `--api-key` for scripted use. The API-key path is the
+CI story, not the default: an org API key has no lifetime and cannot refresh or revoke,
+so it should never be what a human signs in with.
+
+## The organization id
+
+You rarely pass one. `login` resolves it in this order, and prints which rung answered:
+
+| | source | when it applies |
+|---|---|---|
+| 1 | `--org` | an explicit instruction outranks anything inferred |
+| 2 | `DK_ORG_ID` | CI, which can now supply a token *and* the org it belongs to |
+| 3 | the last login on this machine | the common case — you answered once already |
+| 4 | the `org_id` claim from `/oauth/userinfo` | a new machine, via the `user:org:read` grant |
+| 5 | a prompt | nothing above had an answer, so the question is a real one |
+
+Rung 3 outranks rung 4 deliberately: the stored value is the one your mesh already works
+against, and predictability for a returning user beats the issuer's idea of their currently
+active organization. `--org` overrides both when you genuinely mean to switch.
+
+This used to be an unconditional prompt on both paths, which made `login` impossible to run
+unattended and — on the browser path — stopped to ask *after* the token exchange had already
+succeeded.
 
 ## Where it is stored
 
@@ -42,6 +65,9 @@ boundary — it is a default.
 }
 ```
 
+An OAuth sign-in additionally stores refresh material under an `oauth.default` key in the
+same file, so the token can be refreshed at the point of use and revoked on logout.
+
 ## Checking it
 
 ```bash
@@ -49,8 +75,8 @@ dkify auth status
 ```
 
 Prints the org, the API base, the subject, the expiry, and the **last four characters**
-of the token — never the token. The usual reason to run this is to paste the output into
-a bug report.
+of the token — never the token, and never the refresh token. The usual reason to run this
+is to paste the output into a bug report.
 
 It then calls the API and reports what came back, so `status` answers "is this credential
 still good?" rather than only "is there a file?".
@@ -76,14 +102,19 @@ have to disturb your own login.
   run: dkify mesh publish --notes "built ${{ github.sha }}"
 ```
 
+**Footgun warning:** because env beats the stored profile, a stray `DK_API_TOKEN` in your
+environment silently overrides whatever you signed in with. `dkify auth login` prints a
+warning when it detects this, so a mismatch is visible at sign-in time rather than as a
+mysterious 403 later.
+
 ## Getting a token
 
-A **Clerk API key** for the organization, from the Carbon dashboard. A Clerk session token
-works too and is what the browser holds, but it expires quickly — an API key is the right
-shape for a CLI.
+For the **OAuth path** (humans): nothing to fetch — `dkify auth login` opens the browser
+and you authenticate with your Data Kinetic identity in Clerk.
 
-The API documents both: *"Clerk session token, or a Clerk API key for headless callers"*
-(`api.datakinetic.com/docs`).
+For the **API-key path** (CI/headless): a Clerk API key for the organization, from the
+Carbon dashboard. The API supports both: *"Clerk session token, or a Clerk API key for
+headless callers"* (`api.datakinetic.com/docs`).
 
 ## Logging out
 
@@ -91,8 +122,10 @@ The API documents both: *"Clerk session token, or a Clerk API key for headless c
 dkify auth logout
 ```
 
-Removes the profile from `~/.dk/credentials.json`. It does not revoke the token — do that
-in Clerk if it has been exposed.
+Revokes the token at the issuer (when it was an OAuth sign-in) and removes the profile
+from `~/.dk/credentials.json`. Pass `--no-revoke` to delete only the local copy — for
+example when the issuer is unreachable. The local file is deleted whether or not the
+revoke succeeded.
 
 ## Profiles
 

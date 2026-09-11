@@ -159,24 +159,41 @@ default**, egresses only under explicit consent, and neither sink is live yet
 [docs/tech/telemetry.md](docs/tech/telemetry.md) and the quickstart usage below.)
 
 ```bash
-dkify auth login --org org_...   # prompts for the token; verifies it before storing
+dkify auth login                 # opens the browser — OAuth authorization code + PKCE
 dkify auth status                # org, subject, expiry — never the token itself
-dkify auth logout                # forget it
+dkify auth logout                # revokes at the issuer and forgets the local copy
 ```
 
-The token is a **Clerk API key**, org-scoped. It is prompted for rather than passed as an
-argument by default, because an argument lands in your shell history and in the process
-list where anyone on the box can read it. `--token` exists for scripted use; prefer the
-prompt. `--api-base` defaults to `https://api.datakinetic.com` and only needs setting
-against a different carbon deployment.
+`auth login` is an **OAuth browser flow** against Clerk by default: it starts a loopback
+listener, opens your browser, and exchanges the authorization code (PKCE) for a token set
+that carries a refresh token and an expiry. That is the right shape for humans — the token
+refreshes at the point of use and can be revoked.
+
+For CI and other headless callers, pass an org API key instead:
+
+```bash
+dkify auth login --api-key       # paste an API key (or --token, which implies it)
+```
+
+An org API key has no lifetime and cannot refresh or revoke, so it is the CI-only path —
+never the default. `--api-base` defaults to `https://api.datakinetic.com` and only needs
+setting against a different carbon deployment.
+
+**`--org` is optional.** Login resolves the organization itself: `--org`, then `DK_ORG_ID`,
+then what your last login settled on, then the `org_id` claim Clerk returns for the
+`user:org:read` grant. It asks only on a machine where none of those exist, and it names
+which one it used. Pass `--org` to override the lot — for a second organization, say.
 
 Stored at `~/.dk/credentials.json`, mode `0600`. **Never inside a repository**: everything
 under `.dk/` is designed to be committed, and a token there is one `git add -A` from being
-published.
+published. The OAuth refresh material is kept in a separate `oauth.*` namespace in the same
+file, and `auth status` never prints a token or refresh token.
 
 For CI, `DK_API_TOKEN` / `DK_ORG_ID` / `DK_API_BASE` beat the stored profile, so a job
-never needs a login flow. `--profile` keeps more than one identity on the same machine.
-Full detail in [docs/user-guide/auth.md](docs/user-guide/auth.md).
+never needs a login flow. Beware: if `DK_API_TOKEN` is set, it silently overrides whatever
+you just signed in with — `auth login` warns when it detects this. `--profile` keeps more
+than one identity on the same machine. Full detail in
+[docs/user-guide/auth.md](docs/user-guide/auth.md).
 
 ### Pointing a project at the hosted mesh
 
