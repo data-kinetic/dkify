@@ -140,3 +140,12 @@ the real 18 (conductor+implement across the seven agents).
 **Lesson**: Golden fixtures must cross the actual language boundary using JCS. Receipt acceptance, journal byte hashes and audit rendering must use the same sink encoding. Tests create records through the authoritative store; an archive is not an execution result. Capture organization, profile, endpoint and comparison base before the first send, and never replace them while replaying a lost response.
 
 **Tags**: contracts, jcs, sqlite, telemetry, receipts, idempotency, migration, audit
+## 2026-09-11 — Composed execution must export only final verification evidence
+
+**Context**: One worker now executes pinned tasks locally, through E2B, and through the authenticated ARC protocol.
+
+**What happened**: Task publication used `sha256:<hex>` artifact digests while the first worker expected bare hex. Separately, `run_headless` exported `done` before implement's gates, reviewer, commit and hosted artifact publication finished. A later gate failure would then conflict with the immutable terminal record already delivered to Carbon.
+
+**Lesson**: Load task publication's canonical schema instead of rebuilding a similar shape. Composed invocations suppress intermediate terminal exports, retain their local evidence, and export once after verification and returned-artifact validation. Cross-provider tests must launch a real child process, execute a gate, check the committed diff and decode returned artifact bytes; a simulated provider success is insufficient evidence.
+
+**Tags**: execution, schemas, receipts, gates, telemetry, sqlite, verify-before-done

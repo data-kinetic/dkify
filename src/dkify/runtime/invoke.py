@@ -48,6 +48,7 @@ def build(
     result_schema: dict | None = None,
     run_id: str | None = None,
     parent_run_id: str | None = None,
+    run_context: dict | None = None,
 ) -> tuple[InvocationSpec, ArgvSpec, Run]:
     """Everything needed to run, without running it.
 
@@ -102,6 +103,8 @@ def build(
         started_at=utc_now(),
         worktree=worktree.name if worktree else None,
     )
+    if run_context:
+        apply_run_context(run, run_context)
     return spec, argv, run
 
 
@@ -111,6 +114,7 @@ def run_headless(
     *,
     project_root: Path,
     writes: tuple[str, ...] = (),
+    finalize_export: bool = True,
     **kwargs,
 ) -> Completed:
     """Build, run, read the result, and close the ledger record.
@@ -137,7 +141,7 @@ def run_headless(
     )
 
     ledger = Ledger(project_root)
-    ledger.save(run)
+    ledger.save(run, export=finalize_export)
 
     integration = INTEGRATIONS[agent]()
 
@@ -169,7 +173,7 @@ def run_headless(
             run.outcome = "model_error"
             run.error = f"{integration.cli_binary} is not on PATH"
             run.ended_at = utc_now()
-            ledger.save(run)
+            ledger.save(run, export=finalize_export)
             tx.event("exception", error=run.error)
             return Completed(run=run, result=Result(run_id=run.run_id, command=command), argv=argv.argv)
 
@@ -191,7 +195,7 @@ def run_headless(
         run.cost_actual_usd = envelope.total_cost_usd
         run.session_token = envelope.session_id
         run.result_channel = result.channel
-        run.result = {"outcome": result.outcome, "summary": result.summary,
+        run.result = {**run.result, "outcome": result.outcome, "summary": result.summary,
                        "artifacts": [a.path for a in result.artifacts]}
         run.files_touched = [a.path for a in result.artifacts]
         # G2: the agent's blockers reach the record only if we copy them — `run` was
@@ -209,6 +213,15 @@ def run_headless(
             run.error = (stderr or "").strip()[:2000] or f"exit {rc}"
 
         tx.event("run_end", outcome=run.outcome, exit_code=rc, channel=result.channel)
-        ledger.save(run)
+        ledger.save(run, export=finalize_export)
 
     return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr)
+
+
+def apply_run_context(run: Run, context: dict) -> None:
+    """Bind dispatch lineage before first persistence; only known identity fields apply."""
+    for field in ("repository_id", "workspace_id", "agent_session_id", "source_revision", "attempt", "parent_run_id", "kind"):
+        if hasattr(run, field) and field in context:
+            setattr(run, field, context[field])
+    run.result = {**run.result, "execution": dict(context.get("execution") or {}),
+                  "dispatch": {key: context[key] for key in ("repository_id", "workspace_id", "agent_session_id", "source_revision", "attempt", "parent_run_id", "kind") if key in context}}

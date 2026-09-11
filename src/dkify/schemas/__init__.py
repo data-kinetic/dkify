@@ -309,8 +309,14 @@ def triage_schema() -> dict:
     return JSON_SCHEMA
 
 
+from dkify.execution.contract import event_schema, request_schema, result_schema
+
+
 EXPORTS = {
     "dk.run.sync.v1": lambda: __import__("dkify.run_sync", fromlist=["sync_schema"]).sync_schema(),
+    "dk.execution.v1": request_schema,
+    "dk.execution.event.v1": event_schema,
+    "dk.execution.result.v1": result_schema,
     "dk.reviewer.v1": reviewer_schema,
     "dk.triage.v1": triage_schema,
     "dk.pack.v1": pack_schema,
