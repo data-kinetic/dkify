@@ -43,7 +43,7 @@ console = Console()
 #: with no `version` at all predates even that and is treated the same way.
 FIRST_DKIFY_MAJOR = 1
 
-SOURCES = ("dk-cli",)
+SOURCES = ("tumeke-tools", "dk-cli")
 
 
 def _major(version: str) -> int:
@@ -80,7 +80,7 @@ def migrate_command(
     source: str = typer.Option(
         "dk-cli",
         "--from",
-        help=f"What this project was scaffolded by. One of: {', '.join(SOURCES)}.",
+        help=f"Python scaffold source (dk-cli is the historical tumeke-tools alias). One of: {', '.join(SOURCES)}.",
     ),
     profile: str = typer.Option(
         "",

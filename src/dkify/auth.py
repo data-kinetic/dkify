@@ -69,6 +69,7 @@ class Credential:
     label: str = ""
     expires_at: datetime | None = None
     source: str = "profile"        # profile | env
+    storage: str = "file"
 
     @property
     def expired(self) -> bool:
@@ -83,6 +84,7 @@ class Credential:
             "label": self.label,
             "expires_at": self.expires_at.isoformat() if self.expires_at else None,
             "source": self.source,
+            "storage": self.storage,
             "token": f"…{self.token[-4:]}" if len(self.token) > 8 else "set",
         }
 
@@ -124,14 +126,18 @@ class OAuthState:
 
 
 def _read_file() -> dict:
-    path = credentials_path()
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    from dkify.credential_store import read
+    return read(credentials_path())
+
+
+def _write_store(data: dict) -> None:
+    from dkify.credential_store import write
+    write(credentials_path(), data)
+
+
+def storage_provenance() -> dict:
+    from dkify.credential_store import provenance
+    return provenance(credentials_path())
 
 
 def load(profile: str = "default") -> Credential | None:
@@ -141,7 +147,7 @@ def load(profile: str = "default") -> Credential | None:
     does not have to disturb the developer's own login.
     """
     token = os.environ.get("DK_API_TOKEN")
-    if token:
+    if token and profile == os.environ.get("DK_PROFILE", "default"):
         return Credential(
             org_id=os.environ.get("DK_ORG_ID", ""),
             token=token,
@@ -149,6 +155,7 @@ def load(profile: str = "default") -> Credential | None:
             subject=os.environ.get("DK_SUBJECT", ""),
             label="environment",
             source="env",
+            storage="env",
         )
 
     entry = (_read_file().get("profiles") or {}).get(profile)
@@ -159,6 +166,8 @@ def load(profile: str = "default") -> Credential | None:
     if expires:
         try:
             parsed = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=UTC)
         except ValueError:
             parsed = None
     return Credential(
@@ -169,6 +178,7 @@ def load(profile: str = "default") -> Credential | None:
         label=str(entry.get("label", "")),
         expires_at=parsed,
         source=str(entry.get("source") or "profile"),
+        storage=storage_provenance()["kind"],
     )
 
 
@@ -276,7 +286,7 @@ def save(credential: Credential, profile: str = "default") -> Path:
     data.setdefault("version", 1)
     profiles = data.setdefault("profiles", {})
     profiles[profile] = _profile_entry(credential)
-    _write_secure(path, json.dumps(data, indent=2) + "\n")
+    _write_store(data)
     return path
 
 
@@ -291,7 +301,7 @@ def _profile_entry(credential: Credential) -> dict:
     return {
         "org_id": credential.org_id,
         "token": credential.token,
-        "api_base": credential.api_base,
+        "api_base": normalize_api_base(credential.api_base),
         "subject": credential.subject,
         "label": credential.label,
         "expires_at": credential.expires_at.isoformat() if credential.expires_at else None,
@@ -313,12 +323,15 @@ def forget(profile: str = "default") -> bool:
     if not had_profile and not had_oauth:
         return False
     profiles.pop(profile, None)
+    legacy = ((data.get("legacy") or {}).get("typescript-dk-cli") or {}).get(profile)
+    if isinstance(legacy, dict):
+        legacy.pop("auth", None)
     # The refresh token outlives the access token, so leaving it behind would mean a
     # logout that did not log anything out.
     oauth_ns.pop(profile, None)
     if oauth_ns or OAUTH_NAMESPACE in data:
         data[OAUTH_NAMESPACE] = oauth_ns
-    _write_secure(credentials_path(), json.dumps(data, indent=2) + "\n")
+    _write_store(data)
     return True
 
 
@@ -367,7 +380,7 @@ def save_oauth(credential: Credential, state: OAuthState, profile: str = "defaul
         "issuer": state.issuer,
         "scopes": list(state.scopes),
     }
-    _write_secure(path, json.dumps(data, indent=2) + "\n")
+    _write_store(data)
     return path
 
 
@@ -468,3 +481,29 @@ def token_shaped(text: str) -> bool:
             text,
         )
     )
+
+
+def normalize_api_base(value: str) -> str:
+    """Normalize one explicit destination, excluding credentials and URL suffix tricks."""
+    from urllib.parse import urlsplit
+    from dkify.credential_store import CredentialStoreError
+    parsed = urlsplit(value)
+    if (parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.username or parsed.password
+            or parsed.query or parsed.fragment
+            or (parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"))):
+        raise CredentialStoreError("API destination requires HTTPS or loopback HTTP without URL credentials")
+    return value.rstrip("/")
+
+
+def bound_credential(*, profile: str, org_id: str, api_base: str) -> Credential:
+    """Resolve and refresh only the requested profile, then enforce exact destination identity."""
+    from dkify.credential_store import CredentialStoreError
+    endpoint = normalize_api_base(api_base)
+    credential = active_credential(profile)
+    if credential is None:
+        raise CredentialStoreError("No credential in the selected profile")
+    if credential.org_id != org_id or normalize_api_base(credential.api_base) != endpoint:
+        raise CredentialStoreError("Selected profile does not match the requested organization and API destination")
+    if credential.expired:
+        raise CredentialStoreError("Selected credential is expired and could not be renewed")
+    return credential
