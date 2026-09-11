@@ -95,8 +95,22 @@ class _LiteralStr(str):
     """Marker so multi-line strings dump as a YAML `|` literal block."""
 
 
+class _PlainStr(str):
+    """Marker so short strings dump as quoted scalars, never bare.
+
+    A bare scalar like `- /dk.specify {{ arguments }}` (space + `{{ }}`) is parsed by
+    goose's recipe validator as an inline map, not a string: `activities[1]: invalid
+    type: map, expected a string`. Marking the activity strings forces a quoted scalar,
+    which is valid YAML and round-trips as the exact string.
+    """
+
+
 def _literal_representer(dumper: yaml.Dumper, data: _LiteralStr):
     return dumper.represent_scalar("tag:yaml.org,2002:str", str(data), style="|")
+
+
+def _plain_representer(dumper: yaml.Dumper, data: _PlainStr):
+    return dumper.represent_scalar("tag:yaml.org,2002:str", str(data), style="'")
 
 
 def _yaml_dump(data: dict) -> str:
@@ -106,6 +120,7 @@ def _yaml_dump(data: dict) -> str:
         pass
 
     _Dumper.add_representer(_LiteralStr, _literal_representer)
+    _Dumper.add_representer(_PlainStr, _plain_representer)
     return yaml.dump(data, Dumper=_Dumper, sort_keys=False, allow_unicode=True)
 
 
@@ -258,8 +273,8 @@ class GooseIntegration(AgentIntegration):
             # description as a message; the second is the invocation itself, so someone who
             # opened the recipe without knowing its arguments can see the shape.
             "activities": [
-                f"message: {description or command_name}",
-                f"/{command_name} {{{{ {ARGUMENTS_PARAM} }}}}",
+                _PlainStr(f"message: {description or command_name}"),
+                _PlainStr(f"/{command_name} {{{{ {ARGUMENTS_PARAM} }}}}"),
             ],
         }
         return _yaml_dump(recipe)

@@ -304,3 +304,115 @@ def cmd_logout(
         console.print("  [dim]Revoke it in the Clerk dashboard if that matters.[/dim]")
     elif state is not None and no_revoke:
         console.print("  [dim]--no-revoke: the issuer was not told[/dim]")
+
+
+# ──────────────────────────────────────────────────────────────── emitting a token
+
+GLADYS_URL = "https://gladys.datakinetic.com/mcp"
+
+
+@auth_app.command("token")
+def cmd_token(
+    profile: str = typer.Option("default", "--profile"),
+    quiet: bool = typer.Option(
+        False, "--quiet", "-q", help="Print nothing but the token, even on failure."
+    ),
+) -> None:
+    """Print the bearer token, and nothing else, so it can be piped.
+
+    THE ONE COMMAND HERE THAT DELIBERATELY EMITS A SECRET. Everything else in this module
+    is built not to: `status` shows four characters, `_saved` shows a path. That is the
+    right default, and it left people running
+    `jq -r '.profiles.default.token' ~/.dk/credentials.json` — reaching past the tool into
+    its storage, which is both undocumented and exactly the shape that breaks silently when
+    the file format changes.
+
+    So: one command, named for what it does, that writes the value to stdout and every
+    other word to stderr. `$(dkify auth token)` therefore captures the token alone, and the
+    value never lands in a terminal buffer or a shell history the way `echo $TOKEN` does.
+    """
+    credential = auth.active_credential(profile)
+    if credential is None or not credential.token:
+        if not quiet:
+            console.print(
+                "[red]No credential.[/red] Run [cyan]dkify auth login[/cyan].", style=None
+            )
+        raise typer.Exit(1)
+    # stdout gets the token; typer's console writes elsewhere. Redirection is the contract.
+    print(credential.token)
+
+
+# ───────────────────────────────────────────────────────────── configuring a client
+
+
+@auth_app.command("mcp")
+def cmd_mcp(
+    harness: str = typer.Argument(
+        ..., help="claude-code, cursor, vscode, goose, windsurf, zed, cline, continue, "
+                  "codex, claude-desktop, jetbrains"
+    ),
+    name: str = typer.Option("gladys", "--name", help="Server name in the client."),
+    url: str = typer.Option(GLADYS_URL, "--url"),
+    profile: str = typer.Option("default", "--profile"),
+    write: bool = typer.Option(
+        False, "--write", help="Write into the harness's config file instead of printing."
+    ),
+) -> None:
+    """Emit the MCP config block for a named harness.
+
+    The shapes differ in ways that fail SILENTLY: Windsurf wants `serverUrl` where the
+    others want `url`, Codex wants `mcp_servers` in TOML, Zed calls them `context_servers`
+    and launches a command. Every one of those mistakes makes the harness ignore the entry
+    and show no error — the server is simply absent and nothing says why.
+
+    Printing is the default. Writing edits a file this tool does not own, and a person who
+    has not seen the block yet cannot check it.
+    """
+    from dkify import harnesses
+
+    target = harnesses.resolve(harness)
+    if target is None:
+        console.print(f"[red]Unknown harness:[/red] {harness}")
+        console.print(f"  known: {', '.join(sorted(harnesses.HARNESSES))}")
+        raise typer.Exit(1)
+
+    credential = auth.active_credential(profile)
+    if credential is None or not credential.token:
+        console.print("[red]No credential.[/red] Run [cyan]dkify auth login[/cyan] first.")
+        raise typer.Exit(1)
+
+    block = target.render(name, url, credential.token)
+
+    if not write:
+        console.print(f"\n[bold]{target.label}[/bold]", highlight=False)
+        if target.path is not None:
+            console.print(f"  [dim]{target.path()}[/dim]")
+        console.print()
+        print(block)
+        if target.note:
+            console.print(f"\n  [yellow]note[/yellow] {target.note}\n")
+        return
+
+    if target.path is None:
+        console.print(
+            f"[yellow]{target.label} has no config file to write[/yellow] — it is "
+            "configured by command. Run the block above."
+        )
+        raise typer.Exit(1)
+
+    path = target.path()
+    if path.exists():
+        # Refusing is the whole point: these files hold OTHER servers, and a naive
+        # overwrite would delete them. Merging JSON blind is worse — it silently
+        # reformats a file someone hand-maintains.
+        console.print(
+            f"[yellow]{path} already exists.[/yellow] Not overwriting it.\n"
+            "  Paste the block from `dkify auth mcp "
+            f"{target.key}` into it yourself — it may hold other servers."
+        )
+        raise typer.Exit(1)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    auth._write_secure(path, block if block.endswith("\n") else block + "\n")
+    console.print(f"  [green]wrote[/green] {path}  [dim](mode 0600)[/dim]")
+    if target.note:
+        console.print(f"  [yellow]note[/yellow] {target.note}")
