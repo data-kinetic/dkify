@@ -111,6 +111,10 @@ def cmd_waves(
             console.print("[red]No wave plan: the dependency graph has a cycle.[/red]\n")
             _report_diagnostics(graph)
             raise typer.Exit(1)
+        if any(not n.attrs.get("done") for n in graph.of_type("task")
+               if feature is None or n.attrs.get("feature") == feature):
+            console.print("[yellow]Pending tasks have unresolved prerequisites; no executable wave.[/yellow]")
+            raise typer.Exit(1)
         console.print("[dim]Nothing to schedule — every task is done.[/dim]")
         return
 
@@ -257,3 +261,16 @@ def cmd_render(
         console.print(f"  wrote {out}")
     else:
         print(text)
+
+
+@graph_app.command("adopt")
+def cmd_adopt(feature: str = typer.Option(..., "--feature", "-f"),
+              clarify_evidence: str = typer.Option(None, "--clarify-evidence")) -> None:
+    """Explicitly adopt reviewed legacy spec, clarification, plan and tasks artifacts."""
+    from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+    try:
+        rid = certify_refinement(Path.cwd(), feature, clarify_evidence=clarify_evidence, adopted=True)
+    except RefinementRequired as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"Adopted {feature}: {rid}. Artifact changes require fresh refinement evidence.")

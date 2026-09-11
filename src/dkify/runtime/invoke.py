@@ -184,9 +184,9 @@ def run_headless(
         )
 
         run.ended_at = utc_now()
-        run.turns = envelope.turns or 0
+        run.turns = envelope.turns
         run.tokens = TokenUsage(
-            prompt=envelope.prompt_tokens or 0, completion=envelope.completion_tokens or 0
+            prompt=envelope.prompt_tokens, completion=envelope.completion_tokens
         )
         run.cost_actual_usd = envelope.total_cost_usd
         run.session_token = envelope.session_id
@@ -199,7 +199,7 @@ def run_headless(
         run.blockers = list(result.blockers)
         if run.outcome != "timeout":
             run.outcome = result.outcome if result.channel != "none" else (
-                "done" if rc == 0 else "model_error"
+                "no_result" if rc == 0 else "model_error"
             )
         if rc != 0 and run.outcome == "done":
             # A zero-result run that also exited non-zero is not a success, whatever the

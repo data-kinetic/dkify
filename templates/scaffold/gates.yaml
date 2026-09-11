@@ -3,11 +3,9 @@
 # Gates fail the run if the command exits non-zero. Failure triggers retry up
 # the escalation_chain (see distributor.yaml). All commands run from repo_root.
 #
-# This file's `gates:` block is consulted by `dkd run` (when the distributor is
-# enabled) AND by `dkify implement`/`dkify swarm` on the interactive path — those two
-# read only `gates:`. The `reviewer:` block below is distributor-only: it is read by
-# `dkd` on the distributed path and means nothing to `dkify implement`, which has no
-# reviewer (self- or otherwise) yet. (`--allow-self-review` is a `dkd` flag.)
+# Both dkify implement/swarm and dkd consult gates. Interactive review is opt-in:
+# set reviewer.schema: dk.reviewer.v1 and enabled: true, or pass --reviewer <agent>.
+# Legacy enabled: true without the schema marker does not activate this new pass.
 #
 # Customize per project: add/remove gates, swap commands for the project's
 # language. The defaults assume a Python project with ruff/mypy/pytest, but
@@ -68,14 +66,12 @@ gates:
   #   must_exit: 0
   #   timeout_s: 180
 
-# Reviewer pass — DISTRIBUTOR ONLY (see the header). `dkify implement` does not read
-# this block; it has no reviewer, self- or otherwise (tracked: data-kinetic/dkify#62).
-# The reviewer LLM (chosen via routes.by_task_kind.review in distributor.yaml)
-# reads the diff and emits a verdict. Reviewer family MUST differ from
-# implementer per [FAMLY] unless `--allow-self-review` (a `dkd` flag) is set.
+# Optional reviewer through an installed, configured headless agent. The default
+# selects a different agent from the implementer; explicit --reviewer never falls back.
+# --no-review disables the pass for one run. No model is called while disabled.
 reviewer:
-  enabled: true
+  schema: dk.reviewer.v1
+  enabled: false
   allow_self_review: false
-  # Inert today: not read by `dkd run` either (the distributor's reviewer uses its own
-  # prompt). dkify#62 either ships this template or drops the key.
-  prompt_template: ".dk/templates/reviewer-prompt.md"
+  timeout_s: 300
+  # agent: codex

@@ -137,7 +137,7 @@ def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
         # a property of the record (dry_run on the row), not of child-counting luck —
         # and a dry-run parent has no children today, so this is what makes a resumed
         # dry-run parent re-execute its phases instead of reading as done.
-        if row.get("outcome") in ("done", "blocked") and not row.get("dry_run"):
+        if row.get("outcome") == "done" and not row.get("dry_run"):
             out.add(row.get("command"))
     return out
 
@@ -287,7 +287,17 @@ def run_pipeline(
         if feature is None:
             feature = _feature_from(ledger, parent_id)
 
-        if outcome.status == "failed" and phase.on_fail == "abort":
+        if phase.command == "dk.tasks" and outcome.status == "done":
+            from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+            try:
+                if not feature:
+                    raise RefinementRequired("Task phase reported success without feature artifacts")
+                certify_refinement(project_root, feature, parent_run_id=parent_id)
+            except RefinementRequired as exc:
+                outcome.status = "blocked"
+                outcome.detail = str(exc)
+
+        if outcome.status == "blocked" or (outcome.status == "failed" and phase.on_fail == "abort"):
             break
 
     # Close the parent. Written last AND at start, so a killed pipeline still has a row
@@ -304,7 +314,8 @@ def run_pipeline(
         started_at=utc_now() if not parent_record.get("started_at") else None,
         ended_at=utc_now(),
         dry_run=dry_run,
-        outcome="done" if all(o.status in ("done", "skipped", "blocked") for o in outcomes) else "blocked",
+        outcome="done" if all(o.status in ("done", "skipped") for o in outcomes) else "blocked",
+        result=parent_record.get("result") or {},
     )
     if parent_record.get("started_at"):
         from datetime import datetime

@@ -456,3 +456,13 @@ def test_resolved_blockers_are_still_recorded_for_a_done_task(tmp_path, monkeypa
     written = (tmp_path / ".dk" / "specs" / feature / "memory" / "blockers.md").read_text()
     assert "B004" in written and "Resolved" in written
     assert "{" not in written
+
+
+def test_silent_zero_exit_is_no_result_and_unknown_measurements_stay_unknown(project, monkeypatch):
+    stub = _stub_agent(project, "pass\n")
+    monkeypatch.setattr(INTEGRATIONS["claude"], "cli_binary", property(lambda self: str(stub)))
+    completed = run_headless("claude", "dk.plan", project_root=project)
+    assert completed.run.outcome == "no_result"
+    assert completed.run.tokens.prompt is None
+    assert completed.run.tokens.completion is None
+    assert completed.run.turns is None

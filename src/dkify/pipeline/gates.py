@@ -13,6 +13,7 @@ the interactive path read this file, and `/dk.implement`'s entire verification w
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -25,6 +26,10 @@ import yaml
 from dkify.ledger.schema import GateResult
 
 GATES_REL = ".dk/gates.yaml"
+
+
+class GateConfigError(RuntimeError):
+    """Invalid gate declarations must not silently become an ungated run."""
 
 
 @dataclass(frozen=True)
@@ -47,18 +52,24 @@ def load_gates(project_root: Path) -> list[GateSpec]:
         return []
     try:
         data = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError:
-        return []
+    except yaml.YAMLError as exc:
+        raise GateConfigError("Invalid YAML in .dk/gates.yaml; no task dispatched") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("gates") or [], list):
+        raise GateConfigError("gates must be a list in .dk/gates.yaml")
     out = []
     for row in data.get("gates") or []:
         if not isinstance(row, dict) or not row.get("name") or not row.get("command"):
-            continue
-        out.append(GateSpec(
-            name=str(row["name"]),
-            command=str(row["command"]),
-            must_exit=int(row.get("must_exit", 0)),
-            timeout_s=int(row.get("timeout_s", 120)),
-        ))
+            raise GateConfigError("Each gate needs a name and command")
+        if row["name"] in {g.name for g in out}:
+            raise GateConfigError("Gate names must be unique")
+        try:
+            gate = GateSpec(name=str(row["name"]), command=str(row["command"]),
+                            must_exit=int(row.get("must_exit", 0)), timeout_s=int(row.get("timeout_s", 120)))
+        except (ValueError, TypeError) as exc:
+            raise GateConfigError("Gate exit code and timeout must be integers") from exc
+        if gate.timeout_s <= 0:
+            raise GateConfigError("Gate timeout must be positive")
+        out.append(gate)
     return out
 
 
@@ -74,7 +85,7 @@ EXIT_NOT_FOUND = 127
 SETUP_RUNTIME_REMEDY = "bash .dk/scripts/bash/setup-runtime.sh"
 
 
-def preflight(gates: list[GateSpec], root: Path) -> list[str]:
+def preflight(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None = None) -> list[str]:
     """Gates whose tools cannot resolve, one remedy string each — BEFORE any dispatch.
 
     #63. A gate that cannot run is an environment fault, never a code fault. The engine
@@ -90,7 +101,8 @@ def preflight(gates: list[GateSpec], root: Path) -> list[str]:
 
     Returns [] when every gate can run.
     """
-    venv = root / ".dk" / ".venv"
+    environment = env if env is not None else os.environ
+    venv = Path(environment.get("DK_VENV") or root / ".dk" / ".venv")
     out: list[str] = []
     for gate in gates:
         cmd = gate.command
@@ -107,7 +119,7 @@ def preflight(gates: list[GateSpec], root: Path) -> list[str]:
             continue
         if tool is not None:
             in_venv = (venv / "bin" / tool).is_file() if venv.is_dir() else False
-            if not in_venv and shutil.which(tool) is None:
+            if not in_venv and shutil.which(tool, path=environment.get("PATH")) is None:
                 out.append(
                     f"{gate.name}: tool '{tool}' is not installed — "
                     f"run `{SETUP_RUNTIME_REMEDY}`"
@@ -163,7 +175,7 @@ def run_all(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None = N
 
 
 def passed(gates: list[GateSpec], results: list[GateResult]) -> bool:
-    by_name = {g.name: g for g in gates}
-    if len(results) < len(gates):
-        return False
-    return all(r.exit_code == by_name[r.name].must_exit for r in results if r.name in by_name)
+    return len(gates) == len(results) and all(
+        result.name == gate.name and result.exit_code == gate.must_exit
+        for gate, result in zip(gates, results)
+    )
