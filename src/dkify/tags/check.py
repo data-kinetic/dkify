@@ -75,13 +75,19 @@ def run_check(
             pattern = re.compile(check.pattern)
         except re.error as exc:
             return CheckResult(**common, status="fail", message=f"bad pattern: {exc}")
+        # Matched line by line. A line may opt out of ONE tag by naming it —
+        # `# dk:allow NOLOG stdout is the contract` — so an exception is read where it
+        # is made, and an allowance for one constraint cannot quietly cover another.
+        # A blanket exclude would drop the whole file from the scope instead.
+        allow = re.compile(rf"dk:allow\s+{re.escape(tag.id)}\b")
         hits: list[str] = []
         for rel in files:
             try:
                 text = (root / rel).read_text(errors="ignore")
             except OSError:
                 continue
-            if pattern.search(text):
+            if any(pattern.search(line) and not allow.search(line)
+                   for line in text.splitlines()):
                 hits.append(rel)
         found = bool(hits)
         ok = (not found) if check.must == "absent" else found

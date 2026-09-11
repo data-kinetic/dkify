@@ -28,7 +28,12 @@ tags:
       exclude: ["**/tests/**", "**/*.test.*", "**/*_test.*"]
     enforce:
       - kind: grep
-        pattern: '(?i)(log|logger|console|print)\s*[\.\(][^)\n]*\b(api_key|apikey|secret|password|token|authorization|bearer)\b'
+        # A credential-shaped identifier used as a VALUE inside a log call: `print(token)`,
+        # `logger.info("k=%s", api_key)`, `console.log({ token })`, `headers["Authorization"]`.
+        # Prose is not a leak — `log.warn("Missing authorization token")` does not match —
+        # and `logging.` is named explicitly; the earlier `log` alone demanded `.` or `(`
+        # right after it and let Python's own logger through.
+        pattern: '(?i)\b(log|logger|logging|console|print)\b\s*[\.\(][^)\n]*(?:(?<!\w)(api_key|apikey|secret|password|token|authorization|bearer)\b\s*[\)\],}\.\[=+]|["''](api_key|apikey|secret|password|token|authorization|bearer)["'']\s*[\]\)])'
         must: absent
         message: "a credential-shaped identifier appears inside a log call"
     guidance: |

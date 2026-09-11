@@ -339,7 +339,7 @@ def cmd_token(
             )
         raise typer.Exit(1)
     # stdout gets the token; typer's console writes elsewhere. Redirection is the contract.
-    print(credential.token)
+    print(credential.token)  # dk:allow NOLOG stdout is the output; redirection is the contract
 
 
 # ───────────────────────────────────────────────────────────── configuring a client
