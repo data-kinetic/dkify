@@ -64,7 +64,11 @@ def _resolve_org(
 
 @auth_app.command("login")
 def cmd_login(
-    org: str = typer.Option(None, "--org", help="Clerk organization id (org_...)."),
+    org: str = typer.Option(
+        None, "--org",
+        help="Clerk organization id (org_...). Optional — resolved from DK_ORG_ID, your "
+             "last login, or Clerk. Pass it to override.",
+    ),
     api_base: str = typer.Option(auth.DEFAULT_API_BASE, "--api-base"),
     token: str = typer.Option(
         None, "--token",
