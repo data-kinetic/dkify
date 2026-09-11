@@ -114,6 +114,8 @@ def _validate(value: Any, schema: dict, path: str = "run") -> list[str]:
             else:
                 errors += _validate(item, props[key], f"{path}.{key}")
     if isinstance(value, list):
+        if not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", math.inf):
+            errors.append(f"{path}: array length out of bounds")
         for i, item in enumerate(value):
             errors += _validate(item, schema.get("items", {}), f"{path}[{i}]")
     if isinstance(value, str):
