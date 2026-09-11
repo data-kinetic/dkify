@@ -64,6 +64,8 @@ def _roster(overrides: list[str] | None) -> list[tuple[str, Path, str]]:
 
 def _gather(repos: list[tuple[str, Path, str]], *, offline: bool, alerts: bool) -> fleet.FleetState:
     state = fleet.FleetState()
+    from dkify.release_baseline import check
+    state.baseline_check = check(Path.cwd(), offline=offline)
     for name, path, slug in repos:
         repo = fleet.gather_repo(name, path, slug, fetch=not offline)
         if repo.exists and alerts and not offline:
@@ -287,4 +289,15 @@ def cmd_run(ctx: typer.Context, org: str = typer.Option(..., "--org"),
         raise typer.Exit(result.returncode)
     except (FleetSessionError, CredentialStoreError, OSError) as exc:
         console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+
+@fleet_app.command("baseline")
+def cmd_baseline(manifest: str = typer.Option(None, "--manifest", help="Accepted local file or configured published HTTPS URL."),
+                 offline: bool = typer.Option(False, "--offline")) -> None:
+    """Compare the installed source and version to a certified Carbon/dkify release baseline."""
+    from dkify.release_baseline import check
+    report = check(Path.cwd(), manifest, offline=offline)
+    console.print_json(data=report)
+    if report["status"] != "matched":
         raise typer.Exit(1)

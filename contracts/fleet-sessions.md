@@ -24,3 +24,25 @@ registering replacements. Requests without those IDs remain offline-capable.
 The context yields a session with `finish(state)` so typed worker failures remain
 failed even when a function returns normally. Lost heartbeats do not mask the
 worker's own result. Missing matching credentials leave liveness unconfirmed.
+
+## Accepted release comparison
+
+`dkify fleet baseline --manifest /path/to/accepted.json` compares this installed
+package's exact source SHA and version with the dkify source in a certified
+`dk.release-baseline.v1` manifest. `DK_RELEASE_BASELINE` or project
+`fleet.baseline_manifest` can configure a local file or published HTTPS URL.
+`--offline` requires a local file and never fetches the URL.
+
+Candidates, missing source/image/schema identities, blocked scenarios and missing
+acceptance evidence cannot become accepted targets. The client requires AT01
+through AT15 and any additional listed scenarios to pass. An unknown installed
+SHA or dirty editable source reports mismatch, even if the version string agrees.
+This checks an explicitly trusted manifest; publishing/approving that manifest is
+a separate release action. It does not promote production or modify installations.
+
+Release builds stamp `dkify/_build.json` with `{ "sha": "<actual full source SHA>",
+"version": "<package version>" }` before wheel/container packaging. Editable
+source installs read their actual Git SHA and working-tree status. Ordinary wheels
+without build provenance remain unconfirmed. Fleet watch reports the shared
+baseline comparison separately from its historical GitHub-main source diagnostic;
+being current with main is not release certification.
