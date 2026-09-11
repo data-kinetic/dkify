@@ -20,7 +20,7 @@ tags:
       exclude: ["**/tests/**"]
     enforce:
       - kind: grep
-        pattern: '(?i)(log|logger)\.\w+\([^)]*\b(api_key|token|secret)\b'
+        pattern: '(?i)\b(log|logger|logging|console|print)\b\s*[\.\(][^)\n]*(?:(?<!\w)(api_key|apikey|secret|password|token|authorization|bearer)\b\s*[\)\],}\.\[=+]|["''](api_key|apikey|secret|password|token|authorization|bearer)["'']\s*[\]\)])'
         must: absent
         message: "a credential-shaped identifier appears inside a log call"
     guidance: |
@@ -31,6 +31,17 @@ tags:
 
 `manual` is a placeholder carrying prose nobody has turned into a check yet. It reports
 **skip**, never pass, so migration debt stays countable.
+
+`grep` patterns are matched **line by line**. A line that is a deliberate exception names
+the tag it is excepting itself from, with the reason, on the same line:
+
+```python
+print(credential.token)  # dk:allow NOLOG stdout is the output; redirection is the contract
+```
+
+The marker names the tag, so an allowance for one constraint never covers another, and a
+reviewer reads the reason where the exception is made. Excluding the file from the scope
+would drop everything else in it from the check.
 
 Globs span directory boundaries the way the idiom means everywhere else: `src/**/*.py`
 matches `src/a.py` *and* `src/deep/b.py`. `fnmatch` gets both of those wrong, and a scope

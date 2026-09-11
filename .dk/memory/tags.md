@@ -112,3 +112,37 @@ fix(auth): remove localStorage token cache [NCMPL]
 3. Write the CI check first — enforcement before usage
 4. Add to Active Tags above
 5. Run `dkify context refresh` to propagate
+
+<!-- dk:generated:begin — edited by dkify; your notes outside this block are preserved -->
+
+# Principle Tags
+
+Generated from `.dk/tags.yaml`. Edit that file — this one is rewritten. `dkify tag check` runs what these rows claim.
+
+## Active Tags
+
+| Tag | Principle | Enforcement | Severity |
+|-----|-----------|-------------|----------|
+| `[NOLOG]` | No secrets, tokens, or credentials in logs | grep: absent | error |
+
+## Available Tags
+
+| Tag | Principle |
+|-----|-----------|
+| `[TYPED]` | Strict typing — no escape hatches |
+| `[TESTD]` | Every behaviour change carries a test |
+| `[NOTODO]` | No TODO or FIXME left in shipped source |
+
+## Efficiency budgets
+
+What the harness spends, rather than how the code looks. `hard` is refused at the point of spending; `scored` is measured afterwards from the run transcript.
+
+| Budget | Constraint | Enforcement |
+|--------|------------|-------------|
+| `[SPEND]` | usd_per_run: 5.0, usd_per_feature: 50.0, usd_per_day: 200.0 | hard |
+| `[MDLFL]` | docs {'max_tier': 'cheap'}, test {'max_tier': 'mid'}, setup {'max_tier': 'mid'}, code {'min_tier': 'mid', 'max_tier': 'premium'}, review {'min_tier': 'mid'} | hard |
+| `[PARLL]` | max_workers: 4, max_worktrees: 4 | hard |
+| `[CTXBG]` | max_files_read_per_task: 25 | scored |
+| `[REREAD]` |  | scored |
+
+<!-- dk:generated:end -->

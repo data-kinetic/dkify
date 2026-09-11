@@ -43,7 +43,7 @@ runnable check is **refused at load**, and guidelines go in the constitution.
     exclude: ["**/tests/**"]
   enforce:
     - kind: grep
-      pattern: '(?i)(log|logger)\.\w+\([^)]*\b(api_key|token|secret)\b'
+      pattern: '(?i)\b(log|logger|logging|console|print)\b\s*[\.\(][^)\n]*(?:(?<!\w)(api_key|apikey|secret|password|token|authorization|bearer)\b\s*[\)\],}\.\[=+]|["''](api_key|apikey|secret|password|token|authorization|bearer)["'']\s*[\]\)])'
       must: absent
       message: "a credential-shaped identifier appears inside a log call"
   guidance: |
