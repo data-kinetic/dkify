@@ -168,3 +168,14 @@ def test_migration_cannot_claim_cutover_when_queued_or_readback_differs(tmp_path
     monkeypatch.setattr(target, "_request", lambda *args, **kwargs: (_ for _ in ()).throw(MeshUnavailable("offline")))
     report = migrate(Source(), target, tag="dk", project_root=tmp_path)
     assert not report.complete and report.queued == 124
+
+
+def test_imported_handoff_keeps_routable_remote_id_and_original_source_identity():
+    source = handoff()
+    _, original = import_record(source)
+    remote = MeshHandoff.from_dict({"id": "00000000-0000-4000-8000-000000000001",
+                                   "sourceId": source.id, "fromProject": "dkify", "toProject": "carbon",
+                                   "topic": "contract", "openedAt": source.opened_at.isoformat()})
+    assert remote.id == "00000000-0000-4000-8000-000000000001"
+    assert remote.source_id == source.id
+    assert import_record(remote)[1]["sourceId"] == source.id

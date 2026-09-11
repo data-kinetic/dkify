@@ -201,6 +201,7 @@ class MeshHandoff:
     close_reason: str | None = None
     responses: tuple[MeshResponse, ...] = ()
     revision: int = 0
+    source_id: str | None = None
 
     @property
     def last_activity(self) -> datetime:
@@ -226,6 +227,7 @@ class MeshHandoff:
     def to_dict(self) -> dict:
         return {
             "id": self.id,
+            **({"source_id": self.source_id} if self.source_id else {}),
             "tag": self.tag,
             "from": self.frm,
             "to": self.to,
@@ -245,7 +247,8 @@ class MeshHandoff:
     def from_dict(cls, data: dict) -> "MeshHandoff":
         state = str(data.get("state") or "open").lower()
         return cls(
-            id=str(data.get("sourceId") or data.get("id") or ""),
+            id=str(data.get("id") or data.get("sourceId") or ""),
+            source_id=data.get("source_id") or data.get("sourceId"),
             frm=str(data.get("from") or data.get("frm") or data.get("fromProject") or ""),
             to=str(data.get("to") or data.get("toProject") or ""),
             topic=str(data.get("topic") or ""),

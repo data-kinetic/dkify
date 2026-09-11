@@ -27,11 +27,11 @@ def import_record(source: MeshHandoff | MeshDecision | MeshProject | MeshStatus)
                           "updatedBy": source.updated_by, "updatedAt": source.updated_at.isoformat()}
     if isinstance(source, MeshHandoff):
         record = {
-            "sourceId": source.id, "tag": source.tag, "fromProject": source.frm,
+            "sourceId": source.source_id or source.id, "tag": source.tag, "fromProject": source.frm,
             "toProject": source.to, "topic": source.topic, "body": source.body,
             "state": source.state.upper(), "openedBy": source.opened_by,
             "openedAt": source.opened_at.isoformat(), "revision": source.revision,
-            "responses": [{"sourceId": response.source_id or f"{source.id}:response:{index}",
+            "responses": [{"sourceId": response.source_id or f"{source.source_id or source.id}:response:{index}",
                            "author": response.author, "message": response.message,
                            "createdAt": response.at.isoformat()}
                           for index, response in enumerate(source.responses)],
