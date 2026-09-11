@@ -13,6 +13,13 @@ import dkify
 from dkify.config import read_config
 
 SCHEMA = "dk.release-baseline.v1"
+REQUIRED_CONTRACTS = {
+    "run_sync": "dk.run.sync.v1",
+    "task_sequence": "dk.task-sequence.v1",
+    "execution_request": "dk.execution.v1",
+    "execution_event": "dk.execution.event.v1",
+    "execution_result": "dk.execution.result.v1",
+}
 REQUIRED_ACCEPTANCE = {f"AT{i:02d}" for i in range(1, 16)}
 
 
@@ -42,15 +49,16 @@ def validate(manifest):
         digest = _object(_object(manifest.get("images")).get(name)).get("digest")
         if not isinstance(digest, str) or not re.fullmatch(r"(?:[^\s@]+@)?sha256:[0-9a-f]{64}", digest) or not digest.rsplit(":", 1)[-1].strip("0"):
             raise BaselineError("Certified baseline requires immutable API and runner image digests")
-    for name, version in (("run_sync", "dk.run.sync.v1"), ("task_sequence", "dk.task-sequence.v1")):
+    # Schema digests identify RFC8785/JCS canonical JSON, never formatted file bytes.
+    for name, version in REQUIRED_CONTRACTS.items():
         contract = _object(_object(manifest.get("contracts")).get(name))
         digest = contract.get("sha256")
-        if contract.get("version") != version or not isinstance(digest, str) or not re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", digest) or not digest.removeprefix("sha256:").strip("0"):
+        if contract.get("version") != version or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest) or not digest.removeprefix("sha256:").strip("0"):
             raise BaselineError("Certified baseline requires supported contract versions and exact schema hashes")
     compatibility = _object(manifest.get("compatibility"))
     if (compatibility.get("carbon_api") != "unified-1" or not isinstance(compatibility.get("dkify_contracts"), list)
             or any(not isinstance(item, str) for item in compatibility.get("dkify_contracts", []))
-            or not {"dk.run.sync.v1", "dk.task-sequence.v1"} <= set(compatibility["dkify_contracts"])):
+            or not set(REQUIRED_CONTRACTS.values()) <= set(compatibility["dkify_contracts"])):
         raise BaselineError("Baseline compatibility does not include these client contracts")
     acceptance = manifest.get("acceptance")
     if not isinstance(acceptance, list) or any(not isinstance(item, dict) for item in acceptance):

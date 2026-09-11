@@ -1,20 +1,21 @@
 """Only a fully evidenced shared baseline is an accepted installation target. [TESTE]"""
-import copy
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from dkify import release_baseline as baseline, fleet
 from dkify.cli import app
+from dkify.run_sync import content_hash
 
 
 def manifest():
     return {"schema": baseline.SCHEMA, "id": "unified-1", "status": "certified",
             "sources": {name: {"repository": "data-kinetic/" + name, "sha": "a" * 40, "version": "2.0.1"} for name in ("carbon", "dkify")},
             "images": {name: {"digest": "sha256:" + "b" * 64} for name in ("api", "runner")},
-            "contracts": {name: {"version": version, "sha256": "sha256:" + "c" * 64} for name, version in (("run_sync", "dk.run.sync.v1"), ("task_sequence", "dk.task-sequence.v1"))},
-            "compatibility": {"carbon_api": "unified-1", "dkify_contracts": ["dk.run.sync.v1", "dk.task-sequence.v1"], "legacy_activity_alias": True, "remove_alias_after_baseline": None},
+            "contracts": {name: {"version": version, "sha256": "sha256:" + "c" * 64} for name, version in baseline.REQUIRED_CONTRACTS.items()},
+            "compatibility": {"carbon_api": "unified-1", "dkify_contracts": list(baseline.REQUIRED_CONTRACTS.values()), "legacy_activity_alias": True, "remove_alias_after_baseline": None},
             "acceptance": [{"id": scenario, "status": "passed", "evidence": ["retained/test-report.json"]} for scenario in sorted(baseline.REQUIRED_ACCEPTANCE)]}
 
 
@@ -80,3 +81,39 @@ def test_main_branch_diagnostic_does_not_certify_a_release():
     assert len(list(fleet.detect_release_baseline(state))) == 1
     state.baseline_check = {"status": "matched", "accepted": True}
     assert list(fleet.detect_release_baseline(state)) == []
+
+
+@pytest.mark.parametrize("name,version", list(baseline.REQUIRED_CONTRACTS.items()))
+def test_every_pinned_contract_matches_its_canonical_schema_version(name, version):
+    schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / f"{version}.json").read_text())
+    assert schema["properties"]["schema"]["const"] == version
+    data = manifest()
+    data["contracts"][name]["sha256"] = content_hash(schema)
+    assert baseline.validate(data) is data
+    reordered = dict(reversed(list(schema.items())))
+    assert content_hash(reordered) == content_hash(json.loads(json.dumps(schema, indent=4)))
+
+
+@pytest.mark.parametrize("name", list(baseline.REQUIRED_CONTRACTS))
+@pytest.mark.parametrize("digest", [None, "sha256:" + "0" * 64, "sha256:invalid", "a" * 64])
+def test_certification_rejects_missing_zero_or_malformed_schema_digests(name, digest):
+    data = manifest()
+    data["contracts"][name]["sha256"] = digest
+    with pytest.raises(baseline.BaselineError):
+        baseline.validate(data)
+
+
+@pytest.mark.parametrize("name", list(baseline.REQUIRED_CONTRACTS))
+def test_certification_requires_each_contract_and_its_exact_version(name):
+    missing = manifest()
+    missing["contracts"].pop(name)
+    with pytest.raises(baseline.BaselineError):
+        baseline.validate(missing)
+    unsupported = manifest()
+    unsupported["contracts"][name]["version"] = "dk.unsupported.v9"
+    with pytest.raises(baseline.BaselineError):
+        baseline.validate(unsupported)
+    incompatible = manifest()
+    incompatible["compatibility"]["dkify_contracts"].remove(baseline.REQUIRED_CONTRACTS[name])
+    with pytest.raises(baseline.BaselineError):
+        baseline.validate(incompatible)
