@@ -88,7 +88,10 @@ class ManagedSession:
         binding = [self.profile, self.org_id, self.api_base, self.repository_id]
         self.workspace_key = _uuid(self.workspace_key) if self.workspace_key else _workspace_key(self.root, binding)
         record_id = "session:" + content_hash([*binding, self.session_key])
-        intended = {"workspace_key": self.workspace_key, "session_key": self.session_key,
+        from dkify.release_baseline import installed_identity
+        installed = installed_identity()
+        installed["dirty"] = bool(installed.get("dirty"))
+        intended = {"installed": installed, "workspace_key": self.workspace_key, "session_key": self.session_key,
                     "agent": self.agent, "run_id": self.run_id, "tags": self.tags}
         previous = _remember(self.root, record_id)
         if previous and previous.get("request") != intended:
@@ -102,7 +105,7 @@ class ManagedSession:
             raise FleetSessionError("Workspace receipt does not match the requested checkout")
         self.workspace_id = _uuid(row.get("id"))
         self.interval_seconds, self.stale_after_seconds = _policy(workspace)
-        payload = {"session_key": self.session_key, "workspace_id": self.workspace_id, "agent": self.agent}
+        payload = {"session_key": self.session_key, "workspace_id": self.workspace_id, "agent": self.agent, "installed": installed}
         if self.run_id:
             payload["run_id"] = self.run_id
         session = self._call("agent-sessions/register", payload)

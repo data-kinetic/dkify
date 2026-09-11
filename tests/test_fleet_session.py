@@ -56,6 +56,8 @@ def test_checkout_identity_stable_sessions_distinct_and_other_checkouts_isolated
     assert first.workspace_key == second.workspace_key != other.workspace_key
     assert len(set(server.session_keys)) == 3
     assert first.session_id != second.session_id
+    posts = [body for _, path, body in server.calls if path.endswith("agent-sessions/register")]
+    assert all(set(body["installed"]) == {"version", "sha", "dirty", "provenance"} for body in posts)
 
 
 def test_managed_session_heartbeats_then_terminal_and_stops_thread(tmp_path, server):
@@ -125,6 +127,7 @@ def test_fleet_cli_runs_exact_command_and_records_failure(tmp_path, monkeypatch,
     from types import SimpleNamespace
     calls = []
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("dkify.release_baseline.installed_identity", lambda: {"version": "2.0.1", "sha": "a" * 40, "dirty": False, "provenance": "test"})
     monkeypatch.setattr("dkify.fleet_cli.subprocess.run", lambda argv, **kw: calls.append(argv) or SimpleNamespace(returncode=7))
     result = CliRunner().invoke(app, ["fleet", "run", "--org", ORG, "--repository", REPO, "--agent", "codex", "--api-base", "https://carbon.test", "--", "worker", "--version"])
     assert result.exit_code == 7, result.output
