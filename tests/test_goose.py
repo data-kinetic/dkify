@@ -277,3 +277,32 @@ def test_a_recipe_carries_activity_hints(tmp_path, monkeypatch):
     activities = recipe.get("activities") or []
     assert any(a.startswith("message:") for a in activities)
     assert any(a.startswith("/dk.specify") for a in activities)
+
+
+def test_activities_are_quoted_strings_not_bare_scalars(tmp_path, monkeypatch):
+    """Regression: activities[1] was emitted as a bare scalar `- /dk.specify {{ arguments }}`
+    (space + Jinja), which goose 1.47's recipe validator parses as an inline map and rejects
+    with `activities[1]: invalid type: map, expected a string` — failing every `dkify auto`
+    goose phase at load, before the model runs. The recipe must carry ACTIVITY hints as quoted
+    strings that round-trip exactly, and goose must accept the recipe."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "goose", "--profile", "full", "--no-git"])
+
+    recipe_path = tmp_path / ".goose" / "recipes" / "dk.specify.yaml"
+    raw = recipe_path.read_text()
+    recipe = yaml.safe_load(raw)
+    activities = recipe.get("activities") or []
+    assert len(activities) == 2, activities
+
+    # The scalar must be present as a real string, not a dict/map (goose's parse failure).
+    for a in activities:
+        assert isinstance(a, str), f"activity is not a string: {a!r}"
+
+    # It must round-trip exactly — no quoting was lost.
+    assert "/dk.specify {{ arguments }}" in activities, activities
+    assert "message:" in activities[0], activities
+
+    # And the rendered file must quote the second activity, so it is not a bare scalar.
+    # (An unquoted `- /dk.specify {{ arguments }}` is what the validator mis-reads.)
+    assert "- '/dk.specify {{ arguments }}'" in raw or "- \"/dk.specify {{ arguments }}\"" in raw, raw
