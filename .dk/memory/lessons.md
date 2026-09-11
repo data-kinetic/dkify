@@ -129,3 +129,14 @@ the real 18 (conductor+implement across the seven agents).
 **Lesson**: Invalid gate declarations must fail before dispatch; use YAML serialization for shell-command fixtures. Resume only skips successful, non-dry phases. An execution certificate requires ordered successful specify, clarify, plan and tasks evidence plus artifact hashes. A blocked phase must retain its state and be retried, never become parent success.
 
 **Tags**: gates, yaml, fixtures, refinement, blocked, resume, sqlite, verify-before-done
+
+
+## 2026-09-11 — A durable acknowledgement must describe the bytes actually sent
+
+**Context**: The unified Carbon/dkify transport introduced named run envelopes and standard OTLP encoding.
+
+**What happened**: The audit compared the new wire hash correctly but still displayed the old projection. Existing verification fixtures also wrote archive JSON after SQLite became authoritative, and sorted Python JSON could not reproduce JavaScript floating-point hashes.
+
+**Lesson**: Golden fixtures must cross the actual language boundary using JCS. Receipt acceptance, journal byte hashes and audit rendering must use the same sink encoding. Tests create records through the authoritative store; an archive is not an execution result. Capture organization, profile, endpoint and comparison base before the first send, and never replace them while replaying a lost response.
+
+**Tags**: contracts, jcs, sqlite, telemetry, receipts, idempotency, migration, audit

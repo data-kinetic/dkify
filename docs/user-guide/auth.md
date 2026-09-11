@@ -1,7 +1,8 @@
 # Authentication
 
-Everything dkify does locally works without a credential. You need one only for the two
-things that leave your machine: the **hosted mesh** and **telemetry**.
+Local authoring and execution work without a credential. Hosted mesh, run sync,
+feature publication and fleet session operations use an explicitly bound Carbon profile.
+OTLP uses a separate Basic-auth credential.
 
 ## Logging in
 
@@ -45,7 +46,14 @@ succeeded.
 
 ## Where it is stored
 
-`~/.dk/credentials.json`, mode `0600`.
+An available OS keyring holds the complete credential record; `~/.dk/credentials.json`
+contains only its locator. When no usable keyring is available, credentials use an
+atomically replaced mode-0600 file. `auth status` reports which backend is in use.
+`DK_CREDENTIAL_STORE=auto|keyring|file` selects it explicitly; `DK_CREDENTIALS`
+selects a custom path and defaults to secure-file storage. A locked existing keyring
+never silently becomes an empty file store.
+
+The secure-file format is:
 
 **Never under `.dk/` in a repository.** Everything there is designed to be committed, and
 a token in it is one `git add -A` from being published. `.gitignore` is not a security
@@ -66,7 +74,7 @@ boundary — it is a default.
 ```
 
 An OAuth sign-in additionally stores refresh material under an `oauth.default` key in the
-same file, so the token can be refreshed at the point of use and revoked on logout.
+same credential record, so the token can be refreshed at the point of use and revoked on logout.
 
 ## Checking it
 
@@ -78,18 +86,20 @@ Prints the org, the API base, the subject, the expiry, and the **last four chara
 of the token — never the token, and never the refresh token. The usual reason to run this
 is to paste the output into a bug report.
 
-It then calls the API and reports what came back, so `status` answers "is this credential
-still good?" rather than only "is there a file?".
+`status` reads local state and reports storage provenance. Use `dkify auth status --check`
+to additionally probe the API.
 
 ## CI and headless
 
-Three environment variables, and they **beat the stored profile**:
+These environment variables override only the profile named by `DK_PROFILE`
+(default `default`). Explicit other profiles keep their stored credentials:
 
 | | |
 |---|---|
 | `DK_API_TOKEN` | a Clerk API key |
 | `DK_ORG_ID` | the organization |
 | `DK_API_BASE` | defaults to `https://api.datakinetic.com` |
+| `DK_PROFILE` | environment credential profile; defaults to `default` |
 
 Environment wins so a CI job, a container, or a one-off `DK_API_TOKEN=… dkify …` does not
 have to disturb your own login.
@@ -123,13 +133,13 @@ dkify auth logout
 ```
 
 Revokes the token at the issuer (when it was an OAuth sign-in) and removes the profile
-from `~/.dk/credentials.json`. Pass `--no-revoke` to delete only the local copy — for
-example when the issuer is unreachable. The local file is deleted whether or not the
-revoke succeeded.
+from the credential store. Pass `--no-revoke` to remove only local access/refresh
+material when the issuer is unreachable. Other profiles and unrelated imported
+Doppler/settings material are preserved.
 
 ## Profiles
 
-`--profile` on every command, for more than one org:
+Use `--profile` on auth and hosted operations to select an organization and API binding:
 
 ```bash
 dkify auth login --profile client-a --org org_aaa
@@ -138,11 +148,21 @@ dkify auth status --profile client-a
 
 ## What a leaked token can do
 
-It is scoped to one Clerk organization, and every mesh route checks membership through the
-same guard as the rest of the Carbon API. It can read and write **that org's** mesh, and
-nothing else.
+Carbon checks organization membership and role on every scoped route. Machine API keys
+also require explicit Carbon scopes, such as `carbon:mesh:read` or
+`carbon:mesh:write`. A selected profile must match the requested organization and API
+destination; changing profiles cannot retarget queued operations.
 
 `dkify doctor` reports (`DK050`) if anything token-shaped appears in a git-tracked file.
 The check is deliberately narrow — a broad pattern over a repo carrying finance templates
 matches account numbers constantly, and a check that cries wolf is one people learn to
 skip.
+
+## Legacy TypeScript dk-cli
+
+`dkify auth migrate --from typescript-dk-cli --org ORG --dry-run` previews import of
+`~/.dk/config.yaml`; omit `--dry-run` to retain its credentials, refresh material,
+Doppler token and settings in a separate profile. This is distinct from the Python
+scaffold migration `dkify migrate --from tumeke-tools`. The original file remains
+unchanged. See [the migration contract](../../contracts/cli-migration.md) for collision,
+profile and legacy platform-token behavior and the supported `dk` compatibility shim.
