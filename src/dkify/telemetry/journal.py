@@ -84,12 +84,10 @@ def append(
         "bytes": len(payload_bytes),
         "endpoint": item.endpoint,
         "http_status": status,
-        "org_id": item.org_id,
-        "profile": item.profile,
-        "mutation_id": item.mutation_id,
-        "content_hash": item.content_hash,
-        "remote_hash": item.remote_hash,
     }
+    if item.org_id:
+        entry.update(org_id=item.org_id, profile=item.profile, mutation_id=item.mutation_id,
+                     content_hash=item.content_hash, remote_hash=item.remote_hash)
     if receipt is not None:
         entry["receipt"] = receipt
     with journal.open("a", encoding="utf-8") as handle:
