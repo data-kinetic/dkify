@@ -121,6 +121,7 @@
         "outcome": {
           "enum": [
             "done",
+            "failed",
             "blocked",
             "deferred",
             "interrupted",

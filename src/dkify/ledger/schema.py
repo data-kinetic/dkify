@@ -21,6 +21,7 @@ RunKind = Literal["command", "phase", "task", "wave", "worker"]
 
 Outcome = Literal[
     "done",
+    "failed",            # historical invocation/provider failure; distinct from blocked or no_result
     "blocked",
     "deferred",          # deliberately stopped on an external gate; work may be half-done
     "interrupted",       # the batch was stopped between tasks (KeyboardInterrupt)

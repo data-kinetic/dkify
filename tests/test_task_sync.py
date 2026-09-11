@@ -48,7 +48,7 @@ def state(root, identity):
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_publication_requires_actual_refinement_and_committed_source(tmp_path, monkeypatch, newline):
-    monkeypatch.setenv("DK_NO_TELEMETRY", "1")
+    monkeypatch.setenv("DK_TELEMETRY", "0")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     directory = tmp_path / ".dk/specs/001-test"
     directory.mkdir(parents=True)

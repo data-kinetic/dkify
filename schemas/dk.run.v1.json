@@ -156,6 +156,7 @@
         "conflict",
         "deferred",
         "done",
+        "failed",
         "gate_failed",
         "gate_unavailable",
         "interrupted",
