@@ -217,3 +217,16 @@ def test_live_verification_never_enables_consent(tmp_path, monkeypatch):
     result = verify_live(tmp_path)
     assert result.state == "blocked" and result.run_id is None
     assert not (tmp_path / ".dk").exists()
+
+
+def test_queued_endpoint_cannot_redirect_bound_credentials(tmp_path, monkeypatch):
+    from dkify.telemetry.flush import post_to_sink
+    _, items = enqueue(tmp_path, monkeypatch)
+    original = items[0]
+    monkeypatch.setattr("dkify.telemetry.flush.auth.active_credential", lambda name: SimpleNamespace(org_id=original.org_id, api_base=BASE, token="private", expired=False))
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: pytest.fail("mismatched endpoint received credentials"))
+    altered = replace(original, endpoint="https://another.test/collect")
+    assert _authorization(altered) == ""
+    assert post_to_sink(altered, {}, []).status == 401
+    monkeypatch.setattr("dkify.telemetry.flush.auth.active_credential", lambda name: SimpleNamespace(org_id=original.org_id, api_base=BASE, token="expired", expired=True))
+    assert _authorization(original) == ""

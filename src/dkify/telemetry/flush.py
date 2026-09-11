@@ -138,6 +138,16 @@ def _authorization(item: OutboxItem) -> str:
     `DK_API_TOKEN`). `otlp-send` → the OTLP HTTP Basic pair (FR-015 / D007,
     `auth.otlp_credential()`). Never logged (`[NOLOG]`).
     """
+    if item.org_id:
+        from urllib.parse import quote
+        try:
+            base = auth.normalize_api_base(item.api_base)
+        except (ValueError, RuntimeError):
+            return ""
+        expected = (f"{base}/orgs/{quote(item.org_id, safe='')}/runs/sync" if item.kind == "harness-events"
+                    else base if base.endswith("/v1/traces") else f"{base}/v1/traces")
+        if item.endpoint != expected:
+            return ""
     if item.kind == "otlp-send":
         credential = auth.otlp_credential()
         if credential is None:
@@ -155,7 +165,7 @@ def _authorization(item: OutboxItem) -> str:
         profile = auth.active_credential(item.profile) if item.org_id else auth.active_credential()
     except Exception:  # noqa: BLE001
         profile = None
-    if profile is None or not profile.token:
+    if profile is None or not profile.token or getattr(profile, "expired", False):
         return ""
     if item.org_id and (profile.org_id != item.org_id or profile.api_base.rstrip('/') != item.api_base):
         return ""

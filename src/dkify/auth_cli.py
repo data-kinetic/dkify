@@ -94,6 +94,12 @@ def cmd_login(
     states its lifetime and can be refreshed and revoked; an org API key does neither,
     and RQ-1 — whether Clerk issues those with an expiry at all — is still open.
     """
+    from dkify.credential_store import CredentialStoreError
+    try:
+        api_base = auth.normalize_api_base(api_base)
+    except CredentialStoreError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
     if token or api_key:
         _login_api_key(token, org, api_base, profile)
         return

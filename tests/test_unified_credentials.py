@@ -161,3 +161,11 @@ def test_yaml_timestamp_survives_migration(store, tmp_path):
     migrate_typescript(source, org_id="org_legacy")
     assert auth.load("legacy-dk-cli").expires_at.year == 2027
     assert auth._read_file()["legacy"]["typescript-dk-cli"]["legacy-dk-cli"]["doppler_token"] == "doppler"
+
+
+def test_login_rejects_url_credentials_before_any_probe(store, monkeypatch):
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: pytest.fail("unsafe destination reached network"))
+    result = CliRunner().invoke(app, ["auth", "login", "--org", "org_one", "--api-base", "https://user:password@example.test", "--token", "secret"])
+    assert result.exit_code == 1 and "destination" in result.output
+    assert "password" not in result.output and "secret" not in result.output
+    assert not store.exists()
