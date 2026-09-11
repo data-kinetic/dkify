@@ -82,7 +82,7 @@ def build_payload(root: Path, *, feature: str, repository_id: str, project_id: s
         result = subprocess.run(["git", "show", f"{revision}:{path}"], cwd=root, capture_output=True)
         if result.returncode:
             raise ValueError("Commit every certified artifact before publishing its source revision")
-        text = result.stdout.decode("utf-8")
+        text = result.stdout.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         normalized = re.sub(r"(^-\s+\[)[ xX](\]\s+T\d+\b)", r"\1 \2", text, flags=re.MULTILINE) if kind == "tasks" else text
         if certificate["artifacts"].get(path) != hashlib.sha256(normalized.encode()).hexdigest():
             raise ValueError("Certified artifacts differ from HEAD; commit them before publication")
@@ -236,7 +236,9 @@ def sync(root: Path, *, profile: str, org_id: str, api_base: str) -> dict:
         if status in (200, 201) and valid_receipt(body, payload):
             state = "delivered" if body["active"] else "superseded"
             keys = ("schema", "feature_id", "content_hash", "source_revision", "tasks", "stored", "replayed", "active", "current_content_hash")
-            receipt = json.dumps({key: body.get(key) for key in keys})
+            saved_receipt = {key: body.get(key) for key in keys}
+            saved_receipt["tasks"] = [{"id": task["id"], "work_item_id": task["work_item_id"]} for task in body["tasks"]]
+            receipt = json.dumps(saved_receipt)
         elif status in (409, 412, 422):
             state = "conflicted"
         if state != "pending":

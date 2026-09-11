@@ -46,7 +46,8 @@ def state(root, identity):
         return dict(connection.execute("SELECT * FROM feature_publications WHERE id=?", (identity,)).fetchone())
 
 
-def test_publication_requires_actual_refinement_and_committed_source(tmp_path, monkeypatch):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_publication_requires_actual_refinement_and_committed_source(tmp_path, monkeypatch, newline):
     monkeypatch.setenv("DK_NO_TELEMETRY", "1")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     directory = tmp_path / ".dk/specs/001-test"
@@ -54,6 +55,9 @@ def test_publication_requires_actual_refinement_and_committed_source(tmp_path, m
     (directory / "spec.md").write_text("# Test\n## Clarifications\nExplicitly approved requirements.\n")
     (directory / "plan.md").write_text("# Plan\nBuild API, then client.\n")
     (directory / "tasks.md").write_text("- [ ] T001 Build API\n- [ ] T002 Use API [needs:T001]\n")
+    if newline != "\n":
+        for path in directory.iterdir():
+            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
     args = dict(feature="001-test", repository_id=REPOSITORY, project_id=PROJECT)
     with pytest.raises(RefinementRequired):
         task_sync.build_payload(tmp_path, **args)
