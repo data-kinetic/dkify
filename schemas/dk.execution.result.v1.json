@@ -1,0 +1,463 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "dk.execution.result.v1"
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parent_run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "feature": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent_session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_alias": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "result_channel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit_sha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "const": "dk.run.v1"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "command": {
+          "type": "string",
+          "pattern": "^dk\\.[a-z][a-z0-9._-]*$"
+        },
+        "kind": {
+          "enum": [
+            "command",
+            "phase",
+            "task",
+            "wave",
+            "worker"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "done",
+            "failed",
+            "blocked",
+            "deferred",
+            "interrupted",
+            "rejected",
+            "gate_failed",
+            "gate_unavailable",
+            "reviewer_rejected",
+            "reviewer_unavailable",
+            "budget_halt",
+            "turn_halt",
+            "timeout",
+            "model_error",
+            "sandbox_violation",
+            "conflict",
+            "stuck_loop",
+            "no_result",
+            "cancelled"
+          ]
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "remote_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "turns": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "files_touched_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_estimate_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cost_actual_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cost_is_stale": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "prompt": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "completion": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "thinking": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "command",
+              "exit_code",
+              "elapsed_ms",
+              "passed"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "elapsed_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "passed": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "run_id",
+        "command",
+        "kind",
+        "outcome",
+        "dry_run",
+        "revision",
+        "attempt",
+        "files_touched_count",
+        "gates"
+      ]
+    },
+    "internalRunId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "orgId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "failed",
+        "aborted"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "blocked",
+        "budget_halt",
+        "cancelled",
+        "conflict",
+        "deferred",
+        "done",
+        "failed",
+        "gate_failed",
+        "gate_unavailable",
+        "interrupted",
+        "model_error",
+        "no_result",
+        "rejected",
+        "reviewer_rejected",
+        "reviewer_unavailable",
+        "sandbox_violation",
+        "stuck_loop",
+        "timeout",
+        "turn_halt"
+      ]
+    },
+    "commitSha": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-fA-F0-9]{40}$"
+    },
+    "artifacts": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "encoding": {
+            "const": "base64"
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 262144
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 349528
+          }
+        },
+        "required": [
+          "path",
+          "sha256",
+          "encoding",
+          "byteLength",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workspaceRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "feature": {
+      "type": "string",
+      "minLength": 1
+    },
+    "refinementBranch": {
+      "type": "string",
+      "minLength": 1
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "exitCode": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "exitCode"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tokensIn": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "tokensOut": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "costCents": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "errorMessage": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "internalRunId",
+    "runId",
+    "orgId",
+    "attempt",
+    "status",
+    "outcome",
+    "artifacts",
+    "tokensIn",
+    "tokensOut",
+    "costCents"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "commitSha",
+          "run"
+        ],
+        "properties": {
+          "outcome": {
+            "const": "done"
+          },
+          "artifacts": {
+            "minItems": 1
+          },
+          "commitSha": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "outcome": {
+            "not": {
+              "const": "done"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

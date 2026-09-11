@@ -111,6 +111,10 @@ def cmd_waves(
             console.print("[red]No wave plan: the dependency graph has a cycle.[/red]\n")
             _report_diagnostics(graph)
             raise typer.Exit(1)
+        if any(not n.attrs.get("done") for n in graph.of_type("task")
+               if feature is None or n.attrs.get("feature") == feature):
+            console.print("[yellow]Pending tasks have unresolved prerequisites; no executable wave.[/yellow]")
+            raise typer.Exit(1)
         console.print("[dim]Nothing to schedule — every task is done.[/dim]")
         return
 
@@ -257,3 +261,67 @@ def cmd_render(
         console.print(f"  wrote {out}")
     else:
         print(text)
+
+
+@graph_app.command("adopt")
+def cmd_adopt(feature: str = typer.Option(..., "--feature", "-f"),
+              clarify_evidence: str = typer.Option(None, "--clarify-evidence")) -> None:
+    """Explicitly adopt reviewed legacy spec, clarification, plan and tasks artifacts."""
+    from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+    try:
+        rid = certify_refinement(Path.cwd(), feature, clarify_evidence=clarify_evidence, adopted=True)
+    except RefinementRequired as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"Adopted {feature}: {rid}. Artifact changes require fresh refinement evidence.")
+
+
+@graph_app.command("import-triage")
+def cmd_import_triage(path: Path) -> None:
+    """Validate and import a dk.triage.v1 artifact; repeated imports are idempotent."""
+    from dkify.graph.triage import import_triage, TriageError
+    try:
+        target = import_triage(Path.cwd(), path)
+    except (TriageError, OSError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(str(target))
+
+
+@graph_app.command("triage")
+def cmd_triage(as_json: bool = typer.Option(False, "--json")) -> None:
+    """Order intent batches for refinement. These are never executable task waves."""
+    from dkify.graph.triage import triage_waves, TriageError
+    graph = build_graph(Path.cwd())
+    try:
+        waves = triage_waves(graph)
+    except TriageError as exc:
+        _report_diagnostics(graph)
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps({'waves': waves, 'intents': [n.id for n in graph.nodes if n.type in ('issue', 'intent')]}))
+    else:
+        for i, wave in enumerate(waves, 1):
+            console.print(f"Refinement batch {i}: {', '.join(wave)}")
+        console.print("Use graph refine <intent-id> to enter specify → clarify → plan → tasks.")
+
+
+@graph_app.command("refine")
+def cmd_refine(intent: str, agent: str = typer.Option(None, "--agent"),
+               model: str = typer.Option(None, "--model"),
+               budget: float = typer.Option(None, "--budget")) -> None:
+    """Refine one source intent; resume its existing pipeline without a duplicate feature."""
+    from dkify.auto_cli import _default_agent
+    from dkify.pipeline.triage import refine_intent
+    try:
+        rid, outcomes = refine_intent(Path.cwd(), intent, agent=agent or _default_agent(Path.cwd()),
+                                      model=model, budget_usd=budget)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"Refinement {rid}")
+    for outcome in outcomes:
+        console.print(f"{outcome.phase.command}: {outcome.status} {outcome.detail}")
+    if any(o.status not in ('done', 'skipped') for o in outcomes):
+        raise typer.Exit(1)

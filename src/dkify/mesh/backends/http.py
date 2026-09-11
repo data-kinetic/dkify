@@ -17,11 +17,13 @@ the server has no way to tell the two apart.
 from __future__ import annotations
 
 import json
+import re
+import hashlib
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import date
+from datetime import date, UTC, datetime
 from pathlib import Path
 
 from dkify import __version__
@@ -29,6 +31,7 @@ from dkify.mesh.backends.base import (
     MeshConflict,
     MeshForbidden,
     MeshNotFound,
+    MeshReadOnly,
     MeshUnavailable,
     SyncReport,
 )
@@ -66,20 +69,30 @@ class HttpBackend:
         cache_dir: Path | None = None,
         queue_dir: Path | None = None,
         offline: str = "queue",
+        profile: str = "default",
     ):
         self.api_base = api_base.rstrip("/")
         self.org_id = org_id
         self.token = token
         self.writable = writable
         self.offline = offline
+        self.profile = profile
+        parsed = urllib.parse.urlsplit(self.api_base)
+        if (parsed.username or parsed.password or parsed.query or parsed.fragment or
+                parsed.scheme not in ("http", "https") or not parsed.hostname or
+                (parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"))):
+            raise ValueError("mesh API requires HTTPS or loopback HTTP with no URL credentials")
+        self.binding = {"api_base": self.api_base, "org_id": org_id, "profile": profile}
+        namespace = hashlib.sha256(json.dumps(self.binding, sort_keys=True).encode()).hexdigest()[:24]
         home = Path.home()
-        self.cache_dir = Path(cache_dir) if cache_dir else home / CACHE_REL / (org_id or "default")
-        self.queue_dir = Path(queue_dir) if queue_dir else home / QUEUE_REL / (org_id or "default")
+        self.cache_dir = (Path(cache_dir) if cache_dir else home / CACHE_REL) / namespace
+        self.queue_dir = (Path(queue_dir) if queue_dir else home / QUEUE_REL) / namespace
+        self.legacy_queue_dir = Path(queue_dir) if queue_dir else home / QUEUE_REL / (org_id or "default")
 
     # ---------- transport ----------
 
     def _url(self, path: str, params: dict | None = None) -> str:
-        url = f"{self.api_base}/orgs/{urllib.parse.quote(self.org_id)}/mesh/{path.lstrip('/')}"
+        url = f"{self.api_base}/orgs/{urllib.parse.quote(self.org_id, safe='')}/mesh/{path.lstrip('/')}"
         clean = {k: v for k, v in (params or {}).items() if v not in (None, "")}
         return f"{url}?{urllib.parse.urlencode(clean)}" if clean else url
 
@@ -93,9 +106,11 @@ class HttpBackend:
         if_match: int | None = None,
         idempotency_key: str | None = None,
     ):
+        if method != "GET" and not self.writable:
+            raise MeshReadOnly("mesh is configured read-only")
         request = urllib.request.Request(self._url(path, params), method=method)
         request.add_header("User-Agent", USER_AGENT)
-        request.add_header("Authorization", f"Bearer {self.token}")
+        request.add_unredirected_header("Authorization", f"Bearer {self.token}")
         request.add_header("Accept", "application/json")
         if if_match is not None:
             request.add_header("If-Match", str(if_match))
@@ -111,69 +126,112 @@ class HttpBackend:
                 text = response.read().decode()
                 return json.loads(text) if text.strip() else None
         except urllib.error.HTTPError as exc:
-            detail = ""
-            try:
-                detail = exc.read().decode()
-            except Exception:  # noqa: BLE001 — the body is a nicety, not the error
-                pass
-            if exc.code == 409:
+            # Echo only a constrained correlation ID, never the untrusted response body.
+            request_id = exc.headers.get("X-Request-ID") if exc.headers else None
+            if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
+                request_id = None
+            diagnostic = {"status": exc.code, "request_id": request_id}
+            if exc.code in (409, 412, 422):
                 current = None
                 try:
-                    current = (json.loads(detail) or {}).get("currentRevision")
-                except json.JSONDecodeError:
+                    current = json.loads(exc.read(64_000)).get("currentRevision")
+                except (ValueError, AttributeError, OSError):
                     pass
-                raise MeshConflict(
-                    f"{method} {path}: another writer got there first", current
-                ) from exc
+                raise MeshConflict(f"{method} {path}: HTTP {exc.code} — mutation conflicts with current evidence",
+                                   current, kind="conflict", **diagnostic) from exc
             if exc.code == 401:
-                # 401 and 403 are different findings and were reported as one guess. 401
-                # is "this credential was not accepted" — revoked, rotated server-side, or
-                # never valid — and no amount of scope will fix it. Saying "expired or not
-                # scoped" sends people to check an org id when the token is simply dead.
-                raise MeshForbidden(
-                    f"{method} {path}: 401 — the credential was rejected. It has been "
-                    f"revoked or rotated server-side; `dkify auth login` to replace it."
-                ) from exc
+                raise MeshForbidden(f"{method} {path}: 401 — credential rejected; use dkify auth login",
+                                    kind="authentication", **diagnostic) from exc
             if exc.code == 403:
-                raise MeshForbidden(
-                    f"{method} {path}: 403 — the credential is valid but not permitted "
-                    f"here. It is probably not scoped to {self.org_id}."
-                ) from exc
+                raise MeshForbidden(f"{method} {path}: 403 — authorization refused for this operation",
+                                    kind="authorization", **diagnostic) from exc
             if exc.code == 404:
-                raise MeshNotFound(f"{method} {path}: not found") from exc
-            raise MeshUnavailable(f"{method} {path}: HTTP {exc.code} {detail[:200]}") from exc
+                raise MeshNotFound(f"{method} {path}: not found", kind="not_found", **diagnostic) from exc
+            raise MeshUnavailable(f"{method} {path}: HTTP {exc.code}",
+                                  kind="server_error" if exc.code >= 500 else "http_error", **diagnostic) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise MeshUnavailable(f"{self.api_base} is unreachable: {exc}") from exc
+            raise MeshUnavailable(f"{self.api_base}: network request failed", kind="network") from exc
+        except ValueError as exc:
+            raise MeshUnavailable(f"{self.api_base}: response was not usable JSON", kind="invalid_response") from exc
 
     # ---------- cache and queue ----------
 
     def _cache_write(self, key: str, payload) -> None:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        (self.cache_dir / f"{key}.json").write_text(json.dumps(payload))
+        from dkify.telemetry.outbox import _atomic_write
+        _atomic_write(self.cache_dir / f"{self._cache_key(key)}.json", json.dumps(payload))
 
     def _cache_read(self, key: str):
-        path = self.cache_dir / f"{key}.json"
+        path = self.cache_dir / f"{self._cache_key(key)}.json"
         try:
             return json.loads(path.read_text())
         except (OSError, json.JSONDecodeError):
             return None
 
-    def _enqueue(self, op: str, **kwargs) -> str:
-        """Record a write to replay later. Returns the idempotency key it will use.
+    @staticmethod
+    def _cache_key(key: str) -> str:
+        return hashlib.sha256(key.encode()).hexdigest()
 
-        The key is minted HERE and stored, so the replay carries the same one the first
-        attempt did — which is what makes a replay of a write that actually landed a
-        no-op rather than a duplicate.
-        """
-        self.queue_dir.mkdir(parents=True, exist_ok=True)
-        key = str(uuid.uuid4())
-        (self.queue_dir / f"{key}.json").write_text(
-            json.dumps({"op": op, "idempotency_key": key, "args": kwargs})
-        )
+    @staticmethod
+    def _query_key(path: str, params: dict) -> str:
+        return path + ":" + json.dumps(params, sort_keys=True)
+
+    def _enqueue(self, op: str, *, idempotency_key: str | None = None, **kwargs) -> str:
+        """Persist the FIRST attempt's key and its destination before sending. [NOLOG]"""
+        from dkify.telemetry.outbox import _atomic_write
+        key = idempotency_key or str(uuid.uuid4())
+        uuid.UUID(key)
+        payload = {"op": op, "idempotency_key": key, "args": kwargs, "binding": self.binding}
+        path = self.queue_dir / f"{key}.json"
+        if path.exists() and json.loads(path.read_text()) != payload:
+            raise MeshConflict("queued mesh mutation cannot change content")
+        _atomic_write(path, json.dumps(payload, sort_keys=True))
         return key
 
+    def _mutation(self, method: str, path: str, *, body: dict,
+                  if_match: int | None = None, key: str | None = None):
+        if not self.writable:
+            raise MeshReadOnly("mesh is configured read-only")
+        key = key or str(uuid.uuid4())
+        if self.offline == "queue":
+            self._enqueue("request", idempotency_key=key, method=method, path=path,
+                          body=body, if_match=if_match)
+        try:
+            result = self._request(method, path, body=body, if_match=if_match,
+                                   idempotency_key=key)
+            if not isinstance(result, dict):
+                raise MeshUnavailable("mesh write did not return a record")
+        except MeshUnavailable:
+            if self.offline != "queue":
+                raise
+            return None
+        (self.queue_dir / f"{key}.json").unlink(missing_ok=True)
+        return result
+
+    def _list(self, path: str, params: dict) -> list[dict]:
+        """Read every bounded page; never silently present a truncated migration."""
+        result, offset, seen = [], 0, set()
+        while True:
+            page = self._request("GET", path, params={**params, "offset": offset, "limit": 500}) or []
+            if isinstance(page, dict):
+                rows = page.get("items")
+                if not isinstance(rows, list):
+                    raise MeshUnavailable("invalid mesh pagination response")
+            else:
+                rows = page
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise MeshUnavailable("invalid mesh list response")
+            fingerprint = json.dumps(rows, sort_keys=True)
+            if rows and fingerprint in seen:
+                raise MeshUnavailable("mesh pagination made no progress")
+            seen.add(fingerprint)
+            result.extend(rows)
+            if len(rows) < 500:
+                return result
+            offset += len(rows)
+
     def pending(self) -> int:
-        return len(list(self.queue_dir.glob("*.json"))) if self.queue_dir.is_dir() else 0
+        return len(list(self.queue_dir.glob("*.json"))) + len(list(self.legacy_queue_dir.glob("*.json")))
 
     # ---------- lifecycle ----------
 
@@ -198,21 +256,14 @@ class HttpBackend:
             "repoPath": project.repo_path,
             "agents": list(project.agents),
         }
-        try:
-            data = self._request(
-                "PUT", f"projects/{urllib.parse.quote(project.name)}",
-                body=body, idempotency_key=str(uuid.uuid4()),
-            )
-        except MeshUnavailable:
-            if self.offline != "queue":
-                raise
-            self._enqueue("enroll", name=project.name, body=body)
+        data = self._mutation("PUT", f"projects/{urllib.parse.quote(project.name, safe='')}", body=body)
+        if data is None:
             return project
         return MeshProject.from_dict({**(data or {}), "name": project.name, "tag": project.tag})
 
     def list_projects(self, tag: str = DEFAULT_TAG) -> list[MeshProject]:
         try:
-            data = self._request("GET", "projects", params={"tag": tag}) or []
+            data = self._list("projects", {"tag": tag})
             self._cache_write(f"projects-{tag}", data)
         except MeshUnavailable:
             data = self._cache_read(f"projects-{tag}")
@@ -245,20 +296,15 @@ class HttpBackend:
             "tag": status.tag,
             "branch": status.branch,
             "activeSpec": status.active_spec,
-            "stage": status.stage,
+            "activity": status.activity,
+            "stage": status.activity,
             "blockingOn": list(status.blocking_on),
             "blockedByUs": list(status.blocked_by_us),
             "notes": status.notes,
         }
-        try:
-            data = self._request(
-                "PUT", f"projects/{urllib.parse.quote(status.project)}/status",
-                body=body, if_match=if_match,
-            )
-        except MeshUnavailable:
-            if self.offline != "queue":
-                raise
-            self._enqueue("put_status", project=status.project, body=body)
+        data = self._mutation("PUT", f"projects/{urllib.parse.quote(status.project, safe='')}/status",
+                              body=body, if_match=if_match)
+        if data is None:
             return status
         return MeshStatus.from_dict(data or {}, project=status.project, tag=status.tag)
 
@@ -272,13 +318,8 @@ class HttpBackend:
             "topic": handoff.topic,
             "body": handoff.body,
         }
-        try:
-            data = self._request("POST", "handoffs", body=body,
-                                 idempotency_key=str(uuid.uuid4()))
-        except MeshUnavailable:
-            if self.offline != "queue":
-                raise
-            self._enqueue("open_handoff", body=body)
+        data = self._mutation("POST", "handoffs", body=body)
+        if data is None:
             return handoff
         return MeshHandoff.from_dict(data or {})
 
@@ -295,20 +336,41 @@ class HttpBackend:
         project: str | None = None,
         role: str | None = None,
     ) -> list[MeshHandoff]:
-        params = {
-            "tag": tag,
-            "state": state.upper() if state else None,
-            "project": project,
-            "role": role,
-        }
+        state = state.lower() if state else None
+        role = role.lower() if role else None
+        if state not in (None, "open", "closed") or role not in (None, "from", "to") or (role and not project):
+            raise ValueError("Handoff state must be open or closed; role must be from or to with a project")
+        params = {"tag": tag, "state": state.upper() if state else None, "project": project, "role": role}
+
+        def checked(rows):
+            if not isinstance(rows, list):
+                raise MeshUnavailable("Handoff listing is not a collection", kind="invalid_response")
+            result = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise MeshUnavailable("Handoff listing contains an invalid record", kind="invalid_response")
+                # Missing state is tolerated by unfiltered old-client reads only.
+                returned = str(row.get("state", "")).lower()
+                handoff = MeshHandoff.from_dict(row)
+                if ((state and returned != state) or row.get("tag", tag) != tag
+                        or (project and role == "from" and handoff.frm != project)
+                        or (project and role == "to" and handoff.to != project)
+                        or (project and not role and project not in (handoff.frm, handoff.to))):
+                    raise MeshUnavailable("Handoff response does not honor the requested filters", kind="filter_mismatch")
+                result.append(handoff)
+            return result
+
+        key = self._query_key("handoffs", params)
         try:
-            data = self._request("GET", "handoffs", params=params) or []
-            self._cache_write(f"handoffs-{tag}", data)
+            data = self._list("handoffs", params)
+            result = checked(data)
+            self._cache_write(key, data)
         except MeshUnavailable:
-            data = self._cache_read(f"handoffs-{tag}")
+            data = self._cache_read(key)
             if data is None:
                 raise
-        return [MeshHandoff.from_dict(row) for row in data]
+            result = checked(data)
+        return result
 
     def respond(self, handoff_id: str, author: str, message: str,
                 tag: str = DEFAULT_TAG) -> MeshHandoff:
@@ -329,9 +391,12 @@ class HttpBackend:
     # ---------- decisions ----------
 
     def create_decision(self, decision: MeshDecision) -> tuple[MeshDecision, bool]:
+        if not decision.title.strip():
+            raise ValueError("Decision title must not be blank")
         body = {
             "tag": decision.tag,
             "title": decision.title,
+            "slug": decision.slug,
             "decidedOn": decision.decided_on.isoformat(),
             "projects": list(decision.projects),
             "body": decision.body,
@@ -352,10 +417,15 @@ class HttpBackend:
 
     def list_decisions(self, tag: str = DEFAULT_TAG, *,
                        since: date | None = None) -> list[MeshDecision]:
-        data = self._request(
-            "GET", "decisions",
-            params={"tag": tag, "since": since.isoformat() if since else None},
-        ) or []
+        params = {"tag": tag, "since": since.isoformat() if since else None}
+        key = self._query_key("decisions", params)
+        try:
+            data = self._list("decisions", params)
+            self._cache_write(key, data)
+        except MeshUnavailable:
+            data = self._cache_read(key)
+            if data is None:
+                raise
         return [MeshDecision.from_dict(row) for row in data]
 
     # ---------- digest ----------
@@ -374,15 +444,15 @@ class HttpBackend:
         }
         try:
             data = self._request("GET", "digest", params=params) or {}
-            self._cache_write(f"digest-{tag}", data)
+            self._cache_write(self._query_key("digest", params), data)
             stale_read = None
-        except MeshUnavailable:
-            data = self._cache_read(f"digest-{tag}")
+        except MeshUnavailable as exc:
+            data = self._cache_read(self._query_key("digest", params))
             if data is None:
                 raise
             # Said out loud. A session brief that silently serves a week-old cache is
             # worse than one that says it could not reach the mesh.
-            stale_read = "served from cache — the mesh was unreachable"
+            stale_read = f"served from cache — {exc}"
         return MeshDigest(
             tag=data.get("tag", tag),
             projects=int(data.get("projects") or 0),
@@ -395,41 +465,82 @@ class HttpBackend:
                 for d in (data.get("recentDecisions") or data.get("recent_decisions") or [])
             ),
             stale_read=stale_read,
+            source="cache" if stale_read else "api",
+            generated_at=datetime.fromisoformat(data["generatedAt"].replace("Z", "+00:00")) if data.get("generatedAt") else None,
         )
+
+    def import_record(self, kind: str, record: dict) -> dict:
+        """Import historical identity/lifecycle with an explicit durable receipt."""
+        from dkify.run_sync import content_hash
+        from dkify.mesh.migration import valid_import_receipt
+        if not self.writable:
+            raise MeshReadOnly("mesh is configured read-only")
+        body = {"schema": "dk.mesh.import.v1", "kind": kind, "record": record,
+                "contentHash": content_hash(record)}
+        identity = json.dumps([self.binding, kind, record["tag"], record["sourceId"]], sort_keys=True)
+        key = str(uuid.uuid5(uuid.NAMESPACE_URL, identity))
+        self._enqueue("import", idempotency_key=key, body=body)
+        try:
+            receipt = self._request("POST", "import", body=body, idempotency_key=key)
+            if not valid_import_receipt(receipt, body):
+                raise MeshUnavailable("mesh import has no matching durable receipt")
+        except MeshUnavailable:
+            return {"state": "queued", "sourceId": record["sourceId"], "idempotency_key": key}
+        (self.queue_dir / f"{key}.json").unlink(missing_ok=True)
+        return {**receipt, "state": "replayed" if receipt["replayed"] else "delivered"}
+
+    def read_import(self, kind: str, receipt: dict, tag: str) -> dict:
+        identity = receipt["id"] if kind == "handoff" else receipt["sourceId"]
+        if kind in ("project", "status"):
+            path = "projects/" + urllib.parse.quote(identity, safe="")
+            if kind == "status":
+                path += "/status"
+        else:
+            path = ("handoffs/" if kind == "handoff" else "decisions/") + urllib.parse.quote(identity, safe="")
+        data = self._request("GET", path, params={"tag": tag})
+        if not isinstance(data, dict) or not isinstance(data.get("importedRecord"), dict):
+            raise MeshUnavailable("mesh import readback is missing original evidence")
+        return data["importedRecord"]
 
     # ---------- sync ----------
 
     def sync(self) -> SyncReport:
-        """Drain the write-behind queue."""
-        if not self.queue_dir.is_dir():
+        """Replay only entries bound to this exact destination; retain every failure."""
+        import fcntl
+        from dkify.mesh.migration import valid_import_receipt
+        if not self.queue_dir.is_dir() and not self.legacy_queue_dir.is_dir():
             return SyncReport(message="nothing queued")
+        self.queue_dir.mkdir(parents=True, exist_ok=True)
+        if not self.writable:
+            raise MeshReadOnly("mesh is configured read-only")
         drained, failed = 0, 0
-        for path in sorted(self.queue_dir.glob("*.json")):
-            try:
-                item = json.loads(path.read_text())
-            except (OSError, json.JSONDecodeError):
-                path.unlink(missing_ok=True)
-                continue
-            op, args, key = item.get("op"), item.get("args") or {}, item.get("idempotency_key")
-            try:
-                if op == "enroll":
-                    self._request("PUT", f"projects/{urllib.parse.quote(args['name'])}",
-                                  body=args["body"], idempotency_key=key)
-                elif op == "put_status":
-                    self._request("PUT", f"projects/{urllib.parse.quote(args['project'])}/status",
-                                  body=args["body"])
-                elif op == "open_handoff":
-                    self._request("POST", "handoffs", body=args["body"], idempotency_key=key)
-                else:
-                    path.unlink(missing_ok=True)
+        conflicts = [f"legacy-unbound:{path.name}" for path in self.legacy_queue_dir.glob("*.json")]
+        with (self.queue_dir / "sync.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            for path in sorted(self.queue_dir.glob("*.json")):
+                try:
+                    item = json.loads(path.read_text())
+                    if item.get("binding") != self.binding:
+                        raise ValueError("destination differs or legacy entry is unbound")
+                    op, args, key = item["op"], item["args"], item["idempotency_key"]
+                    if op == "request":
+                        result = self._request(args["method"], args["path"], body=args["body"],
+                                               if_match=args.get("if_match"), idempotency_key=key)
+                        if not isinstance(result, dict):
+                            raise MeshUnavailable("mesh write returned no record")
+                    elif op == "import":
+                        result = self._request("POST", "import", body=args["body"], idempotency_key=key)
+                        if not valid_import_receipt(result, args["body"]):
+                            raise MeshUnavailable("mesh import has no matching durable receipt")
+                    else:
+                        raise ValueError("unsupported queued operation")
+                except (ValueError, KeyError, TypeError, OSError, MeshConflict, MeshForbidden) as exc:
+                    conflicts.append(path.name)
                     continue
-            except MeshUnavailable:
-                failed += 1
-                continue
-            path.unlink(missing_ok=True)
-            drained += 1
-        return SyncReport(
-            pushed=drained > 0,
-            message=f"{drained} queued write(s) sent"
-            + (f", {failed} still pending" if failed else ""),
-        )
+                except MeshUnavailable:
+                    failed += 1
+                    continue
+                path.unlink()
+                drained += 1
+        return SyncReport(pushed=drained > 0, conflicts=conflicts,
+                          message=f"{drained} queued write(s) sent, {failed + len(conflicts)} still pending")

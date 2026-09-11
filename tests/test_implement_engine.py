@@ -44,6 +44,10 @@ def project(tmp_path, monkeypatch):
     d = tmp_path / ".dk" / "specs" / "001-x"
     d.mkdir(parents=True, exist_ok=True)
     (d / "tasks.md").write_text(TASKS)
+    (d / "spec.md").write_text("# Feature\n## Clarifications\nAccepted: deliver the listed outputs.\n")
+    (d / "plan.md").write_text("# Plan\nImplement first, then second.\n")
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(tmp_path, "001-x", adopted=True)
     for name, value in (("user.email", "t@example.com"), ("user.name", "T")):
         subprocess.run(["git", "config", name, value], cwd=tmp_path, capture_output=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)
@@ -52,11 +56,10 @@ def project(tmp_path, monkeypatch):
 
 
 def _gates(project, *specs: str) -> None:
-    body = "gates:\n" + "".join(
-        f"  - name: g{i}\n    command: {c!r}\n    must_exit: 0\n    timeout_s: 30\n"
-        for i, c in enumerate(specs)
-    )
-    (project / ".dk" / "gates.yaml").write_text(body if specs else "gates: []\n")
+    import yaml
+    body = {"gates": [{"name": f"g{i}", "command": c, "must_exit": 0, "timeout_s": 30}
+                       for i, c in enumerate(specs)]}
+    (project / ".dk" / "gates.yaml").write_text(yaml.safe_dump(body))
 
 
 def _gates_committed(project, *specs: str) -> None:
@@ -281,6 +284,8 @@ def test_stage_scoping_limits_which_tasks_run(project):
     )
     _gates(project, "true")
     agent = FakeAgent(writes={"src/b.txt": "x\n"})
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
     _rid, outcomes = implement_feature(
         project, agent="claude", feature="001-x", invoke=agent, stage_scoped=True
     )
@@ -507,6 +512,49 @@ def test_a_swarm_worker_that_fails_gates_is_not_merged(project):
     ).stdout
 
 
+@pytest.mark.parametrize("reported", ["blocked", "deferred"])
+def test_swarm_retains_partial_work_without_merging_or_ticking(project, reported):
+    from dkify.pipeline.swarm import run_swarm
+    _gates_committed(project, "true")
+    runner.invoke(app, ["graph", "build"])
+    parent, waves = run_swarm(
+        project, agent="claude", feature="001-x",
+        invoke=FakeAgent({"src/a.txt": "partial"}, outcome=reported),
+    )
+    worker = waves[0].workers[0]
+    assert worker.status == "deferred"
+    assert not (project / "src/a.txt").exists()
+    assert "- [ ] T001" in (project / ".dk/specs/001-x/tasks.md").read_text()
+    record = Ledger(project).load(worker.run_id)
+    assert Path(record["worktree"]).joinpath("src/a.txt").read_text() == "partial"
+    assert Ledger(project).load(parent)["outcome"] == "blocked"
+
+
+def test_swarm_missing_gate_preflights_without_dispatch(project):
+    from dkify.pipeline.swarm import run_swarm
+    _gates_committed(project, '"${DK_VENV:-.dk/.venv}/bin/pytest" -q')
+    runner.invoke(app, ["graph", "build"])
+    agent = FakeAgent({"src/a.txt": "must not run"})
+    parent, waves = run_swarm(project, agent="claude", feature="001-x", invoke=agent)
+    assert not agent.calls
+    assert waves[0].workers[0].status == "gate_unavailable"
+    assert Ledger(project).load(parent)["outcome"] == "gate_unavailable"
+
+
+def test_swarm_gate_disappearing_preserves_uncommitted_work(project):
+    from dkify.pipeline.swarm import run_swarm
+    _gates_committed(project, "exit 127")
+    runner.invoke(app, ["graph", "build"])
+    _, waves = run_swarm(
+        project, agent="claude", feature="001-x", invoke=FakeAgent({"src/a.txt": "unjudged"}),
+    )
+    worker = waves[0].workers[0]
+    assert worker.status == "gate_unavailable"
+    record = Ledger(project).load(worker.run_id)
+    assert Path(record["worktree"]).joinpath("src/a.txt").read_text() == "unjudged"
+    assert not (project / "src/a.txt").exists()
+
+
 def test_a_rollback_preserves_untracked_pipeline_artifacts(project):
     """SEV-1 regression. The feature-002 rollout's rollback ran `git clean -fd`, which
     deleted the untracked spec/plan/tasks/graph/memory that an EARLIER pipeline phase
@@ -721,6 +769,10 @@ def test_docs_marked_row_is_allowed(project):
     (d / "tasks.md").write_text(
         "- [ ] T001 [docs] Write the README — `README.md`\n"
     )
+    (d / "spec.md").write_text("# Docs\n## Clarifications\nREADME describes the project.\n")
+    (d / "plan.md").write_text("Write README.\n")
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project_dir, "003-docs", adopted=True)
     _gates(project_dir, "true")
     _rid, outcomes = implement_feature(
         project_dir, agent="claude", feature="003-docs", only=["T001"],
@@ -902,6 +954,8 @@ def test_empty_done_is_rejected_despite_preexisting_untracked_files(project):
     subprocess.run(["git", "commit", "-qm", "clean"], cwd=project, capture_output=True)
 
     _untracked(project, "_data/stray.csv", "unrelated")
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
 
     _rid, outcomes = implement_feature(
         project, agent="claude", feature="001-x", only=["T009"],
@@ -917,6 +971,8 @@ def test_files_touched_excludes_preexisting_untracked_files(project):
     """#55 defect 3. The ledger must not attribute unrelated files to the task."""
     _gates(project, "true")
     _untracked(project, "_data/stray.csv", "unrelated")
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
 
     _rid, outcomes = implement_feature(
         project, agent="claude", feature="001-x", only=["T001"],

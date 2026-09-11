@@ -1,0 +1,571 @@
+"""Pinned cross-provider execution and real process/gate evidence. [TESTE] [NOLOG]"""
+
+import copy
+import hashlib
+import importlib.metadata
+import json
+import os
+import subprocess
+import sys
+import threading
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
+
+from dkify.execution.contract import validate
+from dkify.execution.server import ExecutionStore, make_server
+from dkify.execution.worker import verify_checkout
+from dkify.ledger import Ledger
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+
+
+@pytest.fixture
+def execution_project(tmp_path, monkeypatch):
+    root = tmp_path / "checkout"
+    root.mkdir()
+    git(root, "init")
+    git(root, "remote", "add", "origin", "https://github.com/example/repo.git")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "user.email", "test@example.com")
+    feature = root / ".dk/specs/001-controlled"
+    feature.mkdir(parents=True)
+    (feature / "spec.md").write_text(
+        "# Spec\nBuild greeting.\n## Clarifications\nAccepted: plain text.\n"
+    )
+    (feature / "plan.md").write_text("# Plan\nWrite greeting.txt and check it.\n")
+    (feature / "tasks.md").write_text("- [ ] T001 Create `greeting.txt`\n")
+    (root / ".dk/gates.yaml").write_text(
+        'gates:\n  - name: greeting\n    command: test "$(cat greeting.txt)" = hello\n'
+    )
+    (root / ".dk/config.yaml").write_text("project: controlled\nagents: [goose]\n")
+    (root / ".dk/commands").mkdir()
+    (root / ".dk/commands/dk.implement.md").write_text(
+        "Implement the requested task and report its outcome."
+    )
+    (root / ".gitignore").write_text(
+        ".dk/runs/\n.dk/state/\n.dk/execution/\n.dk/store*\n.dk/sessions/\n"
+    )
+    git(root, "add", ".")
+    git(root, "commit", "-m", "fixture")
+    revision = git(root, "rev-parse", "HEAD")
+    artifacts = []
+    for kind, name in [
+        ("specify", "spec.md"),
+        ("clarify", "spec.md"),
+        ("plan", "plan.md"),
+        ("tasks", "tasks.md"),
+    ]:
+        path = feature / name
+        artifacts.append(
+            {
+                "kind": kind,
+                "path": path.relative_to(root).as_posix(),
+                "sha256": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+        )
+    request = {
+        "schema": "dk.execution.v1",
+        "internalRunId": "internal-1",
+        "runId": "shared-1",
+        "orgId": "org-1",
+        "attempt": 1,
+        "projectId": "22222222-2222-4222-8222-222222222222",
+        "repositoryId": "11111111-1111-4111-8111-111111111111",
+        "repositoryUrl": "https://github.com/example/repo.git",
+        "sourceRevision": revision,
+        "command": "dk.implement",
+        "feature": "001-controlled",
+        "taskId": "T001",
+        "agent": "goose",
+        "class": "internal",
+        "gateSelection": "all",
+        "runner": {
+            "version": importlib.metadata.version("dkify"),
+            "pin": "sha256:" + "a" * 64,
+        },
+        "taskSequence": {
+            "schema": "dk.task-sequence.v1",
+            "repository_id": "11111111-1111-4111-8111-111111111111",
+            "project_id": "22222222-2222-4222-8222-222222222222",
+            "feature": "001-controlled",
+            "source_revision": revision,
+            "artifacts": artifacts,
+            "tasks": [{"id": "T001", "title": "Create greeting", "depends_on": []}],
+        },
+    }
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    goose = binary / "goose"
+    goose.write_text(f"""#!{sys.executable}
+import json,sys
+from pathlib import Path
+Path('greeting.txt').write_text('hello')
+result_path=next(a.split('=',1)[1] for a in sys.argv if a.startswith('dk_result_path='))
+Path(result_path).write_text(json.dumps({{"schema":"dk.result.v1","ok":True,"outcome":"done","artifacts":[{{"path":"greeting.txt"}}]}}))
+""")
+    goose.chmod(0o755)
+    monkeypatch.setenv("PATH", str(binary) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("DK_EXECUTION_RUNNER_PIN", request["runner"]["pin"])
+    return root, request
+
+
+def test_real_local_process_runs_gate_commits_and_preserves_unknown_metrics(
+    execution_project,
+):
+    root, request = execution_project
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "dkify.execution",
+            "run",
+            "--request",
+            "-",
+            "--root",
+            str(root),
+        ],
+        input=json.dumps(request),
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
+    events = [json.loads(line) for line in proc.stdout.splitlines()]
+    result = events[-1]
+    import jsonschema
+    from dkify.execution.contract import result_schema
+
+    jsonschema.validate(result, result_schema())
+    assert result["outcome"] == "done"
+    assert result["runId"] == "shared-1"
+    assert result["internalRunId"] == "internal-1"
+    assert result["gates"] == [{"name": "greeting", "exitCode": 0}]
+    assert (
+        result["tokensIn"] is None
+        and result["tokensOut"] is None
+        and result["costCents"] is None
+    )
+    assert (
+        git(root, "rev-parse", "HEAD")
+        == result["commitSha"]
+        != request["sourceRevision"]
+    )
+    assert "[x] T001" in (root / ".dk/specs/001-controlled/tasks.md").read_text()
+    assert Ledger(root).load("shared-1")["outcome"] == "done"
+    assert [event["seq"] for event in events[:-1]] == list(range(1, len(events)))
+    assert events[-2]["eventType"] == "verdict"
+    assert all((root / artifact["path"]).is_file() for artifact in result["artifacts"])
+    import base64
+
+    returned = {
+        artifact["path"]: base64.b64decode(artifact["content"], validate=True)
+        for artifact in result["artifacts"]
+    }
+    assert returned["greeting.txt"] == b"hello"
+    for artifact in result["artifacts"]:
+        content = returned[artifact["path"]]
+        assert artifact["sha256"] == hashlib.sha256(content).hexdigest()
+        assert artifact["byteLength"] == len(content)
+
+
+@pytest.mark.parametrize(
+    "mutation,match",
+    [
+        (lambda r: r.update(sourceRevision="f" * 40), "Checkout"),
+        (lambda r: r["runner"].update(pin="wrong"), "pin"),
+        (lambda r: r["runner"].update(version="0.0.0"), "version"),
+        (
+            lambda r: r["taskSequence"]["artifacts"][0].update(
+                sha256="sha256:" + "b" * 64
+            ),
+            "hash",
+        ),
+        (
+            lambda r: r["taskSequence"]["artifacts"][0].update(path="../escape"),
+            "relative",
+        ),
+        (lambda r: r.update(gateSelection=["missing"]), "gate"),
+        (
+            lambda r: r["taskSequence"].update(
+                tasks=[{"id": "T002", "title": "arbitrary", "depends_on": []}]
+            ),
+            "canonical",
+        ),
+    ],
+)
+def test_execution_rejects_unverified_inputs(execution_project, mutation, match):
+    root, request = execution_project
+    mutation(request)
+    if match == "Checkout":
+        request["taskSequence"]["source_revision"] = request["sourceRevision"]
+    with pytest.raises(ValueError, match=match):
+        verify_checkout(request, root)
+    assert not (root / "greeting.txt").exists()
+
+
+def test_tasks_only_and_empty_gate_selection_are_rejected(execution_project):
+    _, request = execution_project
+    request["taskSequence"]["artifacts"] = request["taskSequence"]["artifacts"][3:]
+    with pytest.raises(ValueError, match="artifacts"):
+        validate(request)
+    request.pop("taskSequence")
+    request["command"] = "dk.specify"
+    request["gateSelection"] = []
+    with pytest.raises(ValueError, match="gateSelection"):
+        validate(request)
+
+
+def test_worker_dispatch_is_durable_duplicate_safe_and_credentials_not_stored(
+    execution_project, tmp_path, monkeypatch
+):
+    _, request = execution_project
+    calls = []
+    monkeypatch.setattr(
+        ExecutionStore, "run", lambda self, req, creds: calls.append(req)
+    )
+    store = ExecutionStore(tmp_path / "worker")
+    assert store.dispatch(request, {"DK_EXECUTION_GITHUB_TOKEN": "never-store-me"})
+    assert not store.dispatch(request, {"DK_EXECUTION_GITHUB_TOKEN": "rotated"})
+    conflicting = copy.deepcopy(request)
+    conflicting["orgId"] = "another-org"
+    with pytest.raises(ValueError, match="another request"):
+        store.dispatch(conflicting, {})
+    with store.connect() as conn:
+        assert "never-store-me" not in str(
+            conn.execute("SELECT * FROM jobs").fetchall()
+        )
+    assert store.cancel(store.key(request))["result"]["outcome"] == "cancelled"
+    assert store.status(store.key(request), 0)["result"]["runId"] == "shared-1"
+
+
+def test_worker_recovery_does_not_rerun_paid_work(
+    execution_project, tmp_path, monkeypatch
+):
+    _, request = execution_project
+    monkeypatch.setattr(ExecutionStore, "run", lambda *_: None)
+    first = ExecutionStore(tmp_path / "worker")
+    first.dispatch(request, {})
+    recovered = ExecutionStore(tmp_path / "worker")
+    assert recovered.status(first.key(request), 0)["result"]["outcome"] == "interrupted"
+    assert not recovered.dispatch(request, {})
+
+
+def test_arc_http_requires_auth_and_exact_route_identity(
+    execution_project, tmp_path, monkeypatch
+):
+    _, request = execution_project
+    monkeypatch.setattr(ExecutionStore, "run", lambda *_: None)
+    token = "x" * 32
+    server = make_server(tmp_path / "http", token, port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}/executions/internal-1/1"
+    try:
+        with pytest.raises(HTTPError) as denied:
+            urlopen(base)
+        assert denied.value.code == 401
+        headers = {
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+        }
+        body = json.dumps({"request": request, "credentials": {}}).encode()
+        response = urlopen(Request(base, data=body, headers=headers, method="POST"))
+        assert response.status == 202
+        assert json.load(response)["runId"] == "shared-1"
+        request["internalRunId"] = "other"
+        with pytest.raises(HTTPError) as wrong:
+            urlopen(
+                Request(
+                    base,
+                    data=json.dumps({"request": request}).encode(),
+                    headers=headers,
+                    method="POST",
+                )
+            )
+        assert wrong.value.code == 409
+        cancelled = json.load(urlopen(Request(base, headers=headers, method="DELETE")))
+        assert cancelled["result"]["outcome"] == "cancelled"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_execution_contract_schemas_accept_real_request_and_reject_false_done(
+    execution_project,
+):
+    import jsonschema
+
+    from dkify.execution.contract import identity, request_schema, result_schema
+
+    _, request = execution_project
+    jsonschema.validate(request, request_schema())
+    result = {
+        "schema": "dk.execution.result.v1",
+        **identity(request),
+        "status": "completed",
+        "outcome": "blocked",
+        "artifacts": [],
+        "tokensIn": None,
+        "tokensOut": None,
+        "costCents": None,
+    }
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(result, result_schema())
+
+
+def refinement_project(execution_project, tmp_path):
+    """A real bare remote replaces GitHub transport, preserving normal Git semantics."""
+    root, request = execution_project
+    remote = tmp_path / "remote.git"
+    subprocess.run(
+        ["git", "init", "--bare", str(remote)], check=True, capture_output=True
+    )
+    git(root, "config", f"url.{remote}.insteadOf", request["repositoryUrl"])
+    command = root / ".dk/commands/dk.specify.md"
+    command.write_text("Specify the requested feature and record the result.")
+    git(root, "add", str(command))
+    git(root, "commit", "-m", "enable specification")
+    request.update(command="dk.specify", sourceRevision=git(root, "rev-parse", "HEAD"))
+    request.pop("taskId")
+    request.pop("taskSequence")
+    git(root, "push", "origin", "HEAD:refs/heads/main")
+    goose = tmp_path / "bin/goose"
+    goose.write_text(f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+path=Path('.dk/specs/001-controlled/spec.md')
+path.write_text(path.read_text() + '\\nAcceptance: greeting is verified.\\n')
+Path('unrelated.txt').write_text('retain but do not publish')
+result=next(a.split('=',1)[1] for a in sys.argv if a.startswith('dk_result_path='))
+Path(result).write_text(json.dumps({{"schema":"dk.result.v1","ok":True,"outcome":"done"}}))
+""")
+    return root, request, remote
+
+
+def test_refinement_publishes_only_feature_to_create_only_branch(
+    execution_project, tmp_path
+):
+    from dkify.execution.worker import execute
+
+    root, request, remote = refinement_project(execution_project, tmp_path)
+    result = execute(request, root)
+    assert result["outcome"] == "done"
+    branch = "codex/refinement/internal-1-a1"
+    assert result["refinementBranch"] == branch
+    assert git(remote, "rev-parse", branch) == result["commitSha"]
+    assert git(remote, "rev-parse", "main") == request["sourceRevision"]
+    assert (
+        git(remote, "diff", "--name-only", "main", branch)
+        == ".dk/specs/001-controlled/spec.md"
+    )
+    assert (root / "unrelated.txt").is_file()
+    assert Ledger(root).load(request["runId"])["result"]["publication"] == "published"
+
+
+def test_refinement_cannot_overwrite_existing_branch_and_retains_commit(
+    execution_project, tmp_path
+):
+    from dkify.execution.worker import execute
+
+    root, request, remote = refinement_project(execution_project, tmp_path)
+    branch = "codex/refinement/internal-1-a1"
+    git(root, "push", "origin", f"HEAD:refs/heads/{branch}")
+    result = execute(request, root)
+    assert result["outcome"] == "deferred"
+    assert result["status"] == "failed"
+    assert result["commitSha"] == git(root, "rev-parse", "HEAD")
+    assert result["commitSha"] != request["sourceRevision"]
+    assert git(remote, "rev-parse", branch) == request["sourceRevision"]
+    assert Ledger(root).load(request["runId"])["outcome"] == "deferred"
+
+
+def test_refinement_without_changed_phase_artifact_is_rejected(
+    execution_project, tmp_path
+):
+    from dkify.execution.worker import execute
+
+    root, request, remote = refinement_project(execution_project, tmp_path)
+    goose = tmp_path / "bin/goose"
+    goose.write_text(
+        goose.read_text().replace(
+            "path.write_text(path.read_text() + '\\nAcceptance: greeting is verified.\\n')",
+            "pass",
+        )
+    )
+    result = execute(request, root)
+    assert result["outcome"] == "rejected"
+    assert git(remote, "for-each-ref", "--format=%(refname)") == "refs/heads/main"
+
+
+def test_sigterm_records_cancellation_and_preserves_work(execution_project, tmp_path):
+    import signal
+    import time
+
+    root, request = execution_project
+    goose = tmp_path / "bin/goose"
+    goose.write_text(f"""#!{sys.executable}
+import time
+from pathlib import Path
+Path('partial.txt').write_text('partial work retained')
+time.sleep(60)
+""")
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "dkify.execution",
+            "run",
+            "--request",
+            "-",
+            "--root",
+            str(root),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    process.stdin.write(json.dumps(request))
+    process.stdin.close()
+    deadline = time.monotonic() + 10
+    try:
+        while not (root / "partial.txt").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert (root / "partial.txt").exists()
+        os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=10)
+        rows = [json.loads(line) for line in process.stdout.read().splitlines()]
+        assert rows[-1]["outcome"] == "cancelled", process.stderr.read()
+        assert Ledger(root).load(request["runId"])["outcome"] == "cancelled"
+        assert (root / "partial.txt").read_text() == "partial work retained"
+        assert "[ ] T001" in (root / ".dk/specs/001-controlled/tasks.md").read_text()
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
+def test_same_run_cannot_execute_again(execution_project):
+    from dkify.execution.worker import execute
+
+    root, request = execution_project
+    assert execute(request, root)["outcome"] == "done"
+    with pytest.raises(ValueError, match="already has execution evidence"):
+        execute(request, root)
+
+
+def test_artifact_limit_cannot_leave_completed_result(execution_project, tmp_path):
+    from dkify.execution.worker import execute
+
+    root, request = execution_project
+    goose = tmp_path / "bin/goose"
+    goose.write_text(
+        goose.read_text()
+        .replace(
+            "Path('greeting.txt').write_text('hello')",
+            "Path('greeting.txt').write_text('hello')\nPath('large.txt').write_text('x' * 262145)",
+        )
+        .replace('"path": "greeting.txt"', '"path": "large.txt"')
+    )
+    # Keep the gate green; returning work must still fail for an oversized declared artifact.
+    result = execute(request, root)
+    assert result["outcome"] == "deferred"
+    assert result["status"] == "failed"
+    assert "artifact" in result["errorMessage"]
+    assert Ledger(root).load(request["runId"])["outcome"] == "deferred"
+    assert (root / "large.txt").is_file()
+
+
+def test_request_rejects_unknown_transport_fields(execution_project):
+    _, request = execution_project
+    request["environment"] = {"TOKEN": "must-not-persist"}
+    with pytest.raises(ValueError, match="not permitted"):
+        validate(request)
+
+
+def test_no_terminal_export_precedes_gates_and_final_artifacts(
+    execution_project, monkeypatch
+):
+    from dkify.execution.worker import execute
+
+    root, request = execution_project
+    # A real gate failure must not deliver the child's provisional done record.
+    path = root / ".dk/gates.yaml"
+    path.write_text('gates:\n  - name: reject\n    command: "false"\n')
+    git(root, "add", str(path))
+    git(root, "commit", "-m", "reject task")
+    request["sourceRevision"] = git(root, "rev-parse", "HEAD")
+    request["taskSequence"]["source_revision"] = request["sourceRevision"]
+    exported = []
+    monkeypatch.setattr(
+        Ledger, "_export_telemetry", lambda self, run: exported.append(run.to_dict())
+    )
+    result = execute(request, root)
+    assert result["outcome"] == "gate_failed"
+    assert result["run"]["outcome"] == "gate_failed"
+    assert result["run"]["run_id"] == request["runId"]
+    assert result["run"]["source_revision"] == request["sourceRevision"]
+    assert [
+        run["outcome"] for run in exported if run["run_id"] == request["runId"]
+    ] == ["gate_failed"]
+
+
+def test_arc_protocol_executes_real_pinned_checkout_and_replays_result(
+    execution_project, tmp_path, monkeypatch
+):
+    import base64
+    import time
+
+    root, request = execution_project
+    remote = tmp_path / "arc-source.git"
+    subprocess.run(
+        ["git", "init", "--bare", str(remote)], check=True, capture_output=True
+    )
+    git(root, "push", str(remote), "HEAD:refs/heads/main")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{remote}.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", request["repositoryUrl"])
+    token = "y" * 32
+    server = make_server(tmp_path / "arc-worker", token, port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/executions/internal-1/1"
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    body = json.dumps({"request": request, "credentials": {}}).encode()
+    try:
+        assert urlopen(Request(url, data=body, headers=headers)).status == 202
+        deadline = time.monotonic() + 20
+        events = []
+        cursor = 0
+        result = None
+        while time.monotonic() < deadline:
+            response = json.load(
+                urlopen(Request(f"{url}?after={cursor}", headers=headers))
+            )
+            events.extend(response["events"])
+            if response["events"]:
+                cursor = response["events"][-1]["seq"]
+            if response["result"]:
+                result = response["result"]
+                break
+            time.sleep(0.05)
+        assert result is not None
+        assert result["outcome"] == "done", result
+        assert result["run"]["source_revision"] == request["sourceRevision"]
+        assert result["run"]["run_id"] == request["runId"]
+        returned = {
+            row["path"]: base64.b64decode(row["content"]) for row in result["artifacts"]
+        }
+        assert returned["greeting.txt"] == b"hello"
+        assert [event["seq"] for event in events] == list(range(1, len(events) + 1))
+        assert urlopen(Request(url, data=body, headers=headers)).status == 200
+        replay = json.load(urlopen(Request(f"{url}?after={cursor}", headers=headers)))
+        assert replay["events"] == []
+        assert replay["result"] == result
+    finally:
+        server.shutdown()
+        server.server_close()

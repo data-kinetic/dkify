@@ -187,7 +187,7 @@ def test_declared_edge_to_a_missing_task_is_a_diagnostic():
     the graph says so at build time rather than mid-wave."""
     g = _graph("- [ ] T001 [needs:T999] A — `a.ts`\n")
     assert any(d.code == "GRAPH-MISSING-DEP" for d in g.diagnostics)
-    assert [_s(w) for w in g.waves()] == [["T001"]]
+    assert g.waves() == [], "unknown prerequisites cannot be scheduled as a final wave"
 
 
 def test_a_declared_cycle_yields_no_wave_plan_and_a_diagnostic(tmp_path, monkeypatch):

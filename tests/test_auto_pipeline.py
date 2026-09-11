@@ -61,6 +61,19 @@ class FakeInvoker:
         # Some tests script a command to fail once and then succeed.
         if isinstance(outcome, list):
             outcome = outcome.pop(0) if outcome else "done"
+        files = self.artifacts.get(command)
+        outputs = {"dk.specify": ("spec.md", "# Feature\n"),
+                   "dk.clarify": ("spec.md", "# Feature\n## Clarifications\nAccepted decisions.\n"),
+                   "dk.plan": ("plan.md", "# Plan\nBuild and test.\n"),
+                   "dk.tasks": ("tasks.md", "- [ ] T001 Build the feature — `src/app.py`\n")}
+        if command in outputs:
+            name, text = outputs[command]
+            feature = arguments if command != "dk.specify" and arguments else "001-auto"
+            files = files or [f".dk/specs/{feature}/{name}"]
+            for rel in files:
+                target = Path(project_root) / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text)
         run = Run(
             run_id=make_run_id(command, agent),
             command=command,
@@ -70,7 +83,7 @@ class FakeInvoker:
             started_at=utc_now(),
             ended_at=utc_now(),
             outcome=outcome,
-            files_touched=self.artifacts.get(command, []),
+            files_touched=files or [],
             error="scripted failure" if outcome not in ("done", "blocked") else None,
         )
         Ledger(project_root).save(run)
@@ -145,7 +158,8 @@ def test_abort_stops_the_run(project):
 def test_continue_does_not_stop_the_run(project):
     inv = FakeInvoker(outcomes={"dk.clarify": "model_error"})
     run_pipeline(project, agent="claude", invoke=inv)
-    assert "dk.analyze" in _commands(inv), "a `continue` phase aborted the run"
+    assert "dk.plan" in _commands(inv), "a `continue` phase aborted before the next phase"
+    assert "dk.analyze" not in _commands(inv), "failed clarification cannot certify executable tasks"
 
 
 def test_retry_tries_again_then_moves_on(project):
@@ -154,13 +168,14 @@ def test_retry_tries_again_then_moves_on(project):
     assert _commands(inv).count("dk.plan") == 2
 
 
-def test_a_blocked_phase_is_not_a_failure(project):
+def test_a_blocked_phase_halts_and_never_becomes_parent_success(project):
     """A command that stopped and said why has done something more useful than one that
     produced a partial result."""
     inv = FakeInvoker(outcomes={"dk.clarify": "blocked"})
     _rid, outcomes = run_pipeline(project, agent="claude", invoke=inv)
     assert [o.status for o in outcomes if o.phase.command == "dk.clarify"] == ["blocked"]
-    assert "dk.analyze" in _commands(inv)
+    assert "dk.analyze" not in _commands(inv)
+    assert Ledger(project).load(_rid)["outcome"] == "blocked"
 
 
 def test_dry_run_spends_nothing(project):

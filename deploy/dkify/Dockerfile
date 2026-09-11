@@ -15,6 +15,7 @@
 # depot (`/dkify/dist/*.whl`).
 
 FROM python:3.12-slim AS build
+ARG DKIFY_SOURCE_SHA
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 
@@ -24,12 +25,14 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 COPY . /build/dkify
 WORKDIR /build/dkify
 RUN pip install --no-cache-dir build \
+ && python scripts/stamp-build.py --sha "$DKIFY_SOURCE_SHA" \
  && python -m build --wheel \
  && mkdir -p /out \
  && cp dist/*.whl /out/
 
 # ── Runtime ────────────────────────────────────────────────────────────────────────────
 FROM python:3.12-slim
+ARG DKIFY_SOURCE_SHA
 
 ENV PATH="/usr/local/bin:$PATH" PYTHONUNBUFFERED=1
 
@@ -43,7 +46,9 @@ RUN apt-get update \
 
 # Install the exact wheel built above.
 COPY --from=build /out /dkify/dist
-RUN pip install --no-cache-dir /dkify/dist/*.whl
+RUN pip install --no-cache-dir /dkify/dist/*.whl \
+ && mkdir -p /opt/dkify \
+ && printf 'git:%s\n' "$DKIFY_SOURCE_SHA" > /opt/dkify/runner-pin
 
 # Drop perl from the runtime (same fix as the Gladys image, DA-8/FR-020). The base
 # python:3.12-slim carries perl-base + perl-modules-5.40 with three CRITICAL OS-package CVEs

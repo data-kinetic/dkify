@@ -117,3 +117,52 @@ the real 18 (conductor+implement across the seven agents).
 
 **Lesson**: When a CLI's auth shape changes (login mode, logout semantics, env-var precedence), sweep every user-facing doc in the same PR: README, docs/user-guide/*, and the dk.mesh template. Cross-check docs against `src/` behaviors (`_login_browser` vs `_login_api_key`, revoke-on-logout, the `DK_API_TOKEN` footgun warning) rather than against memory. The shipped `--help` text was already correct — it is the cheapest source of truth for a rewrite.
 **Tags**: docs, auth, oauth, api-key, consistency, dogfood
+
+## 2026-09-11 — Malformed gate fixtures hid missing verification, and blocked resume skipped refinement
+
+**Context**: Unified runtime review added explicit reviewer consent and refinement prerequisites to implement and swarm.
+
+**What happened**: A gate test built YAML using Python `repr()` around a shell command containing quotes. The YAML was invalid, but `load_gates()` swallowed the parse error and returned no gates, so the test reported a verified success without running a check. Auto also treated a blocked clarification as completed during resume, allowing later phases to proceed.
+
+**Root cause**: Configuration errors and legitimate empty configuration shared one return value. Pipeline completion queries counted `blocked` alongside `done`, losing the difference between an acknowledged stop and successful refinement.
+
+**Lesson**: Invalid gate declarations must fail before dispatch; use YAML serialization for shell-command fixtures. Resume only skips successful, non-dry phases. An execution certificate requires ordered successful specify, clarify, plan and tasks evidence plus artifact hashes. A blocked phase must retain its state and be retried, never become parent success.
+
+**Tags**: gates, yaml, fixtures, refinement, blocked, resume, sqlite, verify-before-done
+
+
+## 2026-09-11 — A durable acknowledgement must describe the bytes actually sent
+
+**Context**: The unified Carbon/dkify transport introduced named run envelopes and standard OTLP encoding.
+
+**What happened**: The audit compared the new wire hash correctly but still displayed the old projection. Existing verification fixtures also wrote archive JSON after SQLite became authoritative, and sorted Python JSON could not reproduce JavaScript floating-point hashes.
+
+**Lesson**: Golden fixtures must cross the actual language boundary using JCS. Receipt acceptance, journal byte hashes and audit rendering must use the same sink encoding. Tests create records through the authoritative store; an archive is not an execution result. Capture organization, profile, endpoint and comparison base before the first send, and never replace them while replaying a lost response.
+
+**Tags**: contracts, jcs, sqlite, telemetry, receipts, idempotency, migration, audit
+## 2026-09-11 — Composed execution must export only final verification evidence
+
+**Context**: One worker now executes pinned tasks locally, through E2B, and through the authenticated ARC protocol.
+
+**What happened**: Task publication used `sha256:<hex>` artifact digests while the first worker expected bare hex. Separately, `run_headless` exported `done` before implement's gates, reviewer, commit and hosted artifact publication finished. A later gate failure would then conflict with the immutable terminal record already delivered to Carbon.
+
+**Lesson**: Load task publication's canonical schema instead of rebuilding a similar shape. Composed invocations suppress intermediate terminal exports, retain their local evidence, and export once after verification and returned-artifact validation. Cross-provider tests must launch a real child process, execute a gate, check the committed diff and decode returned artifact bytes; a simulated provider success is insufficient evidence.
+
+**Tags**: execution, schemas, receipts, gates, telemetry, sqlite, verify-before-done
+
+## 2026-09-11 — Reusable profiles do not identify the actor that received a grant
+
+**Context**: Final unified credential review tested logout followed by another actor
+logging into the same profile and organization.
+
+**What happened**: OAuth credentials were removed, but broker grant tokens survived
+in the shared store. Destination validation alone allowed the next actor to recover
+the previous actor's grant.
+
+**Lesson**: Bind derived credentials to the issuing actor as well as destination.
+Logout must revoke derived grants before the primary session and remove usable
+local tokens even when revocation is uncertain. Retain the grant ID and expiry as
+evidence without retaining a usable secret. Test account replacement as well as
+ordinary refresh and direct logout.
+
+**Tags**: credentials, logout, broker, actor, revocation, NOLOG

@@ -20,6 +20,8 @@ console = Console()
 
 _MARK = {"done": "[green]✓[/green]", "merged": "[green]✓[/green]",
          "gate_failed": "[yellow]⊘[/yellow]", "gate_unavailable": "[yellow]![/yellow]",
+         "reviewer_unavailable": "[yellow]![/yellow]",
+         "reviewer_rejected": "[red]⊘[/red]",
          "conflict": "[yellow]≠[/yellow]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]",
          "rejected": "[red]∅[/red]", "deferred": "[cyan]⏸[/cyan]"}
@@ -83,6 +85,9 @@ def cmd_implement(
     agent: str = typer.Option(None, "--agent"),
     model: str = typer.Option(None, "--model", "-m"),
     budget: float = typer.Option(None, "--budget"),
+    reviewer: str = typer.Option(None, "--reviewer", help="Opt in using a configured headless agent."),
+    allow_self_review: bool = typer.Option(False, "--allow-self-review"),
+    no_review: bool = typer.Option(False, "--no-review", help="Disable the optional reviewer for this run."),
     keep_going: bool = typer.Option(False, "--keep-going", help="Do not stop at the first failure."),
     stage: bool = typer.Option(False, "--stage", help="Only the current stage's tasks, per stage-status.md."),
 ) -> None:
@@ -105,6 +110,7 @@ def cmd_implement(
     try:
         _rid, outcomes = implement_feature(
             root, agent=_agent(root, agent), feature=name, only=list(task) if task else None,
+            reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
             model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
             on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}") if s == "start" else None,
             skipped=skipped,
@@ -119,7 +125,7 @@ def cmd_implement(
             "(the ledger is the record, tick or no tick)."
         )
         raise typer.Exit(130)
-    except gitops.GitError as exc:
+    except RuntimeError as exc:
         # #57.5 pre-flight: raised before any dispatch when commit identity is missing,
         # so nothing was spent and nothing was rolled back — print the remedy.
         console.print(f"\n[red]{exc}[/red]")
@@ -145,12 +151,12 @@ def cmd_implement(
         if n_unavail:
             console.print(
                 f"\n[yellow]{len(failed)} task(s) did not land — {n_unavail} stopped "
-                f"before dispatch because a gate could not run.[/yellow]  No agent was "
-                f"spent and nothing was rolled back; fix the gate's tool and re-run.\n"
+                f"because a gate could not run.[/yellow]  Unjudged work is preserved; "
+                f"fix the gate's tool and re-run.\n"
             )
         else:
             console.print(f"\n[yellow]{len(failed)} task(s) did not land.[/yellow]  "
-                          f"Rolled back; tasks.md is unchanged for them.\n")
+                          f"See each outcome above; unavailable checks and deferred work are preserved.\n")
         raise typer.Exit(1)
     console.print(f"\n  {len(outcomes)} task(s) committed.\n")
 
@@ -203,6 +209,9 @@ def cmd_swarm(
     agent: str = typer.Option(None, "--agent"),
     model: str = typer.Option(None, "--model", "-m"),
     budget: float = typer.Option(None, "--budget"),
+    reviewer: str = typer.Option(None, "--reviewer", help="Opt in using a configured headless agent."),
+    allow_self_review: bool = typer.Option(False, "--allow-self-review"),
+    no_review: bool = typer.Option(False, "--no-review", help="Disable the optional reviewer for this run."),
     max_workers: int = typer.Option(DEFAULT_MAX_WORKERS, "--max-workers"),
     stage: bool = typer.Option(False, "--stage", help="Only the current stage's tasks."),
 ) -> None:
@@ -219,6 +228,7 @@ def cmd_swarm(
         _rid, waves = run_swarm(
             root, agent=_agent(root, agent), feature=name, max_workers=max_workers,
             model=model, budget_usd=budget, stage_scoped=stage,
+            reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
             on_event=lambda kind, msg: console.print(f"  [dim]{kind:6}[/dim] {msg}"),
         )
     except RuntimeError as exc:
@@ -245,5 +255,8 @@ def cmd_swarm(
         for path in sorted(set(conflicts)):
             console.print(f"    {path}")
         console.print()
+        raise typer.Exit(1)
+    if any(not wave.ok for wave in waves):
+        console.print("[yellow]Some tasks did not merge; retained worktrees are listed above.[/yellow]")
         raise typer.Exit(1)
     console.print()

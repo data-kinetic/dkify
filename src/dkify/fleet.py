@@ -119,10 +119,11 @@ class FleetState:
     dkify_checkout_behind: int = 0
     dkify_install_drift: int | None = 0  # None = could not be compared
     dkify_repo: Path | None = None
-    hosted_probe: dict[str, int] = field(default_factory=dict)  # path -> status
+    hosted_probe: dict[str, int | str] = field(default_factory=dict)  # path -> status
     credential_has_expiry: bool | None = None
     #: Every writable checkout claiming each mesh project name.
     project_claims: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    baseline_check: dict | None = None
 
 
 # ------------------------------------------------------------------------- detectors
@@ -247,7 +248,7 @@ def detect_dkify_currency(state: FleetState) -> Iterator[Finding]:
             "dkify-checkout-behind",
             f"The dkify checkout is {state.dkify_checkout_behind} commit(s) behind origin/main",
             f"{state.dkify_repo} — everything installed from it is that far behind GitHub. "
-            "Fix: `dkify fleet upgrade`.",
+            "Source diagnostic only; compare `dkify fleet baseline` before changing the installation.",
         )
     if state.dkify_install_drift:
         yield Finding(
@@ -255,8 +256,17 @@ def detect_dkify_currency(state: FleetState) -> Iterator[Finding]:
             "dkify",
             "dkify-install-stale",
             "The globally-installed dkify differs from the checkout — every repo runs the old build",
-            f"{state.dkify_install_drift} shipped package file(s) differ. Fix: `dkify fleet upgrade`.",
+            f"{state.dkify_install_drift} shipped package file(s) differ. Source diagnostic only; compare `dkify fleet baseline` before changing the installation.",
         )
+
+
+def detect_release_baseline(state: FleetState) -> Iterator[Finding]:
+    report = state.baseline_check
+    if report is None or report.get("status") == "matched":
+        return
+    yield Finding("high" if report.get("accepted") else "medium", "dkify", "release-baseline-mismatch",
+                  "Installed dkify does not match a certified shared release baseline",
+                  report.get("reason") or f"Baseline {report.get('baseline_id')}; run dkify fleet baseline for exact source/version comparison")
 
 
 def detect_hosted_mesh(state: FleetState) -> Iterator[Finding]:
@@ -311,6 +321,7 @@ DETECTORS = {
     "mesh_queue": detect_mesh_queue,
     "name_collision": detect_name_collision,
     "dkify_currency": detect_dkify_currency,
+    "release_baseline": detect_release_baseline,
     "hosted_mesh": detect_hosted_mesh,
     "credential_expiry": detect_credential_expiry,
     "alert_noise": detect_alert_noise,
@@ -570,21 +581,36 @@ def installed_package_drift(repo: Path) -> int | None:
 
 def probe_hosted_mesh(
     api_base: str, org_id: str, token: str, paths: Iterable[str] = ()
-) -> dict[str, int]:
-    """Status per endpoint. One path is not a health check — see `detect_hosted_mesh`."""
-    results: dict[str, int] = {}
-    for path in paths or ("projects?tag=dk", "handoffs?tag=dk", "decisions?tag=dk"):
+) -> dict[str, int | str]:
+    """HTTP status or an explicit malformed-response/network finding per endpoint."""
+    results: dict[str, int | str] = {}
+    for path in paths or ("projects?tag=dk", "handoffs?tag=dk", "decisions?tag=dk", "digest?tag=dk"):
         url = f"{api_base}/orgs/{org_id}/mesh/{path}"
         request = urllib.request.Request(url)
-        request.add_header("Authorization", f"Bearer {token}")
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
         request.add_header("User-Agent", USER_AGENT)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                results[path] = int(response.status)
+                status = int(response.status)
+                if status == 200:
+                    raw = response.read(2_000_001)
+                    try:
+                        body = json.loads(raw) if len(raw) <= 2_000_000 else None
+                    except ValueError:
+                        body = None
+                    if path.split("?", 1)[0] == "digest":
+                        valid = (isinstance(body, dict) and isinstance(body.get("tag"), str)
+                                 and all(type(body.get(key)) is int and body[key] >= 0
+                                         for key in ("projects", "openHandoffs", "expiredHandoffs", "handoffsToMe")))
+                    else:
+                        valid = isinstance(body, list)
+                    results[path] = status if valid else "invalid response (HTTP 200)"
+                else:
+                    results[path] = status
         except urllib.error.HTTPError as exc:
             results[path] = int(exc.code)
         except Exception:
-            results[path] = 0
+            results[path] = "network request failed"
     return results
 
 

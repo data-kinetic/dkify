@@ -66,21 +66,9 @@ _REQUIRED = ("schema", "run_id", "command")
 
 #: Schema enums, in the schema's own order.
 _KINDS = ("command", "phase", "task", "wave", "worker")
-_OUTCOMES = (
-    "blocked",
-    "budget_halt",
-    "cancelled",
-    "conflict",
-    "done",
-    "gate_failed",
-    "model_error",
-    "no_result",
-    "reviewer_rejected",
-    "sandbox_violation",
-    "stuck_loop",
-    "timeout",
-    "turn_halt",
-)
+from typing import get_args
+from dkify.ledger.schema import Outcome
+_OUTCOMES = get_args(Outcome)
 
 #: Fields whose schema type is `string | null`. `started_at`/`ended_at` are kept
 #: here too — the ledger writes `datetime.isoformat()` strings, and the projection
@@ -124,7 +112,7 @@ def _validate_tokens(tokens: Any, violations: list[str]) -> None:
     for key in _TOKEN_KEYS:
         if key not in tokens:
             violations.append(f"tokens.{key}: missing")
-        elif not _is_int(tokens[key]):
+        elif tokens[key] is not None and not _is_int(tokens[key]):
             violations.append(f"tokens.{key}: expected an integer")
     for key in tokens:
         if key not in _TOKEN_KEYS:
@@ -211,7 +199,7 @@ def validate_payload(payload: Mapping[str, Any]) -> list[str]:
 
     if "result_channel" in payload and not isinstance(payload["result_channel"], str):
         violations.append(f"result_channel: expected a string, got {payload['result_channel']!r}")
-    if "turns" in payload and not _is_int(payload["turns"]):
+    if payload.get("turns") is not None and not _is_int(payload["turns"]):
         violations.append(f"turns: expected an integer, got {payload['turns']!r}")
     if "cost_is_stale" in payload and not isinstance(payload["cost_is_stale"], bool):
         violations.append("cost_is_stale: expected a boolean")

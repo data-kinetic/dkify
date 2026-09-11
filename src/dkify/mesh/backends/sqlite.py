@@ -354,6 +354,8 @@ class SqliteBackend:
         return closed
 
     def create_decision(self, decision: MeshDecision) -> tuple[MeshDecision, bool]:
+        if not decision.title.strip():
+            raise ValueError("Decision title must not be blank")
         _require_writable(self.writable)
         self.ensure(decision.tag)
         slug = decision.slug or decision_slug(decision.decided_on, decision.title)

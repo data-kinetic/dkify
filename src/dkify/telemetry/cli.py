@@ -78,27 +78,20 @@ def preview(
         raise typer.Exit(1)
 
     ledger = Ledger(root)
-    if not ledger.run_path(run_id).exists():
-        console.print(
-            f"[red]No run '{run_id}' in the ledger[/red] — expected "
-            f"{ledger.run_path(run_id).relative_to(root)}."
-        )
+    from dkify.ledger.store import LedgerError
+    try:
+        record = ledger.load(run_id)
+    except LedgerError as exc:
+        console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
-
-    record = ledger.load(run_id)
     if record is None:
-        console.print(
-            f"[red]Run '{run_id}' could not be read[/red] — "
-            f"{ledger.run_path(run_id).relative_to(root)} is not valid JSON."
-        )
+        console.print(f"[red]No run '{run_id}' in the authoritative SQLite ledger.[/red]")
         raise typer.Exit(1)
 
-    payload = scrub_run(record)
-    violations = validate_payload(payload)
-    if violations:
-        console.print("[red]This run does not project to a valid outbound payload:[/red]")
-        for violation in violations:
-            console.print(f"  [red]- {violation}[/red]")
+    try:
+        payload = _preview_payload(root, record)
+    except ValueError as exc:
+        console.print(f"[red]This run does not project to a valid outbound payload: {exc}[/red]")
         raise typer.Exit(1)
 
     console.print_json(data=payload)
@@ -106,6 +99,7 @@ def preview(
 
 @telemetry_app.command("enable")
 def enable(
+    profile: str = typer.Option("default", "--profile", help="Credential profile to bind to this destination."),
     run_id: str | None = typer.Argument(
         None,
         help="The run to render (default: the most recent run in .dk/runs/).",
@@ -142,7 +136,7 @@ def enable(
     #    the wrong org by accident. The org comes from the same store exporter
     #    egress will use (`~/.dk/credentials.json` / `DK_ORG_ID`), so consent
     #    and delivery can never name different tenants.
-    credential = auth.load()
+    credential = auth.load(profile)
     org_id = (credential.org_id if credential else "").strip()
     if not org_id:
         console.print(
@@ -166,27 +160,20 @@ def enable(
             )
             raise typer.Exit(1)
         selected = str(latest["run_id"])
-    if not ledger.run_path(selected).exists():
-        console.print(
-            f"[red]No run '{selected}' in the ledger[/red] — expected "
-            f"{ledger.run_path(selected).relative_to(root)}."
-        )
+    from dkify.ledger.store import LedgerError
+    try:
+        record = ledger.load(selected)
+    except LedgerError as exc:
+        console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
-
-    record = ledger.load(selected)
     if record is None:
-        console.print(
-            f"[red]Run '{selected}' could not be read[/red] — "
-            f"{ledger.run_path(selected).relative_to(root)} is not valid JSON."
-        )
+        console.print(f"[red]No run '{selected}' in the authoritative SQLite ledger.[/red]")
         raise typer.Exit(1)
 
-    payload = scrub_run(record)
-    violations = validate_payload(payload)
-    if violations:
-        console.print("[red]This run does not project to a valid outbound payload:[/red]")
-        for violation in violations:
-            console.print(f"  [red]- {violation}[/red]")
+    try:
+        payload = _preview_payload(root, record, org_id=org_id, profile=profile, endpoint=credential.api_base)
+    except ValueError as exc:
+        console.print(f"[red]This run does not project to a valid outbound payload: {exc}[/red]")
         raise typer.Exit(1)
 
     # 3. Show exactly what would egress if the user consents.
@@ -215,7 +202,9 @@ def enable(
     block = consent.telemetry_config(root)
     block["enabled"] = True
     block["org_id"] = org_id
+    block["profile"] = profile
     block.setdefault("events", {})["enabled"] = True
+    block["events"]["endpoint"] = credential.api_base.rstrip("/")
     update_config(root, telemetry=block)
     console.print(
         f"[green]Telemetry enabled[/green] for org {org_id}. "
@@ -419,3 +408,37 @@ def audit(
 
     if not verdict.matches:
         raise typer.Exit(1)
+
+@telemetry_app.command("verify-live")
+def verify_live_cmd() -> None:
+    """Run a new local integrity check and verify its dry-run record in Carbon."""
+    from dkify.telemetry.verify_live import verify_live
+    result = verify_live(Path.cwd())
+    console.print_json(data=result.to_dict())
+    if not result.verified:
+        raise typer.Exit(1)
+
+
+def _preview_payload(root: Path, record: dict, *, org_id: str | None = None,
+                     profile: str | None = None, endpoint: str | None = None) -> dict:
+    from dkify.run_sync import project_sync_run, envelope
+    from dkify.telemetry.remote import repo_remote, remote_hash
+    block = consent.telemetry_config(root)
+    endpoint = str(endpoint or (block.get("events") or {}).get("endpoint") or "").rstrip("/")
+    binding = f"{endpoint}|{org_id or block.get('org_id') or ''}|{profile or block.get('profile') or 'default'}"
+    return envelope(project_sync_run(record, remote_hash=remote_hash(repo_remote(root) or "")), binding=binding)
+
+
+@telemetry_app.command("disable")
+def disable(sink: str | None = typer.Option(None, "--sink", help="events or otlp; omit to disable both.")) -> None:
+    """Withdraw consent immediately; retain pending data for explicit later recovery."""
+    if sink is not None and sink not in consent.SINKS:
+        raise typer.BadParameter("sink must be events or otlp")
+    root = Path.cwd()
+    block = consent.telemetry_config(root)
+    for name in (sink,) if sink else consent.SINKS:
+        block.setdefault(name, {})["enabled"] = False
+    if sink is None:
+        block["enabled"] = False
+    update_config(root, telemetry=block)
+    console.print(f"Telemetry disabled for {sink or 'all sinks'}; pending deliveries retained.")

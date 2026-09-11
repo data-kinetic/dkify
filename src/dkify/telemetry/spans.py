@@ -150,13 +150,13 @@ def _root_attributes(
     _put(attrs, "dk.result_channel", data.get("result_channel"))
     if remote_hash is not None:
         attrs["dk.repo.remote_hash"] = remote_hash
-    attrs["gen_ai.usage.input_tokens"] = int(tokens.get("prompt", 0))
-    attrs["gen_ai.usage.output_tokens"] = int(tokens.get("completion", 0))
+    _put(attrs, "gen_ai.usage.input_tokens", tokens.get("prompt"))
+    _put(attrs, "gen_ai.usage.output_tokens", tokens.get("completion"))
     _put(attrs, "dk.cost.estimate_usd", data.get("cost_estimate_usd"))
     _put(attrs, "dk.cost.actual_usd", data.get("cost_actual_usd"))
-    attrs["dk.cost.stale"] = bool(data.get("cost_is_stale", False))
-    attrs["dk.files_touched.count"] = len(data.get("files_touched") or [])
-    attrs["dk.turns"] = int(data.get("turns", 0))
+    _put(attrs, "dk.cost.stale", data.get("cost_is_stale"))
+    attrs["dk.files_touched.count"] = data.get("files_touched_count", len(data.get("files_touched") or []))
+    _put(attrs, "dk.turns", data.get("turns"))
     return attrs
 
 

@@ -27,6 +27,7 @@ Tags: `[BRKR]` `[DETCH]` `[VERSN]`.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import tempfile
 from collections.abc import Mapping
@@ -100,6 +101,19 @@ class OutboxItem:
     endpoint: str  # sink URL
     attempts: int = 0
     next_attempt_at: str | None = None
+    org_id: str = ""
+    profile: str = "default"
+    mutation_id: str = ""
+    content_hash: str = ""
+    api_base: str = ""
+    credential_subject: str = ""
+
+    @property
+    def delivery_id(self) -> str:
+        if not self.org_id:  # historical unbound entries are retained for explicit recovery
+            return self.run_id
+        identity = [self.org_id, self.profile, self.endpoint, self.kind, self.run_id, self.mutation_id]
+        return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
     def to_meta(self) -> dict[str, Any]:
         """The sidecar document — exactly the fields `data-model.md` lists."""
@@ -116,6 +130,10 @@ class OutboxItem:
             next_attempt_at=meta["next_attempt_at"],
             remote_hash=meta["remote_hash"],
             endpoint=meta["endpoint"],
+            org_id=meta.get("org_id", ""), profile=meta.get("profile", "default"),
+            mutation_id=meta.get("mutation_id", ""), content_hash=meta.get("content_hash", ""),
+            api_base=meta.get("api_base", ""),
+            credential_subject=meta.get("credential_subject", ""),
         )
 
 
@@ -128,7 +146,14 @@ def _atomic_write(path: Path, text: str) -> None:
     ) as fh:
         tmp = Path(fh.name)
         fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
     os.replace(tmp, path)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 class Outbox:
@@ -148,10 +173,13 @@ class Outbox:
 
     def path(self, run_id: str) -> Path:
         """Where the scrubbed payload for `run_id` lives while pending."""
+        if Path(run_id).name != run_id or run_id in (".", ".."):
+            raise ValueError("unsafe outbox identifier")
         return self.root / f"{run_id}.json"
 
     def meta_path(self, run_id: str) -> Path:
         """Where the `<run_id>.meta.json` sidecar lives while pending."""
+        self.path(run_id)  # apply the same traversal guard as payload paths
         return self.root / f"{run_id}.meta.json"
 
     @property
@@ -173,13 +201,18 @@ class Outbox:
             raise ValueError(
                 f"unknown outbox kind {item.kind!r}; expected one of {', '.join(KINDS)}"
             )
+        existing = self.load_payload(item.delivery_id)
+        if existing is not None and existing != dict(payload):
+            raise ValueError("a queued mutation cannot change content")
+        if self.load(item.delivery_id) is not None:
+            return  # do not reset retry state on repeated Ledger.save
         self.root.mkdir(parents=True, exist_ok=True)
         _atomic_write(
-            self.path(item.run_id),
+            self.path(item.delivery_id),
             json.dumps(dict(payload), indent=2, sort_keys=True) + "\n",
         )
         _atomic_write(
-            self.meta_path(item.run_id),
+            self.meta_path(item.delivery_id),
             json.dumps(item.to_meta(), indent=2, sort_keys=True) + "\n",
         )
 
@@ -279,9 +312,9 @@ class Outbox:
         retry-noise stack from a failed eight-try delivery.
         """
         self.dead_dir.mkdir(parents=True, exist_ok=True)
-        persisted = self.load(item.run_id)
+        persisted = self.load(item.delivery_id)
         attempts = persisted.attempts if persisted is not None else item.attempts
-        for name in (self.path(item.run_id), self.meta_path(item.run_id)):
+        for name in (self.path(item.delivery_id), self.meta_path(item.delivery_id)):
             if name.exists():
                 os.replace(name, self.dead_dir / name.name)
         one_line = " ".join(reason.split())
@@ -304,6 +337,6 @@ class Outbox:
     def _write_meta(self, item: OutboxItem) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         _atomic_write(
-            self.meta_path(item.run_id),
+            self.meta_path(item.delivery_id),
             json.dumps(item.to_meta(), indent=2, sort_keys=True) + "\n",
         )

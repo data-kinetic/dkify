@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.reviewer.v1.json",
+  "title": "dkify reviewer verdict",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "score",
+    "approved",
+    "blockers",
+    "nits"
+  ],
+  "properties": {
+    "score": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "approved": {
+      "type": "boolean"
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "nits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

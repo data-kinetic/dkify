@@ -64,6 +64,8 @@ def _roster(overrides: list[str] | None) -> list[tuple[str, Path, str]]:
 
 def _gather(repos: list[tuple[str, Path, str]], *, offline: bool, alerts: bool) -> fleet.FleetState:
     state = fleet.FleetState()
+    from dkify.release_baseline import check
+    state.baseline_check = check(Path.cwd(), offline=offline)
     for name, path, slug in repos:
         repo = fleet.gather_repo(name, path, slug, fetch=not offline)
         if repo.exists and alerts and not offline:
@@ -247,3 +249,55 @@ def cmd_upgrade(
         console.print(f"  [red]reinstall failed[/red] — run: uv tool install {source} --force")
         raise typer.Exit(1)
     console.print("  [green]reinstalled[/green]")
+
+
+@fleet_app.command("snapshot")
+def cmd_snapshot(org: str = typer.Option(..., "--org"), profile: str = typer.Option("default", "--profile"),
+                 api_base: str = typer.Option("https://api.datakinetic.com", "--api-base"),
+                 tag: str = typer.Option(None, "--tag"), limit: int = typer.Option(50, "--limit"),
+                 offset: int = typer.Option(0, "--offset")) -> None:
+    """Read hosted memberships, checkouts and process liveness without merging identities."""
+    from dkify.fleet_session import snapshot, FleetSessionError
+    from dkify.credential_store import CredentialStoreError
+    try:
+        console.print_json(data=snapshot(org_id=org, profile=profile, api_base=api_base, tag=tag, limit=limit, offset=offset))
+    except (FleetSessionError, CredentialStoreError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+
+@fleet_app.command("run", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def cmd_run(ctx: typer.Context, org: str = typer.Option(..., "--org"),
+            repository: str = typer.Option(..., "--repository"), agent: str = typer.Option(..., "--agent"),
+            profile: str = typer.Option("default", "--profile"),
+            api_base: str = typer.Option("https://api.datakinetic.com", "--api-base"),
+            tag: list[str] = typer.Option(None, "--tag"), run_id: str = typer.Option(None, "--run-id")) -> None:
+    """Register a process and heartbeat until its command exits: fleet run OPTIONS -- COMMAND ARGS."""
+    from dkify.fleet_session import managed_session, FleetSessionError
+    from dkify.credential_store import CredentialStoreError
+    command = list(ctx.args)
+    if command and command[0] == "--":
+        command.pop(0)
+    if not command:
+        console.print("Provide a command after --")
+        raise typer.Exit(2)
+    try:
+        with managed_session(Path.cwd(), repository_id=repository, agent=agent, org_id=org, profile=profile,
+                             api_base=api_base, tags=tag or ["dk"], run_id=run_id) as session:
+            result = subprocess.run(command, check=False)
+            session.finish("completed" if result.returncode == 0 else "failed")
+        raise typer.Exit(result.returncode)
+    except (FleetSessionError, CredentialStoreError, OSError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+
+@fleet_app.command("baseline")
+def cmd_baseline(manifest: str = typer.Option(None, "--manifest", help="Accepted local file or configured published HTTPS URL."),
+                 offline: bool = typer.Option(False, "--offline")) -> None:
+    """Compare the installed source and version to a certified Carbon/dkify release baseline."""
+    from dkify.release_baseline import check
+    report = check(Path.cwd(), manifest, offline=offline)
+    console.print_json(data=report)
+    if report["status"] != "matched":
+        raise typer.Exit(1)

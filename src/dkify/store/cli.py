@@ -10,7 +10,7 @@ from rich.table import Table
 
 from dkify.config import default_store_block, read_config
 from dkify.store.db import current_version, db_path, init_store, open_store
-from dkify.store.runs import error_rows, ingest_file_runs, remaining_rows, scorecard_rows
+from dkify.store.runs import error_rows, remaining_rows, scorecard_rows
 from dkify.store.work import ingest_work
 
 console = Console()
@@ -40,6 +40,31 @@ def cmd_migrate() -> None:
     console.print(f"[green]schema[/green] version {version}")
 
 
+@store_app.command("recover")
+def cmd_recover(apply: bool = typer.Option(False, "--apply", help="Import only missing archive rows."),
+                as_json: bool = typer.Option(False, "--json")) -> None:
+    """Report archive/SQLite differences; --apply never overwrites conflicting SQLite rows."""
+    import json
+    from dkify.ledger import Ledger
+    from dkify.ledger.store import LedgerError
+    try:
+        report = Ledger(_root()).recover_archive(apply=apply)
+    except LedgerError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(report))
+    else:
+        for key, rows in report.items():
+            console.print(f"{key}: {len(rows)}")
+            for run_id in rows:
+                console.print(f"  {run_id}")
+        if not apply and report["missing"]:
+            console.print("Run `dkify store recover --apply` to import missing rows; conflicts remain untouched.")
+    if report["conflicting"] or report["invalid"]:
+        raise typer.Exit(1)
+
+
 @store_app.command("status")
 def cmd_status() -> None:
     """DB path, schema version, run and remaining counts."""
@@ -53,7 +78,6 @@ def cmd_status() -> None:
         console.print(table)
         console.print("[dim]run `dkify store init`[/dim]")
         raise typer.Exit(1)
-    ingest_file_runs(root)
     ingest_work(root)
     with open_store(root) as con:
         n_runs = con.execute("SELECT COUNT(*) AS n FROM runs").fetchone()["n"]
@@ -93,7 +117,6 @@ def cmd_query(sql: str = typer.Argument(..., help="Read-only SQL (SELECT/WITH on
 def cmd_remaining() -> None:
     """Work still open, from work_items (refreshed from tasks.md + ledger)."""
     root = _root()
-    ingest_file_runs(root)
     ingest_work(root)
     rows = remaining_rows(root)
     if not rows:
@@ -120,7 +143,6 @@ def cmd_remaining() -> None:
 def cmd_errors(limit: int = typer.Option(50, "--limit")) -> None:
     """Recent errors from telemetry events."""
     root = _root()
-    ingest_file_runs(root)
     rows = error_rows(root, limit=limit)
     if not rows:
         console.print("[green]no errors recorded[/green]")

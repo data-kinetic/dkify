@@ -389,10 +389,10 @@ def test_a_401_names_the_fix(api, tmp_path):
 
 
 def test_a_403_is_reported_as_scope_not_as_a_dead_token(api, tmp_path):
-    """403 is the opposite finding: the credential is fine and the org is wrong."""
+    """403 proves authorization refusal; it does not prove which scope or organization is wrong."""
     server, handler = api
     handler.routes[("GET", "/orgs/org_1/mesh/projects")] = (403, {"message": "no"})
-    with pytest.raises(MeshForbidden, match="not scoped to org_1"):
+    with pytest.raises(MeshForbidden, match="authorization refused"):
         _backend(server, tmp_path).list_projects()
 
 
@@ -422,7 +422,7 @@ def test_a_read_falls_back_to_cache_and_says_it_is_stale(api, tmp_path):
     assert offline.projects == 3
     # Said out loud. A brief that silently serves a week-old cache is worse than one
     # that admits it could not reach the mesh.
-    assert offline.stale_read and "unreachable" in offline.stale_read
+    assert offline.stale_read and "network request failed" in offline.stale_read
 
 
 def test_a_read_with_no_cache_raises_rather_than_inventing_an_answer(api, tmp_path):
@@ -450,16 +450,12 @@ def test_the_queue_replays_with_the_key_it_first_minted(api, tmp_path):
     backend = _backend(server, tmp_path)
     handler.routes[("POST", "/orgs/org_1/mesh/handoffs")] = (200, {"id": "h1"})
 
-    queue = tmp_path / "queue"
-    queue.mkdir(parents=True, exist_ok=True)
-    (queue / "x.json").write_text(json.dumps({
-        "op": "open_handoff", "idempotency_key": "KEY-1",
-        "args": {"body": {"fromProject": "a", "toProject": "b", "topic": "t"}},
-    }))
+    key = backend._enqueue("request", method="POST", path="handoffs", if_match=None,
+                           body={"fromProject": "a", "toProject": "b", "topic": "t"})
 
     report = backend.sync()
     assert report.pushed
-    assert handler.seen[-1][2]["Idempotency-Key"] == "KEY-1"
+    assert handler.seen[-1][2]["Idempotency-Key"] == key
     assert backend.pending() == 0
 
 

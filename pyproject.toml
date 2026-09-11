@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dkify"
-version = "2.0.1"
+version = "2.1.0"
 description = "The spec-driven delivery harness for multi-agent codebases"
 readme = "README.md"
 license = "MIT"
@@ -16,6 +16,8 @@ dependencies = [
     "pyyaml>=6.0",
     "tomli-w>=1.0",
     "rich>=13.0",
+    "rfc8785>=0.1.4,<0.2",
+    "keyring>=25,<26",
 ]
 
 [project.urls]
@@ -24,6 +26,7 @@ Source = "https://github.com/data-kinetic/dkify"
 
 [project.scripts]
 dkify = "dkify.cli:app"
+dk = "dkify.compat:main"
 
 # The floor moved to 3.11 in v1.0. dk-cli 0.6.x promised >=3.10 and carried a `tomli`
 # backport for it, because `dkify.agents.codex` reads TOML at import time. 3.10 is

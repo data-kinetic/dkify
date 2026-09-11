@@ -80,3 +80,6 @@ app.add_typer(pack_app, name="pack")
 app.add_typer(telemetry_app, name="telemetry")
 app.add_typer(store_app, name="store")
 app.add_typer(models_app, name="models")
+
+from dkify.feature_cli import feature_app  # noqa: E402
+app.add_typer(feature_app, name="feature")

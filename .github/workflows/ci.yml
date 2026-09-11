@@ -93,9 +93,10 @@ jobs:
       - name: Build and install the wheel
         run: |
           python -m pip install --upgrade pip build
+          python scripts/stamp-build.py
           python -m build --wheel
           pip install dist/*.whl
-          pip install pytest 'SQLAlchemy>=2.0'
+          pip install pytest 'SQLAlchemy>=2.0' 'jsonschema>=4.22'
       - name: The packaged templates resolve from site-packages
         run: |
           python - <<'PY'

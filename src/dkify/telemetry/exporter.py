@@ -36,8 +36,10 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit, quote
 from typing import Any
 
+from dkify.credential_store import CredentialStoreError
 from dkify.ledger.schema import Run, utc_now
 from dkify.telemetry import consent
 from dkify.telemetry.outbox import Outbox, OutboxItem
@@ -81,7 +83,7 @@ def _spawn_flush(project_root: Path) -> None:
         )
 
 
-def export_run(run: Run | Mapping[str, Any], project_root: Path) -> int:
+def _export_run(run: Run | Mapping[str, Any], project_root: Path, *, detach: bool = True) -> int:
     """Queue one finalized run for telemetry delivery; returns items written.
 
     Zero side effects for a dormant or kill-switched project (`0`): no outbox
@@ -90,13 +92,8 @@ def export_run(run: Run | Mapping[str, Any], project_root: Path) -> int:
     the flush will re-validate before any egress (T021) — the outbox write is
     the queueing step, never the sending step (`[DETCH]`).
 
-    One item per run: the outbox is keyed by `run_id` (payload +
-    `<run_id>.meta.json`, T019), so the first consented sink in canonical
-    `consent.SINKS` order gets the item and the loop stops. Today exactly one
-    sink is ever consented at once (`telemetry enable` turns on `events`;
-    `otlp` stays off until dk-alchemy#1597), so the one-item contract is the
-    honest shape of the queue — supporting two live sinks per run is a queue
-    keying change, not an exporter change.
+    Each org/profile/destination/sink/run mutation has its own queue entry. Repeated
+    saves retain the existing retry schedule; enabling both sinks produces two entries.
     """
     root = Path(project_root)
 
@@ -136,17 +133,58 @@ def export_run(run: Run | Mapping[str, Any], project_root: Path) -> int:
         endpoint = sink_block.get("endpoint")
         if not endpoint:
             continue
-        item = OutboxItem(
-            run_id=payload["run_id"],  # validated above: a string
-            kind=_SINK_KINDS[sink],
-            created_at=utc_now().isoformat(),
-            remote_hash=rhash,
-            endpoint=endpoint,
-        )
-        outbox.write(item, payload)
-        written += 1
-        break  # one item per run — the queue is keyed by run_id
+        try:
+            from dkify.run_sync import project_sync_run, envelope, content_hash
+            parsed = urlsplit(str(endpoint))
+            if parsed.scheme not in ("https", "http") or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                raise ValueError("telemetry endpoint must be an HTTP origin without credentials/query")
+            if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
+                raise ValueError("remote telemetry endpoints require HTTPS")
+            org_id = str(block["org_id"])
+            profile = str(block.get("profile") or "default")
+            api_base = str(endpoint).rstrip("/")
+            if sink == "events":
+                projection = project_sync_run(run, remote_hash=rhash)
+                queued = envelope(projection, binding=f"{api_base}|{org_id}|{profile}")
+                endpoint = f"{api_base}/orgs/{quote(org_id, safe='')}/runs/sync"
+                mutation_id, digest = queued["mutation_id"], queued["content_hash"]
+            else:
+                queued = project_sync_run(run, remote_hash=rhash)
+                from uuid import NAMESPACE_URL, uuid5
+                digest = content_hash(queued)
+                mutation_id = str(uuid5(NAMESPACE_URL, f"{api_base}|{org_id}|{profile}|{digest}"))
+                endpoint = api_base if api_base.endswith("/v1/traces") else f"{api_base}/v1/traces"
+            item = OutboxItem(
+                run_id=payload["run_id"],  # validated above: a string
+                kind=_SINK_KINDS[sink],
+                created_at=utc_now().isoformat(),
+                remote_hash=rhash,
+                endpoint=endpoint,
+                org_id=org_id, profile=profile, mutation_id=mutation_id,
+                content_hash=digest, api_base=api_base,
+                credential_subject=_otlp_subject() if sink == "otlp" else "",
+            )
+            outbox.write(item, queued)
+            written += 1
+        except (ValueError, TypeError, OSError, CredentialStoreError):
+            sys.stderr.write(f"telemetry: {sink} export rejected invalid contract, destination or storage; local run retained\n")
 
-    if written:
+    if written and detach:
         _spawn_flush(root)
     return written
+
+
+def _otlp_subject() -> str:
+    from dkify import auth
+    import hashlib
+    credential = auth.otlp_credential()
+    return hashlib.sha256(credential.username.encode()).hexdigest() if credential else ""
+
+
+def export_run(run: Run | Mapping[str, Any], project_root: Path, *, detach: bool = True) -> int:
+    """Queue independent destination/sink mutations without blocking local execution."""
+    try:
+        return _export_run(run, project_root, detach=detach)
+    except (ValueError, TypeError, OSError):
+        sys.stderr.write("telemetry: export rejected invalid contract or destination; local run retained\n")
+        return 0

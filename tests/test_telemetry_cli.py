@@ -86,33 +86,17 @@ def _real_run(**overrides) -> Run:
 
 
 def _write_run(tmp_path: Path, **overrides) -> Run:
-    """A ledger record on disk — the ONLY thing a preview should ever read."""
+    """An authoritative SQLite record, with a compatible archive for preview."""
     run = _real_run(**overrides)
-    run_dir = tmp_path / ".dk" / "runs" / run.run_id
-    run_dir.mkdir(parents=True)
-    (run_dir / "run.json").write_text(json.dumps(run.to_dict(), indent=2))
+    from dkify.ledger import Ledger
+    Ledger(tmp_path).save(run, export=False)
     return run
 
 
 def _index_run(tmp_path: Path, run: Run) -> None:
     """The ledger index row `enable` reads when no explicit run id is given."""
-    idx = tmp_path / ".dk" / "runs" / "index.jsonl"
-    idx.parent.mkdir(parents=True, exist_ok=True)
-    with idx.open("a") as fh:
-        fh.write(
-            json.dumps(
-                {
-                    "run_id": run.run_id,
-                    "parent_run_id": run.parent_run_id,
-                    "kind": run.kind,
-                    "command": run.command,
-                    "agent": run.agent,
-                    "outcome": run.outcome,
-                    "ts": run.ended_at.isoformat(),
-                }
-            )
-            + "\n"
-        )
+    from dkify.ledger import Ledger
+    assert any(row["run_id"] == run.run_id for row in Ledger(tmp_path).index())
 
 
 def _login_org(tmp_path: Path, monkeypatch, org: str = "acme") -> None:
@@ -158,7 +142,8 @@ def test_preview_is_offline_and_pre_enable(tmp_path, monkeypatch, no_network):
     result = runner.invoke(app, ["telemetry", "preview", run.run_id])
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
-    assert payload == scrub_run(run.to_dict())
+    from dkify.telemetry.cli import _preview_payload
+    assert payload == _preview_payload(tmp_path, run.to_dict())
     # The whitelist holds end-to-end: neither the path nor the credential shaped
     # anything on screen, printed or JSON (SC-004).
     assert CLIENT_PATH not in result.output
@@ -187,7 +172,8 @@ def test_preview_ignores_the_kill_switch(tmp_path, monkeypatch, no_network):
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["telemetry", "preview", run.run_id])
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output) == scrub_run(run.to_dict())
+    from dkify.telemetry.cli import _preview_payload
+    assert json.loads(result.output) == _preview_payload(tmp_path, run.to_dict())
 
 
 # --- the registration (the other half of this task) ---------------------------
@@ -324,9 +310,8 @@ def test_preview_refuses_an_invalid_projection(tmp_path, monkeypatch, no_network
     shown — the thing on screen must be exactly what would egress ([ZVAL])."""
     record = _real_run().to_dict()
     del record["kind"]  # scrub then projects kind: null, which the schema forbids
-    run_dir = tmp_path / ".dk" / "runs" / record["run_id"]
-    run_dir.mkdir(parents=True)
-    (run_dir / "run.json").write_text(json.dumps(record, indent=2))
+    from dkify.store.runs import upsert_payload
+    upsert_payload(tmp_path, record, source="invalid-projection-fixture")
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["telemetry", "preview", record["run_id"]])
     assert result.exit_code == 1, result.output
@@ -456,9 +441,8 @@ def test_audit_refuses_when_the_record_cannot_be_re_rendered(tmp_path):
 
     record = _real_run().to_dict()
     del record["kind"]  # scrub then projects kind: null, which the schema forbids
-    run_dir = tmp_path / ".dk" / "runs" / record["run_id"]
-    run_dir.mkdir(parents=True)
-    (run_dir / "run.json").write_text(json.dumps(record, indent=2))
+    from dkify.store.runs import upsert_payload
+    upsert_payload(tmp_path, record, source="invalid-projection-fixture")
     with pytest.raises(ValueError, match="valid payload"):
         journal.audit(tmp_path, record["run_id"])
 
@@ -495,7 +479,7 @@ def test_flush_command_quiet_delivers_and_journals(tmp_path, monkeypatch):
     _consented_otlp(tmp_path)
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(201), **kwargs))
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(app, ["telemetry", "flush", "--quiet"])
@@ -520,7 +504,7 @@ def test_flush_command_reports_counts_without_quiet(tmp_path, monkeypatch):
     _consented_otlp(tmp_path)
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(503))  # retry
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(503), **kwargs))  # retry
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(app, ["telemetry", "flush"])
@@ -539,7 +523,7 @@ def test_flush_command_kill_switch_is_zero_side_effects(tmp_path, monkeypatch):
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
     monkeypatch.setenv("DK_TELEMETRY", "0")
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(201), **kwargs))
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(app, ["telemetry", "flush", "--quiet"])
@@ -576,7 +560,7 @@ def test_status_reports_consent_queue_and_journal(tmp_path, monkeypatch):
     _consented_otlp(tmp_path)
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(201), **kwargs))
     monkeypatch.chdir(tmp_path)
 
     before = runner.invoke(app, ["telemetry", "status"])
@@ -628,7 +612,7 @@ def test_audit_command_reproduces_exactly_what_sent_jsonl_recorded(
     _consented_otlp(tmp_path)
     outbox = Outbox(tmp_path)
     outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    monkeypatch.setattr("dkify.telemetry.cli.flush_outbox", lambda root, **kwargs: __import__("dkify.telemetry.flush", fromlist=["flush"]).flush(root, transport=_stub_transport(201), **kwargs))
     monkeypatch.chdir(tmp_path)
 
     flushed = runner.invoke(app, ["telemetry", "flush", "--quiet"])
@@ -707,3 +691,12 @@ def test_flush_status_audit_outside_a_project(tmp_path, monkeypatch):
         result = runner.invoke(app, args)
         assert result.exit_code == 1, f"{args}: {result.output}"
         assert ".dk" in result.output, f"{args}: {result.output}"
+
+def test_preview_reads_sqlite_when_compatible_archive_is_missing(tmp_path, monkeypatch, no_network):
+    from dkify.ledger import Ledger
+    run = _write_run(tmp_path)
+    Ledger(tmp_path).run_path(run.run_id).unlink()
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["telemetry", "preview", run.run_id])
+    assert result.exit_code == 0, result.output
+    assert run.run_id in result.output

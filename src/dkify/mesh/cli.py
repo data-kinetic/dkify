@@ -161,6 +161,7 @@ def cmd_init(
     remote: str = typer.Option(None, "--remote", "-r", help="Git remote (on-git)."),
     api_base: str = typer.Option(None, "--api-base", help="API base URL (on-http)."),
     org: str = typer.Option(None, "--org", help="Organization id (on-http)."),
+    tag: str = typer.Option(None, "--tag", help="Fleet membership tag; required for a new hosted mesh."),
     read_only: bool = typer.Option(False, "--read-only",
                                    help="Read peer state, publish nothing."),
 ) -> None:
@@ -173,7 +174,17 @@ def cmd_init(
         console.print(f"[red]Unknown mode: {mode}[/red]  ({' | '.join(VALID_MODES)})")
         raise typer.Exit(1)
 
+    existing_tag = (_config(project_root).get("mesh") or {}).get("tag")
+    chosen_tag = tag if tag is not None else existing_tag
+    if chosen_tag is not None:
+        import re
+        if not isinstance(chosen_tag, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", chosen_tag):
+            raise typer.BadParameter("Mesh tag must contain 1–100 letters, digits, dots, underscores or hyphens")
+    if resolved == "on-http" and chosen_tag is None:
+        raise typer.BadParameter("Pass --tag when joining a hosted fleet; no existing membership tag was configured")
     updates = {"mode": resolved, "read_only": read_only}
+    if chosen_tag is not None:
+        updates["tag"] = chosen_tag
     if resolved == "on-git":
         target = remote or _mesh_settings(project_root).get("default_remote") or DEFAULT_GH_REMOTE
         updates["remote"] = target
@@ -276,6 +287,8 @@ def cmd_status(
         console.print(line)
         if digest.stale_projects:
             console.print(f"  [dim]stale: {', '.join(digest.stale_projects)}[/dim]")
+        for slug, title in digest.recent_decisions:
+            console.print(f"  decision  {slug}: {title}", markup=False)
         return
 
     projects = _run(lambda: backend.list_projects(effective), action="list projects")
@@ -421,6 +434,9 @@ def cmd_decision(
     Create-only on a slug derived from the date and title, so re-recording the same
     decision is recognised rather than refused.
     """
+    if not title.strip():
+        raise typer.BadParameter("Decision title must not be blank")
+    title = title.strip()
     project_root = Path.cwd()
     backend = _backend(project_root, need_write="record a decision")
     text = body_file.read_text() if body_file else body
@@ -463,6 +479,10 @@ def cmd_check() -> None:
         console.print(
             f"  [yellow]expired[/yellow]   {digest.expired_handoffs} open handoff(s) have gone quiet"
         )
+    if digest.stale_read:
+        console.print(f"  freshness  {digest.stale_read}", markup=False)
+    for slug, title in digest.recent_decisions:
+        console.print(f"  decision  {slug}: {title}", markup=False)
     pending = getattr(backend, "pending", None)
     if callable(pending) and pending():
         console.print(f"  [yellow]queued[/yellow]    {pending()} write(s) not yet sent")
@@ -541,23 +561,17 @@ def cmd_migrate(
         console.print("\n  [dim]dry run — nothing was written[/dim]\n")
         return
 
-    moved = 0
-    for project in projects:
-        _run(lambda p=project: target.enroll(p), action="enroll")
-        status = source.get_status(project.name, tag)
-        if status:
-            _run(lambda s=status: target.put_status(s), action="publish")
-        moved += 1
-    for handoff in handoffs:
-        _run(lambda h=handoff: target.open_handoff(h), action="open a handoff")
-        moved += 1
-    for decision in decisions:
-        _run(lambda d=decision: target.create_decision(d), action="record a decision")
-        moved += 1
-
+    from dkify.mesh.migration import migrate
+    report = _run(lambda: migrate(source, target, tag=tag, project_root=project_root), action="migrate")
+    console.print(f"  {report.landed} landed, {report.queued} queued, "
+                  f"{report.already_present} already present, {report.conflicted} conflicted, "
+                  f"{report.failed} failed")
+    if not report.complete:
+        console.print("  [yellow]Cutover incomplete; source remains active. Rerun to reconcile.[/yellow]")
+        raise typer.Exit(1)
     set_mesh_config(project_root, mode="on-http")
-    console.print(f"  [green]migrated[/green] {moved} record(s)")
-    console.print(f"  [dim]{mesh_root()} is left in place as an archive — nothing was deleted[/dim]\n")
+    console.print("  [green]migrated and verified by authenticated readback[/green]")
+    console.print(f"  [dim]{mesh_root()} is retained as an archive[/dim]\n")
 
 
 @mesh_app.command("prune")
@@ -592,3 +606,36 @@ def cmd_prune(
             h.id, _actor(), f"auto-closed: quiet for {days}+ days", tag
         ), action="close")
     console.print(f"\n  [green]closed[/green] {len(handoffs)}\n")
+
+
+@mesh_app.command("decision-repair-preview")
+def cmd_decision_repair_preview(decision_id: str, archive: Path = typer.Option(..., "--archive"),
+                                source: str = typer.Option(..., "--source")):
+    """Prepare and display an archived-source repair. Leaves the remote decision unchanged."""
+    from dkify.mesh.reconciliation import prepare
+    backend = _backend(Path.cwd())
+    if backend.kind != "http":
+        raise typer.BadParameter("Decision reconciliation requires the hosted mesh")
+    try:
+        result = prepare(Path.cwd(), backend, decision_id, archive_file=archive, source=source)
+    except (MeshError, ValueError, OSError) as exc:
+        console.print(str(exc), markup=False)
+        raise typer.Exit(1)
+    console.print_json(data=result)
+
+
+@mesh_app.command("decision-repair")
+def cmd_decision_repair(mutation_id: str):
+    """Apply a previously reviewed repair by mutation ID; requires Carbon mesh admin access."""
+    from dkify.mesh.reconciliation import apply
+    backend = _backend(Path.cwd(), need_write="repair a decision")
+    if backend.kind != "http":
+        raise typer.BadParameter("Decision reconciliation requires the hosted mesh")
+    try:
+        result = apply(Path.cwd(), backend, mutation_id)
+    except (MeshError, ValueError, OSError) as exc:
+        console.print(str(exc), markup=False)
+        raise typer.Exit(1)
+    console.print_json(data=result)
+    if not result["readback_matches"]:
+        raise typer.Exit(1)

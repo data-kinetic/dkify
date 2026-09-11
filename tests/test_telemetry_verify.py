@@ -17,9 +17,8 @@ whitelist discipline as SC-004 — and every step asserts neither appears on
 screen or in any printed JSON.
 
 The file also carries the two packaging guarantees the plan made and this task
-must confirm (plan · Deployment Approach): **no new runtime dependencies** (the
-validator is hand-rolled, the sinks use the stdlib, so `[project].dependencies`
-is exactly the pre-telemetry baseline) and **the wheel ships `telemetry/`**
+must confirm (plan · Deployment Approach): **the approved runtime dependency set** (JCS for shared hashes and keyring
+for core credentials; the transport still uses the stdlib) and **the wheel ships `telemetry/`**
 under hatchling's `packages = ["src/dkify"]` auto-include.
 
 Tags: `[AUDIT]` `[DETCH]` `[IMMUT]` `[PRIVY]` `[ZVAL]`.
@@ -103,9 +102,8 @@ def _real_run(**overrides) -> Run:
 def _write_run(tmp_path: Path, **overrides) -> Run:
     """A ledger record on disk — the only thing preview/enable/audit may read."""
     run = _real_run(**overrides)
-    run_dir = tmp_path / ".dk" / "runs" / run.run_id
-    run_dir.mkdir(parents=True)
-    (run_dir / "run.json").write_text(json.dumps(run.to_dict(), indent=2))
+    from dkify.ledger import Ledger
+    Ledger(tmp_path).save(run, export=False)
     return run
 
 
@@ -176,7 +174,8 @@ def test_whole_feature_end_to_end_against_a_real_run(tmp_path, monkeypatch):
     # 1. preview — the exact payload, before consent, offline.
     preview = runner.invoke(app, ["telemetry", "preview", run.run_id])
     assert preview.exit_code == 0, preview.output
-    assert json.loads(preview.output) == scrub_run(run.to_dict())
+    from dkify.telemetry.cli import _preview_payload
+    assert json.loads(preview.output) == _preview_payload(tmp_path, run.to_dict())
     assert CLIENT_PATH not in preview.output
     assert CREDENTIAL not in preview.output
 
@@ -202,9 +201,15 @@ def test_whole_feature_end_to_end_against_a_real_run(tmp_path, monkeypatch):
 
     # 4. deliver through the real flush state machine (wire stubbed at 201).
     _flip_otlp_on(tmp_path)
-    outbox = Outbox(tmp_path)
-    outbox.write(_otlp_item(run), scrub_run(run.to_dict()))
-    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", _stub_transport(201))
+    from dkify.telemetry.exporter import export_run
+    from dkify.telemetry.flush import DeliveryResponse
+    from dkify.telemetry.otlp import encode
+    captured = []
+    def transport(item, payload, spans):
+        captured.append(encode(spans))
+        return DeliveryResponse(200, {})
+    assert export_run(run, tmp_path, detach=False) == 1
+    monkeypatch.setattr("dkify.telemetry.flush.post_to_sink", transport)
     delivered = runner.invoke(app, ["telemetry", "flush", "--quiet"])
     assert delivered.exit_code == 0, delivered.output
 
@@ -213,9 +218,9 @@ def test_whole_feature_end_to_end_against_a_real_run(tmp_path, monkeypatch):
     assert audit.exit_code == 0, audit.output
     assert "Audit OK" in audit.output
     assert "otlp-send" in audit.output
-    assert "http 201" in audit.output
+    assert "http 200" in audit.output
     payload_text = audit.output.split("Re-render (exactly what was sent):", 1)[1].strip()
-    assert json.loads(payload_text) == scrub_run(run.to_dict())
+    assert json.loads(payload_text) == captured[0]
     # The whitelist held end-to-end: secrets never reached any screen.
     assert CLIENT_PATH not in audit.output
     assert CREDENTIAL not in audit.output
@@ -235,15 +240,10 @@ def _project_dependencies() -> list[str]:
     return deps
 
 
-def test_no_new_runtime_dependencies():
-    """The telemetry feature added zero runtime dependencies.
-
-    The validator is hand-rolled (D004) and the sinks use the stdlib
-    (`urllib`/`http.client`), so `[project].dependencies` is exactly the
-    pre-telemetry baseline. jsonschema stays dev-only for the schema tests.
-    """
+def test_runtime_dependencies_match_certified_foundation():
+    """JCS and OS keyring are explicit baseline dependencies; schemas stay dev-only."""
     deps = set(_project_dependencies())
-    assert deps == {"typer", "pyyaml", "tomli-w", "rich"}
+    assert deps == {"typer", "pyyaml", "tomli-w", "rich", "rfc8785", "keyring"}
     # No transport / serialization / tracing dep slipped into the runtime set.
     assert not deps & {
         "requests",

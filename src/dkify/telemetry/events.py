@@ -81,7 +81,7 @@ def _probe_transport(url: str) -> int:
         url,
         data=PROBE_BODY,
         method="POST",
-        headers={"Authorization": PROBE_AUTH, "Content-Type": "application/json"},
+        headers={"Authorization": PROBE_AUTH, "Content-Type": "application/json", "User-Agent": f"dkify/{__import__('dkify').__version__}"},
     )
     try:
         with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT_S) as response:

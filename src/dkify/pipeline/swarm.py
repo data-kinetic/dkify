@@ -25,15 +25,14 @@ WHAT THIS REPLACES, point by point.
 
 from __future__ import annotations
 
-import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
-from dkify.pipeline.implement import mark_done
 from dkify.pipeline import gates as gates_mod
 from dkify.pipeline import gitops
+from dkify.pipeline.implement import implement_task, mark_done, pending_tasks
 
 #: Deliberately not 2. The old cap existed because the overlap check could not be
 #: trusted; with the graph deciding, the limit is machine capacity.
@@ -82,6 +81,9 @@ def plan_waves(
         raise RuntimeError(
             f"the graph is stale ({', '.join(stale[:3])}) — run `dkify graph build` first"
         )
+    errors = [d.message for d in graph.diagnostics if d.level == "error"]
+    if errors:
+        raise RuntimeError("invalid dependency graph: " + "; ".join(errors))
     if graph.cycles():
         raise RuntimeError("the dependency graph has a cycle; `dkify graph cycles` names it")
 
@@ -138,12 +140,17 @@ def run_swarm(
     stage_scoped: bool = False,
     invoke: Callable | None = None,
     on_event: Callable[[str, str], None] | None = None,
+    reviewer: str | None = None,
+    allow_self_review: bool = False,
+    no_review: bool = False,
 ) -> tuple[str, list[WaveOutcome]]:
     """Run each wave's tasks in isolated worktrees, then merge them back."""
     from dkify.runtime.invoke import run_headless
 
     invoke = invoke or run_headless
     root = Path(project_root)
+    from dkify.pipeline.refinement import require_refinement
+    require_refinement(root, feature)
     ledger = Ledger(root)
 
     # [PARLL]. Was "Max 2 workers per wave" — a sentence inside a prompt, unreadable by
@@ -162,6 +169,21 @@ def run_swarm(
         run_id=parent_id, command="dk.swarm", kind="command", agent=agent,
         feature=feature, model_alias=model, budget_usd=budget_usd, started_at=utc_now(),
     ))
+
+    # Refuse missing tools before a worker can spend or write anything. [TESTE]
+    unresolved = gates_mod.preflight(gates_mod.load_gates(root), root)
+    if unresolved:
+        detail = "gate_unavailable: " + "; ".join(unresolved)
+        ledger.save(Run(
+            run_id=parent_id, command="dk.swarm", kind="command", agent=agent,
+            feature=feature, started_at=utc_now(), ended_at=utc_now(),
+            outcome="gate_unavailable", error=detail,
+        ))
+        return parent_id, [WaveOutcome(index=1, workers=[
+            WorkerOutcome(t, None, "gate_unavailable", detail=detail)
+            for t in (waves[0] if waves else [])
+        ])]
+    descriptions = dict(pending_tasks(root, feature))
 
     # Pre-flight: SET ASIDE, do not commit. Recorded in the ledger so that a process which
     # dies before restoring leaves a trail pointing at the stash rather than an
@@ -188,90 +210,42 @@ def run_swarm(
                     )
                     continue
 
-                completed = invoke(
-                    agent, "dk.implement",
-                    project_root=wt_path,
-                    arguments=f"{feature} {task_id}",
-                    model=model, budget_usd=budget_usd, parent_run_id=parent_id,
+                # One engine owns task outcomes, gates, review, scoped rollback and commits.
+                # Failed workers remain addressable: infrastructure failure never removes
+                # an uncommitted checkout, and blocked work never merges as success.
+                result = implement_task(
+                    wt_path, agent=agent, feature=feature, task_id=task_id,
+                    description=descriptions.get(task_id, ""), model=model,
+                    budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
+                    gate_root=root, reviewer=reviewer,
+                    allow_self_review=allow_self_review, no_review=no_review,
                 )
-                run = completed.run
-                run.kind = "worker"
-                run.task_id = task_id
-                run.feature = feature
-                run.worktree = str(wt_path)
-                ledger.save(run)
-
-                if run.outcome not in ("done", "blocked"):
-                    outcome.workers.append(
-                        WorkerOutcome(task_id, run.run_id, "failed", branch,
-                                      run.error or run.outcome)
-                    )
-                    gitops.worktree_remove(root, wt_path)
+                record = Ledger(wt_path).load(result.run_id) if result.run_id else None
+                if record is not None:
+                    from dkify.store.runs import upsert_payload
+                    # Preserve the worker's full envelope and outcome in the parent store.
+                    record["kind"] = "worker"
+                    record["worktree"] = str(wt_path)
+                    upsert_payload(root, record, source="swarm-worker")
+                    for child in Ledger(wt_path).children(result.run_id):
+                        child_record = Ledger(wt_path).load(child["run_id"])
+                        if child_record is not None:
+                            upsert_payload(root, child_record, source="swarm-reviewer")
+                if result.status != "done" or result.commit_sha is None:
+                    status = result.status if result.status in (
+                        "deferred", "gate_unavailable", "reviewer_unavailable", "reviewer_rejected"
+                    ) else "failed"
+                    detail = f"{result.status}: {result.detail}; worktree retained: {wt_path}"
+                    outcome.workers.append(WorkerOutcome(task_id, result.run_id, status, branch, detail))
                     continue
-
-                # ISSUE #38: verify the worker's work in the worktree before it is allowed
-                # to land. A worker is *expected* to verify itself, but nothing checked
-                # that it did, and the merge happened regardless. Run the project's gates
-                # here, in the worktree, before commit. Pass the main checkout's venv
-                # through as DK_VENV and on PATH so a gitignored venv (which a fresh
-                # worktree lacks) resolves instead of every gate exiting 127.
-                venv = root / ".dk" / ".venv"
-                gate_env = dict(os.environ)
-                if venv.is_dir():
-                    gate_env["DK_VENV"] = str(venv)
-                    gate_env["PATH"] = f"{venv / 'bin'}:{gate_env.get('PATH', '')}"
-                gate_specs = gates_mod.load_gates(wt_path)
-                gate_results = (
-                    gates_mod.run_all(gate_specs, wt_path, env=gate_env)
-                    if gate_specs else []
-                )
-                run.gates = gate_results
-                if gate_specs and not gates_mod.passed(gate_specs, gate_results):
-                    failed = next((r for r in gate_results if r.exit_code != 0), None)
-                    detail = (
-                        f"gate_failed: {failed.name}: exit {failed.exit_code}"
-                        if failed else "gates failed"
-                    )
-                    if failed is not None and failed.exit_code == gates_mod.EXIT_NOT_FOUND:
-                        # Distinguish "the check never ran" (tool missing) from a red gate.
-                        detail += " — tool not found (gate never ran; check DK_VENV/PATH)"
-                    run.outcome = "gate_failed"
-                    run.error = detail
-                    ledger.save(run)
-                    outcome.workers.append(
-                        WorkerOutcome(task_id, run.run_id, "failed", branch, detail)
-                    )
-                    gitops.worktree_remove(root, wt_path)
-                    continue
-
-                # A worker that produced no changes commits nothing (commit -> None).
-                # Treat it as failed rather than merging an empty branch as "merged" —
-                # that no-op "merged" is exactly the B001/B002 hole.
-                sha = gitops.commit(
-                    wt_path,
-                    f"{task_id}: swarm worker\n\nRun-Id: {run.run_id}\n",
-                    author="Dkify by Data Kinetic <dkify@datakinetic.com>",
-                )
-                run.commit_sha = sha
-                if sha is None:
-                    run.outcome = "no_result"
-                    run.error = "worker produced no changes (no commit sha)"
-                    ledger.save(run)
-                    outcome.workers.append(
-                        WorkerOutcome(task_id, run.run_id, "failed", branch,
-                                      "worker produced no changes (no commit sha)")
-                    )
-                    gitops.worktree_remove(root, wt_path)
-                    continue
-                ledger.save(run)
-                gitops.worktree_remove(root, wt_path)
 
                 ok, conflicted = gitops.merge(
                     root, branch, f"Swarm: merge {task_id} (wave {index})"
                 )
                 if ok:
                     _tick_merged(root, feature, task_id)
-                    outcome.workers.append(WorkerOutcome(task_id, run.run_id, "merged", branch))
+                    gitops.worktree_remove(root, wt_path, force=False)
+                    outcome.workers.append(WorkerOutcome(task_id, result.run_id, "merged", branch))
                 else:
                     # SURFACED, not resolved. An LLM merge of two concurrent edits to one
                     # file, unreviewed and committed --no-edit, is how the old command
@@ -279,7 +253,7 @@ def run_swarm(
                     gitops.merge_abort(root)
                     outcome.conflicts.extend(conflicted)
                     outcome.workers.append(
-                        WorkerOutcome(task_id, run.run_id, "conflict", branch,
+                        WorkerOutcome(task_id, result.run_id, "conflict", branch,
                                       f"conflicts: {', '.join(conflicted)}")
                     )
 
@@ -300,6 +274,7 @@ def run_swarm(
     ledger.save(Run(
         run_id=parent_id, command="dk.swarm", kind="command", agent=agent,
         feature=feature, started_at=utc_now(), ended_at=utc_now(),
-        outcome="done" if all(o.ok for o in outcomes) else "conflict",
+        outcome=("done" if all(o.ok for o in outcomes) else
+                 "conflict" if any(o.conflicts for o in outcomes) else "blocked"),
     ))
     return parent_id, outcomes

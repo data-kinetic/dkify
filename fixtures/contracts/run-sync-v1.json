@@ -1,0 +1,63 @@
+{
+  "request": {
+    "schema": "dk.run.sync.v1",
+    "mutation_id": "5f0ed92c-bfae-5612-a071-35aab79343b4",
+    "content_hash": "sha256:38a6f3a8a485b936029b3ed5e27f1c70cd22607085bc6e532168e0b73afe229e",
+    "run": {
+      "parent_run_id": null,
+      "repository_id": "00000000-0000-4000-8000-000000000001",
+      "feature": "feature-one",
+      "task_id": "T001",
+      "workspace_id": "workspace-contract",
+      "agent_session_id": null,
+      "source_revision": "abc123",
+      "agent": null,
+      "model_alias": null,
+      "model_id": null,
+      "result_channel": "none",
+      "commit_sha": null,
+      "schema": "dk.run.v1",
+      "run_id": "contract-run-001",
+      "command": "dk.implement",
+      "kind": "task",
+      "outcome": "reviewer_unavailable",
+      "dry_run": true,
+      "revision": 1,
+      "attempt": 1,
+      "started_at": null,
+      "ended_at": null,
+      "turns": 0,
+      "cost_estimate_usd": 1e-07,
+      "cost_actual_usd": 1.0,
+      "cost_is_stale": false,
+      "tokens": {
+        "prompt": 0,
+        "completion": 0,
+        "thinking": 0
+      },
+      "gates": [
+        {
+          "name": "unit",
+          "command": "pytest",
+          "exit_code": 0,
+          "elapsed_ms": 0,
+          "passed": true
+        }
+      ],
+      "files_touched_count": 0
+    }
+  },
+  "canonical_run": "{\"agent\":null,\"agent_session_id\":null,\"attempt\":1,\"command\":\"dk.implement\",\"commit_sha\":null,\"cost_actual_usd\":1,\"cost_estimate_usd\":1e-7,\"cost_is_stale\":false,\"dry_run\":true,\"ended_at\":null,\"feature\":\"feature-one\",\"files_touched_count\":0,\"gates\":[{\"command\":\"pytest\",\"elapsed_ms\":0,\"exit_code\":0,\"name\":\"unit\",\"passed\":true}],\"kind\":\"task\",\"model_alias\":null,\"model_id\":null,\"outcome\":\"reviewer_unavailable\",\"parent_run_id\":null,\"repository_id\":\"00000000-0000-4000-8000-000000000001\",\"result_channel\":\"none\",\"revision\":1,\"run_id\":\"contract-run-001\",\"schema\":\"dk.run.v1\",\"source_revision\":\"abc123\",\"started_at\":null,\"task_id\":\"T001\",\"tokens\":{\"completion\":0,\"prompt\":0,\"thinking\":0},\"turns\":0,\"workspace_id\":\"workspace-contract\"}",
+  "jcs_vectors": [
+    {
+      "value": {
+        "n": 1.0,
+        "e": 1e-07,
+        "large": 1e+21,
+        "name": "café",
+        "negativeZero": -0.0
+      },
+      "canonical": "{\"e\":1e-7,\"large\":1e+21,\"n\":1,\"name\":\"café\",\"negativeZero\":0}"
+    }
+  ]
+}

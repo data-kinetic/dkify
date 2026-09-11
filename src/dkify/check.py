@@ -385,6 +385,8 @@ def check_command(
                         f"  [yellow]OPEN[/yellow]  {digest.handoffs_to_me} handoff(s) addressed to {project_name}"
                     )
                     console.print(f"        [dim]dkify mesh status --tag {tag}[/dim]")
+                for slug, title in digest.recent_decisions:
+                    console.print(f"  DECISION mesh/{tag}/{slug}: {title}", markup=False)
                 if not digest.stale_projects and not digest.handoffs_to_me:
                     console.print(f"  [green]OK[/green]    mesh\\[{tag}] — no stale statuses or open handoffs")
 

@@ -67,6 +67,14 @@ def _atomic_write(path: Path, payload: str) -> None:
     os.replace(tmp, path)
 
 
+class LedgerError(RuntimeError):
+    """Authoritative storage failed; execution must not claim durable success."""
+
+
+class RecoveryRequired(LedgerError):
+    """An archive exists without its authoritative row; recovery must be explicit."""
+
+
 class Ledger:
     """`.dk/runs/` — the runs, their transcripts, and the index that links them."""
 
@@ -94,29 +102,27 @@ class Ledger:
 
     # ---------- writing ----------
 
-    def save(self, run: Run) -> Path:
+    def save(self, run: Run, *, export: bool = True) -> Path:
         self._save_sqlite(run)
         path = self.run_path(run.run_id)
-        _atomic_write(path, redact(json.dumps(run.to_dict(), indent=2, default=_default)))
-        self._index(run)
-        if run.ended_at is not None:
+        try:
+            _atomic_write(path, redact(json.dumps(run.to_dict(), indent=2, default=_default)))
+            self._index(run)
+        except OSError:
+            # SQLite committed. A failed compatible export cannot undo that receipt.
+            sys.stderr.write("ledger: SQLite saved; JSON archive export failed; regenerate the archive\n")
+        if export and run.ended_at is not None:
             self._export_telemetry(run)
         return path
 
     def _save_sqlite(self, run: Run) -> None:
-        """Sqlite is the query source of truth; files remain the one-release archive.
+        """Commit authoritative state before exports or delivery are attempted. [NOLOG]"""
+        from dkify.store.runs import upsert_run
 
-        Lazy import: the store package imports `redact` from this module.
-        A failure here must never break the run path — same rule as telemetry export.
-        """
-        try:
-            from dkify.store.runs import upsert_run
-        except ImportError:
-            return
         try:
             upsert_run(self.project_root, run)
-        except Exception as exc:  # noqa: BLE001
-            sys.stderr.write(f"store: sqlite write failed: {exc}\n")
+        except Exception as exc:
+            raise LedgerError("SQLite run write failed; result was not acknowledged as durable") from exc
 
     def _index(self, run: Run) -> None:
         """One line per run, append-only.
@@ -191,37 +197,56 @@ class Ledger:
     # ---------- reading ----------
 
     def load(self, run_id: str) -> dict | None:
-        try:
-            from dkify.store.runs import load_run
+        from dkify.store.runs import load_run
 
-            row = load_run(self.project_root, run_id)
-            if row is not None:
-                return row
-        except Exception:  # noqa: BLE001 — files remain the fallback
-            pass
         try:
-            return json.loads(self.run_path(run_id).read_text())
-        except (OSError, json.JSONDecodeError):
-            return None
+            row = load_run(self.project_root, run_id)
+        except Exception as exc:
+            raise LedgerError("SQLite run read failed; refusing an archive fallback") from exc
+        if row is None and self.run_path(run_id).exists():
+            raise RecoveryRequired("Run archive has no authoritative row; run `dkify store recover` to inspect recovery")
+        return row
 
     def index(self) -> list[dict]:
-        try:
-            from dkify.store.runs import index_rows
+        from dkify.store.runs import index_rows
 
+        try:
             rows = index_rows(self.project_root)
-            if rows:
-                return rows
-        except Exception:  # noqa: BLE001
-            pass
-        if not self.index_path.exists():
-            return []
-        out = []
-        for line in self.index_path.read_text().splitlines():
+        except Exception as exc:
+            raise LedgerError("SQLite index read failed; refusing an archive fallback") from exc
+        if not rows and self.index_path.exists() and self.index_path.stat().st_size:
+            raise RecoveryRequired("Run index archive has no authoritative rows; run `dkify store recover` to inspect recovery")
+        return rows
+
+    def recover_archive(self, *, apply: bool = False) -> dict[str, list[str]]:
+        """Report archive conflicts; explicitly import missing rows without overwriting SQLite.
+
+        Invalid or conflicting archives are retained as evidence. Repeated recovery is safe.
+        """
+        from dkify.store.runs import load_run, upsert_payload
+
+        report: dict[str, list[str]] = {"imported": [], "missing": [], "conflicting": [], "invalid": []}
+        for path in sorted(self.root.glob("*/run.json")):
             try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
+                payload = json.loads(path.read_text())
+                if not isinstance(payload, dict) or payload.get("run_id") != path.parent.name:
+                    raise ValueError("archive identity mismatch")
+                # Full local records use the canonical schema, not the telemetry whitelist.
+                if payload.get("schema") != "dk.run.v1" or not isinstance(payload.get("command"), str):
+                    raise ValueError("invalid run archive")
+            except (OSError, ValueError):
+                report["invalid"].append(path.parent.name)
                 continue
-        return out
+            current = load_run(self.project_root, payload["run_id"])
+            if current is not None:
+                if current != payload:
+                    report["conflicting"].append(payload["run_id"])
+                continue
+            report["missing"].append(payload["run_id"])
+            if apply:
+                upsert_payload(self.project_root, payload, source="archive-recovery")
+                report["imported"].append(payload["run_id"])
+        return report
 
     def children(self, run_id: str) -> list[dict]:
         return [r for r in self.index() if r.get("parent_run_id") == run_id]

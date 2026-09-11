@@ -29,7 +29,12 @@ from dkify.mesh.records import (
 
 
 class MeshError(RuntimeError):
-    """Base for anything a backend refuses to do."""
+    """Base for anything a backend refuses to do, with safe diagnostic evidence."""
+
+    def __init__(self, message: str, *, kind: str | None = None, status: int | None = None,
+                 request_id: str | None = None):
+        self.kind, self.status, self.request_id = kind, status, request_id
+        super().__init__(message + (f" (request {request_id})" if request_id else ""))
 
 
 class MeshConflict(MeshError):
@@ -39,8 +44,8 @@ class MeshConflict(MeshError):
     blindly. The filesystem mesh had no way to express this — the losing write vanished.
     """
 
-    def __init__(self, message: str, current_revision: int | None = None):
-        super().__init__(message)
+    def __init__(self, message: str, current_revision: int | None = None, **diagnostic):
+        super().__init__(message, **diagnostic)
         self.current_revision = current_revision
 
 

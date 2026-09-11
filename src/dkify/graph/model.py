@@ -9,7 +9,8 @@ from typing import Iterable, Literal
 SCHEMA = "dk.graph.v1"
 
 NodeType = Literal[
-    "project", "feature", "stage", "task", "file", "decision", "tag", "run", "handoff"
+    "project", "feature", "stage", "task", "file", "decision", "tag", "run", "handoff",
+    "issue", "intent", "batch"
 ]
 
 EdgeType = Literal[
@@ -142,6 +143,8 @@ class Graph:
         the cycle — guessing a wave plan out of a contradictory graph would be worse than
         saying it cannot be done.
         """
+        if max_size is not None and max_size < 1:
+            raise ValueError("max_size must be positive")
         if self.cycles():
             return []
 
@@ -159,10 +162,8 @@ class Graph:
         while pending:
             ready = sorted(t for t in pending if self.dependencies(t) <= satisfied | (set(tasks) - pending))
             if not ready:
-                # Everything left depends on something outside this feature, or on a
-                # task that is neither done nor in the list. Emit them as a final wave
-                # and let the caller see the diagnostic rather than looping forever.
-                ready = sorted(pending)
+                # Missing or non-task prerequisites are blockers, never a final executable wave.
+                break
 
             wave: list[str] = []
             for task in ready:

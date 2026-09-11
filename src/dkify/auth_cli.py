@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import os
 from collections.abc import Mapping
 from typing import Any
@@ -92,6 +94,12 @@ def cmd_login(
     states its lifetime and can be refreshed and revoked; an org API key does neither,
     and RQ-1 — whether Clerk issues those with an expiry at all — is still open.
     """
+    from dkify.credential_store import CredentialStoreError
+    try:
+        api_base = auth.normalize_api_base(api_base)
+    except CredentialStoreError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
     if token or api_key:
         _login_api_key(token, org, api_base, profile)
         return
@@ -208,7 +216,8 @@ def _login_browser(
 
 
 def _saved(path, org: str, api_base: str, who: str = "") -> None:
-    console.print(f"  [green]saved[/green] {path}  [dim](mode 0600)[/dim]")
+    storage = auth.storage_provenance()
+    console.print(f"  [green]saved[/green] {storage['kind']}  [dim]{storage['reason']}[/dim]")
     if who:
         console.print(f"  signed in as {who}")
     console.print(f"  org: {org}   api: {api_base}\n")
@@ -216,7 +225,8 @@ def _saved(path, org: str, api_base: str, who: str = "") -> None:
 
 
 @auth_app.command("status")
-def cmd_status(profile: str = typer.Option("default", "--profile")) -> None:
+def cmd_status(profile: str = typer.Option("default", "--profile"),
+               check: bool = typer.Option(False, "--check", help="Check authenticated API connectivity.")) -> None:
     """Who this machine is, and whether the credential still works. Never prints the token."""
     credential = auth.load(profile)
     if credential is None:
@@ -243,6 +253,9 @@ def cmd_status(profile: str = typer.Option("default", "--profile")) -> None:
     if state is not None:
         for key, value in state.redacted().items():
             console.print(f"  {key:12} {value}")
+
+    if not check:
+        return
 
     from dkify.mesh.backends.http import HttpBackend
 
@@ -277,6 +290,10 @@ def cmd_logout(
     credential = auth.load(profile)
     state = auth.oauth_state(profile)
 
+    # Revoke grants while the Carbon bearer still works, before OAuth revocation.
+    # Forget always purges remaining local tokens even when the broker is offline.
+    from dkify.credential_broker import revoke_profile
+    broker_report = revoke_profile(profile) if not no_revoke else {"revoked": 0, "unconfirmed": 0}
     revoked = None
     if state is not None and not no_revoke:
         client = state.client_id or oauth.DEFAULT_CLIENT_ID
@@ -294,6 +311,10 @@ def cmd_logout(
     else:
         console.print(f"  [dim]no profile {profile} to remove[/dim]")
 
+    if broker_report["revoked"]:
+        console.print(f"  revoked {broker_report['revoked']} GitHub grant(s)")
+    if broker_report["unconfirmed"]:
+        console.print(f"  {broker_report['unconfirmed']} GitHub grant revocation(s) unconfirmed; local tokens removed, expiry evidence retained")
     if revoked is True:
         console.print("  [green]revoked[/green] at the issuer")
     elif revoked is False:
@@ -416,3 +437,30 @@ def cmd_mcp(
     console.print(f"  [green]wrote[/green] {path}  [dim](mode 0600)[/dim]")
     if target.note:
         console.print(f"  [yellow]note[/yellow] {target.note}")
+
+
+@auth_app.command("migrate")
+def cmd_migrate(
+    source: str = typer.Option("typescript-dk-cli", "--from"),
+    source_file: Path = typer.Option(Path.home() / ".dk/config.yaml", "--source-file"),
+    org: str = typer.Option(..., "--org", help="Verified Carbon organization ID; github_org is not a tenant ID."),
+    profile: str = typer.Option("legacy-dk-cli", "--profile"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+) -> None:
+    """Preserve retired TypeScript dk-cli credentials and Doppler material in the common store."""
+    from dkify.auth_migration import migrate_typescript
+    from dkify.credential_store import CredentialStoreError
+    if source != "typescript-dk-cli":
+        raise typer.BadParameter("Use typescript-dk-cli here; Python projects use dkify migrate --from tumeke-tools")
+    try:
+        report = migrate_typescript(source_file, org_id=org, profile=profile, dry_run=dry_run)
+    except CredentialStoreError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print_json(data=report)
+    console.print("Legacy platform tokens remain bound to their original API. Use dkify auth login for a Carbon profile.")
+
+
+from dkify.credential_broker_cli import github_app  # noqa: E402
+
+auth_app.add_typer(github_app, name="github")

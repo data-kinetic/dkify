@@ -263,7 +263,7 @@ def task_state_summary(
     exclude = exclude or set()
     latest: dict[str, str] = {}
     for row in Ledger(project_root).index():
-        if row.get("kind") != "task" or row.get("feature") != feature:
+        if row.get("kind") not in ("task", "worker") or row.get("feature") != feature:
             continue
         tid = row.get("task_id")
         if not tid or str(tid) in exclude:
@@ -286,6 +286,14 @@ def implement_task(
     parent_run_id: str | None = None,
     invoke: Callable | None = None,
     commit_on_green: bool = True,
+    gate_root: Path | None = None,
+    run_id: str | None = None,
+    gate_specs: list[gates_mod.GateSpec] | None = None,
+    run_context: dict | None = None,
+    finalize_export: bool = True,
+    reviewer: str | None = None,
+    allow_self_review: bool = False,
+    no_review: bool = False,
 ) -> TaskOutcome:
     """One task, gated.
 
@@ -294,10 +302,17 @@ def implement_task(
     green, not to whatever the previous task happened to leave behind.
     """
     from dkify.graph.build import declared_paths
-    from dkify.runtime.invoke import run_headless
+    from dkify.runtime.invoke import apply_run_context, run_headless
 
     invoke = invoke or run_headless
     root = Path(project_root)
+    from dkify.pipeline.refinement import require_refinement
+    require_refinement(root, feature, evidence_root=gate_root)
+    canonical = dict(pending_tasks(root, feature))
+    if task_id not in canonical:
+        from dkify.pipeline.refinement import RefinementRequired
+        raise RefinementRequired("Task is not a pending row in the verified task sequence")
+    description = canonical[task_id]
     ledger = Ledger(root)
 
     pre_sha = gitops.head_sha(root)
@@ -335,31 +350,47 @@ def implement_task(
     # own work back for a missing interpreter is the SC-001 family this engine stopped
     # committing to in #55/#58. The venv env is built here too; the "done" path below
     # reuses it instead of re-deriving it.
-    specs = gates_mod.load_gates(root)
-    venv = root / ".dk" / ".venv"
+    specs = gates_mod.load_gates(root) if gate_specs is None else gate_specs
+    venv = (gate_root or root) / ".dk" / ".venv"
     gate_env = dict(os.environ)
     if venv.is_dir():
         gate_env["DK_VENV"] = str(venv)
         gate_env["PATH"] = f"{venv / 'bin'}:{gate_env.get('PATH', '')}"
     if specs:
-        unresolved = gates_mod.preflight(specs, root)
+        unresolved = gates_mod.preflight(specs, root, env=gate_env)
         if unresolved:
             # No agent was spent and no work was created, so there is nothing to roll
             # back — the task simply never ran. The record says why, with a repair.
             run = Run(
-                run_id=make_run_id("dk.implement", agent), command="dk.implement",
+                run_id=run_id or make_run_id("dk.implement", agent), command="dk.implement",
                 kind="task", feature=feature, task_id=task_id, agent=agent,
                 parent_run_id=parent_run_id,
                 started_at=utc_now(), ended_at=utc_now(), outcome="gate_unavailable",
                 error="gates cannot run (preflight): " + "; ".join(unresolved),
             )
-            ledger.save(run)
+            if run_context:
+                apply_run_context(run, run_context)
+            ledger.save(run, export=finalize_export)
             return TaskOutcome(task_id, run.run_id, "gate_unavailable", detail=run.error)
+
+    from dkify.pipeline.reviewer import select_reviewer, review_task
+
+    review_config = select_reviewer(root, agent, reviewer=reviewer,
+                                    allow_self_review=allow_self_review, no_review=no_review)
+    if review_config.unavailable:
+        run = Run(run_id=run_id or make_run_id("dk.implement", agent), command="dk.implement",
+                  kind="task", feature=feature, task_id=task_id, agent=agent,
+                  parent_run_id=parent_run_id, started_at=utc_now(), ended_at=utc_now(),
+                  outcome="reviewer_unavailable", error=review_config.unavailable)
+        if run_context:
+            apply_run_context(run, run_context)
+        ledger.save(run, export=finalize_export)
+        return TaskOutcome(task_id, run.run_id, "reviewer_unavailable", detail=run.error)
 
     # G4: the agent decides deferral against ledger ground truth, not the task text.
     # A sibling the ledger shows done must not be re-cited as pending; the running task
     # excludes itself. Rides the `arguments` string — no adapter changes, no scratch file.
-    summary = task_state_summary(root, feature, exclude={task_id})
+    summary = task_state_summary(gate_root or root, feature, exclude={task_id})
     arguments = f"{feature} {task_id}"
     if summary:
         arguments += f"\n\nTask state (ledger):\n{summary}"
@@ -372,6 +403,9 @@ def implement_task(
         model=model,
         budget_usd=budget_usd,
         parent_run_id=parent_run_id,
+        **({"finalize_export": False} if invoke is run_headless else {}),
+        **({"run_id": run_id} if run_id else {}),
+        **({"run_context": run_context} if run_context else {}),
     )
     run = completed.run
     run.kind = "task"
@@ -387,13 +421,19 @@ def implement_task(
     if reported_blockers:
         record_blockers(root, feature, reported_blockers)
 
+    if run.outcome in ("gate_unavailable", "reviewer_unavailable"):
+        mark_pending(root, feature, task_id)
+        ledger.save(run, export=finalize_export)
+        return TaskOutcome(task_id, run.run_id, run.outcome, detail=run.error or run.outcome)
+
     if run.outcome not in ("done", "blocked", "deferred"):
         refused = _rollback(run.error or run.outcome)
         run.error = (run.error or run.outcome) + refused
-        ledger.save(run)
+        ledger.save(run, export=finalize_export)
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
 
     if run.outcome in ("blocked", "deferred"):
+        mark_pending(root, feature, task_id)
         # G1 — the work-loss fix. The agent completed the CODE half of its task and then
         # reported deferred because the second half is externally gated (live verify,
         # webhook switchover). The old code rolled that half back — completed work that
@@ -422,7 +462,7 @@ def implement_task(
                 # substrate — no tick was written on this path, so nothing to un-tick.
                 run.outcome = "failed"
                 run.error = f"commit failed ({exc}) — work left uncommitted in the tree"
-                ledger.save(run)
+                ledger.save(run, export=finalize_export)
                 return TaskOutcome(task_id, run.run_id, "failed", detail=run.error) 
         run.commit_sha = sha
         run.outcome = "deferred"
@@ -440,7 +480,7 @@ def implement_task(
             run.error = f"deferred — {refs}" if refs else "; ".join(blockers)
         else:
             run.error = run.error or "external gate open — work deliberately not attempted"
-        ledger.save(run)
+        ledger.save(run, export=finalize_export)
         return TaskOutcome(task_id, run.run_id, "deferred", commit_sha=sha, detail=run.error)
 
     # ---- done: G3 — reject an empty "done" BEFORE gates/tick/commit (FR-005/006/007).
@@ -457,13 +497,13 @@ def implement_task(
     missing = [p for p in declared if p not in touched]
     if (not is_docs and not real) or missing:
         reason = (
-            f"rejected: 'done' touched only pipeline files ({touched})"
+            f"rejected: no changes outside pipeline files ({touched})"
             if not real
             else f"rejected: declared output(s) not touched: {', '.join(missing)}"
         )
         run.outcome = "rejected"
         run.error = reason + _rollback(reason)
-        ledger.save(run)
+        ledger.save(run, export=finalize_export)
         return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
 
     # Gates were resolved by the #63 preflight above; the agent has run, so run them.
@@ -478,13 +518,14 @@ def implement_task(
         # say what to repair. (The preflight above makes this a rare path — only a tool
         # that vanished between preflight and run, or a gate the preflight cannot see.)
         if failed is not None and failed.exit_code == gates_mod.EXIT_NOT_FOUND:
+            mark_pending(root, feature, task_id)
             run.outcome = "gate_unavailable"
             run.error = (
                 f"{failed.name}: command not found (exit {gates_mod.EXIT_NOT_FOUND}) — "
                 f"the gate never ran and the tree was left as-is; re-run after "
                 f"`{gates_mod.SETUP_RUNTIME_REMEDY}` or installing the missing tool"
             )
-            ledger.save(run)
+            ledger.save(run, export=finalize_export)
             return TaskOutcome(
                 task_id, run.run_id, "gate_unavailable", gates=results,
                 detail=run.error,
@@ -496,11 +537,31 @@ def implement_task(
         run.outcome = "gate_failed"
         reason = f"{failed.name}: exit {failed.exit_code}" if failed else "gates failed"
         run.error = reason + _rollback(reason)
-        ledger.save(run)
+        ledger.save(run, export=finalize_export)
         return TaskOutcome(
             task_id, run.run_id, "gate_failed", gates=results,
             detail=run.error,
         )
+
+    if review_config.enabled:
+        reviewed = review_task(root, review_config, feature=feature, task_id=task_id,
+                               description=description, pre_sha=pre_sha, files=touched,
+                               parent_run_id=run.run_id, invoke=invoke, budget_usd=budget_usd)
+        run.result = {**(run.result or {}), "reviewer": {
+            "run_id": reviewed.run_id, "agent": reviewed.agent,
+            "outcome": reviewed.status, "verdict": reviewed.verdict,
+        }}
+        if reviewed.status != "done":
+            run.outcome = reviewed.status
+            run.error = reviewed.detail
+            mark_pending(root, feature, task_id)
+            if reviewed.status == "reviewer_rejected":
+                blockers = (reviewed.verdict or {}).get("blockers") or [reviewed.detail]
+                record_blockers(root, feature, blockers)
+                run.blockers.extend(blockers)
+                run.error += _rollback(reviewed.detail)
+            ledger.save(run, export=finalize_export)
+            return TaskOutcome(task_id, run.run_id, reviewed.status, gates=results, detail=run.error)
 
     # Tick BEFORE committing so the checkbox rides in its own task's commit.
     # Committing first and ticking after meant task N's tick was swept into task
@@ -527,14 +588,14 @@ def implement_task(
             mark_pending(root, feature, task_id)
             run.outcome = "failed"
             run.error = f"commit failed ({exc}) — tick reverted; uncommitted work left in tree"
-            ledger.save(run)
+            ledger.save(run, export=finalize_export)
             return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
     run.commit_sha = sha
     # `tasks.md` now legitimately appears in files_touched (its tick is in this commit).
     run.files_touched = [
         r for r in gitops.changed_files(root, pre_sha) if r not in pre_untracked
     ] or run.files_touched
-    ledger.save(run)
+    ledger.save(run, export=finalize_export)
 
     return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)
 
@@ -552,6 +613,9 @@ def implement_feature(
     invoke: Callable | None = None,
     on_task: Callable[[str, str], None] | None = None,
     skipped: list[str] | None = None,
+    reviewer: str | None = None,
+    allow_self_review: bool = False,
+    no_review: bool = False,
 ) -> tuple[str, list[TaskOutcome]]:
     """Every pending task in the feature, each through the gated cycle.
 
@@ -560,6 +624,8 @@ def implement_feature(
     so the `(parent_id, outcomes)` contract is unchanged for existing callers.
     """
     root = Path(project_root)
+    from dkify.pipeline.refinement import require_refinement
+    require_refinement(root, feature)
     ledger = Ledger(root)
 
     # #57.5 pre-flight: `git commit` with no author configured fails AFTER an agent ran
@@ -614,6 +680,7 @@ def implement_feature(
             outcome = implement_task(
                 root, agent=agent, feature=feature, task_id=task_id, description=description,
                 model=model, budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
+                reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
             )
             outcomes.append(outcome)
             if on_task:

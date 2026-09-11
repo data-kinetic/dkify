@@ -136,7 +136,7 @@ checkout or a move.
 Telemetry is off until you enable it, and it is inspectable before it is enabled:
 
 ```bash
-dkify telemetry status               # why everything is off (consent + #1597)
+dkify telemetry status               # consent, pending deliveries and durable acknowledgements
 dkify telemetry preview <run_id>     # the exact outbound payload, rendered offline
 dkify telemetry enable               # explicit consent — renders a real run, typed confirm
 ```
@@ -148,14 +148,15 @@ exactly what the projection re-renders. Design and status: [docs/tech/telemetry.
 ## Signing in to carbon
 
 Everything above works with no credential. You need one only for what leaves your
-machine, and today that is the **hosted mesh**, served by carbon at
-`https://api.datakinetic.com`.
+machine: hosted mesh, feature publication, fleet sessions and durable run sync,
+served by Carbon at `https://api.datakinetic.com`.
 
 (Telemetry uses two credentials, not one: this Clerk token for durable run records in
 carbon, and a separate Basic-auth credential for the OTLP endpoint at
 `otlp.datakinetic.com`. Neither is needed to use dkify — telemetry ships **off by
-default**, egresses only under explicit consent, and neither sink is live yet
-(OTLP waits on a tenancy partition, harness events on a live route). See
+default**, egresses only under explicit consent, and each sink has its own opt-out. Carbon delivery requires authenticated capability
+negotiation and a matching durable receipt. Production collector readiness remains a
+separate release prerequisite. See
 [docs/tech/telemetry.md](docs/tech/telemetry.md) and the quickstart usage below.)
 
 ```bash
@@ -184,15 +185,19 @@ then what your last login settled on, then the `org_id` claim Clerk returns for 
 `user:org:read` grant. It asks only on a machine where none of those exist, and it names
 which one it used. Pass `--org` to override the lot — for a second organization, say.
 
-Stored at `~/.dk/credentials.json`, mode `0600`. **Never inside a repository**: everything
+Stored in the OS keyring when available, with an explicit mode-0600 file fallback.
+`~/.dk/credentials.json` is the store or keyring locator; local `auth status` reports
+provenance and `auth status --check` adds an API probe. **Never inside a repository**: everything
 under `.dk/` is designed to be committed, and a token there is one `git add -A` from being
 published. The OAuth refresh material is kept in a separate `oauth.*` namespace in the same
-file, and `auth status` never prints a token or refresh token.
+credential record, and `auth status` never prints the full token or refresh token.
 
-For CI, `DK_API_TOKEN` / `DK_ORG_ID` / `DK_API_BASE` beat the stored profile, so a job
-never needs a login flow. Beware: if `DK_API_TOKEN` is set, it silently overrides whatever
+For CI, `DK_API_TOKEN` / `DK_ORG_ID` / `DK_API_BASE` override the profile selected by
+`DK_PROFILE` (default `default`), so a job never needs a login flow. Beware: if `DK_API_TOKEN` is set, it silently overrides whatever
 you just signed in with — `auth login` warns when it detects this. `--profile` keeps more
-than one identity on the same machine. Full detail in
+than one identity on the same machine; queued operations retain their original binding.
+The supported `dk` shim and lossless TypeScript credential migration are described in
+[the CLI migration contract](contracts/cli-migration.md). Full detail in
 [docs/user-guide/auth.md](docs/user-guide/auth.md).
 
 ### Pointing a project at the hosted mesh
