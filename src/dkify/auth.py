@@ -172,6 +172,21 @@ def load(profile: str = "default") -> Credential | None:
     )
 
 
+def stored_org(profile: str = "default") -> str:
+    """The organization id a previous login settled on for `profile`, or `""`.
+
+    Reads the profile entry ALONE, deliberately bypassing `load()`'s environment channel.
+    `load()` answers "what credential should this call use", and a `DK_API_TOKEN` in the
+    environment rightly wins there. This answers a different question — "what org did this
+    machine already establish" — and an env token's org is not evidence about that.
+
+    Absence is `""`, never an exception: this feeds a resolver whose whole job is to try the
+    next thing, and a missing file is the ordinary state on a new machine.
+    """
+    entry = (_read_file().get("profiles") or {}).get(profile) or {}
+    return str(entry.get("org_id") or "")
+
+
 def otlp_credential() -> OTLPCredential | None:
     """The OTLP HTTP basic-auth pair, or None when it is not stored.
 

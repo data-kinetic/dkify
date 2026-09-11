@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
+from typing import Any
+
 import typer
 from rich.console import Console
 
@@ -10,10 +14,61 @@ from dkify import auth
 auth_app = typer.Typer(help="Credentials for the hosted mesh and telemetry.", no_args_is_help=True)
 console = Console()
 
+ORG_ENV = "DK_ORG_ID"
+
+
+def _resolve_org(
+    explicit: str | None, profile: str, *, claims: Mapping[str, Any] | None = None
+) -> str:
+    """The organization id — without making someone type one the machine already knows.
+
+    This used to be an unconditional `typer.prompt`, which made `dkify auth login` an
+    interactive command that could not complete unattended, and left the browser flow
+    blocking on a question AFTER the token exchange had already succeeded. Nothing was ever
+    attempted before asking; the four rungs below are all new.
+
+    In order, and the order is the argument:
+
+      1. `--org`, because an explicit instruction outranks anything inferred.
+      2. `DK_ORG_ID`, which `auth.load()` already honours for the env credential channel
+         (`auth.py`) but which login never consulted — so CI could supply a token and not
+         the org it belonged to.
+      3. **What the last login settled on.** This is the rung that matters for a returning
+         human: they answered this question once, and being asked again is the bug.
+      4. An `org_id` claim from `/oauth/userinfo`. `user:org:read` has been in
+         `DEFAULT_SCOPES` since the browser flow shipped and was never read; Clerk lists
+         `org_id` in `claims_supported`, so ask for the grant AND use it.
+
+    Only a genuinely new machine with no flag, no env and no claim reaches the prompt, and
+    there it is a real question rather than a ritual.
+
+    **Announced, not silent.** A value that arrives from rung 2, 3 or 4 is printed with the
+    rung it came from. An org id silently inherited from a stale profile is exactly the kind
+    of correct-looking wrong answer that sends someone reading their mesh config; naming the
+    source costs one line and answers "why that one?" before it is asked.
+    """
+    for raw, where in (
+        (explicit, "--org"),
+        (os.environ.get(ORG_ENV), ORG_ENV),
+        (auth.stored_org(profile), "a previous login"),
+        ((claims or {}).get("org_id"), "your Clerk profile"),
+    ):
+        value = str(raw or "").strip()
+        if not value:
+            continue
+        if where != "--org":
+            console.print(f"  organization [cyan]{value}[/cyan] — from {where}")
+        return value
+    return str(typer.prompt("Organization id (org_...)")).strip()
+
 
 @auth_app.command("login")
 def cmd_login(
-    org: str = typer.Option(None, "--org", help="Clerk organization id (org_...)."),
+    org: str = typer.Option(
+        None, "--org",
+        help="Clerk organization id (org_...). Optional — resolved from DK_ORG_ID, your "
+             "last login, or Clerk. Pass it to override.",
+    ),
     api_base: str = typer.Option(auth.DEFAULT_API_BASE, "--api-base"),
     token: str = typer.Option(
         None, "--token",
@@ -54,8 +109,7 @@ def _login_api_key(token: str, org: str, api_base: str, profile: str) -> None:
     if not token:
         console.print("[red]No token given.[/red]")
         raise typer.Exit(1)
-    if not org:
-        org = typer.prompt("Organization id (org_...)").strip()
+    org = _resolve_org(org, profile)
 
     credential = auth.Credential(org_id=org, token=token, api_base=api_base, source="api-key")
 
@@ -125,8 +179,7 @@ def _login_browser(
     subject = str(profile_info.get("sub") or "")
     email = str(profile_info.get("email") or "")
 
-    if not org:
-        org = typer.prompt("Organization id (org_...)").strip()
+    org = _resolve_org(org, profile, claims=profile_info)
 
     credential = auth.Credential(
         org_id=org, token=tokens.access_token, api_base=api_base,
