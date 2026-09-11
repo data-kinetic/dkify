@@ -22,13 +22,13 @@ tags:
     title: No secrets, tokens, or credentials in logs
     category: security
     severity: error
-    active: false
+    active: true
     scope:
       include: ["src/**/*.py", "src/**/*.ts", "src/**/*.js", "src/**/*.go"]
-      exclude: ["**/tests/**", "**/*.test.*", "**/*_test.*"]
+      exclude: ["**/tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*", "**/*_test.*", "**/node_modules/**", "**/dist/**", "**/__pycache__/**"]
     enforce:
       - kind: grep
-        pattern: '(?i)(log|logger|console|print)\s*[\.\(][^)\n]*\b(api_key|apikey|secret|password|token|authorization|bearer)\b'
+        pattern: '(?i)\b(log|logger|logging|console|print)\b\s*[\.\(][^)\n]*(?:(?<!\w)(api_key|apikey|secret|password|token|authorization|bearer)\b\s*[\)\],}\.\[=+]|["''](api_key|apikey|secret|password|token|authorization|bearer)["'']\s*[\]\)])'
         must: absent
         message: "a credential-shaped identifier appears inside a log call"
     guidance: |

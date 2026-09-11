@@ -365,3 +365,53 @@ def test_tags_yaml_is_seeded_and_survives_an_upgrade(project):
     assert runner.invoke(app, ["upgrade"]).exit_code == 0
     data = yaml.safe_load((project / TAGS_REL).read_text())
     assert [t["id"] for t in data["tags"]] == ["NOLOG"], "a retuned tags.yaml was overwritten"
+
+
+# ---------- the pattern that ships, and the one way around it ----------
+
+def test_a_line_that_names_its_allowance_is_not_a_violation(project):
+    """`dk:allow <TAG>` on the line. The marker names the tag, so an allowance for one
+    constraint cannot cover another, and it sits where the exception is made."""
+    (project / "src").mkdir()
+    (project / "src" / "a.py").write_text(
+        'log.info(api_key)  # dk:allow NOLOG the CLI prints the credential on purpose\n'
+    )
+    _write_tags(project, [NOLOG])
+    assert not [r for r in run_tags(load_tags(project), project) if r.status == "fail"]
+
+
+def test_an_allowance_for_another_tag_does_not_carry(project):
+    (project / "src").mkdir()
+    (project / "src" / "a.py").write_text('log.info(api_key)  # dk:allow TYPED\n')
+    _write_tags(project, [NOLOG])
+    fail = [r for r in run_tags(load_tags(project), project) if r.status == "fail"]
+    assert fail and fail[0].files == ["src/a.py"]
+
+
+@pytest.mark.parametrize(
+    "line, leaks",
+    [
+        ('logging.info("k=%s", api_key)', True),      # stdlib logger — the miss that started this
+        ("print(credential.token)", True),
+        ("console.log({ token })", True),
+        ('logger.info(headers["Authorization"])', True),
+        ('log.debug(f"token={token}")', True),
+        ('log.warn("Missing authorization token")', False),   # prose
+        ('console.print("[red]No token given.[/red]")', False),
+        ("def _login_api_key(token, org):", False),           # not a log call
+        ('logger.info("rotated password for %s", role)', False),
+    ],
+)
+def test_the_shipped_nolog_pattern_flags_values_not_prose(project, line, leaks):
+    """The scaffold's NOLOG once matched any log call whose text contained the word
+    `token`, so every "invalid token" message was a finding and nobody activated it.
+    It now matches a credential-shaped identifier used as a VALUE."""
+    data = yaml.safe_load((project / TAGS_REL).read_text())
+    for tag in data["tags"]:
+        if tag["id"] == "NOLOG":
+            tag["active"] = True
+    (project / TAGS_REL).write_text(yaml.dump(data, sort_keys=False))
+    (project / "src").mkdir(exist_ok=True)
+    (project / "src" / "a.py").write_text(line + "\n")
+    fail = [r for r in run_tags(load_tags(project), project, only=["NOLOG"]) if r.status == "fail"]
+    assert bool(fail) is leaks
