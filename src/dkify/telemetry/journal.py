@@ -174,20 +174,33 @@ def audit(root: Path | str, run_id: str) -> AuditResult:
         )
     entries = entries_for(root, run_id)
     from dkify.run_sync import project_sync_run, envelope
+    renderings = []
     for entry in entries:
+        wire = payload
+        encoded = canonical_bytes(payload)
         if entry.get("mutation_id"):
             projected = project_sync_run(record, remote_hash=entry.get("remote_hash"))
             wire = envelope(projected, mutation_id=entry["mutation_id"]) if entry["kind"] == "harness-events" else projected
             if entry["kind"] == "otlp-send":
                 from dkify.telemetry.otlp import encode
                 from dkify.telemetry.spans import spans_from_run
-                encoded = json.dumps(encode(spans_from_run(projected, remote_hash=entry["remote_hash"])), allow_nan=False).encode("utf-8")
+                wire = encode(spans_from_run(projected, remote_hash=entry["remote_hash"]))
+                encoded = json.dumps(wire, allow_nan=False).encode("utf-8")
             else:
                 encoded = canonical_bytes(wire)
-            entry["expected_sha"] = hashlib.sha256(encoded).hexdigest()
+        entry["expected_sha"] = hashlib.sha256(encoded).hexdigest()
+        renderings.append({"kind": entry["kind"], "endpoint": entry["endpoint"], "payload": wire})
+    rendered_sha = hashlib.sha256(canonical_bytes(payload)).hexdigest()
+    if renderings:
+        if all(rendering["payload"] == renderings[0]["payload"] for rendering in renderings):
+            payload = renderings[0]["payload"]
+            rendered_sha = entries[0]["expected_sha"]
+        else:
+            payload = {"deliveries": renderings}
+            rendered_sha = hashlib.sha256(canonical_bytes(payload)).hexdigest()
     return AuditResult(
         run_id=run_id,
-        rendered_sha=hashlib.sha256(canonical_bytes(payload)).hexdigest(),
+        rendered_sha=rendered_sha,
         entries=entries,
         payload=payload,
     )
