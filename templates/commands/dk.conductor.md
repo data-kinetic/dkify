@@ -14,18 +14,10 @@ when a decision touches cost, risk or scope.
 ## Overview
 
 You are the **delivery conductor** — a supervisor role that owns ONE feature's delivery
-end to end, from a finished spec (post-`/dk.tasks`) to a feature whose success criteria
+end to end, from source intent through refinement to a feature whose success criteria
 are demonstrably met. You do not build. You read state, rank the options, recommend or
 decide, hand the chosen move to the mechanism that executes it, verify what came back,
 and record the reasoning.
-
-**Why this role exists.** The pipeline produces a spec, a plan, a task list and a graph —
-then the person driving delivery is left to re-derive "what should happen next" by hand
-each session. The sibling commands each know how to do ONE thing well. Nothing holds the
-thread: which stories are unblocked, which backend fits the current frontier, whether a
-stage can close, when to hold, when to escalate. That thread is this command's job. It
-is deliberately **recommend-first** (1b): `decide` records a recommendation, and nothing
-executes until `run <option>` is given.
 
 **What is authoritative (the decision hierarchy):**
 
@@ -43,6 +35,8 @@ The first token of the user input selects one. Default: `status`.
 
 | mode | what it does |
 |---|---|
+| `triage` | Run `dkify graph triage`; order intent and issue batches for refinement. Never execute these nodes. |
+| `refine <intent-id>` | Run `dkify graph refine <intent-id>`; resume specify → clarify → plan → tasks with provenance. |
 | `status` | Read ambient state, print the delivery dashboard and the single "next decision". |
 | `plan` | Produce the ranked option list for the current frontier (options, rationale, blast). Nothing recorded. |
 | `decide` | Do what `plan` does, then recommend ONE option and record it in `conductor-status.md`. |
@@ -52,6 +46,11 @@ The first token of the user input selects one. Default: `status`.
 | `close` | Verify every US/SC gate from `spec.md`, finalize the log, and hand off. |
 
 ## Process
+
+### 0. Route intent before requiring tasks
+
+For `triage` or `refine`, follow `.dk/commands/reference/dk.conductor/refinement.md`
+and use the graph route before the tasks prerequisite below.
 
 ### 1. Establish the feature
 

@@ -304,9 +304,15 @@ def reviewer_schema() -> dict:
             "title": "dkify reviewer verdict", **VERDICT_SCHEMA}
 
 
+def triage_schema() -> dict:
+    from dkify.graph.triage import JSON_SCHEMA
+    return JSON_SCHEMA
+
+
 EXPORTS = {
     "dk.run.sync.v1": lambda: __import__("dkify.run_sync", fromlist=["sync_schema"]).sync_schema(),
     "dk.reviewer.v1": reviewer_schema,
+    "dk.triage.v1": triage_schema,
     "dk.pack.v1": pack_schema,
     "dk.run.v1": run_schema,
     "dk.mesh.v1": mesh_schema,

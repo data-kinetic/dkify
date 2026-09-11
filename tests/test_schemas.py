@@ -205,3 +205,20 @@ def test_pack_schema_rejects_a_bad_slug():
     manifest["slug"] = "Not_A_Slug"
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(manifest, load("dk.pack.v1"))
+
+
+def test_triage_wire_schema_accepts_real_artifact_and_rejects_executable_intent():
+    from tests.test_refinement_triage import triage_data
+    from dkify.graph.triage import parse_triage
+    data = parse_triage(yaml.safe_dump(triage_data()))
+    jsonschema.validate(data, load("dk.triage.v1"))
+    data["intents"][0]["kind"] = "task"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(data, load("dk.triage.v1"))
+
+
+def test_reviewer_verdict_schema_is_strict():
+    schema = load("dk.reviewer.v1")
+    jsonschema.validate({"score": 4, "approved": True, "blockers": [], "nits": []}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"score": True, "approved": True, "blockers": [], "nits": []}, schema)

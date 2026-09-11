@@ -246,6 +246,16 @@ def build_graph(project_root: Path, *, feature: str | None = None) -> Graph:
             add_edge(e)
         graph.diagnostics.extend(diags)
 
+    from dkify.graph.triage import add_triage, parse_triage, TriageError
+    for path in sorted((root / ".dk/triage").glob("*.yaml")):
+        rel = path.relative_to(root).as_posix()
+        text = path.read_text()
+        graph.built_from[rel] = sha256_text(text)
+        try:
+            add_triage(graph, parse_triage(text), rel)
+        except TriageError as exc:
+            graph.diagnostics.append(Diagnostic("error", "TRIAGE-INVALID", f"{rel}: {exc}"))
+
     for cycle in graph.cycles():
         graph.diagnostics.append(Diagnostic(
             "error", "GRAPH-CYCLE",
@@ -298,6 +308,10 @@ def staleness(project_root: Path, graph: Graph) -> list[str]:
             stale.append(rel)
     # A tasks.md that did not exist when the graph was built is also staleness.
     for path in sorted((root / ".dk" / "specs").glob("*/tasks.md")):
+        rel = path.relative_to(root).as_posix()
+        if rel not in graph.built_from:
+            stale.append(rel)
+    for path in sorted((root / ".dk/triage").glob("*.yaml")):
         rel = path.relative_to(root).as_posix()
         if rel not in graph.built_from:
             stale.append(rel)

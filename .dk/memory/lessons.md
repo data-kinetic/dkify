@@ -117,3 +117,15 @@ the real 18 (conductor+implement across the seven agents).
 
 **Lesson**: When a CLI's auth shape changes (login mode, logout semantics, env-var precedence), sweep every user-facing doc in the same PR: README, docs/user-guide/*, and the dk.mesh template. Cross-check docs against `src/` behaviors (`_login_browser` vs `_login_api_key`, revoke-on-logout, the `DK_API_TOKEN` footgun warning) rather than against memory. The shipped `--help` text was already correct — it is the cheapest source of truth for a rewrite.
 **Tags**: docs, auth, oauth, api-key, consistency, dogfood
+
+## 2026-09-11 — Malformed gate fixtures hid missing verification, and blocked resume skipped refinement
+
+**Context**: Unified runtime review added explicit reviewer consent and refinement prerequisites to implement and swarm.
+
+**What happened**: A gate test built YAML using Python `repr()` around a shell command containing quotes. The YAML was invalid, but `load_gates()` swallowed the parse error and returned no gates, so the test reported a verified success without running a check. Auto also treated a blocked clarification as completed during resume, allowing later phases to proceed.
+
+**Root cause**: Configuration errors and legitimate empty configuration shared one return value. Pipeline completion queries counted `blocked` alongside `done`, losing the difference between an acknowledged stop and successful refinement.
+
+**Lesson**: Invalid gate declarations must fail before dispatch; use YAML serialization for shell-command fixtures. Resume only skips successful, non-dry phases. An execution certificate requires ordered successful specify, clarify, plan and tasks evidence plus artifact hashes. A blocked phase must retain its state and be retried, never become parent success.
+
+**Tags**: gates, yaml, fixtures, refinement, blocked, resume, sqlite, verify-before-done
