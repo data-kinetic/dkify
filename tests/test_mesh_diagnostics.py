@@ -1,5 +1,6 @@
 """Every mesh diagnostic reflects observed status, filters and actual response content. [NOLOG]"""
 from io import BytesIO
+from rich.text import Text
 import json
 from urllib.error import HTTPError, URLError
 
@@ -105,7 +106,7 @@ def test_new_hosted_init_requires_explicit_tag_before_config_or_network(tmp_path
     calls = []
     monkeypatch.setattr("dkify.mesh.cli._backend", lambda *a, **kw: calls.append(True) or Target())
     output = CliRunner().invoke(mesh_app, ["init", "--mode", "on-http"])
-    assert output.exit_code != 0 and "Pass --tag" in output.output and not calls
+    assert output.exit_code != 0 and "Pass --tag" in Text.from_ansi(output.output).plain and not calls
     assert yaml.safe_load(config.read_text())["mesh"]["mode"] == "off"
     output = CliRunner().invoke(mesh_app, ["init", "--mode", "on-http", "--tag", "dk"])
     assert output.exit_code == 0, output.output
