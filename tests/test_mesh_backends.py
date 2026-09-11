@@ -450,16 +450,12 @@ def test_the_queue_replays_with_the_key_it_first_minted(api, tmp_path):
     backend = _backend(server, tmp_path)
     handler.routes[("POST", "/orgs/org_1/mesh/handoffs")] = (200, {"id": "h1"})
 
-    queue = tmp_path / "queue"
-    queue.mkdir(parents=True, exist_ok=True)
-    (queue / "x.json").write_text(json.dumps({
-        "op": "open_handoff", "idempotency_key": "KEY-1",
-        "args": {"body": {"fromProject": "a", "toProject": "b", "topic": "t"}},
-    }))
+    key = backend._enqueue("request", method="POST", path="handoffs", if_match=None,
+                           body={"fromProject": "a", "toProject": "b", "topic": "t"})
 
     report = backend.sync()
     assert report.pushed
-    assert handler.seen[-1][2]["Idempotency-Key"] == "KEY-1"
+    assert handler.seen[-1][2]["Idempotency-Key"] == key
     assert backend.pending() == 0
 
 

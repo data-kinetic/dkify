@@ -541,23 +541,17 @@ def cmd_migrate(
         console.print("\n  [dim]dry run — nothing was written[/dim]\n")
         return
 
-    moved = 0
-    for project in projects:
-        _run(lambda p=project: target.enroll(p), action="enroll")
-        status = source.get_status(project.name, tag)
-        if status:
-            _run(lambda s=status: target.put_status(s), action="publish")
-        moved += 1
-    for handoff in handoffs:
-        _run(lambda h=handoff: target.open_handoff(h), action="open a handoff")
-        moved += 1
-    for decision in decisions:
-        _run(lambda d=decision: target.create_decision(d), action="record a decision")
-        moved += 1
-
+    from dkify.mesh.migration import migrate
+    report = _run(lambda: migrate(source, target, tag=tag, project_root=project_root), action="migrate")
+    console.print(f"  {report.landed} landed, {report.queued} queued, "
+                  f"{report.already_present} already present, {report.conflicted} conflicted, "
+                  f"{report.failed} failed")
+    if not report.complete:
+        console.print("  [yellow]Cutover incomplete; source remains active. Rerun to reconcile.[/yellow]")
+        raise typer.Exit(1)
     set_mesh_config(project_root, mode="on-http")
-    console.print(f"  [green]migrated[/green] {moved} record(s)")
-    console.print(f"  [dim]{mesh_root()} is left in place as an archive — nothing was deleted[/dim]\n")
+    console.print("  [green]migrated and verified by authenticated readback[/green]")
+    console.print(f"  [dim]{mesh_root()} is retained as an archive[/dim]\n")
 
 
 @mesh_app.command("prune")

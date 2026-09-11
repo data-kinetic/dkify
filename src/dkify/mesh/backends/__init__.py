@@ -62,7 +62,8 @@ def resolve_backend(config: dict, *, mesh_root: Path, project: str = "",
         # (FR-004/SC-005). Refreshing BEFORE construction rather than giving HttpBackend a
         # token callable — the backend holds a plain string, and nothing in this codebase
         # keeps one past a token lifetime (`store/http.py` resolves per request).
-        credential = auth.active_credential()
+        profile = str(mesh.get("profile") or "default")
+        credential = auth.active_credential(profile)
         if credential is None:
             raise MeshForbidden(
                 "mesh.mode is 'on-http' but there is no credential — `dkify auth login`, "
@@ -74,8 +75,12 @@ def resolve_backend(config: dict, *, mesh_root: Path, project: str = "",
                 "no organization to talk to — set `mesh.org_id` in .dk/config.yaml, "
                 "or DK_ORG_ID"
             )
+        api_base = str(mesh.get("api_base") or credential.api_base).rstrip("/")
+        if credential.org_id != org_id or credential.api_base.rstrip("/") != api_base:
+            raise MeshForbidden("mesh destination differs from the selected credential profile")
         return HttpBackend(
-            api_base=str(mesh.get("api_base") or credential.api_base),
+            api_base=api_base,
+            profile=profile,
             org_id=org_id,
             token=credential.token,
             writable=writable,

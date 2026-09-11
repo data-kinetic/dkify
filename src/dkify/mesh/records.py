@@ -112,6 +112,7 @@ class MeshStatus:
     branch: str | None = None
     active_spec: str | None = None
     stage: str | None = None
+    activity: str | None = None
     #: First-class now. The markdown renderer had these and no CLI flag ever set them,
     #: so every status ever published rendered `_none_` for both.
     blocking_on: tuple[str, ...] = ()
@@ -122,6 +123,13 @@ class MeshStatus:
     #: 0 on a local-only mesh, which has no second writer to race with.
     revision: int = 0
 
+    def __post_init__(self):
+        if self.activity is not None and self.stage is not None and self.activity != self.stage:
+            raise ValueError("activity and legacy stage must agree")
+        value = self.activity if self.activity is not None else self.stage
+        object.__setattr__(self, "activity", value)
+        object.__setattr__(self, "stage", value)
+
     def to_dict(self) -> dict:
         return {
             "project": self.project,
@@ -129,6 +137,7 @@ class MeshStatus:
             "branch": self.branch,
             "active_spec": self.active_spec,
             "stage": self.stage,
+            "activity": self.activity,
             "blocking_on": list(self.blocking_on),
             "blocked_by_us": list(self.blocked_by_us),
             "notes": self.notes,
@@ -145,6 +154,7 @@ class MeshStatus:
             branch=data.get("branch"),
             active_spec=data.get("active_spec") or data.get("activeSpec"),
             stage=data.get("stage"),
+            activity=data.get("activity"),
             blocking_on=tuple(data.get("blocking_on") or data.get("blockingOn") or ()),
             blocked_by_us=tuple(data.get("blocked_by_us") or data.get("blockedByUs") or ()),
             notes=str(data.get("notes") or ""),
@@ -159,9 +169,11 @@ class MeshResponse:
     at: datetime
     author: str
     message: str
+    source_id: str | None = None
 
     def to_dict(self) -> dict:
-        return {"at": self.at.isoformat(), "author": self.author, "message": self.message}
+        return {"at": self.at.isoformat(), "author": self.author, "message": self.message,
+                **({"source_id": self.source_id} if self.source_id else {})}
 
     @classmethod
     def from_dict(cls, data: dict) -> "MeshResponse":
@@ -169,6 +181,7 @@ class MeshResponse:
             at=_parse_dt(data.get("at") or data.get("createdAt")) or utc_now(),
             author=str(data.get("author") or ""),
             message=str(data.get("message") or ""),
+            source_id=data.get("source_id") or data.get("sourceId"),
         )
 
 
@@ -232,7 +245,7 @@ class MeshHandoff:
     def from_dict(cls, data: dict) -> "MeshHandoff":
         state = str(data.get("state") or "open").lower()
         return cls(
-            id=str(data.get("id") or ""),
+            id=str(data.get("sourceId") or data.get("id") or ""),
             frm=str(data.get("from") or data.get("frm") or data.get("fromProject") or ""),
             to=str(data.get("to") or data.get("toProject") or ""),
             topic=str(data.get("topic") or ""),
@@ -290,7 +303,7 @@ class MeshDecision:
             projects=tuple(data.get("projects") or ()),
             status="superseded" if str(data.get("status")).lower() == "superseded" else "accepted",
             body=str(data.get("body") or ""),
-            superseded_by=data.get("superseded_by") or data.get("supersededById"),
+            superseded_by=data.get("superseded_by") or data.get("supersededBy") or data.get("supersededById"),
             created_at=_parse_dt(data.get("created_at") or data.get("createdAt")) or utc_now(),
             created_by=str(data.get("created_by") or data.get("createdBy") or ""),
         )
@@ -313,6 +326,8 @@ class MeshDigest:
     recent_decisions: tuple[tuple[str, str], ...] = ()
     #: Set when the answer came from a cache because the backend was unreachable.
     stale_read: str | None = None
+    generated_at: datetime | None = None
+    source: str = "local"
 
 
 def is_stale(
