@@ -1,0 +1,20 @@
+# [NOLOG] Only verified wheel/build inputs enter the Docker context.
+# Excludes .git (including worktree pointers), credentials, venvs and machine state.
+**
+!.dockerignore
+!LICENSE
+!README.md
+!pyproject.toml
+!src/
+!src/**
+!templates/
+!templates/**
+!schemas/
+!schemas/**
+!scripts/
+!scripts/stamp-build.py
+!deploy/
+!deploy/dkify/
+!deploy/dkify/Dockerfile
+**/__pycache__
+**/*.pyc

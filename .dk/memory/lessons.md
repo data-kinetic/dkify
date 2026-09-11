@@ -166,3 +166,27 @@ evidence without retaining a usable secret. Test account replacement as well as
 ordinary refresh and direct logout.
 
 **Tags**: credentials, logout, broker, actor, revocation, NOLOG
+
+## 2026-09-12 — Image provenance must be verified across the actual build boundary
+
+**Context**: The first unified runner image failed after source CI passed: the
+builder copied `.git`, then provenance stamping invoked Git in a Python image
+that did not contain it. A local worktree would also copy a pointer to metadata
+outside the container, and a hosted checkout can contain credential headers.
+
+**Lesson**: Verify the clean checkout and requested SHA on the trusted host, then
+exclude Git and machine state from the container context. Seal the packaged and
+build inputs with a digest and verify that digest inside the builder. Explicit
+SHA arguments must reject dirty source too. Check the installed wheel's source
+and version against the actual runner pin, and exercise the real image build on
+PRs before publishing the exact scanned image from main. Unit tests and a wheel
+suite alone cannot establish that the Docker packaging path works.
+
+**Tags**: provenance, docker, runner, worktree, wheel, CI, NOLOG
+
+The actual build also found that Debian's Perl-removal step uninstalled Git as a
+dependency, a defect `dkify --version` could not detect. The runtime now uses
+Python 3.12 Alpine with Git and Make installed without optional Perl helpers;
+image verification checks those executables as well as the Python package. The
+critical scan remains mandatory, and publishing reads back the exact tag's
+registry digest after pushing the already scanned image.
