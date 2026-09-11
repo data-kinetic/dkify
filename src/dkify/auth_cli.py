@@ -451,3 +451,8 @@ def cmd_migrate(
         raise typer.Exit(1)
     console.print_json(data=report)
     console.print("Legacy platform tokens remain bound to their original API. Use dkify auth login for a Carbon profile.")
+
+
+from dkify.credential_broker_cli import github_app  # noqa: E402
+
+auth_app.add_typer(github_app, name="github")

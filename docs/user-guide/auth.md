@@ -166,3 +166,23 @@ Doppler token and settings in a separate profile. This is distinct from the Pyth
 scaffold migration `dkify migrate --from tumeke-tools`. The original file remains
 unchanged. See [the migration contract](../../contracts/cli-migration.md) for collision,
 profile and legacy platform-token behavior and the supported `dk` compatibility shim.
+
+### Short-lived GitHub grants from Carbon
+
+`dkify auth github issue --repository <Carbon-repository-UUID> --org <org> --profile <profile> --api-base <origin>`
+asks Carbon for `contents:read` access to that one repository. Add `--contents write`
+or `--pull-requests read|write` only when that operation needs it. Carbon requires
+an organization admin or the explicit `carbon:credentials:issue` machine scope.
+
+The grant is stored in the existing OS keyring or secure-file fallback; the issue
+result contains its ID, actual provider expiry and narrowed permissions, never its
+token. `dkify auth github token <grant-ID> --org <org> --profile <profile> --api-base <origin>`
+is the explicit stdout handoff for a consuming process. `status` reads broker audit
+and expiry, and `revoke` submits the saved original token before removing it from
+local storage. Use the same organization, origin and profile for every operation.
+A lost issue response is unconfirmed and is never retried automatically. A lost
+revocation response retains the token so the same grant can be retried safely.
+
+These are GitHub installation grants with the provider's actual lifetime (normally
+about one hour), not a claimed shorter lease. No production credential is issued
+as part of tests or baseline certification.
