@@ -108,8 +108,12 @@ def cmd_implement(
 
     skipped: list[str] = []
     try:
+        from dkify.runtime.local_context import read_context
+        selected_agent = _agent(root, agent)
+        context = read_context(root, selected_agent)
         _rid, outcomes = implement_feature(
-            root, agent=_agent(root, agent), feature=name, only=list(task) if task else None,
+            root, agent=selected_agent, feature=name, only=list(task) if task else None,
+            run_context=context,
             reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
             model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
             on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}") if s == "start" else None,

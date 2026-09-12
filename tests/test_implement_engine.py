@@ -1211,3 +1211,97 @@ print(json.dumps({"type":"turn.completed", "usage":{"input_tokens":4,"output_tok
     else:
         assert outcomes[0].status != "done"
         assert not (project / "src/a.txt").exists()
+
+def test_feature_context_reaches_parent_and_task_with_own_lineage(project):
+    """[NOLOG] Normal batch execution retains shared identity on terminal records."""
+    from uuid import uuid4
+    from dkify.runtime.invoke import apply_run_context
+    _gates_committed(project, "true")
+    context = {key: str(uuid4()) for key in ("repository_id", "workspace_id", "agent_session_id")}
+    context["source_revision"] = gitops.head_sha(project)
+    # Shared callers cannot overwrite the batch's own identity or task kinds.
+    context.update(parent_run_id="wrong-parent", kind="wrong-kind")
+    fake = FakeAgent({"src/a.txt": "actual task output\n"})
+    received = []
+    def invoke(*args, **kwargs):
+        received.append(kwargs["run_context"])
+        completed = fake(*args, **kwargs)
+        apply_run_context(completed.run, kwargs["run_context"])
+        Ledger(project).save(completed.run)
+        return completed
+    parent_id, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                           invoke=invoke, run_context=context)
+    assert outcomes[0].status == "done"
+    parent = Ledger(project).load(parent_id)
+    child = Ledger(project).load(outcomes[0].run_id)
+    assert parent["kind"] == "command" and parent["parent_run_id"] is None
+    assert child["kind"] == "task" and child["parent_run_id"] == parent_id
+    for key in ("repository_id", "workspace_id", "agent_session_id", "source_revision"):
+        assert parent[key] == context[key]
+        assert child[key] == context[key]
+    assert received == [{**{k: v for k, v in context.items() if k not in ("parent_run_id", "kind")}, "attempt": 1}]
+
+
+def test_implement_cli_reads_explicit_managed_context(project, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from dkify.runtime.local_context import child_environment
+    session = SimpleNamespace(root=project, repository_id=str(uuid4()), workspace_id=str(uuid4()),
+                              session_id=str(uuid4()), agent="claude", profile="dev", org_id="org_dev",
+                              api_base="https://dev-api.example.test")
+    received = []
+    monkeypatch.setattr("dkify.implement_cli.implement_feature", lambda *a, **kw: received.append(kw) or ("parent", []))
+    with child_environment(session) as env:
+        result = runner.invoke(app, ["implement", "run", "--feature", "001-x", "--agent", "claude"], env=env)
+    assert result.exit_code == 0, result.output
+    assert received[0]["run_context"] == {
+        "repository_id": session.repository_id, "workspace_id": session.workspace_id,
+        "agent_session_id": session.session_id, "source_revision": gitops.head_sha(project),
+    }
+
+
+def test_interrupted_batch_retains_managed_identity(project):
+    from uuid import uuid4
+    _gates_committed(project, "true")
+    context = {key: str(uuid4()) for key in ("repository_id", "workspace_id", "agent_session_id")}
+    context["source_revision"] = gitops.head_sha(project)
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                          invoke=interrupt, run_context=context)
+    records = [Ledger(project).load(row["run_id"]) for row in Ledger(project).index()]
+    parent = next(row for row in records if row["command"] == "dk.implement" and row["kind"] == "command")
+    assert parent["outcome"] == "interrupted"
+    for key, value in context.items():
+        assert parent[key] == value
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_batch_preserves_start_budget_model_and_unknown_usage(project, monkeypatch, interrupted):
+    from datetime import datetime, UTC, timedelta
+    _gates_committed(project, "true")
+    start = datetime(2026, 9, 12, 1, 0, tzinfo=UTC)
+    end = start + timedelta(minutes=6)
+    clock = iter([start, end])
+    monkeypatch.setattr("dkify.pipeline.implement.utc_now", lambda: next(clock))
+    fake = FakeAgent({"src/a.txt": "output\n"})
+    def invoke(*args, **kwargs):
+        if interrupted:
+            raise KeyboardInterrupt()
+        return fake(*args, **kwargs)
+    args = dict(agent="claude", feature="001-x", only=["T001"], invoke=invoke,
+                model="chosen-model", budget_usd=4.25)
+    if interrupted:
+        with pytest.raises(KeyboardInterrupt):
+            implement_feature(project, **args)
+    else:
+        implement_feature(project, **args)
+    parents = [Ledger(project).load(row["run_id"]) for row in Ledger(project).index()
+               if row["kind"] == "command" and row["command"] == "dk.implement"]
+    parent = parents[-1]
+    assert datetime.fromisoformat(parent["started_at"]) == start
+    assert datetime.fromisoformat(parent["ended_at"]) == end
+    assert parent["model_alias"] == "chosen-model"
+    assert parent["budget_usd"] == 4.25
+    assert parent["tokens"]["prompt"] is None and parent["tokens"]["completion"] is None

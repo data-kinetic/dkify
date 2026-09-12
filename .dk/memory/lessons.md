@@ -197,3 +197,13 @@ registry digest after pushing the already scanned image.
 **What happened**: `codex exec -o result.json` replaced the agent-written JSON with final prose. The harness observed `no_result` and rolled back work that should have been preserved as deferred.
 **Lesson**: CLI final-message output and the agent's explicit structured report are different channels. Capture them at separate paths; never infer completion from prose. Regression tests must model the actual write order with a child process, including blocked partial work and prose-only output.
 **Tags**: codex, result, blocked, rollback, runtime, verify-before-done
+
+## 2026-09-12 — An omitted pack plan is not a removal plan
+
+**Context**: DK-ops standalone pilot tested upgrading a wheel-installed scaffold with installed domain packs.
+
+**What happened**: Bare `dkify upgrade` built only the core artifact plan, then reconciled all generated command paths. Untouched pack commands were deleted because they were absent from that intentionally partial plan.
+
+**Lesson**: Reconcile dropped generated files only for owners represented in the supplied plan. Preserve commands and manifest records for omitted or unavailable packs. Test bare, check-only, and pack-aware upgrades on multiple agent surfaces; a successful exit alone cannot establish a safe upgrade.
+
+**Tags**: scaffold, packs, ownership, upgrade, NOLOG

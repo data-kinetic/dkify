@@ -357,11 +357,15 @@ def reconcile_dropped(
 
     `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
     """
+    plan = list(plan)
     planned = {a.rel for a in plan}
+    # Only reconcile owners whose plans were included. A core-only upgrade does
+    # not describe the installed packs, including packs unavailable in this wheel.
+    planned_owners = {a.owner for a in plan}
     orphans: list[Orphan] = []
 
     for rel, entry in sorted(m.entries.items()):
-        if rel in planned or entry.cls != "generated":
+        if rel in planned or entry.cls != "generated" or entry.owner not in planned_owners:
             continue
         if not rel.startswith(prefixes):
             continue

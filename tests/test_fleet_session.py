@@ -128,7 +128,19 @@ def test_fleet_cli_runs_exact_command_and_records_failure(tmp_path, monkeypatch,
     calls = []
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("dkify.release_baseline.installed_identity", lambda: {"version": "2.0.1", "sha": "a" * 40, "dirty": False, "provenance": "test"})
-    monkeypatch.setattr("dkify.fleet_cli.subprocess.run", lambda argv, **kw: calls.append(argv) or SimpleNamespace(returncode=7))
+    def child(argv, **kwargs):
+        from dkify.runtime.local_context import ENV_KEY, read_context
+        assert ENV_KEY in kwargs["env"]
+        with monkeypatch.context() as child_env:
+            child_env.setenv(ENV_KEY, kwargs["env"][ENV_KEY])
+            child_env.setattr("dkify.pipeline.gitops.head_sha", lambda root: "a" * 40)
+            context = read_context(tmp_path, "codex")
+            assert context["repository_id"] == REPO
+            assert context["workspace_id"] == WORKSPACE
+            assert context["agent_session_id"] == server.last_session
+        calls.append(argv)
+        return SimpleNamespace(returncode=7)
+    monkeypatch.setattr("dkify.fleet_cli.subprocess.run", child)
     result = CliRunner().invoke(app, ["fleet", "run", "--org", ORG, "--repository", REPO, "--agent", "codex", "--api-base", "https://carbon.test", "--", "worker", "--version"])
     assert result.exit_code == 7, result.output
     assert calls == [["worker", "--version"]]

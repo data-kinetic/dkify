@@ -145,11 +145,28 @@ The consent gate is three keys in `.dk/config.yaml` plus a `DK_TELEMETRY=0` kill
 `dkify telemetry audit <run_id>` later certifies that what `sent.jsonl` recorded is
 exactly what the projection re-renders. Design and status: [docs/tech/telemetry.md](docs/tech/telemetry.md).
 
+## Standalone and Carbon capabilities
+
+dkify remains an independently installed scaffold and execution tool. Specification
+workflows, project packs, local execution and gates, SQLite run history, local/git
+mesh, and offline fleet inspection work without Carbon or a Carbon credential.
+Project-specific workflows and business logic stay in the consuming project.
+
+Carbon optionally adds hosted mesh, published task sequences, shared fleet/session
+visibility, and durable remote run delivery. An unavailable remote preserves local
+work and queued writes; unsupported Carbon contracts keep deliveries pending with
+an explicit compatibility finding. Queued deliveries remain bound to their original
+profile and destination when another profile is selected. Hosted operations report
+availability or authorization failures instead of claiming successful delivery.
+
+OTLP is independently opted in: enabling it does not enable or suppress Carbon
+delivery. The two sinks have separate credentials, queues, acknowledgements, and
+opt-outs. Neither sink is required for standalone use.
+
 ## Signing in to carbon
 
-Everything above works with no credential. You need one only for what leaves your
-machine: hosted mesh, feature publication, fleet sessions and durable run sync,
-served by Carbon at `https://api.datakinetic.com`.
+A Carbon credential enables the hosted capabilities above, served by Carbon at
+`https://api.datakinetic.com`; it is not required for local/git coordination.
 
 (Telemetry uses two credentials, not one: this Clerk token for durable run records in
 carbon, and a separate Basic-auth credential for the OTLP endpoint at
