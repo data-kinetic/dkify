@@ -1196,7 +1196,7 @@ def test_feature_context_reaches_parent_and_task_with_own_lineage(project):
     for key in ("repository_id", "workspace_id", "agent_session_id", "source_revision"):
         assert parent[key] == context[key]
         assert child[key] == context[key]
-    assert received == [{k: v for k, v in context.items() if k not in ("parent_run_id", "kind")}]
+    assert received == [{**{k: v for k, v in context.items() if k not in ("parent_run_id", "kind")}, "attempt": 1}]
 
 
 def test_implement_cli_reads_explicit_managed_context(project, monkeypatch):
@@ -1232,3 +1232,33 @@ def test_interrupted_batch_retains_managed_identity(project):
     assert parent["outcome"] == "interrupted"
     for key, value in context.items():
         assert parent[key] == value
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_batch_preserves_start_budget_model_and_unknown_usage(project, monkeypatch, interrupted):
+    from datetime import datetime, UTC, timedelta
+    _gates_committed(project, "true")
+    start = datetime(2026, 9, 12, 1, 0, tzinfo=UTC)
+    end = start + timedelta(minutes=6)
+    clock = iter([start, end])
+    monkeypatch.setattr("dkify.pipeline.implement.utc_now", lambda: next(clock))
+    fake = FakeAgent({"src/a.txt": "output\n"})
+    def invoke(*args, **kwargs):
+        if interrupted:
+            raise KeyboardInterrupt()
+        return fake(*args, **kwargs)
+    args = dict(agent="claude", feature="001-x", only=["T001"], invoke=invoke,
+                model="chosen-model", budget_usd=4.25)
+    if interrupted:
+        with pytest.raises(KeyboardInterrupt):
+            implement_feature(project, **args)
+    else:
+        implement_feature(project, **args)
+    parents = [Ledger(project).load(row["run_id"]) for row in Ledger(project).index()
+               if row["kind"] == "command" and row["command"] == "dk.implement"]
+    parent = parents[-1]
+    assert datetime.fromisoformat(parent["started_at"]) == start
+    assert datetime.fromisoformat(parent["ended_at"]) == end
+    assert parent["model_alias"] == "chosen-model"
+    assert parent["budget_usd"] == 4.25
+    assert parent["tokens"]["prompt"] is None and parent["tokens"]["completion"] is None

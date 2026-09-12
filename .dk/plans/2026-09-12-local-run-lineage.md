@@ -11,3 +11,5 @@
 The feature batch applies repository/workspace/session/source identity to parent start, success and interruption writes and to its task invocations, preserving its own parent/run IDs and command/task kinds. Standalone invocation with no context is unchanged.
 
 Validation: 81 existing/new engine, fleet-session and local-context tests passed; focused follow-up including CLI propagation and interrupted parent coverage passed 12 tests. These are source regression checks; live fleet/run readback remains a separate pilot gate.
+
+Review follow-up preserves the initial parent Run object through final/interrupted writes, including start time, model, budget and unavailable usage. Fixed-clock regressions assert a six-minute interval. Managed task retries reserve checkout-local attempt ordinals atomically from existing evidence plus a durable counter; gaps after aborted dispatch are acceptable, and separate clones remain distinguished by unique run IDs. Historical records are never renumbered. Timing/context/attempt regressions: 13 passed.

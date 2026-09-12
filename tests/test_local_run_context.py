@@ -59,3 +59,20 @@ def test_unregistered_environment_cannot_supply_identity(session, monkeypatch):
     monkeypatch.setenv(ENV_KEY, "execution:" + str(uuid4()))
     with pytest.raises(FleetSessionError):
         read_context(session.root, "codex")
+
+
+def test_attempt_reservations_are_atomic_and_scoped(session):
+    from concurrent.futures import ThreadPoolExecutor
+    from dkify.runtime.local_context import reserve_attempt
+    from dkify.ledger import Ledger, Run
+    # Imported historical evidence establishes the floor, without being rewritten.
+    old = Run(run_id="historical", command="dk.implement", kind="task", feature="feature", task_id="T001",
+              repository_id=session.repository_id, attempt=4)
+    Ledger(session.root).save(old)
+    before = Ledger(session.root).load("historical")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        numbers = list(pool.map(lambda _: reserve_attempt(session.root, session.repository_id, "feature", "T001"), range(2)))
+    assert sorted(numbers) == [5, 6]
+    assert reserve_attempt(session.root, session.repository_id, "other-feature", "T001") == 1
+    assert reserve_attempt(session.root, str(uuid4()), "feature", "T001") == 1
+    assert Ledger(session.root).load("historical") == before

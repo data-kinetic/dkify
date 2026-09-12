@@ -56,3 +56,27 @@ def read_context(root, agent):
         if events.get("enabled") and auth.normalize_api_base(events.get("endpoint", "")) != value["api_base"]:
             raise FleetSessionError("Managed execution and Carbon telemetry origin do not match")
     return {**identities, "source_revision": gitops.head_sha(root)}
+
+
+def reserve_attempt(root, repository_id, feature, task_id):
+    """Reserve a checkout-local ordinal; unique run IDs identify attempts across clones.
+
+    A reserved number may be skipped if dispatch fails. Never renumber historical
+    evidence, and serialize sibling reservations before either invocation writes a run.
+    """
+    import json
+    from dkify.run_sync import content_hash
+    key = "attempt:" + content_hash([repository_id, feature, task_id])
+    with open_store(root) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("CREATE TABLE IF NOT EXISTS fleet_client_state (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        previous = connection.execute("SELECT payload FROM fleet_client_state WHERE id=?", (key,)).fetchone()
+        maximum = json.loads(previous[0]) if previous else 0
+        for row in connection.execute("SELECT payload FROM runs WHERE feature=? AND task_id=? AND kind='task'", (feature, task_id)):
+            record = json.loads(row[0])
+            number = record.get("attempt", 1)
+            if record.get("repository_id") == repository_id and type(number) is int and number > maximum:
+                maximum = number
+        number = maximum + 1
+        connection.execute("INSERT OR REPLACE INTO fleet_client_state VALUES(?,?)", (key, json.dumps(number)))
+        return number
