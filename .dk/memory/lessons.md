@@ -190,3 +190,10 @@ Python 3.12 Alpine with Git and Make installed without optional Perl helpers;
 image verification checks those executables as well as the Python package. The
 critical scan remains mandatory, and publishing reads back the exact tag's
 registry digest after pushing the already scanned image.
+
+## 2026-09-12 — Codex final-message capture can overwrite the structured report
+
+**Context**: DK-ops' live pilot wrote a structured blocked task result, followed by an ordinary final response.
+**What happened**: `codex exec -o result.json` replaced the agent-written JSON with final prose. The harness observed `no_result` and rolled back work that should have been preserved as deferred.
+**Lesson**: CLI final-message output and the agent's explicit structured report are different channels. Capture them at separate paths; never infer completion from prose. Regression tests must model the actual write order with a child process, including blocked partial work and prose-only output.
+**Tags**: codex, result, blocked, rollback, runtime, verify-before-done

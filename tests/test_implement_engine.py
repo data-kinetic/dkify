@@ -1167,3 +1167,47 @@ def test_missing_identity_fails_fast_before_any_dispatch(project, monkeypatch):
         )
     assert agent.calls == [], "a dispatch was spent despite the missing identity"
     assert "user.email" in str(exc.value) and "user.name" in str(exc.value)
+
+
+@pytest.mark.parametrize("report", [True, False])
+def test_codex_final_message_cannot_overwrite_blocked_report(project, monkeypatch, report):
+    """A real process emulates Codex: agent file write, then final-message -o write."""
+    import json
+    import os
+    import sys
+
+    binary_dir = project.parent / "codex-bin"
+    binary_dir.mkdir(exist_ok=True)
+    binary = binary_dir / "codex"
+    binary.write_text(f"#!{sys.executable}\n" + '''
+import json, pathlib, re, sys
+body = sys.stdin.read()
+result_path = pathlib.Path(re.findall(r"JSON file to exactly this path:\\s+(\\S+)", body)[-1])
+pathlib.Path("src").mkdir(exist_ok=True)
+pathlib.Path("src/a.txt").write_text("partial implementation\\n")
+''' + ('''
+result_path.write_text(json.dumps({"schema":"dk.result.v1", "run_id":result_path.parent.name,
+    "command":"dk.implement", "ok":False, "outcome":"blocked", "summary":"Needs external evidence",
+    "artifacts":[{"path":"src/a.txt","action":"created"}], "blockers":["External gate remains open"],
+    "next_command":None, "payload":{}}))
+''' if report else '') + '''
+# Codex performs this unconditional write when its final response completes.
+pathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text("Implementation complete; external gate remains open.")
+print(json.dumps({"type":"turn.completed", "usage":{"input_tokens":4,"output_tokens":5}}))
+''')
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", str(binary_dir) + os.pathsep + os.environ["PATH"])
+    _gates_committed(project, "true")
+    _parent, outcomes = implement_feature(project, agent="codex", feature="001-x", only=["T001"])
+    assert "- [ ] T001" in (project / ".dk/specs/001-x/tasks.md").read_text()
+    if report:
+        assert outcomes[0].status == "deferred"
+        assert outcomes[0].commit_sha
+        assert (project / "src/a.txt").read_text() == "partial implementation\n"
+        reports = list((project / ".dk/runs").glob("*/result.json"))
+        assert len(reports) == 1
+        assert json.loads(reports[0].read_text())["outcome"] == "blocked"
+        assert reports[0].with_name("codex-last-message.txt").read_text().startswith("Implementation complete")
+    else:
+        assert outcomes[0].status != "done"
+        assert not (project / "src/a.txt").exists()

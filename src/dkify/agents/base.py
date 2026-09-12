@@ -297,8 +297,8 @@ class AgentIntegration(ABC):
     def result_instruction(self, spec: InvocationSpec) -> str:
         """The paragraph appended to a body for agents with no native result-file flag.
 
-        Only codex has `-o/--output-last-message`. For everyone else this is how
-        `result.json` gets written, and it is the only channel that reaches all seven.
+        Codex also uses this explicit report: its `-o` file captures only the final
+        message. The instructed result file is the channel shared by all agents.
         """
         from dkify.runtime.result import result_instruction
 
