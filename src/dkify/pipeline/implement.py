@@ -616,6 +616,7 @@ def implement_feature(
     reviewer: str | None = None,
     allow_self_review: bool = False,
     no_review: bool = False,
+    run_context: dict | None = None,
 ) -> tuple[str, list[TaskOutcome]]:
     """Every pending task in the feature, each through the gated cycle.
 
@@ -636,8 +637,18 @@ def implement_feature(
     if identity_problem:
         raise gitops.GitError(identity_problem)
 
+    from dkify.runtime.invoke import apply_run_context
+    # A batch owns its run ID and kind; shared context contributes identity only.
+    context = {key: value for key, value in (run_context or {}).items()
+               if key in ("repository_id", "workspace_id", "agent_session_id", "source_revision")}
+
+    def save_parent(run):
+        if context:
+            apply_run_context(run, context)
+        ledger.save(run)
+
     parent_id = make_run_id("dk.implement", agent)
-    ledger.save(Run(
+    save_parent(Run(
         run_id=parent_id, command="dk.implement", kind="command",
         agent=agent, feature=feature, model_alias=model,
         budget_usd=budget_usd, started_at=utc_now(),
@@ -681,6 +692,7 @@ def implement_feature(
                 root, agent=agent, feature=feature, task_id=task_id, description=description,
                 model=model, budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
                 reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
+                **({"run_context": context} if context else {}),
             )
             outcomes.append(outcome)
             if on_task:
@@ -692,7 +704,7 @@ def implement_feature(
         # the parent so a later `dkify auto status` reads "interrupted — re-run to
         # resume" instead of a row that looks like the batch never ran. Re-raise; the
         # CLI prints the resume line (FR-009/FR-010).
-        ledger.save(Run(
+        save_parent(Run(
             run_id=parent_id, command="dk.implement", kind="command",
             agent=agent, feature=feature, started_at=utc_now(), ended_at=utc_now(),
             outcome="interrupted",
@@ -709,7 +721,7 @@ def implement_feature(
             if all(o.status in ("deferred", "done") for o in outcomes)
             else "blocked"
         )
-    ledger.save(Run(
+    save_parent(Run(
         run_id=parent_id, command="dk.implement", kind="command",
         agent=agent, feature=feature, started_at=utc_now(), ended_at=utc_now(),
         outcome=parent_outcome,

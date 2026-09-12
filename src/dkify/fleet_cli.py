@@ -284,7 +284,9 @@ def cmd_run(ctx: typer.Context, org: str = typer.Option(..., "--org"),
     try:
         with managed_session(Path.cwd(), repository_id=repository, agent=agent, org_id=org, profile=profile,
                              api_base=api_base, tags=tag or ["dk"], run_id=run_id) as session:
-            result = subprocess.run(command, check=False)
+            from dkify.runtime.local_context import child_environment
+            with child_environment(session) as child_env:
+                result = subprocess.run(command, check=False, env=child_env)
             session.finish("completed" if result.returncode == 0 else "failed")
         raise typer.Exit(result.returncode)
     except (FleetSessionError, CredentialStoreError, OSError) as exc:
