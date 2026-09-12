@@ -1416,3 +1416,32 @@ def test_staged_deletion_recreated_in_worktree_is_a_conflict(project):
     assert 'AGENTS.md' in before
     path.write_text('recreated by execution')
     assert gitops.dirty_tracked_conflicts(project, before) == ['AGENTS.md']
+
+
+def test_scoped_rollback_honors_tracked_keep_prefix(project):
+    path = project / '.dk/specs/001-x/memory/blockers.md'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('# Blockers\n')
+    subprocess.run(['git', 'add', str(path)], cwd=project, check=True)
+    subprocess.run(['git', 'commit', '-qm', 'blocker baseline'], cwd=project, check=True)
+    base = gitops.head_sha(project)
+    path.write_text('# Blockers\nB001 new evidence\n')
+    gitops.rollback_scoped(project, base, keep={'.dk/specs/'}, preexisting_untracked=set())
+    assert path.read_text() == '# Blockers\nB001 new evidence\n'
+
+
+def test_gate_failure_preserves_tracked_blocker_evidence_but_restores_pack_source(project):
+    blocker = project / '.dk/specs/001-x/memory/blockers.md'
+    pack = project / '.dk/packs/pilot/runtime/source.py'
+    for path, content in [(blocker, '# Blockers\n'), (pack, 'original source\n')]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    _gates_committed(project, 'false')
+    _, results = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
+        invoke=FakeAgent({'src/a.txt': 'work', str(pack.relative_to(project)): 'broken source'},
+                         blockers=['B009 unresolved external gate']))
+    assert results[0].status == 'gate_failed'
+    assert 'B009 unresolved external gate' in blocker.read_text()
+    assert pack.read_text() == 'original source\n'
+    assert not (project / 'src/a.txt').exists()
+    assert '- [ ] T001' in (project / '.dk/specs/001-x/tasks.md').read_text()

@@ -246,6 +246,7 @@ def rollback_scoped(
     sha: str | None,
     *,
     keep: set[str] | None = None,
+    keep_tracked: set[str] | None = None,
     preexisting_untracked: set[str] | None = None,
     preexisting_tracked: set[str] | None = None,
     max_files: int = DEFAULT_MAX_CLEAN_FILES,
@@ -275,7 +276,9 @@ def rollback_scoped(
     including their index state. These paths are never restored from HEAD.
 
     `keep` is the second guard: paths (or prefixes, trailing `/`) that survive regardless,
-    used for pipeline state a caller knows it wants (`PIPELINE_PATHS`).
+    used for pipeline state a caller knows it wants (`PIPELINE_PATHS`). Tracked
+    paths also honor `keep` unless a caller supplies the narrower `keep_tracked`
+    set: engine-created evidence must survive, but failed tracked source must reset.
 
     THE THIRD GUARD (D022). What is about to be removed is always reported through
     `on_warn` — silence is what made both incidents invisible. Above `max_files` or
@@ -287,6 +290,7 @@ def rollback_scoped(
     if sha is None:
         return []
     keep = keep or set()
+    tracked_keep = keep if keep_tracked is None else keep_tracked
     preexisting = preexisting_untracked if preexisting_untracked is not None else set()
 
     # Decide BEFORE mutating anything. `git ls-files --others` is the same question
@@ -329,7 +333,7 @@ def rollback_scoped(
     restore = sorted(
         rel for rel in tracked & set(changed_files(root, sha))
         if rel and not _under(rel, preexisting_tracked or set())
-        and not _under(rel, preexisting)
+        and not _under(rel, preexisting) and not _under(rel, tracked_keep)
     )
     if restore:
         _git(root, "restore", f"--source={sha}", "--staged", "--worktree", "--", *restore)

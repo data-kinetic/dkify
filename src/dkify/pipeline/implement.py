@@ -332,6 +332,9 @@ def implement_task(
             gitops.rollback_scoped(
                 root, pre_sha,
                 keep=keep_paths,
+                keep_tracked=limits["protected_paths"] | {
+                    f".dk/specs/{feature}/memory/blockers.md",
+                },
                 preexisting_untracked=pre_untracked,
                 preexisting_tracked=set(pre_tracked),
                 max_files=limits["max_files"],
