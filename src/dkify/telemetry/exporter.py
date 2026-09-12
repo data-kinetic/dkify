@@ -50,7 +50,7 @@ from dkify.telemetry.validate import validate_payload
 #: The detached flush this module spawns (T023 wires the CLI command itself).
 #: ONE spawn per export, never one per item — the flush's job is the queue,
 #: not any single delivery.
-FLUSH_ARGV: tuple[str, ...] = ("dkify", "telemetry", "flush", "--quiet")
+FLUSH_ARGV: tuple[str, ...] = (sys.executable, "-m", "dkify", "telemetry", "flush", "--quiet")
 
 #: consent sink name → outbox kind (the queue's `KINDS` contract, T019).
 _SINK_KINDS: dict[str, str] = {
