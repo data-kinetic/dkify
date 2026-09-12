@@ -31,7 +31,7 @@ class CodexIntegration(AgentIntegration):
         tier=Tier.A,
         headless=True,
         structured_stdout=True,     # --json (JSONL events)
-        result_file_native=True,    # -o/--output-last-message — the only agent with one
+        result_file_native=False,   # -o captures prose, not the authoritative report
         output_schema=True,         # --output-schema — the only agent that enforces one
         session_resume=True,        # codex exec resume
         mcp=True,
@@ -42,7 +42,8 @@ class CodexIntegration(AgentIntegration):
         body = spec.body if not spec.arguments else spec.body.replace("$ARGUMENTS", spec.arguments)
         # The body goes on STDIN, not argv. A 12KB command body passed as an argument
         # runs into the platform's argv limit, and codex documents `-` for exactly this.
-        argv = [self.cli_binary, "exec", "--json", "-o", str(spec.result_path)]
+        final_message = spec.result_path.parent / "codex-last-message.txt"
+        argv = [self.cli_binary, "exec", "--json", "-o", str(final_message)]
         if spec.model:
             argv += ["-m", str(self.resolve_model(spec.model, spec.cwd))]
         if spec.cwd is not None:
@@ -57,8 +58,10 @@ class CodexIntegration(AgentIntegration):
             prewrite[str(schema_path)] = _json.dumps(spec.result_schema, indent=2)
             argv += ["--output-schema", str(schema_path)]
         argv.append("-")
-        # `-o` writes codex's final MESSAGE to the path; the instruction still tells it
-        # what that message must contain, so the file is valid dk.result.v1 either way.
+        # Codex writes its final message AFTER the agent can write result.json. Keep
+        # that capture separate: ordinary final prose must never overwrite a valid
+        # blocked/deferred report and cause the engine to roll back preserved work.
+        # The final-message file is diagnostic only; never infer success from prose.
         return ArgvSpec(argv=argv, cwd=spec.cwd, stdin=body + self.result_instruction(spec),
                         prewrite=prewrite)
 
