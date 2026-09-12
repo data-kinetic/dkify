@@ -1,0 +1,9 @@
+# Fix and verification [NOLOG]
+
+Git change inspection is read-only. The engine fingerprints preexisting dirty tracked index/worktree state before dispatch, protects those paths during rollback, and uses explicit commit path lists with `git commit --only` to retain unrelated staged changes. Overlapping edits produce a failed run with an explicit conflict and preserve the whole worktree uncommitted. Checks run after execution, gates and reviewer; a preexisting dirty task file is also protected from the engine tick.
+
+Rollback restores only eligible tracked paths, preserving protected state. Unexpected HEAD movement refuses rollback for manual reconciliation instead of rewriting user commits. Detached telemetry invokes `sys.executable -m dkify`, using a standard module entry point, without PATH resolution.
+
+Regression coverage includes actual done/deferred commits and failing-gate rollback with staged and unstaged local configuration, overlapping tracked edits across reported outcomes, and a real disabled-sink flush child with hostile PATH. Final validation: `PYTHONPATH=src /home/nick/Code/dkify/.venv/bin/pytest tests/test_implement_engine.py tests/test_telemetry_exporter.py tests/test_reviewer.py -q --basetemp=/var/tmp/dkify-local-integrity-final` — **134 passed**. This includes existing swarm and telemetry opt-out regressions, engine-owned pipeline conflict checks, staged add/delete rollback, and staged deletion/recreation detection. `git diff --check` and Python compilation also passed.
+
+Independent review corrected a tracked-evidence rollback gap: generic scoped rollback honors `keep` for tracked paths too. The engine passes a narrower tracked set containing configured protected paths and the feature blocker log; it still restores rejected task rows and failing tracked pack code. The follow-up rollback/empty-done/evidence suite passed **14 tests**, including persisted tracked blockers and failed tracked pack source.

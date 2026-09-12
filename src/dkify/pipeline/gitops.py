@@ -6,6 +6,8 @@ model's version of "stash the working tree" is not reproducible.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -80,19 +82,44 @@ def is_dirty(root: Path) -> bool:
 
 
 def changed_files(root: Path, since: str | None = None) -> list[str]:
-    """Paths touched since `since`, including files git has never seen.
+    """Read changed paths without altering staging or intent-to-add state."""
+    args = ["diff", "--name-only", "-z", "--no-renames"]
+    if since:
+        args.append(since)
+    paths = set(_git(root, *args).stdout.split("\0"))
+    paths.update(_git(root, "diff", "--cached", "--name-only", "-z", "--no-renames").stdout.split("\0"))
+    paths.update(untracked_files(root))
+    return sorted(paths - {""})
 
-    `git add -N` on the untracked set first, then `reset` — otherwise a brand new file
-    shows in neither `diff` nor `diff --cached`, and a task that CREATED something reads
-    as having changed nothing.
-    """
-    _git(root, "add", "-N", ".", check=False)
+
+def _tracked_state(root: Path, rel: str) -> tuple[str, str]:
+    """Opaque Git fingerprints; never log file contents (NOLOG)."""
+    index = _git(root, "ls-files", "--stage", "-z", "--", rel).stdout
+    path = root / rel
     try:
-        args = ["diff", "--name-only"] + ([since] if since else [])
-        out = _git(root, *args, check=False).stdout
-    finally:
-        _git(root, "reset", check=False)
-    return sorted({line.strip() for line in out.splitlines() if line.strip()})
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        working = "absent"
+    else:
+        if path.is_symlink():
+            content = hashlib.sha256(os.fsencode(os.readlink(path))).hexdigest()
+        elif path.is_file():
+            with path.open("rb") as stream:
+                content = hashlib.file_digest(stream, "sha256").hexdigest()
+        else:
+            content = "non-file"
+        working = f"{mode}:{content}"
+    return hashlib.sha256(index.encode()).hexdigest(), working
+
+
+def dirty_tracked_snapshot(root: Path) -> dict[str, tuple[str, str]]:
+    paths = set(_git(root, "diff", "--name-only", "-z", "--no-renames").stdout.split("\0"))
+    paths.update(_git(root, "diff", "--cached", "--name-only", "-z", "--no-renames").stdout.split("\0"))
+    return {rel: _tracked_state(root, rel) for rel in paths if rel}
+
+
+def dirty_tracked_conflicts(root: Path, snapshot: dict[str, tuple[str, str]]) -> list[str]:
+    return sorted(rel for rel, state in snapshot.items() if _tracked_state(root, rel) != state)
 
 
 def untracked_files(root: Path) -> set[str]:
@@ -155,10 +182,14 @@ def restore_stash(root: Path, stash: Stash | None) -> None:
 
 def commit(root: Path, message: str, *, author: str, paths: list[str] | None = None) -> str | None:
     """Commit and return the sha, or None when there was nothing to commit."""
-    _git(root, "add", *(paths or ["."]), check=False)
-    if not _git(root, "diff", "--cached", "--name-only", check=False).stdout.strip():
+    if paths == []:
         return None
-    _git(root, "commit", f"--author={author}", "-m", message)
+    _git(root, "add", "--", *(paths if paths is not None else ["."]))
+    if not _git(root, "diff", "--cached", "--name-only", "--", *(paths or [])).stdout.strip():
+        return None
+    # --only leaves unrelated staged user changes out of this commit and staged.
+    scope = ["--only", "--", *paths] if paths is not None else []
+    _git(root, "commit", f"--author={author}", "-m", message, *scope)
     return head_sha(root)
 
 
@@ -215,7 +246,9 @@ def rollback_scoped(
     sha: str | None,
     *,
     keep: set[str] | None = None,
+    keep_tracked: set[str] | None = None,
     preexisting_untracked: set[str] | None = None,
+    preexisting_tracked: set[str] | None = None,
     max_files: int = DEFAULT_MAX_CLEAN_FILES,
     max_bytes: int = DEFAULT_MAX_CLEAN_BYTES,
     force: bool = False,
@@ -239,8 +272,13 @@ def rollback_scoped(
     delete. Omitting it is treated as "nothing pre-existed", which is only true for a
     freshly-cleaned tree — callers inside the engine always pass it.
 
+    `preexisting_tracked` protects dirty tracked paths captured before dispatch,
+    including their index state. These paths are never restored from HEAD.
+
     `keep` is the second guard: paths (or prefixes, trailing `/`) that survive regardless,
-    used for pipeline state a caller knows it wants (`PIPELINE_PATHS`).
+    used for pipeline state a caller knows it wants (`PIPELINE_PATHS`). Tracked
+    paths also honor `keep` unless a caller supplies the narrower `keep_tracked`
+    set: engine-created evidence must survive, but failed tracked source must reset.
 
     THE THIRD GUARD (D022). What is about to be removed is always reported through
     `on_warn` — silence is what made both incidents invisible. Above `max_files` or
@@ -252,6 +290,7 @@ def rollback_scoped(
     if sha is None:
         return []
     keep = keep or set()
+    tracked_keep = keep if keep_tracked is None else keep_tracked
     preexisting = preexisting_untracked if preexisting_untracked is not None else set()
 
     # Decide BEFORE mutating anything. `git ls-files --others` is the same question
@@ -287,7 +326,17 @@ def rollback_scoped(
                 limit=f"over the {max_bytes / 1_048_576:.0f} MB limit",
             )
 
-    _git(root, "reset", "--hard", sha, check=False)
+    if head_sha(root) != sha:
+        raise GitError("rollback refused: HEAD changed during execution; preserve and reconcile by hand")
+    tracked = set(_git(root, "ls-files", "-z").stdout.split("\0"))
+    tracked.update(_git(root, "ls-tree", "-r", "--name-only", "-z", sha).stdout.split("\0"))
+    restore = sorted(
+        rel for rel in tracked & set(changed_files(root, sha))
+        if rel and not _under(rel, preexisting_tracked or set())
+        and not _under(rel, preexisting) and not _under(rel, tracked_keep)
+    )
+    if restore:
+        _git(root, "restore", f"--source={sha}", "--staged", "--worktree", "--", *restore)
     for rel in doomed:
         _git(root, "clean", "-fdx", "--", rel, check=False)
     return doomed

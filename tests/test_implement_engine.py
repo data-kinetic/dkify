@@ -437,7 +437,7 @@ def test_a_task_commit_carries_its_own_checkbox(project):
     """#37. `implement_task` committed and THEN ticked, so task N's box rode in task N+1's
     `git add .` and the last task's tick was never committed (a run always ended with
     `tasks.md` dirty). The tick must ride in its own task's commit."""
-    _gates(project, "true")
+    _gates_committed(project, "true")
     _rid, outcomes = implement_feature(
         project, agent="claude", feature="001-x", only=["T001"],
         invoke=FakeAgent(writes={"src/a.txt": "hello\n"}),
@@ -1305,3 +1305,143 @@ def test_batch_preserves_start_budget_model_and_unknown_usage(project, monkeypat
     assert parent["model_alias"] == "chosen-model"
     assert parent["budget_usd"] == 4.25
     assert parent["tokens"]["prompt"] is None and parent["tokens"]["completion"] is None
+
+
+@pytest.mark.parametrize('outcome,gate,status', [('done', 'true', 'done'), ('deferred', 'true', 'deferred'), ('done', 'false', 'gate_failed')])
+@pytest.mark.parametrize('staged', [False, True])
+def test_task_preserves_preexisting_tracked_work(project, outcome, gate, status, staged):
+    """Real commits/rollback must preserve local configuration and its index. [NOLOG]"""
+    _gates_committed(project, gate)
+    config = project / '.dk/config.yaml'
+    config.write_text(config.read_text() + '\n# local-only telemetry preference\n')
+    if staged:
+        subprocess.run(['git', 'add', '.dk/config.yaml'], cwd=project, check=True)
+        config.write_text(config.read_text() + '# additional unstaged preference\n')
+    before = gitops.dirty_tracked_snapshot(project)
+    original = config.read_bytes()
+    base = gitops.head_sha(project)
+    result = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
+                               invoke=FakeAgent({'src/a.txt': 'task output'}, outcome=outcome))[1][0]
+    assert result.status == status
+    assert config.read_bytes() == original
+    assert not gitops.dirty_tracked_conflicts(project, before)
+    if result.commit_sha:
+        paths = subprocess.check_output(['git', 'diff', '--name-only', base, result.commit_sha], cwd=project, text=True).splitlines()
+        assert 'src/a.txt' in paths
+        assert '.dk/config.yaml' not in paths
+    else:
+        assert gitops.head_sha(project) == base
+        assert not (project / 'src/a.txt').exists()
+
+
+@pytest.mark.parametrize('outcome', ['done', 'deferred', 'failed'])
+def test_agent_edit_of_preexisting_dirty_file_is_preserved_conflict(project, outcome):
+    _gates_committed(project, 'true')
+    config = project / '.dk/config.yaml'
+    config.write_text(config.read_text() + '\n# local preference\n')
+    subprocess.run(['git', 'add', '.dk/config.yaml'], cwd=project, check=True)
+    staged = subprocess.check_output(['git', 'show', ':.dk/config.yaml'], cwd=project)
+    edited = config.read_text() + '# agent modification\n'
+    base = gitops.head_sha(project)
+    result = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
+        invoke=FakeAgent({'src/a.txt': 'partial work', '.dk/config.yaml': edited}, outcome=outcome))[1][0]
+    assert result.status == 'failed'
+    assert 'preexisting tracked work conflict: .dk/config.yaml' in result.detail
+    assert result.commit_sha is None and gitops.head_sha(project) == base
+    assert config.read_text() == edited
+    assert subprocess.check_output(['git', 'show', ':.dk/config.yaml'], cwd=project) == staged
+    assert (project / 'src/a.txt').read_text() == 'partial work'
+    assert '- [ ] T001' in (project / '.dk/specs/001-x/tasks.md').read_text()
+
+
+@pytest.mark.parametrize('exit_code', [0, 1])
+def test_gate_edit_of_preexisting_dirty_file_preserves_conflict(project, exit_code):
+    _gates_committed(project, f"printf '# gate edit\\n' >> .dk/config.yaml; exit {exit_code}")
+    config = project / '.dk/config.yaml'
+    config.write_text(config.read_text() + '\n# local preference\n')
+    base = gitops.head_sha(project)
+    _, results = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
+                                  invoke=FakeAgent({'src/a.txt': 'work survives'}))
+    assert results[0].status == 'failed'
+    assert 'preexisting tracked work conflict' in results[0].detail
+    assert gitops.head_sha(project) == base
+    assert config.read_text().endswith('# local preference\n# gate edit\n')
+    assert (project / 'src/a.txt').read_text() == 'work survives'
+
+
+@pytest.mark.parametrize('pipeline_file', ['tasks.md', 'memory/blockers.md'])
+def test_engine_preserves_dirty_pipeline_files_before_its_own_writes(project, pipeline_file):
+    _gates_committed(project, 'true')
+    path = project / '.dk/specs/001-x' / pipeline_file
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('# Blockers\n')
+        subprocess.run(['git', 'add', str(path)], cwd=project, check=True)
+        subprocess.run(['git', 'commit', '-qm', 'blocker baseline'], cwd=project, check=True)
+    path.write_text(path.read_text() + '\nLocal draft note\n')
+    if pipeline_file == 'tasks.md':
+        from dkify.pipeline.refinement import certify_refinement
+        certify_refinement(project, '001-x', adopted=True)
+    original = path.read_bytes()
+    base = gitops.head_sha(project)
+    _, results = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
+        invoke=FakeAgent({'src/a.txt': 'partial work'}, outcome='deferred', blockers=['B009 external gate']))
+    assert results[0].status == 'failed'
+    assert 'preexisting tracked work conflict' in results[0].detail
+    assert path.read_bytes() == original
+    assert gitops.head_sha(project) == base
+    assert (project / 'src/a.txt').read_text() == 'partial work'
+
+
+def test_scoped_rollback_restores_task_staged_add_and_delete(project):
+    base = gitops.head_sha(project)
+    victim = project / 'AGENTS.md'
+    original = victim.read_bytes()
+    created = project / 'src/new.txt'
+    created.parent.mkdir(parents=True, exist_ok=True)
+    created.write_text('new task work')
+    victim.unlink()
+    subprocess.run(['git', 'add', '-A'], cwd=project, check=True)
+    gitops.rollback_scoped(project, base, preexisting_untracked=set())
+    assert victim.read_bytes() == original
+    assert not created.exists()
+    assert not subprocess.check_output(['git', 'status', '--porcelain'], cwd=project).strip()
+
+
+def test_staged_deletion_recreated_in_worktree_is_a_conflict(project):
+    path = project / 'AGENTS.md'
+    path.unlink()
+    subprocess.run(['git', 'add', 'AGENTS.md'], cwd=project, check=True)
+    before = gitops.dirty_tracked_snapshot(project)
+    assert 'AGENTS.md' in before
+    path.write_text('recreated by execution')
+    assert gitops.dirty_tracked_conflicts(project, before) == ['AGENTS.md']
+
+
+def test_scoped_rollback_honors_tracked_keep_prefix(project):
+    path = project / '.dk/specs/001-x/memory/blockers.md'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('# Blockers\n')
+    subprocess.run(['git', 'add', str(path)], cwd=project, check=True)
+    subprocess.run(['git', 'commit', '-qm', 'blocker baseline'], cwd=project, check=True)
+    base = gitops.head_sha(project)
+    path.write_text('# Blockers\nB001 new evidence\n')
+    gitops.rollback_scoped(project, base, keep={'.dk/specs/'}, preexisting_untracked=set())
+    assert path.read_text() == '# Blockers\nB001 new evidence\n'
+
+
+def test_gate_failure_preserves_tracked_blocker_evidence_but_restores_pack_source(project):
+    blocker = project / '.dk/specs/001-x/memory/blockers.md'
+    pack = project / '.dk/packs/pilot/runtime/source.py'
+    for path, content in [(blocker, '# Blockers\n'), (pack, 'original source\n')]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    _gates_committed(project, 'false')
+    _, results = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
+        invoke=FakeAgent({'src/a.txt': 'work', str(pack.relative_to(project)): 'broken source'},
+                         blockers=['B009 unresolved external gate']))
+    assert results[0].status == 'gate_failed'
+    assert 'B009 unresolved external gate' in blocker.read_text()
+    assert pack.read_text() == 'original source\n'
+    assert not (project / 'src/a.txt').exists()
+    assert '- [ ] T001' in (project / '.dk/specs/001-x/tasks.md').read_text()

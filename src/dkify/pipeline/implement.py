@@ -321,6 +321,8 @@ def implement_task(
     # from one that had been sitting untracked in the tree for a year — which is how an
     # unrelated failing task deleted an 8.6GB corpus and a whole `.claude/` tree.
     pre_untracked = gitops.untracked_files(root)
+    pre_tracked = gitops.dirty_tracked_snapshot(root)
+    excluded = pre_untracked | set(pre_tracked)
     limits = rollback_limits(root)
     keep_paths = PIPELINE_PATHS | limits["protected_paths"]
 
@@ -330,7 +332,11 @@ def implement_task(
             gitops.rollback_scoped(
                 root, pre_sha,
                 keep=keep_paths,
+                keep_tracked=limits["protected_paths"] | {
+                    f".dk/specs/{feature}/memory/blockers.md",
+                },
                 preexisting_untracked=pre_untracked,
+                preexisting_tracked=set(pre_tracked),
                 max_files=limits["max_files"],
                 max_bytes=limits["max_bytes"],
                 on_warn=lambda msg: print(f"  {msg}"),
@@ -344,6 +350,8 @@ def implement_task(
                 f"Recover or discard by hand, add the path to `rollback.protected_paths` "
                 f"in .dk/config.yaml or to .gitignore, then re-run. Reason: {reason}"
             )
+        except gitops.GitError as exc:
+            return f" — ROLLBACK NOT COMPLETED ({exc}); inspect and reconcile by hand"
 
     # #63: a gate that cannot run is an environment fault, never a code fault. Resolve
     # every gate's tool BEFORE the first dispatch — an agent run spent just to roll its
@@ -412,6 +420,28 @@ def implement_task(
     run.task_id = task_id
     run.feature = feature
 
+    def conflict_outcome(extra: list[str] | None = None) -> TaskOutcome | None:
+        conflicts = sorted(set(gitops.dirty_tracked_conflicts(root, pre_tracked)) | set(extra or []))
+        if not conflicts:
+            return None
+        run.outcome = "failed"
+        run.commit_sha = None
+        run.error = ("preexisting tracked work conflict: " + ", ".join(conflicts)
+                     + " — all work preserved uncommitted; reconcile by hand before retry")
+        ledger.save(run, export=finalize_export)
+        return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
+
+    task_path = f".dk/specs/{feature}/tasks.md"
+    blocker_path = f".dk/specs/{feature}/memory/blockers.md"
+    pipeline_writes = []
+    if run.outcome in ("done", "blocked", "deferred", "gate_unavailable", "reviewer_unavailable"):
+        pipeline_writes.append(task_path)
+    if getattr(run, "blockers", None):
+        pipeline_writes.append(blocker_path)
+    conflict = conflict_outcome([path for path in pipeline_writes if path in pre_tracked])
+    if conflict:
+        return conflict
+
     # G2 + #58: the agent's blockers are persisted for EVERY outcome, not only a deferred
     # one. A blocker the agent resolved itself no longer downgrades the task (D021), so
     # recording only on the deferred branch would silently drop exactly the notes the
@@ -443,7 +473,7 @@ def implement_task(
         # Gates are meaningless against an open external blocker, and a tick would tell
         # the ledger the whole task landed. The commit carries the run id so the deferred
         # record and the preserved work stay linked. No real diff → no commit (FR-002).
-        real = real_diff(root, pre_sha, pre_untracked)
+        real = real_diff(root, pre_sha, excluded)
         sha = None
         if real:
             subject = (description or f"complete {task_id}")
@@ -491,7 +521,7 @@ def implement_task(
     is_docs = bool(_DOCS_RE.search(description or ""))
     # #55 defect 2: `touched` must exclude files that were already untracked before the
     # run, or a single stray file in the tree makes `real` non-empty and G3 can never fire.
-    touched = [r for r in gitops.changed_files(root, pre_sha) if r not in pre_untracked]
+    touched = [r for r in gitops.changed_files(root, pre_sha) if r not in excluded]
     real = [rel for rel in touched if not is_pipeline_path(rel)]
     declared = declared_paths(description or "") if not is_docs else []
     missing = [p for p in declared if p not in touched]
@@ -509,6 +539,9 @@ def implement_task(
     # Gates were resolved by the #63 preflight above; the agent has run, so run them.
     results = gates_mod.run_all(specs, root, env=gate_env) if specs else []
     run.gates = results
+    conflict = conflict_outcome()
+    if conflict:
+        return conflict
 
     if specs and not gates_mod.passed(specs, results):
         failed = next((r for r in results if r.exit_code != 0), None)
@@ -551,12 +584,18 @@ def implement_task(
             "run_id": reviewed.run_id, "agent": reviewed.agent,
             "outcome": reviewed.status, "verdict": reviewed.verdict,
         }}
+        conflict = conflict_outcome()
+        if conflict:
+            return conflict
         if reviewed.status != "done":
             run.outcome = reviewed.status
             run.error = reviewed.detail
             mark_pending(root, feature, task_id)
             if reviewed.status == "reviewer_rejected":
                 blockers = (reviewed.verdict or {}).get("blockers") or [reviewed.detail]
+                conflict = conflict_outcome([blocker_path] if blocker_path in pre_tracked else [])
+                if conflict:
+                    return conflict
                 record_blockers(root, feature, blockers)
                 run.blockers.extend(blockers)
                 run.error += _rollback(reviewed.detail)
@@ -567,6 +606,10 @@ def implement_task(
     # Committing first and ticking after meant task N's tick was swept into task
     # N+1's `git add .`, the last task's tick was never committed (dirty tree),
     # and a rollback of N un-ticked N-1 (issue #37).
+    task_path = f".dk/specs/{feature}/tasks.md"
+    conflict = conflict_outcome([task_path] if task_path in pre_tracked else [])
+    if conflict:
+        return conflict
     mark_done(root, feature, task_id)
     sha = None
     if commit_on_green:
@@ -577,6 +620,7 @@ def implement_task(
                 root,
                 f"{task_id}: {subject}\n\nRun-Id: {run.run_id}\n",
                 author=COMMIT_AUTHOR,
+                paths=[r for r in gitops.changed_files(root, pre_sha) if r not in excluded],
             )
         except gitops.GitError as exc:
             # #57.5: the ORDER was mark_done → commit → ledger.save, so a GitError from
@@ -593,7 +637,7 @@ def implement_task(
     run.commit_sha = sha
     # `tasks.md` now legitimately appears in files_touched (its tick is in this commit).
     run.files_touched = [
-        r for r in gitops.changed_files(root, pre_sha) if r not in pre_untracked
+        r for r in gitops.changed_files(root, pre_sha) if r not in excluded
     ] or run.files_touched
     ledger.save(run, export=finalize_export)
 

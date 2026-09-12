@@ -207,3 +207,9 @@ registry digest after pushing the already scanned image.
 **Lesson**: Reconcile dropped generated files only for owners represented in the supplied plan. Preserve commands and manifest records for omitted or unavailable packs. Test bare, check-only, and pack-aware upgrades on multiple agent surfaces; a successful exit alone cannot establish a safe upgrade.
 
 **Tags**: scaffold, packs, ownership, upgrade, NOLOG
+
+## 2026-09-12 — Task ownership starts before dispatch
+
+A deferred task included an earlier local telemetry configuration edit because `diff HEAD` was treated as task ownership. Preserve both tracked dirty and untracked preexisting state, including staging. Diff inspection must be read-only; scoped commits must exclude unrelated staged files. If execution changes a preexisting dirty path, preserve the conflict for explicit reconciliation. Detached workers must use the current interpreter, not a potentially older `dkify` on PATH.
+
+**Tags**: git, runtime, ownership, rollback, telemetry, NOLOG

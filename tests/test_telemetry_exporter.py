@@ -915,3 +915,30 @@ def test_post_to_sink_harness_carries_idempotency_key(monkeypatch):
     assert status.status == 201
     assert _request_header(request, "Idempotency-Key") == RUN_ID
     assert _request_header(request, "Content-Type") == "application/json"
+
+def test_detached_flush_uses_current_installation_with_hostile_path(tmp_path, monkeypatch):
+    """Exercise actual child CLI flush, not a PATH-selected legacy executable. [NOLOG]"""
+    import os
+    import sys
+    from dkify.telemetry import exporter
+
+    (tmp_path / '.dk').mkdir()
+    marker = tmp_path / 'wrong-installation'
+    fake = tmp_path / 'dkify'
+    fake.write_text('#!/bin/sh\ntouch "' + str(marker) + '"\nexit 99\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv('PATH', str(tmp_path) + os.pathsep + os.environ.get('PATH', ''))
+    monkeypatch.setenv('DK_TELEMETRY', '0')
+    monkeypatch.setenv('PYTHONPATH', str(Path(exporter.__file__).resolve().parents[2]))
+    real_popen = subprocess.Popen
+    children = []
+    def capture(*args, **kwargs):
+        child = real_popen(*args, **kwargs)
+        children.append(child)
+        return child
+    monkeypatch.setattr(subprocess, 'Popen', capture)
+    assert exporter.FLUSH_ARGV[:3] == (sys.executable, '-m', 'dkify')
+    exporter._spawn_flush(tmp_path)
+    assert len(children) == 1
+    assert children[0].wait(timeout=30) == 0
+    assert not marker.exists()
