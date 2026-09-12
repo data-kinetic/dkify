@@ -453,3 +453,44 @@ def test_check_does_not_vendor_a_diverged_runtime_base(tmp_path, templates, monk
     result = runner.invoke(app, ["upgrade", "--check"])
     assert _snapshot(root) == before
     assert "acme.py" in result.output
+
+
+@pytest.mark.parametrize("arguments", [[], ["--check"], ["--packs"]])
+def test_upgrade_preserves_installed_pack_commands(tmp_path, templates, monkeypatch, arguments):
+    """[NOLOG] An omitted pack plan is not evidence that its commands were removed."""
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude,codex,goose", "--no-git", "--packs", "cf"])
+    assert result.exit_code == 0, result.output
+    entries = mf.load(tmp_path).entries
+    pack_commands = {
+        rel: ((tmp_path / rel).read_bytes(), entry)
+        for rel, entry in entries.items()
+        if entry.owner == "pack:cf" and entry.agent
+    }
+    assert pack_commands
+    result = runner.invoke(app, ["upgrade", *arguments])
+    assert result.exit_code == 0, result.output
+    after = mf.load(tmp_path).entries
+    for rel, (content, entry) in pack_commands.items():
+        assert (tmp_path / rel).is_file(), rel
+        assert (tmp_path / rel).read_bytes() == content
+        assert after[rel] == entry
+
+
+def test_upgrade_preserves_commands_when_pack_template_unavailable(tmp_path, templates, monkeypatch):
+    """[NOLOG] An older wheel cannot infer deletion of a separately installed pack."""
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--packs", "cf"])
+    assert result.exit_code == 0, result.output
+    before = {
+        rel: (tmp_path / rel).read_bytes()
+        for rel, entry in mf.load(tmp_path).entries.items()
+        if entry.owner == "pack:cf" and entry.agent
+    }
+    assert before
+    monkeypatch.setattr("dkify.packs.available_packs", lambda *_: {})
+    result = runner.invoke(app, ["upgrade", "--packs"])
+    assert "cannot be refreshed" in result.output
+    for rel, content in before.items():
+        assert (tmp_path / rel).read_bytes() == content
+        assert mf.load(tmp_path).entries[rel].owner == "pack:cf"

@@ -190,3 +190,13 @@ Python 3.12 Alpine with Git and Make installed without optional Perl helpers;
 image verification checks those executables as well as the Python package. The
 critical scan remains mandatory, and publishing reads back the exact tag's
 registry digest after pushing the already scanned image.
+
+## 2026-09-12 — An omitted pack plan is not a removal plan
+
+**Context**: DK-ops standalone pilot tested upgrading a wheel-installed scaffold with installed domain packs.
+
+**What happened**: Bare `dkify upgrade` built only the core artifact plan, then reconciled all generated command paths. Untouched pack commands were deleted because they were absent from that intentionally partial plan.
+
+**Lesson**: Reconcile dropped generated files only for owners represented in the supplied plan. Preserve commands and manifest records for omitted or unavailable packs. Test bare, check-only, and pack-aware upgrades on multiple agent surfaces; a successful exit alone cannot establish a safe upgrade.
+
+**Tags**: scaffold, packs, ownership, upgrade, NOLOG
