@@ -60,6 +60,7 @@ runtime = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/dkify"]
 exclude = ["**/__pycache__", "**/*.pyc"]
+artifacts = ["src/dkify/_build.json"]
 
 # Ship the templates tree *inside* the importable package (dkify/templates) so a
 # non-editable install can resolve it via importlib.resources — see
