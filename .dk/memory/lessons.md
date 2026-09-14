@@ -294,3 +294,7 @@ parsing through the real Nest schema/auth/controller, alongside service lifecycl
 tests. Preserve parent/source identity and keep retries distinct from continuation.
 
 Tags: CLI, contracts, dispatch, lineage, NOLOG
+
+## 2026-09-14 — Negative reviewers may explicitly report gate_failed
+
+A previous regression covered only done normalized to blocked. Real rc6 Goose also expressed a complete negative verdict as okfalse/gate_failed while exiting0. Recognize semantic rejection only with validated negative verdict and clean identity/channel/process evidence, never by failure status alone. Replay both retained envelope shapes through task rollback.
