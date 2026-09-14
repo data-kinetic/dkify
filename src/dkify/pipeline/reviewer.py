@@ -226,15 +226,22 @@ def review_task(
         return ReviewOutcome(
             "reviewer_unavailable", config.agent, run.run_id, detail=run.error
         )
-    if run.outcome != "done":
+    result = getattr(completed, "result", None)
+    normalized_completion = (
+        run.outcome == "blocked"
+        and run.command == "dk.review"
+        and getattr(result, "command", None) == "dk.review"
+        and getattr(result, "_blocked_from_done", False)
+        and getattr(result, "channel", None) in {"file", "sentinel"}
+        and getattr(completed, "exit_code", None) == 0
+        and run.error is None
+    )
+    if run.outcome != "done" and not normalized_completion:
         return ReviewOutcome(
-            "reviewer_unavailable",
-            config.agent,
-            run.run_id,
+            "reviewer_unavailable", config.agent, run.run_id,
             detail=f"Reviewer returned {run.outcome}; work preserved",
         )
     try:
-        result = getattr(completed, "result", None)
         verdict = validate_verdict(getattr(result, "payload", None))
     except ValueError as exc:
         run.outcome = "reviewer_unavailable"
@@ -242,6 +249,11 @@ def review_task(
         Ledger(root).save(run)
         return ReviewOutcome(
             "reviewer_unavailable", config.agent, run.run_id, detail=str(exc)
+        )
+    if normalized_completion and verdict["approved"]:
+        return ReviewOutcome(
+            "reviewer_unavailable", config.agent, run.run_id,
+            detail="Reviewer approval contradicts its envelope blockers; work preserved",
         )
     status = "done" if verdict["approved"] else "reviewer_rejected"
     run.outcome = status

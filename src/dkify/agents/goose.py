@@ -215,17 +215,24 @@ class GooseIntegration(AgentIntegration):
 
     def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
         self.supports(spec)
-        # goose runs the RENDERED RECIPE, not the raw body — and that asymmetry is real
-        # rather than an oversight. The recipe carries the mandatory
-        # `extensions: [{type: builtin, name: developer}]` block, without which goose has
-        # no shell and no file tools and every dk command is a page of instructions it
-        # cannot act on. Carbon's speckit-runner shells this same command today.
+        # Canonical calls retain their installed recipe. Internal calls such as
+        # independent review have no catalog recipe: retain their supplied context
+        # in a per-run recipe, written by the normal prewrite boundary. [NOLOG]
         recipe = (spec.cwd or Path(".")) / ".goose" / "recipes" / f"{spec.command}.yaml"
+        prewrite = {}
+        if spec.body_override:
+            recipe = spec.result_path.resolve().parent / "goose-invocation.yaml"
+            body = spec.body.replace("$ARGUMENTS", spec.arguments) if spec.arguments else spec.body
+            body += "\n" + self.result_instruction(spec)
+            prewrite[str(recipe)] = self.render_command(
+                spec.command, "Dynamic " + spec.command, body, literal_body=True)
         argv = [
             self.cli_binary, "run",
             "--recipe", str(recipe),
-            "--params", f"arguments={spec.arguments}",
-            "--params", f"dk_result_path={spec.result_path}",
+            "--params", "arguments=" + (spec.arguments or (
+                "Execute the supplied instructions and write the required result file."
+                if spec.body_override else "")),
+            *([] if spec.body_override else ["--params", f"dk_result_path={spec.result_path}"]),
             "--name", spec.run_id,
         ]
         # Session-name isolation across concurrent pipelines (P1-5). Run ids are unique, so
@@ -236,7 +243,6 @@ class GooseIntegration(AgentIntegration):
         cwd = spec.cwd or Path(".")
         repo_tag = f"{cwd.name}:{spec.run_id}"
         argv[argv.index("--name") + 1] = repo_tag
-        prewrite = {}
         if spec.model:
             provider = self.resolve_model(spec.model, spec.cwd)
             if isinstance(provider, GooseProvider):
@@ -251,12 +257,20 @@ class GooseIntegration(AgentIntegration):
             argv += ["--session-id", spec.resume_token, "-r"]
         return ArgvSpec(argv=argv, cwd=spec.cwd, prewrite=prewrite)
 
-    def render_command(self, command_name: str, description: str, body: str) -> str:
-        body = command_body(body)
+    def render_command(self, command_name: str, description: str, body: str, *, literal_body: bool = False) -> str:
+        if not literal_body:
+            body = command_body(body)
         # goose substitutes parameters with Jinja `{{ name }}`; map dk's $ARGUMENTS
         # onto the single `arguments` parameter.
-        instructions = json.dumps(body, ensure_ascii=True)[1:-1].replace("$ARGUMENTS", _escaped_parameter(ARGUMENTS_PARAM))
-        instructions += json.dumps(REPORTING_BLOCK, ensure_ascii=True)[1:-1].replace("{{ dk_result_path }}", _escaped_parameter(RESULT_PATH_PARAM))
+        instructions = json.dumps(body, ensure_ascii=True)[1:-1]
+        if literal_body:
+            # Context/diffs may contain Jinja-looking text. Escape braces in the
+            # YAML source before Goose's template pass; YAML restores exact bytes.
+            instructions = instructions.replace("{", r"\u007b").replace("}", r"\u007d")
+        else:
+            instructions = instructions.replace("$ARGUMENTS", _escaped_parameter(ARGUMENTS_PARAM))
+        if not literal_body:
+            instructions += json.dumps(REPORTING_BLOCK, ensure_ascii=True)[1:-1].replace("{{ dk_result_path }}", _escaped_parameter(RESULT_PATH_PARAM))
         recipe = {
             "version": RECIPE_VERSION,
             "title": command_name,
@@ -303,6 +317,9 @@ class GooseIntegration(AgentIntegration):
                 _TemplateScalar(f"/{command_name} " + _escaped_parameter(ARGUMENTS_PARAM)),
             ],
         }
+        if literal_body:
+            # The exact result path/schema is already embedded by result_instruction.
+            recipe["parameters"] = [p for p in recipe["parameters"] if p["key"] != RESULT_PATH_PARAM]
         return _yaml_dump(recipe)
 
     def scaffold_extras(self, project_root: Path) -> list[str]:

@@ -244,3 +244,43 @@ wire-level mismatch. Keep endpoint identity explicit and test real HTTP requests
 including unavailable responses and identical retries, before release acceptance.
 
 Tags: operational-sync, contracts, idempotency, regression, NOLOG
+
+## 2026-09-14 — Storage watchdogs must distinguish directory churn from unreadable storage
+
+An os.walk error callback that raises every OSError turns ordinary removal of an
+agent's temporary directory into a resource-limit cancellation. Ignore only a
+vanished descendant (ENOENT); missing roots, EACCES and I/O errors remain failures.
+Test deletion at traversal time and retain real byte/file-count enforcement. A
+reported limit outcome alone does not prove the numeric limit was reached.
+
+Tags: execution, ARC, resource-budgets, NOLOG
+
+## 2026-09-14 — Prepare scoped credentials for nested reviewer agents
+
+The agent running a task may differ from its independent reviewer. Set headless
+Goose and Claude updater controls for every job, and derive Codex's API-key alias
+from the already-scoped OpenAI key. Do not add arbitrary control variables to the
+ARC credential allowlist or inherit credentials from the daemon environment.
+
+Tags: reviewers, execution, credential-isolation, NOLOG
+## 2026-09-14 — Internal commands need adapter-independent explicit bodies
+
+Independent review supplies dynamic task context and a verdict schema; it has no
+catalog recipe. Goose's static recipe assumption discarded that body and failed
+before review. Track caller-supplied bodies explicitly, render them as per-run
+artifacts with tools and reporting instructions, and test the real template renderer.
+Do not add a dummy fixture command that hides dropped context or a missing schema.
+
+Tags: agents, review, runtime, contracts, NOLOG
+
+## 2026-09-14 — Attempt ownership must survive detached descendant sessions
+
+A timely process-group kill is not proof that a delegated attempt stopped. Real agent tools can call setsid and double-fork: rc5 lease-loss testing left nested gate processes alive past expiry. Keep a dedicated subreaper ownership boundary alive until every adopted descendant is killed/reaped; signal verified pidfds rather than UID-wide or stale-PID selections. Test real nested sessions and orphan adoption, including controller death, and preserve unrelated-process survival as part of the regression.
+
+Tags: execution, local-worker, ARC, lease-loss, process-isolation, NOLOG
+
+## 2026-09-14 — A completed negative review is not an unavailable reviewer
+
+A real reviewer returned a valid negative verdict and repeated its findings in envelope blockers. Generic blocker normalization changed done to blocked; the review adapter then skipped the verdict and reported unavailable. Preserve normalization provenance privately and require zero process exit plus a valid negative verdict before recognizing this narrow review result. Never let approval, timeout, operational failure or an agent-provided normalization flag bypass the existing safeguards. Test the actual retained envelope through result parsing and the task rollback path.
+
+Tags: review, results, rollback, NOLOG

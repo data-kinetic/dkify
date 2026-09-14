@@ -30,6 +30,7 @@ class Completed:
     argv: list[str]
     stdout: str = ""
     stderr: str = ""
+    exit_code: int | None = None
 
 
 def integration_for(agent):
@@ -106,6 +107,7 @@ def build(
     """
     integration_for(agent)
 
+    body_override = body is not None
     if body is None:
         # The canonical, agent-neutral body — the copy that exists precisely so a print
         # mode with no `/dk.plan` still has something to run.
@@ -157,6 +159,7 @@ def build(
         resume_token=resume_token,
         result_schema=result_schema,
         budget_scope=scope,
+        body_override=body_override,
     )
     argv = integration.headless_invoke(spec)
 
@@ -317,7 +320,7 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
         tx.event("run_end", outcome=run.outcome, exit_code=rc, channel=result.channel)
         ledger.save(run, export=finalize_export)
 
-    return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr)
+    return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr, exit_code=rc)
 
 
 def apply_run_context(run: Run, context: dict) -> None:

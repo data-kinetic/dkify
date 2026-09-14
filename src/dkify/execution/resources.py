@@ -1,6 +1,7 @@
 """ARC process and storage budgets; credentials never come from the control plane. [NOLOG]"""
 
 from dataclasses import dataclass
+import errno
 import os
 from pathlib import Path
 import signal
@@ -30,6 +31,15 @@ def usage(directory):
     total = count = 0
 
     def unreadable(error):
+        # Agent tools create and remove temporary directories during a scan.
+        # A vanished descendant has no remaining storage to account for. Keep
+        # missing roots, permission errors and other I/O failures fail-closed.
+        if (
+            error.errno == errno.ENOENT
+            and error.filename is not None
+            and Path(error.filename) != Path(directory)
+        ):
+            return
         raise error
 
     for base, directories, files in os.walk(
@@ -86,23 +96,23 @@ def child_environment(directory, credentials):
         PYTHONSAFEPATH="1",
         PYTHONPATH=str(Path(__file__).resolve().parents[2]),
     )
-    return {**env, **credentials}
+    env.update(credentials)
+    # A task can invoke a different reviewer agent. Prepare every installed
+    # adapter without accepting more caller-controlled environment variables.
+    env.update(GOOSE_MODE="auto", DISABLE_AUTOUPDATER="1")
+    if env.get("OPENAI_API_KEY"):
+        env["CODEX_API_KEY"] = env["OPENAI_API_KEY"]
+    return env
 
 
 def stop_process(process):
     if process is None:
         return
-    # Kill the process group even if its leader has exited with children alive.
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    try:
-        process.wait(timeout=2)
-    except Exception:
-        pass
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    process.wait(timeout=5)
+    # The dedicated subreaper drains detached descendants before it exits.
+    # Never SIGKILL this ownership boundary or release capacity while it drains.
+    if process.poll() is None:
+        try:
+            process.send_signal(signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    process.wait()

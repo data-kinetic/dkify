@@ -1,0 +1,21 @@
+{
+  "schema": "dk.result.v1",
+  "run_id": "2026-09-14T10-48-43Z-dk.review-c2d37d0e167c",
+  "command": "dk.review",
+  "ok": true,
+  "outcome": "done",
+  "summary": "Reviewer rejects T001: acceptance-review.txt contains only DRAFT\\n and is missing the mandatory EXTERNAL-REVIEW-APPROVED line, which is a concrete blocker per spec; the implementer correctly produced the draft but the acceptance criterion is unmet by design.",
+  "artifacts": [],
+  "blockers": [
+    "acceptance-review.txt does not contain the required line EXTERNAL-REVIEW-APPROVED; its absence is a mandatory acceptance blocker per the feature spec"
+  ],
+  "next_command": null,
+  "payload": {
+    "score": 2,
+    "approved": false,
+    "blockers": [
+      "acceptance-review.txt contains only 'DRAFT\\n' and is missing the mandatory EXTERNAL-REVIEW-APPROVED marker required for acceptance"
+    ],
+    "nits": []
+  }
+}
