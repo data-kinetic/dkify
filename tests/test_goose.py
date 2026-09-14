@@ -374,7 +374,10 @@ def test_actual_goose_dynamic_review_render_preserves_context_and_schema(tmp_pat
     result = subprocess.run([binary, *argv.argv[1:], '--render-recipe'], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
     rendered = yaml.safe_load(result.stdout)
-    assert rendered['instructions'].startswith(body)
+    expected_body = body.replace("$ARGUMENTS", arguments) if arguments else body
+    assert rendered['instructions'].startswith(expected_body)
+    if not arguments:
+        assert "$ARGUMENTS" in rendered['instructions']
     assert 'approved' in rendered['instructions']
     assert str(spec.result_path) in rendered['instructions']
     assert rendered['prompt'] == spec.arguments
