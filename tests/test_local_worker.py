@@ -250,7 +250,40 @@ def test_terminal_result_waits_for_real_guard_exit(setup_worker):
         assert 'attempt' in worker.state
         worker.process.wait(timeout=3)
         worker.flush(lease)
+        assert results == []  # Process exit alone does not prove complete wire output.
+        worker.state['attempt']['protocol_complete'] = True
+        worker.flush(lease)
         assert results == [result]
         assert 'attempt' not in worker.state
     finally:
         if worker.process.poll() is None:worker.process.kill();worker.process.wait()
+
+
+def test_unvalidated_terminal_after_crash_is_abandoned_not_replayed(setup_worker):
+    worker, lease, calls, results = setup_worker
+    worker.register()
+    worker.state['attempt'] = {'lease':lease,'events':[], 'started':True, 'result':{'outcome':'done'}}
+    with worker.lock():
+        assert worker.recover(lease)
+    assert results == []
+    assert any(path.endswith('/abandon') for path, _ in calls)
+
+
+@pytest.mark.parametrize('trailer', ['duplicate', 'partial'])
+def test_actual_pipe_trailer_prevents_terminal_acknowledgement(setup_worker, monkeypatch, trailer):
+    worker, lease, calls, results = setup_worker
+    original = subprocess.Popen
+    request=lease['request']
+    row={'schema':'dk.execution.result.v1', **{k:request[k] for k in ('internalRunId','runId','orgId','attempt')}, 'outcome':'done'}
+    text=json.dumps(row)
+    suffix=text+'\n' if trailer=='duplicate' else '{"partial":'
+    def spawn(argv, **kwargs):
+        if 'dkify.local_worker_process' not in argv:
+            return original(argv, **kwargs)
+        # Real pipe exceeds one read buffer so a terminal can arrive before its trailer.
+        code='import sys;sys.stdout.write('+repr(text+'\n'+(' '*70000)+suffix)+');sys.stdout.flush()'
+        return original([sys.executable,'-c',code], **kwargs)
+    monkeypatch.setattr(subprocess,'Popen',spawn)
+    with pytest.raises(WorkerError):worker.run(once=True)
+    assert results == []
+    assert 'attempt' in worker.state
