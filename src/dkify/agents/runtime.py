@@ -127,6 +127,8 @@ class InvocationSpec:
     #: this is normally true; it is a field rather than an assumption so a caller can
     #: run an agent in a sandboxed mode deliberately.
     autonomous: bool = True
+    #: Root managed run for cross-process metered reservations. [NOLOG]
+    budget_scope: str | None = None
 
 
 @dataclass(frozen=True)

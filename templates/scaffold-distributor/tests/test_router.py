@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 @pytest.fixture
 def config() -> DistributorConfig:
-    return DistributorConfig.load(REPO_ROOT / ".dk" / "distributor.yaml")
+    return DistributorConfig.load(REPO_ROOT / "templates" / "scaffold" / "distributor.yaml")
 
 
 def _task(**overrides: object) -> Task:

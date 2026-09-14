@@ -355,7 +355,7 @@ def _is_interactive() -> bool:
         return False
 
 
-def run_bootstrap(project_root: Optional[Path] = None) -> int:
+def run_bootstrap(project_root: Optional[Path] = None, *, force: bool = False) -> int:
     """Run the vendored bootstrap script. Returns its exit code.
 
     Output is NOT captured: the script builds a venv and pip-installs, which takes minutes, and
@@ -370,7 +370,33 @@ def run_bootstrap(project_root: Optional[Path] = None) -> int:
         )
         return 1
     console.print(f"[cyan]bootstrapping[/cyan] {BOOTSTRAP_SCRIPT_REL} (this takes a minute) …")
-    return subprocess.run(["bash", str(script)], cwd=root).returncode
+    return subprocess.run(["bash", str(script), *(["--force"] if force else [])], cwd=root, env=_engine_env()).returncode
+
+
+def validate_runtime_abi(venv: Path) -> None:
+    """Never load native provider dependencies built for another Python ABI. [NOLOG]"""
+    path = venv / "pyvenv.cfg"
+    if path.exists():
+        match = re.search(r"^version\s*=\s*(\d+)\.(\d+)", path.read_text(), re.MULTILINE)
+        if not match or tuple(map(int, match.groups())) != sys.version_info[:2]:
+            raise ValueError("Distributor Python version differs from this engine; run dkify distributor bootstrap --force")
+
+
+@distributor_app.command("bootstrap")
+def bootstrap_command(force: bool = typer.Option(False, "--force")) -> None:
+    """Install provider dependencies using the current engine's Python."""
+    raise typer.Exit(run_bootstrap(force=force))
+
+
+def _engine_env() -> dict[str, str]:
+    """Run the vendored provider libraries with this exact installed engine. [NOLOG]"""
+    import json
+    import dkify
+    engine = str(Path(dkify.__file__).resolve().parent.parent)
+    paths = list(dict.fromkeys([engine, *[str(Path(p).resolve()) for p in sys.path if p and Path(p).is_dir()]]))
+    return {**os.environ, "DKIFY_PYTHON": sys.executable,
+            "DKIFY_ENGINE_PATHS": json.dumps(paths),
+            "PYTHONPATH": os.pathsep.join(paths)}
 
 
 def _bootstrap_hint(bootstrap: Optional[bool]) -> None:
@@ -440,7 +466,12 @@ def _passthrough(
     binary = ensure_dkd(project_root, bootstrap=bootstrap)
     if not binary:
         return 1
-    proc = subprocess.run([str(binary), *args], cwd=project_root or Path.cwd())
+    try:
+        validate_runtime_abi(binary.parent.parent)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return 1
+    proc = subprocess.run([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
     return proc.returncode
 
 
@@ -658,7 +689,7 @@ def estimate_run(
             skipped_done += 1
             continue
         try:
-            decision = dkd.router.resolve(task, config)
+            decision = dkd.router.resolve_for_project(task, config, project_root)
         except dkd.registry.RegistryError as e:
             # Unknown alias in a `[model:...]` marker. Priced as zero and named in the table.
             rows.append(

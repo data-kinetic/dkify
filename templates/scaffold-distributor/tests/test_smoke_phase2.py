@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 @pytest.fixture
 def config() -> DistributorConfig:
-    return DistributorConfig.load(REPO_ROOT / ".dk" / "distributor.yaml")
+    return DistributorConfig.load(REPO_ROOT / "templates" / "scaffold" / "distributor.yaml")
 
 
 def test_distributor_yaml_loads_with_a_populated_registry(config: DistributorConfig) -> None:
@@ -57,7 +57,7 @@ def test_routes_targets_all_resolve(config: DistributorConfig) -> None:
 
 
 def test_unknown_alias_in_routes_rejected() -> None:
-    bad = yaml.safe_load((REPO_ROOT / ".dk" / "distributor.yaml").read_text())
+    bad = yaml.safe_load((REPO_ROOT / "templates" / "scaffold" / "distributor.yaml").read_text())
     bad["routes"]["default"] = "nonexistent"
     with pytest.raises(RegistryError):
         DistributorConfig.from_dict(bad)

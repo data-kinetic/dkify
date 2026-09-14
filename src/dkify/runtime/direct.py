@@ -1,0 +1,97 @@
+"""Runtime-only direct API adapter; scaffold agent surfaces remain unchanged. [NOLOG]"""
+from __future__ import annotations
+import json
+from dataclasses import replace
+import hashlib
+import os
+from pathlib import Path
+import sys
+
+from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, Tier, UnsupportedInvocation
+
+
+class DirectIntegration:
+    capabilities = Capabilities(tier=Tier.B, headless=True, structured_stdout=True, budget_flag=True)
+    cli_binary = "dkd"
+
+    def headless_invoke(self, spec):
+        from dkify.distributor import _engine_env, distributor_config, validate_runtime_abi
+        root = spec.cwd or Path.cwd()
+        venv = root / distributor_config(root)["venv_path"]
+        python = venv / "bin/python"
+        if not python.exists():
+            raise UnsupportedInvocation("Direct API runtime is not bootstrapped; run dkify distributor bootstrap")
+        try:
+            validate_runtime_abi(venv)
+        except ValueError as exc:
+            raise UnsupportedInvocation(str(exc)) from exc
+        if not spec.model:
+            raise UnsupportedInvocation("Direct API execution requires an explicit model alias")
+        env = _engine_env()
+        env["PYTHONPATH"] = os.pathsep.join([env["PYTHONPATH"], str(root / ".dk/distributor/src")])
+        payload = {"command": spec.command, "body": spec.body, "arguments": spec.arguments,
+                   "model": spec.model, "run_id": spec.run_id, "budget_usd": spec.budget_usd,
+                   "result_path": str(spec.result_path), "timeout_s": spec.timeout_s,
+                   "result_schema": spec.result_schema}
+        payload["budget_scope"] = spec.budget_scope or spec.run_id
+        return ArgvSpec([str(python), "-P", "-m", "dkify.runtime.direct"], cwd=root,
+                        env={k: env[k] for k in ("PYTHONPATH", "DKIFY_ENGINE_PATHS", "DKIFY_PYTHON")},
+                        stdin=json.dumps(payload))
+
+    def parse_envelope(self, stdout, stderr, returncode):
+        try:
+            data = json.loads(stdout.splitlines()[-1])
+            return Envelope(ok=returncode == 0, exit_code=returncode,
+                            total_cost_usd=data.get("cost_usd"), prompt_tokens=data.get("prompt_tokens"),
+                            completion_tokens=data.get("completion_tokens"), turns=data.get("turns"))
+        except (ValueError, IndexError, AttributeError):
+            return Envelope(ok=False, exit_code=returncode, note="direct provider usage unavailable")
+
+
+def main():
+    from dkd.budget import Budget
+    from dkd.config import DistributorConfig
+    from dkd.pipeline_adapter import ProviderInvocation
+    from dkd.router import RouteDecision
+    from dkd.score import load_default_prices
+    from dkd.tasks import Task
+    from dkify.runtime.result import result_instruction
+    from dkify.agents.runtime import InvocationSpec
+    from dkify.distributor import distributor_config
+    data = json.load(sys.stdin)
+    root = Path.cwd()
+    config = DistributorConfig.load(root / distributor_config(root)["config_path"])
+    timeout = data.get("timeout_s", config.policy.per_task_timeout_s)
+    if type(timeout) is not int or timeout < 1:
+        raise ValueError("Direct timeout must be a positive integer")
+    config = replace(config, policy=replace(config.policy, per_task_timeout_s=min(timeout, config.policy.per_task_timeout_s)))
+    spec = InvocationSpec(command=data["command"], body=data["body"], run_id=data["run_id"],
+                          result_path=Path(data["result_path"]), cwd=root, model=data["model"],
+                          result_schema=data.get("result_schema"), arguments=data["arguments"],
+                          timeout_s=timeout, budget_scope=data["budget_scope"])
+    body = spec.body + "\n" + spec.arguments + "\n" + result_instruction(spec)
+    task = Task(task_id="PHASE", feature="direct", kind="code", phase_label=spec.command,
+                parallelizable=False, description=body)
+    route = RouteDecision(task.task_id, spec.model, "marker", spec.model, "shared routing decision")
+    limit = data["budget_usd"] if data["budget_usd"] is not None else config.policy.budget_usd_per_run
+    scope = hashlib.sha256(data["budget_scope"].encode()).hexdigest()
+    budget = Budget(limit, load_default_prices(root), state_path=root / ".dk/telemetry/budgets" / f"{scope}.json")
+    # A review invocation here is a normal structured prompt. ProviderInvocation's
+    # special reviewer is for dkd's independently selected family reviewer only.
+    invocation = ProviderInvocation(config, task, budget, route, route)
+    result = invocation("dkd", spec.command, project_root=root, body=body, run_id=spec.run_id, raw_prompt=True)
+    print(json.dumps({"cost_usd": result.run.cost_actual_usd,
+                      "budget": {"scope": data["budget_scope"], "limit_usd": limit, "enforcement": "metered-reservations"},
+                      "prompt_tokens": result.run.tokens.prompt,
+                      "completion_tokens": result.run.tokens.completion,
+                      "turns": result.run.turns}))
+    return 0 if result.run.outcome in {"done", "blocked", "deferred"} else 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        # Provider errors can contain credentials or request content.
+        print(type(exc).__name__, file=sys.stderr)
+        raise SystemExit(1)

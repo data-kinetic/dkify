@@ -198,7 +198,7 @@ def cmd_review(
     budget_usd: float | None = typer.Option(None, "--budget-usd"),
     max_new: int | None = typer.Option(None, "--max-new"),
 ) -> None:
-    """Diff OpenRouter catalog; dry-run lists new ids. --live writes placeholder scores."""
+    """Discover catalog ids; --live saves discovery. No quality benchmark is implied."""
     from dkify.store.models_review import review_models
 
     root = _root()
@@ -216,6 +216,7 @@ def cmd_review(
     )
     for mid in result["new_ids"]:
         console.print(f"  + {mid}")
+    console.print("[dim]No benchmark run. Use dkd bench with a configured suite and budget for measured quality.[/dim]")
 
 
 @models_app.command("schedule")

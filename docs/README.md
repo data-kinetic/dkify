@@ -10,6 +10,8 @@ architecture** (design, protocols, internals).
 | [install.md](user-guide/install.md) | installing, including the piped `curl` form and why it needs a header |
 | [migrating.md](user-guide/migrating.md) | coming from `dk-cli` 0.6.x: `dkify migrate --from dk-cli` |
 | [commands.md](user-guide/commands.md) | the pipeline, profiles, and what each command reads and writes |
+| [fleet-updates.md](user-guide/fleet-updates.md) | accepted wheels, rollback, optional scheduling and portable fleet checks |
+| [fidelity-routing.md](user-guide/fidelity-routing.md) | shared execution, shadow routing, measured promotion and acceptance evidence |
 | [auth.md](user-guide/auth.md) | `dkify auth`, credential storage, and CI |
 | [auto.md](user-guide/auto.md) | `dkify auto` — the autonomous spec pipeline |
 | [implement.md](user-guide/implement.md) | `dkify implement` — task execution with verification gates |

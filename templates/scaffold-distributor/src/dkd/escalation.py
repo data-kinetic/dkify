@@ -90,6 +90,8 @@ def run_with_escalation(
     allow_self_review: bool = False,
     do_commit: bool = True,
     principles_path: Path | None = None,
+    budget=None,
+    gate_root=None,
 ) -> EscalationResult:
     """Execute `task`. On retryable failure, walk `escalation_chain.<kind>`
     until success, exhaustion, or a non-retryable outcome.
@@ -98,6 +100,9 @@ def run_with_escalation(
     file in `runs_dir/<prior_run_id>.json` so the audit trail is reachable
     from telemetry alone.
     """
+    from dkd.budget import Budget
+    from dkd.score import load_default_prices
+    budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     chain = list(config.escalation_chain.get(task.kind, ()))
     attempts: list[ExecuteResult] = []
     skipped: list[str] = []
@@ -113,9 +118,9 @@ def run_with_escalation(
         # Resolve reviewer based on the *original* task — even if the task's
         # marker is replaced for retries, the reviewer choice doesn't escalate.
         # (Reviewer chain is reserved for v2 per D010.)
-        from dkd.router import resolve as resolve_impl
+        from dkd.router import resolve_for_project as resolve_impl
 
-        impl_decision = resolve_impl(task, config)
+        impl_decision = resolve_impl(task, config, repo_root)
         rev = resolve_reviewer(
             task, impl_decision, config, allow_self_review=allow_self_review
         )
@@ -133,6 +138,8 @@ def run_with_escalation(
         allow_self_review=allow_self_review,
         do_commit=do_commit,
         principles_path=principles_path,
+        budget=budget,
+        gate_root=gate_root,
     )
     attempts.append(first)
     if first.outcome == "done" or first.outcome not in _RETRYABLE_OUTCOMES:
@@ -175,6 +182,8 @@ def run_with_escalation(
             allow_self_review=allow_self_review,
             do_commit=do_commit,
             principles_path=principles_path,
+        budget=budget,
+        gate_root=gate_root,
             escalation_attempt=attempt_num,
             total_attempts=attempt_num,
             prior_attempts=prior_attempts,

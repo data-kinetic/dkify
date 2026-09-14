@@ -4,17 +4,16 @@ This is the seam `dk.swarm` and Carbon's speckit-runner each reimplemented in th
 terms. Everything agent-specific lives in the adapter; everything durable lives in the
 ledger; this module is the loop between them and nothing else.
 
-A NOTE ON BUDGET, because it is the one constraint that cannot be delegated. Only claude
-has `--max-budget-usd`. goose has turn caps. The rest have neither. So the ceiling is
-enforced here — pre-flight against what has already been spent, and post-hoc from the
-envelope — and `Capabilities.budget_flag` records who can *also* enforce it in-process.
-`doctor` says plainly where a budget is advisory rather than letting a user read a cap
-they do not have.
+Direct API calls share metered reservations through the root run identity. Native
+agent budgets remain advisory across processes: adapter flags and reported usage
+cannot establish a global ceiling for opaque subscription calls. Each run records
+its budget scope and enforcement class alongside the routing decision.
 """
 
 from __future__ import annotations
 
 import subprocess
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +32,55 @@ class Completed:
     stderr: str = ""
 
 
+def integration_for(agent):
+    if agent == "dkd":
+        from dkify.runtime.direct import DirectIntegration
+        return DirectIntegration()
+    if agent not in INTEGRATIONS:
+        raise UnsupportedInvocation(f"unknown agent {agent!r}; known: {', '.join(INTEGRATIONS)}, dkd")
+    return INTEGRATIONS[agent]()
+
+
+def _budget_scope(root: Path, scope: str) -> str:
+    """Read authoritative ancestry without creating a store during preview. [NOLOG]"""
+    import sqlite3
+    from dkify.store.db import db_path
+    path = db_path(root)
+    if path.exists():
+        # Immutable avoids journal creation for a quiescent database. Active WAL
+        # must be read through SQLite's read-only snapshot, never ignored.
+        wal = Path(str(path) + "-wal")
+        query = "?mode=ro" if wal.exists() and wal.stat().st_size else "?mode=ro&immutable=1"
+        try:
+            with sqlite3.connect(path.resolve().as_uri() + query, uri=True) as con:
+                seen = set()
+                while scope not in seen:
+                    seen.add(scope)
+                    row = con.execute("SELECT parent_run_id FROM runs WHERE run_id=?", (scope,)).fetchone()
+                    if not row or not row[0]:
+                        return scope
+                    scope = row[0]
+                raise UnsupportedInvocation("Cyclic budget ancestry")
+        except sqlite3.Error as exc:
+            raise UnsupportedInvocation("Budget ancestry could not be read") from exc
+    ledger = Ledger(root)
+    seen = set()
+    while scope not in seen:
+        seen.add(scope)
+        path = ledger.run_path(scope)
+        if not path.is_file():
+            return scope
+        try:
+            ancestor = json.loads(path.read_text())
+            parent = ancestor.get("parent_run_id")
+        except (OSError, ValueError, AttributeError) as exc:
+            raise UnsupportedInvocation("Budget ancestry could not be read") from exc
+        if not parent:
+            return scope
+        scope = parent
+    raise UnsupportedInvocation("Cyclic budget ancestry")
+
+
 def build(
     agent: str,
     command: str,
@@ -49,15 +97,14 @@ def build(
     run_id: str | None = None,
     parent_run_id: str | None = None,
     run_context: dict | None = None,
+    routing_decision=None,
 ) -> tuple[InvocationSpec, ArgvSpec, Run]:
     """Everything needed to run, without running it.
 
     Separated so `--dry-run` can print the exact command line, and so a test can assert
     on the argv without a binary present. Nothing here spends anything.
     """
-    if agent not in INTEGRATIONS:
-        raise UnsupportedInvocation(f"unknown agent {agent!r}; known: {', '.join(INTEGRATIONS)}")
-    integration = INTEGRATIONS[agent]()
+    integration_for(agent)
 
     if body is None:
         # The canonical, agent-neutral body — the copy that exists precisely so a print
@@ -72,9 +119,29 @@ def build(
 
         _, body = strip_frontmatter(canonical.read_text())
 
+    from dkify.routing import project_decision
+    # The pipeline already selected an independent reviewer. Re-routing that call
+    # could silently choose the implementer again. [NOLOG]
+    decision = routing_decision
+    if decision is None and command != "dk.review":
+        decision = project_decision(Path(project_root), command, body, arguments, agent, model, budget_usd)
+    if decision is not None:
+        agent, model = decision.selected.agent, decision.selected.alias
+    if agent == "dkd" and budget_usd is None:
+        import math
+        import yaml
+        from dkify.distributor import distributor_config
+        path = Path(project_root) / distributor_config(Path(project_root))["config_path"]
+        data = yaml.safe_load(path.read_text()) if path.exists() else {}
+        if not isinstance(data, dict) or not isinstance(data.get("policy", {}), dict):
+            raise UnsupportedInvocation("Direct provider configuration and policy must be mappings")
+        budget_usd = data.get("policy", {}).get("budget_usd_per_run")
+        if budget_usd is not None and (type(budget_usd) not in (int, float) or not math.isfinite(budget_usd) or budget_usd < 0):
+            raise UnsupportedInvocation("Direct provider budget must be finite and nonnegative")
+    integration = integration_for(agent)
     rid = run_id or make_run_id(command, agent)
     ledger = Ledger(project_root)
-    ledger.run_dir(rid).mkdir(parents=True, exist_ok=True)
+    scope = _budget_scope(Path(project_root), parent_run_id) if parent_run_id else rid
 
     spec = InvocationSpec(
         command=command,
@@ -89,6 +156,7 @@ def build(
         worktree=worktree,
         resume_token=resume_token,
         result_schema=result_schema,
+        budget_scope=scope,
     )
     argv = integration.headless_invoke(spec)
 
@@ -105,10 +173,28 @@ def build(
     )
     if run_context:
         apply_run_context(run, run_context)
+    if decision is not None:
+        run.result["routing"] = decision.to_dict()
+        run.model_id = decision.selected.model
+    run.result["budget"] = {"scope": scope, "limit_usd": budget_usd,
+                             "enforcement": "metered-reservations" if agent == "dkd" else "advisory"}
     return spec, argv, run
 
 
 def run_headless(
+    agent: str,
+    command: str,
+    *,
+    project_root: Path,
+    **kwargs,
+) -> Completed:
+    """Hold the installed engine steady for the entire managed invocation. [NOLOG]"""
+    from dkify.updater import installation_lock
+    with installation_lock(shared=True):
+        return _run_headless(agent, command, project_root=project_root, **kwargs)
+
+
+def _run_headless(
     agent: str,
     command: str,
     *,
@@ -143,7 +229,7 @@ def run_headless(
     ledger = Ledger(project_root)
     ledger.save(run, export=finalize_export)
 
-    integration = INTEGRATIONS[agent]()
+    integration = integration_for(run.agent)
 
     for path, content in argv.prewrite.items():
         p = Path(path)
@@ -151,7 +237,7 @@ def run_headless(
         p.write_text(content)
 
     with ledger.transcript(run.run_id) as tx:
-        tx.event("run_start", command=command, agent=agent, argv=argv.argv, model=spec.model)
+        tx.event("run_start", command=command, agent=run.agent, argv=argv.argv, model=spec.model)
         try:
             proc = subprocess.run(
                 argv.argv,

@@ -1034,7 +1034,8 @@ def test_plan_first_without_key_writes_markers_and_does_not_call_workers(
 
     assert source == "allocate"
     assert classifications
-    assert "[model:" in tasks.read_text()
+    assert "[model" not in tasks.read_text()
+    assert tasks.with_name("tasks.routing.json").is_file()
     plans = list((tmp_path / ".dk" / "telemetry" / "dispatch_plans").glob("*.json"))
     assert plans, "planner records a dispatch plan even on the allocate fallback"
 

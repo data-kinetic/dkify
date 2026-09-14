@@ -31,8 +31,8 @@ def load_prices(path: Path) -> dict[str, PriceRow]:
             if isinstance(lv, str):
                 lv = date.fromisoformat(lv)
             out[alias] = PriceRow(
-                prompt=float(body.get("prompt_per_mtok", 0.0)),
-                completion=float(body.get("completion_per_mtok", 0.0)),
+                prompt=float(body["prompt_per_mtok"]),
+                completion=float(body["completion_per_mtok"]),
                 thinking=float(body.get("thinking_per_mtok", 0.0)),
                 last_verified=lv,
             )

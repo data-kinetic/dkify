@@ -19,6 +19,7 @@ _STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
 # Markers must reference real aliases (lowercase + digits + . _ -) AND not contain "...".
 # Only the *first* such occurrence outside backticks is a marker.
 _MODEL_RE = re.compile(r"\[model:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
+_AUTO_RE = re.compile(r"\[model-auto:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _REVIEWER_RE = re.compile(r"\[reviewer:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
@@ -37,6 +38,7 @@ class Task:
     model_marker: str | None = None
     reviewer_marker: str | None = None
     done: bool = False
+    model_recommendation: str | None = None
 
 
 class TasksParseError(ValueError):
@@ -88,6 +90,9 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         outside_backticks = _BACKTICK_RE.sub("", rest)
         story_m = _STORY_RE.search(outside_backticks)
         model_markers = _MODEL_RE.findall(outside_backticks)
+        auto_markers = _AUTO_RE.findall(outside_backticks)
+        if len(auto_markers) > 1:
+            raise TasksParseError(f"{task_id}: multiple automatic recommendations")
         reviewer_markers = _REVIEWER_RE.findall(outside_backticks)
         if len(model_markers) > 1:
             raise TasksParseError(f"{task_id}: ambiguous routing — multiple [model:...] markers")
@@ -95,6 +100,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
             raise TasksParseError(f"{task_id}: multiple [reviewer:...] markers")
 
         # Strip markers to get description.
+        rest = _AUTO_RE.sub("", rest)
         cleaned = _MODEL_RE.sub("", rest)
         cleaned = _REVIEWER_RE.sub("", cleaned)
         cleaned = _STORY_RE.sub("", cleaned)
@@ -117,14 +123,33 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 story_label=story_m.group("story") if story_m else None,
                 model_marker=model_markers[0] if model_markers else None,
                 reviewer_marker=reviewer_markers[0] if reviewer_markers else None,
+                model_recommendation=auto_markers[0] if auto_markers else None,
                 done=m.group("done").lower() == "x",
             )
         )
     return tasks
 
 
+def recommendation_path(path: Path) -> Path:
+    return path.with_name(path.stem + ".routing.json")
+
+
 def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
-    return parse_tasks_md(Path(path).read_text(encoding="utf-8"), feature=feature)
+    import hashlib
+    import json
+    from dataclasses import replace
+    path = Path(path)
+    tasks = parse_tasks_md(path.read_text(encoding="utf-8"), feature=feature)
+    try:
+        saved = json.loads(recommendation_path(path).read_text())
+        if (saved.get("schema") != "dk.routing.recommendations.v1"
+                or saved.get("tasks_sha256") != hashlib.sha256(path.read_bytes()).hexdigest()):
+            return tasks
+        rows = saved.get("recommendations", {})
+        return [replace(t, model_recommendation=rows.get(t.task_id, t.model_recommendation))
+                for t in tasks]
+    except (OSError, ValueError, AttributeError):
+        return tasks
 
 
 @dataclass
