@@ -132,18 +132,20 @@ def test_existing_checkout_never_overwritten(setup_worker):
 
 def test_watchdog_kills_child_on_supervisor_pipe_close(tmp_path):
     read_fd, write_fd = os.pipe()
-    code = ('import os,threading,time; from dkify.local_worker_process import watchdog; '
-            'threading.Thread(target=watchdog,args=(int(os.environ["WATCH_FD"]),),daemon=True).start(); '
-            'print("ready",flush=True); time.sleep(60)')
+    code = ('import os,sys; from dkify.execution.process_guard import supervise; '
+            'raise SystemExit(supervise([sys.executable,"-c",'
+            '\'import time;print("ready",flush=True);time.sleep(60)\'],'
+            'watchdog_fd=int(os.environ["WATCH_FD"])))')
     process = subprocess.Popen([sys.executable,'-c',code], pass_fds=(read_fd,),
             env={**os.environ,'WATCH_FD':str(read_fd)}, start_new_session=True,
             stdout=subprocess.PIPE, text=True)
     os.close(read_fd)
     try:
+        os.write(write_fd, (str(time.monotonic()+30)+'\n').encode())
         assert process.stdout.readline().strip() == 'ready'
         os.close(write_fd)
         write_fd = -1
-        assert process.wait(timeout=5) == -signal.SIGKILL
+        assert process.wait(timeout=5) == 125
     finally:
         if write_fd >= 0: os.close(write_fd)
         if process.poll() is None: process.kill()
@@ -222,3 +224,33 @@ def test_control_identity_does_not_require_clean_current_installation(setup_work
     control=LocalWorker(worker.root,worker.binding,['control'],installation={},
                         state_home=tmp_path/'state',require_installation=False)
     assert control.path==worker.path
+
+
+def test_worker_does_not_register_without_process_ownership(setup_worker, monkeypatch):
+    from dkify.execution import process_guard
+    worker, _, calls, _ = setup_worker
+    def unavailable():
+        raise RuntimeError('unsupported ownership primitives')
+    monkeypatch.setattr(process_guard, 'check_support', unavailable)
+    with pytest.raises(WorkerError, match='Linux subreaper and pidfd'):
+        worker.register()
+    assert calls == []
+
+
+def test_terminal_result_waits_for_real_guard_exit(setup_worker):
+    worker, lease, calls, results = setup_worker
+    worker.register()
+    result = {'schema':'dk.execution.result.v1', 'outcome':'done'}
+    worker.state['attempt'] = {'lease':lease,'events':[], 'result':result}
+    # A real still-running ownership boundary models delayed orphan drainage.
+    worker.process = subprocess.Popen([sys.executable, '-c', 'import time;time.sleep(.3)'])
+    try:
+        worker.flush(lease)
+        assert results == []
+        assert 'attempt' in worker.state
+        worker.process.wait(timeout=3)
+        worker.flush(lease)
+        assert results == [result]
+        assert 'attempt' not in worker.state
+    finally:
+        if worker.process.poll() is None:worker.process.kill();worker.process.wait()

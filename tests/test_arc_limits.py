@@ -145,7 +145,8 @@ def test_runtime_watchdog_kills_term_ignoring_process(
             [
                 sys.executable,
                 "-c",
-                "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)",
+                "import sys; from dkify.execution.process_guard import supervise; "
+                "raise SystemExit(supervise([sys.executable, '-c', 'import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)']))",
             ],
             **kwargs,
         )

@@ -272,3 +272,9 @@ artifacts with tools and reporting instructions, and test the real template rend
 Do not add a dummy fixture command that hides dropped context or a missing schema.
 
 Tags: agents, review, runtime, contracts, NOLOG
+
+## 2026-09-14 — Attempt ownership must survive detached descendant sessions
+
+A timely process-group kill is not proof that a delegated attempt stopped. Real agent tools can call setsid and double-fork: rc5 lease-loss testing left nested gate processes alive past expiry. Keep a dedicated subreaper ownership boundary alive until every adopted descendant is killed/reaped; signal verified pidfds rather than UID-wide or stale-PID selections. Test real nested sessions and orphan adoption, including controller death, and preserve unrelated-process survival as part of the regression.
+
+Tags: execution, local-worker, ARC, lease-loss, process-isolation, NOLOG
