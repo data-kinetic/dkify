@@ -254,3 +254,20 @@ def test_new_update_cycle_backs_up_current_external_install(accepted, tmp_path, 
     updater.update(accepted, extras=[], launcher=launcher)
     updater.rollback()
     assert launcher.read_text() == "new external installation"
+
+
+def test_staged_verification_cannot_import_the_checkout(tmp_path, monkeypatch):
+    """Verification imports the staged interpreter, never task PYTHONPATH/cwd. [NOLOG]"""
+    import sys
+    (tmp_path / 'json.py').write_text('raise RuntimeError("checkout module imported")\n')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+    assert updater._run([sys.executable, '-c', 'import json; print(json.dumps({"installed": True}))']).strip() == '{"installed": true}'
+
+
+def test_private_github_release_uses_authenticated_cli_without_token_argv(tmp_path, monkeypatch):
+    commands=[]
+    monkeypatch.setattr(updater.shutil,'which',lambda name:'/usr/bin/gh')
+    monkeypatch.setattr(updater,'_run',lambda argv:commands.append(argv))
+    updater._download('https://github.com/data-kinetic/dkify/releases/download/v2.2.0/dkify.whl',tmp_path/'artifact.whl')
+    assert commands==[['gh','release','download','v2.2.0','--repo','data-kinetic/dkify','--pattern','dkify.whl','--output',str(tmp_path/'artifact.whl')]]

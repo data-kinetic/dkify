@@ -9,8 +9,17 @@ an ImportError at CLI start, which no test would have reported.
 from __future__ import annotations
 
 import pytest
+from pathlib import Path
 
 from dk_runtime.paths import RepoRootNotFound, repo_root
+
+
+@pytest.fixture
+def no_ancestor_markers(tmp_path, monkeypatch):
+    """Negative discovery cases must not depend on a developer's /tmp/.git."""
+    exists = Path.exists
+    outside = {parent / marker for parent in tmp_path.parents for marker in (Path('.git'), Path('.dk/config.yaml'))}
+    monkeypatch.setattr(Path, 'exists', lambda path: False if path in outside else exists(path))
 
 
 @pytest.fixture
@@ -47,7 +56,7 @@ def test_a_git_dir_alone_is_enough(tmp_path):
     assert repo_root(deep) == tmp_path
 
 
-def test_the_dk_directory_alone_is_not_enough(tmp_path):
+def test_the_dk_directory_alone_is_not_enough(tmp_path, no_ancestor_markers):
     """`.dk/` without `config.yaml` is not a root — and it matters now that a pack lives UNDER
     `.dk/`, because a bare-directory check would stop one level too deep and hand back
     `.dk/packs/cap` as the repo."""
@@ -57,7 +66,7 @@ def test_the_dk_directory_alone_is_not_enough(tmp_path):
         repo_root(tmp_path / ".dk" / "packs" / "cap")
 
 
-def test_nothing_above_raises_rather_than_guessing(tmp_path):
+def test_nothing_above_raises_rather_than_guessing(tmp_path, no_ancestor_markers):
     """No CWD fallback, no guessed parent. A root that is quietly wrong sends every path
     derived from it somewhere plausible."""
     deep = tmp_path / "not" / "a" / "project"

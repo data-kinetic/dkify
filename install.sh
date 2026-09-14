@@ -1,138 +1,75 @@
 #!/usr/bin/env bash
+# Install only an explicitly accepted, immutable release. [NOLOG]
 set -euo pipefail
-
-# Where this script lives — or nothing, when it has no file of its own.
-#
-# `${BASH_SOURCE[0]}` is UNBOUND when the script is piped (`curl ... | sh`), and with
-# `set -u` that aborts on line 4 with "unbound variable" before anything useful runs.
-# That is what stopped a piped install from working at all.
-SCRIPT_DIR=""
-if [ -n "${BASH_SOURCE+x}" ] && [ -n "${BASH_SOURCE[0]:-}" ]; then
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -z "${DKIFY_MANIFEST:-}" ]; then
+  echo 'Set DKIFY_MANIFEST to a certified release manifest path or HTTPS URL.' >&2
+  echo 'For a pilot, download its checksum-verified wheel and install it with uv tool install.' >&2
+  echo 'Developer source installs are explicit: uv tool install --from /path/to/dkify dkify.' >&2
+  exit 1
 fi
-TOOL_NAME="dkify"
+env -u PYTHONPATH -u PYTHONHOME python3 -P - <<'PY'
+import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, urllib.request, urllib.parse, zipfile
 
-# Colors
-bold="\033[1m"
-green="\033[32m"
-yellow="\033[33m"
-red="\033[31m"
-reset="\033[0m"
+def run(argv):
+    result = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode:
+        raise ValueError('Installation verification failed; existing installation retained')
 
-info()  { echo -e "${bold}${green}▸${reset} $*"; }
-warn()  { echo -e "${bold}${yellow}▸${reset} $*"; }
-error() { echo -e "${bold}${red}▸${reset} $*" >&2; }
+def download(source, target):
+    url = urllib.parse.urlsplit(source)
+    if not url.scheme:
+        shutil.copyfile(pathlib.Path(source).expanduser(), target)
+        return
+    if url.scheme != 'https' or url.username or url.password or url.fragment:
+        raise ValueError('Only local files or credential-free HTTPS release URLs are supported')
+    match = re.fullmatch(r'/([^/]+)/([^/]+)/releases/download/([^/]+)/([^/]+)', url.path)
+    if url.hostname == 'github.com' and match and shutil.which('gh'):
+        owner, repo, tag, filename = match.groups()
+        run(['gh', 'release', 'download', tag, '--repo', owner+'/'+repo, '--pattern', filename, '--output', str(target)])
+        return
+    req = urllib.request.Request(source, headers={'User-Agent':'dkify-release-installer'})
+    with urllib.request.urlopen(req, timeout=30) as response:
+        if urllib.parse.urlsplit(response.geturl()).scheme != 'https':
+            raise ValueError('Release download redirected outside HTTPS')
+        with target.open('wb') as out: shutil.copyfileobj(response, out)
 
-# --- Detect installer ---
-if command -v uv &>/dev/null; then
-    INSTALLER="uv"
-elif command -v pipx &>/dev/null; then
-    INSTALLER="pipx"
-else
-    INSTALLER="pip"
-fi
-
-# --- Where are we installing FROM? ---
-#
-# Two ways this script runs, and it has to tell them apart:
-#
-#   ./install.sh                    from a checkout — install that working tree
-#   curl ... | sh                   piped — there is no checkout, so install from git
-#
-# The piped form used to install `.` regardless, which resolves to whatever directory
-# the user happened to be standing in. That either failed with a confusing pip error or,
-# worse, installed some entirely unrelated project.
-#
-# `$0` is not a path when the script is piped, so the presence of our own pyproject.toml
-# next to it is the reliable test.
-REPO="${DKIFY_REPO:-data-kinetic/dkify}"
-REF="${DKIFY_REF:-main}"
-
-if [ -f "${SCRIPT_DIR}/pyproject.toml" ] && grep -q '^name = "dkify"' "${SCRIPT_DIR}/pyproject.toml" 2>/dev/null; then
-    SOURCE="checkout"
-    # The `[runtime]` extra pulls SQLAlchemy/pandas/psycopg2 — what the vendored
-    # dk_runtime needs to run packs.
-    SPEC=".[runtime]"
-    info "Installing ${TOOL_NAME} from ${SCRIPT_DIR}"
-else
-    SOURCE="git"
-    # dkify is an INTERNAL repository, so an anonymous clone gets a 404 that reads as
-    # "no such repository" rather than "you are not authenticated" — which sends people
-    # looking for a typo instead of at their credentials. Pick the transport most likely
-    # to already be working on this machine:
-    #
-    #   1. an explicit DKIFY_GIT_URL
-    #   2. the `gh` CLI's token over https — whoever is running this almost certainly
-    #      has `gh` set up, and it needs no ssh key
-    #   3. ssh
-    #
-    # The token is interpolated into the URL and never echoed; `info` below prints the
-    # transport, not the URL.
-    if [ -n "${DKIFY_GIT_URL:-}" ]; then
-        GIT_URL="$DKIFY_GIT_URL"
-        TRANSPORT="DKIFY_GIT_URL"
-    elif command -v gh &>/dev/null && GH_TOKEN="$(gh auth token 2>/dev/null)" && [ -n "$GH_TOKEN" ]; then
-        GIT_URL="git+https://x-access-token:${GH_TOKEN}@github.com/${REPO}@${REF}"
-        TRANSPORT="https (gh auth token)"
-    else
-        GIT_URL="git+ssh://git@github.com/${REPO}@${REF}"
-        TRANSPORT="ssh"
-    fi
-    SPEC="dkify[runtime] @ ${GIT_URL}"
-    info "Installing ${TOOL_NAME} from ${REPO}@${REF}  [${TRANSPORT}]"
-fi
-info "Installer: ${INSTALLER}"
-echo
-
-# --- Install / reinstall ---
-run_in_source() {
-    # From a checkout the spec is a relative path and must resolve against SCRIPT_DIR;
-    # from git it is a URL and the working directory is irrelevant.
-    if [ "$SOURCE" = "checkout" ]; then
-        ( cd "$SCRIPT_DIR" && "$@" )
-    else
-        "$@"
-    fi
-}
-
-case "$INSTALLER" in
-    uv)
-        # uv tool install --force handles both fresh install and reinstall
-        run_in_source uv tool install --force "$SPEC"
-        ;;
-    pipx)
-        # Uninstall first if present (pipx install has no --force)
-        pipx uninstall dkify 2>/dev/null || true
-        run_in_source pipx install "$SPEC"
-        ;;
-    pip)
-        warn "No uv or pipx found — falling back to pip install (not isolated)"
-        run_in_source pip install "$SPEC"
-        ;;
-esac
-
-echo
-# --- Verify ---
-ACTIVE="$(command -v "$TOOL_NAME" || true)"
-if [ -z "$ACTIVE" ]; then
-    error "${TOOL_NAME} not found on PATH after install."
-    error "You may need to add ~/.local/bin to your PATH:"
-    error '  export PATH="$HOME/.local/bin:$PATH"'
-    exit 1
-fi
-
-info "Installed successfully: ${ACTIVE}"
-
-# Detect a shadowing install. uv/pipx drop the executable in ~/.local/bin, but if
-# an earlier PATH entry holds another ${TOOL_NAME} (e.g. a stale editable
-# `pip install -e .` in a pyenv/conda env), that one wins — so the user silently
-# keeps running a different build than the one we just produced. Warn loudly.
-all_paths="$(type -ap "$TOOL_NAME" 2>/dev/null | awk '!seen[$0]++')"
-if [ "$(printf '%s\n' "$all_paths" | grep -c .)" -gt 1 ]; then
-    warn "Multiple ${TOOL_NAME} on PATH — the first one wins (active: ${ACTIVE}):"
-    printf '%s\n' "$all_paths" | nl -ba | sed 's/^/    /'
-    warn "If the active one is not the copy just installed, fix PATH order or remove"
-    warn "the stale install (e.g. 'pip uninstall dkify')."
-fi
-
-"$ACTIVE" --help 2>&1 | head -5 || true
+try:
+    with tempfile.TemporaryDirectory(prefix='dkify-install-') as temporary:
+        root = pathlib.Path(temporary)
+        manifest_path = root/'accepted.json'
+        download(os.environ['DKIFY_MANIFEST'], manifest_path)
+        manifest = json.loads(manifest_path.read_text())
+        if manifest.get('schema') != 'dk.release-baseline.v1' or manifest.get('status') != 'certified':
+            raise ValueError('A certified baseline is required; candidates are not stable updates')
+        artifact = manifest['artifacts']['dkify_wheel']
+        if not re.fullmatch(r'sha256:[0-9a-f]{64}', artifact['sha256']): raise ValueError('Missing wheel digest')
+        filename = pathlib.PurePosixPath(urllib.parse.urlsplit(artifact['url']).path).name
+        if not filename.endswith('.whl'): raise ValueError('Expected a wheel artifact')
+        wheel = root/filename
+        source = artifact['url']
+        if not urllib.parse.urlsplit(source).scheme and not pathlib.Path(source).is_absolute():
+            if urllib.parse.urlsplit(os.environ['DKIFY_MANIFEST']).scheme:
+                raise ValueError('Remote manifests require absolute wheel URLs')
+            source = str(pathlib.Path(os.environ['DKIFY_MANIFEST']).expanduser().resolve().parent/source)
+        download(source, wheel)
+        if 'sha256:'+hashlib.sha256(wheel.read_bytes()).hexdigest() != artifact['sha256']:
+            raise ValueError('Wheel checksum mismatch')
+        with zipfile.ZipFile(wheel) as archive: marker=json.loads(archive.read('dkify/_build.json'))
+        expected=manifest['sources']['dkify']
+        if marker['sha'] != expected['sha'] or marker['version'] != expected['version']:
+            raise ValueError('Wheel provenance differs from accepted source')
+        # Stage bootstrap separately. The packaged validator checks all acceptance
+        # and contract evidence before updater atomically activates anything.
+        env=root/'bootstrap'
+        run([sys.executable,'-m','venv',str(env)])
+        python=str(env/'bin/python')
+        run([python,'-m','pip','install','--disable-pip-version-check',str(wheel)])
+        manifest['artifacts']['dkify_wheel']['url']=str(wheel)
+        manifest_path.write_text(json.dumps(manifest))
+        run([python,'-P','-c',
+             'import json,sys; from dkify.updater import update; update(json.load(open(sys.argv[1])))',str(manifest_path)])
+    print('Installed the accepted dkify release. Run ~/.local/bin/dkify --version.')
+except Exception:
+    print('Accepted release installation failed; verify manifest, artifact, credentials and acceptance evidence. Existing installation retained.', file=sys.stderr)
+    sys.exit(1)
+PY

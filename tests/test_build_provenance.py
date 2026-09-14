@@ -134,6 +134,7 @@ def test_pr_image_gate_cannot_publish_and_main_publishes_only_the_scanned_image(
     assert not any("docker/login-action" in step.get("uses", "") for step in build["steps"])
     publish = workflow["jobs"]["publish"]
     assert publish["needs"] == "build"
-    assert publish["if"] == "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
+    assert publish["if"] == "github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))"
+    assert workflow["on"]["push"]["tags"] == ["v*"]
     assert not any("build-push-action" in step.get("uses", "") for step in publish["steps"])
     assert 'docker push "$IMAGE:$SOURCE_SHA"' in publish["steps"][-1]["run"]

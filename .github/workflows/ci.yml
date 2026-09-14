@@ -81,6 +81,28 @@ jobs:
       - name: Principle tags, on this tree
         run: dkify tag check --severity error
 
+  goose-render:
+    name: Goose 1.50.0 recipe rendering
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies and pinned Goose
+        run: |
+          pip install -e ".[dev]"
+          curl --fail --location --retry 3 -o /tmp/goose.tar.bz2 https://github.com/block/goose/releases/download/v1.50.0/goose-x86_64-unknown-linux-gnu.tar.bz2
+          echo "8b5dfae07d16e352fbabe3122339a9270ea30e3b29246c81d6a227ed5f35e904  /tmp/goose.tar.bz2" | sha256sum --check
+          mkdir -p /tmp/dkify-goose
+          tar -xjf /tmp/goose.tar.bz2 -C /tmp/dkify-goose
+          /tmp/dkify-goose/goose --version
+      - name: Require the real Goose render regression
+        env:
+          DKIFY_GOOSE_RENDER_BINARY: /tmp/dkify-goose/goose
+          DKIFY_REQUIRE_GOOSE_RENDER: "1"
+        run: pytest tests/test_goose.py -q
+
   wheel:
     name: wheel install
     runs-on: ubuntu-latest

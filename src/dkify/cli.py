@@ -88,3 +88,9 @@ from dkify.routing_cli import routing_app
 from dkify.fidelity import fidelity_app
 app.add_typer(routing_app, name="routing")
 app.add_typer(fidelity_app, name="fidelity")
+
+from dkify.runs_cli import runs_app  # noqa: E402
+app.add_typer(runs_app, name="runs")
+
+from dkify.worker_cli import worker_app
+app.add_typer(worker_app, name="worker")

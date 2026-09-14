@@ -58,6 +58,12 @@ RUN_ID = "2026-09-06T12-00-00Z-dk.plan-a1b2c3"
 REMOTE_HASH = "sha256:" + "ab" * 32
 
 
+@pytest.fixture(autouse=True)
+def isolate_otlp_subject(monkeypatch):
+    """Queue tests never discover credentials from the developer's OS store."""
+    monkeypatch.setattr("dkify.telemetry.exporter._otlp_subject", lambda: "test-subject")
+
+
 def _item(**overrides) -> OutboxItem:
     """A real `OutboxItem` as the exporter will construct it — never a fixture dict."""
     base = {
@@ -395,6 +401,8 @@ def test_export_run_queues_consented_sink_and_spawns_detached_flush(
 
 def test_export_run_writes_one_item_per_consented_sink(tmp_path, monkeypatch):
     """Both consented sinks retain separate mutations for the same source run."""
+    # This queue test must not discover the developer's real OS credential backend.
+    monkeypatch.setattr("dkify.telemetry.exporter._otlp_subject", lambda: "test-subject")
     _consented_config(tmp_path, sinks=("otlp", "events"))
     _no_remote(monkeypatch)
     calls = _capture_popen(monkeypatch)

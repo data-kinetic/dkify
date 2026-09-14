@@ -232,6 +232,8 @@ def select(evidence: Evidence, candidates: list[Candidate], incumbent: Candidate
     requested = mode
     qualified = isinstance(promotion, dict) and promotion.get("schema") == "dk.routing-comparison.v1" and promotion.get("eligible") is True and promotion.get("quality_parity") is True and promotion.get("cost_improved") is True and promotion.get("unknown_metrics") is False and promotion.get("baseline") == incumbent.alias and promotion.get("candidate") == recommended.alias and bool(re.fullmatch(r"[0-9a-f]{64}", str(promotion.get("evidence_digest", ""))))
     if mode == "active" and recommended != incumbent and not qualified:
+        if incumbent not in eligible:
+            raise RoutingError("promotion is unavailable and incumbent cannot meet execution constraints")
         mode = "shadow"
     chosen = incumbent if mode == "shadow" else recommended
     return Decision(SCHEMA, evidence, mode, chosen, recommended, expected_cost(recommended, evidence),

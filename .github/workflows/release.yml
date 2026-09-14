@@ -1,0 +1,53 @@
+name: package-release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build source-identified wheel and source archive
+        run: |
+          python -m pip install build
+          python scripts/build-release.py --output "$RUNNER_TEMP/release"
+      - name: Test the exact installed wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-env"
+          "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/release/*.whl pytest sqlalchemy jsonschema
+          "$RUNNER_TEMP/wheel-env/bin/pip" install -e 'templates/scaffold-distributor[dev]'
+          "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/ -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dkify-package-${{ github.sha }}
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+          retention-days: 30
+  pilot:
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, 'rc')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dkify-package-${{ github.sha }}
+          path: release
+      - name: Publish only the tested pilot artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          cd release
+          sha256sum --check SHA256SUMS
+          gh release create "$RELEASE_TAG" --verify-tag --prerelease --title "dkify $RELEASE_TAG pilot" --notes 'Pilot artifacts only. Shared Carbon acceptance and stable promotion remain separate gates.' ./*

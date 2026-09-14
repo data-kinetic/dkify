@@ -125,6 +125,16 @@ def _export_run(run: Run | Mapping[str, Any], project_root: Path, *, detach: boo
     written = 0
     outbox = Outbox(root)
     for sink in consent.SINKS:  # canonical order: otlp, then events
+        if sink == "events" and (root / ".dk" / "dkify.sqlite").exists():
+            from dkify.enrollment import load_binding
+            enrolled = load_binding(root)
+            events = block.get("events") or {}
+            if (enrolled and enrolled["org_id"] == str(block["org_id"])
+                    and enrolled["profile"] == str(block.get("profile") or "default")
+                    and enrolled["api_base"] == str(events.get("endpoint") or "").rstrip("/")):
+                # Enrollment owns this run's operational receipt. Keep optional OTLP
+                # independent; a second projection of the same revision would conflict.
+                continue
         if not consent.sink_enabled(block, sink):
             continue
         sink_block = block.get(sink)

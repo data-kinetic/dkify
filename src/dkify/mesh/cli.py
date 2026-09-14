@@ -212,7 +212,8 @@ def cmd_init(
 
 
 @mesh_app.command("enroll")
-def cmd_enroll() -> None:
+def cmd_enroll(repository: str = typer.Option(None, "--repository"),
+               project: str = typer.Option(None, "--project")) -> None:
     """Register this project, and clear read-only."""
     from dkify.mesh import set_mesh_config
 
@@ -224,6 +225,20 @@ def cmd_enroll() -> None:
 
     backend = _backend(project_root)
     name = _project(project_root)
+    if backend.kind == "http":
+        from dkify.enrollment import enroll, EnrollmentError
+        from dkify.fleet_session import FleetSessionError
+        from dkify.credential_store import CredentialStoreError
+        try:
+            binding = enroll(project_root, name=name, tag=_tag(project_root), remote=_git_remote(project_root),
+                             agents=tuple(config.get("ai") or ()), profile=backend.profile,
+                             org_id=backend.org_id, api_base=backend.api_base,
+                             repository_id=repository, project_id=project)
+        except (EnrollmentError, FleetSessionError, CredentialStoreError) as exc:
+            console.print(str(exc))
+            raise typer.Exit(1)
+        console.print_json(data=binding)
+        return
     from dkify.mesh import _current_git_branch  # noqa: PLC0415 — avoids a cycle at import
 
     project = MeshProject(

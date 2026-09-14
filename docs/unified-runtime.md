@@ -103,3 +103,37 @@ real specify → clarify → plan → tasks pipeline, preserving the source inte
 SQLite parent record. It resumes an existing source pipeline instead of creating a
 second feature. A blocked phase stops the pipeline and is retried on resume. Conductor's
 `triage` and `refine` modes enter this route before requiring tasks.
+
+### Goose recipe compatibility
+
+Generated recipes require Goose **1.50.0 or later**. Earlier versions may lack the
+`replace` filter needed to preserve multiline and quoted arguments
+through Goose's template-then-YAML rendering. Upgrade Goose before regenerating
+recipes with `dkify upgrade`. The release CI verifies the actual 1.50.0 renderer,
+including quoted, YAML-like and template-like input, control characters, and trailing
+newlines. Run it locally with `DKIFY_GOOSE_RENDER_BINARY=/path/to/goose pytest tests/test_goose.py`.
+
+### Enrolled checkouts and explicit submission
+
+`dkify mesh enroll --repository UUID --project UUID` attaches the current checkout
+to an existing Carbon repository and project. Repository selection is optional when
+the GitHub origin matches uniquely; project selection is required when more than one
+project contains that repository. Enrollment registers Fleet membership without
+starting an agent. The acknowledged binding stays in this checkout's local SQLite
+store, including the selected credential profile and destination, without credentials.
+A failed second registration remains pending; rerun enrollment to reconcile it.
+
+Bound harness commands create process sessions automatically. An unavailable Carbon
+API reports synchronization as pending and does not block local execution. An
+unenrolled standalone invocation does not contact Carbon. Finalized enrolled runs
+enter a durable operational queue independently of optional telemetry (including
+when `DK_TELEMETRY=0`). `dkify runs sync` retries the captured destination and exact
+mutation; verified receipts stop retries, conflicts require reconciliation. Composed
+runs suppress intermediate exports until verification completes. Feature publication uses
+the acknowledged repository and project by default.
+
+Use `dkify runs submit dk.specify --work-item UUID` for explicit hosted submission,
+then `dkify runs status UUID` or `dkify runs cancel UUID`. Refinement stages consume
+Carbon's available actions and verified predecessor revision. `--target local`
+selects the enrolled workspace, or use `--workspace UUID`; it requires a separately
+started, eligible worker. Mesh handoffs themselves never dispatch execution.

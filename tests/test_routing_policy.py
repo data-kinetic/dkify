@@ -200,3 +200,11 @@ def test_history_uses_recent_dimension_matched_verified_ledger_rows(tmp_path):
     assert measured.samples == 2 and measured.pass_rate == .5 and measured.mean_cost_usd == .1
     assert {str(p): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
     assert _history(tmp_path, evidence(risk="never-observed"), [first], 30)[0].samples == 0
+
+
+@pytest.mark.parametrize("change,budget", [({"available": False}, None), ({"quota_remaining": 0}, None),
+                                          ({"mean_cost_usd": 5.0}, 1.0)])
+def test_unpromoted_active_route_cannot_fallback_to_ineligible_incumbent(change, budget):
+    first, cheap = candidate(**change), candidate("cheap", mean_cost_usd=.03)
+    with pytest.raises(RoutingError, match="incumbent cannot meet"):
+        select(evidence(), [first, cheap], first, mode="active", budget_usd=budget)

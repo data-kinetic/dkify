@@ -112,6 +112,11 @@ class Ledger:
             # SQLite committed. A failed compatible export cannot undo that receipt.
             sys.stderr.write("ledger: SQLite saved; JSON archive export failed; regenerate the archive\n")
         if export and run.ended_at is not None:
+            try:
+                from dkify.operational_sync import enqueue
+                enqueue(self.project_root, run)
+            except Exception:
+                sys.stderr.write("fleet: Operational export is pending; local run retained\n")
             self._export_telemetry(run)
         return path
 

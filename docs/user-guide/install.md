@@ -1,88 +1,52 @@
-# Installing dkify
+# Installing dkify [NOLOG]
 
-`dkify` is a Python CLI. It installs as an isolated tool, and every project it scaffolds
-is detached from the install — the templates ship inside the wheel, so you can move or
-delete this checkout afterwards.
+The package includes command templates and schemas. Installed harnesses do not
+need a source checkout or Carbon authentication for standalone execution.
 
-## The short version
+## Pilot installation
 
-```bash
-# from a clone
-git clone https://github.com/data-kinetic/dkify && cd dkify && ./install.sh
-
-# or piped, which needs no clone
-curl -fsSL -H "Authorization: Bearer $(gh auth token)" \
-  https://raw.githubusercontent.com/data-kinetic/dkify/main/install.sh | bash
-```
-
-Both end at the same place. `install.sh` prefers `uv`, falls back to `pipx`, then to
-`pip` with a warning that pip is not isolated.
-
-## Why the piped form needs a header
-
-`data-kinetic/dkify` is an **internal** repository. An anonymous request to
-`raw.githubusercontent.com` returns **404**, not 401 — which reads as "no such
-repository" and sends people looking for a typo rather than at their credentials.
-
-The `Authorization` header above is what makes it a 200. `gh api` works too:
+Download the named pilot, verify its checksums, then install its wheel explicitly:
 
 ```bash
-gh api repos/data-kinetic/dkify/contents/install.sh \
-  -H "Accept: application/vnd.github.raw" | bash
-```
-
-## What the script decides for you
-
-**Where to install from.** If `install.sh` sits next to dkify's own `pyproject.toml`, it
-installs that working tree. Piped, there is no checkout, so it installs from git.
-
-> The test is the presence of `pyproject.toml`, not `$0`, because `${BASH_SOURCE[0]}` is
-> *unbound* when the script is piped — and under `set -u` that aborted on line 4 before
-> anything ran. That is what stopped the piped form working at all.
-
-**Which transport.** In order:
-
-| | |
-|---|---|
-| `DKIFY_GIT_URL` | if you set it, it wins |
-| https via `gh auth token` | whoever is installing almost certainly has `gh` set up, and it needs no ssh key |
-| ssh | `git+ssh://git@github.com/data-kinetic/dkify@main` |
-
-The token is interpolated into the clone URL and never echoed.
-
-## Pinning a version
-
-```bash
-DKIFY_REF=v2.0.0 curl -fsSL -H "Authorization: Bearer $(gh auth token)" \
-  https://raw.githubusercontent.com/data-kinetic/dkify/main/install.sh | bash
-```
-
-`DKIFY_REPO` points at a fork; `DKIFY_REF` at a tag, branch, or sha.
-
-## Verifying
-
-```bash
+gh release download v2.2.0rc1 --repo data-kinetic/dkify
+sha256sum --check SHA256SUMS
+uv tool install ./dkify-2.2.0rc1-py3-none-any.whl
 dkify --version
-dkify agents list      # which agent CLIs are installed, and what each can do
 ```
 
-`install.sh` warns if another `dkify` shadows the one it just installed — a stale
-`pip install -e .` in a pyenv or conda environment wins on PATH, and you would silently
-keep running a different build.
+Pilot availability depends on the release verification workflow completing. A
+pilot is not an accepted stable fleet baseline and is never selected by automatic
+stable updates. Do not substitute a moving branch when a release is unavailable.
 
-## Requirements
+## Accepted stable installation
 
-- **Python 3.11+.** 3.10 is end-of-life in October 2026, and `dkify.agents.codex` reads
-  TOML at import, which is stdlib from 3.11.
-- **git**, for feature branches and worktrees.
-- At least one agent CLI, if you want to run commands rather than only emit them. See
-  [agents.md](../tech/agents.md).
-
-## Uninstalling
+Download the installer from the reviewed release revision and set `DKIFY_MANIFEST`
+to the certified shared Carbon/dkify manifest:
 
 ```bash
-uv tool uninstall dkify     # or: pipx uninstall dkify
+DKIFY_MANIFEST=/path/to/accepted.json bash install.sh
 ```
 
-Nothing in a scaffolded project depends on the install staying present, except the
-commands that shell out to `dkify` itself.
+The manifest pins the wheel checksum, package version, source commit, compatible
+contracts, images and acceptance evidence. The installer verifies the wheel in a
+temporary environment before the packaged validator/updater activates a managed
+installation. Existing installations remain intact on failure. Python3.11+ with
+venv support is required. Private GitHub release artifacts use authenticated `gh`;
+credentials are not inserted in command-line URLs.
+
+Use `dkify fleet upgrade --manifest /path/to/accepted.json` for subsequent stable
+updates and `dkify fleet rollback` to restore the previous installation. Repository
+scaffold changes remain separate proposals (`dkify upgrades scan` then explicit
+`dkify upgrade`). Scheduling is opt-in. Neither installation nor update falls back
+to GitHub main.
+
+## Development
+
+Source development is deliberately explicit and is not a certified distribution:
+
+```bash
+uv tool install --from /path/to/dkify dkify
+```
+
+Inside the dkify repository, use its `.dk/.venv` for development and test commands.
+Voice integration is deferred from2.2; no microphone setup is required.

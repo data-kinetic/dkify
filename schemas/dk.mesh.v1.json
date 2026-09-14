@@ -162,6 +162,16 @@
         "tag": {
           "type": "string"
         },
+        "repository_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "repo_remote": {
           "anyOf": [
             {

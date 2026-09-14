@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import subprocess
+import os
+import pytest
 
 import yaml
 from typer.testing import CliRunner
@@ -72,7 +74,7 @@ def test_init_renders_the_conductor_recipe(tmp_path, monkeypatch):
     assert recipe.is_file(), "dk.conductor recipe missing from a fresh goose init"
     recipe_yaml = yaml.safe_load(recipe.read_text())
     assert recipe_yaml["title"] == "dk.conductor"
-    assert recipe_yaml["prompt"] == "{{ arguments }}"
+    assert recipe_yaml["prompt"].startswith("{{ arguments | replace(")
 
 
 def test_init_recipes_are_valid_recipe_yaml(tmp_path, monkeypatch):
@@ -86,7 +88,7 @@ def test_init_recipes_are_valid_recipe_yaml(tmp_path, monkeypatch):
     assert recipe["description"]
     # At least one of instructions/prompt — we provide both.
     assert recipe["instructions"]
-    assert recipe["prompt"] == "{{ arguments }}"
+    assert recipe["prompt"].startswith("{{ arguments | replace(")
     # No leftover dk placeholder.
     assert "$ARGUMENTS" not in recipe["instructions"]
 
@@ -107,7 +109,7 @@ def test_a_recipe_instructs_the_agent_to_report_a_result(tmp_path, monkeypatch):
     keys = [p["key"] for p in recipe["parameters"]]
     assert "dk_result_path" in keys, f"recipe must declare the result-path parameter: {keys}"
     assert "Reporting back (required)" in recipe["instructions"]
-    assert "{{ dk_result_path }}" in recipe["instructions"]
+    assert "{{ dk_result_path | replace(" in recipe["instructions"]
     # The conditional guard means interactive runs (no dk_result_path) render nothing,
     # while headless runs get the full block on the substituted path.
     assert "{% if dk_result_path %}" in recipe["instructions"]
@@ -300,9 +302,36 @@ def test_activities_are_quoted_strings_not_bare_scalars(tmp_path, monkeypatch):
         assert isinstance(a, str), f"activity is not a string: {a!r}"
 
     # It must round-trip exactly — no quoting was lost.
-    assert "/dk.specify {{ arguments }}" in activities, activities
+    assert activities[1].startswith("/dk.specify {{ arguments | replace("), activities
     assert "message:" in activities[0], activities
 
     # And the rendered file must quote the second activity, so it is not a bare scalar.
     # (An unquoted `- /dk.specify {{ arguments }}` is what the validator mis-reads.)
-    assert "- '/dk.specify {{ arguments }}'" in raw or "- \"/dk.specify {{ arguments }}\"" in raw, raw
+    assert '- "/dk.specify {{ arguments | replace(' in raw, raw
+
+
+@pytest.mark.parametrize('arguments', [
+    'line one\nline two',
+    'quoted "double" and \'single\'; slash \\ end',
+    'title: value\n- sequence\n  nested: yes\n',
+    '{{ dangerous_template }} {% if unknown %}literal{% endif %}',
+    'tabs\tand\rcarriage\r\nreturns\n\n',
+    '\u0085unicode\u2028line\u2029paragraph',
+    '',
+])
+def test_actual_goose_render_preserves_arguments(tmp_path, arguments):
+    """Use Goose's own render boundary; a YAML-only test cannot expose #108. [NOLOG]"""
+    binary = os.environ.get('DKIFY_GOOSE_RENDER_BINARY')
+    if not binary:
+        if os.environ.get('DKIFY_REQUIRE_GOOSE_RENDER') == '1':
+            pytest.fail('Required Goose render binary is missing')
+        pytest.skip('Set DKIFY_GOOSE_RENDER_BINARY to Goose >=1.50.0')
+    recipe = tmp_path / 'recipe.yaml'
+    recipe.write_text(GooseIntegration().render_command('dk.specify', 'Rendering test', '$ARGUMENTS\n'))
+    result = subprocess.run([binary, 'run', '--recipe', str(recipe), '--params', 'arguments=' + arguments,
+                             '--render-recipe'], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    rendered = yaml.safe_load(result.stdout)
+    assert rendered['prompt'] == arguments
+    assert rendered['activities'][1] == '/dk.specify ' + arguments
+    assert rendered['instructions'].startswith(arguments + '\n')

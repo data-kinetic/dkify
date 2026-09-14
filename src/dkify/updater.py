@@ -71,7 +71,9 @@ def _save(state):
 
 def _run(argv):
     try:
-        result = subprocess.run([str(x) for x in argv], capture_output=True, text=True, timeout=600, check=False)
+        environment = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
+        environment["PYTHONSAFEPATH"] = "1"
+        result = subprocess.run([str(x) for x in argv], env=environment, capture_output=True, text=True, timeout=600, check=False)
     except (OSError, subprocess.SubprocessError):
         raise UpdateError("Staged installation command failed; active installation was retained") from None
     if result.returncode:
@@ -109,6 +111,13 @@ def _wheel_spec(manifest):
 
 def _download(location, target):
     if urlsplit(location).scheme == "https":
+        parsed = urlsplit(location)
+        match = re.fullmatch(r"/([^/]+)/([^/]+)/releases/download/([^/]+)/([^/]+)", parsed.path)
+        if parsed.hostname == "github.com" and match and shutil.which("gh"):
+            owner, repo, tag, filename = match.groups()
+            _run(["gh", "release", "download", tag, "--repo", owner + "/" + repo,
+                  "--pattern", filename, "--output", str(target)])
+            return
         request = urllib.request.Request(location, headers={"User-Agent": "dkify-updater"})
         with urllib.request.urlopen(request, timeout=30) as source, target.open("wb") as dest:
             if urlsplit(source.geturl()).scheme != "https":

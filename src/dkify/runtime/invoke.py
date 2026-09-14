@@ -211,7 +211,23 @@ def _run_headless(
     in memory the way it does today.
     """
     spec, argv, run = build(agent, command, project_root=project_root, **kwargs)
+    from contextlib import nullcontext
+    from dkify.enrollment import automatic_session
+    context = kwargs.get("run_context") or {}
+    with (nullcontext(None) if context.get("agent_session_id") else automatic_session(project_root, run.agent)) as session:
+        if session:
+            from dkify.pipeline.gitops import head_sha
+            apply_run_context(run, {**context, "repository_id": session.repository_id,
+                                    "workspace_id": session.workspace_id, "agent_session_id": session.session_id,
+                                    "source_revision": head_sha(project_root)})
+        completed = _execute_headless(spec, argv, run, command=command, project_root=project_root,
+                                      writes=writes, finalize_export=finalize_export)
+        if session:
+            session.finish("completed" if completed.result.outcome == "done" else "failed")
+        return completed
 
+
+def _execute_headless(spec, argv, run, *, command, project_root, writes, finalize_export):
     # [SPEND]. Usage warning, not a hard stop. Budget limits are guidance (the
     # leaderboard carries the real figure); a hard stop is impossible across the
     # seven CLIs anyway — only claude accepts a budget flag, so `check_spend`
