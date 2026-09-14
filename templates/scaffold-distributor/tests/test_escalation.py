@@ -14,13 +14,12 @@ from dkd.config import DistributorConfig
 from dkd.escalation import EscalationResult, _patch_superseded_by, run_with_escalation
 from dkd.registry import RegistryError
 from dkd.tasks import Task
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from tests._config import CONFIG_PATH
 
 
 @pytest.fixture
 def config_with_chain() -> DistributorConfig:
-    raw = yaml.safe_load((REPO_ROOT / ".dk" / "distributor.yaml").read_text())
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
     return DistributorConfig.from_dict(raw)
 
 
@@ -49,7 +48,7 @@ def _init_repo(tmp_path: Path) -> Path:
 
 def test_invalid_chain_with_reviewer_alias_rejected() -> None:
     """FR-013 — config load rejects a reviewer alias appearing in any chain."""
-    raw = yaml.safe_load((REPO_ROOT / ".dk" / "distributor.yaml").read_text())
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
     raw["escalation_chain"]["code"] = ["gpt-5.4-reviewer", "deepseek-pro"]
     with pytest.raises(RegistryError, match="review"):
         DistributorConfig.from_dict(raw)

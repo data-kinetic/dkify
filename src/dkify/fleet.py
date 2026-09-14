@@ -95,13 +95,15 @@ class RepoState:
     slug: str = ""  # github owner/repo, when there is one
     branch: str = ""
     dirty: tuple[str, ...] = ()
-    behind_main: int = 0
+    behind_main: int | None = 0
     merged_branches: tuple[str, ...] = ()
     mesh_mode: str | None = None
     mesh_tag: str | None = None
     mesh_read_only: bool = False
-    open_alert_issues: int = 0
+    open_alert_issues: int | None = 0
     exists: bool = True
+    observed_at: str = ""
+    errors: tuple[str, ...] = ()
 
 
 @dataclass
@@ -255,7 +257,7 @@ def detect_dkify_currency(state: FleetState) -> Iterator[Finding]:
             "high",
             "dkify",
             "dkify-install-stale",
-            "The globally-installed dkify differs from the checkout — every repo runs the old build",
+            "The active dkify package differs from the source checkout",
             f"{state.dkify_install_drift} shipped package file(s) differ. Source diagnostic only; compare `dkify fleet baseline` before changing the installation.",
         )
 
@@ -302,7 +304,7 @@ def detect_credential_expiry(state: FleetState) -> Iterator[Finding]:
 
 def detect_alert_noise(state: FleetState, threshold: int = 5) -> Iterator[Finding]:
     for repo in state.repos:
-        if repo.open_alert_issues >= threshold:
+        if repo.open_alert_issues is not None and repo.open_alert_issues >= threshold:
             yield Finding(
                 "medium",
                 repo.name,
@@ -313,8 +315,16 @@ def detect_alert_noise(state: FleetState, threshold: int = 5) -> Iterator[Findin
             )
 
 
+def detect_probe_failures(state: FleetState) -> Iterator[Finding]:
+    for repo in state.repos:
+        if repo.errors:
+            yield Finding("medium", repo.name, f"probe-failed-{repo.name}",
+                          "Repository state is unconfirmed", "; ".join(repo.errors))
+
+
 #: Registry. `--only` selects by key, and a test can call one in isolation.
 DETECTORS = {
+    "probe_failures": detect_probe_failures,
     "merged_branches": detect_merged_branches,
     "uncommitted": detect_uncommitted,
     "mesh_drift": detect_mesh_drift,
@@ -382,6 +392,27 @@ class Ledger:
         )
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(row + "\n")
+
+    def observe(self, findings: Sequence[Finding], when: str, *, scope: Sequence[str]) -> set[str]:
+        """Return new/changed/recurring findings; reconcile only the selected detectors."""
+        import hashlib
+        state_path = self.path.with_suffix(self.path.suffix + ".active.json")
+        try:
+            previous = json.loads(state_path.read_text())
+        except (OSError, ValueError):
+            previous = {}
+        scope_key = ",".join(sorted(scope))
+        active = previous.get(scope_key, {})
+        current = {f.slug: hashlib.sha256((f.severity + "\n" + f.title + "\n" + f.evidence).encode()).hexdigest() for f in findings}
+        new = {slug for slug, digest in current.items() if active.get(slug) != digest}
+        previous[scope_key] = current
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = state_path.with_suffix(state_path.suffix + ".tmp")
+        temporary.write_text(json.dumps(previous, sort_keys=True))
+        temporary.replace(state_path)
+        for finding in findings:
+            self.record(finding, when)
+        return new
 
 
 def _clean(value: str) -> str:
@@ -475,38 +506,65 @@ def project_name(repo: Path) -> str | None:
     return str(name) if name else None
 
 
+@dataclass(frozen=True)
+class Probe:
+    stdout: str
+    ok: bool
+    observed_at: str
+    error: str = ""
+
+
+def git_probe(repo: Path, *args: str, timeout: int = 15) -> Probe:
+    """Retain failure as data; never reinterpret an empty failed query as healthy."""
+    now = utc_now()
+    try:
+        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=timeout, check=False)
+        return Probe(result.stdout.rstrip("\n"), result.returncode == 0, now,
+                     "" if result.returncode == 0 else f"git {args[0]} failed (exit {result.returncode})")
+    except (OSError, subprocess.SubprocessError):
+        return Probe("", False, now, f"git {args[0]} unavailable or timed out")
+
+
 def gather_repo(name: str, path: Path, slug: str = "", *, fetch: bool = True) -> RepoState:
-    if not (path / ".git").is_dir():
-        return RepoState(name=name, path=path, slug=slug, exists=False)
+    errors = []
+    def probe(*args):
+        result = git_probe(path, *args)
+        if not result.ok:
+            errors.append(result.error)
+        return result
+    if not path.is_dir():
+        return RepoState(name=name, path=path, slug=slug, exists=False, observed_at=utc_now(), errors=("checkout missing",))
+    identity = probe("rev-parse", "--git-dir")
+    if not identity.ok:
+        return RepoState(name=name, path=path, slug=slug, exists=False, observed_at=identity.observed_at, errors=tuple(errors))
     if fetch:
-        _git(path, "fetch", "-q", "origin")
-    branch = _git(path, "rev-parse", "--abbrev-ref", "HEAD")
-    dirty = porcelain_paths(_git_raw(path, "status", "--porcelain"))
-    behind_raw = _git(path, "rev-list", "--count", "HEAD..origin/main")
-    behind = int(behind_raw) if behind_raw.isdigit() else 0
+        probe("fetch", "-q", "origin")
+    branch = probe("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    dirty = porcelain_paths(probe("status", "--porcelain").stdout)
+    default = git_probe(path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    upstream = default.stdout.strip() if default.ok else "origin/main"
+    behind_result = probe("rev-list", "--count", f"HEAD..{upstream}")
+    behind = int(behind_result.stdout) if behind_result.ok and behind_result.stdout.isdigit() else None
     merged = []
-    for candidate in _git(path, "branch", "--format=%(refname:short)").splitlines():
-        candidate = candidate.strip()
-        if not candidate or candidate == "main":
-            continue
-        # A branch still on main's tip is freshly cut, not merged-and-stale.
-        if _git(path, "rev-parse", candidate) == _git(path, "rev-parse", "origin/main"):
-            continue
-        # `git cherry` is patch-equivalence, so it sees through a squash-merge.
-        cherry = _git(path, "cherry", "origin/main", candidate)
-        if cherry and not any(line.startswith("+") for line in cherry.splitlines()):
-            merged.append(candidate)
-        elif not cherry:
-            merged.append(candidate)
+    branches = probe("branch", "--format=%(refname:short)")
+    tip = probe("rev-parse", upstream)
+    if tip.ok:
+        for candidate in branches.stdout.splitlines():
+            candidate = candidate.strip()
+            if not candidate or candidate == upstream.removeprefix("origin/"):
+                continue
+            if probe("rev-parse", candidate).stdout == tip.stdout:
+                continue
+            cherry = probe("cherry", upstream, candidate)
+            if cherry.ok and not any(line.startswith("+") for line in cherry.stdout.splitlines()):
+                merged.append(candidate)
     mode, tag, read_only = read_mesh_config(path)
-    return RepoState(
-        name=name, path=path, slug=slug, branch=branch, dirty=dirty,
-        behind_main=behind, merged_branches=tuple(merged),
-        mesh_mode=mode, mesh_tag=tag, mesh_read_only=read_only,
-    )
+    return RepoState(name=name, path=path, slug=slug, branch=branch, dirty=dirty,
+                     behind_main=behind, merged_branches=tuple(merged), mesh_mode=mode,
+                     mesh_tag=tag, mesh_read_only=read_only, observed_at=utc_now(), errors=tuple(dict.fromkeys(errors)))
 
 
-def count_alert_issues(slug: str) -> int:
+def count_alert_issues(slug: str) -> int | None:
     if not slug:
         return 0
     try:
@@ -514,11 +572,11 @@ def count_alert_issues(slug: str) -> int:
             ["gh", "issue", "list", "-R", slug, "--state", "open", "--limit", "200",
              "--json", "title",
              "--jq", '[.[].title | select(test("^\\\\[(WARNING|CRITICAL)\\\\]"))] | length'],
-            capture_output=True, text=True, timeout=90, check=False,
+            capture_output=True, text=True, timeout=15, check=False,
         )
-        return int(done.stdout.strip() or 0)
+        return int(done.stdout.strip()) if done.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):
-        return 0
+        return None
 
 
 def find_project_claims(search_root: Path, depth: int = 3) -> dict[str, tuple[str, ...]]:
@@ -541,42 +599,23 @@ def find_project_claims(search_root: Path, depth: int = 3) -> dict[str, tuple[st
 
 
 def installed_package_drift(repo: Path) -> int | None:
-    """How many shipped package files differ between the checkout and the install.
-
-    Compares only paths present in BOTH trees: the installed tree also carries bundled
-    pack templates with no counterpart under `src/`, so a file-count mismatch is normal
-    and means nothing. `None` when there is no install to compare against.
-    """
-    src = repo / "src" / "dkify"
+    """Compare all shipped source, template and schema bytes with this executable."""
+    import dkify
+    src = repo / "src/dkify"
+    installed = Path(dkify.__file__).resolve().parent
     if not src.is_dir():
         return None
-    interpreter = Path.home() / ".local/share/uv/tools/dkify/bin/python"
-    if not interpreter.exists():
-        return None
-    try:
-        done = subprocess.run(
-            [str(interpreter), "-c", "import dkify,os;print(os.path.dirname(dkify.__file__))"],
-            capture_output=True, text=True, timeout=45, check=False,
-        )
-        site = done.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if not site or not Path(site).is_dir():
-        return None
-    inst = Path(site)
-
-    def rels(root: Path) -> set[str]:
-        return {
-            f.relative_to(root).as_posix()
-            for f in root.rglob("*.py")
-            if "__pycache__" not in f.parts
-        }
-
-    here, there = rels(src), rels(inst)
-    differing = sum(
-        1 for rel in (here & there) if (src / rel).read_bytes() != (inst / rel).read_bytes()
-    )
-    return differing + len(here - there)
+    if src.resolve() == installed:
+        return 0
+    def tree(root, prefix=""):
+        return {prefix + str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*")
+                if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+                and p.name != "_build.json"}
+    expected = tree(src)
+    expected.update(tree(repo / "templates", "templates/"))
+    expected.update(tree(repo / "schemas", "schemas/exported/"))
+    actual = tree(installed)
+    return sum(expected.get(p) != actual.get(p) for p in expected.keys() | actual.keys())
 
 
 def probe_hosted_mesh(

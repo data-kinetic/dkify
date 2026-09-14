@@ -34,6 +34,8 @@ class RouteDecision:
     matched_value: str | None  # the kind/phase substring/marker that won
     explanation: str
     chosen_alias_came_from: DecisionSource = "static"
+    agent: str = "dkd"
+    shared_decision: object | None = None
 
 
 # Structural type so any ScoreRow-shaped dataclass satisfies it without
@@ -76,6 +78,10 @@ def _static_resolve(task: Task, config: DistributorConfig) -> RouteDecision:
             explanation=f"explicit [model:{task.model_marker}] marker on {task.task_id}",
             chosen_alias_came_from="static",
         )
+    if task.model_recommendation:
+        config.registry.get(task.model_recommendation)
+        return RouteDecision(task.task_id, task.model_recommendation, "default",
+                             task.model_recommendation, "automatic recommendation")
     if task.kind in routes.by_task_kind:
         alias = routes.by_task_kind[task.kind]
         return RouteDecision(
@@ -221,9 +227,14 @@ def resolve_reviewer(
             )
         explanation = f"by_task_kind['review'] = {reviewer_alias}"
 
-    config.registry.assert_cross_family(
-        impl_decision.alias, reviewer_alias, allow_self_review=allow_self_review
-    )
+    if impl_decision.agent == "dkd":
+        config.registry.assert_cross_family(
+            impl_decision.alias, reviewer_alias, allow_self_review=allow_self_review
+        )
+    elif not allow_self_review:
+        family = getattr(getattr(impl_decision.shared_decision, "selected", None), "family", None)
+        if not family or family == config.registry.get(reviewer_alias).family:
+            raise RegistryError("Native route requires a known family different from the reviewer")
     return RouteDecision(
         task_id=task.task_id,
         alias=reviewer_alias,
@@ -231,3 +242,23 @@ def resolve_reviewer(
         matched_value=reviewer_alias,
         explanation=explanation,
     )
+
+
+def resolve_for_project(task: Task, config: DistributorConfig, repo_root) -> RouteDecision:
+    """The same evidence-backed route for previews, retries and execution. [NOLOG]"""
+    from dkd.score import build_table, load_default_prices
+    table = None
+    if config.routing.mode != "static":
+        table = build_table(repo_root / ".dk/telemetry/runs", repo_root / ".dk/specs",
+                            prices=load_default_prices(repo_root))
+    static = resolve(task, config, score_table=table)
+    path = repo_root / ".dk/routing.yaml"
+    if not path.exists():
+        return static
+    from dkify.routing import project_decision
+    decision = project_decision(repo_root, "dk.implement", task.description,
+        f"{task.feature} {task.task_id}", "dkd", task.model_marker,
+        config.policy.budget_usd_per_run, default_alias=static.alias)
+    return RouteDecision(task.task_id, decision.selected.alias, static.predicate,
+                         static.matched_value, decision.reason, "leaderboard",
+                         decision.selected.agent, decision)

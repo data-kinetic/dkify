@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 import yaml
 
@@ -11,13 +9,12 @@ from dkd.config import DistributorConfig
 from dkd.registry import RegistryError
 from dkd.router import resolve, resolve_reviewer
 from dkd.tasks import Task, parse_tasks_md
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from tests._config import CONFIG_PATH
 
 
 @pytest.fixture
 def config() -> DistributorConfig:
-    return DistributorConfig.load(REPO_ROOT / ".dk" / "distributor.yaml")
+    return DistributorConfig.load(CONFIG_PATH)
 
 
 def test_distributor_yaml_loads_with_a_populated_registry(config: DistributorConfig) -> None:
@@ -57,7 +54,7 @@ def test_routes_targets_all_resolve(config: DistributorConfig) -> None:
 
 
 def test_unknown_alias_in_routes_rejected() -> None:
-    bad = yaml.safe_load((REPO_ROOT / ".dk" / "distributor.yaml").read_text())
+    bad = yaml.safe_load(CONFIG_PATH.read_text())
     bad["routes"]["default"] = "nonexistent"
     with pytest.raises(RegistryError):
         DistributorConfig.from_dict(bad)

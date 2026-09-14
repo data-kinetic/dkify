@@ -2,21 +2,18 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from dkd.config import DistributorConfig
 from dkd.registry import RegistryError
 from dkd.router import resolve, resolve_reviewer
 from dkd.tasks import Task
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from tests._config import CONFIG_PATH
 
 
 @pytest.fixture
 def config() -> DistributorConfig:
-    return DistributorConfig.load(REPO_ROOT / ".dk" / "distributor.yaml")
+    return DistributorConfig.load(CONFIG_PATH)
 
 
 def _task(**overrides: object) -> Task:

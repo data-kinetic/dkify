@@ -42,6 +42,8 @@ class BenchCellResult:
     transcript_path: str
     worktree_path: str
     detail: str = ""
+    cost_usd: float | None = None
+    retries: int = 0
 
 
 def _materialize(case: BenchCase, dest: Path) -> None:
@@ -117,6 +119,7 @@ def run_case(
     config: DistributorConfig,
     bench_root: Path,
     runs_subdir: Path,
+    budget=None,
 ) -> BenchCellResult:
     """Run one (case x model) cell. Returns BenchCellResult."""
     runnable, why = _is_runnable(case.success)
@@ -143,6 +146,7 @@ def run_case(
     tokens = TokenUsage()
     outcome: Outcome = "error"
     detail = ""
+    client = None
 
     sandbox = Sandbox(denylist_patterns=config.sandbox.denylist_patterns)
     tool_ctx = ToolContext(repo_root=work_dir, sandbox=sandbox)
@@ -162,7 +166,9 @@ def run_case(
     )
 
     try:
-        client = _client_for(config, model.provider)
+        from dkd.budget import Budget
+        budget = budget or Budget(config.policy.budget_usd_per_run)
+        client = budget.client(_client_for(config, model.provider), model)
         with open_recorder(runs_subdir, run_id) as recorder:
             recorder.event("bench_start", case=case.id, model=model.alias)
             try:
@@ -209,4 +215,5 @@ def run_case(
         transcript_path=str(runs_subdir / f"{run_id}.transcript.jsonl"),
         worktree_path=str(work_dir),
         detail=detail,
+        cost_usd=(client.accounting.cost_usd if client is not None and client.accounting.complete else None),
     )

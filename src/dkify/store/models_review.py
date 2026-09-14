@@ -1,14 +1,15 @@
-"""Weekly OpenRouter catalog review → model_scores in sqlite."""
+"""Catalog discovery, explicitly separate from measured benchmarks. [NOLOG]"""
 
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from dkify.store.db import dumps, open_store, utc_now_iso
+from dkify.store.db import db_path, dumps, open_store, utc_now_iso
 
 
 OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
@@ -43,10 +44,22 @@ def review_models(
     budget_usd: float = 2.0,
     max_new_models: int = 3,
 ) -> dict:
-    """Diff OpenRouter catalog vs last snapshot. Live bench is opt-in (not dry_run)."""
+    """Diff the catalog; --live persists discovery, never fabricated quality scores."""
+    if max_new_models < 0 or budget_usd < 0:
+        raise ValueError("model count and budget must be nonnegative")
     api_key = os.environ.get("OPENROUTER_API_KEY")
     ids = fetch_openrouter_ids(api_key)
     now = utc_now_iso()
+    if dry_run:
+        known = set()
+        path = db_path(project_root)
+        if path.exists():
+            with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as con:
+                known = {r[0] for r in con.execute("SELECT model_id FROM model_catalog WHERE provider='openrouter'")}
+        new = [i for i in ids if i not in known]
+        return {"new_ids": new[:max_new_models], "skipped": new[max_new_models:],
+                "catalog_size": len(ids), "dry_run": True, "review_id": None,
+                "budget_usd": budget_usd, "benchmark_status": "not_run"}
     with open_store(project_root) as con:
         known = {
             r["model_id"]
@@ -81,17 +94,6 @@ def review_models(
                 """,
                 (model_id, now, now),
             )
-        if not dry_run:
-            for alias in candidates:
-                con.execute(
-                    """
-                    INSERT INTO model_scores (
-                        review_id, case_id, alias, provider_id, outcome,
-                        latency_s, cost_usd, reviewed_at
-                    ) VALUES (?, 'catalog-new', ?, ?, 'unrunnable', NULL, NULL, ?)
-                    """,
-                    (review_id, alias, alias, now),
-                )
     return {
         "new_ids": candidates,
         "skipped": skipped,
@@ -99,6 +101,7 @@ def review_models(
         "dry_run": dry_run,
         "review_id": review_id,
         "budget_usd": budget_usd,
+        "benchmark_status": "not_run",
     }
 
 

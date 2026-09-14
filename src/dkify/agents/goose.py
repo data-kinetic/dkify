@@ -25,6 +25,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
+import json
 
 from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
 from dkify.agents.models import GooseProvider
@@ -113,6 +114,22 @@ def _plain_representer(dumper: yaml.Dumper, data: _PlainStr):
     return dumper.represent_scalar("tag:yaml.org,2002:str", str(data), style="'")
 
 
+class _TemplateScalar(str):
+    """A template emitting escaped YAML string contents. [NOLOG]"""
+
+
+def _escaped_parameter(name: str) -> str:
+    # Goose enables replace, but not tojson. Unicode escapes keep the template
+    # valid YAML before rendering too. Backslash must be escaped first.
+    pairs = [(92, r"\u005c\u005c"), (34, r"\u005c\u0022")]
+    pairs += [(code, r"\u005cu" + f"{code:04x}") for code in range(32)]
+    pairs += [(code, r"\u005cu" + f"{code:04x}") for code in (0x85, 0x2028, 0x2029)]
+    expression = name
+    for code, replacement in pairs:
+        expression += " | replace('" + r"\u" + f"{code:04x}" + "', '" + replacement + "')"
+    return "{{ " + expression + " }}"
+
+
 def _yaml_dump(data: dict) -> str:
     """Dump a recipe dict with block-literal bodies and stable key order."""
 
@@ -121,7 +138,16 @@ def _yaml_dump(data: dict) -> str:
 
     _Dumper.add_representer(_LiteralStr, _literal_representer)
     _Dumper.add_representer(_PlainStr, _plain_representer)
-    return yaml.dump(data, Dumper=_Dumper, sort_keys=False, allow_unicode=True)
+    templates = []
+    def template_scalar(dumper, value):
+        marker = f"__dkify_template_scalar_{len(templates)}__"
+        templates.append((marker, str(value)))
+        return dumper.represent_scalar("tag:yaml.org,2002:str", marker, style='"')
+    _Dumper.add_representer(_TemplateScalar, template_scalar)
+    rendered = yaml.dump(data, Dumper=_Dumper, sort_keys=False, allow_unicode=True)
+    for marker, expression in templates:
+        rendered = rendered.replace('"' + marker + '"', '"' + expression + '"')
+    return rendered
 
 
 # The mesh + distributor session brief, as a goose-reachable command.
@@ -229,8 +255,8 @@ class GooseIntegration(AgentIntegration):
         body = command_body(body)
         # goose substitutes parameters with Jinja `{{ name }}`; map dk's $ARGUMENTS
         # onto the single `arguments` parameter.
-        instructions = body.replace("$ARGUMENTS", f"{{{{ {ARGUMENTS_PARAM} }}}}")
-        instructions += REPORTING_BLOCK
+        instructions = json.dumps(body, ensure_ascii=True)[1:-1].replace("$ARGUMENTS", _escaped_parameter(ARGUMENTS_PARAM))
+        instructions += json.dumps(REPORTING_BLOCK, ensure_ascii=True)[1:-1].replace("{{ dk_result_path }}", _escaped_parameter(RESULT_PATH_PARAM))
         recipe = {
             "version": RECIPE_VERSION,
             "title": command_name,
@@ -266,15 +292,15 @@ class GooseIntegration(AgentIntegration):
             "extensions": [
                 {"type": "builtin", "name": "developer", "timeout": DEFAULT_TIMEOUT, "bundled": True}
             ],
-            "instructions": _LiteralStr(instructions),
+            "instructions": _TemplateScalar(instructions),
             # Required in headless mode; carries the user's args into the turn.
-            "prompt": f"{{{{ {ARGUMENTS_PARAM} }}}}",
+            "prompt": _TemplateScalar(_escaped_parameter(ARGUMENTS_PARAM)),
             # Suggested actions goose surfaces when the recipe loads. The first is the
             # description as a message; the second is the invocation itself, so someone who
             # opened the recipe without knowing its arguments can see the shape.
             "activities": [
                 _PlainStr(f"message: {description or command_name}"),
-                _PlainStr(f"/{command_name} {{{{ {ARGUMENTS_PARAM} }}}}"),
+                _TemplateScalar(f"/{command_name} " + _escaped_parameter(ARGUMENTS_PARAM)),
             ],
         }
         return _yaml_dump(recipe)

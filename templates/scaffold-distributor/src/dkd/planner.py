@@ -24,16 +24,22 @@ def plan_first(
     feature: str,
     repo_root: Path,
     force: bool = False,
+    budget=None,
+    persist: bool = True,
 ) -> tuple[list[Classification], str]:
     """Assign aliases. Returns (classifications, source) where source is planner|allocate."""
     planner = config.routes.planner
-    key = os.environ.get("OPENROUTER_API_KEY")
+    key = (os.environ.get(config.registry.provider(config.registry.get(planner).provider).api_key_env)
+           if planner else None)
     source = "allocate"
     if planner and key:
         try:
-            classifications = _llm_assign(tasks_path, config, feature=feature, alias=planner)
+            classifications = _llm_assign(tasks_path, config, feature=feature, alias=planner, budget=budget)
             source = "planner"
-        except Exception:  # noqa: BLE001 — planner must not block dispatch
+        except Exception as exc:  # noqa: BLE001 — planner must not block dispatch
+            from dkd.agent.loop import LoopHalt
+            if isinstance(exc, LoopHalt):
+                raise
             classifications, _ = allocate_feature(
                 tasks_path, config, feature=feature, force=force, dry_run=True
             )
@@ -42,7 +48,8 @@ def plan_first(
         classifications, _ = allocate_feature(
             tasks_path, config, feature=feature, force=force, dry_run=True
         )
-    write_markers(tasks_path, classifications, force=force)
+    if persist:
+        write_markers(tasks_path, classifications, force=force)
     _record_plan(repo_root, feature=feature, planner_alias=planner, source=source,
                  classifications=classifications)
     return classifications, source
@@ -54,25 +61,38 @@ def _llm_assign(
     *,
     feature: str,
     alias: str,
+    budget=None,
 ) -> list[Classification]:
-    from dkd.providers import openrouter as openrouter_provider
-
     text = tasks_path.read_bytes().decode("utf-8")
     tasks = parse_tasks_md(text, feature=feature)
-    aliases = list(config.registry.aliases())
+    aliases = [a for a in config.registry.aliases() if not config.registry.get(a).is_reviewer_eligible]
     model = config.registry.get(alias)
     provider = config.registry.providers[model.provider]
-    client = openrouter_provider.make_client(provider)
+    from dkd.agent.executor import _client_for
+    from dkd.budget import Budget
+    from dkd.score import load_default_prices
+    budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(tasks_path.parents[3]))
+    client = budget.client(_client_for(config, model.provider), model)
+    from dkd.allocator import classify
+    assessments = {t.task_id: classify(t, config) for t in tasks}
+    prices = budget.prices
     payload = {
         "tasks": [
-            {"task_id": t.task_id, "kind": t.kind, "description": t.description[:400]}
+            {"task_id": t.task_id, "kind": t.kind, "description": t.description,
+             "phase": t.phase_label, "paths": t.file_paths,
+             "complexity": assessments[t.task_id].complexity, "risk": assessments[t.task_id].risk}
             for t in tasks
             if not t.done
         ],
-        "aliases": aliases,
+        "aliases": [{"alias": a, "context_window": config.registry.get(a).ctx,
+                     "capabilities": config.registry.get(a).tags,
+                     "input_per_million": prices[a].prompt if a in prices else None,
+                     "output_per_million": prices[a].completion if a in prices else None}
+                    for a in aliases],
     }
     prompt = (
-        "Assign each task to exactly one alias from the list. "
+        "Assign each task to exactly one alias from the list. Minimize expected cost per verified completion, "
+        "respecting task complexity, risk and model capabilities. Missing prices are unknown, never free. "
         "Return JSON {\"assignments\": [{\"task_id\": \"T001\", \"alias\": \"...\"}]}.\n"
         + json.dumps(payload)
     )
@@ -84,17 +104,19 @@ def _llm_assign(
     content = (resp.choices[0].message.content or "").strip()
     parsed = json.loads(_extract_json(content))
     by_id = {a["task_id"]: a["alias"] for a in parsed.get("assignments") or []
-             if a.get("alias") in config.registry.aliases()}
+             if a.get("alias") in aliases}
     out: list[Classification] = []
     for t in tasks:
         proposed = by_id.get(t.task_id)
-        if proposed is None:
+        if t.done:
             continue
+        if proposed is None:
+            proposed = assessments[t.task_id].proposed_alias
         out.append(Classification(
             task_id=t.task_id,
             kind=t.kind,
-            complexity="medium",
-            risk="low",
+            complexity=assessments[t.task_id].complexity,
+            risk=assessments[t.task_id].risk,
             proposed_alias=proposed,
             reason=f"planner {alias}",
             would_modify=t.model_marker != proposed,

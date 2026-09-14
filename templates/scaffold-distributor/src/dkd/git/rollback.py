@@ -26,21 +26,20 @@ def working_tree_clean(repo_root: Path) -> bool:
 
 @contextmanager
 def checkpoint(repo_root: Path, *, label: str) -> Iterator[str]:
-    """Capture HEAD; on exception, hard-reset and clean untracked. Otherwise no-op.
-
-    Yields the captured HEAD sha.
-    """
+    """Compatibility checkpoint using the shared ownership-aware recovery. [NOLOG]"""
+    from dkify.pipeline import gitops
+    from dkify.pipeline.implement import PIPELINE_PATHS
     sha = head_sha(repo_root)
+    untracked = gitops.untracked_files(repo_root)
+    tracked = gitops.dirty_tracked_snapshot(repo_root)
     try:
         yield sha
     except Exception:
-        # Restore HEAD and discard untracked changes from the run.
-        _run(["git", "reset", "--hard", sha], cwd=repo_root)
-        _run(["git", "clean", "-fd"], cwd=repo_root)
+        gitops.rollback_scoped(repo_root, sha, keep=PIPELINE_PATHS,
+            preexisting_untracked=untracked, preexisting_tracked=set(tracked))
         raise
 
 
 def rollback_to(sha: str, repo_root: Path) -> None:
-    """Hard-reset working tree + index to `sha` and discard untracked files."""
-    _run(["git", "reset", "--hard", sha], cwd=repo_root)
-    _run(["git", "clean", "-fd"], cwd=repo_root)
+    """Refuse recovery without pre-dispatch ownership; use checkpoint/lifecycle."""
+    raise RuntimeError("Unscoped rollback is unsupported; use the verified task lifecycle")

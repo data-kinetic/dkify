@@ -40,6 +40,8 @@ COMMIT_AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
 #: blanket `git clean -fd` deleted them in the feature-002 rollout (SEV-1). `rollback_scoped`
 #: keeps anything under these prefixes.
 PIPELINE_PATHS = {
+    ".dk/runs/",
+    ".dk/telemetry/",
     ".dk/specs/",
     ".dk/graph/",
     ".dk/memory/",
@@ -294,6 +296,7 @@ def implement_task(
     reviewer: str | None = None,
     allow_self_review: bool = False,
     no_review: bool = False,
+    review_config=None,
 ) -> TaskOutcome:
     """One task, gated.
 
@@ -383,8 +386,22 @@ def implement_task(
 
     from dkify.pipeline.reviewer import select_reviewer, review_task
 
-    review_config = select_reviewer(root, agent, reviewer=reviewer,
-                                    allow_self_review=allow_self_review, no_review=no_review)
+    routing_decision = None
+    if invoke is run_headless:
+        from dkify.routing import project_decision
+        from dkify.commands import strip_frontmatter
+        command_path = root / ".dk/commands/dk.implement.md"
+        body = strip_frontmatter(command_path.read_text())[1] if command_path.exists() else ""
+        routing_decision = project_decision(root, "dk.implement", body,
+                                            f"{feature} {task_id}", agent, model, budget_usd)
+        if routing_decision is not None:
+            agent, model = routing_decision.selected.agent, routing_decision.selected.alias
+
+    # Provider adapters supply their independently resolved reviewer while retaining
+    # this engine's review, ownership and commit lifecycle. [NOLOG]
+    if review_config is None:
+        review_config = select_reviewer(root, agent, reviewer=reviewer,
+                                       allow_self_review=allow_self_review, no_review=no_review)
     if review_config.unavailable:
         run = Run(run_id=run_id or make_run_id("dk.implement", agent), command="dk.implement",
                   kind="task", feature=feature, task_id=task_id, agent=agent,
@@ -414,6 +431,7 @@ def implement_task(
         **({"finalize_export": False} if invoke is run_headless else {}),
         **({"run_id": run_id} if run_id else {}),
         **({"run_context": run_context} if run_context else {}),
+        **({"routing_decision": routing_decision} if routing_decision is not None else {}),
     )
     run = completed.run
     run.kind = "task"

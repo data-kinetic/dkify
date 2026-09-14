@@ -6,15 +6,12 @@ together; the demotion is unsafe without the chain.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from dkd.config import DistributorConfig
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from tests._config import CONFIG_PATH
 
 
 def _load() -> DistributorConfig:
-    return DistributorConfig.load(REPO_ROOT / ".dk" / "distributor.yaml")
+    return DistributorConfig.load(CONFIG_PATH)
 
 
 def test_routes_default_is_cheap() -> None:

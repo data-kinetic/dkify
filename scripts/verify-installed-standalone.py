@@ -1,0 +1,117 @@
+"""Verify the installed wheel scaffolds and executes without Carbon or network. [NOLOG]"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import sysconfig
+import tempfile
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--repo-root', type=Path, default=Path(__file__).resolve().parents[1],
+                        help='Checkout containing the controlled execution fixture; never added to Python imports.')
+    parser.add_argument('--expected-sha', required=True, help='Exact source SHA embedded in the tested wheel.')
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    output = args.output.resolve()
+    if output.exists():
+        parser.error('Evidence output must not already exist')
+
+    import dkify
+    from dkify.release_baseline import installed_identity
+    installed_roots = {Path(sysconfig.get_path(key)).resolve() for key in ('purelib', 'platlib')}
+    package_path = Path(dkify.__file__).resolve()
+    assert any(package_path.is_relative_to(root) for root in installed_roots), 'dkify must be imported from the installed wheel'
+    identity = installed_identity()
+    assert identity.get('provenance') == 'packaged-build' and identity.get('dirty') is False, 'Clean packaged provenance is required'
+    assert identity.get('sha') == args.expected_sha, 'Installed wheel source SHA differs from expected candidate'
+
+    import pytest
+    from typer.testing import CliRunner
+    from dkify.cli import app
+    from dkify.execution.worker import execute
+
+    # Load only the test fixture by absolute file; do not add the source checkout
+    # (or its src directory) to sys.path/PYTHONPATH.
+    fixture_path = args.repo_root.resolve() / 'tests/test_execution_worker.py'
+    spec = importlib.util.spec_from_file_location('standalone_acceptance_fixture', fixture_path)
+    assert spec and spec.loader, 'Controlled execution fixture is unavailable'
+    fixture = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fixture)
+
+    with tempfile.TemporaryDirectory(prefix='dkify-wheel-standalone-') as temporary, pytest.MonkeyPatch.context() as patch:
+        root = Path(temporary)
+        home = root / 'home'
+        home.mkdir()
+        patch.setenv('HOME', str(home))
+        patch.setenv('XDG_CONFIG_HOME', str(home / '.config'))
+        patch.setenv('XDG_DATA_HOME', str(home / '.local/share'))
+        patch.setenv('DK_CREDENTIALS', str(root / 'absent-credentials.json'))
+        patch.setenv('DK_CREDENTIAL_STORE', 'file')
+        patch.setenv('DK_TELEMETRY', '0')
+        patch.setenv('DKIFY_UPDATE_HOME', str(root / 'update-state'))
+        patch.setenv('GIT_ALLOW_PROTOCOL', 'file')
+        for key in tuple(os.environ):
+            if key.startswith(('DK_API_', 'DK_ORG_', 'DK_EXECUTION_', 'GOOSE_', 'ANTHROPIC_', 'OPENAI_', 'OPENROUTER_', 'NVIDIA_')) or key in ('DK_RELEASE_BASELINE', 'DK_AUTH_PROFILE', 'DK_PROFILE', 'DK_SUBJECT', 'PYTHONHOME', 'DK_FLEET_EXECUTION_CONTEXT'):
+                patch.delenv(key, raising=False)
+
+        attempts = root / 'network-attempts.log'
+        guard = root / 'python-network-guard'
+        guard.mkdir()
+        # The guard also applies to the real Python child used by the fake agent.
+        # Its only import path is this guard and the installed site-packages.
+        (guard / 'sitecustomize.py').write_text(
+            'import socket\nfrom pathlib import Path\n'
+            'def deny(*args, **kwargs):\n'
+            f'    with Path({str(attempts)!r}).open("a") as handle: handle.write("attempt\\n")\n'
+            '    raise RuntimeError("Network forbidden by standalone acceptance")\n'
+            'socket.socket.connect = deny\nsocket.socket.connect_ex = deny\nsocket.create_connection = deny\n'
+        )
+        patch.setenv('PYTHONPATH', os.pathsep.join([str(guard), *sorted(map(str, installed_roots))]))
+        patch.setenv('PYTHONSAFEPATH', '1')
+
+        def deny(*_args, **_kwargs):
+            with attempts.open('a') as handle:
+                handle.write('attempt\n')
+            raise RuntimeError('Network forbidden by standalone acceptance')
+
+        # Install the ban before scaffolding, not merely before execution.
+        patch.setattr(socket.socket, 'connect', deny)
+        patch.setattr(socket.socket, 'connect_ex', deny)
+        patch.setattr(socket, 'create_connection', deny)
+        scaffold = root / 'scaffold'
+        scaffold.mkdir()
+        patch.chdir(scaffold)
+        result = CliRunner().invoke(app, ['init', 'standalone', '--ai', 'goose', '--no-git',
+                                        '--no-interactive', '--distributor', 'off'])
+        assert result.exit_code == 0, result.output
+        assert (scaffold / '.goose/recipes/dk.specify.yaml').is_file()
+        project, request = fixture.execution_project.__wrapped__(root, patch)
+        result = execute(request, project)
+        assert result['outcome'] == 'done', result
+        assert result['gates'] == [{'name': 'greeting', 'exitCode': 0}], result
+        assert (project / 'greeting.txt').read_text() == 'hello'
+        assert not attempts.exists(), 'Standalone attempted a network connection'
+        for name, module in tuple(sys.modules.items()):
+            if name == 'dkify' or name.startswith('dkify.'):
+                location = getattr(module, '__file__', None)
+                assert not location or any(Path(location).resolve().is_relative_to(path) for path in installed_roots), name
+        report = {'schema': 'dk.standalone-acceptance.v1', 'installation': identity,
+                  'standalone': 'passed', 'scaffold': 'passed', 'gate': 'passed',
+                  'network_attempts': 0, 'network_denied_before_scaffold': True,
+                  'carbon_credentials': 'absent', 'package_import': 'installed-wheel',
+                  'execution': 'controlled local child process; no provider calls'}
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open('x') as handle:
+        handle.write(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report))
+
+
+if __name__ == '__main__':
+    main()

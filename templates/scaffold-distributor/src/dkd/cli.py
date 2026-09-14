@@ -31,7 +31,7 @@ from dkd.providers import nvidia as nvidia_provider
 from dkd.providers import openai as openai_provider
 from dkd.providers import openrouter as openrouter_provider
 from dkd.registry import RegistryError
-from dkd.router import RouteDecision, resolve, resolve_reviewer
+from dkd.router import RouteDecision, resolve, resolve_for_project, resolve_reviewer
 from dkd.tasks import Task, load_tasks_md
 
 app = typer.Typer(
@@ -138,6 +138,9 @@ def _cmd_route_task(
     json_out: bool,
     allow_self_review: bool,
 ) -> None:
+    from dkd.budget import Budget
+    from dkd.score import load_default_prices
+    budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     tasks_path, resolved_feature = _find_tasks_file(repo_root, feature)
     tasks = load_tasks_md(tasks_path, feature=resolved_feature)
     matches = [t for t in tasks if t.task_id == task_id]
@@ -160,26 +163,8 @@ def _cmd_route_task(
         raise typer.Exit(2)
     task = matches[0]
 
-    # Consult the leaderboard score table when routing.mode != static.
-    from collections.abc import Mapping
-    from typing import cast
-
-    from dkd.router import _ScoreLike
-
-    score_table: Mapping[tuple[str, str], _ScoreLike] | None = None
-    if config.routing.mode != "static":
-        from dkd.score import build_table, load_default_prices
-
-        runs_dir = repo_root / ".dk" / "telemetry" / "runs"
-        specs_dir = repo_root / ".dk" / "specs"
-        prices = load_default_prices(repo_root)
-        score_table = cast(
-            Mapping[tuple[str, str], _ScoreLike],
-            build_table(runs_dir, specs_dir, prices=prices),
-        )
-
     try:
-        impl = resolve(task, config, score_table=score_table)
+        impl = resolve_for_project(task, config, repo_root)
     except RegistryError as e:
         console.print(f"[red]routing error:[/red] {e}")
         raise typer.Exit(2) from e
@@ -362,17 +347,29 @@ def cmd_run(
         )
         raise typer.Exit(2)
 
+    from dkd.budget import Budget
+    from dkd.score import load_default_prices
+    budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     tasks_path, resolved_feature = _find_tasks_file(repo_root, feature)
-    if plan_first:
+    if not dry_run:
+        from dkify.pipeline.refinement import require_refinement
+        require_refinement(repo_root, resolved_feature)
+    classifications = []
+    if plan_first and not dry_run:
         from dkd.planner import plan_first as do_plan
 
         classifications, source = do_plan(
-            tasks_path, config, feature=resolved_feature, repo_root=repo_root
+            tasks_path, config, feature=resolved_feature, repo_root=repo_root, budget=budget, persist=False
         )
         console.print(
             f"[dim]plan-first ({source}): {sum(1 for c in classifications if c.would_modify)} markers[/dim]"
         )
     tasks = load_tasks_md(tasks_path, feature=resolved_feature)
+    if classifications:
+        from dataclasses import replace
+        recommendations = {c.task_id: c.proposed_alias for c in classifications}
+        tasks = [replace(t, model_recommendation=recommendations.get(t.task_id, t.model_recommendation))
+                 for t in tasks]
 
     if task_id is None:
         if not feature:
@@ -389,6 +386,7 @@ def cmd_run(
             allow_self_review=allow_self_review,
             no_commit=no_commit,
             dry_run=dry_run,
+            budget=budget,
         )
         return
 
@@ -400,7 +398,7 @@ def cmd_run(
     if model_override:
         task = _replace_marker(task, model_override)
 
-    impl = resolve(task, config)
+    impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(
         task, impl, config, allow_self_review=allow_self_review
     )
@@ -425,6 +423,7 @@ def cmd_run(
         allow_self_review=allow_self_review,
         do_commit=not no_commit,
         principles_path=repo_root / ".dk" / "memory" / "principles.md",
+        budget=budget,
     )
     n_attempts = len(esc.attempts)
     if esc.final.outcome == "done":
@@ -457,6 +456,7 @@ def _walk_feature(
     allow_self_review: bool,
     no_commit: bool,
     dry_run: bool,
+    budget=None,
 ) -> None:
     """Walk tasks.md respecting phase order and [P] markers.
 
@@ -470,7 +470,11 @@ def _walk_feature(
             f"[yellow]warn:[/yellow] --parallel={parallel} > policy.max_parallel="
             f"{config.policy.max_parallel}; capping at {capped}"
         )
-    waves = plan_waves(tasks, max_parallel=capped)
+    from dkify.pipeline.swarm import plan_waves as graph_waves
+    by_id = {t.task_id: t for t in tasks}
+    waves = [Wave(phase_label=by_id[ids[0]].phase_label,
+                  tasks=tuple(by_id[i] for i in ids), parallel=len(ids) > 1)
+             for ids in graph_waves(repo_root, feature=feature, max_workers=capped)]
     runs_dir = repo_root / ".dk" / "telemetry" / "runs"
     principles = repo_root / ".dk" / "memory" / "principles.md"
 
@@ -496,6 +500,7 @@ def _walk_feature(
                 principles=principles,
                 allow_self_review=allow_self_review,
                 no_commit=no_commit,
+                budget=budget,
             )
             if res.outcome != "done":
                 console.print(f"[red]wave halted on {t.task_id}: {res.outcome}[/red]")
@@ -510,6 +515,7 @@ def _walk_feature(
                 principles=principles,
                 allow_self_review=allow_self_review,
                 no_commit=no_commit,
+                budget=budget,
             )
             if any(r.outcome != "done" for r in results):
                 halted = True
@@ -536,8 +542,10 @@ def _run_one_inplace(
     principles: Path,
     allow_self_review: bool,
     no_commit: bool,
+    budget=None,
 ) -> ExecuteResult:
-    res = execute_task(
+    from dkd.escalation import run_with_escalation
+    res = run_with_escalation(
         task=task,
         config=config,
         repo_root=repo_root,
@@ -546,7 +554,9 @@ def _run_one_inplace(
         allow_self_review=allow_self_review,
         do_commit=not no_commit,
         principles_path=principles,
+        budget=budget,
     )
+    res = res.final
     sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
     console.print(f"  {sigil} {task.task_id} {res.outcome}  {res.commit_sha or ''}")
     return res
@@ -562,6 +572,7 @@ def _run_wave_parallel(
     principles: Path,
     allow_self_review: bool,
     no_commit: bool,
+    budget=None,
 ) -> list[ExecuteResult]:
     """Per-task git worktree + parallel execution + serialized merge-back."""
     from dkd.telemetry.schema import make_run_id
@@ -570,7 +581,8 @@ def _run_wave_parallel(
         run_id = make_run_id(task.task_id, "wt")  # placeholder; executor makes its own
         wt = create_worktree(repo_root, run_id=run_id)
         try:
-            res = execute_task(
+            from dkd.escalation import run_with_escalation
+            res = run_with_escalation(
                 task=task,
                 config=config,
                 repo_root=wt.path,
@@ -579,7 +591,10 @@ def _run_wave_parallel(
                 allow_self_review=allow_self_review,
                 do_commit=not no_commit,
                 principles_path=principles,
+                budget=budget,
+                gate_root=repo_root,
             )
+            res = res.final
             if res.outcome == "done" and res.commit_sha:
                 # Serialize merges so commits land in completion order.
                 with _MERGE_LOCK:
@@ -599,11 +614,11 @@ def _run_wave_parallel(
                             reviewer_decision=res.reviewer_decision,
                         )
             else:
-                # Non-done: discard the worktree without merging.
-                remove_worktree(repo_root, wt, force=True)
+                # Preserve deferred, failed and uncommitted work for recovery.
+                preserve_rejected(repo_root, wt, res.run_id)
             return res
         except Exception:
-            remove_worktree(repo_root, wt, force=True)
+            preserve_rejected(repo_root, wt, run_id)
             raise
 
     results: list[ExecuteResult] = []
@@ -641,11 +656,11 @@ def cmd_allocate(
     feature: Annotated[str, typer.Argument(help="Feature dir name under .dk/specs/")],
     dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
     force: Annotated[
-        bool, typer.Option("--force", help="Overwrite existing [model:...] markers"),
+        bool, typer.Option("--force", help="Refresh recommendations; explicit model pins stay unchanged"),
     ] = False,
     json_out: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Classify tasks and write [model:<alias>] markers (idempotent)."""
+    """Classify tasks and write tasks.routing.json recommendations (idempotent)."""
     from dkd.allocator import allocate_feature
 
     repo_root = _repo_root()
@@ -712,7 +727,7 @@ def cmd_allocate(
     if dry_run:
         console.print("[yellow](dry-run)[/yellow] no file changes")
     else:
-        console.print(f"[green]wrote {modified} markers[/green]")
+        console.print(f"[green]wrote {modified} recommendations[/green]")
 
 
 @app.command("bench")
@@ -738,6 +753,9 @@ def cmd_bench(
 
     repo_root = _repo_root()
     config = _load_config_and_env(repo_root)
+    from dkd.budget import Budget
+    from dkd.score import load_default_prices
+    budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     suite_dir = suite_path or (repo_root / ".dk" / "bench" / "cases")
     cases = load_suite(suite_dir)
     if suite_kind == "quick":
@@ -775,6 +793,7 @@ def cmd_bench(
                 config=config,
                 bench_root=bench_root,
                 runs_subdir=runs_subdir,
+                budget=budget,
             )
             console.print(f"        → {cell.outcome} ({cell.latency_s:.1f}s)")
             cells.append(cell)

@@ -45,46 +45,29 @@ def _sqlite_db(start: Path) -> Path | None:
     return None
 
 
-def _table_from_sqlite(start: Path) -> dict[tuple[str, str], ScoreRow]:
+def _table_from_sqlite(start: Path, since: datetime | None = None) -> dict[tuple[str, str], ScoreRow]:
+    """Only measured, dimensioned cases are evidence; catalog rows are not trials."""
     db = _sqlite_db(start)
     if db is None:
         return {}
     try:
-        con = sqlite3.connect(str(db))
-        con.row_factory = sqlite3.Row
-        rows = con.execute(
-            """
-            SELECT alias,
-                   COUNT(*) AS n,
-                   SUM(CASE WHEN outcome IN ('pass', 'done') THEN 1 ELSE 0 END) AS passes,
-                   AVG(latency_s) AS mean_latency_s,
-                   AVG(cost_usd) AS mean_cost_usd,
-                   MAX(reviewed_at) AS last_seen_at
-            FROM model_scores
-            GROUP BY alias
-            """
-        ).fetchall()
-        con.close()
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as con:
+            con.row_factory = sqlite3.Row
+            columns = {r[1] for r in con.execute("PRAGMA table_info(model_scores)")}
+            if "kind" not in columns:
+                return {}  # Legacy catalog checks have no task-kind evidence.
+            rows = con.execute(
+                "SELECT alias, kind, COUNT(*) n, "
+                "AVG(CASE WHEN outcome IN ('pass','done') THEN 1.0 ELSE 0 END) pass_rate, "
+                "AVG(latency_s) latency, AVG(cost_usd) cost, MAX(reviewed_at) last_seen "
+                "FROM model_scores WHERE kind IS NOT NULL AND kind != 'unknown' "
+                "AND outcome IN ('pass','done','fail','gate_failed','reviewer_rejected') "
+                "AND (? IS NULL OR julianday(reviewed_at) >= julianday(?)) GROUP BY alias, kind",
+                (since.isoformat() if since else None,) * 2).fetchall()
+        return {(r['alias'], r['kind']): ScoreRow(r['alias'], r['kind'], r['n'],
+                    r['pass_rate'], r['cost'], r['latency'] or 0.0, None, r['last_seen']) for r in rows}
     except sqlite3.OperationalError:
         return {}
-    table: dict[tuple[str, str], ScoreRow] = {}
-    for row in rows:
-        n = int(row["n"] or 0)
-        if n == 0:
-            continue
-        passes = int(row["passes"] or 0)
-        alias = str(row["alias"])
-        table[(alias, "code")] = ScoreRow(
-            alias=alias,
-            kind="code",
-            n=n,
-            pass_rate=passes / n,
-            mean_cost_usd=float(row["mean_cost_usd"]) if row["mean_cost_usd"] is not None else None,
-            mean_latency_s=float(row["mean_latency_s"] or 0.0),
-            mean_review_score=None,
-            last_seen_at=str(row["last_seen_at"] or ""),
-        )
-    return table
 
 
 def build_table(
@@ -95,9 +78,7 @@ def build_table(
     prices: dict[str, PriceRow] | None = None,
 ) -> dict[tuple[str, str], ScoreRow]:
     """Build the per-(alias, kind) score table from sqlite when present, else JSON runs."""
-    sqlite_table = _table_from_sqlite(runs_dir)
-    if sqlite_table:
-        return sqlite_table
+    sqlite_table = _table_from_sqlite(runs_dir, since)
     runs = load_runs(runs_dir)
     if since is not None:
         runs = [
@@ -114,7 +95,13 @@ def build_table(
     buckets: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for r in runs:
         alias = (r.get("model") or {}).get("alias") or "(unknown)"
-        kind = kind_for_task_id(str(r.get("task_id", "")), specs_dir)
+        kind = r.get("task_kind") or kind_for_task_id(str(r.get("task_id", "")), specs_dir / str(r.get("feature", "")))
+        if kind == "unknown" and r.get("feature"):
+            from dkd.tasks import load_tasks_md
+            try:
+                kind = next(t.kind for t in load_tasks_md(specs_dir / r["feature"] / "tasks.md", feature=r["feature"]) if t.task_id == r.get("task_id"))
+            except (OSError, StopIteration, ValueError):
+                pass
         buckets.setdefault((alias, kind), []).append(r)
 
     table: dict[tuple[str, str], ScoreRow] = {}
@@ -159,6 +146,9 @@ def build_table(
             ),
             last_seen_at=last_seen,
         )
+    # Keep observed execution cells authoritative; benchmarks fill missing cells.
+    for key, row in sqlite_table.items():
+        table.setdefault(key, row)
     return table
 
 

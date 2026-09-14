@@ -252,6 +252,7 @@ class HttpBackend:
     def enroll(self, project: MeshProject) -> MeshProject:
         body = {
             "tag": project.tag,
+            **({"repositoryId": project.repository_id} if project.repository_id else {}),
             "repoRemote": project.repo_remote,
             "repoPath": project.repo_path,
             "agents": list(project.agents),

@@ -2,7 +2,7 @@
 
     watch       findings, remembered across runs so each is reported once
     stability   is everything up RIGHT NOW — a verdict and an exit code
-    upgrade     keep the one globally-installed dkify current with GitHub
+    upgrade     activate the accepted stable global dkify wheel
 
 These lived as three shell scripts in `.dk/scripts/bash/` and were copied between
 machines by hand, which meant the machine most in need of a current watcher was the one
@@ -37,28 +37,26 @@ console = Console()
 
 _COLOUR = {"high": "red", "medium": "yellow", "low": "cyan", "info": "dim"}
 
-#: The default roster. `--repo name=path[=owner/repo]` overrides it entirely, so this is
-#: a convenience and never a constraint.
-_DEFAULT_REPOS: tuple[tuple[str, str, str], ...] = (
-    ("dk-mcp", "~/Code/dk-mcp", "data-kinetic/dk-mcp"),
-    ("dkify", "~/Code/dkify", "data-kinetic/dkify"),
-    ("dk-alchemy", "~/Code/dk-alchemy", "data-kinetic/dk-alchemy"),
-    ("carbon", "~/Code/data-kinetic-carbon-monorepo", "data-kinetic/data-kinetic-carbon-monorepo"),
-    ("dk-data", "~/Code/dk-data", "data-kinetic-research/dk-data"),
-    ("ship-it-2.0", "~/Code/ship-it-2.0", "data-kinetic/ship-it-2.0"),
-)
-
-
 def _roster(overrides: list[str] | None) -> list[tuple[str, Path, str]]:
+    from dkify.config import read_config
+    root = Path.cwd()
     if not overrides:
-        return [(n, Path(p).expanduser(), s) for n, p, s in _DEFAULT_REPOS]
-    roster: list[tuple[str, Path, str]] = []
+        config = read_config(root).get("fleet") or {}
+        configured = config.get("repos") or []
+        if not isinstance(configured, list):
+            raise typer.BadParameter("fleet.repos must be a list of name=path[=owner/repo] entries")
+        overrides = configured or [f"{fleet.project_name(root) or root.name}={root}"]
+    roster = []
     for item in overrides:
-        parts = item.split("=")
-        if len(parts) < 2:
-            raise typer.BadParameter(f"--repo wants name=path[=owner/repo], got {item!r}")
-        name, path = parts[0], Path(parts[1]).expanduser()
-        roster.append((name, path, parts[2] if len(parts) > 2 else ""))
+        if not isinstance(item, str):
+            raise typer.BadParameter("fleet.repos entries must be strings")
+        parts = item.split("=", 2)
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            raise typer.BadParameter("--repo wants name=path[=owner/repo]")
+        path = Path(parts[1]).expanduser()
+        if not path.is_absolute():
+            path = root / path
+        roster.append((parts[0], path.resolve(), parts[2] if len(parts) > 2 else ""))
     return roster
 
 
@@ -66,20 +64,30 @@ def _gather(repos: list[tuple[str, Path, str]], *, offline: bool, alerts: bool) 
     state = fleet.FleetState()
     from dkify.release_baseline import check
     state.baseline_check = check(Path.cwd(), offline=offline)
-    for name, path, slug in repos:
+    from concurrent.futures import ThreadPoolExecutor
+    def gather(entry):
+        name, path, slug = entry
         repo = fleet.gather_repo(name, path, slug, fetch=not offline)
         if repo.exists and alerts and not offline:
             repo.open_alert_issues = fleet.count_alert_issues(slug)
-        state.repos.append(repo)
-
-    dkify_repo = next((p for n, p, _ in repos if n == "dkify"), Path.home() / "Code/dkify")
+            if repo.open_alert_issues is None:
+                repo.errors = (*repo.errors, "GitHub alert census is unconfirmed")
+        return repo
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(repos)))) as pool:
+        state.repos = list(pool.map(gather, repos))
+    dkify_repo = next((p for n, p, _ in repos if n == "dkify"), None)
     state.dkify_repo = dkify_repo
-    if (dkify_repo / ".git").is_dir():
-        behind = fleet._git(dkify_repo, "rev-list", "--count", "HEAD..origin/main")
-        state.dkify_checkout_behind = int(behind) if behind.isdigit() else 0
+    if dkify_repo:
+        observed = next(r for r in state.repos if r.path == dkify_repo)
+        state.dkify_checkout_behind = observed.behind_main or 0
         state.dkify_install_drift = fleet.installed_package_drift(dkify_repo)
-
-    state.project_claims = fleet.find_project_claims(Path.home() / "Code")
+    claims = {}
+    for _, path, _ in repos:
+        name = fleet.project_name(path)
+        mode, _, read_only = fleet.read_mesh_config(path)
+        if name and mode not in (None, "off") and not read_only:
+            claims.setdefault(name, []).append(str(path / ".dk/config.yaml"))
+    state.project_claims = {name: tuple(paths) for name, paths in claims.items()}
 
     profile = fleet.load_profile()
     if profile:
@@ -101,6 +109,7 @@ def cmd_watch(
     offline: bool = typer.Option(False, "--offline", help="No network: skip fetch and probes."),
     no_alerts: bool = typer.Option(False, "--no-alerts", help="Skip the GitHub issue census."),
     list_detectors: bool = typer.Option(False, "--list", help="Print detector names and exit."),
+    repo: list[str] = typer.Option(None, "--repo", help="name=path[=owner/repo]; repeatable."),
 ) -> None:
     """What did we learn that is worth fixing?
 
@@ -114,7 +123,7 @@ def cmd_watch(
 
     names = [n.strip() for n in only.split(",")] if only else None
     path = ledger or Path.home() / ".dk" / "watch" / "findings.tsv"
-    state = _gather(_roster(None), offline=offline, alerts=not no_alerts)
+    state = _gather(_roster(repo), offline=offline, alerts=not no_alerts)
     try:
         findings = fleet.run_detectors(state, names)
     except fleet.FleetError as exc:
@@ -124,11 +133,12 @@ def cmd_watch(
     book = fleet.Ledger(path)
     now = fleet.utc_now()
     console.print(f"\n  [bold]fleet watch[/bold] [dim]{now}[/dim]\n")
+    changed = book.observe(findings, now, scope=names or sorted(fleet.DETECTORS))
     new = 0
     for finding in findings:
         colour = _COLOUR[finding.severity]
         seen = book.first_seen(finding.slug)
-        if seen:
+        if seen and finding.slug not in changed:
             console.print(f"  [{colour}]{finding.severity:<6}[/{colour}] {finding.repo:<12} {finding.title}")
             console.print(f"         [dim](known since {seen})[/dim]")
         else:
@@ -145,6 +155,7 @@ def cmd_watch(
 @fleet_app.command("stability")
 def cmd_stability(
     offline: bool = typer.Option(False, "--offline", help="No network: local checks only."),
+    repo: list[str] = typer.Option(None, "--repo", help="name=path[=owner/repo]; repeatable."),
 ) -> None:
     """Is everything up right now? Exits 0 only when it is.
 
@@ -161,24 +172,16 @@ def cmd_stability(
             failures.append(label)
 
     console.print("\n  [bold]local repos[/bold]")
-    for name, path, _slug in _roster(None):
-        repo = fleet.gather_repo(name, path, fetch=not offline)
-        if not repo.exists:
-            line(name, "no checkout", True)
-            continue
-        detail = f"{repo.branch}, {len(repo.dirty)} edited"
-        line(name, detail, repo.behind_main == 0)
+    state = _gather(_roster(repo), offline=offline, alerts=False)
+    for observed in state.repos:
+        detail = "; ".join(observed.errors) if observed.errors else f"{observed.branch}, {len(observed.dirty)} edited"
+        line(observed.name, f"{detail} (observed {observed.observed_at})", observed.exists and not observed.errors and observed.behind_main == 0)
 
-    profile = fleet.load_profile()
-    if profile and not offline:
+    if state.hosted_probe:
         console.print("\n  [bold]hosted mesh[/bold]")
-        probes = fleet.probe_hosted_mesh(
-            profile.get("api_base", ""), profile.get("org_id", ""), profile.get("token", "")
-        )
-        for path, status in sorted(probes.items()):
+        for path, status in sorted(state.hosted_probe.items()):
             line(f"GET mesh/{path.split('?')[0]}", str(status), status == 200)
-        depth, _ = fleet.queue_depth(profile.get("org_id", ""))
-        line("mesh queue", f"{depth} pending", depth == 0)
+        line("mesh queue", f"{state.queue_depth} pending", state.queue_depth == 0)
 
     console.print("")
     if failures:
@@ -189,66 +192,74 @@ def cmd_stability(
 
 @fleet_app.command("upgrade")
 def cmd_upgrade(
-    check: bool = typer.Option(False, "--check", help="Report drift; change nothing."),
-    repo: Path = typer.Option(None, "--repo", help="The dkify checkout to install from."),
+    check: bool = typer.Option(False, "--check", help="Preview without installing or writing."),
+    repo: Path = typer.Option(None, "--repo", help="Read baseline configuration here; never install checkout source."),
+    manifest: str = typer.Option(None, "--manifest", help="Explicit accepted baseline file or HTTPS URL."),
+    extra: list[str] = typer.Option(None, "--extra", help="Installation extras; default preserves prior extras or runtime."),
 ) -> None:
-    """Keep the one globally-installed dkify current with GitHub.
-
-    `dkify --version` cannot answer this. It reads pyproject, which moves on a release
-    and not a commit — the installed build reported v2.0.1 while missing the User-Agent
-    pin, `secrets.py`, and `mesh migrate` entirely. So this compares commits and content.
-
-    It refuses to pull over a dirty tree or a non-main branch: another session's
-    uncommitted work is worth more than a version bump. A blocked upgrade is reported,
-    not forced.
-    """
-    source = (repo or Path.home() / "Code" / "dkify").expanduser()
-    if not (source / ".git").is_dir():
-        console.print(f"[red]No dkify checkout at {source}[/red]")
-        raise typer.Exit(2)
-
-    fleet._git(source, "fetch", "-q", "origin")
-    branch = fleet._git(source, "rev-parse", "--abbrev-ref", "HEAD")
-    dirty = [l for l in fleet._git_raw(source, "status", "--porcelain").splitlines() if l and not l.startswith("?? ")]
-    behind_raw = fleet._git(source, "rev-list", "--count", "HEAD..origin/main")
-    behind = int(behind_raw) if behind_raw.isdigit() else 0
-    console.print(f"  checkout   {branch} @ {fleet._git(source, 'rev-parse', '--short', 'HEAD')}, behind origin/main by {behind}")
-
-    if behind:
-        if branch != "main":
-            console.print(f"  [yellow]not pulling: on {branch!r}, not main — another session may own this checkout[/yellow]")
-        elif dirty:
-            console.print(f"  [yellow]not pulling: {len(dirty)} uncommitted change(s) — refusing to touch someone's work[/yellow]")
-        elif check:
-            console.print(f"  would pull {behind} commit(s) [dim](--check)[/dim]")
-        else:
-            fleet._git(source, "pull", "-q", "--ff-only", "origin", "main")
-            console.print(f"  [green]pulled[/green] {behind} commit(s)")
-
-    drift = fleet.installed_package_drift(source)
-    if drift is None:
-        console.print("  installed   [yellow]could not be compared (no uv tool install found)[/yellow]")
-        raise typer.Exit(0)
-    if not drift:
-        console.print("  installed   [green]current with the checkout[/green]")
-        raise typer.Exit(0)
-
-    if check:
-        console.print(f"  installed   [red]BEHIND[/red] — {drift} file(s) differ [dim](--check, not upgrading)[/dim]")
-        raise typer.Exit(1)
-    console.print(f"  installed   [red]BEHIND[/red] — {drift} file(s) differ; reinstalling")
+    """Stage, verify and atomically activate the accepted stable wheel."""
+    from dkify import updater, release_baseline
     try:
-        done = subprocess.run(
-            ["uv", "tool", "install", str(source), "--force"],
-            capture_output=True, text=True, timeout=600, check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        console.print(f"  [red]reinstall failed: {exc}[/red]")
+        root = (repo or Path.cwd()).expanduser().resolve()
+        location = manifest or release_baseline.configured_manifest(root)
+        if not manifest and location and "://" not in location and not Path(location).expanduser().is_absolute():
+            location = str(root / location)
+        accepted = release_baseline.load(location)
+        report = updater.update(accepted, check=check, extras=extra)
+        console.print_json(data=report)
+        if check and report["status"] != "current":
+            raise typer.Exit(1)
+    except updater.UpdateDeferred as exc:
+        console.print_json(data={"status": "deferred", "reason": str(exc)})
+    except (updater.UpdateError, release_baseline.BaselineError, OSError, ValueError):
+        console.print("[red]Accepted update could not be completed. Check the manifest, artifact and installation state.[/red]")
         raise typer.Exit(1)
-    if done.returncode != 0:
-        console.print(f"  [red]reinstall failed[/red] — run: uv tool install {source} --force")
+
+
+@fleet_app.command("prepare-artifact")
+def cmd_prepare_artifact(manifest: str = typer.Option(..., "--manifest"),
+                         wheel: Path = typer.Option(..., "--wheel"),
+                         output: Path = typer.Option(None, "--output"),
+                         url: str = typer.Option(None, "--url", help="Optional final HTTPS wheel location.")) -> None:
+    """Attach a verified wheel to an already certified baseline, without changing acceptance."""
+    from dkify import updater, release_baseline
+    import json
+    try:
+        enriched = updater.prepare_artifact(release_baseline.load(manifest), wheel, url=url)
+        if output:
+            # Refuse overwriting the operator's accepted source or any existing artifact.
+            with output.open("x") as handle:
+                handle.write(json.dumps(enriched, indent=2) + "\n")
+        else:
+            console.print_json(data=enriched)
+    except (updater.UpdateError, release_baseline.BaselineError, OSError, ValueError):
+        console.print("Artifact preparation failed; check provenance, baseline and output path")
         raise typer.Exit(1)
-    console.print("  [green]reinstalled[/green]")
+
+
+@fleet_app.command("rollback")
+def cmd_rollback() -> None:
+    """Restore the previous global installation without changing repositories."""
+    from dkify import updater
+    try:
+        console.print_json(data=updater.rollback())
+    except (updater.UpdateError, OSError) as exc:
+        console.print(str(exc))
+        raise typer.Exit(1)
+
+
+@fleet_app.command("schedule")
+def cmd_schedule(manifest: str = typer.Option(..., "--manifest"),
+                 enable: bool = typer.Option(False, "--enable"),
+                 disable: bool = typer.Option(False, "--disable")) -> None:
+    """Preview an opt-in daily updater, or explicitly enable/disable it."""
+    from dkify.update_schedule import configure
+    from dkify.updater import UpdateError
+    try:
+        console.print_json(data=configure(manifest, enable=enable, disable=disable))
+    except (UpdateError, OSError, subprocess.SubprocessError) as exc:
+        console.print(str(exc))
+        raise typer.Exit(1)
 
 
 @fleet_app.command("snapshot")

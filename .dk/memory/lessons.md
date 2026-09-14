@@ -213,3 +213,23 @@ registry digest after pushing the already scanned image.
 A deferred task included an earlier local telemetry configuration edit because `diff HEAD` was treated as task ownership. Preserve both tracked dirty and untracked preexisting state, including staging. Diff inspection must be read-only; scoped commits must exclude unrelated staged files. If execution changes a preexisting dirty path, preserve the conflict for explicit reconciliation. Detached workers must use the current interpreter, not a potentially older `dkify` on PATH.
 
 **Tags**: git, runtime, ownership, rollback, telemetry, NOLOG
+
+## 2026-09-12 — Shared execution must include the process and ledger boundaries
+
+**Context**: Unifying direct-provider execution with native agent phases and task gates.
+**What happened**: The first adapter lost typed budget failures, ignored requested timeouts, and could import a repository module instead of the invoking engine.
+**Root cause**: In-process mocks did not exercise interpreter ABI, import precedence, result-file synchronization, or durable parent ancestry.
+**Lesson**: Test real child processes with fake provider calls; pin the invoking engine before repository paths, validate ABI, propagate typed result files, and resolve shared budgets through the authoritative ledger.
+**Tags**: runtime, subprocess, imports, budget, ledger, regression
+
+## 2026-09-14 — Release suites need isolated filesystem and credential assumptions
+
+The full reconciliation suite encountered a preexisting `/tmp/.git` marker and exhausted
+`/tmp`'s inode quota while repeatedly scaffolding projects. Negative root-discovery tests
+must hide external ancestor markers, and broad scaffold suites should use a dedicated
+`TMPDIR`/`--basetemp` on storage with sufficient inodes. Telemetry queue unit tests must
+stub credential identity rather than discovering the developer's OS keyring. Actual Goose
+rendering also caught carriage-return and Unicode YAML separators escaping literal-block
+instructions; quote and escape every dynamic scalar, not only the prompt.
+
+Tags: tests, filesystem, credentials, Goose, NOLOG

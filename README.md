@@ -18,91 +18,17 @@ ledger, and a dependency graph that knows which tasks can safely run at once.
 ## Install
 
 ```bash
-# from a clone
-git clone https://github.com/data-kinetic/dkify && cd dkify && ./install.sh
-
-# or piped
-curl -fsSL -H "Authorization: Bearer $(gh auth token)" \
-  https://raw.githubusercontent.com/data-kinetic/dkify/main/install.sh | bash
+# Pilot: explicitly download and checksum-verify the named release wheel.
+gh release download v2.2.0rc1 --repo data-kinetic/dkify
+sha256sum --check SHA256SUMS
+uv tool install ./dkify-2.2.0rc1-py3-none-any.whl
 ```
 
-The `Authorization` header is not optional: `data-kinetic/dkify` is an **internal**
-repository, and an anonymous request returns **404** — which reads as "no such repository"
-rather than "you are not authenticated".
-
-Prefers `uv`, falls back to `pipx`, then `pip`. Needs **Python 3.11+**.
-See [docs/user-guide/install.md](docs/user-guide/install.md) for pinning a version, forks, and ssh.
-
-### Upgrading an existing install
-
-**The same command upgrades.** There is no separate upgrade path: `install.sh` runs
-`uv tool install --force`, which handles a fresh install and a reinstall identically.
-The `pipx` path uninstalls first, because `pipx install` has no `--force`.
-
-```bash
-curl -fsSL -H "Authorization: Bearer $(gh auth token)" \
-  https://raw.githubusercontent.com/data-kinetic/dkify/main/install.sh | bash
-
-dkify --version          # confirm you are on the build you just installed
-```
-
-**If the version does not change, you have a shadowing install.** `uv` and `pipx` drop
-the executable in `~/.local/bin`, but an earlier `PATH` entry holding another `dkify` —
-typically a stale editable `pip install -e .` in a pyenv or conda env — wins silently, so
-you keep running a different build. `install.sh` detects this and warns, listing every
-`dkify` on `PATH`. To resolve it, fix `PATH` order or remove the stale copy:
-
-```bash
-type -ap dkify           # every dkify on PATH; the first one wins
-pip uninstall dkify      # if the stale one is an editable install
-```
-
-Upgrading the tool changes nothing inside your projects. Each project converges
-separately:
-
-```bash
-cd your-repo
-dkify upgrade --check    # report only; exits non-zero if anything is pending
-dkify upgrade            # apply
-dkify doctor             # will this run here, from this clone?
-```
-
-`upgrade` is **non-destructive by default** — it refuses to overwrite a file you have
-edited. `--diff` shows what conflicts, `--force` takes dkify's version after copying
-yours to `.dk/.upgrade-backup/`, and `--packs` also refreshes installed packs.
-
-**A project from before dkify 1.0 needs `migrate`, not `upgrade`.** `upgrade` assumes a
-dkify-shaped project; a dk-cli-era one (`.dk/config.yaml` with `version: 0.x`, no
-`.dk/manifest.json`) is not. Check first — it writes nothing:
-
-```bash
-dkify migrate --from dk-cli --check
-dkify migrate --from dk-cli
-```
-
-**A project with no manifest** — dkify-shaped but predating manifests — needs a baseline
-before `upgrade` can reason about drift. `--adopt` records one and writes no files; run it
-once, commit `.dk/manifest.json`, then upgrade normally:
-
-```bash
-dkify upgrade --adopt
-git add .dk/manifest.json && git commit -m "chore: adopt dkify manifest"
-dkify upgrade --check
-```
-
-### Reinitialising a project
-
-`dkify init` refuses to run over an existing `.dk/` unless you say so. `--force`
-overwrites it:
-
-```bash
-dkify init your-project --ai claude,codex --profile dev --force
-```
-
-**Reach for `upgrade` first.** `--force` on `init` discards project state that `upgrade`
-would have preserved, and the cases where you want it are narrow: a `.dk/` tree too
-damaged to converge, or a deliberate reset to a different agent set or profile. Committing
-first is the difference between a reset and a loss.
+For accepted stable installation, set `DKIFY_MANIFEST=/path/to/accepted.json`
+and run the reviewed `install.sh`. Installation verifies immutable artifacts;
+it never falls back to moving GitHub main. A pilot is not a certified stable release.
+See [installation](docs/user-guide/install.md), [connected/local worker modes](docs/user-guide/local-worker.md),
+and [2.2 release evidence](docs/releases-2.2.md).
 
 ## Quickstart
 

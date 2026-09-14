@@ -1,0 +1,86 @@
+"""Direct-provider invocation under dkify's verified lifecycle. [NOLOG]
+
+This adapter never commits, rolls back, ticks tasks, or runs gates.
+"""
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from dkd.agent.loop import LoopConfig, LoopHalt, assemble_user_prompt, run_loop
+from dkd.agent.prompts import system_prompt
+from dkd.agent.tools import ToolContext
+from dkd.telemetry.recorder import open_recorder
+from dkd.verify.reviewer import review
+
+
+class ProviderInvocation:
+    def __init__(self, config, task, budget, impl_decision, reviewer_decision, prior_attempts=()):
+        self.config, self.task, self.budget = config, task, budget
+        self.impl_decision, self.reviewer_decision = impl_decision, reviewer_decision
+        self.prior_attempts = prior_attempts
+        self.last_run = None
+        self.verdict = None
+
+    def __call__(self, agent, command, *, project_root, **kwargs):
+        from dkify.ledger import Run, TokenUsage, make_run_id, utc_now
+        from dkify.runtime.invoke import Completed
+        from dkify.runtime.result import Result, read_result
+        from dkd.agent.executor import _client_for, _diff_since
+        root = Path(project_root)
+        is_review = command == 'dk.review' and not kwargs.get('raw_prompt')
+        decision = self.reviewer_decision if is_review else self.impl_decision
+        model = self.config.registry.get(decision.alias)
+        rid = kwargs.get('run_id') or make_run_id(command, agent)
+        run = Run(run_id=rid, command=command, agent=agent, model_alias=model.alias,
+                  model_id=model.id, started_at=utc_now(), parent_run_id=kwargs.get('parent_run_id'))
+        result = Result(run_id=rid, command=command)
+        result_path = root / '.dk/runs' / rid / 'result.json'
+        result_path.parent.mkdir(parents=True, exist_ok=True)
+        client = None
+        try:
+            client = self.budget.client(_client_for(self.config, model.provider), model)
+            if is_review:
+                body = kwargs.get('body', '')
+                context = json.loads(body.split('\n\nTask context:\n', 1)[1])
+                self.verdict = review(client, reviewer_model=model,
+                    prompt=body + '\nObserved task-owned diff:\n' + _diff_since(root, context['base_revision'], context['files']))
+                result = Result(run_id=rid, command=command, ok=True, outcome='done',
+                                payload={k:v for k,v in asdict(self.verdict).items()
+                                         if k in ('score','approved','blockers','nits')}, channel='file')
+            elif command == 'dk.implement' or kwargs.get('body'):
+                prompt = assemble_user_prompt(kwargs.get("body") or self.task.description, repo_root=root,
+                                              prior_attempts=self.prior_attempts)
+                prompt += ('\nDo not commit or tick tasks. Before the completion sentinel, write '
+                           f'{result_path} as JSON with schema="dk.result.v1", ok boolean, '
+                           'outcome="done" or "blocked", summary string, blockers string array. '
+                           'Report blocked work honestly; never infer success from partial work.')
+                with open_recorder(root / '.dk/telemetry/runs', rid) as recorder:
+                    lr = run_loop(client=client, model=model,
+                        system_prompt=system_prompt(self.task, principles_path=root/'.dk/memory/principles.md'),
+                        user_prompt=prompt, tool_ctx=ToolContext(repo_root=root, sandbox=self.config.sandbox),
+                        recorder=recorder, config=LoopConfig(timeout_s=self.config.policy.per_task_timeout_s,
+                            stuck_loop_streak_threshold=self.config.policy.stuck_loop_streak_threshold))
+                result = read_result(result_path, lr.final_message, run_id=rid, command=command)
+                run.tokens = TokenUsage(prompt=lr.tokens.prompt, completion=lr.tokens.completion, thinking=lr.tokens.thinking)
+                run.turns = lr.turns
+            else:
+                raise ValueError(f'Unsupported provider command: {command}')
+            run.outcome = result.outcome
+            run.blockers = result.blockers
+        except LoopHalt as exc:
+            run.outcome, run.error = exc.outcome, str(exc)
+            result = Result(run_id=rid, command=command, ok=False, outcome=exc.outcome,
+                            summary=f"Provider execution stopped: {exc.outcome}", channel="file")
+        except Exception as exc:
+            run.outcome, run.error = 'model_error', type(exc).__name__
+            result = Result(run_id=rid, command=command, ok=False, outcome='model_error',
+                            summary='Provider execution failed', channel='file')
+        if client is not None:
+            run.cost_actual_usd = client.accounting.cost_usd if client.accounting.complete else None
+            run.cost_estimate_usd = client.accounting.cost_usd if not client.accounting.complete else None
+        run.ended_at = utc_now()
+        run.result = asdict(result)
+        result_path.write_text(result.to_json())
+        if not is_review:
+            self.last_run = run
+        return Completed(run=run, result=result, argv=[])

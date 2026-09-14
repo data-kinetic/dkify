@@ -75,6 +75,7 @@ class MeshProject:
     tag: str = DEFAULT_TAG
     #: The portable identity. `repo_path` is machine-specific and advisory — the same
     #: project sits at a different path on every developer's laptop.
+    repository_id: str | None = None
     repo_remote: str | None = None
     repo_path: str | None = None
     agents: tuple[str, ...] = ()
@@ -85,6 +86,7 @@ class MeshProject:
         return {
             "name": self.name,
             "tag": self.tag,
+            "repository_id": self.repository_id,
             "repo_remote": self.repo_remote,
             "repo_path": self.repo_path,
             "agents": list(self.agents),
@@ -97,6 +99,7 @@ class MeshProject:
         return cls(
             name=str(data.get("name", "")),
             tag=str(data.get("tag") or DEFAULT_TAG),
+            repository_id=data.get("repository_id") or data.get("repositoryId"),
             repo_remote=data.get("repo_remote") or data.get("repoRemote"),
             repo_path=data.get("repo_path") or data.get("repoPath") or data.get("path"),
             agents=tuple(data.get("agents") or ()),

@@ -1,4 +1,4 @@
-"""Planning-time model allocator. Classifies tasks and writes [model:<alias>] markers.
+"""Planning-time model allocator. Classifies tasks and stores separate recommendations.
 
 Reads `tasks.md`, runs the kind/complexity/risk classifier per data-model.md,
 applies the rule table from `distributor.yaml > allocator.rules` (first-match
@@ -189,71 +189,36 @@ def classify(
 # --- writer side ---
 
 
-# Match a task row (mirrors the parser's _TASK_RE), with the id and the rest
-# of the line captured so we can splice the marker in.
-_TASK_LINE_RE = re.compile(
-    r"^(?P<prefix>-\s+\[(?:[ xX])\]\s+)(?P<id>T\d+)(?P<rest>.*)$"
-)
-
-
-def _insert_marker_into_line(line: str, alias: str) -> str:
-    """Insert `[model:<alias>]` after the task id, before any other markers.
-
-    Preserves trailing whitespace / line endings exactly.
-    """
-    m = _TASK_LINE_RE.match(line.rstrip("\r\n"))
-    if not m:
-        return line  # Not a task row — leave unchanged.
-    prefix, task_id, rest = m.group("prefix"), m.group("id"), m.group("rest")
-    # Reconstruct: <prefix><id> [model:<alias>]<rest>
-    eol = line[len(line.rstrip("\r\n")) :]
-    return f"{prefix}{task_id} [model:{alias}]{rest}{eol}"
-
-
 def write_markers(
     tasks_path: Path,
     classifications: list[Classification],
     *,
     force: bool = False,
 ) -> int:
-    """Rewrite `tasks_path` in place, inserting [model:<alias>] markers on
-    rows whose Classification.would_modify is True (or force=True for any
-    that have a proposed_alias). Returns the number of rows modified.
-
-    Uses byte-level read/write to preserve original line endings (CRLF, etc.).
-    """
-    by_id: dict[str, Classification] = {c.task_id: c for c in classifications}
-    raw_bytes = tasks_path.read_bytes()
-    text = raw_bytes.decode("utf-8")
-    # Split keeping line endings so we can reassemble byte-identical output.
-    out_lines: list[str] = []
-    modified = 0
-    for raw_line in text.splitlines(keepends=True):
-        m = _TASK_LINE_RE.match(raw_line.rstrip("\r\n"))
-        if not m:
-            out_lines.append(raw_line)
-            continue
-        task_id = m.group("id")
-        cls = by_id.get(task_id)
-        if cls is None or cls.proposed_alias is None:
-            out_lines.append(raw_line)
-            continue
-        # Skip rows that already carry a marker unless force=True.
-        if cls.existing_marker is not None and not force:
-            out_lines.append(raw_line)
-            continue
-        # If forcing on a row with an existing marker, strip the old one first.
-        new_line = raw_line
-        if cls.existing_marker is not None and force:
-            new_line = re.sub(
-                r"\s*\[model:" + re.escape(cls.existing_marker) + r"\]",
-                "",
-                new_line,
-                count=1,
-            )
-        out_lines.append(_insert_marker_into_line(new_line, cls.proposed_alias))
-        modified += 1
-    tasks_path.write_bytes("".join(out_lines).encode("utf-8"))
+    """Persist recommendations separately; explicit task pins remain untouched. [NOLOG]"""
+    import hashlib
+    import json
+    from dkd.tasks import recommendation_path
+    digest = hashlib.sha256(tasks_path.read_bytes()).hexdigest()
+    path = recommendation_path(tasks_path)
+    old = {}
+    if path.exists():
+        try:
+            saved = json.loads(path.read_text())
+            if saved.get("tasks_sha256") == digest:
+                old = saved.get("recommendations", {})
+        except (ValueError, OSError):
+            pass
+    recommendations = {c.task_id: c.proposed_alias for c in classifications
+                       if c.proposed_alias is not None and c.existing_marker is None}
+    modified = sum(old.get(k) != v for k, v in recommendations.items())
+    payload = {"schema": "dk.routing.recommendations.v1", "tasks_sha256": digest,
+               "recommendations": recommendations}
+    encoded = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    if not path.exists() or path.read_text() != encoded:
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(encoded)
+        temporary.replace(path)
     return modified
 
 
@@ -270,7 +235,7 @@ def allocate_feature(
     """
     text = tasks_path.read_bytes().decode("utf-8")
     tasks = parse_tasks_md(text, feature=feature)
-    classifications = [classify(t, config) for t in tasks]
+    classifications = [classify(t, config) for t in tasks if not t.done]
     if dry_run:
         return classifications, 0
     n = write_markers(tasks_path, classifications, force=force)

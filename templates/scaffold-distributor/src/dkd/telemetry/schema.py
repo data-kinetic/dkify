@@ -92,6 +92,7 @@ class Run:
     # 002-allocator: escalation linkage. Defaults keep 001 records valid.
     escalation_attempt: int = 0  # 0 = first/only attempt; 1+ = retry
     superseded_by: str | None = None  # run_id of the next attempt, if any
+    task_kind: str | None = None
 
     def to_json_dict(self) -> dict[str, Any]:
         d = asdict(self)

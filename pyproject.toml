@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dkify"
-version = "2.1.0"
+version = "2.2.0rc1"
 description = "The spec-driven delivery harness for multi-agent codebases"
 readme = "README.md"
 license = "MIT"
@@ -18,6 +18,7 @@ dependencies = [
     "rich>=13.0",
     "rfc8785>=0.1.4,<0.2",
     "keyring>=25,<26",
+    "packaging>=24",
 ]
 
 [project.urls]
@@ -73,6 +74,7 @@ artifacts = ["src/dkify/_build.json"]
 "src/dkify/store/schema.sql" = "dkify/store/schema.sql"
 
 [tool.hatch.build.targets.sdist]
+artifacts = ["src/dkify/_build.json"]
 include = [
     "src/dkify/**",
     "templates/**",
@@ -80,6 +82,10 @@ include = [
     "tests/**",
     "README.md",
     "LICENSE",
+    "scripts/**",
+    "deploy/**",
+    "install.sh",
+    ".dockerignore",
 ]
 
 [tool.pytest.ini_options]

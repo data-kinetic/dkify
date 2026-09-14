@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -15,12 +16,11 @@ from dkd.allocator import (
 )
 from dkd.config import DistributorConfig
 from dkd.tasks import Task
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from tests._config import CONFIG_PATH
 
 
 def _config_with_rules(rules: list[dict]) -> DistributorConfig:
-    raw = yaml.safe_load((REPO_ROOT / ".dk" / "distributor.yaml").read_text())
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
     raw["allocator"] = {"rules": rules, "min_description_chars": 8, "fallback_chars": 20}
     return DistributorConfig.from_dict(raw)
 
@@ -142,10 +142,8 @@ def test_write_markers_only_unmarked(tmp_path: Path) -> None:
     _, modified = allocate_feature(p, cfg, feature="x")
     assert modified == 2  # T010 and T012 written; T011 preserved
     out = p.read_text(encoding="utf-8")
-    # T010 and T012 got [model:deepseek-flash]; T011 still has its qwen marker.
-    assert "T010 [model:deepseek-flash]" in out
-    assert "T011 [P] [model:qwen-coder-480b]" in out
-    assert "T012 [model:deepseek-flash]" in out
+    assert out == SAMPLE_TASKS
+    assert json.loads(p.with_name("tasks.routing.json").read_text())["recommendations"] == {"T010": "deepseek-flash", "T012": "deepseek-flash"}
 
 
 def test_write_markers_idempotent(tmp_path: Path) -> None:
@@ -159,15 +157,14 @@ def test_write_markers_idempotent(tmp_path: Path) -> None:
     assert first == second  # byte-identical second run
 
 
-def test_force_overwrites_existing(tmp_path: Path) -> None:
+def test_force_preserves_explicit_pins(tmp_path: Path) -> None:
     cfg = _config_with_rules([{"when": {}, "alias": "deepseek-pro"}])
     p = tmp_path / "tasks.md"
     p.write_text(SAMPLE_TASKS, encoding="utf-8")
     _, modified = allocate_feature(p, cfg, feature="x", force=True)
-    assert modified == 3  # all three rewritten
-    out = p.read_text(encoding="utf-8")
-    assert "qwen-coder-480b" not in out  # old marker stripped
-    assert out.count("[model:deepseek-pro]") == 3
+    assert modified == 2
+    assert p.read_text() == SAMPLE_TASKS
+    assert json.loads(p.with_name("tasks.routing.json").read_text())["recommendations"] == {"T010": "deepseek-pro", "T012": "deepseek-pro"}
 
 
 def test_dry_run_makes_no_changes(tmp_path: Path) -> None:

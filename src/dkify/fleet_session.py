@@ -77,6 +77,7 @@ class ManagedSession:
         self._stop, self._lock = threading.Event(), threading.Lock()
         self._thread = None
         self._finished = False
+        self._installation_lease = None
 
     def _call(self, path, body):
         status, response = _request(self.profile, self.org_id, self.api_base, "POST", "fleet/" + path, body=body)
@@ -147,6 +148,17 @@ class ManagedSession:
             self._safe_heartbeat("running")
 
     def __enter__(self):
+        from dkify.updater import installation_lock
+        self._installation_lease = installation_lock(shared=True)
+        self._installation_lease.__enter__()
+        try:
+            return self._start()
+        except BaseException:
+            self._installation_lease.__exit__(*sys.exc_info())
+            self._installation_lease = None
+            raise
+
+    def _start(self):
         if not self.session_id:
             self.register()
         self._safe_heartbeat("running")
@@ -164,6 +176,9 @@ class ManagedSession:
         if self._thread:
             self._thread.join(timeout=11)
         self._safe_heartbeat(state)
+        if self._installation_lease is not None:
+            self._installation_lease.__exit__(None, None, None)
+            self._installation_lease = None
 
     def __exit__(self, typ, value, traceback):
         self.finish("cancelled" if typ and issubclass(typ, KeyboardInterrupt) else "failed" if typ else "completed")

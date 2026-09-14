@@ -22,3 +22,23 @@ versions and nonzero digests, compatible contracts, immutable source/image metad
 and passing evidence for all mandatory acceptance scenarios. Candidate manifests
 remain unconfirmed. Manifest validation alone does not establish a deployment or
 live provider verification.
+
+## Stable updates and repository proposals
+
+Global updates additionally require a valid stable dkify package version.
+Prerelease and development versions are rejected even when the manifest is
+certified; stable postreleases remain supported.
+
+Use `dkify upgrades scan /path/to/repository --manifest accepted.json --json`
+from the accepted installation to bind a repository proposal to that release.
+The command verifies installed version, commit, and clean provenance before
+reading repository drift, and refuses custom `DK_TEMPLATES_DIR` overrides.
+A mismatch reports an error and produces no proposals: run the command with the
+accepted installed interpreter instead. HTTPS manifest locations require a
+network read; neither local nor remote binding installs anything or modifies
+repositories.
+
+Without `--manifest`, proposals compare the current installation's templates and
+are explicitly labelled `unaccepted-current-installation`. JSON includes the
+actual source identity and, when bound, the accepted baseline identity. Including
+installed packs remains the default; application is a separate explicit upgrade.
