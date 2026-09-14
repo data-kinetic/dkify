@@ -24,7 +24,8 @@ def test_capture_without_telemetry_and_retry_exact_destination(tmp_path, monkeyp
     assert s.sync(tmp_path)['pending'] == 1
     binding['profile'] = 'replacement'
     calls = []
-    def accepted(profile, org, api, method, path, *, body):
+    def accepted(profile, org, api, method, path, *, body, idempotency_key):
+        assert idempotency_key == body['mutation_id']
         calls.append((profile, org, body))
         return 200, {'schema': 'dk.run.receipt.v1', 'stored': True, 'replayed': False,
                      'id': str(uuid4()), 'mutation_id': body['mutation_id'],
@@ -87,3 +88,59 @@ def test_operational_receipt_replaces_duplicate_optional_events_projection(tmp_p
     monkeypatch.setattr(exporter, 'repo_remote', lambda root: None)
     assert s.enqueue(tmp_path, run, detach=False)
     assert exporter.export_run(run, tmp_path, detach=False) == 0
+
+
+def test_http_sync_uses_mutation_key_and_retries_identical_request(tmp_path, monkeypatch):
+    """Real HTTP transport must satisfy Carbon's header/body identity contract."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from types import SimpleNamespace
+    from dkify import task_sync
+
+    binding, run = setup(monkeypatch)
+    requests = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            key = self.headers.get('Idempotency-Key')
+            requests.append((self.path, key, payload))
+            if key != payload['mutation_id']:
+                self.send_response(400)
+                self.end_headers()
+                return
+            # First response is unavailable; retry must retain the same identity.
+            if len(requests) == 1:
+                self.send_response(503)
+                self.end_headers()
+                return
+            receipt = {'schema': 'dk.run.receipt.v1', 'stored': True, 'replayed': True,
+                       'id': str(uuid4()), 'mutation_id': key,
+                       'content_hash': payload['content_hash'], 'run_id': payload['run']['run_id']}
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps(receipt).encode())
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Receiver)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    binding['api_base'] = f'http://127.0.0.1:{server.server_port}'
+    monkeypatch.setattr(task_sync.auth, 'bound_credential', lambda **_: SimpleNamespace(token='synthetic-test-token'))
+    monkeypatch.setenv('NO_PROXY', '127.0.0.1')
+    try:
+        assert s.enqueue(tmp_path, run, detach=False)
+        assert s.sync(tmp_path) == {'accepted': 0, 'pending': 1, 'conflicted': 0}
+        assert s.sync(tmp_path) == {'accepted': 1, 'pending': 0, 'conflicted': 0}
+        assert requests[0] == requests[1]
+        assert requests[0][0] == '/orgs/org_original/runs/sync'
+        assert s.sync(tmp_path) == {'accepted': 0, 'pending': 0, 'conflicted': 0}
+        assert len(requests) == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)

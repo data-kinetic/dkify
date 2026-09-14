@@ -233,3 +233,14 @@ rendering also caught carriage-return and Unicode YAML separators escaping liter
 instructions; quote and escape every dynamic scalar, not only the prompt.
 
 Tags: tests, filesystem, credentials, Goose, NOLOG
+
+## 2026-09-14 — Shared HTTP transport must preserve endpoint idempotency contracts
+
+Installed rc2 staging enrollment and Fleet sessions succeeded, but an offline run
+remained pending after network recovery. Operational run synchronization reused the
+task-publication transport's content-hash Idempotency-Key; Carbon requires that
+header to equal the run envelope's mutation_id. Mocked transport tests missed the
+wire-level mismatch. Keep endpoint identity explicit and test real HTTP requests,
+including unavailable responses and identical retries, before release acceptance.
+
+Tags: operational-sync, contracts, idempotency, regression, NOLOG

@@ -65,7 +65,8 @@ def sync(root):
     for row in rows:
         bound, payload = json.loads(row['binding']), json.loads(row['payload'])
         try:
-            status, receipt = _request(bound['profile'], bound['org_id'], bound['api_base'], 'POST', 'runs/sync', body=payload)
+            status, receipt = _request(bound['profile'], bound['org_id'], bound['api_base'], 'POST', 'runs/sync', body=payload,
+                                       idempotency_key=payload['mutation_id'])
         except Exception:
             report['pending'] += 1
             continue
