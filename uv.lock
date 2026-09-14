@@ -166,6 +166,7 @@ version = "2.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "keyring" },
+    { name = "packaging" },
     { name = "pyyaml" },
     { name = "rfc8785" },
     { name = "rich" },
@@ -189,6 +190,7 @@ runtime = [
 requires-dist = [
     { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.0" },
     { name = "keyring", specifier = ">=25,<26" },
+    { name = "packaging", specifier = ">=24" },
     { name = "pandas", marker = "extra == 'runtime'", specifier = ">=2.0" },
     { name = "psycopg2-binary", marker = "extra == 'runtime'", specifier = ">=2.9" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
