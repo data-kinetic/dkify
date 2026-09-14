@@ -1,0 +1,5 @@
+# Valid negative review classified as unavailable
+
+Published rc5 local runfd586c6f-dd73-4faa-868f-9ddb6953331e executed the real independent Goose reviewer. Its result declared ok:true/outcome:done with payload score2, approved:false, concrete blockers and no nits. It also repeated those blockers at envelope level. Generic result normalization correctly downgraded done with active blockers to blocked, but review_task rejected the normalized outcome before reading the completed negative verdict. The task incorrectly became reviewer_unavailable and retained its draft instead of reviewer_rejected with task rollback.
+
+Preserve this observed result as failed rejection acceptance; it is not a provider outage. Generic command blocker safeguards must remain intact. Only a successfully exited dk.review whose explicit successful envelope was normalized solely for active blockers may yield reviewer_rejected from a valid negative verdict. Operational errors, timeouts, raw blocked results and contradictory approvals remain unavailable.

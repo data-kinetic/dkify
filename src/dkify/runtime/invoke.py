@@ -30,6 +30,7 @@ class Completed:
     argv: list[str]
     stdout: str = ""
     stderr: str = ""
+    exit_code: int | None = None
 
 
 def integration_for(agent):
@@ -319,7 +320,7 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
         tx.event("run_end", outcome=run.outcome, exit_code=rc, channel=result.channel)
         ledger.save(run, export=finalize_export)
 
-    return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr)
+    return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr, exit_code=rc)
 
 
 def apply_run_context(run: Run, context: dict) -> None:

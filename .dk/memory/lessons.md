@@ -278,3 +278,9 @@ Tags: agents, review, runtime, contracts, NOLOG
 A timely process-group kill is not proof that a delegated attempt stopped. Real agent tools can call setsid and double-fork: rc5 lease-loss testing left nested gate processes alive past expiry. Keep a dedicated subreaper ownership boundary alive until every adopted descendant is killed/reaped; signal verified pidfds rather than UID-wide or stale-PID selections. Test real nested sessions and orphan adoption, including controller death, and preserve unrelated-process survival as part of the regression.
 
 Tags: execution, local-worker, ARC, lease-loss, process-isolation, NOLOG
+
+## 2026-09-14 — A completed negative review is not an unavailable reviewer
+
+A real reviewer returned a valid negative verdict and repeated its findings in envelope blockers. Generic blocker normalization changed done to blocked; the review adapter then skipped the verdict and reported unavailable. Preserve normalization provenance privately and require zero process exit plus a valid negative verdict before recognizing this narrow review result. Never let approval, timeout, operational failure or an agent-provided normalization flag bypass the existing safeguards. Test the actual retained envelope through result parsing and the task rollback path.
+
+Tags: review, results, rollback, NOLOG

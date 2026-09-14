@@ -163,7 +163,7 @@ def _coerce(data: dict, *, run_id: str, command: str, channel: Channel) -> Resul
         outcome = "blocked"
         ok = False
 
-    return Result(
+    result = Result(
         run_id=str(data.get("run_id") or run_id),
         command=str(data.get("command") or command),
         ok=ok,
@@ -177,6 +177,13 @@ def _coerce(data: dict, *, run_id: str, command: str, channel: Channel) -> Resul
         payload=data.get("payload") if isinstance(data.get("payload"), dict) else {},
         channel=channel,
     )
+    # Trusted in-memory provenance, not an agent-provided flag or serialized field.
+    # Reviewers may report a completed negative verdict with envelope blockers.
+    result._blocked_from_done = (data.get("schema") == SCHEMA
+                                and data.get("ok") is True
+                                and data.get("outcome") == "done"
+                                and outcome == "blocked")
+    return result
 
 
 def read_result(
