@@ -385,3 +385,34 @@ def test_usage_rejects_missing_root(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         usage(tmp_path / "missing-root")
+
+
+def test_nested_reviewers_get_trusted_headless_environment(tmp_path, monkeypatch):
+    from dkify.execution.server import ALLOWED_CREDENTIALS
+
+    monkeypatch.setenv("CODEX_API_KEY", "unrelated-control-key")
+    monkeypatch.setenv("GOOSE_MODE", "interactive")
+    monkeypatch.setenv("DISABLE_AUTOUPDATER", "0")
+    env = child_environment(tmp_path, {"OPENAI_API_KEY": "scoped-job-key"})
+    result = subprocess.check_output(
+        [sys.executable, "-c", (
+            'import json,os; print(json.dumps({'
+            '"same_key":os.environ["CODEX_API_KEY"]==os.environ["OPENAI_API_KEY"],'
+            '"goose":os.environ["GOOSE_MODE"],'
+            '"updater":os.environ["DISABLE_AUTOUPDATER"]}))'
+        )],
+        env=env, text=True,
+    )
+    assert json.loads(result) == {"same_key": True, "goose": "auto", "updater": "1"}
+    assert env["CODEX_API_KEY"] == "scoped-job-key"
+    assert not {"CODEX_API_KEY", "GOOSE_MODE", "DISABLE_AUTOUPDATER"} & ALLOWED_CREDENTIALS
+
+
+def test_missing_scoped_openai_key_never_inherits_control_alias(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated-control-openai")
+    monkeypatch.setenv("CODEX_API_KEY", "unrelated-control-codex")
+    env = child_environment(tmp_path, {"ANTHROPIC_API_KEY": "scoped-anthropic"})
+    assert "OPENAI_API_KEY" not in env
+    assert "CODEX_API_KEY" not in env
+    assert env["GOOSE_MODE"] == "auto"
+    assert env["DISABLE_AUTOUPDATER"] == "1"

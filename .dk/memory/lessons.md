@@ -254,3 +254,12 @@ Test deletion at traversal time and retain real byte/file-count enforcement. A
 reported limit outcome alone does not prove the numeric limit was reached.
 
 Tags: execution, ARC, resource-budgets, NOLOG
+
+## 2026-09-14 — Prepare scoped credentials for nested reviewer agents
+
+The agent running a task may differ from its independent reviewer. Set headless
+Goose and Claude updater controls for every job, and derive Codex's API-key alias
+from the already-scoped OpenAI key. Do not add arbitrary control variables to the
+ARC credential allowlist or inherit credentials from the daemon environment.
+
+Tags: reviewers, execution, credential-isolation, NOLOG

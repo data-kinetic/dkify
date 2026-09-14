@@ -96,7 +96,13 @@ def child_environment(directory, credentials):
         PYTHONSAFEPATH="1",
         PYTHONPATH=str(Path(__file__).resolve().parents[2]),
     )
-    return {**env, **credentials}
+    env.update(credentials)
+    # A task can invoke a different reviewer agent. Prepare every installed
+    # adapter without accepting more caller-controlled environment variables.
+    env.update(GOOSE_MODE="auto", DISABLE_AUTOUPDATER="1")
+    if env.get("OPENAI_API_KEY"):
+        env["CODEX_API_KEY"] = env["OPENAI_API_KEY"]
+    return env
 
 
 def stop_process(process):
