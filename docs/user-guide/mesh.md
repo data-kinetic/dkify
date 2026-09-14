@@ -20,3 +20,10 @@ A fresh hosted enrollment requires `dkify mesh init --mode on-http --tag <fleet-
 If this checkout already has an explicit `mesh.tag`, initialization preserves it.
 Local offline initialization retains its existing default; it does not silently select
 a hosted fleet membership.
+
+Local delegated workers require Linux subreaper and pidfd support; unsupported
+hosts fail readiness before registration. Standalone harness use is unchanged.
+The per-checkout worker lock stays with the attempt guard during controller death
+and descendant cleanup, so a restarted worker cannot reconcile or claim another
+job prematurely. Terminal results are acknowledged only after the guard drains.
+An unconfirmed process stop keeps ownership occupied for operator investigation.

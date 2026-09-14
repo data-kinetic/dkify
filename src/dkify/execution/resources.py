@@ -108,17 +108,11 @@ def child_environment(directory, credentials):
 def stop_process(process):
     if process is None:
         return
-    # Kill the process group even if its leader has exited with children alive.
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    try:
-        process.wait(timeout=2)
-    except Exception:
-        pass
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    process.wait(timeout=5)
+    # The dedicated subreaper drains detached descendants before it exits.
+    # Never SIGKILL this ownership boundary or release capacity while it drains.
+    if process.poll() is None:
+        try:
+            process.send_signal(signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    process.wait()

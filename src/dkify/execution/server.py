@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -49,6 +50,7 @@ class StorageUnavailable(RuntimeError):
 
 class ExecutionStore:
     def __init__(self, directory: Path, *, limits=None):
+        self.ownership_fd = None
         self.limits = limits or Limits()
         self.directory = directory.resolve()
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -272,6 +274,9 @@ class ExecutionStore:
             directory.mkdir(mode=0o700, exist_ok=True)
             request_path.write_text(json.dumps(request))
             env = child_environment(directory, credentials)
+            env["DK_EXECUTION_OWNER_PID"] = str(os.getpid())
+            if self.ownership_fd is not None:
+                env["DK_EXECUTION_OWNERSHIP_FD"] = str(self.ownership_fd)
             watcher.start()
             for action in ("prepare", "run"):
                 with self.lock:
@@ -284,6 +289,7 @@ class ExecutionStore:
                             sys.executable,
                             "-P",
                             "-m",
+                            "dkify.execution.process_guard",
                             "dkify.execution.limited",
                             str(self.limits.max_file_bytes),
                             action,
@@ -298,6 +304,7 @@ class ExecutionStore:
                         stderr=subprocess.DEVNULL,
                         text=True,
                         start_new_session=True,
+                        pass_fds=(() if self.ownership_fd is None else (self.ownership_fd,)),
                     )
                     self.processes[key] = process
                 for line in iter(lambda: process.stdout.readline(1_048_577), ""):
@@ -353,6 +360,8 @@ class ExecutionStore:
 def make_server(
     directory: Path, token: str, host="127.0.0.1", port=8088, *, limits=None
 ):
+    from dkify.execution.process_guard import check_support
+    check_support()
     if len(token) < 32:
         raise ValueError("ARC_EXECUTION_TOKEN must contain at least 32 characters")
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -360,6 +369,7 @@ def make_server(
     try:
         fcntl.flock(ownership, fcntl.LOCK_EX | fcntl.LOCK_NB)
         store = ExecutionStore(directory, limits=limits)
+        store.ownership_fd = ownership.fileno()
     except BaseException:
         ownership.close()
         raise

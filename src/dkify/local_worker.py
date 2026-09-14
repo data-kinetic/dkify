@@ -84,10 +84,13 @@ class LocalWorker:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise WorkerError("This checkout already has a local worker") from None
+            self.ownership_fd = handle.fileno()
             try:
                 yield
             finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+                self.ownership_fd = None
+                # Close this descriptor only; an inherited guard may still own
+                # the same flock while draining after controller failure.
 
     def call(self, path, body):
         return self.api_call('fleet/workers/' + path, body)
@@ -104,6 +107,11 @@ class LocalWorker:
         _save(self.path, self.state)
 
     def register(self):
+        from dkify.execution.process_guard import check_support
+        try:
+            check_support()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            raise WorkerError("Delegated execution requires Linux subreaper and pidfd support") from exc
         result = self.call('register', {'worker_key': self.state['worker_key'],
             'workspace_id': self.binding['workspace_id'], 'agents': self.agents, 'installed': self.installed})
         if result.get('schema') != 'dk.worker.receipt.v1':
@@ -200,6 +208,8 @@ class LocalWorker:
     def flush_result(self, lease):
         attempt = self.state['attempt']
         if attempt.get('result'):
+            if self.process is not None and self.process.poll() is None:
+                return  # Terminal bytes are provisional until the ownership guard drains.
             receipt = self.lease_call(lease, 'result', {'result': attempt['result']})
             if (receipt.get('schema') != 'dk.worker.result.receipt.v1'
                     or receipt.get('leaseId') != lease['id']
@@ -246,21 +256,8 @@ class LocalWorker:
         return time.monotonic() + min(105, remaining - 15)
 
     def terminate(self):
-        if self.process is None:
-            return
-        try:
-            os.killpg(self.process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            return
-        try:
-            self.process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        try:
-            os.killpg(self.process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        self.process.wait(timeout=5)
+        from dkify.execution.resources import stop_process
+        stop_process(self.process)
 
     def execute(self, lease):
         if self.recover(lease):
@@ -281,7 +278,8 @@ class LocalWorker:
         _save(request_path, lease['request'])
         read_fd, write_fd = os.pipe()
         env = {**os.environ, 'DK_EXECUTION_RUNNER_PIN': 'git:' + self.installed['sha'],
-               'DK_WORKER_WATCHDOG_FD': str(read_fd)}
+               'DK_WORKER_WATCHDOG_FD': str(read_fd),
+               'DK_EXECUTION_OWNERSHIP_FD': str(self.ownership_fd)}
         # Ensure subprocess imports this installation, never modules in the job repo.
         env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent)
         deadline = initial_deadline
@@ -290,7 +288,7 @@ class LocalWorker:
             self.process = subprocess.Popen([sys.executable, '-P', '-m', 'dkify.local_worker_process', 'run',
                 '--request', str(request_path), '--root', str(checkout)], env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True,
-                pass_fds=(read_fd,))
+                pass_fds=(read_fd, self.ownership_fd))
             os.close(read_fd)
             read_fd = -1
             os.write(write_fd, (str(deadline) + '\n').encode())

@@ -57,3 +57,13 @@ Pilot checks cover concurrent admission, duplicate delivery, restart, cancellati
 control-secret isolation in a real subprocess, kernel file limits, aggregate
 storage termination, runtime termination and exclusive directory ownership.
 Stable promotion still requires the shared Carbon/E2B/ARC acceptance ledger.
+
+Delegated execution requires Linux with subreaper and pidfd syscalls available.
+Readiness probes these primitives before accepting work. Each attempt has a
+separate ownership guard: nested agent/gate sessions remain owned even after
+forking or daemonizing. Controller death, cancellation, lease loss and normal
+completion drain owned descendants before releasing the inherited storage lock.
+A replacement server cannot reconcile or accept work while that lock remains held.
+If the kernel cannot reap an owned process, shutdown remains unconfirmed and
+capacity stays occupied; there is no fallback that kills the guard and reports
+clean shutdown. Standalone execution does not require this delegated boundary.
