@@ -527,9 +527,21 @@ def test_arc_protocol_executes_real_pinned_checkout_and_replays_result(
         ["git", "init", "--bare", str(remote)], check=True, capture_output=True
     )
     git(root, "push", str(remote), "HEAD:refs/heads/main")
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{remote}.insteadOf")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", request["repositoryUrl"])
+    # The service intentionally strips ambient Git/control configuration. This
+    # fixture supplies only its local transport mapping at the child boundary.
+    from dkify.execution import server as server_module
+
+    original_environment = server_module.child_environment
+
+    def fixture_environment(directory, credentials):
+        return {
+            **original_environment(directory, credentials),
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"url.{remote}.insteadOf",
+            "GIT_CONFIG_VALUE_0": request["repositoryUrl"],
+        }
+
+    monkeypatch.setattr(server_module, "child_environment", fixture_environment)
     token = "y" * 32
     server = make_server(tmp_path / "arc-worker", token, port=0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
