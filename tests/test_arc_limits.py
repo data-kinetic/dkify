@@ -326,3 +326,62 @@ def test_limited_launcher_resolves_installed_harness_despite_cwd_shadow(tmp_path
     )
     assert result.returncode == 0, result.stderr
     assert "Pinned local and hosted execution worker" in result.stdout
+
+
+def test_usage_tolerates_descendant_removed_before_descent(tmp_path, monkeypatch):
+    import os
+    import shutil
+    from pathlib import Path
+    from dkify.execution.resources import usage, storage_available
+
+    stable = tmp_path / "retained.bin"
+    stable.write_bytes(b"evidence" * 1024)
+    transient = tmp_path / "agent-temp"
+    transient.mkdir()
+    (transient / "temporary").write_text("gone before descent")
+    original = os.scandir
+
+    def remove_before_scan(path):
+        if not isinstance(path, int) and Path(path) == transient:
+            shutil.rmtree(transient)
+        return original(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", remove_before_scan)
+        total, count = usage(tmp_path)
+    assert total >= max(stable.stat().st_size, stable.stat().st_blocks * 512)
+    assert count >= 1
+    assert stable.read_bytes() == b"evidence" * 1024
+    assert not transient.exists()
+    # Benign churn must not weaken actual byte-limit enforcement.
+    assert not storage_available(
+        tmp_path, Limits(max_file_bytes=1, max_job_bytes=1, max_storage_bytes=1)
+    )
+
+
+@pytest.mark.parametrize("error_number", [13, 5])
+def test_usage_rejects_unreadable_descendants(tmp_path, monkeypatch, error_number):
+    import os
+    from pathlib import Path
+    from dkify.execution.resources import usage
+
+    child = tmp_path / "unreadable"
+    child.mkdir()
+    original = os.scandir
+
+    def unreadable(path):
+        if not isinstance(path, int) and Path(path) == child:
+            raise OSError(error_number, "unreadable", str(child))
+        return original(path)
+
+    monkeypatch.setattr(os, "scandir", unreadable)
+    with pytest.raises(OSError) as failure:
+        usage(tmp_path)
+    assert failure.value.errno == error_number
+
+
+def test_usage_rejects_missing_root(tmp_path):
+    from dkify.execution.resources import usage
+
+    with pytest.raises(FileNotFoundError):
+        usage(tmp_path / "missing-root")

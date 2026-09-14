@@ -244,3 +244,13 @@ wire-level mismatch. Keep endpoint identity explicit and test real HTTP requests
 including unavailable responses and identical retries, before release acceptance.
 
 Tags: operational-sync, contracts, idempotency, regression, NOLOG
+
+## 2026-09-14 — Storage watchdogs must distinguish directory churn from unreadable storage
+
+An os.walk error callback that raises every OSError turns ordinary removal of an
+agent's temporary directory into a resource-limit cancellation. Ignore only a
+vanished descendant (ENOENT); missing roots, EACCES and I/O errors remain failures.
+Test deletion at traversal time and retain real byte/file-count enforcement. A
+reported limit outcome alone does not prove the numeric limit was reached.
+
+Tags: execution, ARC, resource-budgets, NOLOG
