@@ -115,7 +115,7 @@ def _table(connection):
         payload TEXT NOT NULL, base_hash TEXT, state TEXT NOT NULL, receipt TEXT, created_at TEXT NOT NULL)""")
 
 
-def _request(profile: str, org: str, base: str, method: str, path: str, *, body=None, base_hash=None):
+def _request(profile: str, org: str, base: str, method: str, path: str, *, body=None, base_hash=None, idempotency_key=None):
     credential = auth.bound_credential(profile=profile, org_id=org, api_base=base)
     request = urllib.request.Request(f"{base}/orgs/{quote(org, safe='')}/{path}", method=method,
                                      data=canonical_bytes(body) if body is not None else None,
@@ -124,7 +124,7 @@ def _request(profile: str, org: str, base: str, method: str, path: str, *, body=
     if base_hash:
         request.add_header("If-Match", base_hash)
     if body is not None:
-        request.add_header("Idempotency-Key", content_hash(body))
+        request.add_header("Idempotency-Key", idempotency_key if idempotency_key is not None else content_hash(body))
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
             return response.status, json.loads(response.read())
