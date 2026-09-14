@@ -380,7 +380,7 @@ def test_actual_goose_dynamic_review_render_preserves_context_and_schema(tmp_pat
         assert "$ARGUMENTS" in rendered['instructions']
     assert 'approved' in rendered['instructions']
     assert str(spec.result_path) in rendered['instructions']
-    assert rendered['prompt'] == spec.arguments
+    assert rendered['prompt'] == (spec.arguments or 'Execute the supplied instructions and write the required result file.')
     assert rendered['extensions'][0]['name'] == 'developer'
 
 
@@ -397,3 +397,52 @@ def test_canonical_goose_invocation_preserves_installed_recipe(tmp_path):
     assert argv.argv[argv.argv.index('--recipe') + 1] == str(recipe)
     assert str(recipe) not in argv.prewrite
     assert recipe.read_text() == 'custom recipe extension configuration'
+
+
+def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path):
+    """Rendering alone accepts empty prompts; exercise real headless startup. [NOLOG]"""
+    import json
+    import signal
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from dkify.runtime.invoke import build as build_invocation
+    binary = os.environ.get('DKIFY_GOOSE_RENDER_BINARY')
+    if not binary:
+        if os.environ.get('DKIFY_REQUIRE_GOOSE_RENDER') == '1':
+            pytest.fail('Required Goose render binary is missing')
+        pytest.skip('Set DKIFY_GOOSE_RENDER_BINARY to Goose >=1.50.0')
+    seen = threading.Event()
+    bodies = []
+    class Provider(BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+        def do_POST(self):
+            bodies.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+            seen.set()
+            self.send_response(400); self.send_header('Content-Type', 'application/json'); self.end_headers()
+            self.wfile.write(b'{"error":{"message":"Controlled startup receiver","type":"invalid_request_error"}}')
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Provider)
+    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+    _, argv, _ = build_invocation('goose', 'dk.review', project_root=tmp_path,
+                                   body='Review unique-task-context and report a verdict.', arguments='')
+    for name, content in argv.prewrite.items():
+        path = Path(name); path.parent.mkdir(parents=True, exist_ok=True); path.write_text(content)
+    home = tmp_path / 'home'; home.mkdir()
+    env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'GOOSE_PROVIDER': 'openai',
+           'GOOSE_MODEL': 'gpt-4o-mini', 'OPENAI_API_KEY': 'synthetic-local-only',
+           'OPENAI_HOST': f'http://127.0.0.1:{server.server_port}', 'GOOSE_MODE': 'auto',
+           'HTTP_PROXY': 'http://127.0.0.1:1', 'HTTPS_PROXY': 'http://127.0.0.1:1',
+           'NO_PROXY': '127.0.0.1', 'DISABLE_AUTOUPDATER': '1'}
+    process = subprocess.Popen([binary, *argv.argv[1:]], cwd=tmp_path, env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        reached = seen.wait(timeout=20)
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+        stdout, stderr = process.communicate(timeout=10)
+        assert reached, stdout + stderr
+        assert 'unique-task-context' in json.dumps(bodies)
+        assert 'no text provided for prompt' not in stderr
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL); process.wait(timeout=5)
+        server.shutdown(); server.server_close(); thread.join(timeout=5)

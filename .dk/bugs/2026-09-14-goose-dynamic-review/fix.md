@@ -19,3 +19,18 @@ acceptance remain unchanged. A new immutable pilot must verify live review.
 Final focused results: Goose suite 29 passed, including real rendering with empty
 review arguments and multiline/template-like arguments. Agent runtime and reviewer
 suites contributed 69 additional passing tests. No model provider calls were made.
+
+## Follow-up: actual headless startup requires a nonempty prompt
+
+Installed rc4 loaded the dynamic recipe but rejected its empty prompt before any
+provider request. Dynamic invocations with empty arguments now pass a meaningful
+instruction to execute the supplied body and write the required result. Canonical
+empty-argument behavior remains unchanged. A real Goose subprocess reaches a
+loopback fake provider with the task context (synthetic key, external HTTP routes
+blocked), covering the startup boundary that render-only tests missed.
+
+Final Goose suite: 30 passed. A separate source-only diagnostic ran the complete
+independent Goose 1.50 review using the authorized staging provider on a fresh
+clone of the retained rc4 task diff: done, approved, score 5, no blockers/nits.
+This proves the source fix's actual review flow, not a published artifact. The rc4
+failed attempt remains immutable; a new pilot must repeat installed acceptance.

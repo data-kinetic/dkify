@@ -229,7 +229,9 @@ class GooseIntegration(AgentIntegration):
         argv = [
             self.cli_binary, "run",
             "--recipe", str(recipe),
-            "--params", f"arguments={spec.arguments}",
+            "--params", "arguments=" + (spec.arguments or (
+                "Execute the supplied instructions and write the required result file."
+                if spec.body_override else "")),
             *([] if spec.body_override else ["--params", f"dk_result_path={spec.result_path}"]),
             "--name", spec.run_id,
         ]
