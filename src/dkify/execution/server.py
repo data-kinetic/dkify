@@ -5,17 +5,24 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
-import signal
 import sqlite3
 import subprocess
 import sys
 import threading
+import time
+import fcntl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from dkify.execution.contract import identity, validate
+from dkify.execution.resources import (
+    Limits,
+    storage_available,
+    usage,
+    child_environment,
+    stop_process,
+)
 
 ALLOWED_CREDENTIALS = {
     "DK_EXECUTION_GITHUB_TOKEN",
@@ -28,8 +35,21 @@ ALLOWED_CREDENTIALS = {
 }
 
 
+class CapacityUnavailable(RuntimeError):
+    pass
+
+
+class ServiceUnavailable(RuntimeError):
+    pass
+
+
+class StorageUnavailable(RuntimeError):
+    pass
+
+
 class ExecutionStore:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, limits=None):
+        self.limits = limits or Limits()
         self.directory = directory.resolve()
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.path = self.directory / "executions.sqlite3"
@@ -41,7 +61,7 @@ class ExecutionStore:
                 event TEXT NOT NULL, PRIMARY KEY(key, seq));""")
             # A crash must not replay paid execution. Retain evidence and require a new attempt.
             for key, serialized in conn.execute(
-                "SELECT key, request FROM jobs WHERE state IN ('queued','running')"
+                "SELECT key, request FROM jobs WHERE state IN ('queued','running','cancelling')"
             ):
                 request = json.loads(serialized)
                 result = self.failure(
@@ -55,6 +75,7 @@ class ExecutionStore:
                 )
         self.processes: dict[str, subprocess.Popen] = {}
         self.lock = threading.Lock()
+        self.closed = False
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=30)
@@ -92,6 +113,8 @@ class ExecutionStore:
         key = self.key(request)
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if self.closed:
+                raise ServiceUnavailable("ARC service is stopping; no job created")
             existing = conn.execute(
                 "SELECT digest FROM jobs WHERE key=?", (key,)
             ).fetchone()
@@ -99,14 +122,63 @@ class ExecutionStore:
                 if existing[0] != digest:
                     raise ValueError("Dispatch identity already binds another request")
                 return False
+            active = conn.execute(
+                "SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running','cancelling')"
+            ).fetchone()[0]
+            if active >= self.limits.max_concurrent:
+                raise CapacityUnavailable("ARC capacity is occupied; no job created")
+            try:
+                available = storage_available(self.directory, self.limits)
+            except OSError:
+                available = False
+            if not available:
+                raise StorageUnavailable(
+                    "ARC storage reserve unavailable; no job created"
+                )
             conn.execute(
                 "INSERT INTO jobs VALUES (?,?,?,'queued',NULL)", (key, digest, payload)
             )
         # Credentials exist only in this process, never in persisted request/events.
-        threading.Thread(
-            target=self.run, args=(request, credentials), daemon=True
-        ).start()
+        try:
+            threading.Thread(
+                target=self.run, args=(request, credentials), daemon=True
+            ).start()
+        except RuntimeError:
+            with self.connect() as conn:
+                conn.execute(
+                    "UPDATE jobs SET state='finished',result=? WHERE key=? AND state='queued'",
+                    (
+                        json.dumps(
+                            self.failure(
+                                request, "failed", "Worker thread could not start"
+                            )
+                        ),
+                        key,
+                    ),
+                )
+            raise
         return True
+
+    def close(self):
+        """Fence new work and stop children before releasing directory ownership."""
+        with self.lock:
+            self.closed = True
+            for process in tuple(self.processes.values()):
+                stop_process(process)
+            with self.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                for key, serialized in conn.execute(
+                    "SELECT key,request FROM jobs WHERE state IN ('queued','running','cancelling')"
+                ).fetchall():
+                    result = self.failure(
+                        json.loads(serialized),
+                        "interrupted",
+                        "Worker stopped; checkout retained for reconciliation",
+                    )
+                    conn.execute(
+                        "UPDATE jobs SET state='finished',result=? WHERE key=?",
+                        (json.dumps(result), key),
+                    )
 
     def status(self, key: str, after: int):
         with self.connect() as conn:
@@ -137,14 +209,19 @@ class ExecutionStore:
             }
 
     def cancel(self, key: str):
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute(
-                "SELECT request,state FROM jobs WHERE key=?", (key,)
-            ).fetchone()
-            if not row:
-                return None
-            if row[1] != "finished":
+        with self.lock:
+            with self.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT request,state FROM jobs WHERE key=?", (key,)
+                ).fetchone()
+                if not row:
+                    return None
+                if row[1] == "finished":
+                    return self.status(key, 0)
+                conn.execute("UPDATE jobs SET state='cancelling' WHERE key=?", (key,))
+            stop_process(self.processes.get(key))
+            with self.connect() as conn:
                 result = self.failure(
                     json.loads(row[0]),
                     "cancelled",
@@ -154,23 +231,13 @@ class ExecutionStore:
                     "UPDATE jobs SET state='finished',result=? WHERE key=?",
                     (json.dumps(result), key),
                 )
-        with self.lock:
-            process = self.processes.get(key)
-            if process and process.poll() is None:
-                try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
         return self.status(key, 0)
 
     def run(self, request: dict, credentials: dict):
         key = self.key(request)
         directory = self.directory / hashlib.sha256(key.encode()).hexdigest()
-        directory.mkdir(mode=0o700, exist_ok=True)
         request_path = directory / "request.json"
-        request_path.write_text(json.dumps(request))
         root = directory / "checkout"
-        env = {**os.environ, **credentials}
         result = self.failure(
             request, "failed", "Execution failed; inspect retained worker evidence"
         )
@@ -180,16 +247,45 @@ class ExecutionStore:
             ).rowcount
         if not claimed:
             return
+        stopped = threading.Event()
+        exceeded = threading.Event()
+        started = time.monotonic()
+
+        def monitor():
+            while not stopped.wait(1):
+                try:
+                    breached = (
+                        time.monotonic() - started >= self.limits.max_runtime_seconds
+                        or usage(directory)[0] >= self.limits.max_job_bytes
+                        or not storage_available(self.directory, self.limits)
+                    )
+                except OSError:
+                    breached = True
+                if breached:
+                    exceeded.set()
+                    with self.lock:
+                        stop_process(self.processes.get(key))
+                    return
+
+        watcher = threading.Thread(target=monitor, daemon=True)
         try:
+            directory.mkdir(mode=0o700, exist_ok=True)
+            request_path.write_text(json.dumps(request))
+            env = child_environment(directory, credentials)
+            watcher.start()
             for action in ("prepare", "run"):
                 with self.lock:
-                    if self.status(key, 0)["state"] == "finished":
+                    if self.status(key, 0)["state"] != "running":
                         return
+                    if exceeded.is_set():
+                        raise ValueError("Resource budget exceeded")
                     process = subprocess.Popen(
                         [
                             sys.executable,
+                            "-P",
                             "-m",
-                            "dkify.execution",
+                            "dkify.execution.limited",
+                            str(self.limits.max_file_bytes),
                             action,
                             "--request",
                             str(request_path),
@@ -197,13 +293,14 @@ class ExecutionStore:
                             str(root),
                         ],
                         env=env,
+                        cwd=directory,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.DEVNULL,
                         text=True,
                         start_new_session=True,
                     )
                     self.processes[key] = process
-                for line in process.stdout:
+                for line in iter(lambda: process.stdout.readline(1_048_577), ""):
                     if len(line) > 1_048_576:
                         raise ValueError("Oversized execution response")
                     data = json.loads(line)
@@ -220,6 +317,9 @@ class ExecutionStore:
                     else:
                         raise ValueError("Invalid execution response")
                 rc = process.wait()
+                # A completed phase can leave descendants holding resources.
+                # Stop its whole group before beginning the next phase.
+                stop_process(process)
                 if rc != 0:
                     if result["outcome"] == "done":
                         result = self.failure(
@@ -232,13 +332,17 @@ class ExecutionStore:
                 request, "failed", "Execution failed; checkout retained"
             )
         finally:
+            stopped.set()
             with self.lock:
-                process = self.processes.pop(key, None)
-                if process and process.poll() is None:
-                    try:
-                        os.killpg(process.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
+                stop_process(self.processes.pop(key, None))
+            if watcher.ident:
+                watcher.join(timeout=8)
+            if exceeded.is_set():
+                result = self.failure(
+                    request,
+                    "failed",
+                    "ARC runtime or storage limit exceeded; checkout retained",
+                )
             with self.connect() as conn:
                 conn.execute(
                     "UPDATE jobs SET state='finished',result=? WHERE key=? AND state='running'",
@@ -246,10 +350,19 @@ class ExecutionStore:
                 )
 
 
-def make_server(directory: Path, token: str, host="127.0.0.1", port=8088):
+def make_server(
+    directory: Path, token: str, host="127.0.0.1", port=8088, *, limits=None
+):
     if len(token) < 32:
         raise ValueError("ARC_EXECUTION_TOKEN must contain at least 32 characters")
-    store = ExecutionStore(directory)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    ownership = (directory / ".server.lock").open("a")
+    try:
+        fcntl.flock(ownership, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        store = ExecutionStore(directory, limits=limits)
+    except BaseException:
+        ownership.close()
+        raise
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -293,6 +406,18 @@ def make_server(directory: Path, token: str, host="127.0.0.1", port=8088):
                 return self.respond(
                     200 if result else 404, result or {"error": "Not found"}
                 )
+            except ServiceUnavailable:
+                return self.respond(
+                    503, {"error": "ARC service is stopping; no job created"}
+                )
+            except CapacityUnavailable:
+                return self.respond(
+                    429, {"error": "ARC capacity is occupied; no job created"}
+                )
+            except StorageUnavailable:
+                return self.respond(
+                    507, {"error": "ARC storage reserve unavailable; no job created"}
+                )
             except (ValueError, KeyError, TypeError):
                 return self.respond(
                     409, {"error": "Invalid or conflicting execution request"}
@@ -302,4 +427,14 @@ def make_server(directory: Path, token: str, host="127.0.0.1", port=8088):
         do_POST = handle_request
         do_DELETE = handle_request
 
-    return ThreadingHTTPServer((host, port), Handler)
+    class Server(ThreadingHTTPServer):
+        def server_close(self):
+            store.close()
+            super().server_close()
+            ownership.close()
+
+    try:
+        return Server((host, port), Handler)
+    except BaseException:
+        ownership.close()
+        raise
