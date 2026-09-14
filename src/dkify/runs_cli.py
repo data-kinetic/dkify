@@ -19,6 +19,8 @@ def _uuid(value):
 def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
            target: str = typer.Option('hosted', '--target'), workspace: str = typer.Option(None, '--workspace'),
            repository: str = typer.Option(None, '--repository'), project: str = typer.Option(None, '--project'),
+           feature: str = typer.Option(None, '--feature', help='Published Carbon feature UUID; required for implementation.'),
+           parent_run: str = typer.Option(None, '--parent-run', help='Terminal run UUID to retry as a new attempt.'),
            org: str = typer.Option(None, '--org'), profile: str = typer.Option(None, '--profile'),
            api_base: str = typer.Option(None, '--api-base'), agent: str = typer.Option(None, '--agent'),
            arguments: str = typer.Option('', '--arguments'), source_revision: str = typer.Option(None, '--source-revision')):
@@ -29,6 +31,12 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
         bound = destination(Path.cwd(), repository=repository, project=project, org=org, profile=profile, api_base=api_base)
         body = {'command': command, 'projectId': _uuid(bound['project_id']), 'repositoryId': _uuid(bound['repository_id']),
                 'workItemId': _uuid(work_item), 'target': target, 'arguments': arguments}
+        if feature:
+            body['featureId'] = _uuid(feature)
+        if command == 'dk.implement' and not feature:
+            raise ValueError('Implementation requires --feature UUID from a published task sequence')
+        if parent_run:
+            body['parentRunId'] = _uuid(parent_run)
         if target == 'local':
             workspace = workspace or (load_binding(Path.cwd()) or {}).get('workspace_id')
             if not workspace:
@@ -40,7 +48,19 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
             body['agent'] = agent
         if source_revision:
             body['sourceRevision'] = source_revision
-        if command in ('dk.specify', 'dk.clarify', 'dk.plan', 'dk.tasks'):
+        if parent_run:
+            parent = call(bound, 'GET', 'runs/' + body['parentRunId'])
+            action = next((a for a in parent.get('actions', []) if a.get('command') == command), None)
+            if not action or not action.get('enabled'):
+                raise ValueError((action or {}).get('reason') or 'Requested retry is unavailable')
+            for key in ('projectId', 'repositoryId', 'workItemId', 'featureId', 'command'):
+                if parent.get(key) != body.get(key):
+                    raise ValueError('Retry must preserve its original project, repository, feature, task and command')
+            if parent.get('sourceRevision'):
+                if source_revision and source_revision != parent['sourceRevision']:
+                    raise ValueError('--source-revision differs from the original retry source')
+                body['sourceRevision'] = parent['sourceRevision']
+        elif command in ('dk.specify', 'dk.clarify', 'dk.plan', 'dk.tasks'):
             query = urlencode({key: body[key] for key in ('projectId', 'repositoryId', 'workItemId')})
             context = call(bound, 'GET', 'runs/refinement-context?' + query)
             action = next((a for a in context.get('actions', []) if a.get('command') == command), None)
