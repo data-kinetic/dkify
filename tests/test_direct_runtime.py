@@ -8,6 +8,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+import dkify
 
 from dkify.agents.runtime import ArgvSpec, InvocationSpec, UnsupportedInvocation
 from dkify.runtime.direct import DirectIntegration
@@ -92,7 +93,7 @@ with patch('dkd.agent.executor._client_for',return_value=SimpleNamespace()), pat
     raise SystemExit(main())
 '''
     result=subprocess.run([sys.executable,'-c',script],input=json.dumps(payload),text=True,
-        capture_output=True,cwd=tmp_path,env={**os.environ,'TEST_COMMAND':command,'PYTHONPATH':os.pathsep.join([str(ROOT/'src'),str(SRC)])},timeout=30)
+        capture_output=True,cwd=tmp_path,env={**os.environ,'TEST_COMMAND':command,'PYTHONPATH':os.pathsep.join([str(Path(dkify.__file__).resolve().parents[1]),str(SRC)])},timeout=30)
     assert result.returncode==0,result.stderr
     report=json.loads(result_path.read_text())
     assert report['command']==command

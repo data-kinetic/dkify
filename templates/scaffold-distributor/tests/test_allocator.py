@@ -16,12 +16,11 @@ from dkd.allocator import (
 )
 from dkd.config import DistributorConfig
 from dkd.tasks import Task
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from tests._config import CONFIG_PATH
 
 
 def _config_with_rules(rules: list[dict]) -> DistributorConfig:
-    raw = yaml.safe_load((REPO_ROOT / "templates" / "scaffold" / "distributor.yaml").read_text())
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
     raw["allocator"] = {"rules": rules, "min_description_chars": 8, "fallback_chars": 20}
     return DistributorConfig.from_dict(raw)
 

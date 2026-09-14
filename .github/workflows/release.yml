@@ -24,7 +24,26 @@ jobs:
           python -m venv "$RUNNER_TEMP/wheel-env"
           "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/release/*.whl pytest sqlalchemy jsonschema
           "$RUNNER_TEMP/wheel-env/bin/pip" install -e 'templates/scaffold-distributor[dev]'
-          "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/ -q
+          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/ -q
+      - name: Require pinned Goose rendering against the installed wheel
+        env:
+          DKIFY_REQUIRE_GOOSE_RENDER: '1'
+        run: |
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/goose.tar.bz2" https://github.com/block/goose/releases/download/v1.50.0/goose-x86_64-unknown-linux-gnu.tar.bz2
+          echo "8b5dfae07d16e352fbabe3122339a9270ea30e3b29246c81d6a227ed5f35e904  $RUNNER_TEMP/goose.tar.bz2" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/goose"
+          tar -xjf "$RUNNER_TEMP/goose.tar.bz2" -C "$RUNNER_TEMP/goose"
+          env -u PYTHONPATH DKIFY_GOOSE_RENDER_BINARY="$RUNNER_TEMP/goose/goose" "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/test_goose.py -q
+      - name: Require offline standalone acceptance for the exact installed wheel
+        run: |
+          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" scripts/verify-installed-standalone.py --expected-sha "$GITHUB_SHA" --output "$RUNNER_TEMP/release/standalone-acceptance.json"
+          python - <<'PYTHON'
+          import hashlib, os
+          from pathlib import Path
+          release = Path(os.environ['RUNNER_TEMP']) / 'release'
+          files = sorted(path for path in release.iterdir() if path.is_file() and path.name != 'SHA256SUMS')
+          (release / 'SHA256SUMS').write_text(''.join(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in files))
+          PYTHON
       - uses: actions/upload-artifact@v4
         with:
           name: dkify-package-${{ github.sha }}

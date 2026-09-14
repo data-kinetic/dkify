@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 import yaml
 
 from dkd.config import DistributorConfig
 from dkd.router import _ScoreLikeFixture, resolve
 from dkd.tasks import Task
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
+from tests._config import CONFIG_PATH
 
 
 def _config(*, mode: str = "static", **overrides: object) -> DistributorConfig:
-    raw = yaml.safe_load((REPO_ROOT / "templates" / "scaffold" / "distributor.yaml").read_text())
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
     raw.setdefault("routing", {})
     raw["routing"]["mode"] = mode
     for k, v in overrides.items():
@@ -87,7 +84,7 @@ def test_marker_overrides_leaderboard() -> None:
 def test_hybrid_demotes_to_cheaper_eligible_alias() -> None:
     # Build a config where the static `code` rule points at deepseek-pro
     # (the pre-002 default) so we can confirm leaderboard demotes to flash.
-    raw = yaml.safe_load((REPO_ROOT / "templates" / "scaffold" / "distributor.yaml").read_text())
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
     raw["routes"]["by_task_kind"]["code"] = "deepseek-pro"
     raw["routing"] = {
         "mode": "hybrid",
@@ -215,7 +212,7 @@ def _three_way_table() -> dict[tuple[str, str], _ScoreLikeFixture]:
 
 
 def _resolve_with(pref: str) -> str:
-    raw = yaml.safe_load((REPO_ROOT / "templates" / "scaffold" / "distributor.yaml").read_text())
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
     raw["routes"]["by_task_kind"]["code"] = "cheap-slow"
     raw["routing"] = {
         "mode": "hybrid",
