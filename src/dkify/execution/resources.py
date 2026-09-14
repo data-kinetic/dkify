@@ -1,6 +1,7 @@
 """ARC process and storage budgets; credentials never come from the control plane. [NOLOG]"""
 
 from dataclasses import dataclass
+import errno
 import os
 from pathlib import Path
 import signal
@@ -30,6 +31,15 @@ def usage(directory):
     total = count = 0
 
     def unreadable(error):
+        # Agent tools create and remove temporary directories during a scan.
+        # A vanished descendant has no remaining storage to account for. Keep
+        # missing roots, permission errors and other I/O failures fail-closed.
+        if (
+            error.errno == errno.ENOENT
+            and error.filename is not None
+            and Path(error.filename) != Path(directory)
+        ):
+            return
         raise error
 
     for base, directories, files in os.walk(
