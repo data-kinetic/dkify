@@ -525,6 +525,11 @@ class _FakeRun:
 def _fake_subprocess(monkeypatch, **kw) -> _FakeRun:
     fake = _FakeRun(**kw)
     monkeypatch.setattr(dist.subprocess, "run", fake)
+    # Bootstrap scenarios must not find the test runner's globally installed dkd.
+    # Keep actual project-venv discovery and all other executable lookup intact.
+    system_which = dist.shutil.which
+    monkeypatch.setattr(dist.shutil, "which", lambda command, *args, **kwargs:
+                        None if command == "dkd" else system_which(command, *args, **kwargs))
     return fake
 
 
