@@ -263,3 +263,12 @@ from the already-scoped OpenAI key. Do not add arbitrary control variables to th
 ARC credential allowlist or inherit credentials from the daemon environment.
 
 Tags: reviewers, execution, credential-isolation, NOLOG
+## 2026-09-14 — Internal commands need adapter-independent explicit bodies
+
+Independent review supplies dynamic task context and a verdict schema; it has no
+catalog recipe. Goose's static recipe assumption discarded that body and failed
+before review. Track caller-supplied bodies explicitly, render them as per-run
+artifacts with tools and reporting instructions, and test the real template renderer.
+Do not add a dummy fixture command that hides dropped context or a missing schema.
+
+Tags: agents, review, runtime, contracts, NOLOG

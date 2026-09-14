@@ -106,6 +106,7 @@ def build(
     """
     integration_for(agent)
 
+    body_override = body is not None
     if body is None:
         # The canonical, agent-neutral body — the copy that exists precisely so a print
         # mode with no `/dk.plan` still has something to run.
@@ -157,6 +158,7 @@ def build(
         resume_token=resume_token,
         result_schema=result_schema,
         budget_scope=scope,
+        body_override=body_override,
     )
     argv = integration.headless_invoke(spec)
 
