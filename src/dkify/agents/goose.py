@@ -222,7 +222,8 @@ class GooseIntegration(AgentIntegration):
         prewrite = {}
         if spec.body_override:
             recipe = spec.result_path.resolve().parent / "goose-invocation.yaml"
-            body = spec.body + "\n" + self.result_instruction(spec)
+            body = spec.body.replace("$ARGUMENTS", spec.arguments) if spec.arguments else spec.body
+            body += "\n" + self.result_instruction(spec)
             prewrite[str(recipe)] = self.render_command(
                 spec.command, "Dynamic " + spec.command, body, literal_body=True)
         argv = [
