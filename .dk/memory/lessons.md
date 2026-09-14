@@ -244,3 +244,13 @@ wire-level mismatch. Keep endpoint identity explicit and test real HTTP requests
 including unavailable responses and identical retries, before release acceptance.
 
 Tags: operational-sync, contracts, idempotency, regression, NOLOG
+
+## 2026-09-14 — Internal commands need adapter-independent explicit bodies
+
+Independent review supplies dynamic task context and a verdict schema; it has no
+catalog recipe. Goose's static recipe assumption discarded that body and failed
+before review. Track caller-supplied bodies explicitly, render them as per-run
+artifacts with tools and reporting instructions, and test the real template renderer.
+Do not add a dummy fixture command that hides dropped context or a missing schema.
+
+Tags: agents, review, runtime, contracts, NOLOG

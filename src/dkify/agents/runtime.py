@@ -129,6 +129,8 @@ class InvocationSpec:
     autonomous: bool = True
     #: Root managed run for cross-process metered reservations. [NOLOG]
     budget_scope: str | None = None
+    #: Caller supplied a dynamic body instead of the installed canonical command.
+    body_override: bool = False
 
 
 @dataclass(frozen=True)
