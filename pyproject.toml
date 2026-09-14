@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dkify"
-version = "2.2.0rc2"
+version = "2.2.0rc3"
 description = "The spec-driven delivery harness for multi-agent codebases"
 readme = "README.md"
 license = "MIT"
