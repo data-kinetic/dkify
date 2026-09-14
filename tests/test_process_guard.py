@@ -108,7 +108,8 @@ def test_unsupported_platform_fails_before_enabling_ownership(monkeypatch):
         process_guard.enable_ownership()
 
 
-def test_guard_retains_controller_lock_during_slow_orphan_drain(tmp_path):
+@pytest.mark.parametrize('failure', ['slow', 'error'])
+def test_guard_retains_controller_lock_during_slow_orphan_drain(tmp_path, failure):
     import fcntl
     lock=tmp_path/'owner.lock';ready=tmp_path/'ready';release=tmp_path/'release'
     owner_code='''import os,fcntl,subprocess,sys,time
@@ -120,17 +121,18 @@ from dkify.execution import process_guard as g
 original=g.drain
 def slow_drain():
  Path(sys.argv[2]).write_text('draining')
+ if sys.argv[5]=='error' and not Path(sys.argv[3]).exists():raise OSError('simulated drainage syscall unavailable')
  while not Path(sys.argv[3]).exists():time.sleep(.01)
  original()
 g.drain=slow_drain
 g.supervise([sys.executable,'-c','import time;time.sleep(60)'],owner_pid=int(sys.argv[4]),ownership_fd=int(sys.argv[1]))
 """
-p=subprocess.Popen([sys.executable,'-c',code,str(f.fileno()),sys.argv[2],sys.argv[3],str(os.getpid())],pass_fds=(f.fileno(),),start_new_session=True)
+p=subprocess.Popen([sys.executable,'-c',code,str(f.fileno()),sys.argv[2],sys.argv[3],str(os.getpid()),sys.argv[4]],pass_fds=(f.fileno(),),start_new_session=True)
 Path(sys.argv[2]).write_text(str(p.pid))
 while True:time.sleep(1)
 '''
     env=dict(os.environ,PYTHONPATH=str(Path(__file__).resolve().parents[1]/'src'))
-    owner=subprocess.Popen([sys.executable,'-c',owner_code,str(lock),str(ready),str(release)],env=env)
+    owner=subprocess.Popen([sys.executable,'-c',owner_code,str(lock),str(ready),str(release),failure],env=env)
     guard_pid=wait_for(lambda: int(ready.read_text()) if ready.exists() and ready.read_text().isdigit() else None)
     try:
         time.sleep(.15)

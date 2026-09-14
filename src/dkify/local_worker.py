@@ -167,7 +167,7 @@ class LocalWorker:
             return False
         if previous['lease']['id'] != lease['id']:
             raise WorkerError("Previous attempt needs reconciliation; no new execution started")
-        if previous.get('result'):
+        if previous.get('result') and (not previous.get('started') or previous.get('protocol_complete')):
             # A terminal receipt may exist even when the acknowledgement or final
             # event was lost. Submit the immutable result first during recovery.
             try:
@@ -208,7 +208,7 @@ class LocalWorker:
     def flush_result(self, lease):
         attempt = self.state['attempt']
         if attempt.get('result'):
-            if self.process is not None and self.process.poll() is None:
+            if self.process is not None and (self.process.poll() is None or not attempt.get('protocol_complete')):
                 return  # Terminal bytes are provisional until the ownership guard drains.
             receipt = self.lease_call(lease, 'result', {'result': attempt['result']})
             if (receipt.get('schema') != 'dk.worker.result.receipt.v1'
@@ -334,6 +334,11 @@ class LocalWorker:
                         else:
                             raise WorkerError("Execution emitted an unsupported record")
                         self.save()
+                if self.process.poll() is not None and not selector.get_map():
+                    if buffer or not self.state['attempt'].get('result'):
+                        raise WorkerError("Execution ended without a complete terminal record; attempt retained")
+                    self.state['attempt']['protocol_complete'] = True
+                    self.save()
                 try:
                     self.flush(lease)
                 except WorkerError:
@@ -341,9 +346,6 @@ class LocalWorker:
                 if 'attempt' not in self.state:
                     self.terminate()
                     return
-                if self.process.poll() is not None and not selector.get_map():
-                    if buffer or not self.state['attempt'].get('result'):
-                        raise WorkerError("Execution ended without a complete terminal record; attempt retained")
         finally:
             self.terminate()
             if read_fd >= 0:

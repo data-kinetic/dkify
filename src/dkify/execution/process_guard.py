@@ -31,6 +31,7 @@ def enable_ownership():
 
 def check_support():
     probe = subprocess.run([sys.executable, '-P', '-m', __name__, '--check'],
+                           env={**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[2])},
                            capture_output=True, timeout=5)
     if probe.returncode:
         raise RuntimeError('Delegated execution requires Linux subreaper and pidfd support')
