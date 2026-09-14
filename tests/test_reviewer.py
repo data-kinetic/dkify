@@ -219,3 +219,80 @@ def test_reviewer_cannot_alter_code_after_gates_and_still_approve(ready):
     assert outcomes[0].status == "reviewer_unavailable"
     assert outcomes[0].commit_sha is None
     assert "[ ] T001" in (ready / ".dk/specs/001-x/tasks.md").read_text()
+
+
+class NormalizedNegativeReviewer(ReviewingAgent):
+    """Parse the real rc5 Goose envelope, rather than fabricating normalized status."""
+    def __init__(self, *, envelope=None, exit_code=0, operational_outcome=None):
+        super().__init__()
+        import json
+        from pathlib import Path
+        self.envelope = envelope or json.loads((Path(__file__).parent/'fixtures/reviewer-negative-envelope.json').read_text())
+        self.exit_code = exit_code
+        self.operational_outcome = operational_outcome
+
+    def __call__(self, agent, command, *, project_root, **kwargs):
+        if command != 'dk.review':
+            return super().__call__(agent,command,project_root=project_root,**kwargs)
+        import json
+        from dkify.runtime.result import read_result
+        run=Run(run_id=make_run_id(command,agent),command=command,agent=agent,
+                parent_run_id=kwargs['parent_run_id'],started_at=utc_now(),ended_at=utc_now())
+        raw=dict(self.envelope,run_id=run.run_id)
+        path=project_root/'.dk/runs'/run.run_id/'result.json';path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(raw))
+        result=read_result(path,run_id=run.run_id,command=command)
+        run.outcome=self.operational_outcome or result.outcome
+        if self.exit_code:run.error='nonzero reviewer exit'
+        Ledger(project_root).save(run)
+        return SimpleNamespace(run=run,result=result,exit_code=self.exit_code)
+
+
+def test_real_negative_envelope_rolls_back_task_and_preserves_unrelated_work(ready):
+    from dkify.pipeline import gitops
+    enable(ready)
+    unrelated=ready/'unrelated.txt';unrelated.write_text('committed original\n')
+    gitops.commit(ready,'unrelated baseline',author='Test <test@example.com>')
+    unrelated.write_text('developer in-progress edit\n')
+    (ready/'untracked-user.txt').write_text('developer note\n')
+    _,outcomes=implement_feature(ready,agent='claude',feature='001-x',only=['T001'],invoke=NormalizedNegativeReviewer())
+    assert outcomes[0].status=='reviewer_rejected'
+    assert not (ready/'src/a.txt').exists()
+    assert unrelated.read_text()=='developer in-progress edit\n'
+    assert (ready/'untracked-user.txt').read_text()=='developer note\n'
+    assert '[ ] T001' in (ready/'.dk/specs/001-x/tasks.md').read_text()
+    assert 'EXTERNAL-REVIEW-APPROVED' in (ready/'.dk/specs/001-x/memory/blockers.md').read_text()
+
+
+@pytest.mark.parametrize('case',['timeout','error','raw-blocked','false-ok','approval','contradictory-approval','malformed','wrong-command','forged-marker'])
+def test_negative_verdict_cannot_hide_operational_or_envelope_failures(ready,case):
+    import copy
+    enable(ready)
+    agent=NormalizedNegativeReviewer();raw=copy.deepcopy(agent.envelope)
+    if case=='timeout':agent.operational_outcome='timeout'
+    elif case=='error':agent.exit_code=1
+    elif case=='raw-blocked':raw['outcome']='blocked'
+    elif case=='false-ok':raw['ok']=False
+    elif case=='approval':raw['payload']={'score':5,'approved':True,'blockers':[],'nits':[]}
+    elif case=='contradictory-approval':raw['payload']['approved']=True
+    elif case=='malformed':raw['payload']={'score':2}
+    elif case=='wrong-command':raw['command']='dk.implement'
+    elif case=='forged-marker':raw.update(outcome='blocked',_blocked_from_done=True)
+    agent.envelope=raw
+    _,outcomes=implement_feature(ready,agent='claude',feature='001-x',only=['T001'],invoke=agent)
+    assert outcomes[0].status=='reviewer_unavailable'
+    assert (ready/'src/a.txt').exists()
+    assert '[ ] T001' in (ready/'.dk/specs/001-x/tasks.md').read_text()
+
+
+@pytest.mark.parametrize('operational_outcome',['timeout','model_error','no_result'])
+def test_operational_review_ledger_survives_absent_verdict(ready,operational_outcome):
+    import json
+    enable(ready)
+    agent=NormalizedNegativeReviewer(operational_outcome=operational_outcome)
+    agent.envelope['payload']={}
+    _,outcomes=implement_feature(ready,agent='claude',feature='001-x',only=['T001'],invoke=agent)
+    assert outcomes[0].status=='reviewer_unavailable'
+    records=[json.loads(p.read_text()) for p in (ready/'.dk/runs').glob('*/run.json')]
+    reviewed=next(row for row in records if row['command']=='dk.review')
+    assert reviewed['outcome']==operational_outcome
+    assert (ready/'src/a.txt').exists()

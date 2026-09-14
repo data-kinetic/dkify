@@ -272,3 +272,9 @@ artifacts with tools and reporting instructions, and test the real template rend
 Do not add a dummy fixture command that hides dropped context or a missing schema.
 
 Tags: agents, review, runtime, contracts, NOLOG
+
+## 2026-09-14 — A completed negative review is not an unavailable reviewer
+
+A real reviewer returned a valid negative verdict and repeated its findings in envelope blockers. Generic blocker normalization changed done to blocked; the review adapter then skipped the verdict and reported unavailable. Preserve normalization provenance privately and require zero process exit plus a valid negative verdict before recognizing this narrow review result. Never let approval, timeout, operational failure or an agent-provided normalization flag bypass the existing safeguards. Test the actual retained envelope through result parsing and the task rollback path.
+
+Tags: review, results, rollback, NOLOG
