@@ -448,3 +448,13 @@ def test_brief_survives_interruption_before_child_completion(project):
     resumed = FakeInvoker()
     run_pipeline(project, agent="goose", resume_run_id=rid, invoke=resumed)
     assert resumed.calls[0] == ("dk.specify", "Survives interruption")
+
+
+def test_status_lists_blocked_phase_as_remaining(project):
+    rid = make_run_id("dk.auto", "goose")
+    Ledger(project).save(Run(run_id=rid, command="dk.auto", outcome="blocked"))
+    Ledger(project).save(Run(run_id=make_run_id("dk.specify", "goose"),
+                             command="dk.specify", parent_run_id=rid, outcome="blocked"))
+    result = runner.invoke(app, ["auto", "status", rid])
+    assert result.exit_code == 0
+    assert "dk.specify" in result.output.split("remaining:")[1]

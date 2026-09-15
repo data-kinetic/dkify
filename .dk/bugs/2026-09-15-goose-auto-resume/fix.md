@@ -10,7 +10,11 @@ Focused verification: 118 tests passed, with5 optional runtime dependency skips.
 Actual Goose1.50.0 renders complex arguments and reaches a controlled loopback
 provider for both canonical and dynamic empty-argument calls, with result-path
 instructions present. These startup tests use synthetic credentials and block
-external HTTP egress. Full suite and extra CLI/interruption checks are pending.
+external HTTP egress. The full run completed with2367 passes,11 optional skips and one updater fixture
+failure caused by the runner's inherited PYTHONPATH selecting source code in an
+isolated synthetic wheel. With that variable absent, all23 updater tests pass.
+The final expanded pipeline/CLI/status suite passes34 tests. Independent review
+also verified the three recovery guard cases. Remote matrix/wheel CI is pending.
 
 Limits: the beta's macOS checkout, exact installed versions, old recipes and child
 transcript were not available. The original no_result cause is not proven. No

@@ -154,7 +154,8 @@ def cmd_status(
     console.print(table)
 
     pipeline = load_pipeline(root)
-    done = {r.get("command") for r in ledger.children(run_id) if r.get("outcome") in ("done", "blocked")}
+    done = {r.get("command") for r in ledger.children(run_id)
+            if r.get("outcome") == "done" and not r.get("dry_run")}
     remaining = [p.command for p in pipeline.phases if p.command not in done]
     if remaining:
         console.print(f"\n  remaining: {', '.join(remaining)}")
