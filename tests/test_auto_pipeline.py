@@ -286,13 +286,10 @@ def test_the_guard_covers_a_phase_that_failed_after_doing_its_damage(project):
     assert _commands(inv) == ["dk.specify"], "abort did not stop the run"
 
     resumed = FakeInvoker()
-    _rid, outcomes = run_pipeline(project, agent="claude", resume_run_id=run_id, invoke=resumed)
-
-    assert "dk.specify" not in _commands(resumed), "resume re-ran the non-idempotent phase"
-    note = next(o.detail for o in outcomes if o.phase.command == "dk.specify")
-    assert "001-first" in note, note
-    # and it carried on with the rest
-    assert "dk.plan" in _commands(resumed)
+    with pytest.raises(PipelineError, match="unacknowledged prior work"):
+        run_pipeline(project, agent="claude", resume_run_id=run_id, invoke=resumed)
+    assert resumed.calls == [], "An unfinished stub cannot authorize later phases"
+    assert Ledger(project).load(run_id)["outcome"] == "blocked"
 
 
 def test_resuming_an_unknown_run_is_refused(project):
@@ -352,3 +349,102 @@ def test_dk_auto_tells_the_agent_not_to_run_the_unguarded_script(project):
     body = (project / ".dk" / "commands" / "dk.auto.md").read_text()
     assert "create-new-feature.sh" in body
     assert "Never run" in body
+
+
+# [NOLOG] Failed phase resume must retain the actual input without exporting it.
+def test_resume_restores_private_brief_before_specify(project):
+    class NoResult:
+        def __init__(self): self.calls = []
+        def __call__(self, agent, command, **kwargs):
+            self.calls.append(kwargs["arguments"])
+            run = Run(run_id=make_run_id(command, agent), command=command,
+                      parent_run_id=kwargs["parent_run_id"], outcome="no_result")
+            Ledger(project).save(run)
+            return _Completed(run)
+    first = NoResult()
+    brief = 'Multiline brief\n"quoted": {{ template }}'
+    rid, _ = run_pipeline(project, agent="goose", brief=brief, invoke=first)
+    saved = Ledger(project).run_dir(rid) / "pipeline-input.json"
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert brief not in str(Ledger(project).load(rid))
+    second = NoResult()
+    run_pipeline(project, agent="goose", resume_run_id=rid, invoke=second)
+    assert second.calls == [brief]
+
+
+def test_legacy_resume_requires_explicit_brief(project):
+    rid = make_run_id("dk.auto", "goose")
+    Ledger(project).save(Run(run_id=rid, command="dk.auto"))
+    def never(*args, **kwargs):
+        pytest.fail("Missing brief must be refused before a child starts")
+    with pytest.raises(PipelineError, match="--brief"):
+        run_pipeline(project, agent="goose", resume_run_id=rid, invoke=never)
+    fake = FakeInvoker()
+    run_pipeline(project, agent="goose", resume_run_id=rid, brief="Recovered brief", invoke=fake)
+    assert fake.calls[0] == ("dk.specify", "Recovered brief")
+
+
+def test_no_result_feature_stub_is_not_recreated_on_resume(project):
+    def partial(agent, command, **kwargs):
+        stub = project / ".dk/specs/009-partial/spec.md"
+        stub.parent.mkdir(parents=True)
+        stub.write_text("# Unfinished specification")
+        run = Run(run_id=make_run_id(command, agent), command=command,
+                  parent_run_id=kwargs["parent_run_id"], outcome="no_result")
+        Ledger(project).save(run)
+        return _Completed(run)
+    rid, _ = run_pipeline(project, agent="goose", brief="Original", invoke=partial)
+    def never(*args, **kwargs):
+        pytest.fail("Must not start another non-idempotent specify")
+    with pytest.raises(PipelineError, match="unacknowledged prior work"):
+        run_pipeline(project, agent="goose", resume_run_id=rid, invoke=never)
+    assert (project / ".dk/specs/009-partial/spec.md").read_text() == "# Unfinished specification"
+
+
+def test_legacy_uncertainty_cannot_be_blessed_by_repeated_resume(project):
+    rid = make_run_id("dk.auto", "goose")
+    Ledger(project).save(Run(run_id=rid, command="dk.auto"))
+    Ledger(project).save(Run(run_id=make_run_id("dk.specify", "goose"),
+                             command="dk.specify", parent_run_id=rid, outcome="no_result"))
+    def never(*args, **kwargs): pytest.fail("Unknown original boundary cannot be replayed")
+    for _ in range(2):
+        with pytest.raises(PipelineError, match="unacknowledged prior work"):
+            run_pipeline(project, agent="goose", resume_run_id=rid, brief="Original", invoke=never)
+
+
+@pytest.mark.parametrize("on_fail", ["retry", "continue"])
+def test_uncertain_specify_stops_retries_loops_and_later_phases(project, on_fail):
+    (project / ".dk/pipelines/auto.yaml").write_text(yaml.safe_dump({"phases": [
+        {"command": "dk.specify", "on_fail": on_fail, "max_retries": 3,
+         "loop_until": "done", "max_loops": 3}, {"command": "dk.plan"}]}))
+    fake = FakeInvoker(outcomes={"dk.specify": "no_result"})
+    rid, outcomes = run_pipeline(project, agent="goose", brief="Original", invoke=fake)
+    assert _commands(fake) == ["dk.specify"]
+    assert outcomes[0].status == "blocked"
+    assert Ledger(project).load(rid)["outcome"] == "blocked"
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_cli_blocked_boundary_exits_unsuccessfully(project, monkeypatch, resume):
+    from dkify.pipeline.auto import Phase, PhaseOutcome
+    def blocked(*args, **kwargs):
+        if resume:
+            assert kwargs["brief"] == "Recovered brief"
+        return "pipeline-id", [PhaseOutcome(Phase("dk.specify"), "child", "blocked", "Needs reconciliation")]
+    monkeypatch.setattr("dkify.auto_cli.run_pipeline", blocked)
+    args = ["auto", "resume", "pipeline-id", "--brief", "Recovered brief"] if resume else ["auto", "run", "Brief"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1
+    assert "Needs reconciliation" in result.output
+    assert "Next:" not in result.output
+
+
+def test_brief_survives_interruption_before_child_completion(project):
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="goose", brief="Survives interruption", invoke=interrupted)
+    rid = Ledger(project).latest(command="dk.auto")["run_id"]
+    resumed = FakeInvoker()
+    run_pipeline(project, agent="goose", resume_run_id=rid, invoke=resumed)
+    assert resumed.calls[0] == ("dk.specify", "Survives interruption")

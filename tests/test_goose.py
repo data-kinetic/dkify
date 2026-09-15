@@ -399,7 +399,8 @@ def test_canonical_goose_invocation_preserves_installed_recipe(tmp_path):
     assert recipe.read_text() == 'custom recipe extension configuration'
 
 
-def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path):
+@pytest.mark.parametrize("canonical", [False, True])
+def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path, canonical):
     """Rendering alone accepts empty prompts; exercise real headless startup. [NOLOG]"""
     import json
     import signal
@@ -422,8 +423,18 @@ def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path):
             self.wfile.write(b'{"error":{"message":"Controlled startup receiver","type":"invalid_request_error"}}')
     server = ThreadingHTTPServer(('127.0.0.1', 0), Provider)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
-    _, argv, _ = build_invocation('goose', 'dk.review', project_root=tmp_path,
-                                   body='Review unique-task-context and report a verdict.', arguments='')
+    if canonical:
+        command = tmp_path / '.dk/commands/dk.specify.md'
+        command.parent.mkdir(parents=True)
+        command.write_text('Specify unique-task-context.')
+        recipe = tmp_path / '.goose/recipes/dk.specify.yaml'
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text(GooseIntegration().render_command(
+            'dk.specify', 'Specify', 'Specify unique-task-context.'))
+        spec, argv, _ = build_invocation('goose', 'dk.specify', project_root=tmp_path)
+    else:
+        spec, argv, _ = build_invocation('goose', 'dk.review', project_root=tmp_path,
+                                       body='Review unique-task-context and report a verdict.', arguments='')
     for name, content in argv.prewrite.items():
         path = Path(name); path.parent.mkdir(parents=True, exist_ok=True); path.write_text(content)
     home = tmp_path / 'home'; home.mkdir()
@@ -441,6 +452,9 @@ def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path):
         stdout, stderr = process.communicate(timeout=10)
         assert reached, stdout + stderr
         assert 'unique-task-context' in json.dumps(bodies)
+        assert str(spec.result_path) in json.dumps(bodies)
+        if not canonical:
+            assert spec.run_id in json.dumps(bodies)
         assert 'no text provided for prompt' not in stderr
     finally:
         if process.poll() is None:

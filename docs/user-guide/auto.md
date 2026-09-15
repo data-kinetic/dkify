@@ -99,6 +99,27 @@ dkify auto status <run_id>      # first, to see what's incomplete
 dkify auto resume <run_id>
 ```
 
+New runs retain the original brief in a private local
+`.dk/runs/<run_id>/pipeline-input.json` before the first child starts. Resume
+restores it; the brief is not added to result summaries or telemetry. A brief
+file remains a file reference, so preserve that file while the run is resumable.
+For an older run with no retained input, `--brief <original brief or file>` can
+supply it explicitly.
+
+A missing result is **not completion**. If specify left an unacknowledged branch
+or feature directory, resume refuses to create another feature or advance to
+planning. This also applies to older attempts whose original boundary is unknown;
+`--brief` does not override that protection. Preserve the existing branch, stub,
+transcript and result evidence for reconciliation. Do not fabricate a successful
+`result.json` to bypass the guard. Blocked runs exit nonzero.
+
+Goose headless invocations supply a nonempty parameter when a command has no
+arguments. Installed recipes still provide tools and result-file reporting:
+a global harness update does not silently replace repository recipes. Inspect
+`dkify upgrade --check` and review the scaffold upgrade if an older recipe lacks
+its reporting block. A missing result may also indicate interruption or agent
+failure; it cannot be diagnosed from the empty-prompt symptom alone.
+
 A resume continues from the **first phase that has no successful record**. It does **not**
 re-run `/dk.specify` — the phase's `idempotent: false` plus its `guard: feature_absent`
 is checked against the ledger, so the numbered feature directory and branch are created

@@ -23,6 +23,7 @@ skips the phase that already happened.
 from __future__ import annotations
 
 import re
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Literal
@@ -117,6 +118,8 @@ def _feature_from(ledger: Ledger, parent_run_id: str) -> str | None:
     """
     for row in ledger.children(parent_run_id):
         record = ledger.load(row["run_id"]) or {}
+        if record.get("outcome") != "done" or record.get("dry_run"):
+            continue
         for path in record.get("files_touched") or []:
             m = _FEATURE_DIR_RE.search(str(path))
             if m:
@@ -203,10 +206,24 @@ def run_pipeline(
     pipeline = load_pipeline(project_root)
     ledger = Ledger(project_root)
 
+    saved = None
     if resume_run_id:
-        if ledger.load(resume_run_id) is None:
+        record = ledger.load(resume_run_id)
+        if record is None:
             raise PipelineError(f"no run {resume_run_id} in {ledger.root}")
+        if record.get("command") != "dk.auto":
+            raise PipelineError("Only dk.auto runs can be resumed as a pipeline")
         parent_id = resume_run_id
+        input_path = ledger.run_dir(parent_id) / "pipeline-input.json"
+        if input_path.exists():
+            try:
+                saved = json.loads(input_path.read_text())
+                if saved.get("schema") != "dk.auto.input.v1" or not isinstance(saved.get("brief"), str):
+                    raise ValueError("Invalid pipeline input")
+                if not brief:
+                    brief = saved["brief"]
+            except (OSError, ValueError, AttributeError) as exc:
+                raise PipelineError("Cannot read retained pipeline input; preserve it for recovery") from exc
         already = _completed(ledger, parent_id)
     else:
         parent_id = make_run_id("dk.auto", agent)
@@ -223,6 +240,18 @@ def run_pipeline(
         ledger.save(parent)
         already = set()
 
+    # Private local execution input, not a result/telemetry field. Atomic writes
+    # use a mode0600 temporary file and happen before any child can start. [NOLOG]
+    from dkify.ledger.store import _atomic_write
+    input_path = ledger.run_dir(parent_id) / "pipeline-input.json"
+    snapshot = {
+        "branch": gitops.current_branch(project_root),
+        "features": sorted(p.name for p in (project_root / ".dk/specs").glob("*") if p.is_dir()),
+    }
+    retained = saved or {"schema": "dk.auto.input.v1", "brief": brief, "before_specify": snapshot if not resume_run_id else None}
+    retained["brief"] = brief
+    _atomic_write(input_path, json.dumps(retained))
+
     outcomes: list[PhaseOutcome] = []
     feature = _feature_from(ledger, parent_id)
 
@@ -235,6 +264,16 @@ def run_pipeline(
             outcomes.append(PhaseOutcome(phase, None, "skipped", f"feature {feature} already exists"))
             continue
 
+        if phase.command == "dk.specify" and resume_run_id and not feature:
+            uncertain = any(r.get("command") == "dk.specify" and not r.get("dry_run")
+                            for r in ledger.children(parent_id))
+            before = (saved or {}).get("before_specify")
+            if uncertain and (before is None or before != snapshot):
+                raise PipelineError(
+                    "Specify has unacknowledged prior work. Preserve and reconcile its existing "
+                    "branch/feature and result before retrying; no new specify process was started."
+                )
+
         if on_phase:
             on_phase(phase, "start")
 
@@ -243,6 +282,11 @@ def run_pipeline(
             continue
 
         arguments = phase.arguments or (brief if phase.command == "dk.specify" else (feature or ""))
+        if resume_run_id and phase.command == "dk.specify" and not arguments.strip():
+            raise PipelineError(
+                "This run has no retained specify brief. Resume with --brief <original brief or file>; "
+                "inspect and preserve any existing feature branch before retrying."
+            )
 
         attempts = phase.max_retries + 1 if phase.on_fail == "retry" else 1
         loops = max(1, phase.max_loops if phase.loop_until else 1)
@@ -267,6 +311,14 @@ def run_pipeline(
                     phase, run.run_id, "failed",
                     run.error or run.outcome,
                 )
+                if phase.command == "dk.specify" and (
+                    gitops.current_branch(project_root) != snapshot["branch"]
+                    or sorted(p.name for p in (project_root / ".dk/specs").glob("*") if p.is_dir())
+                    != snapshot["features"]
+                ):
+                    outcome.status = "blocked"
+                    outcome.detail = "Specify left unacknowledged branch/feature work; reconcile before retrying."
+                    break
                 if attempt + 1 < attempts:
                     continue
             if outcome and outcome.status in ("done", "blocked"):
