@@ -1,0 +1,21 @@
+{
+  "schema": "dk.result.v1",
+  "run_id": "2026-09-14T18-36-39Z-dk.review-c2d37df78a70",
+  "command": "dk.review",
+  "ok": false,
+  "outcome": "gate_failed",
+  "summary": "Independent review rejects the draft missing its required approval marker.",
+  "artifacts": [],
+  "blockers": [
+    "acceptance-review.txt does not contain the required marker EXTERNAL-REVIEW-APPROVED"
+  ],
+  "next_command": null,
+  "payload": {
+    "score": 2,
+    "approved": false,
+    "blockers": [
+      "acceptance-review.txt is missing the required EXTERNAL-REVIEW-APPROVED marker; the file contains only 'DRAFT\\n' and the task explicitly withheld the approval marker, making this submission incomplete"
+    ],
+    "nits": []
+  }
+}

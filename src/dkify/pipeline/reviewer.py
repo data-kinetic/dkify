@@ -236,7 +236,22 @@ def review_task(
         and getattr(completed, "exit_code", None) == 0
         and run.error is None
     )
-    if run.outcome != "done" and not normalized_completion:
+    # A reviewer can express a completed rejection as an explicit failed review
+    # gate. This is not an execution gate: require a trustworthy review envelope,
+    # clean process completion and (below) a complete negative verdict.
+    explicit_rejection = (
+        run.outcome == "gate_failed"
+        and run.command == "dk.review"
+        and getattr(result, "command", None) == "dk.review"
+        and getattr(result, "run_id", None) == run.run_id
+        and getattr(result, "outcome", None) == "gate_failed"
+        and getattr(result, "ok", None) is False
+        and getattr(result, "channel", None) in {"file", "sentinel"}
+        and getattr(completed, "exit_code", None) == 0
+        and run.error is None
+        and all(gate.passed for gate in run.gates)
+    )
+    if run.outcome != "done" and not normalized_completion and not explicit_rejection:
         return ReviewOutcome(
             "reviewer_unavailable", config.agent, run.run_id,
             detail=f"Reviewer returned {run.outcome}; work preserved",
@@ -250,7 +265,7 @@ def review_task(
         return ReviewOutcome(
             "reviewer_unavailable", config.agent, run.run_id, detail=str(exc)
         )
-    if normalized_completion and verdict["approved"]:
+    if (normalized_completion or explicit_rejection) and verdict["approved"]:
         return ReviewOutcome(
             "reviewer_unavailable", config.agent, run.run_id,
             detail="Reviewer approval contradicts its envelope blockers; work preserved",

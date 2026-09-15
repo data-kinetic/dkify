@@ -162,7 +162,7 @@ wheels = [
 
 [[package]]
 name = "dkify"
-version = "2.2.0rc6"
+version = "2.2.0rc7"
 source = { editable = "." }
 dependencies = [
     { name = "keyring" },

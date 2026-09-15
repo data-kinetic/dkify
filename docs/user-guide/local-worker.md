@@ -47,3 +47,30 @@ registration or a restart.
 
 The pilot does not certify hosted provider parity, live grants, or a stable release.
 Those require the shared acceptance evidence described in the release baseline.
+
+### Submit published work and retry explicitly
+
+Use the published feature UUID together with its work item. The CLI forwards both
+identities to Carbon; the server validates the published task sequence.
+
+```bash
+dkify runs submit dk.implement --feature FEATURE_UUID --work-item WORK_ITEM_UUID --target local --workspace WORKSPACE_UUID --agent codex
+```
+
+For hosted execution, use `--target hosted` and omit `--workspace`. Enrolled
+repository/project settings are reused; explicit `--repository` and `--project`
+remain available. `--source-revision` must match the published source.
+
+Retry a terminal run using `--parent-run RUN_UUID` together with the same feature,
+work item and command. The CLI reads Carbon's retry eligibility, preserves the
+original source and sends explicit parent lineage. A retry is separate from a new
+refinement-stage continuation and may select an eligible hosted or local target.
+
+```bash
+dkify runs submit dk.implement --feature FEATURE_UUID --work-item WORK_ITEM_UUID --parent-run TERMINAL_RUN_UUID --target hosted --agent codex
+```
+
+The CLI refuses disabled retry actions or changed project/repository/feature/task
+identities. Carbon remains the lifecycle and eligibility authority. These options
+are a post-rc6 source change; use a subsequently published artifact that contains
+them, not the immutable rc6 package.

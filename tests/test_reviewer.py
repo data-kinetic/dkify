@@ -296,3 +296,43 @@ def test_operational_review_ledger_survives_absent_verdict(ready,operational_out
     reviewed=next(row for row in records if row['command']=='dk.review')
     assert reviewed['outcome']==operational_outcome
     assert (ready/'src/a.txt').exists()
+
+
+@pytest.mark.parametrize('case', ['valid', 'nonzero', 'timeout', 'approval', 'malformed', 'wrong-command', 'ok-true', 'wrong-run', 'untrusted-channel', 'failed-gate', 'missing-tool-gate'])
+def test_retained_arc_explicit_negative_review(ready, case):
+    """Actual rc6 ARC verdict: a clean negative review is not unavailable. [NOLOG]"""
+    from pathlib import Path
+    import json
+    from dkify.pipeline import gitops
+    raw = json.loads((Path(__file__).parent / 'fixtures/reviewer-explicit-gate-failed.json').read_text())
+    enable(ready)
+    unrelated = ready / 'unrelated.txt'
+    unrelated.write_text('baseline\n')
+    gitops.commit(ready, 'unrelated baseline', author='Test <test@example.com>')
+    unrelated.write_text('developer edit\n')
+    (ready / 'untracked-user.txt').write_text('developer note\n')
+    agent = NormalizedNegativeReviewer(envelope=raw)
+    if case == 'nonzero': agent.exit_code = 1
+    elif case == 'timeout': agent.operational_outcome = 'timeout'
+    elif case == 'approval': raw['payload'] = {'score': 5, 'approved': True, 'blockers': [], 'nits': []}
+    elif case == 'malformed': raw['payload'] = {'score': 2}
+    elif case == 'wrong-command': raw['command'] = 'dk.implement'
+    elif case == 'ok-true': raw['ok'] = True
+    def invoke(*args, **kwargs):
+        completed = agent(*args, **kwargs)
+        if args[1] == 'dk.review':
+            if case == 'wrong-run': completed.result.run_id = 'unrelated-review'
+            if case == 'untrusted-channel': completed.result.channel = 'artifacts'
+            if case in {'failed-gate', 'missing-tool-gate'}:
+                from dkify.ledger.schema import GateResult
+                completed.run.gates = [GateResult(name='review-check', command='review-check', exit_code=127 if case == 'missing-tool-gate' else 1)]
+        return completed
+    _, outcomes = implement_feature(ready, agent='claude', feature='001-x', only=['T001'], invoke=invoke)
+    assert outcomes[0].status == ('reviewer_rejected' if case == 'valid' else 'reviewer_unavailable')
+    assert outcomes[0].commit_sha is None
+    assert (ready / 'src/a.txt').exists() is (case != 'valid')
+    assert '[ ] T001' in (ready / '.dk/specs/001-x/tasks.md').read_text()
+    assert unrelated.read_text() == 'developer edit\n'
+    assert (ready / 'untracked-user.txt').read_text() == 'developer note\n'
+    if case == 'valid':
+        assert 'EXTERNAL-REVIEW-APPROVED' in (ready / '.dk/specs/001-x/memory/blockers.md').read_text()
