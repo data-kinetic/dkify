@@ -33,7 +33,7 @@ jobs:
           echo "8b5dfae07d16e352fbabe3122339a9270ea30e3b29246c81d6a227ed5f35e904  $RUNNER_TEMP/goose.tar.bz2" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/goose"
           tar -xjf "$RUNNER_TEMP/goose.tar.bz2" -C "$RUNNER_TEMP/goose"
-          env -u PYTHONPATH DKIFY_GOOSE_RENDER_BINARY="$RUNNER_TEMP/goose/goose" "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/test_goose.py -q
+          env -u PYTHONPATH DKIFY_GOOSE_RENDER_BINARY="$RUNNER_TEMP/goose/goose" "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/test_goose.py tests/test_goose_feedback.py -q
       - name: Require offline standalone acceptance for the exact installed wheel
         run: |
           env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" scripts/verify-installed-standalone.py --expected-sha "$GITHUB_SHA" --output "$RUNNER_TEMP/release/standalone-acceptance.json"
