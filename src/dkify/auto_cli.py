@@ -88,12 +88,16 @@ def cmd_run(
             f"Fix, then:  dkify auto resume {run_id}\n"
         )
         raise typer.Exit(1)
+    if any(o.status == "blocked" for o in outcomes):
+        console.print("\n[yellow]Pipeline blocked. Resolve the reported boundary before continuing.[/yellow]")
+        raise typer.Exit(1)
     console.print("\n  Next:  /dk.stage init   or   /dk.implement\n")
 
 
 @auto_app.command("resume")
 def cmd_resume(
     run_id: str = typer.Argument(..., help="The run to continue. `dkify auto status` lists them."),
+    brief: str = typer.Option("", "--brief", help="Recover the original brief for a run made before input retention."),
     agent: str = typer.Option(None, "--agent"),
     model: str = typer.Option(None, "--model", "-m"),
     budget: float = typer.Option(None, "--budget"),
@@ -108,7 +112,7 @@ def cmd_resume(
     agent = agent or _default_agent(root)
     try:
         _rid, outcomes = run_pipeline(
-            root, agent=agent, model=model, budget_usd=budget, resume_run_id=run_id,
+            root, agent=agent, brief=brief, model=model, budget_usd=budget, resume_run_id=run_id,
             on_phase=lambda p, s: console.print(f"  [dim]{s:8}[/dim] {p.command}") if s == "start" else None,
         )
     except PipelineError as exc:
@@ -116,7 +120,7 @@ def cmd_resume(
         raise typer.Exit(1)
     console.print()
     _render(outcomes)
-    if [o for o in outcomes if o.status == "failed"]:
+    if any(o.status in ("failed", "blocked") for o in outcomes):
         raise typer.Exit(1)
 
 
@@ -150,7 +154,8 @@ def cmd_status(
     console.print(table)
 
     pipeline = load_pipeline(root)
-    done = {r.get("command") for r in ledger.children(run_id) if r.get("outcome") in ("done", "blocked")}
+    done = {r.get("command") for r in ledger.children(run_id)
+            if r.get("outcome") == "done" and not r.get("dry_run")}
     remaining = [p.command for p in pipeline.phases if p.command not in done]
     if remaining:
         console.print(f"\n  remaining: {', '.join(remaining)}")

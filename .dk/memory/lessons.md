@@ -298,3 +298,15 @@ Tags: CLI, contracts, dispatch, lineage, NOLOG
 ## 2026-09-14 — Negative reviewers may explicitly report gate_failed
 
 A previous regression covered only done normalized to blocked. Real rc6 Goose also expressed a complete negative verdict as okfalse/gate_failed while exiting0. Recognize semantic rejection only with validated negative verdict and clean identity/channel/process evidence, never by failure status alone. Replay both retained envelope shapes through task rollback.
+
+
+## 2026-09-15 — Resume must retain input without blessing partial output [NOLOG]
+
+The auto parent did not retain its brief, so retrying a failed specify passed
+empty arguments to Goose. Persist private local input before child execution,
+restore it on resume, and exercise real headless startup. Goose rejects --text
+and --system alongside --recipe; use its supported recipe parameters. Never
+turn an unacknowledged feature stub into a completed phase. Preserve unknown
+legacy boundaries across repeated refusals and stop retry/loop/continue paths
+when specify creates unacknowledged work. Startup checks do not prove why an
+older process failed to write a result.
