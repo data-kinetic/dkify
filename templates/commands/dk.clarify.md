@@ -3,7 +3,7 @@ name: dk.clarify
 summary: "Detect and resolve ambiguities in a specification."
 profiles: [dev, full]
 stage: clarify
-writes: ["spec.md"]
+writes: ["spec.md", "memory/context.md", "memory/blockers.md", "memory/changelog.md"]
 ---
 
 ## Overview
@@ -29,13 +29,18 @@ You are a **specification reviewer** performing structured ambiguity detection. 
    - Provide 2-3 suggested options with tradeoff analysis
    - Recommend one option with rationale
 
-4. Present questions to the user one at a time. After each answer:
-   - Add a `## Clarifications` section with `### Session <date>` if not present
-   - Append `- Q: <question> → A: <answer>` bullet
-   - Update the relevant spec section
-   - Save the spec file
+4. Resolve questions according to the invocation's explicit mode:
+   - **Autonomous (`dkify auto`)**: When the runtime explicitly supplies `dkify_mode: auto`, select the recommended option for ordinary, reversible design ambiguities within the user's authorized scope. Record the choice as an **autonomous assumption**, with rationale and tradeoffs; never attribute it to a user answer. Update the affected requirement immediately and continue. A headless process or `dk_result_path` alone does not authorize autonomous decisions.
+   - **Interactive**: Present questions one at a time, record the user's actual answer, update the affected requirement, and save before asking the next question.
+   - **Cannot safely decide**: Missing credentials, external facts, required approvals, destructive actions, or a choice outside the user's authorized scope cannot be invented. Persist the question and recommendation as pending before reporting `blocked`. A previous feature's instruction to avoid questions cannot override this boundary.
 
-5. If no meaningful ambiguities exist, report "Specification is clear — no clarifications needed."
+5. Maintain the current feature's evidence under `## Clarifications`:
+   - Use `### Session <current date> — <current feature> — <run id when supplied>`.
+   - Record `Q: <question>`, the chosen answer or `Pending`, its source (`user answer` or `autonomous assumption`), and rationale. Preserve historical entries, but do not count another feature's answers as current resolutions.
+   - On resume, resolve the actual pending question supplied by the runtime and update its affected spec section. A prior dated session, an unchanged spec, or zero newly resolved questions does not close a pending blocker.
+   - If the runtime supplies a prior blocked child run ID, report `payload.questions_resolved` greater than zero and include that exact ID in `payload.resolved_blockers` only after its question is resolved and the spec is saved. Never echo an ID as resolved merely because it was supplied.
+
+6. If no meaningful ambiguities exist **and there is no pending question**, report "Specification is clear — no clarifications needed." Otherwise retain the pending state.
 
 ## Output
 
@@ -51,9 +56,13 @@ Next step: Run /dk.plan to create the implementation plan.
 
 ## Memory
 
-After resolving clarifications, update spec memory:
-- **`FEATURE_DIR/memory/context.md`**: Add important context from clarification answers under `## Important Context`
-- If a clarification reveals a constraint, note the applicable principle tags
+Before returning any outcome, update feature memory:
+- **`FEATURE_DIR/memory/context.md`**: Preserve existing sections and add important answers or pending questions under `## Important Context` / `## Open Questions`. The run ledger owns lifecycle state; do not advance `Current Stage` past an unresolved blocker.
+- **`FEATURE_DIR/memory/blockers.md`**: On `blocked`, append the full unanswered question, options, recommended choice, rationale, feature and run identity. When resolved, mark the matching entry resolved with evidence; retain its history.
+- **`FEATURE_DIR/spec.md`**: On `blocked`, persist the same question and recommendation as `Pending` under the current clarification session. Do not write a fictional answer.
+- **`FEATURE_DIR/memory/changelog.md`**: Append a real Markdown heading and bullets with actual line breaks for each outcome. Use a file-writing API or a quoted heredoc; do not concatenate literal backslash-n sequences into prose. Preserve earlier entries.
+- Include all written paths in the result's `artifacts`, and the full unresolved question in `blockers` when blocked. Return `payload.questions_resolved` as the count actually answered in this run, not the number of historical Q&A bullets.
+- If a clarification reveals a constraint, note the applicable principle tags.
 
 ## Rules
 

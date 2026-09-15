@@ -217,6 +217,13 @@ class RefiningAgent:
             ended_at=utc_now(),
             files_touched=touched,
         )
+        if command == "dk.clarify" and command != self.blocked:
+            from dkify.pipeline.clarification import unresolved
+            pending = unresolved(Ledger(project_root), parent_run_id)
+            if pending:
+                run.result["payload"] = {"questions_resolved": 1, "resolved_blockers": [pending["run_id"]]}
+                with (directory / "spec.md").open("a") as spec:
+                    spec.write("\nQ: Which authentication contract?\nA: The reviewed project contract.\n")
         Ledger(project_root).save(run)
         return SimpleNamespace(run=run)
 

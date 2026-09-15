@@ -9,6 +9,8 @@ from rich.console import Console
 from rich.table import Table
 
 from dkify.ledger import Ledger
+from dkify.agents.runtime import UnsupportedInvocation
+from dkify.agents.models import UnknownAlias
 from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
 
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
@@ -51,10 +53,14 @@ def _render(outcomes) -> None:
     table.add_column("", width=2)
     table.add_column("phase")
     table.add_column("run", style="dim")
+    table.add_column("model", style="dim")
     table.add_column("note", style="dim")
     for o in outcomes:
-        table.add_row(_MARK[o.status], o.phase.command, o.run_id or "—", o.detail)
+        table.add_row(_MARK[o.status], o.phase.command, o.run_id or "—", o.model or "—", o.detail)
     console.print(table)
+    for o in outcomes:
+        if o.status in ("blocked", "failed") and o.detail:
+            console.print(f"{o.phase.command}: {o.detail}", markup=False)
 
 
 @auto_app.command("run")
@@ -73,7 +79,7 @@ def cmd_run(
             root, agent=agent, brief=brief, model=model, budget_usd=budget, dry_run=dry_run,
             on_phase=lambda p, s: console.print(f"  [dim]{s:8}[/dim] {p.command}") if s == "start" else None,
         )
-    except PipelineError as exc:
+    except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
 
@@ -97,6 +103,7 @@ def cmd_run(
 @auto_app.command("resume")
 def cmd_resume(
     run_id: str = typer.Argument(..., help="The run to continue. `dkify auto status` lists them."),
+    answer: str = typer.Option("", "--answer", help="Answer the retained blocked clarification; resume verifies recorded resolution."),
     brief: str = typer.Option("", "--brief", help="Recover the original brief for a run made before input retention."),
     agent: str = typer.Option(None, "--agent"),
     model: str = typer.Option(None, "--model", "-m"),
@@ -112,10 +119,10 @@ def cmd_resume(
     agent = agent or _default_agent(root)
     try:
         _rid, outcomes = run_pipeline(
-            root, agent=agent, brief=brief, model=model, budget_usd=budget, resume_run_id=run_id,
+            root, agent=agent, brief=brief, model=model, answer=answer, budget_usd=budget, resume_run_id=run_id,
             on_phase=lambda p, s: console.print(f"  [dim]{s:8}[/dim] {p.command}") if s == "start" else None,
         )
-    except PipelineError as exc:
+    except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
     console.print()
@@ -149,17 +156,26 @@ def cmd_status(
     table.add_column("phase")
     table.add_column("outcome")
     table.add_column("run", style="dim")
+    table.add_column("model")
+    table.add_column("boundary")
+    from dkify.pipeline.clarification import detail
     for row in ledger.children(run_id):
-        table.add_row(row.get("command", "?"), row.get("outcome", "?"), row.get("run_id", ""))
+        child = ledger.load(row["run_id"]) or row
+        table.add_row(row.get("command", "?"), row.get("outcome", "?"), row.get("run_id", ""),
+                      child.get("model_id") or child.get("model_alias") or "—", detail(child))
     console.print(table)
 
+    for boundary in record.get("blockers") or []:
+        console.print(boundary, markup=False)
+
     pipeline = load_pipeline(root)
-    done = {r.get("command") for r in ledger.children(run_id)
-            if r.get("outcome") == "done" and not r.get("dry_run")}
+    from dkify.pipeline.auto import _completed
+    done = _completed(ledger, run_id)
     remaining = [p.command for p in pipeline.phases if p.command not in done]
     if remaining:
         console.print(f"\n  remaining: {', '.join(remaining)}")
         console.print(f"  dkify auto resume {run_id}\n")
+        console.print("  For a blocked clarification: append --answer 'your answer'.")
 
 
 @auto_app.command("show")
@@ -168,7 +184,7 @@ def cmd_show() -> None:
     root = _root()
     try:
         pipeline = load_pipeline(root)
-    except PipelineError as exc:
+    except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
     table = Table(show_header=True, header_style="dim")

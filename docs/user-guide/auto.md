@@ -133,3 +133,80 @@ When the run completes, the pipeline operator hands off: `/dk.stage init` for a 
 list, `/dk.implement` for a small one. The artifacts — spec, plan, tasks, graph — are all
 in `.dk/specs/<feature>/` and the graph is rebuilt, ready for `graph waves` and
 [`swarm`](swarm.md).
+
+### Goose model selection and diagnostics
+
+Goose 1.50 managed calls preserve an explicit `--model` alias from `.dk/models.yaml`.
+For a project default, add this block to `.dk/config.yaml` (use a model available
+in your provider account; the example reflects the reported OpenRouter setup):
+
+```yaml
+goose:
+  provider: openrouter
+  model: openai/gpt-5.6-luna
+```
+
+Or define an alias such as `project-model` under `models` in `.dk/models.yaml` with
+`goose: {provider: openrouter, model: openai/gpt-5.6-luna}` and pass
+`dkify auto run "brief" --model project-model`. Explicit aliases win over the
+project default. Without either, dkify reads `GOOSE_PROVIDER` / `GOOSE_MODEL`, then
+the active Goose configuration (structured provider entries before legacy flat
+keys). A model changed only inside an interactive session must be exported or
+configured explicitly if that session does not expose it to child processes.
+No GPT-4o fallback is selected. Missing provider/model refuses execution.
+
+`dkify agents plan goose dk.clarify` previews the resolved choice without creating
+a run. Managed run JSON records `model_id` and `result.agent_runtime`, including
+provider, selection source and the unique native Goose `session_name`. Inspect that
+session through Goose's session tools; dkify retains the pointer and usage counters,
+not a duplicate of secret-bearing tool output. Missing usage stays unknown.
+Generated recipe changes reach an existing checkout through a reviewed scaffold
+upgrade; updating only the installed wheel does not replace local recipe files.
+
+### A blocked clarification is a durable boundary
+
+`auto run` and `auto status` print the blocking summary and questions. The parent
+ledger retains them and the harness projects them into the current feature's
+specification and memory without deleting unrelated notes.
+
+`auto` explicitly authorizes ordinary design assumptions. It records recommended
+choices as autonomous assumptions, not user answers. Credentials, external facts
+and required approvals still stop the pipeline. `on_fail: continue` applies to
+failed phases; `blocked` always stops at the unresolved boundary.
+
+To supply an answer to a retained clarification:
+
+```bash
+dkify auto resume <pipeline-run-id> --answer 'Use a different agent as reviewer'
+```
+
+The answer is private local pipeline input. It is retained with its original
+blocked run ID for recovery evidence, but is not automatically reused on a later
+attempt. The resumed phase must update this feature's specification and report
+which blocked run it resolved. Zero resolved questions, old copied clarification
+sessions, and unchanged specifications cannot close an existing boundary. The
+parent verifies the change before recording completion; an interrupted validation
+is retried conservatively. Preserve the original run and feature artifacts.
+
+These fixes require a harness containing the changes and a reviewed scaffold
+upgrade for canonical command improvements. Installing a wheel alone does not
+replace an existing checkout's command files.
+
+### Goose slash delegation happens before dkify starts
+
+Use `dkify auto run` for deterministic harness invocation. In Goose 1.50,
+`delegate` can explicitly select a model before the recipe reaches dkify; those
+arguments outrank recipe model settings and parent-session inheritance. dkify's
+per-phase configuration cannot retroactively change that outer session.
+
+To explicitly pin native Goose subagents as well, set both variables when starting
+Goose (substitute a provider/model your account supports):
+
+```bash
+GOOSE_SUBAGENT_PROVIDER=openrouter \
+GOOSE_SUBAGENT_MODEL=openai/gpt-5.6-luna goose session
+```
+
+This is an explicit override for native Goose delegation, separate from dkify's
+project configuration. Existing Goose settings or explicit choices are not silently
+rewritten. See the pinned [Goose delegate precedence](https://github.com/block/goose/blob/v1.50.0/crates/goose/src/agents/platform_extensions/summon.rs#L1718).

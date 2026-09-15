@@ -147,6 +147,7 @@ class ArgvSpec:
     stdin: str | None = None
     #: Files the adapter needs on disk before the run (goose needs a provider config).
     prewrite: dict[str, str] = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

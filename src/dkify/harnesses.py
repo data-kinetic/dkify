@@ -23,6 +23,7 @@ A person hand-editing config hits that once per harness. A table hits it never.
 from __future__ import annotations
 
 import json
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Literal
@@ -66,7 +67,7 @@ def _json_http(key_url: str = "url", root: str = "mcpServers") -> Callable[[str,
     return render
 
 
-def _json_bridge(root: str = "mcpServers", env_name: str = "GLADYS_TOKEN") -> Callable[[str, str, str], str]:
+def _json_bridge(root: str = "mcpServers", env_name: str = "DKIFY_MCP_TOKEN") -> Callable[[str, str, str], str]:
     def render(name: str, url: str, token: str) -> str:
         return json.dumps(
             {
@@ -156,9 +157,18 @@ def _claude_code(name: str, url: str, _token: str) -> str:
     `$(dkify auth token)` is equally pasteable and leaks nothing.
     """
     return (
-        f"claude mcp add --transport http {name} {url} \\\n"
+        f"claude mcp add --transport http {shlex.quote(name)} {shlex.quote(url)} \\\n"
         f'  --header "Authorization: Bearer $(dkify auth token)"'
     )
+
+
+def render_config(target: Harness, name: str, url: str, token: str, *, profile: str = "default") -> str:
+    """Render the selected credential profile, including secretless token commands. [NOLOG]"""
+    block = target.render(name, url, token)
+    if target.key == "claude-code" and profile != "default":
+        block = block.replace("$(dkify auth token)",
+                              f"$(dkify auth token --profile {shlex.quote(profile)})")
+    return block
 
 
 HARNESSES: dict[str, Harness] = {

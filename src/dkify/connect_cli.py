@@ -72,27 +72,36 @@ def _initialize(base: str, token: str) -> tuple[int, str]:
         return 0, f"{type(exc).__name__}: {exc}"
 
 
-@connect_app.command("gladys")
+@connect_app.command("gladys", hidden=True)
+@connect_app.command("mcp")
 def cmd_gladys(
     harness: str = typer.Option(
         None, "--harness", help="Which client to configure. Detected if omitted."
     ),
     base: str = typer.Option(GLADYS_BASE, "--base"),
     profile: str = typer.Option("default", "--profile"),
-    name: str = typer.Option("gladys", "--name"),
+    name: str = typer.Option("dkify", "--name"),
     write: bool = typer.Option(False, "--write", help="Write the config file for me."),
     show_token: bool = typer.Option(
         False, "--show-token",
         help="Print a config block containing the literal token. Off by default.",
     ),
 ) -> None:
-    """Sign in if needed, check Gladys will talk to you, then configure a client."""
+    """Check Data Kinetic MCP access, then configure a client. Requires browser login."""
     console.print()
 
     # ── 1. a credential ──────────────────────────────────────────────────────
     credential = auth.active_credential(profile)
     if credential is None or not credential.token:
         console.print("  no credential — run [cyan]dkify auth login[/cyan] first\n")
+        raise typer.Exit(1)
+    # [NOLOG] Reject known-incompatible credentials before any network request.
+    from urllib.parse import urlsplit
+    if urlsplit(base).hostname == urlsplit(GLADYS_BASE).hostname and credential.token.startswith("ak_"):
+        console.print("  [red]ORG API KEY[/red] — this MCP host requires browser OAuth introspection.")
+        console.print(f"  Use a separate MCP profile: dkify auth login --profile mcp\n"
+                      "  Then: dkify connect mcp --profile mcp\n"
+                      "  Keep the Carbon API-key profile for mesh and CI.")
         raise typer.Exit(1)
     who = credential.label or credential.subject or "unknown"
     console.print(f"  [green]ok[/green]    signed in as {who}")
@@ -107,7 +116,7 @@ def cmd_gladys(
     rule_data = ready.get("rule_data") or {}
     if ready.get("ready"):
         console.print(
-            f"  [green]ok[/green]    gladys ready  "
+            f"  [green]ok[/green]    Data Kinetic MCP ready  "
             f"[dim]rules={rule_data.get('rules_loaded')} "
             f"roster={rule_data.get('roster_loaded')}[/dim]"
         )
@@ -117,15 +126,15 @@ def cmd_gladys(
     # ── 3. the round trip ────────────────────────────────────────────────────
     status, body = _initialize(base, credential.token)
     if status == 200:
-        console.print("  [green]ok[/green]    gladys accepted this credential")
+        console.print("  [green]ok[/green]    Data Kinetic MCP accepted this credential")
     elif status == 401:
-        console.print("  [red]FAIL[/red]  401 — gladys refused this credential")
+        console.print("  [red]FAIL[/red]  401 — Data Kinetic MCP refused this credential")
         if credential.token.startswith("ak_"):
             # The trap worth naming: carbon accepts org API keys, gladys verifies by
             # OAuth introspection and an ak_ key introspects as active:false. So
             # `dkify auth status` says ok and this says no, and both are right.
             console.print(
-                "        That is an ORG API KEY. Gladys verifies by OAuth introspection,\n"
+                "        That is an ORG API KEY. Data Kinetic MCP verifies by OAuth introspection,\n"
                 "        where an ak_ key reads as inactive. Run "
                 "[cyan]dkify auth login[/cyan]\n        and complete the browser sign-in.\n"
             )
@@ -170,7 +179,7 @@ def cmd_gladys(
                 f"{', '.join(h.label for h in found)}"
             )
             console.print(
-                f"  choose one:  [cyan]dkify connect gladys --harness "
+                f"  choose one:  [cyan]dkify connect mcp --harness "
                 f"{found[0].key}[/cyan]\n"
             )
             return
@@ -182,7 +191,7 @@ def cmd_gladys(
             )
             return
 
-    block = target.render(name, f"{base}/mcp", credential.token)
+    block = harnesses.render_config(target, name, f"{base}/mcp", credential.token, profile=profile)
     console.print()
 
     # [NOLOG] applied where it actually bites. This command's output is what someone
@@ -196,15 +205,15 @@ def cmd_gladys(
                 f"  [bold]{target.label}[/bold]  [dim]{target.path()}[/dim]\n"
                 f"  This client needs the token IN its config file, so the block is not\n"
                 f"  printed — terminal output gets pasted into chats.\n\n"
-                f"    [cyan]dkify connect gladys --harness {target.key} --write[/cyan]"
+                f"    [cyan]dkify connect mcp --harness {target.key} --write[/cyan]"
                 f"   write it (0600)\n"
-                f"    [cyan]dkify connect gladys --harness {target.key} --show-token[/cyan]"
+                f"    [cyan]dkify connect mcp --harness {target.key} --show-token[/cyan]"
                 f"   print it anyway\n"
             )
         else:
             console.print(
                 f"  [bold]{target.label}[/bold] has no config file this tool can write.\n"
-                f"    [cyan]dkify connect gladys --harness {target.key} --show-token[/cyan]"
+                f"    [cyan]dkify connect mcp --harness {target.key} --show-token[/cyan]"
                 f"   print the block\n"
             )
         if target.note:
@@ -216,9 +225,13 @@ def cmd_gladys(
         if path.exists():
             console.print(
                 f"  [yellow]{path} exists[/yellow] — not overwriting; it may hold other "
-                "servers.\n  Paste this in:\n"
+                "servers.\n  Merge a reviewed config block manually.\n"
             )
-            print(block)
+            if target.secretless or show_token:
+                print(block)
+            else:
+                console.print("  Token-bearing block withheld; use --show-token only in a private terminal.")
+            raise typer.Exit(1)
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             auth._write_secure(path, block if block.endswith("\n") else block + "\n")

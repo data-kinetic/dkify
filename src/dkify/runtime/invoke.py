@@ -174,6 +174,9 @@ def build(
         started_at=utc_now(),
         worktree=worktree.name if worktree else None,
     )
+    if argv.metadata:
+        run.model_id = argv.metadata.get("model")
+        run.result["agent_runtime"] = dict(argv.metadata)
     if run_context:
         apply_run_context(run, run_context)
     if decision is not None:
@@ -214,6 +217,11 @@ def _run_headless(
     in memory the way it does today.
     """
     spec, argv, run = build(agent, command, project_root=project_root, **kwargs)
+    if run.agent == "goose" and argv.metadata.get("source") == "goose-unresolved":
+        raise UnsupportedInvocation(
+            "Goose provider/model could not be resolved. Configure goose.provider and "
+            "goose.model in .dk/config.yaml, pass --model with a provider/model alias, "
+            "or configure Goose / export GOOSE_PROVIDER and GOOSE_MODEL.")
     from contextlib import nullcontext
     from dkify.enrollment import automatic_session
     context = kwargs.get("run_context") or {}
@@ -256,7 +264,7 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
         p.write_text(content)
 
     with ledger.transcript(run.run_id) as tx:
-        tx.event("run_start", command=command, agent=run.agent, argv=argv.argv, model=spec.model)
+        tx.event("run_start", command=command, agent=run.agent, argv=argv.argv, model=run.model_id or spec.model, agent_runtime=argv.metadata)
         try:
             proc = subprocess.run(
                 argv.argv,
@@ -301,7 +309,7 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
         run.session_token = envelope.session_id
         run.result_channel = result.channel
         run.result = {**run.result, "outcome": result.outcome, "summary": result.summary,
-                       "artifacts": [a.path for a in result.artifacts]}
+                       "artifacts": [a.path for a in result.artifacts], "payload": result.payload}
         run.files_touched = [a.path for a in result.artifacts]
         # G2: the agent's blockers reach the record only if we copy them — `run` was
         # built from argv/spec before the result existed, so its blockers are still [].

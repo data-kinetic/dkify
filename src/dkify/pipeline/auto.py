@@ -32,6 +32,7 @@ import yaml
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gitops
+from dkify.pipeline.clarification import autonomous_body, detail, feature_file, project_memory, unresolved
 
 PIPELINE_REL = ".dk/pipelines/auto.yaml"
 
@@ -66,6 +67,7 @@ class PhaseOutcome:
     run_id: str | None
     status: Literal["done", "failed", "skipped", "blocked"]
     detail: str = ""
+    model: str = ""
 
 
 def load_pipeline(project_root: Path) -> Pipeline:
@@ -134,14 +136,15 @@ def _feature_from(ledger: Ledger, parent_run_id: str) -> str | None:
 
 def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
     """Commands that already finished successfully under this pipeline run."""
-    out = set()
+    latest = {}
     for row in ledger.children(parent_run_id):
-        # #44: a child row of a dry-run parent must not count as completed. The guard is
-        # a property of the record (dry_run on the row), not of child-counting luck —
-        # and a dry-run parent has no children today, so this is what makes a resumed
-        # dry-run parent re-execute its phases instead of reading as done.
-        if row.get("outcome") == "done" and not row.get("dry_run"):
-            out.add(row.get("command"))
+        if not row.get("dry_run"):
+            latest[row.get("command")] = row
+    out = {command for command, row in latest.items() if row.get("outcome") == "done"}
+    if unresolved(ledger, parent_run_id):
+        out.discard("dk.clarify")
+        # Later artifacts do not authorize skipping past an unresolved predecessor.
+        out.difference_update({"dk.plan", "dk.tasks", "dk.graph", "dk.analyze"})
     return out
 
 
@@ -189,6 +192,7 @@ def run_pipeline(
     agent: str,
     brief: str = "",
     model: str | None = None,
+    answer: str = "",
     budget_usd: float | None = None,
     resume_run_id: str | None = None,
     dry_run: bool = False,
@@ -201,6 +205,8 @@ def run_pipeline(
     the real headless invoker.
     """
     from dkify.runtime.invoke import run_headless
+    from dkify.agents.runtime import UnsupportedInvocation
+    from dkify.agents.models import UnknownAlias
 
     invoke = invoke or run_headless
     pipeline = load_pipeline(project_root)
@@ -225,6 +231,8 @@ def run_pipeline(
             except (OSError, ValueError, AttributeError) as exc:
                 raise PipelineError("Cannot read retained pipeline input; preserve it for recovery") from exc
         already = _completed(ledger, parent_id)
+        if model is None:
+            model = (saved or {}).get("model") or record.get("model_alias")
     else:
         parent_id = make_run_id("dk.auto", agent)
         parent = Run(
@@ -250,6 +258,15 @@ def run_pipeline(
     }
     retained = saved or {"schema": "dk.auto.input.v1", "brief": brief, "before_specify": snapshot if not resume_run_id else None}
     retained["brief"] = brief
+    retained["model"] = model
+    pending_answer = unresolved(ledger, parent_id)
+    if answer:
+        if not resume_run_id or not pending_answer:
+            raise PipelineError("--answer requires a retained blocked clarification in this pipeline")
+        retained.setdefault("clarification_answers", []).append(
+            {"blocked_run_id": pending_answer["run_id"], "answer": answer, "submitted_at": utc_now().isoformat()})
+    # Never silently reuse an answer on a later retry or a different question.
+    retained.pop("clarification_answer", None)
     _atomic_write(input_path, json.dumps(retained))
 
     outcomes: list[PhaseOutcome] = []
@@ -288,24 +305,59 @@ def run_pipeline(
                 "inspect and preserve any existing feature branch before retrying."
             )
 
+        pending = unresolved(ledger, parent_id) if phase.command == "dk.clarify" else None
+        spec_path = feature_file(project_root, feature, "spec.md")
+        before_spec = spec_path.read_bytes() if spec_path and spec_path.exists() else None
+        invoke_context = {}
+        if phase.command == "dk.clarify":
+            invoke_context["body"] = autonomous_body(project_root, pending, answer)
+
         attempts = phase.max_retries + 1 if phase.on_fail == "retry" else 1
         loops = max(1, phase.max_loops if phase.loop_until else 1)
         outcome: PhaseOutcome | None = None
 
         for _loop in range(loops):
             for attempt in range(attempts):
-                completed = invoke(
-                    agent,
-                    phase.command,
-                    project_root=project_root,
-                    arguments=arguments,
-                    model=model,
-                    budget_usd=budget_usd,
-                    parent_run_id=parent_id,
-                )
-                run = completed.run
+                try:
+                    completed = invoke(
+                        agent,
+                        phase.command,
+                        project_root=project_root,
+                        arguments=arguments,
+                        model=model,
+                        budget_usd=budget_usd,
+                        parent_run_id=parent_id,
+                        **invoke_context,
+                    )
+                    run = completed.run
+                except (UnsupportedInvocation, UnknownAlias) as exc:
+                    # A refused launch is a visible boundary, not an abandoned parent.
+                    completed = None
+                    run = Run(run_id=make_run_id(phase.command, agent), command=phase.command,
+                              parent_run_id=parent_id, agent=agent, outcome="blocked",
+                              started_at=utc_now(), ended_at=utc_now(), blockers=[str(exc)],
+                              result={"outcome": "blocked", "summary": "Phase preflight refused; no agent process started."})
+                    ledger.save(run)
+                if pending and run.outcome == "done":
+                    payload = getattr(getattr(completed, "result", None), "payload", None) or run.result.get("payload") or {}
+                    changed = bool(spec_path and spec_path.exists() and spec_path.read_bytes() != before_spec)
+                    if not (type(payload.get("questions_resolved")) is int
+                            and payload["questions_resolved"] > 0
+                            and isinstance(payload.get("resolved_blockers"), list)
+                            and pending["run_id"] in payload["resolved_blockers"] and changed):
+                        run.outcome = "blocked"
+                        run.result["outcome"] = "blocked"
+                        run.blockers = ["Prior clarification boundary remains unresolved: " + detail(pending)]
+                        run.result["summary"] = "Recovery requires a recorded answer and changed spec, not a zero-question review."
+                        ledger.save(run)
+                    else:
+                        # Written only by the parent AFTER checking the spec change. The
+                        # model cannot supply this top-level validation through payload.
+                        run.result["clarification_validation"] = {"resolved_run_id": pending["run_id"]}
+                        ledger.save(run)
                 if run.outcome in ("done", "blocked"):
-                    outcome = PhaseOutcome(phase, run.run_id, "done" if run.outcome == "done" else "blocked")
+                    outcome = PhaseOutcome(phase, run.run_id, "done" if run.outcome == "done" else "blocked",
+                                           detail(run.to_dict()), run.model_id or run.model_alias or "")
                     break
                 outcome = PhaseOutcome(
                     phase, run.run_id, "failed",
@@ -333,8 +385,6 @@ def run_pipeline(
         # so a later red-gate rollback's scoped clean can never destroy them. dk.auto
         # phases generate load-bearing planning output that nothing else commits; without
         # this, a fixture-deleted tree (git clean) lost feature 002's entire spec/plan.
-        if outcome and outcome.status == "done":
-            _commit_pipeline_artifacts(project_root)
 
         if feature is None:
             feature = _feature_from(ledger, parent_id)
@@ -348,6 +398,22 @@ def run_pipeline(
             except RefinementRequired as exc:
                 outcome.status = "blocked"
                 outcome.detail = str(exc)
+                run.outcome = "blocked"
+                run.result["outcome"] = "blocked"
+                run.blockers = [str(exc)]
+
+        memory_paths = project_memory(project_root, feature, parent_id, phase.command, run.run_id,
+                       outcome.status, detail(unresolved(ledger, parent_id)) if phase.command == "dk.clarify" and outcome.status == "blocked" else outcome.detail,
+                       pending["run_id"] if pending and outcome.status == "done" else None)
+        run.files_touched = list(dict.fromkeys([*run.files_touched, *memory_paths]))
+        run.result["artifacts"] = list(dict.fromkeys([*(run.result.get("artifacts") or []), *memory_paths]))
+        ledger.save(run)
+        if outcome.status == "done":
+            _commit_pipeline_artifacts(project_root)
+        if pending and outcome.status == "done":
+            retained.pop("clarification_answer", None)
+            _atomic_write(input_path, json.dumps(retained))
+            answer = ""
 
         if outcome.status == "blocked" or (outcome.status == "failed" and phase.on_fail == "abort"):
             break
@@ -367,7 +433,10 @@ def run_pipeline(
         ended_at=utc_now(),
         dry_run=dry_run,
         outcome="done" if all(o.status in ("done", "skipped") for o in outcomes) else "blocked",
-        result=parent_record.get("result") or {},
+        blockers=[o.detail or f"{o.phase.command}: {o.status}" for o in outcomes if o.status in ("failed", "blocked")],
+        result={**(parent_record.get("result") or {}), "phases": [
+            {"command": o.phase.command, "run_id": o.run_id, "status": o.status, "detail": o.detail, "model": o.model}
+            for o in outcomes]},
     )
     if parent_record.get("started_at"):
         from datetime import datetime
