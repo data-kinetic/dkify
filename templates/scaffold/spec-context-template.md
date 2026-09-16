@@ -49,6 +49,10 @@ Tags active on this feature: `[list principle tags that must hold]`
 
 ## Current Stage
 
+Derived from the current run ledger when available. Preserve the earliest unresolved
+blocked phase and its question; a later command writing artifacts does not advance it.
+Without a ledger, identify the stage as manually recorded and retain open questions.
+
 `specify | clarify | plan | tasks | implement | analyze | checklist | shipped`
 
 Last updated: `YYYY-MM-DD` by `<command or agent>`

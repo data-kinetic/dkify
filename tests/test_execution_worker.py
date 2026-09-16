@@ -41,7 +41,7 @@ def execution_project(tmp_path, monkeypatch):
     (root / ".dk/gates.yaml").write_text(
         'gates:\n  - name: greeting\n    command: test "$(cat greeting.txt)" = hello\n'
     )
-    (root / ".dk/config.yaml").write_text("project: controlled\nagents: [goose]\n")
+    (root / ".dk/config.yaml").write_text("project: controlled\nagents: [goose]\ngoose:\n  provider: openai\n  model: synthetic-controlled\n")
     (root / ".dk/commands").mkdir()
     (root / ".dk/commands/dk.implement.md").write_text(
         "Implement the requested task and report its outcome."

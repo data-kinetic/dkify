@@ -101,7 +101,7 @@ jobs:
         env:
           DKIFY_GOOSE_RENDER_BINARY: /tmp/dkify-goose/goose
           DKIFY_REQUIRE_GOOSE_RENDER: "1"
-        run: pytest tests/test_goose.py -q
+        run: pytest tests/test_goose.py tests/test_goose_feedback.py -q
 
   wheel:
     name: wheel install

@@ -42,7 +42,7 @@ The first token of the user input selects one. Default: `status`.
 | `decide` | Do what `plan` does, then recommend ONE option and record it in `conductor-status.md`. |
 | `run <option>` | Execute the chosen option by delegating to the real mechanism; verify the outcome; update the log. |
 | `hold "<reason>"` | Park a decision with a reason tag; the next-action line becomes the resume contract. |
-| `resume` | Cold-start a dead session from `conductor-status.md` alone. |
+| `resume` | Cold-start from the decision log and reconcile it with the current run ledger. |
 | `close` | Verify every US/SC gate from `spec.md`, finalize the log, and hand off. |
 
 ## Process
@@ -57,7 +57,7 @@ and use the graph route before the tasks prerequisite below.
 Run `.dk/scripts/bash/check-prerequisites.sh --json --require-tasks --include-tasks` and
 parse `FEATURE_DIR`. (On a feature branch this yields the current feature.) If the mode
 is `resume`, read `FEATURE_DIR/conductor-status.md` FIRST and continue from its
-next-action line; if it does not exist, tell the user to run `/dk.conductor status` and
+next-action line only after reconciling it with the current run ledger and pending clarification evidence; if it does not exist, tell the user to run `/dk.conductor status` and
 stop.
 
 ### 2. Read ambient state (status / plan / decide)
@@ -70,6 +70,9 @@ Read only what the decision needs:
 4. `FEATURE_DIR/stage-status.md` if present — current stage, range, gate type, next-action line.
 5. `dkify graph waves`, `dkify graph critical-path`, and `dkify graph blast-radius <frontier-file>` — safe orders and the conflict surface.
 6. The run ledger (`dkify auto status <run_id>` / `dkify implement status`) and ambient briefs (`.dk/scripts/bash/mesh-status-brief.sh`, `.dk/scripts/bash/distributor-status-brief.sh`) for anything that changes the options — a handoff that unblocks a task, a blocked dependency.
+
+The run ledger owns lifecycle state. Show its pending questions before later-phase
+advice, even if context or the decision log advanced. Append corrections; preserve history.
 
 ### 3. Build the option space
 

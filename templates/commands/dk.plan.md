@@ -18,7 +18,7 @@ You are a **technical architect**. Your job is to take a specification and produ
 
 1. Run `.dk/scripts/bash/setup-plan.sh --json` and parse FEATURE_SPEC, IMPL_PLAN, SPECS_DIR, BRANCH.
 
-2. Load the spec file and check for `.dk/memory/constitution.md` (reference if present).
+2. Load the spec file and check for `.dk/memory/constitution.md` (reference if present). Read pending clarification evidence and the current run ledger before planning. If clarification is still blocked, report that boundary and its question; do not treat historical Q&A or an existing plan as permission to advance.
 
 3. Load `.dk/templates/plan-template.md` for the plan structure and sections.
 
@@ -85,8 +85,10 @@ You are a **technical architect**. Your job is to take a specification and produ
    **Tags**: [relevant tags]
    ```
 
-   ### Initialize spec memory
-   Create `SPECS_DIR/memory/` directory if it doesn't exist. Write `context.md`:
+   ### Update spec memory
+   Create `SPECS_DIR/memory/` only if absent. Merge planning context into `context.md`, preserving existing sections, open questions and lifecycle evidence. Never replace the entire file with the example below. `Current Stage` comes from the run ledger, not the last command to edit a file; a blocked clarification remains visible even if planning artifacts already exist.
+   Preserve `memory/blockers.md`; mark a blocker resolved only with an answer and evidence. Append a real Markdown heading and bullets to `memory/changelog.md` with actual line breaks, using a file-writing API or quoted heredoc. Do not append literal backslash-n sequences or erase previous entries.
+   Example sections to merge:
    ```markdown
    # Feature: <feature name>
 

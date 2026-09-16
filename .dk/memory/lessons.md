@@ -310,3 +310,14 @@ turn an unacknowledged feature stub into a completed phase. Preserve unknown
 legacy boundaries across repeated refusals and stop retry/loop/continue paths
 when specify creates unacknowledged work. Startup checks do not prove why an
 older process failed to write a result.
+
+## 2026-09-15 — Blocked phase recovery needs parent-validated evidence [NOLOG]
+
+A phase summary in result.json is not an operator-visible boundary. Persist the
+question in the parent ledger and feature memory, pass it into the next attempt,
+and require a changed specification plus explicit resolution evidence. A raw agent
+done must not close the boundary if the parent dies before validation. Scope user
+answers to the original question and never silently reuse them on later attempts.
+Model/provider configuration belongs to per-process invocation, not writes to a
+shared credential-bearing Goose configuration. Native session pointers preserve
+local diagnostics without copying raw private conversations into telemetry.

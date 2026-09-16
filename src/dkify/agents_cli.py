@@ -104,12 +104,15 @@ def cmd_plan(
             arguments=arguments,
             model=model,
             budget_usd=budget,
+            run_id="preview",
         )
     except UnsupportedInvocation as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
 
-    console.print(f"\n  [dim]run[/dim] {run.run_id}")
+    console.print("\n  [dim]Preview only; no run is allocated.[/dim]")
+    if argv.metadata:
+        console.print(f"  provider={argv.metadata.get('provider')} model={argv.metadata.get('model')} source={argv.metadata.get('source')}")
     if argv.prewrite:
         for path in argv.prewrite:
             console.print(f"  [dim]writes first[/dim] {path}")

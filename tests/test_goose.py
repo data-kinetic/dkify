@@ -279,7 +279,7 @@ def test_a_recipe_carries_activity_hints(tmp_path, monkeypatch):
     recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text())
     activities = recipe.get("activities") or []
     assert any(a.startswith("message:") for a in activities)
-    assert any(a.startswith("/dk.specify") for a in activities)
+    assert not any(a.startswith("/dk.") for a in activities)
 
 
 def test_activities_are_quoted_strings_not_bare_scalars(tmp_path, monkeypatch):
@@ -303,12 +303,12 @@ def test_activities_are_quoted_strings_not_bare_scalars(tmp_path, monkeypatch):
         assert isinstance(a, str), f"activity is not a string: {a!r}"
 
     # It must round-trip exactly — no quoting was lost.
-    assert activities[1].startswith("/dk.specify {{ arguments | replace("), activities
+    assert activities[1].startswith("Execute the supplied instructions with arguments: {{ arguments | replace("), activities
     assert "message:" in activities[0], activities
 
     # And the rendered file must quote the second activity, so it is not a bare scalar.
     # (An unquoted `- /dk.specify {{ arguments }}` is what the validator mis-reads.)
-    assert '- "/dk.specify {{ arguments | replace(' in raw, raw
+    assert '- "Execute the supplied instructions with arguments: {{ arguments | replace(' in raw, raw
 
 
 @pytest.mark.parametrize('arguments', [
@@ -334,7 +334,7 @@ def test_actual_goose_render_preserves_arguments(tmp_path, arguments):
     assert result.returncode == 0, result.stderr
     rendered = yaml.safe_load(result.stdout)
     assert rendered['prompt'] == arguments
-    assert rendered['activities'][1] == '/dk.specify ' + arguments
+    assert rendered['activities'][1] == 'Execute the supplied instructions with arguments: ' + arguments
     assert rendered['instructions'].startswith(arguments + '\n')
 
 
@@ -400,7 +400,7 @@ def test_canonical_goose_invocation_preserves_installed_recipe(tmp_path):
 
 
 @pytest.mark.parametrize("canonical", [False, True])
-def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path, canonical):
+def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path, canonical, monkeypatch):
     """Rendering alone accepts empty prompts; exercise real headless startup. [NOLOG]"""
     import json
     import signal
@@ -412,6 +412,8 @@ def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path, 
         if os.environ.get('DKIFY_REQUIRE_GOOSE_RENDER') == '1':
             pytest.fail('Required Goose render binary is missing')
         pytest.skip('Set DKIFY_GOOSE_RENDER_BINARY to Goose >=1.50.0')
+    monkeypatch.setenv("GOOSE_PROVIDER", "openai")
+    monkeypatch.setenv("GOOSE_MODEL", "synthetic-startup-model")
     seen = threading.Event()
     bodies = []
     class Provider(BaseHTTPRequestHandler):
@@ -439,7 +441,7 @@ def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path, 
         path = Path(name); path.parent.mkdir(parents=True, exist_ok=True); path.write_text(content)
     home = tmp_path / 'home'; home.mkdir()
     env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'GOOSE_PROVIDER': 'openai',
-           'GOOSE_MODEL': 'gpt-4o-mini', 'OPENAI_API_KEY': 'synthetic-local-only',
+           'GOOSE_MODEL': 'synthetic-startup-model', 'OPENAI_API_KEY': 'synthetic-local-only',
            'OPENAI_HOST': f'http://127.0.0.1:{server.server_port}', 'GOOSE_MODE': 'auto',
            'HTTP_PROXY': 'http://127.0.0.1:1', 'HTTPS_PROXY': 'http://127.0.0.1:1',
            'NO_PROXY': '127.0.0.1', 'DISABLE_AUTOUPDATER': '1'}

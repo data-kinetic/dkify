@@ -13,7 +13,7 @@ from rich.console import Console
 
 from dkify import auth
 
-auth_app = typer.Typer(help="Credentials for the hosted mesh and telemetry.", no_args_is_help=True)
+auth_app = typer.Typer(help="Credentials for Carbon mesh/CI and Data Kinetic MCP. Local execution needs no login.", no_args_is_help=True)
 console = Console()
 
 ORG_ENV = "DK_ORG_ID"
@@ -84,15 +84,12 @@ def cmd_login(
     timeout: int = typer.Option(None, "--timeout", help="Seconds to wait for the callback."),
     profile: str = typer.Option("default", "--profile"),
 ) -> None:
-    """Sign in.
+    """Sign in for hosted services; local authoring and execution need no login.
 
-    Through the browser by default — authorization code with PKCE against Clerk. Pass
-    `--api-key` (or `--token`, which implies it) for the org-API-key path, which is what
-    CI wants and what this command used to do exclusively.
-
-    Both paths coexist because they are different KINDS of credential: an OAuth token
-    states its lifetime and can be refreshed and revoked; an org API key does neither,
-    and RQ-1 — whether Clerk issues those with an expiry at all — is still open.
+    Browser OAuth (default) is required for Data Kinetic MCP. Use --api-key for
+    Carbon mesh, Fleet and CI. Carbon org API keys do not work with the default
+    MCP host's OAuth introspection. Use separate --profile values for these
+    credentials so one login does not replace the other.
     """
     from dkify.credential_store import CredentialStoreError
     try:
@@ -133,6 +130,7 @@ def _login_api_key(token: str, org: str, api_base: str, profile: str) -> None:
 
     path = auth.save(credential, profile)
     _saved(path, org, api_base)
+    console.print("  Carbon API key saved. MCP requires browser login in a separate profile.\n")
 
 
 def _login_browser(
@@ -221,7 +219,10 @@ def _saved(path, org: str, api_base: str, who: str = "") -> None:
     if who:
         console.print(f"  signed in as {who}")
     console.print(f"  org: {org}   api: {api_base}\n")
-    console.print("  Point a project at it:  dkify mesh init --mode on-http\n")
+    console.print("  Check access: dkify auth status --check (with the same --profile).")
+    console.print("  MCP: dkify connect mcp --harness <client> --profile <profile>")
+    console.print("  Carbon checkout: dkify mesh init --mode on-http, then dkify mesh enroll.")
+    console.print("  Login does not enroll this checkout or upgrade its scaffold. See docs/user-guide/auth.md.\n")
 
 
 @auth_app.command("status")
@@ -372,7 +373,7 @@ def cmd_mcp(
         ..., help="claude-code, cursor, vscode, goose, windsurf, zed, cline, continue, "
                   "codex, claude-desktop, jetbrains"
     ),
-    name: str = typer.Option("gladys", "--name", help="Server name in the client."),
+    name: str = typer.Option("dkify", "--name", help="Server name in the client."),
     url: str = typer.Option(GLADYS_URL, "--url"),
     profile: str = typer.Option("default", "--profile"),
     write: bool = typer.Option(
@@ -402,7 +403,13 @@ def cmd_mcp(
         console.print("[red]No credential.[/red] Run [cyan]dkify auth login[/cyan] first.")
         raise typer.Exit(1)
 
-    block = target.render(name, url, credential.token)
+    from urllib.parse import urlsplit
+    if urlsplit(url).hostname == urlsplit(GLADYS_URL).hostname and credential.token.startswith("ak_"):
+        console.print("[red]ORG API KEY[/red] — the default MCP host requires browser OAuth introspection.")
+        console.print("Use dkify auth login --profile mcp, then repeat with --profile mcp.")
+        raise typer.Exit(1)
+
+    block = harnesses.render_config(target, name, url, credential.token, profile=profile)
 
     if not write:
         console.print(f"\n[bold]{target.label}[/bold]", highlight=False)

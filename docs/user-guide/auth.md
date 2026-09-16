@@ -4,6 +4,41 @@ Local authoring and execution work without a credential. Hosted mesh, run sync,
 feature publication and fleet session operations use an explicitly bound Carbon profile.
 OTLP uses a separate Basic-auth credential.
 
+## Adopt a checkout
+
+Choose local-only or hosted operation explicitly. Local-only setup needs no Carbon
+credentials, browser login, or MCP service: use `dkify init` for a new project,
+then author and run locally. For an existing `.dk/` checkout, run
+`dkify upgrade --check`, review the proposed scaffold changes, then `dkify upgrade`.
+Do not use `--adopt` as a login step: it trusts the current rendered scaffold as
+canonical input.
+
+For hosted MCP access:
+
+```bash
+dkify auth login --profile mcp
+dkify connect mcp --profile mcp --harness cursor --write
+```
+
+Replace `cursor` with your harness. Existing configuration files are preserved;
+merge a reviewed block manually when one already exists. The default server name
+is `dkify`. `connect gladys` remains a hidden compatibility alias. The deployed
+host URL and OAuth application have not been renamed; the browser may still show
+the existing application's name. `DKIFY_OAUTH_CLIENT_ID` selects an explicitly
+provisioned replacement client; do not use an invented client ID.
+
+For Carbon mesh and Fleet, log in to a separate org/API-bound profile (browser
+OAuth or an org API key accepted by that Carbon deployment). Set `mesh.profile`
+in `.dk/config.yaml` to that profile before `dkify mesh init --mode on-http`, then
+`dkify mesh enroll --repository <repository-uuid>`; add `--project <project-uuid>`
+when repository project selection is ambiguous. Check `dkify mesh check` and
+`dkify doctor` afterward. Enrollment links this checkout; it does not start a
+worker. `dkify worker start` is a separate opt-in action.
+
+MCP connection is optional for Carbon enrollment and local execution. Login,
+MCP connectivity, scaffold currency, Fleet membership and worker readiness are
+separate states; success in one does not assert the others.
+
 ## Logging in
 
 ```bash
@@ -21,8 +56,9 @@ dkify auth login --api-key --api-base https://api.datakinetic.com
 ```
 
 `--token` is an alias that implies `--api-key` for scripted use. The API-key path is the
-CI story, not the default: an org API key has no lifetime and cannot refresh or revoke,
-so it should never be what a human signs in with.
+CI/Carbon path. It does not create an OAuth refresh session, and the default MCP
+host rejects org API keys because it uses OAuth introspection. Keep MCP and Carbon
+credentials in separate profiles. Key expiry and revocation are controlled by the issuer.
 
 ## The organization id
 
@@ -35,6 +71,11 @@ You rarely pass one. `login` resolves it in this order, and prints which rung an
 | 3 | the last login on this machine | the common case — you answered once already |
 | 4 | the `org_id` claim from `/oauth/userinfo` | a new machine, via the `user:org:read` grant |
 | 5 | a prompt | nothing above had an answer, so the question is a real one |
+
+The CLI does not yet list all organization memberships. On a first login without
+an organization claim, supply the verified `org_...` ID from Carbon or respond to
+the prompt. An organization picker requires a supported membership API; dkify
+does not infer membership from an unverified token.
 
 Rung 3 outranks rung 4 deliberately: the stored value is the one your mesh already works
 against, and predictability for a returning user beats the issuer's idea of their currently

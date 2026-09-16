@@ -458,3 +458,154 @@ def test_status_lists_blocked_phase_as_remaining(project):
     result = runner.invoke(app, ["auto", "status", rid])
     assert result.exit_code == 0
     assert "dk.specify" in result.output.split("remaining:")[1]
+
+# User feedback #121, #125–128: reproduce the actual blocked → hollow done boundary.
+class BoundaryInvoker(FakeInvoker):
+    def __init__(self, resolve=False):
+        super().__init__()
+        self.resolve = resolve
+        self.bodies = []
+
+    def __call__(self, agent, command, **kwargs):
+        self.bodies.append(kwargs.get("body", ""))
+        completed = super().__call__(agent, command, **kwargs)
+        run = completed.run
+        if command == "dk.clarify":
+            run.result["summary"] = "What defines verifier independence?"
+            if not self.resolve:
+                run.outcome = "blocked"
+                run.blockers = ["Choose an independent reviewer before planning."]
+            else:
+                from dkify.pipeline.clarification import unresolved
+                prior = unresolved(Ledger(kwargs["project_root"]), kwargs["parent_run_id"])
+                run.result["payload"] = {"questions_resolved": 1, "resolved_blockers": [prior["run_id"]]}
+                path = kwargs["project_root"] / ".dk/specs/001-auto/spec.md"
+                path.write_text(path.read_text() + "\nQ: What defines verifier independence?\nA: A different reviewer agent.\n")
+            Ledger(kwargs["project_root"]).save(run)
+        return completed
+
+
+def test_blocked_boundary_reaches_parent_cli_and_feature_memory(project, monkeypatch):
+    inv = BoundaryInvoker()
+    rid, outcomes = run_pipeline(project, agent="claude", invoke=inv)
+    assert "verifier independence" in outcomes[-1].detail
+    parent = Ledger(project).load(rid)
+    assert "verifier independence" in parent["blockers"][0]
+    child = Ledger(project).load(outcomes[-1].run_id)
+    assert ".dk/specs/001-auto/memory/blockers.md" in child["result"]["artifacts"]
+    assert "## Clarifications" in (project / ".dk/specs/001-auto/spec.md").read_text()
+    for rel in ("memory/context.md", "memory/blockers.md", "memory/changelog.md", "spec.md"):
+        assert "verifier independence" in (project / ".dk/specs/001-auto" / rel).read_text()
+    status = runner.invoke(app, ["auto", "status", rid], terminal_width=160)
+    assert status.exit_code == 0
+    assert "verifier independence" in status.stdout
+    assert "--answer" in status.stdout
+    assert "dkify_mode: auto" in inv.bodies[1]
+
+
+def test_hollow_clarify_resume_cannot_close_prior_boundary(project):
+    rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
+    inv = FakeInvoker()
+    _, outcomes = run_pipeline(project, agent="claude", resume_run_id=rid, invoke=inv)
+    assert outcomes[-1].status == "blocked"
+    assert "dk.plan" not in _commands(inv)
+    assert "verifier independence" in Ledger(project).load(rid)["blockers"][0]
+    # The persisted child is blocked too: a second resume cannot skip this guard.
+    assert Ledger(project).children(rid)[-1]["outcome"] == "blocked"
+    child = Ledger(project).load(Ledger(project).children(rid)[-1]["run_id"])
+    assert child["result"]["outcome"] == "blocked"
+
+
+def test_answer_reaches_retry_and_recorded_resolution_allows_plan(project):
+    rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
+    inv = BoundaryInvoker(resolve=True)
+    _, outcomes = run_pipeline(project, agent="claude", resume_run_id=rid,
+                               answer="Use a different reviewer agent", invoke=inv)
+    assert "Use a different reviewer agent" in inv.bodies[0]
+    assert "dk.plan" in _commands(inv)
+    assert all(o.status in ("done", "skipped") for o in outcomes)
+    assert not Ledger(project).load(rid)["blockers"]
+    blockers = (project / ".dk/specs/001-auto/memory/blockers.md").read_text()
+    assert "Resolved boundary" in blockers
+    import json
+    retained = json.loads((Ledger(project).run_dir(rid) / "pipeline-input.json").read_text())
+    assert "clarification_answer" not in retained
+
+
+def test_memory_projection_preserves_manual_notes_and_real_newlines(project):
+    from dkify.pipeline.clarification import project_memory
+    memory = project / ".dk/specs/001-auto/memory"
+    memory.mkdir(parents=True)
+    (memory / "context.md").write_text("# Context\nManual constraint: keep compatibility.\n")
+    project_memory(project, "001-auto", "parent", "dk.clarify", "child", "blocked", "Question?")
+    project_memory(project, "001-auto", "parent", "dk.clarify", "child", "blocked", "Question?")
+    assert "Manual constraint" in (memory / "context.md").read_text()
+    text = (memory / "changelog.md").read_text()
+    assert text.count("## dk.clarify: blocked") == 1
+    assert "\\n" not in text
+
+
+def test_memory_projection_refuses_symlink_escape(project, tmp_path_factory):
+    from dkify.pipeline.clarification import project_memory
+    outside = tmp_path_factory.mktemp("outside-memory")
+    feature = project / ".dk/specs/001-auto"
+    feature.mkdir(parents=True)
+    (feature / "memory").symlink_to(outside, target_is_directory=True)
+    project_memory(project, "001-auto", "parent", "dk.clarify", "child", "blocked", "Question?")
+    assert list(outside.iterdir()) == []
+
+
+def test_raw_done_after_interruption_does_not_bypass_parent_validation(project):
+    from dkify.pipeline.auto import _completed
+    rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
+    prior = Ledger(project).children(rid)[-1]
+    forged = Run(run_id=make_run_id("dk.clarify", "claude"), command="dk.clarify", agent="claude",
+                 parent_run_id=rid, outcome="done", started_at=utc_now(),
+                 result={"payload": {"questions_resolved": 1, "resolved_blockers": [prior["run_id"]]}})
+    Ledger(project).save(forged)
+    assert "dk.clarify" not in _completed(Ledger(project), rid)
+
+
+def test_later_block_does_not_erase_original_question(project):
+    from dkify.pipeline.clarification import detail, unresolved
+    rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
+    prior = unresolved(Ledger(project), rid)
+    later = Run(run_id=make_run_id("dk.clarify", "claude"), command="dk.clarify", agent="claude",
+                parent_run_id=rid, outcome="blocked", started_at=utc_now(), blockers=["Another unresolved question"])
+    Ledger(project).save(later)
+    pending = unresolved(Ledger(project), rid)
+    assert pending["run_id"] == prior["run_id"]
+    assert "verifier independence" in detail(pending)
+    assert "Another unresolved question" in detail(pending)
+
+
+def test_answer_not_implicitly_reused_on_next_attempt(project):
+    rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
+    run_pipeline(project, agent="claude", resume_run_id=rid, answer="private answer", invoke=BoundaryInvoker())
+    inv = BoundaryInvoker()
+    run_pipeline(project, agent="claude", resume_run_id=rid, invoke=inv)
+    assert '"operator_answer": null' in inv.bodies[0]
+    assert "private answer" not in inv.bodies[0]
+
+
+def test_memory_updates_shipped_stage_heading(project):
+    from dkify.pipeline.clarification import project_memory
+    path = project / ".dk/specs/001-auto/memory/context.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("# Feature\n\n## Current Stage\n\nplan\n\n## Important Context\n\nKeep me.\n")
+    project_memory(project, "001-auto", "p", "dk.clarify", "c", "blocked", "Question?")
+    text = path.read_text()
+    assert "\nplan\n" not in text
+    assert "Keep me." in text
+
+
+def test_preflight_refusal_closes_parent_with_actionable_boundary(project):
+    from dkify.agents.runtime import UnsupportedInvocation
+    def refused(*args, **kwargs):
+        raise UnsupportedInvocation("Configure goose.provider and goose.model")
+    rid, outcomes = run_pipeline(project, agent="goose", invoke=refused)
+    assert outcomes[-1].status == "blocked"
+    parent = Ledger(project).load(rid)
+    assert parent["outcome"] == "blocked"
+    assert "goose.provider" in parent["blockers"][0]
+    assert "no agent process started" in outcomes[-1].detail

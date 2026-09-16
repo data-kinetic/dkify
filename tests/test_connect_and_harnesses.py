@@ -247,7 +247,7 @@ def test_a_bridge_puts_the_token_in_env_not_argv():
     block = json.loads(harnesses.HARNESSES["claude-desktop"].render("gladys", "u", "SECRET"))
     entry = block["mcpServers"]["gladys"]
     assert "SECRET" not in " ".join(entry["args"])
-    assert entry["env"]["GLADYS_TOKEN"] == "SECRET"
+    assert entry["env"]["DKIFY_MCP_TOKEN"] == "SECRET"
 
 
 @pytest.mark.parametrize("key", sorted(harnesses.HARNESSES))
@@ -262,3 +262,54 @@ def test_a_secretless_harness_really_does_not_embed_the_token(key):
     harness = harnesses.HARNESSES[key]
     if harness.secretless:
         assert "tok_SENTINEL" not in harness.render("gladys", "https://x/mcp", "tok_SENTINEL")
+
+
+# [NOLOG] New adoption surface must retain the old alias without leaking credentials.
+def test_mcp_is_visible_and_legacy_alias_hidden():
+    result = runner.invoke(app, ["connect", "--help"])
+    assert result.exit_code == 0
+    assert "mcp" in result.output
+    assert "gladys" not in result.output
+
+
+def test_mcp_defaults_to_dkify_server_name(store, gladys):
+    result = runner.invoke(app, ["connect", "mcp", "--harness", "cursor", "--base", BASE, "--show-token"])
+    assert result.exit_code == 0, result.output
+    assert '"dkify"' in result.output
+    assert "Data Kinetic MCP accepted" in result.output
+
+
+def test_org_key_refused_before_default_mcp_network(store, monkeypatch):
+    auth.save(auth.Credential(org_id="org_1", token="ak_SECRET", source="api-key"))
+    def unexpected(*args):
+        pytest.fail("incompatible credential must not trigger a network request")
+    monkeypatch.setattr("dkify.connect_cli._get_json", unexpected)
+    monkeypatch.setattr("dkify.connect_cli._initialize", unexpected)
+    result = runner.invoke(app, ["connect", "mcp"])
+    assert result.exit_code == 1, result.output
+    assert "introspection" in result.output
+    assert "ak_SECRET" not in result.output
+    result = runner.invoke(app, ["auth", "mcp", "cursor"])
+    assert result.exit_code == 1
+    assert "ak_SECRET" not in result.output
+
+
+def test_connect_existing_config_does_not_leak_token_on_write(store, gladys, tmp_path, monkeypatch):
+    target = tmp_path / "mcp.json"
+    original = '{"mcpServers": {"other": {}}}'
+    target.write_text(original)
+    monkeypatch.setitem(harnesses.HARNESSES, "cursor", harnesses.Harness(
+        "cursor", "Cursor", "http", lambda: target, harnesses._json_http(), ""))
+    result = runner.invoke(app, ["connect", "mcp", "--harness", "cursor", "--base", BASE, "--write"])
+    assert result.exit_code == 1
+    assert TOKEN not in result.output
+    assert target.read_text() == original
+
+
+@pytest.mark.parametrize("command", [["connect", "mcp", "--harness", "claude-code"], ["auth", "mcp", "claude-code"]])
+def test_secretless_config_fetches_selected_profile(store, gladys, command):
+    auth.save(auth.Credential(org_id="org_2", token="oauth_other_SECRET", source="oauth"), "mcp")
+    result = runner.invoke(app, [*command, "--profile", "mcp"])
+    assert result.exit_code == 0, result.output
+    assert "$(dkify auth token --profile mcp)" in result.output
+    assert "oauth_other_SECRET" not in result.output

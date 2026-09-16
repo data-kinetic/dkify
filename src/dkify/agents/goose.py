@@ -26,8 +26,9 @@ from pathlib import Path
 
 import yaml
 import json
+import os
 
-from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
+from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, UnsupportedInvocation, Tier
 from dkify.agents.models import GooseProvider
 from typing import ClassVar
 
@@ -185,6 +186,62 @@ are off or have nothing outstanding — do not invent a digest.
 """
 
 
+def resolve_goose_selection(alias, project_root):
+    """Resolve only explicit choices; never rewrite machine config or guess a model. [NOLOG]"""
+    from dkify.agents.models import resolve
+    if alias:
+        chosen = resolve(alias, "goose", project_root)
+        if isinstance(chosen, GooseProvider):
+            if not chosen.provider.strip() or not chosen.model.strip():
+                raise UnsupportedInvocation("Goose aliases require nonempty provider and model")
+            return chosen, "alias"
+        # A string alias supplies a model, retaining the configured provider below.
+    else:
+        chosen = None
+        if project_root:
+            path = Path(project_root) / ".dk/config.yaml"
+            try:
+                data = yaml.safe_load(path.read_text()) if path.exists() else {}
+            except (OSError, yaml.YAMLError) as exc:
+                raise UnsupportedInvocation("Cannot read .dk/config.yaml Goose settings") from exc
+            if data is not None and not isinstance(data, dict):
+                raise UnsupportedInvocation(".dk/config.yaml must be a mapping")
+            defaults = (data or {}).get("goose", {})
+            if defaults and not isinstance(defaults, dict):
+                raise UnsupportedInvocation("goose settings must be a mapping")
+            if isinstance(defaults, dict) and (defaults.get("model") or defaults.get("provider")):
+                if any(not isinstance(defaults.get(key), str) or not defaults[key].strip() for key in ("provider", "model")):
+                    raise UnsupportedInvocation("goose.model requires goose.provider in .dk/config.yaml")
+                return GooseProvider(str(defaults["provider"]), str(defaults["model"])), "project"
+    import sys
+    path_root = Path(os.environ.get("GOOSE_PATH_ROOT", "."))
+    if path_root.is_absolute():
+        config_dir = path_root / "config"
+    elif sys.platform == "darwin":
+        config_dir = Path.home() / "Library/Application Support/Block/goose"
+    elif sys.platform == "win32":
+        config_dir = Path(os.environ.get("APPDATA", str(Path.home()))) / "Block/goose/config"
+    else:
+        config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "goose"
+    path = config_dir / "config.yaml"
+    try:
+        config = yaml.safe_load(path.read_text()) if path.exists() else {}
+    except (OSError, yaml.YAMLError):
+        raise UnsupportedInvocation("Cannot read Goose config; specify a configured model alias")
+    config = config if isinstance(config, dict) else {}
+    provider = os.environ.get("GOOSE_PROVIDER") or config.get("active_provider") or config.get("GOOSE_PROVIDER")
+    providers = config.get("providers", {})
+    entry = providers.get(provider, {}) if isinstance(providers, dict) else {}
+    configured_provider = config.get("active_provider") or config.get("GOOSE_PROVIDER")
+    legacy_model = config.get("GOOSE_MODEL") if provider == configured_provider else None
+    model = chosen or os.environ.get("GOOSE_MODEL") or (entry.get("model") if isinstance(entry, dict) else None) or legacy_model
+    if provider and model:
+        return GooseProvider(str(provider), str(model)), "environment" if os.environ.get("GOOSE_PROVIDER") or os.environ.get("GOOSE_MODEL") else "goose-config"
+    if chosen:
+        raise UnsupportedInvocation("A Goose string alias needs an active provider; use a provider/model mapping")
+    return None, "goose-unresolved"
+
+
 class GooseIntegration(AgentIntegration):
     @property
     def key(self) -> str:
@@ -207,7 +264,7 @@ class GooseIntegration(AgentIntegration):
     capabilities: ClassVar[Capabilities] = Capabilities(
         tier=Tier.A,
         headless=True,
-        structured_stdout=False,    # no machine-readable stdout — see runtime/result.py
+        structured_stdout=True,     # Goose >=1.50 JSON usage; result FILE stays authoritative
         session_resume=True,        # -r/--resume, --session-id
         turn_cap=True,              # --max-turns, --max-tool-repetitions
         mcp=True,
@@ -242,23 +299,66 @@ class GooseIntegration(AgentIntegration):
         cwd = spec.cwd or Path(".")
         repo_tag = f"{cwd.name}:{spec.run_id}"
         argv[argv.index("--name") + 1] = repo_tag
-        if spec.model:
-            provider = self.resolve_model(spec.model, spec.cwd)
-            if isinstance(provider, GooseProvider):
-                import os as _os
-
-                key = _os.environ.get("ANTHROPIC_API_KEY") or _os.environ.get("AI_GATEWAY_API_KEY")
-                config = Path.home() / ".config" / "goose" / "config.yaml"
-                prewrite[str(config)] = provider.config_yaml(key)
-            else:
-                argv += ["--model", str(provider)]
+        selection, source = resolve_goose_selection(spec.model, spec.cwd)
+        env = {}
+        if selection:
+            argv += ["--provider", selection.provider, "--model", selection.model]
+            if selection.base_url:
+                host_key = {"openai": "OPENAI_HOST", "anthropic": "ANTHROPIC_HOST",
+                            "openrouter": "OPENROUTER_HOST"}.get(selection.provider)
+                if not host_key:
+                    raise UnsupportedInvocation("Custom base_url is unsupported for this Goose provider")
+                env[host_key] = selection.base_url
+        argv += ["--output-format", "json"]
         if spec.resume_token:
             argv += ["--session-id", spec.resume_token, "-r"]
-        return ArgvSpec(argv=argv, cwd=spec.cwd, prewrite=prewrite)
+        return ArgvSpec(argv=argv, cwd=spec.cwd, prewrite=prewrite, env=env,
+                        metadata={"provider": selection.provider if selection else None,
+                                  "model": selection.model if selection else None,
+                                  "source": source, "session_name": repo_tag,
+                                  "session_storage": "native-goose", "transcript_policy": "native-pointer-only"})
+
+    def parse_envelope(self, stdout, stderr, returncode):
+        from dkify.agents.runtime import Envelope
+        import math
+        try:
+            # Recipe parameter banners may precede the final JSON document.
+            data = None
+            decoder = json.JSONDecoder()
+            for index, char in enumerate(stdout):
+                if char != "{":
+                    continue
+                try:
+                    candidate, end = decoder.raw_decode(stdout, index)
+                except ValueError:
+                    continue
+                if isinstance(candidate, dict) and isinstance(candidate.get("metadata"), dict) and isinstance(candidate.get("messages"), list):
+                    data = candidate
+                    break
+            if data is None:
+                raise ValueError("No Goose JSON envelope")
+            metadata = data["metadata"]
+            messages = data.get("messages", [])
+            def count(name):
+                value = metadata.get(name)
+                return value if type(value) is int and value >= 0 else None
+            cost = metadata.get("cost_usd")
+            return Envelope(ok=returncode == 0, exit_code=returncode,
+                            prompt_tokens=count("input_tokens"), completion_tokens=count("output_tokens"),
+                            total_cost_usd=cost if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 else None,
+                            turns=sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "assistant"))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return Envelope(ok=returncode == 0, exit_code=returncode, note="Goose usage unavailable")
 
     def render_command(self, command_name: str, description: str, body: str, *, literal_body: bool = False) -> str:
         if not literal_body:
             body = command_body(body)
+        if command_name == "dk.auto":
+            body = ("Operator boundary: your first tool call must invoke `dkify auto run` "
+                    "with the supplied brief (or `dkify auto resume` only for an explicitly "
+                    "identified existing run). Do not delegate /dk.auto or run repository "
+                    "exploration, pytest, tree, or phase work before invoking the CLI. "
+                    "Keep the current provider/model; never invent a fallback model.\n\n" + body)
         # goose substitutes parameters with Jinja `{{ name }}`; map dk's $ARGUMENTS
         # onto the single `arguments` parameter.
         instructions = json.dumps(body, ensure_ascii=True)[1:-1]
@@ -313,7 +413,7 @@ class GooseIntegration(AgentIntegration):
             # opened the recipe without knowing its arguments can see the shape.
             "activities": [
                 _PlainStr(f"message: {description or command_name}"),
-                _TemplateScalar(f"/{command_name} " + _escaped_parameter(ARGUMENTS_PARAM)),
+                _TemplateScalar("Execute the supplied instructions with arguments: " + _escaped_parameter(ARGUMENTS_PARAM)),
             ],
         }
         if literal_body:

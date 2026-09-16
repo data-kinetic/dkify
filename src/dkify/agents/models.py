@@ -14,11 +14,9 @@ CAPABILITY, not `claude-sonnet-4-5-20250929`.
 
 WHY GOOSE'S VALUE IS AN OBJECT
 
-goose 1.46 does not read `ANTHROPIC_API_KEY` and does not take a `--model` that selects a
-provider. It needs a provider entry written to its config file before dispatch. Carbon's
-`speckit-runner` already discovered this and carries `resolveGooseProvider` /
-`buildGooseConfig` in TypeScript; keeping the same knowledge in two languages is how the
-two implementations drift, so the shape lives here and the adapter writes the file.
+Goose 1.50 accepts --provider and --model independently. Mapping both makes
+provider selection explicit and allows OpenRouter and other configured providers,
+without rewriting the operator's global config or copying credentials.
 
 UNKNOWN ALIASES RAISE
 
@@ -91,7 +89,7 @@ class UnknownAlias(KeyError):
 
 @dataclass(frozen=True)
 class GooseProvider:
-    """goose resolves models through a provider block, not a flag."""
+    """Explicit Goose provider and model identity."""
 
     provider: str
     model: str
@@ -140,8 +138,11 @@ def resolve(alias: str, agent: str, project_root: Path | None = None) -> str | G
         raise UnknownAlias(f"{alias}[{agent}]", sorted(k for k in row if k != "tier"))
     value = row[agent]
     if isinstance(value, dict):
+        if agent == "goose" and any(not isinstance(value.get(key), str) or not value[key].strip() for key in ("provider", "model")):
+            from dkify.agents.runtime import UnsupportedInvocation
+            raise UnsupportedInvocation("Goose aliases require nonempty provider and model strings")
         return GooseProvider(
-            provider=str(value.get("provider", "anthropic")),
+            provider=str(value.get("provider", "")),
             model=str(value.get("model", "")),
             base_url=value.get("base_url"),
         )
@@ -166,9 +167,10 @@ def render_models_yaml() -> str:
 # floors and ceilings against these names, so a docs task cannot silently route to
 # a premium model.
 #
-# goose is an object rather than a string on purpose: it does not read
-# ANTHROPIC_API_KEY and does not select a provider from a flag — it needs a provider
-# block written to its config before dispatch, which dkify does for you.
+# Goose mappings select both --provider and --model for the child process.
+# No global config is rewritten and credentials remain in Goose/environment.
+# Without --model, optional goose.provider/model in .dk/config.yaml wins over
+# active Goose environment/config. Configure the model your provider supports.
 #
 # Model ids move. `dkify doctor` reports an alias its agent no longer recognises.
 

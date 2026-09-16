@@ -43,6 +43,7 @@ You are a **specification writer**. Your job is to take a feature description or
    - **Requirements**: Functional requirements (FR-001+), key entities
    - **Success Criteria**: Measurable outcomes (SC-001+)
    - **Assumptions**: Documented assumptions
+   - **Clarifications**: Start empty for a new feature. Do not copy another feature's Q&A, session dates, or instructions into this section. Link relevant source features under references and restate reusable constraints as attributed assumptions to be checked for this feature. Historical answers are not evidence that a new ambiguity is resolved.
 
 7. Write the specification to SPEC_FILE.
 
@@ -50,8 +51,9 @@ You are a **specification writer**. Your job is to take a feature description or
 
 9. **Initialize spec memory**: Create `FEATURE_DIR/memory/` directory with:
    - `context.md` — initial feature context. Base on `.dk/templates/spec-context-template.md` and fill in the summary, constraints, scope, deadlines, and artifacts sections from the spec
-   - `blockers.md` — empty, header only
-   - `changelog.md` — first entry recording spec creation
+   - `blockers.md` — create with a header only if absent; preserve existing pending and resolved entries
+   - `changelog.md` — append an entry recording spec creation using a real Markdown heading and bullets with actual line breaks. Use a file-writing API or quoted heredoc, not literal backslash-n text. Preserve previous entries on recovery.
+   - Preserve the run ledger's lifecycle state and pending blockers when updating an existing context; do not overwrite them with a fresh stage label.
 
 ## Output
 

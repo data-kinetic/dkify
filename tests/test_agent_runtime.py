@@ -63,10 +63,9 @@ def test_only_claude_claims_a_budget_flag():
     assert with_budget == {"claude"}
 
 
-def test_goose_does_not_claim_structured_stdout():
-    """goose has no machine-readable stdout, which is WHY the result file is primary. A
-    stdout-parsing protocol would exclude the one agent Carbon runs in production."""
-    assert INTEGRATIONS["goose"]().capabilities.structured_stdout is False
+def test_goose_claims_verified_json_usage():
+    """Goose1.50 JSON supplies usage; command result FILE remains primary."""
+    assert INTEGRATIONS["goose"]().capabilities.structured_stdout is True
 
 
 def test_cursor_is_a_runtime_and_its_binary_is_not_its_key():
@@ -147,12 +146,12 @@ def test_goose_runs_its_recipe_not_the_raw_body(project):
     assert ".goose/recipes/dk.plan.yaml" in joined
 
 
-def test_goose_gets_a_provider_config_written_before_dispatch(project):
-    """goose does not read ANTHROPIC_API_KEY and does not select a provider from a flag."""
-    _spec, argv, _run = build("goose", "dk.plan", project_root=project, model="impl-mid")
-    assert any("goose/config.yaml" in p for p in argv.prewrite), argv.prewrite
-    body = next(v for k, v in argv.prewrite.items() if "goose" in k)
-    assert "active_provider: anthropic" in body
+def test_goose_alias_uses_flags_without_rewriting_global_config(project):
+    _spec, argv, run = build("goose", "dk.plan", project_root=project, model="impl-mid")
+    assert not argv.prewrite
+    assert argv.argv[argv.argv.index("--provider") + 1] == "anthropic"
+    assert run.model_id == "claude-sonnet-4-5"
+    assert run.result["agent_runtime"]["source"] == "alias"
 
 
 def test_a_missing_canonical_body_names_the_fix(project):
