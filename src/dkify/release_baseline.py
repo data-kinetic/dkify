@@ -21,6 +21,14 @@ REQUIRED_CONTRACTS = {
     "execution_result": "dk.execution.result.v1",
 }
 REQUIRED_ACCEPTANCE = {f"AT{i:02d}" for i in range(1, 16)}
+V230_RELEASE = {
+    "version": "2.3.0",
+    "repository": "https://github.com/data-kinetic/dkify",
+    "source_sha": "7d8bddba80529b7e21cec3b29c5e512a1644b786",
+    "wheel_name": "dkify-2.3.0-py3-none-any.whl",
+    "wheel_sha256": "sha256:ca448d1e7a9b1aa0a1f80fd1f27ace388bcb9e28abf85089cee4a6dc1497e96c",
+    "wheel_url": "https://github.com/data-kinetic/dkify/releases/download/v2.3.0/dkify-2.3.0-py3-none-any.whl",
+}
 
 
 class BaselineError(ValueError):
@@ -29,6 +37,22 @@ class BaselineError(ValueError):
 
 def _object(value):
     return value if isinstance(value, dict) else {}
+
+
+def validate_v230_asset(manifest):
+    """Bind the accepted 2.3.0 target to the bytes already published on GitHub."""
+    source = _object(_object(manifest.get("sources")).get("dkify"))
+    artifact = _object(_object(manifest.get("artifacts")).get("dkify_wheel"))
+    location = artifact.get("url")
+    parsed = urlsplit(location) if isinstance(location, str) else None
+    if (source.get("version") != V230_RELEASE["version"]
+            or source.get("repository", "").rstrip("/") != V230_RELEASE["repository"]
+            or source.get("sha") != V230_RELEASE["source_sha"]
+            or location != V230_RELEASE["wheel_url"]
+            or parsed is None or Path(parsed.path).name != V230_RELEASE["wheel_name"]
+            or artifact.get("sha256") != V230_RELEASE["wheel_sha256"]):
+        raise BaselineError("dkify 2.3.0 source and wheel must match the immutable published release")
+    return artifact
 
 
 def validate(manifest):
@@ -45,6 +69,8 @@ def validate(manifest):
                 or not isinstance(source.get("sha"), str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", source["sha"])
                 or not source["sha"].strip("0")):
             raise BaselineError("Certified baseline requires exact source repositories, versions and commit SHAs")
+    if manifest["sources"]["dkify"]["version"] == V230_RELEASE["version"]:
+        validate_v230_asset(manifest)
     for name in ("api", "runner"):
         digest = _object(_object(manifest.get("images")).get(name)).get("digest")
         if not isinstance(digest, str) or not re.fullmatch(r"(?:[^\s@]+@)?sha256:[0-9a-f]{64}", digest) or not digest.rsplit(":", 1)[-1].strip("0"):
