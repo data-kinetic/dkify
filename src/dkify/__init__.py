@@ -10,7 +10,7 @@ other module needs and nothing imports back into, which is what keeps the packag
 free of an import cycle.
 """
 
-__version__ = "2.2.0rc8"
+__version__ = "2.3.0"
 
 BANNER = r"""
      _ _    _  __
