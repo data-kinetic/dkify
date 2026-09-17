@@ -1,10 +1,42 @@
 """Release bootstrap refuses mutable/uncertified inputs before installation. [NOLOG]"""
 from pathlib import Path
+import importlib.util
 import json
 import os
 import subprocess
 
+import pytest
+
 SCRIPT=Path(__file__).resolve().parents[1]/'install.sh'
+BUILD_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/build-release.py'
+SPEC = importlib.util.spec_from_file_location('build_release', BUILD_SCRIPT)
+build_release = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(build_release)
+
+
+def release_view(*, prerelease=True, name='dkify 2.3.0 candidate', assets=None):
+    return {
+        'tagName': build_release.V230_TAG,
+        'name': name,
+        'isDraft': False,
+        'isPrerelease': prerelease,
+        'targetCommitish': 'main',
+        'url': 'https://github.com/data-kinetic/dkify/releases/tag/v2.3.0',
+        'assets': assets if assets is not None else [
+            {'name': asset_name, 'digest': digest}
+            for asset_name, digest in build_release.V230_ASSETS.items()
+        ],
+    }
+
+
+def promotion_runner(responses, commands):
+    def run(argv, **kwargs):
+        commands.append(argv)
+        if argv[1:3] == ['release', 'view']:
+            return subprocess.CompletedProcess(argv, 0, json.dumps(responses.pop(0)), '')
+        assert argv[1:3] == ['release', 'edit']
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    return run
 
 
 def test_installer_requires_explicit_accepted_manifest(tmp_path):
@@ -36,3 +68,59 @@ def test_installer_refuses_wrong_wheel_digest_before_execution(tmp_path):
     assert result.returncode==1
     assert 'Existing installation retained' in result.stderr
     assert len(list(tmp_path.iterdir()))==2
+
+
+def test_stable_promotion_changes_metadata_only_and_reads_assets_back(tmp_path):
+    commands = []
+    runner = promotion_runner(
+        [release_view(), release_view(prerelease=False, name='dkify 2.3.0')],
+        commands,
+    )
+    receipt = tmp_path / 'promotion.json'
+    evidence = build_release.promote_v230(receipt, runner=runner)
+    assert evidence['status'] == 'passed'
+    assert json.loads(receipt.read_text()) == evidence
+    assert len(commands) == 3
+    assert commands[1][1:3] == ['release', 'edit']
+    assert '--prerelease=false' in commands[1]
+    assert not any(word in {'create', 'upload'} for command in commands for word in command)
+
+
+def test_stable_promotion_refuses_replaced_asset_before_edit(tmp_path):
+    commands = []
+    changed = release_view()
+    changed['assets'][0] = {**changed['assets'][0], 'digest': 'sha256:' + '0' * 64}
+    runner = promotion_runner([changed], commands)
+    with pytest.raises(ValueError, match='assets differ'):
+        build_release.promote_v230(tmp_path / 'promotion.json', runner=runner)
+    assert len(commands) == 1
+    assert not (tmp_path / 'promotion.json').exists()
+
+
+def test_stable_promotion_refuses_changed_asset_after_edit(tmp_path):
+    commands = []
+    changed = release_view(prerelease=False, name='dkify 2.3.0')
+    changed['assets'] = changed['assets'][:-1]
+    runner = promotion_runner([release_view(), changed], commands)
+    with pytest.raises(ValueError, match='assets differ'):
+        build_release.promote_v230(tmp_path / 'promotion.json', runner=runner)
+    assert len(commands) == 3
+    assert not (tmp_path / 'promotion.json').exists()
+
+
+def test_stable_promotion_refuses_duplicate_asset_name_before_edit(tmp_path):
+    commands = []
+    duplicate = release_view()
+    duplicate['assets'].append(dict(duplicate['assets'][0]))
+    runner = promotion_runner([duplicate], commands)
+    with pytest.raises(ValueError, match='assets differ'):
+        build_release.promote_v230(tmp_path / 'promotion.json', runner=runner)
+    assert len(commands) == 1
+
+
+def test_stable_promotion_refuses_wrong_candidate_title_before_edit(tmp_path):
+    commands = []
+    runner = promotion_runner([release_view(name='dkify 2.3.0')], commands)
+    with pytest.raises(ValueError, match='expected candidate'):
+        build_release.promote_v230(tmp_path / 'promotion.json', runner=runner)
+    assert len(commands) == 1
