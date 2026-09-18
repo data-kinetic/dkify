@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from dkify import project_cli
 from dkify.cli import app
 from dkify.control_plane import ControlPlaneError, absolute_empty_destination
 
@@ -36,3 +37,43 @@ def test_manifest_rejects_unknown_or_incomplete_provisioning(tmp_path):
     manifest.write_text("schema: dk.project.provision.v1\nproject: {name: demo}\n")
     with pytest.raises(ControlPlaneError, match="Invalid project provision manifest"):
         _load_manifest(manifest)
+
+
+def test_resume_reuses_the_persisted_connection_by_default(tmp_path, monkeypatch):
+    state_path = tmp_path / "operation.json"
+    state_path.write_text(
+        '{"name":"demo","into":"/tmp/demo","install_profile":"full",'
+        '"agents":["goose"],"profile":"staging","org":"org_saved",'
+        '"api_base":"https://carbon.example.test"}'
+    )
+    observed = {}
+
+    class FakeClient:
+        def post(self, path, body):
+            observed["post"] = (path, body)
+            return {"operation": {"id": "op-1", "status": "READY"}}
+
+    def fake_client(profile, org, api_base):
+        observed["connection"] = (profile, org, api_base)
+        return FakeClient()
+
+    monkeypatch.setattr(project_cli, "_state_path", lambda _operation_id: state_path)
+    monkeypatch.setattr(project_cli, "_client", fake_client)
+    monkeypatch.setattr(
+        project_cli,
+        "_bootstrap",
+        lambda _client, operation, _state: {"operation": operation},
+    )
+
+    result = CliRunner().invoke(app, ["project", "resume", "op-1"])
+
+    assert result.exit_code == 0, result.output
+    assert observed["connection"] == (
+        "staging",
+        "org_saved",
+        "https://carbon.example.test",
+    )
+    assert observed["post"] == (
+        "project-provisions/op-1/resume",
+        {"localBootstrapComplete": False},
+    )

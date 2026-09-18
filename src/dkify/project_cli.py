@@ -197,7 +197,7 @@ def provision(name: str, create_repository: str = typer.Option(None, "--create-r
 
 
 @project_app.command("resume")
-def resume(operation_id: str, profile: str = typer.Option("default", "--profile"), org: str = typer.Option(None, "--org"), api_base: str = typer.Option(None, "--api-base")):
+def resume(operation_id: str, profile: str = typer.Option(None, "--profile"), org: str = typer.Option(None, "--org"), api_base: str = typer.Option(None, "--api-base")):
     def run():
         path = _state_path(operation_id)
         if not path.exists():
