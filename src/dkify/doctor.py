@@ -36,7 +36,7 @@ DK020–DK027 agents, their context files, the session brief, runtimes and MCP �
 DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
 DK045 telemetry state (beside DK027) ·
-DK046 local sqlite store.
+DK046 local sqlite store · DK047 launcher ownership.
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ def collect(project_root: Path) -> list[Finding]:
     owners = sorted({claim.distribution for claim in launcher_claims})
     if any(owner != "dkify" for owner in owners):
         findings.append(Finding(
-            "error", "DK046", "the dkify launcher has conflicting uv ownership",
+            "error", "DK047", "the dkify launcher has conflicting uv ownership",
             f"launcher={dkify_launcher}; claimants={', '.join(owners)}. The retired tool "
             "must be removed before restoring the supported launcher.",
             "uv tool uninstall dk-cli && uv tool install --force dkify",
