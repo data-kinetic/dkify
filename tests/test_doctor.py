@@ -23,6 +23,11 @@ from dkify.packs import pack_dir
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _isolate_uv_tool_receipts(tmp_path, monkeypatch):
+    monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
+
+
 def _init(root: Path, monkeypatch, *args: str, ai: str = "claude") -> None:
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", str(root)], capture_output=True)
@@ -39,6 +44,29 @@ def _finding(root: Path, code: str):
     matches = [f for f in collect(root) if f.code == code]
     assert matches, f"{code} not raised; got {sorted(_codes(root))}"
     return matches[0]
+
+
+def test_doctor_detects_dual_uv_receipt_ownership(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    _init(root, monkeypatch)
+    launcher = tmp_path / "bin" / "dkify"
+    launcher.parent.mkdir()
+    launcher.write_text("#!/bin/sh\n")
+    launcher.chmod(0o755)
+    tools = tmp_path / "tools"
+    for name in ("dkify", "dk-cli"):
+        receipt = tools / name / "uv-receipt.toml"
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(
+            '[tool]\nrequirements = [{ name = "' + name + '" }]\n'
+            'entrypoints = [{ name = "dkify", install-path = "' + str(launcher) + '", from = "' + name + '" }]\n'
+        )
+    monkeypatch.setenv("UV_TOOL_DIR", str(tools))
+    monkeypatch.setenv("PATH", str(launcher.parent))
+
+    finding = _finding(root, "DK047")
+    assert "dk-cli, dkify" in finding.detail
+    assert "uv tool uninstall dk-cli" in finding.remedy
 
 
 def _edit_config(root: Path, **blocks) -> None:

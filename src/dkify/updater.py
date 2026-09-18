@@ -166,6 +166,7 @@ def update(manifest, *, check=False, extras=None, launcher=None):
     if check:
         report["status"] = "current" if state.get("digest") == digest and state.get("extras") == selected and (home() / "current/bin/dkify").exists() else "available"
         return report
+    launcher = Path(launcher or state.get("launcher") or Path.home() / ".local/bin/dkify").expanduser().absolute()
     with installation_lock(lock_name="update-lock"):
         state = _state()
         selected = _extras(state, extras)
@@ -176,6 +177,13 @@ def update(manifest, *, check=False, extras=None, launcher=None):
         # can start during staging; promotion checks the shared lease again.
         with installation_lock():
             pass
+        from dkify.launcher_ownership import foreign_claims
+        foreign = foreign_claims(launcher)
+        if foreign:
+            owners = ", ".join(sorted({claim.distribution for claim in foreign}))
+            raise UpdateError(
+                f"Launcher is owned by a foreign uv tool ({owners}); uninstall it before updating dkify"
+            )
         envs = home() / "environments"
         envs.mkdir(exist_ok=True)
         # Unique permanent path: moving a venv after pip runs breaks its shebangs.
@@ -198,7 +206,6 @@ def update(manifest, *, check=False, extras=None, launcher=None):
             _run([stage / "bin/dkify", "agents", "conformance"])
             if "runtime" in selected:
                 _run([stage / "bin/python", "-c", "import sqlalchemy, pandas, psycopg2"])
-            launcher = Path(launcher or state.get("launcher") or Path.home() / ".local/bin/dkify").expanduser().absolute()
             launcher.parent.mkdir(parents=True, exist_ok=True)
             current = home() / "current"
             previous = str(current.resolve()) if current.is_symlink() else None

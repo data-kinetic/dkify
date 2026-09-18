@@ -36,7 +36,7 @@ DK020–DK027 agents, their context files, the session brief, runtimes and MCP �
 DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
 DK045 telemetry state (beside DK027) ·
-DK046 local sqlite store.
+DK046 local sqlite store · DK047 launcher ownership.
 """
 
 from __future__ import annotations
@@ -131,16 +131,16 @@ def _pack_manifest(pack_path: Path) -> dict | None:
 def collect(project_root: Path) -> list[Finding]:
     """Every problem this checkout has, in the order someone should fix them."""
     from dkify import __version__
-    from dkify.scaffold import manifest as mf
-    from dkify.scaffold.artifacts import build_core_plan, build_pack_plan
-    from dkify.scaffold.env import env_set, read_env_local
-    from dkify.scaffold.init import _find_templates_dir
     from dkify.packs import (
         available_packs,
         divergence_message,
         pack_dir,
         runtime_base_orphans,
     )
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.artifacts import build_core_plan, build_pack_plan
+    from dkify.scaffold.env import env_set, read_env_local
+    from dkify.scaffold.init import _find_templates_dir
     from dkify.scaffold.refresh import Mode, Status, apply
     from dkify.scaffold.rehome import scan as scan_stale
     from dkify.services import read_state
@@ -154,17 +154,20 @@ def collect(project_root: Path) -> list[Finding]:
         agents = [agents]
     installed_packs = list(config.get("packs") or [])
 
-    # A retired dk-cli console script can own the same launch location as dkify.
-    # Report both paths before an updater or pip uninstall turns ownership into luck.
+    # Console-script names are insufficient: dk-cli historically installed an
+    # entrypoint *named dkify*. uv receipts are the durable ownership record.
     import shutil as _launcher_shutil
+
+    from dkify.launcher_ownership import claims_for
     dkify_launcher = _launcher_shutil.which("dkify")
-    retired_launcher = _launcher_shutil.which("dk-cli")
-    if dkify_launcher and retired_launcher:
+    launcher_claims = claims_for(Path(dkify_launcher)) if dkify_launcher else []
+    owners = sorted({claim.distribution for claim in launcher_claims})
+    if any(owner != "dkify" for owner in owners):
         findings.append(Finding(
-            "error", "DK046", "both dk-cli and dkify launchers are installed",
-            f"dkify={dkify_launcher}; dk-cli={retired_launcher}. The retired distribution "
+            "error", "DK047", "the dkify launcher has conflicting uv ownership",
+            f"launcher={dkify_launcher}; claimants={', '.join(owners)}. The retired tool "
             "must be removed before restoring the supported launcher.",
-            "python -m pip uninstall dk-cli && python -m pip install --force-reinstall dkify",
+            "uv tool uninstall dk-cli && uv tool install --force dkify",
         ))
 
     # ---- DK001 portability -------------------------------------------------
@@ -537,7 +540,8 @@ def collect(project_root: Path) -> list[Finding]:
     # A stale graph is worse than no graph: `dk-swarm` executes its wave plan, and a plan
     # computed from a tasks.md that has since changed is confidently wrong. The graph is
     # committed and deterministic, so this is a content comparison, not a guess.
-    from dkify.graph import load_graph, staleness as _graph_staleness
+    from dkify.graph import load_graph
+    from dkify.graph import staleness as _graph_staleness
 
     _graph = load_graph(project_root)
     if _graph is not None:
