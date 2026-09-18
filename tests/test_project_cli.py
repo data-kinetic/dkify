@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -77,3 +78,62 @@ def test_resume_reuses_the_persisted_connection_by_default(tmp_path, monkeypatch
         "project-provisions/op-1/resume",
         {"localBootstrapComplete": False},
     )
+
+
+def test_bootstrap_clones_initializes_commits_pushes_and_resumes(tmp_path, monkeypatch):
+    remote = tmp_path / "remote.git"
+    destination = tmp_path / "checkout"
+    subprocess.run(
+        ["git", "init", "--bare", "--initial-branch=main", str(remote)],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setenv("DK_PROVISIONS_HOME", str(tmp_path / "provisions"))
+    calls = []
+
+    class FakeClient:
+        def post(self, path, body):
+            calls.append((path, body))
+            return {"operation": {"id": "op-1", "status": "COMPLETED"}}
+
+    operation = {
+        "id": "op-1",
+        "status": "PENDING",
+        "result": {
+            "repository": {
+                "clone_url": str(remote),
+                "default_branch": "main",
+            }
+        },
+    }
+    state = {
+        "name": "demo",
+        "into": str(destination),
+        "install_profile": "minimal",
+        "agents": ["goose"],
+    }
+
+    response = project_cli._bootstrap(FakeClient(), operation, state)
+
+    assert response["operation"]["status"] == "COMPLETED"
+    assert (destination / ".dk/config.yaml").is_file()
+    assert calls == [
+        (
+            "project-provisions/op-1/resume",
+            {"localBootstrapComplete": True},
+        )
+    ]
+    assert not project_cli._state_path("op-1").exists()
+    pushed = subprocess.run(
+        ["git", "--git-dir", str(remote), "rev-parse", "refs/heads/main"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    author = subprocess.run(
+        ["git", "--git-dir", str(remote), "show", "-s", "--format=%an <%ae>", pushed],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert author == "Dkify by Data Kinetic <dkify@datakinetic.com>"
