@@ -1,6 +1,6 @@
 # Process: Swarm
 
-> Populate all tracks in parallel. Backs `/kw.swarm`. Modeled on `dk.swarm`,
+> Populate all tracks in parallel. Backs `/kw.swarm`. Modeled on `dk-swarm`,
 > but tracks are independent documents (no shared schema), so coordination is light.
 
 ## When to use

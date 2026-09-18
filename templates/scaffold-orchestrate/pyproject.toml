@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "dkplane"
 version = "0.1.0"
-description = "Plane REST client + sync engine for the dk-orchestrate Plane scaffold (/dk.plane, /dk.business, /dk.bind)."
+description = "Plane REST client + sync engine for the dk-orchestrate Plane scaffold (/dk-plane, /dk-business, /dk-bind)."
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [

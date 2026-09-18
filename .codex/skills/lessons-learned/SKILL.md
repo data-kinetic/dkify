@@ -1,5 +1,6 @@
 ---
-description: Capture, record, and consult lessons learned from development mistakes, debugging sessions, or architectural decisions. Use when something went wrong, when completing a tricky task, or before starting work similar to past efforts.
+name: "lessons-learned"
+description: "Capture, record, and consult lessons learned from development mistakes, debugging sessions, or architectural decisions. Use when something went wrong, when completing a tricky task, or before starting work similar to past efforts."
 ---
 
 ## Before Starting Work
@@ -34,4 +35,3 @@ description: Capture, record, and consult lessons learned from development mista
 - Do not duplicate existing lessons — update if a similar one exists.
 - When consulting lessons before work, quote the relevant lesson so the user sees it.
 - Create `.dk/memory/lessons.md` on first use if it does not exist.
-

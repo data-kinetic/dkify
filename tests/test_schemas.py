@@ -81,8 +81,8 @@ def test_render_is_stable():
 
 def a_real_run() -> Run:
     return Run(
-        run_id=make_run_id("dk.implement", "some-agent"),
-        command="dk.implement",
+        run_id=make_run_id("dk-implement", "some-agent"),
+        command="dk-implement",
         kind="task",
         agent="some-agent",
         started_at=utc_now(),
@@ -102,7 +102,7 @@ def test_run_schema_accepts_a_real_run():
 
 
 def test_run_schema_accepts_a_minimal_run():
-    minimal = Run(run_id=make_run_id("dk.plan"), command="dk.plan")
+    minimal = Run(run_id=make_run_id("dk-plan"), command="dk-plan")
     jsonschema.validate(minimal.to_dict(), load("dk.run.v1"))
 
 

@@ -4,7 +4,7 @@
 > Project-specific names (Doppler, k3s-slave, dk-alchemy, feature/001, etc.) are
 > kept verbatim to preserve the realistic texture — how a long feature actually
 > reads after three stages closed and two deferrals. Your own `stage-status.md`
-> will use your domain's vocabulary. Refer to this when `/dk.stage init` is
+> will use your domain's vocabulary. Refer to this when `/dk-stage init` is
 > uncertain about stage granularity, deferral framing, or cumulative-prod rows.
 
 ---

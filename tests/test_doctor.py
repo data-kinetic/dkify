@@ -247,7 +247,7 @@ def test_it_flags_an_unmet_consumes(tmp_path, monkeypatch):
 def test_it_flags_a_missing_command_file(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
-    (proj / ".claude" / "skills" / "dk.plan" / "SKILL.md").unlink()
+    (proj / ".claude" / "skills" / "dk-plan" / "SKILL.md").unlink()
     assert "DK020" in _codes(proj)
 
 
@@ -375,7 +375,7 @@ def test_core_and_pack_drift_are_reported_separately(tmp_path, monkeypatch):
     _init(proj, monkeypatch, "--packs", "cf")
 
     # Delete one core file and one pack file, so both kinds of drift exist at once.
-    (proj / ".claude" / "skills" / "dk.plan" / "SKILL.md").unlink()
+    (proj / ".claude" / "skills" / "dk-plan" / "SKILL.md").unlink()
     (pack_dir(proj, "cf") / "processes" / "close.md").unlink()
 
     findings = [f for f in collect(proj) if f.code == "DK003"]
@@ -641,7 +641,7 @@ def _publish(root: Path, name: str, *, days_ago: int = 0, tag: str = "default"):
 
 def test_it_flags_a_mesh_enabled_project_whose_mesh_did_not_travel(tmp_path, monkeypatch):
     """THE redeploy failure. The mesh lives outside the repository, so `mesh.mode` is committed
-    and the mesh is not. On the second machine `/dk.mesh` reads an empty tree and reports no
+    and the mesh is not. On the second machine `/dk-mesh` reads an empty tree and reports no
     peers, no handoffs and no decisions — which reads as 'a quiet week', not 'you are connected
     to nothing'."""
     root = _mesh_at(tmp_path, monkeypatch)
@@ -914,7 +914,7 @@ def test_untracked_agent_command_surface_is_warn_not_info(tmp_path, monkeypatch)
     from dkify.scaffold import manifest as mf
 
     m = mf.load(proj)
-    rel = ".claude/skills/dk.specify/SKILL.md"
+    rel = ".claude/skills/dk-specify/SKILL.md"
     assert rel in m.entries, "the scaffold records command surfaces in the manifest"
     del m.entries[rel]
     mf.save(proj, m)

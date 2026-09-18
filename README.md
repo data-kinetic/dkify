@@ -8,7 +8,7 @@ the person at the keyboard is driving Claude Code, Codex, goose, Cursor, Gemini,
 opencode:
 
 ```
-/dk.specify → /dk.clarify → /dk.plan → /dk.tasks → /dk.stage → /dk.implement
+/dk-specify → /dk-clarify → /dk-plan → /dk-tasks → /dk-stage → /dk-implement
 ```
 
 One source of truth for the work. Six other people's CLIs. And when you want it to run
@@ -40,11 +40,11 @@ dkify init your-project --ai claude,codex --profile dev
 Then, in your agent of choice:
 
 ```
-/dk.constitution         # conventions, and the tags this project enforces
-/dk.specify brief.md     # a spec, on its own feature branch
-/dk.plan                 # plan, research, data model, contracts
-/dk.tasks                # a dependency-ordered task list
-/dk.implement            # execute it, each task behind gates
+/dk-constitution         # conventions, and the tags this project enforces
+/dk-specify brief.md     # a spec, on its own feature branch
+/dk-plan                 # plan, research, data model, contracts
+/dk-tasks                # a dependency-ordered task list
+/dk-implement            # execute it, each task behind gates
 ```
 
 Or without an agent session at all:

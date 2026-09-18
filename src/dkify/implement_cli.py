@@ -35,14 +35,6 @@ def _root() -> Path:
     return root
 
 
-def _agent(root: Path, override: str | None) -> str:
-    if override:
-        return override
-    from dkify.auto_cli import _default_agent
-
-    return _default_agent(root)
-
-
 def _feature(root: Path, override: str | None) -> str:
     """The feature to work on.
 
@@ -82,7 +74,7 @@ def _warn_if_ungated(root: Path) -> None:
 def cmd_implement(
     feature: str = typer.Option(None, "--feature", "-f"),
     task: list[str] = typer.Option(None, "--task", "-t", help="Only these task ids. Repeatable."),
-    agent: str = typer.Option(None, "--agent"),
+    agent: str = typer.Option(..., "--agent", help="Agent adapter to launch (required)."),
     model: str = typer.Option(None, "--model", "-m"),
     budget: float = typer.Option(None, "--budget"),
     reviewer: str = typer.Option(None, "--reviewer", help="Opt in using a configured headless agent."),
@@ -109,7 +101,7 @@ def cmd_implement(
     skipped: list[str] = []
     try:
         from dkify.runtime.local_context import read_context
-        selected_agent = _agent(root, agent)
+        selected_agent = agent
         context = read_context(root, selected_agent)
         _rid, outcomes = implement_feature(
             root, agent=selected_agent, feature=name, only=list(task) if task else None,
@@ -185,6 +177,67 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
     console.print()
 
 
+@implement_app.command("recover")
+def cmd_implement_recover(
+    run_id: str = typer.Argument(..., help="Parent implement run."),
+    adopt_commit: list[str] = typer.Option(None, "--adopt-commit"),
+    adopt_file: list[str] = typer.Option(None, "--adopt-file", help="TASK_ID:path"),
+    discard: list[str] = typer.Option(None, "--discard", help="Task id to explicitly discard."),
+) -> None:
+    """Inspect retained task worktrees; selectively adopt or explicitly discard work."""
+    import shutil
+    root = _root()
+    ledger = Ledger(root)
+    parent = ledger.load(run_id)
+    if parent is None or parent.get("command") not in ("dk-implement", "dk.implement"):
+        console.print(f"[red]No implement run {run_id}.[/red]")
+        raise typer.Exit(1)
+    records = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)]
+    by_task = {str(record.get("task_id")): record for record in records if record.get("task_id")}
+    mutated = False
+    for commit in adopt_commit or []:
+        gitops.cherry_pick(root, commit)
+        console.print(f"[green]adopted commit[/green] {commit}")
+        mutated = True
+    for selection in adopt_file or []:
+        task_id, sep, rel = selection.partition(":")
+        record = by_task.get(task_id)
+        if not sep or not record or not record.get("worktree"):
+            console.print(f"[red]Invalid --adopt-file {selection!r}; expected TASK_ID:path.[/red]")
+            raise typer.Exit(1)
+        source_root = Path(record["worktree"]).resolve()
+        source = (source_root / rel).resolve()
+        if source_root not in source.parents or not source.is_file():
+            console.print(f"[red]Retained file is absent or unsafe: {selection}.[/red]")
+            raise typer.Exit(1)
+        destination = root / rel
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        console.print(f"[green]adopted file[/green] {task_id}:{rel}")
+        mutated = True
+    for task_id in discard or []:
+        record = by_task.get(task_id)
+        recovery = (record or {}).get("result", {}).get("recovery", {})
+        if not record or not record.get("worktree") or not recovery.get("branch"):
+            console.print(f"[red]No retained worktree for {task_id}.[/red]")
+            raise typer.Exit(1)
+        gitops.worktree_remove(root, Path(record["worktree"]), force=True)
+        gitops.branch_delete(root, recovery["branch"])
+        console.print(f"[yellow]discarded[/yellow] {task_id} ({recovery['branch']})")
+        mutated = True
+    if not mutated:
+        table = Table(show_header=True, header_style="dim")
+        table.add_column("task")
+        table.add_column("outcome")
+        table.add_column("commit")
+        table.add_column("retained worktree")
+        for task_id, record in by_task.items():
+            if record.get("worktree"):
+                table.add_row(task_id, str(record.get("outcome")),
+                              str(record.get("commit_sha") or "—"), str(record["worktree"]))
+        console.print(table)
+
+
 @swarm_app.command("plan")
 def cmd_swarm_plan(
     feature: str = typer.Option(None, "--feature", "-f"),
@@ -210,7 +263,7 @@ def cmd_swarm_plan(
 @swarm_app.command("run")
 def cmd_swarm(
     feature: str = typer.Option(None, "--feature", "-f"),
-    agent: str = typer.Option(None, "--agent"),
+    agent: str = typer.Option(..., "--agent", help="Agent adapter to launch (required)."),
     model: str = typer.Option(None, "--model", "-m"),
     budget: float = typer.Option(None, "--budget"),
     reviewer: str = typer.Option(None, "--reviewer", help="Opt in using a configured headless agent."),
@@ -230,7 +283,7 @@ def cmd_swarm(
 
     try:
         _rid, waves = run_swarm(
-            root, agent=_agent(root, agent), feature=name, max_workers=max_workers,
+            root, agent=agent, feature=name, max_workers=max_workers,
             model=model, budget_usd=budget, stage_scoped=stage,
             reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
             on_event=lambda kind, msg: console.print(f"  [dim]{kind:6}[/dim] {msg}"),

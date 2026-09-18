@@ -32,7 +32,7 @@ def refine_intent(
         )
     commands = [phase.command for phase in load_pipeline(root).phases]
     if commands[:4] != list(PHASES) or any(
-        c not in (*PHASES, "dk.graph", "dk.analyze") for c in commands
+        c not in (*PHASES, "dk-graph", "dk-analyze") for c in commands
     ):
         raise TriageError(
             "Refinement pipeline must start specify → clarify → plan → tasks and contain no execution commands"
@@ -46,7 +46,7 @@ def refine_intent(
     completed_intents = set()
     for row in ledger.index():
         if (
-            row.get("command") == "dk.auto"
+            row.get("command") == "dk-auto"
             and row.get("outcome") == "done"
             and not row.get("dry_run")
         ):
@@ -65,7 +65,7 @@ def refine_intent(
         )
     parent = None
     for row in reversed(ledger.index()):
-        if row.get("command") != "dk.auto" or row.get("dry_run"):
+        if row.get("command") != "dk-auto" or row.get("dry_run"):
             continue
         record = ledger.load(row["run_id"]) or {}
         link = (record.get("result") or {}).get("intent") or {}
@@ -82,11 +82,11 @@ def refine_intent(
         require_refinement(root, parent["feature"])
         return parent["run_id"], []
     if parent is None:
-        rid = make_run_id("dk.auto", agent)
+        rid = make_run_id("dk-auto", agent)
         ledger.save(
             Run(
                 run_id=rid,
-                command="dk.auto",
+                command="dk-auto",
                 agent=agent,
                 started_at=utc_now(),
                 result={

@@ -51,4 +51,4 @@ Then [expected result]
 
 ## Clarifications
 
-*Populated by `/dk.clarify` sessions.*
+*Initially empty. `/dk-clarify` records this feature's current sessions here. Link source features as references; never copy their Q&A as this feature's answers.*

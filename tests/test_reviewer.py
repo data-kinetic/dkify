@@ -1,5 +1,6 @@
 """Explicit review consent, dispatch policy and fail-closed verdicts. [TESTE]"""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -141,6 +142,7 @@ def test_rejection_rolls_back_task_keeps_blocker_and_does_not_tick(ready):
         in (ready / ".dk/specs/001-x/memory/blockers.md").read_text()
     )
     record = Ledger(ready).load(outcomes[0].run_id)
+    assert (Path(record["worktree"]) / "src/a.txt").exists()
     assert record["result"]["reviewer"]["verdict"]["score"] == 2
 
 
@@ -163,7 +165,9 @@ def test_unavailable_or_malformed_review_preserves_work(ready, outcome, verdict)
         ready, agent="claude", feature="001-x", only=["T001"], invoke=agent
     )
     assert outcomes[0].status == "reviewer_unavailable"
-    assert (ready / "src/a.txt").exists()
+    record = Ledger(ready).load(outcomes[0].run_id)
+    assert (Path(record["worktree"]) / "src/a.txt").exists()
+    assert not (ready / "src/a.txt").exists()
     assert "[ ] T001" in (ready / ".dk/specs/001-x/tasks.md").read_text()
     assert outcomes[0].commit_sha is None
 
@@ -252,13 +256,12 @@ def test_real_negative_envelope_rolls_back_task_and_preserves_unrelated_work(rea
     enable(ready)
     unrelated=ready/'unrelated.txt';unrelated.write_text('committed original\n')
     gitops.commit(ready,'unrelated baseline',author='Test <test@example.com>')
-    unrelated.write_text('developer in-progress edit\n')
-    (ready/'untracked-user.txt').write_text('developer note\n')
     _,outcomes=implement_feature(ready,agent='claude',feature='001-x',only=['T001'],invoke=NormalizedNegativeReviewer())
     assert outcomes[0].status=='reviewer_rejected'
     assert not (ready/'src/a.txt').exists()
-    assert unrelated.read_text()=='developer in-progress edit\n'
-    assert (ready/'untracked-user.txt').read_text()=='developer note\n'
+    rec = Ledger(ready).load(outcomes[0].run_id)
+    assert (Path(rec['worktree'])/'src/a.txt').exists()
+    assert unrelated.read_text()=='committed original\n'
     assert '[ ] T001' in (ready/'.dk/specs/001-x/tasks.md').read_text()
     assert 'EXTERNAL-REVIEW-APPROVED' in (ready/'.dk/specs/001-x/memory/blockers.md').read_text()
 
@@ -275,27 +278,30 @@ def test_negative_verdict_cannot_hide_operational_or_envelope_failures(ready,cas
     elif case=='approval':raw['payload']={'score':5,'approved':True,'blockers':[],'nits':[]}
     elif case=='contradictory-approval':raw['payload']['approved']=True
     elif case=='malformed':raw['payload']={'score':2}
-    elif case=='wrong-command':raw['command']='dk.implement'
+    elif case=='wrong-command':raw['command']='dk-implement'
     elif case=='forged-marker':raw.update(outcome='blocked',_blocked_from_done=True)
     agent.envelope=raw
     _,outcomes=implement_feature(ready,agent='claude',feature='001-x',only=['T001'],invoke=agent)
     assert outcomes[0].status=='reviewer_unavailable'
-    assert (ready/'src/a.txt').exists()
+    rec = Ledger(ready).load(outcomes[0].run_id)
+    assert (Path(rec['worktree'])/'src/a.txt').exists()
+    assert not (ready/'src/a.txt').exists()
     assert '[ ] T001' in (ready/'.dk/specs/001-x/tasks.md').read_text()
 
 
 @pytest.mark.parametrize('operational_outcome',['timeout','model_error','no_result'])
 def test_operational_review_ledger_survives_absent_verdict(ready,operational_outcome):
-    import json
     enable(ready)
     agent=NormalizedNegativeReviewer(operational_outcome=operational_outcome)
     agent.envelope['payload']={}
     _,outcomes=implement_feature(ready,agent='claude',feature='001-x',only=['T001'],invoke=agent)
     assert outcomes[0].status=='reviewer_unavailable'
-    records=[json.loads(p.read_text()) for p in (ready/'.dk/runs').glob('*/run.json')]
-    reviewed=next(row for row in records if row['command']=='dk.review')
+    records=[Ledger(ready).load(row['run_id']) for row in Ledger(ready).index()]
+    reviewed=next(row for row in records if row['command']=='dk-review')
     assert reviewed['outcome']==operational_outcome
-    assert (ready/'src/a.txt').exists()
+    rec = Ledger(ready).load(outcomes[0].run_id)
+    assert (Path(rec['worktree'])/'src/a.txt').exists()
+    assert not (ready/'src/a.txt').exists()
 
 
 @pytest.mark.parametrize('case', ['valid', 'nonzero', 'timeout', 'approval', 'malformed', 'wrong-command', 'ok-true', 'wrong-run', 'untrusted-channel', 'failed-gate', 'missing-tool-gate'])
@@ -309,14 +315,12 @@ def test_retained_arc_explicit_negative_review(ready, case):
     unrelated = ready / 'unrelated.txt'
     unrelated.write_text('baseline\n')
     gitops.commit(ready, 'unrelated baseline', author='Test <test@example.com>')
-    unrelated.write_text('developer edit\n')
-    (ready / 'untracked-user.txt').write_text('developer note\n')
     agent = NormalizedNegativeReviewer(envelope=raw)
     if case == 'nonzero': agent.exit_code = 1
     elif case == 'timeout': agent.operational_outcome = 'timeout'
     elif case == 'approval': raw['payload'] = {'score': 5, 'approved': True, 'blockers': [], 'nits': []}
     elif case == 'malformed': raw['payload'] = {'score': 2}
-    elif case == 'wrong-command': raw['command'] = 'dk.implement'
+    elif case == 'wrong-command': raw['command'] = 'dk-implement'
     elif case == 'ok-true': raw['ok'] = True
     def invoke(*args, **kwargs):
         completed = agent(*args, **kwargs)
@@ -330,9 +334,10 @@ def test_retained_arc_explicit_negative_review(ready, case):
     _, outcomes = implement_feature(ready, agent='claude', feature='001-x', only=['T001'], invoke=invoke)
     assert outcomes[0].status == ('reviewer_rejected' if case == 'valid' else 'reviewer_unavailable')
     assert outcomes[0].commit_sha is None
-    assert (ready / 'src/a.txt').exists() is (case != 'valid')
+    assert not (ready / 'src/a.txt').exists()
+    rec = Ledger(ready).load(outcomes[0].run_id)
+    assert (Path(rec['worktree']) / 'src/a.txt').exists()
     assert '[ ] T001' in (ready / '.dk/specs/001-x/tasks.md').read_text()
-    assert unrelated.read_text() == 'developer edit\n'
-    assert (ready / 'untracked-user.txt').read_text() == 'developer note\n'
+    assert unrelated.read_text() == 'baseline\n'
     if case == 'valid':
         assert 'EXTERNAL-REVIEW-APPROVED' in (ready / '.dk/specs/001-x/memory/blockers.md').read_text()

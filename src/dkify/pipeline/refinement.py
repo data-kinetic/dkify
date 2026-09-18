@@ -12,7 +12,7 @@ from pathlib import Path
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 
-PHASES = ("dk.specify", "dk.clarify", "dk.plan", "dk.tasks")
+PHASES = ("dk-specify", "dk-clarify", "dk-plan", "dk-tasks")
 SCHEMA = "dk.refinement.v1"
 
 
@@ -54,9 +54,8 @@ def artifact_evidence(
         raise RefinementRequired(
             "Missing explicit clarification evidence: add a Clarifications section or pass --clarify-evidence"
         )
-    if not re.search(
-        r"^-\s+\[[ xX]\]\s+T\d+\b", (directory / "tasks.md").read_text(), re.MULTILINE
-    ):
+    from dkify.graph.build import task_rows
+    if not task_rows((directory / "tasks.md").read_text()):
         raise RefinementRequired("tasks.md contains no canonical task rows")
     result = {}
     for path in files:
@@ -103,13 +102,13 @@ def certify_refinement(
                 "Pipeline has no ordered successful specify → clarify → plan → tasks evidence"
             )
     rid = make_run_id(
-        "dk.refinement.adopt" if adopted else "dk.refinement.certify", "dkify"
+        "dk-refinement-adopt" if adopted else "dk-refinement-certify", "dkify"
     )
     ledger.save(
         Run(
             run_id=rid,
-            command="dk.refinement.adopt" if adopted else "dk.refinement.certify",
-            kind="command",
+            command="dk-refinement-adopt" if adopted else "dk-refinement-certify",
+            kind="phase",
             feature=feature,
             parent_run_id=parent_run_id,
             started_at=utc_now(),
@@ -148,8 +147,8 @@ def require_refinement(
     ledger = Ledger(evidence_root or root)
     for row in reversed(ledger.index()):
         if row.get("feature") != feature or row.get("command") not in (
-            "dk.refinement.adopt",
-            "dk.refinement.certify",
+            "dk-refinement-adopt", "dk-refinement-certify",
+            "dk.refinement.adopt", "dk.refinement.certify",
         ):
             continue
         record = ledger.load(row["run_id"]) or {}

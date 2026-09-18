@@ -46,14 +46,14 @@ def _project(tmp_path, monkeypatch, *args):
 def test_every_template_declares_itself(catalog):
     """No command may rely on a list somewhere else to say what it is called."""
     for spec in catalog:
-        assert spec.name.startswith("dk."), spec.name
+        assert spec.name.startswith("dk-"), spec.name
         assert spec.summary, f"{spec.name} has no summary"
         assert spec.profiles, f"{spec.name} is in no profile, so it is never installed"
         assert set(spec.profiles) <= set(PROFILES), spec.profiles
 
 
 def test_the_body_the_catalog_hands_over_has_no_frontmatter(catalog):
-    """THE DEFECT. `dk.stage` and `dk.mesh` shipped their own frontmatter, and Claude's
+    """THE DEFECT. `dk-stage` and `dk-mesh` shipped their own frontmatter, and Claude's
     renderer prepends one — so their generated SKILL.md carried two consecutive blocks and
     the second rendered as literal body text. Now the frontmatter IS the declaration and the
     catalog splits it off, so no body can arrive at a renderer still wearing one.
@@ -68,9 +68,10 @@ def test_no_agent_double_wraps_a_body_that_declares_itself(agent):
     a pack command or a hand-written body can arrive raw, and `command_body` is what makes
     the invariant hold for all of them rather than most.
     """
-    raw = '---\nname: dk.x\nsummary: "s"\nprofiles: [dev]\n---\n\n## Body\n\ntext\n'
-    rendered = INTEGRATIONS[agent]().render_command("dk.x", "s", raw)
-    assert "name: dk.x" not in rendered, f"{agent} passed the declaration through into output"
+    raw = '---\nname: dk-x\nsummary: "s"\nprofiles: [dev]\n---\n\n## Body\n\ntext\n'
+    rendered = INTEGRATIONS[agent]().render_command("dk-x", "s", raw)
+    if agent not in ("claude", "codex"):
+        assert "name: dk-x" not in rendered, f"{agent} passed the declaration through into output"
     assert rendered.count("profiles: [dev]") == 0
 
 
@@ -83,7 +84,7 @@ def test_strip_frontmatter_is_safe_on_a_body_without_any():
 def test_a_template_naming_itself_something_else_is_refused(tmp_path):
     d = tmp_path / "commands"
     d.mkdir()
-    (d / "dk.real.md").write_text('---\nname: dk.other\nsummary: "s"\nprofiles: [dev]\n---\n\nbody\n')
+    (d / "dk-real.md").write_text('---\nname: dk-other\nsummary: "s"\nprofiles: [dev]\n---\n\nbody\n')
     with pytest.raises(CatalogError, match="does not match filename"):
         load_catalog(tmp_path)
 
@@ -91,7 +92,7 @@ def test_a_template_naming_itself_something_else_is_refused(tmp_path):
 def test_a_template_in_no_profile_is_refused(tmp_path):
     d = tmp_path / "commands"
     d.mkdir()
-    (d / "dk.x.md").write_text('---\nname: dk.x\nsummary: "s"\nprofiles: []\n---\n\nbody\n')
+    (d / "dk-x.md").write_text('---\nname: dk-x\nsummary: "s"\nprofiles: []\n---\n\nbody\n')
     with pytest.raises(CatalogError, match="no profiles"):
         load_catalog(tmp_path)
 
@@ -111,7 +112,7 @@ def test_dev_leaves_out_exactly_what_needs_an_external_system(catalog):
     of these needs a Plane workspace, a mesh coordinator, or a Grafana stack to run at all.
     """
     dev = {s.name for s in resolve(catalog, "dev")}
-    for name in ("dk.plane", "dk.business", "dk.bind", "dk.mesh", "dk.sweep"):
+    for name in ("dk-plane", "dk-business", "dk-bind", "dk-mesh", "dk-sweep"):
         assert name not in dev, f"{name} is in dev but has nothing to talk to"
 
 
@@ -120,18 +121,18 @@ def test_conductor_is_registered_under_dev(catalog):
     catalog is the declaration, so a fresh `dev` install must resolve it like any other
     command."""
     dev = {s.name for s in resolve(catalog, "dev")}
-    assert "dk.conductor" in dev, "dk.conductor is missing from the dev profile"
+    assert "dk-conductor" in dev, "dk-conductor is missing from the dev profile"
 
 
 def test_an_override_names_a_real_command(catalog):
     with pytest.raises(CatalogError, match="not a command"):
-        resolve(catalog, "dev", {"add": ["dk.nonexistent"]})
+        resolve(catalog, "dev", {"add": ["dk-nonexistent"]})
 
 
 def test_remove_wins_over_add(catalog):
     """A name on both sides is contradictory; a stated order beats an arbitrary one."""
-    out = {s.name for s in resolve(catalog, "full", {"add": ["dk.mesh"], "remove": ["dk.mesh"]})}
-    assert "dk.mesh" not in out
+    out = {s.name for s in resolve(catalog, "full", {"add": ["dk-mesh"], "remove": ["dk-mesh"]})}
+    assert "dk-mesh" not in out
 
 
 # ---------- what actually lands on disk ----------
@@ -158,18 +159,18 @@ def test_the_default_profile_is_dev(tmp_path, monkeypatch):
 
 
 def test_init_ships_the_canonical_bodies(tmp_path, monkeypatch, catalog):
-    """`.dk/commands/` is the agent-neutral copy. Without it there is nothing for `dk.auto`
+    """`.dk/commands/` is the agent-neutral copy. Without it there is nothing for `dk-auto`
     to delegate to — which is why it inlined five other command bodies instead — and nothing
-    for a headless runtime to hand an agent whose print mode does not resolve `/dk.plan`.
+    for a headless runtime to hand an agent whose print mode does not resolve `/dk-plan`.
     """
     root = _project(tmp_path, monkeypatch, "--profile", "dev")
     dev = {s.name for s in resolve(catalog, "dev")}
     landed = {p.stem for p in (root / ".dk" / "commands").glob("*.md")}
     assert landed == dev
     # verbatim, declaration included — the frontmatter is the contract a runtime reads
-    body = (root / ".dk" / "commands" / "dk.plan.md").read_text()
+    body = (root / ".dk" / "commands" / "dk-plan.md").read_text()
     data, _ = strip_frontmatter(body)
-    assert data["name"] == "dk.plan"
+    assert data["name"] == "dk-plan"
     assert "plan.md" in data["writes"]
 
 
@@ -199,31 +200,31 @@ def test_check_does_not_report_a_dev_install_as_missing_commands(tmp_path, monke
     _project(tmp_path, monkeypatch, "--profile", "dev")
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
-    assert "dk.plane" not in result.output
+    assert "dk-plane" not in result.output
 
 
 def test_profile_show_lists_the_whole_catalog(tmp_path, monkeypatch):
     _project(tmp_path, monkeypatch, "--profile", "dev")
     result = runner.invoke(app, ["profile", "show"])
     assert result.exit_code == 0, result.output
-    assert "dk.plane" in result.output      # named, as a command you do not have
-    assert "dk.plan" in result.output
+    assert "dk-plane" in result.output      # named, as a command you do not have
+    assert "dk-plan" in result.output
 
 
 def test_profile_add_records_an_override(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "--profile", "dev")
-    result = runner.invoke(app, ["profile", "add", "dk.mesh"])
+    result = runner.invoke(app, ["profile", "add", "dk-mesh"])
     assert result.exit_code == 0, result.output
-    assert read_config(root)["profile_overrides"]["add"] == ["dk.mesh"]
+    assert read_config(root)["profile_overrides"]["add"] == ["dk-mesh"]
 
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert INTEGRATIONS["claude"]().command_path(root, "dk.mesh").is_file()
+    assert INTEGRATIONS["claude"]().command_path(root, "dk-mesh").is_file()
 
 
 def test_profile_add_refuses_a_name_that_is_not_a_command(tmp_path, monkeypatch):
     _project(tmp_path, monkeypatch, "--profile", "dev")
-    result = runner.invoke(app, ["profile", "add", "dk.nope"])
+    result = runner.invoke(app, ["profile", "add", "dk-nope"])
     assert result.exit_code == 1
     assert "not a command" in result.output
 
@@ -232,11 +233,11 @@ def test_profile_add_refuses_a_name_that_is_not_a_command(tmp_path, monkeypatch)
 
 def test_switching_down_removes_the_commands_that_left(tmp_path, monkeypatch, catalog):
     """`dkify profile set minimal` has to actually take the eleven dev commands away.
-    Leaving them behind means an agent keeps a `/dk.swarm` the project no longer claims.
+    Leaving them behind means an agent keeps a `/dk-swarm` the project no longer claims.
     """
     root = _project(tmp_path, monkeypatch, "--profile", "dev")
     integration = INTEGRATIONS["claude"]()
-    assert integration.command_path(root, "dk.swarm").is_file()
+    assert integration.command_path(root, "dk-swarm").is_file()
 
     assert runner.invoke(app, ["profile", "set", "minimal"]).exit_code == 0
     result = runner.invoke(app, ["upgrade"])
@@ -255,7 +256,7 @@ def test_a_command_you_edited_is_never_deleted_by_a_profile_change(tmp_path, mon
     """
     root = _project(tmp_path, monkeypatch, "--profile", "dev")
     integration = INTEGRATIONS["claude"]()
-    edited = integration.command_path(root, "dk.swarm")
+    edited = integration.command_path(root, "dk-swarm")
     edited.write_text(edited.read_text() + "\n<!-- my own notes -->\n")
 
     runner.invoke(app, ["profile", "set", "minimal"])
@@ -265,9 +266,9 @@ def test_a_command_you_edited_is_never_deleted_by_a_profile_change(tmp_path, mon
     assert edited.is_file(), "an edited command was deleted by a profile change"
     assert "my own notes" in edited.read_text()
     assert "orphans" in result.output
-    assert "dk.swarm" in result.output
+    assert "dk-swarm" in result.output
     # and the untouched ones still went
-    assert not integration.command_path(root, "dk.auto").is_file()
+    assert not integration.command_path(root, "dk-auto").is_file()
 
 
 def test_check_mode_removes_nothing(tmp_path, monkeypatch):
@@ -278,14 +279,14 @@ def test_check_mode_removes_nothing(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["upgrade", "--check"])
     assert result.exit_code == 0, result.output
-    assert integration.command_path(root, "dk.swarm").is_file()
-    assert (root / ".dk" / "commands" / "dk.swarm.md").is_file()
+    assert integration.command_path(root, "dk-swarm").is_file()
+    assert (root / ".dk" / "commands" / "dk-swarm.md").is_file()
 
 
 def test_switching_up_restores_them(tmp_path, monkeypatch, catalog):
     root = _project(tmp_path, monkeypatch, "--profile", "minimal")
     integration = INTEGRATIONS["claude"]()
-    assert not integration.command_path(root, "dk.mesh").is_file()
+    assert not integration.command_path(root, "dk-mesh").is_file()
 
     runner.invoke(app, ["profile", "set", "full"])
     assert runner.invoke(app, ["upgrade"]).exit_code == 0

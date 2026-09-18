@@ -66,8 +66,8 @@ the decision records `reasoning: null` rather than pretending a setting was used
 Preview without provider calls or a new run record:
 
 ```bash
-dkify routing preview dk.implement --agent codex --arguments '001-feature T001'
-dkify routing preview dk.plan --agent codex --arguments '001-feature'
+dkify routing preview dk-implement --agent codex --arguments '001-feature T001'
+dkify routing preview dk-plan --agent codex --arguments '001-feature'
 ```
 
 Selection filters capability, tools, availability, context and quality before

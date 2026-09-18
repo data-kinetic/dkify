@@ -54,7 +54,7 @@ from dkify.telemetry.remote import remote_hash
 from dkify.telemetry.validate import validate_payload
 
 CREATED = datetime(2026, 9, 6, 12, 0, 0, tzinfo=UTC)
-RUN_ID = "2026-09-06T12-00-00Z-dk.plan-a1b2c3"
+RUN_ID = "2026-09-06T12-00-00Z-dk-plan-a1b2c3"
 REMOTE_HASH = "sha256:" + "ab" * 32
 
 
@@ -183,12 +183,12 @@ def test_due_returns_fresh_and_overdue_items_only(tmp_path):
     outbox = Outbox(tmp_path)
     outbox.write(_item(), {"schema": "dk.run.v1"})  # never attempted → due now
     future = _item(
-        run_id="2026-09-06T12-00-00Z-dk.plan-f0f0f0",
+        run_id="2026-09-06T12-00-00Z-dk-plan-f0f0f0",
         next_attempt_at=(CREATED + timedelta(minutes=5)).isoformat(),
     )
     outbox.write(future, {"schema": "dk.run.v1"})
     past = _item(
-        run_id="2026-09-06T12-00-00Z-dk.plan-beef00",
+        run_id="2026-09-06T12-00-00Z-dk-plan-beef00",
         next_attempt_at=(CREATED - timedelta(seconds=1)).isoformat(),
     )
     outbox.write(past, {"schema": "dk.run.v1"})
@@ -298,7 +298,7 @@ def _final_run(**overrides) -> Run:
     now = utc_now()
     base = {
         "run_id": RUN_ID,
-        "command": "dk.plan",
+        "command": "dk-plan",
         "kind": "command",
         "parent_run_id": None,
         "agent": "goose",

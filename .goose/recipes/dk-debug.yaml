@@ -1,0 +1,28 @@
+version: 1.0.0
+title: dk-debug
+description: End-to-end app audit — health checks, route discovery, user story generation,
+  Chrome DevTools testing, GitHub issue filing, and fix loop until zero issues remain.
+  Config-driven — works with any project.
+parameters:
+- key: arguments
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Free-form arguments passed after the slash command.
+- key: dk_result_path
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Absolute path of the dk.result.v1 JSON file this run must write.
+extensions:
+- type: builtin
+  name: developer
+  timeout: 300
+  bundled: true
+instructions: "## Overview\n\nAn end-to-end audit of a running application: discover its routes, write user stories for\nthem, drive them through Chrome DevTools, file what breaks, fix it, and re-test until the\nlist is empty. It is long-running and stateful \u2014 every phase checkpoints, and a dead\nsession resumes from that checkpoint rather than starting over.\n\n## The phases\n\nRun them in order. **Read the reference file for the phase you are in, and only that one**\n\u2014 each is self-contained, and the others describe work that is either done or not yet\nreachable.\n\n| phase | reference | what it produces |\n|---|---|---|\n| 0 \u00b7 config | `.dk/commands/reference/dk-debug/config.md` | `.dk/debug-e2e-config.json`, confirmed with the user |\n| 1 \u00b7 reconnaissance | `.dk/commands/reference/dk-debug/phase-1-recon.md` | health, routes, categories, observability, saved state |\n| 2 \u00b7 user stories | `.dk/commands/reference/dk-debug/phase-2-stories.md` | one GitHub issue per story |\n| 3 \u00b7 testing | `.dk/commands/reference/dk-debug/phase-3-testing.md` | a bug issue per failure, with evidence |\n| 4 \u00b7 fix loop | `.dk/commands/reference/dk-debug/phase-4-fix-loop.md` | fixes, each regression-checked |\n| 5 \u00b7 verification | `.dk/commands/reference/dk-debug/phase-5-verification.md` | a full re-test, the audit, the summary |\n\n`.dk/commands/reference/dk-debug/error-handling.md` covers what to do when a phase cannot\ncomplete. Read it when one does not.\n\n## Argument Parsing\n\nParse the user input to extract:\n\n- **`--env <name>`** (optional): Environment to test \u2014 must match a key in `CONFIG.deployment.environments`. Defaults to `CONFIG.deployment.default_environment`.\n- **Email**: Any argument containing `@` (e.g., `nick@example.com`)\n- **Password**: The argument immediately following the email\n- **`--resume`**: If present, load saved state from `.dk/debug-e2e-state.json` and skip to the last incomplete phase\n- **`--service <name>`** (optional): Test only a specific service (e.g., `--service app`). Defaults to all services.\n\nExample invocations:\n- `/dk-debug nick@example.com MyPassword`\n- `/dk-debug --env production nick@example.com MyPassword`\n- `/dk-debug --env local --service app`\n- `/dk-debug --resume`\n\nIf credentials are not provided and `CONFIG.auth.provider` is not `none`, warn that auth-protected flows cannot be tested automatically and ask whether to proceed with public-only testing.\n\n---\n\n## Resume Check\n\nIf `--resume` was passed:\n\n1. Read `.dk/debug-e2e-state.json`\n2. Parse `current_phase` and skip completed phases\n3. Restore `urls`, `user_stories`, `bugs_found` from state\n4. Jump to the incomplete phase below\n\nIf the state file does not exist, warn and start from Phase 1.\n\n---\n\n\n## User Input\n\n```text\n{{ arguments | escape }}\n```\n\nYou **MUST** consider the user input before proceeding (if not empty).\n{% if dk_result_path %}\n---\n\n## Reporting back (required)\n\nWhen you have finished \u2014 whether you succeeded, were blocked, or stopped early \u2014 write a\nJSON file to exactly this path:\n\n    {{ dk_result_path | escape }}\n\nShape:\n\n```json\n{\n  \"schema\": \"dk.result.v1\",\n  \"run_id\": \"<the run id in your session name, if visible>\",\n  \"command\": \"<the command you ran, e.g. dk-plan>\",\n  \"ok\": true,\n  \"outcome\": \"done\",\n  \"summary\": \"one sentence on what changed\",\n  \"artifacts\": [{\"path\": \"relative/path.md\", \"action\": \"created\"}],\n  \"blockers\": [],\n  \"next_command\": null,\n  \"payload\": {}\n}\n```\n\n`outcome` is one of: done, blocked, gate_failed, timeout, agent_error, no_result.\nUse `blocked` with a populated `blockers` array if you could not finish \u2014 that is a\nreport, not a failure, and it is more useful than a partial `done`.\nList EVERY file you created or modified in `artifacts`, as paths relative to the project\nroot \u2014 the pipeline derives the feature directory and the next phase's arguments from\nthem. Write this file last, and write it even if the work did not go well: a run that\nreports nothing is indistinguishable from a run that crashed.\n{% endif %}\n"
+prompt: "{{ arguments | escape }}"
+activities:
+- 'message: End-to-end app audit — health checks, route discovery, user story generation,
+  Chrome DevTools testing, GitHub issue filing, and fix loop until zero issues remain.
+  Config-driven — works with any project.'
+- "Execute the supplied instructions with arguments: {{ arguments | escape }}"

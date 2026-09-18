@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from dkify.commands import canonical_name
 from dkify.ledger.schema import GateResult, Run
 from dkify.ledger.store import redact
 from dkify.store.db import dumps, open_store, utc_now_iso
@@ -27,10 +28,45 @@ _ERROR_OUTCOMES = frozenset({
     "turn_halt",
 })
 
+# Queryable state belongs in real SQLite columns. The JSON payload holds only detail,
+# so stale 2.3 snapshots cannot overrule the values used by resume and status.
+_COLUMN_FIELDS = (
+    "run_id", "parent_run_id", "command", "kind", "agent", "model_alias",
+    "model_id", "feature", "task_id", "outcome", "error", "commit_sha",
+    "started_at", "ended_at",
+)
+
+
+def _detail_payload(payload: dict) -> dict:
+    detail = dict(payload)
+    for key in _COLUMN_FIELDS:
+        detail.pop(key, None)
+    detail.pop("model", None)  # legacy distributor alias/id container
+    return detail
+
+
+def _normalized(row: Any) -> dict | None:
+    try:
+        detail = json.loads(row["payload"])
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(detail, dict):
+        return None
+    result = detail.get("result")
+    if isinstance(result, dict) and "outcome" in result:
+        result = dict(result)
+        result.setdefault("reported_outcome", result.pop("outcome"))
+        detail["result"] = result
+    for key in _COLUMN_FIELDS:
+        detail[key] = row[key]
+    detail["command"] = canonical_name(detail["command"])
+    detail.setdefault("schema", "dk.run.v1")
+    return detail
+
 
 def upsert_run(project_root: Path, run: Run, *, source: str = "ledger") -> None:
     """Persist a Run as sqlite source of truth. Also records gates and error events."""
-    payload = json.loads(redact(json.dumps(run.to_dict(), default=str)))
+    payload = _detail_payload(json.loads(redact(json.dumps(run.to_dict(), default=str))))
     error = redact(run.error) if run.error else None
     with open_store(project_root) as con:
         con.execute(
@@ -61,7 +97,7 @@ def upsert_run(project_root: Path, run: Run, *, source: str = "ledger") -> None:
             (
                 run.run_id,
                 run.parent_run_id,
-                run.command,
+                canonical_name(run.command),
                 run.kind,
                 run.agent,
                 run.model_alias,
@@ -119,13 +155,15 @@ def _insert_gate(con: Any, run_id: str, gate: GateResult) -> None:
 
 def load_run(project_root: Path, run_id: str) -> dict | None:
     with open_store(project_root) as con:
-        row = con.execute("SELECT payload FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+        row = con.execute(
+            """SELECT run_id, parent_run_id, command, kind, agent, model_alias, model_id,
+                      feature, task_id, outcome, error, commit_sha, started_at, ended_at,
+                      payload FROM runs WHERE run_id = ?""",
+            (run_id,),
+        ).fetchone()
     if row is None:
         return None
-    try:
-        return json.loads(row["payload"])
-    except json.JSONDecodeError:
-        return None
+    return _normalized(row)
 
 
 def index_rows(project_root: Path) -> list[dict]:
@@ -142,7 +180,10 @@ def index_rows(project_root: Path) -> list[dict]:
             ORDER BY COALESCE(ended_at, started_at, ingested_at)
             """
         ).fetchall()
-    return [dict(r) for r in rows]
+    result = [dict(r) for r in rows]
+    for row in result:
+        row["command"] = canonical_name(row["command"])
+    return result
 
 
 def upsert_payload(project_root: Path, payload: dict, *, source: str) -> None:
@@ -180,7 +221,7 @@ def upsert_payload(project_root: Path, payload: dict, *, source: str) -> None:
             (
                 run_id,
                 payload.get("parent_run_id"),
-                str(payload.get("command") or "dkd"),
+                canonical_name(str(payload.get("command") or "dkd")),
                 payload.get("kind") or "task",
                 payload.get("agent"),
                 alias,
@@ -193,7 +234,7 @@ def upsert_payload(project_root: Path, payload: dict, *, source: str) -> None:
                 payload.get("started_at"),
                 payload.get("ended_at"),
                 source,
-                dumps(payload),
+                dumps(_detail_payload(payload)),
                 utc_now_iso(),
             ),
         )

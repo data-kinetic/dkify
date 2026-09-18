@@ -15,12 +15,13 @@ def detail(record: dict) -> str:
 
 
 def unresolved(ledger, parent_id: str) -> dict | None:
+    from dkify.commands import canonical_name
     pending = None
     for row in ledger.children(parent_id):
         record = ledger.load(row["run_id"]) or row
-        if record.get("command") != "dk.clarify" or record.get("dry_run"):
+        if canonical_name(str(record.get("command") or "")) != "dk-clarify" or record.get("dry_run"):
             continue
-        if record.get("outcome") == "blocked":
+        if record.get("outcome") in ("blocked", "no_result"):
             if pending is None:
                 pending = dict(record)
             elif detail(record) and detail(record) not in detail(pending):
@@ -39,7 +40,7 @@ def unresolved(ledger, parent_id: str) -> dict | None:
 
 def autonomous_body(root: Path, pending: dict | None, answer: str) -> str:
     from dkify.commands import strip_frontmatter
-    _, body = strip_frontmatter((root / ".dk/commands/dk.clarify.md").read_text())
+    _, body = strip_frontmatter((root / ".dk/commands/dk-clarify.md").read_text())
     body += """\n\n## Explicit pipeline execution context\ndkify_mode: auto\nThis invocation is an autonomous clarification phase. Resolve ordinary design ambiguities
 using the recommended option and document each question, answer and assumption in this
 feature's spec. Never infer authorization, credentials or approval for restricted actions.
@@ -88,7 +89,7 @@ def project_memory(root: Path, feature: str | None, parent_id: str, command: str
     if status == "blocked":
         pending = f"## Pending boundary: {run_id}\n\n{boundary or 'No question supplied; inspect the retained attempt before retrying.'}\n"
         write("memory/blockers.md", "boundary", pending)
-        if command == "dk.clarify":
+        if command == "dk-clarify":
             write("spec.md", "boundary", pending)
     elif resolved_id:
         resolution = f"## Resolved boundary: {resolved_id}\n\nResolved by {run_id}; see this feature's recorded question and answer.\n"

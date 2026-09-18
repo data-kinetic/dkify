@@ -3,8 +3,8 @@
 # branch and validate that tasks.md exists.
 #
 # Wraps `.dk/scripts/bash/check-prerequisites.sh --json --require-tasks
-# --include-tasks` so dk.stage modes can reuse the exact same prereq
-# logic that dk.implement and dk.swarm already rely on.
+# --include-tasks` so dk-stage modes can reuse the exact same prereq
+# logic that dk-implement and dk-swarm already rely on.
 #
 # Output: JSON on stdout with keys {feature_dir, branch, tasks_present,
 # stage_status_present}. Non-zero exit if prerequisites fail.

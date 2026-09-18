@@ -95,7 +95,7 @@ fi
 
 # Validate requirements
 if [[ "$REQUIRE_TASKS" == true ]] && [[ -z "$TASKS_FILE" ]]; then
-  echo "Error: tasks.md not found in $FEATURE_DIR. Run /dk.tasks first." >&2
+  echo "Error: tasks.md not found in $FEATURE_DIR. Run /dk-tasks first." >&2
   exit 1
 fi
 

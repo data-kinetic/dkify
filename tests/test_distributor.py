@@ -229,7 +229,7 @@ def test_init_with_distributor_off_skips_yaml_files(tmp_path, monkeypatch):
     assert not (tmp_path / ".dk" / "memory" / "distributor.md").exists()
     # gates.yaml is NOT one of them any more. It gates `dkify implement` on every
     # project, not only on one with a model dispatcher configured — and its own header
-    # always claimed it was "consulted by `dkd run` … and by the /dk.implement skill",
+    # always claimed it was "consulted by `dkd run` … and by the /dk-implement skill",
     # which could not be true while it installed only with the distributor.
     assert (tmp_path / ".dk" / "gates.yaml").exists()
 
@@ -480,8 +480,8 @@ def test_check_quiet_when_distributor_off(tmp_path, monkeypatch):
 def test_dk_distribute_and_dk_allocate_commands_registered(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
     skills = tmp_path / ".claude" / "skills"
-    assert (skills / "dk.distribute" / "SKILL.md").is_file()
-    assert (skills / "dk.allocate" / "SKILL.md").is_file()
+    assert (skills / "dk-distribute" / "SKILL.md").is_file()
+    assert (skills / "dk-allocate" / "SKILL.md").is_file()
 
 
 # ---------- bootstrap on demand ----------

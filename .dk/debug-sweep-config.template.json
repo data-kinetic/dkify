@@ -1,5 +1,5 @@
 {
-  "_description": "Debug sweep configuration for /dk.sweep. Copy this file to debug-sweep-config.json and fill in project-specific values.",
+  "_description": "Debug sweep configuration for /dk-sweep. Copy this file to debug-sweep-config.json and fill in project-specific values.",
   "_docs": "https://github.com/tumeke-stealth/tumeke-tools",
 
   "grafana": {

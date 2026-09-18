@@ -12,11 +12,12 @@ from dkify.ledger import Ledger
 from dkify.agents.runtime import UnsupportedInvocation
 from dkify.agents.models import UnknownAlias
 from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
+from dkify.pipeline.auto import reconcile_phase
 
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
 console = Console()
 
-_MARK = {"done": "[green]✓[/green]", "blocked": "[yellow]≡[/yellow]",
+_MARK = {"done": "[green]✓[/green]", "done_with_findings": "[yellow]✓[/yellow]", "blocked": "[yellow]≡[/yellow]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]"}
 
 
@@ -26,26 +27,6 @@ def _root() -> Path:
         console.print("[red]No .dk/ here. Run `dkify init` first.[/red]")
         raise typer.Exit(1)
     return root
-
-
-def _default_agent(root: Path) -> str:
-    """The first configured agent that can actually be driven headlessly.
-
-    Not simply `ai[0]`: a project may list opencode first, and asking an emit-only
-    adapter to run a phase produces a refusal rather than a run.
-    """
-    from dkify.agents import INTEGRATIONS
-    from dkify.config import read_config
-
-    for name in read_config(root).get("ai") or []:
-        it = INTEGRATIONS.get(name)
-        if it and it().capabilities.headless:
-            return name
-    console.print(
-        "[red]No configured agent can be driven headlessly.[/red]\n"
-        "  dkify agents list   # tier C agents emit files but do not execute"
-    )
-    raise typer.Exit(1)
 
 
 def _render(outcomes) -> None:
@@ -65,15 +46,14 @@ def _render(outcomes) -> None:
 
 @auto_app.command("run")
 def cmd_run(
-    brief: str = typer.Argument("", help="A brief file or a description. Passed to /dk.specify."),
-    agent: str = typer.Option(None, "--agent", help="Default: the first headless-capable agent in config."),
+    brief: str = typer.Argument("", help="A brief file or a description. Passed to /dk-specify."),
+    agent: str = typer.Option(..., "--agent", help="Agent adapter to launch (required)."),
     model: str = typer.Option(None, "--model", "-m", help="A dkify alias from .dk/models.yaml."),
     budget: float = typer.Option(None, "--budget", help="USD ceiling for the whole run."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show the phases and spend nothing."),
 ) -> None:
     """specify → clarify → plan → tasks → graph → analyze, each a real invocation."""
     root = _root()
-    agent = agent or _default_agent(root)
     try:
         run_id, outcomes = run_pipeline(
             root, agent=agent, brief=brief, model=model, budget_usd=budget, dry_run=dry_run,
@@ -85,7 +65,10 @@ def cmd_run(
 
     console.print()
     _render(outcomes)
-    console.print(f"\n  run [bold]{run_id}[/bold]")
+    if run_id:
+        console.print(f"\n  run [bold]{run_id}[/bold]")
+    else:
+        console.print("\n  [dim]preview only — no run was allocated[/dim]")
 
     failed = [o for o in outcomes if o.status == "failed"]
     if failed:
@@ -97,7 +80,7 @@ def cmd_run(
     if any(o.status == "blocked" for o in outcomes):
         console.print("\n[yellow]Pipeline blocked. Resolve the reported boundary before continuing.[/yellow]")
         raise typer.Exit(1)
-    console.print("\n  Next:  /dk.stage init   or   /dk.implement\n")
+    console.print("\n  Next:  /dk-stage init   or   /dk-implement\n")
 
 
 @auto_app.command("resume")
@@ -105,18 +88,17 @@ def cmd_resume(
     run_id: str = typer.Argument(..., help="The run to continue. `dkify auto status` lists them."),
     answer: str = typer.Option("", "--answer", help="Answer the retained blocked clarification; resume verifies recorded resolution."),
     brief: str = typer.Option("", "--brief", help="Recover the original brief for a run made before input retention."),
-    agent: str = typer.Option(None, "--agent"),
+    agent: str = typer.Option(..., "--agent", help="Agent adapter to launch (required)."),
     model: str = typer.Option(None, "--model", "-m"),
     budget: float = typer.Option(None, "--budget"),
 ) -> None:
     """Continue a pipeline from the first phase that has no successful record.
 
-    This is what a phase boundary being a process boundary buys. The old `dk.auto` held
+    This is what a phase boundary being a process boundary buys. The old `dk-auto` held
     its audit trail in memory until the last step, so a session that died at phase four
     had produced four phases of artifacts and no record of having done so.
     """
     root = _root()
-    agent = agent or _default_agent(root)
     try:
         _rid, outcomes = run_pipeline(
             root, agent=agent, brief=brief, model=model, answer=answer, budget_usd=budget, resume_run_id=run_id,
@@ -134,12 +116,13 @@ def cmd_resume(
 @auto_app.command("status")
 def cmd_status(
     run_id: str = typer.Argument(None, help="Default: the most recent pipeline run."),
+    history: bool = typer.Option(False, "--history", help="Show every attempt instead of one effective row per phase."),
 ) -> None:
     """What a pipeline run did, phase by phase."""
     root = _root()
     ledger = Ledger(root)
     if run_id is None:
-        latest = ledger.latest(command="dk.auto")
+        latest = ledger.latest(command="dk-auto")
         if latest is None:
             console.print("[dim]No pipeline runs recorded.[/dim]")
             return
@@ -155,15 +138,32 @@ def cmd_status(
     table = Table(show_header=True, header_style="dim")
     table.add_column("phase")
     table.add_column("outcome")
+    table.add_column("reported")
+    table.add_column("attempts", justify="right")
     table.add_column("run", style="dim")
     table.add_column("model")
+    table.add_column("spend", justify="right")
     table.add_column("boundary")
     from dkify.pipeline.clarification import detail
-    for row in ledger.children(run_id):
+    rows = ledger.children(run_id)
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[str(row.get("command"))] = counts.get(str(row.get("command")), 0) + 1
+    if not history:
+        effective = {}
+        for row in rows:
+            effective[str(row.get("command"))] = row
+        rows = list(effective.values())
+    for row in rows:
         child = ledger.load(row["run_id"]) or row
-        table.add_row(row.get("command", "?"), row.get("outcome", "?"), row.get("run_id", ""),
-                      child.get("model_id") or child.get("model_alias") or "—", detail(child))
+        reported = (child.get("result") or {}).get("reported_outcome") or "—"
+        spend = child.get("cost_actual_usd")
+        table.add_row(row.get("command", "?"), row.get("outcome", "?"), str(reported),
+                      str(counts.get(str(row.get("command")), 1)), row.get("run_id", ""),
+                      child.get("model_id") or child.get("model_alias") or "—",
+                      f"${spend:.4f}" if isinstance(spend, (int, float)) else "—", detail(child))
     console.print(table)
+    console.print("phases: " + ", ".join(str(row.get("command")) for row in rows), markup=False)
 
     for boundary in record.get("blockers") or []:
         console.print(boundary, markup=False)
@@ -176,6 +176,23 @@ def cmd_status(
         console.print(f"\n  remaining: {', '.join(remaining)}")
         console.print(f"  dkify auto resume {run_id}\n")
         console.print("  For a blocked clarification: append --answer 'your answer'.")
+
+
+@auto_app.command("reconcile")
+def cmd_reconcile(
+    run_id: str = typer.Argument(...),
+    phase: str = typer.Option(..., "--phase"),
+    outcome: str = typer.Option(..., "--outcome"),
+    reason: str = typer.Option(..., "--reason"),
+) -> None:
+    """Audit and override one phase verdict after verifying its required artifact."""
+    import getpass
+    try:
+        attempt = reconcile_phase(_root(), run_id, phase, outcome, reason, actor=getpass.getuser())
+    except PipelineError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]reconciled[/green] {attempt} → {outcome}")
 
 
 @auto_app.command("show")

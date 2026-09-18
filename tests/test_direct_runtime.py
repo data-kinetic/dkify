@@ -56,17 +56,17 @@ def test_direct_invocation_payload_preserves_root_budget_scope(tmp_path):
     path=tmp_path/'.dk/distributor/.venv/bin'
     path.mkdir(parents=True)
     (path/'python').symlink_to(sys.executable)
-    spec=InvocationSpec(command='dk.plan',body='Plan this',run_id='child',
+    spec=InvocationSpec(command='dk-plan',body='Plan this',run_id='child',
         result_path=tmp_path/'.dk/runs/child/result.json',cwd=tmp_path,model='deepseek-flash',
         budget_usd=1, budget_scope='root-run',timeout_s=22)
     argv=DirectIntegration().headless_invoke(spec)
     data=json.loads(argv.stdin)
     assert data['budget_scope']=='root-run'
     assert data['timeout_s']==22
-    assert data['command']=='dk.plan'
+    assert data['command']=='dk-plan'
 
 
-@pytest.mark.parametrize("command", ["dk.plan", "dk.review"])
+@pytest.mark.parametrize("command", ["dk-plan", "dk.review"])
 def test_direct_child_phase_keeps_command_report_and_budget_scope(tmp_path,command):
     direct_project(tmp_path)
     result_path=tmp_path/'.dk/runs/child/result.json'
@@ -78,8 +78,14 @@ def test_direct_child_phase_keeps_command_report_and_budget_scope(tmp_path,comma
     script=r'''
 import json,re,sys,os
 from pathlib import Path
-from types import SimpleNamespace
+from types import SimpleNamespace, ModuleType
 from unittest.mock import patch
+import dkd.agent
+executor = ModuleType('dkd.agent.executor')
+executor._client_for = lambda *args: SimpleNamespace()
+executor._diff_since = lambda *args: ''
+sys.modules['dkd.agent.executor'] = executor
+dkd.agent.executor = executor
 from dkd.agent.loop import LoopResult
 from dkd.telemetry.schema import TokenUsage
 from dkify.runtime.direct import main
@@ -109,7 +115,7 @@ def test_direct_runtime_rejects_foreign_python_abi(tmp_path):
     (venv/'bin').mkdir(parents=True)
     (venv/'bin/python').symlink_to(sys.executable)
     (venv/'pyvenv.cfg').write_text('version = 2.7.18\n')
-    spec=InvocationSpec(command='dk.plan',body='plan',run_id='child',result_path=tmp_path/'result.json',
+    spec=InvocationSpec(command='dk-plan',body='plan',run_id='child',result_path=tmp_path/'result.json',
                         cwd=tmp_path,model='deepseek-flash')
     with pytest.raises(UnsupportedInvocation,match='ABI|Python|python|version'):
         DirectIntegration().headless_invoke(spec)
@@ -123,7 +129,7 @@ def test_native_and_api_budget_metadata_describe_actual_enforcement(tmp_path,mon
     monkeypatch.setattr(invoke,'integration_for',lambda agent:Fake())
     monkeypatch.setattr('dkify.routing.project_decision',lambda *a,**k:None)
     for agent, enforcement in [('dkd','metered-reservations'),('claude','advisory')]:
-        spec,_,run=invoke.build(agent,'dk.plan',project_root=tmp_path,body='plan',
+        spec,_,run=invoke.build(agent,'dk-plan',project_root=tmp_path,body='plan',
                                parent_run_id='root-budget',budget_usd=3)
         assert run.result['budget']=={'scope':'root-budget','limit_usd':3,'enforcement':enforcement}
         assert spec.budget_scope=='root-budget'
@@ -141,7 +147,7 @@ def test_parent_observes_budget_halt_from_real_direct_child(tmp_path,monkeypatch
     # Repository module names must not shadow the pinned engine in the child.
     (tmp_path/'dkify.py').write_text('raise RuntimeError("wrong engine")')
     # No price table: the capped metered call must refuse before contacting a provider.
-    completed=run_headless('dkd','dk.plan',project_root=tmp_path,body='Prepare a plan',
+    completed=run_headless('dkd','dk-plan',project_root=tmp_path,body='Prepare a plan',
                            model='deepseek-flash',budget_usd=1,timeout_s=20,finalize_export=False)
     assert completed.run.outcome=='budget_halt',completed.stderr
     assert completed.result.outcome=='budget_halt'
@@ -152,8 +158,8 @@ def test_budget_ancestry_uses_authoritative_store_without_archives(tmp_path,monk
     from dkify.ledger import Ledger,Run
     from dkify.runtime import invoke
     ledger=Ledger(tmp_path)
-    ledger.save(Run(run_id='grandparent',command='dk.auto'),export=False)
-    ledger.save(Run(run_id='parent',command='dk.implement',parent_run_id='grandparent'),export=False)
+    ledger.save(Run(run_id='grandparent',command='dk-auto'),export=False)
+    ledger.save(Run(run_id='parent',command='dk-implement',parent_run_id='grandparent'),export=False)
     ledger.run_path('parent').unlink(missing_ok=True)
     ledger.run_path('grandparent').unlink(missing_ok=True)
     class Fake:
@@ -161,7 +167,7 @@ def test_budget_ancestry_uses_authoritative_store_without_archives(tmp_path,monk
             return ArgvSpec(['fake'],cwd=tmp_path)
     monkeypatch.setattr(invoke,'integration_for',lambda agent:Fake())
     monkeypatch.setattr('dkify.routing.project_decision',lambda *a,**k:None)
-    spec,_,run=invoke.build('dkd','dk.plan',project_root=tmp_path,body='plan',
+    spec,_,run=invoke.build('dkd','dk-plan',project_root=tmp_path,body='plan',
                            parent_run_id='parent',budget_usd=1)
     assert spec.budget_scope=='grandparent'
     assert run.result['budget']['scope']=='grandparent'
@@ -180,7 +186,7 @@ def test_direct_default_limit_is_inherited_into_parent_metadata(tmp_path,monkeyp
             return ArgvSpec(['fake'],cwd=tmp_path)
     monkeypatch.setattr(invoke,'integration_for',lambda agent:Fake())
     monkeypatch.setattr('dkify.routing.project_decision',lambda *a,**k:None)
-    spec,_,run=invoke.build('dkd','dk.plan',project_root=tmp_path,body='plan')
+    spec,_,run=invoke.build('dkd','dk-plan',project_root=tmp_path,body='plan')
     assert spec.budget_usd==2.5
     assert run.budget_usd==2.5
     assert run.result['budget']['limit_usd']==2.5
@@ -193,4 +199,4 @@ def test_direct_rejects_malformed_budget_configuration(tmp_path, monkeypatch, co
     (tmp_path / '.dk/distributor.yaml').write_text(content)
     monkeypatch.setattr('dkify.routing.project_decision', lambda *a, **k: None)
     with pytest.raises(UnsupportedInvocation, match='must be mappings'):
-        invoke.build('dkd', 'dk.plan', project_root=tmp_path, body='plan')
+        invoke.build('dkd', 'dk-plan', project_root=tmp_path, body='plan')

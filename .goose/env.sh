@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Source this to make dk's goose recipes discoverable by bare name:
 #   source .goose/env.sh
-#   goose run --recipe dk.plan --params arguments='<brief>'
+#   goose run --recipe dk-plan --params arguments='<brief>'
 #
 # The directory is derived from this file's own location, not baked in at generate
 # time: the repo is cloned to a different path on every machine that uses it, and a

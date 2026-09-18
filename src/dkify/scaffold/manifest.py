@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS. `dkify upgrade` was add-only: every generated file was installed if absent and
 skipped if present. That is a safe rule and a useless one. An improved `templates/commands/
-dk.plan.md` reached no existing project, ever — the fleet stayed frozen at whatever version
+dk-plan.md` reached no existing project, ever — the fleet stayed frozen at whatever version
 each project was born at, and the only way to pick up a fix was `init --force`, which
 overwrites everything including the parts you wrote.
 

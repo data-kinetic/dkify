@@ -6,7 +6,7 @@ what it reads and writes:
 
 ```yaml
 ---
-name: dk.plan
+name: dk-plan
 summary: "Create a technical implementation plan from a specification."
 profiles: [minimal, dev, full]
 stage: plan
@@ -19,16 +19,16 @@ Adding a command is adding a file. Nothing else needs editing.
 ## The pipeline
 
 ```
-/dk.constitution  →  conventions and active tags
-/dk.specify       →  spec.md, on a new feature branch
-/dk.clarify       →  resolve ambiguities, max 5 questions
-/dk.plan          →  plan.md, research.md, data-model.md, contracts/
-/dk.tasks         →  tasks.md
-/dk.graph         →  the dependency DAG
-/dk.stage         →  stage-status.md, PR-sized stages with gates
-/dk.implement     →  code, each task gated and committed or rolled back
-/dk.analyze       →  cross-artifact audit
-/dk.checklist     →  pre-merge checklist
+/dk-constitution  →  conventions and active tags
+/dk-specify       →  spec.md, on a new feature branch
+/dk-clarify       →  resolve ambiguities, max 5 questions
+/dk-plan          →  plan.md, research.md, data-model.md, contracts/
+/dk-tasks         →  tasks.md
+/dk-graph         →  the dependency DAG
+/dk-stage         →  stage-status.md, PR-sized stages with gates
+/dk-implement     →  code, each task gated and committed or rolled back
+/dk-analyze       →  cross-artifact audit
+/dk-checklist     →  pre-merge checklist
 ```
 
 ## Profiles
@@ -45,13 +45,13 @@ legal command that deletes half the pipeline.
 | `full` | 22 | everything |
 
 `dev` is not "fewer commands", it is "no command that cannot do anything here":
-`dk.plane`, `dk.business` and `dk.bind` need a Plane workspace, `dk.mesh` a coordinator,
-`dk.sweep` a Grafana stack.
+`dk-plane`, `dk-business` and `dk-bind` need a Plane workspace, `dk-mesh` a coordinator,
+`dk-sweep` a Grafana stack.
 
 ```bash
 dkify profile show
 dkify profile set full
-dkify profile add dk.mesh        # keep dev, but add one
+dkify profile add dk-mesh        # keep dev, but add one
 ```
 
 Switching goes through the same manifest/refresh table as every other write: a command
@@ -154,15 +154,15 @@ dropping every service, env var and MCP server it declared.
 Every command ships agent-neutral at `.dk/commands/<name>.md`, and is rendered into each
 agent's own format from that same body.
 
-Three of them were long enough to be a problem: `dk.debug` at 18KB, `dk.stage` at 15KB,
-`dk.sweep` at 11KB — loaded in full on every invocation, most of it procedure that matters
+Three of them were long enough to be a problem: `dk-debug` at 18KB, `dk-stage` at 15KB,
+`dk-sweep` at 11KB — loaded in full on every invocation, most of it procedure that matters
 for one branch of one mode. Those are now a **spine** plus a **reference bundle**:
 
 ```
-.dk/commands/dk.stage.md                     the spine — when to use it, the modes, the rules
-.dk/commands/reference/dk.stage/modes.md     each mode's steps, gate questions, exact edits
-.dk/commands/reference/dk.stage/example.md   one feature from `init` to `close`
-.dk/commands/reference/dk.stage/conventions.md
+.dk/commands/dk-stage.md                     the spine — when to use it, the modes, the rules
+.dk/commands/reference/dk-stage/modes.md     each mode's steps, gate questions, exact edits
+.dk/commands/reference/dk-stage/example.md   one feature from `init` to `close`
+.dk/commands/reference/dk-stage/conventions.md
 ```
 
 The spine names the file for the branch you are on, and says to read only that one.

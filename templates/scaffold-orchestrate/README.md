@@ -3,8 +3,8 @@
 The Python I/O layer for the dk-orchestrate Plane scaffold — the **canonical durable
 writer** for Plane. An official Plane MCP server now exists, but `dkplane` stays the
 deterministic write path (idempotency, dry-run, link table, rate limits, write gate);
-MCP is an optional, deferred read/exploration surface. The `/dk.plane`, `/dk.business`,
-and `/dk.bind` skills orchestrate; this client does the Plane I/O (auth, pagination,
+MCP is an optional, deferred read/exploration surface. The `/dk-plane`, `/dk-business`,
+and `/dk-bind` skills orchestrate; this client does the Plane I/O (auth, pagination,
 rate-limiting, retries, `fields`/`expand`, idempotent sync) and emits `--json`. It works
 against **Plane Cloud and self-hosted** instances (see Profiles).
 

@@ -32,7 +32,7 @@ def configure(root, *, events=True, otlp=False, org="org_contract", profile="def
 
 
 def run():
-    return Run(run_id="run-" + str(uuid4()), command="dk.implement", kind="task", task_id="T001",
+    return Run(run_id="run-" + str(uuid4()), command="dk-implement", kind="task", task_id="T001",
                started_at=AT, ended_at=AT + timedelta(seconds=1), dry_run=True,
                outcome="reviewer_unavailable", tokens=TokenUsage(None, 7, None))
 
@@ -71,7 +71,8 @@ def test_projection_keeps_outcomes_lineage_dry_run_and_unknown_metrics():
         source.outcome = outcome
         projected = project_sync_run(source)
         jsonschema.validate(envelope(projected), sync_schema())
-        assert projected["dry_run"] is True and projected["outcome"] == outcome
+        expected = "done" if outcome == "done_with_findings" else outcome
+        assert projected["dry_run"] is True and projected["outcome"] == expected
         assert projected["attempt"] == 2 and projected["workspace_id"] == "workspace-1"
         assert projected["tokens"]["prompt"] is None and projected["turns"] is None
         assert projected["files_touched_count"] == 1

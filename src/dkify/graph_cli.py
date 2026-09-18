@@ -1,7 +1,7 @@
 """`dkify graph` — build the dependency model, and ask it the questions the planners need.
 
 The queries are the product. A graph nobody reads is a file; these are what turn it into
-the thing `dk.swarm`, `dk.stage`, `dk.implement` and `dk.analyze` were each approximating
+the thing `dk-swarm`, `dk-stage`, `dk-implement` and `dk-analyze` were each approximating
 with a regex.
 """
 
@@ -29,7 +29,7 @@ def _require(project_root: Path, *, strict: bool = False):
     """Load the graph, and be honest about whether it still describes the project.
 
     Answering from a stale graph without saying so is the exact failure of the heuristics
-    this replaces — `dk.swarm` reading a prose section that no longer matched the tasks.
+    this replaces — `dk-swarm` reading a prose section that no longer matched the tasks.
     """
     graph = load_graph(project_root)
     if graph is None:
@@ -97,7 +97,7 @@ def cmd_waves(
     as_json: bool = typer.Option(False, "--json"),
     strict: bool = typer.Option(False, "--strict", help="Refuse to answer from a stale graph."),
 ) -> None:
-    """Safe parallel waves — the plan `dk.swarm` should execute.
+    """Safe parallel waves — the plan `dk-swarm` should execute.
 
     A wave is a set of tasks whose dependencies are already satisfied AND which do not
     write the same files as each other. That second half is what `[P]` alone cannot
@@ -134,7 +134,7 @@ def cmd_waves(
 
 @graph_app.command("cycles")
 def cmd_cycles() -> None:
-    """Dependency cycles. A real check, where `dk.analyze` had prose review."""
+    """Dependency cycles. A real check, where `dk-analyze` had prose review."""
     graph = _require(Path.cwd())
     cycles = graph.cycles()
     if not cycles:
@@ -199,9 +199,14 @@ def cmd_orphans() -> None:
 def cmd_why(task: str = typer.Argument(..., help="A task id, e.g. T012.")) -> None:
     """What this task waits on, what waits on it, and which of that dkify inferred."""
     graph = _require(Path.cwd())
-    matches = [n for n in graph.of_type("task") if _short(n.id) == task or n.id == task]
+    qualified = task if task.startswith("task:") else f"task:{task}"
+    matches = [n for n in graph.of_type("task") if _short(n.id) == task or n.id == qualified]
     if not matches:
         console.print(f"[red]No task {task}.[/red]")
+        raise typer.Exit(1)
+    if len(matches) > 1 and "/" not in task:
+        choices = ", ".join(node.id.removeprefix("task:") for node in matches)
+        console.print(f"[red]Task id {task} is ambiguous; use feature/task: {choices}.[/red]")
         raise typer.Exit(1)
     node = matches[0]
 
@@ -308,14 +313,13 @@ def cmd_triage(as_json: bool = typer.Option(False, "--json")) -> None:
 
 
 @graph_app.command("refine")
-def cmd_refine(intent: str, agent: str = typer.Option(None, "--agent"),
+def cmd_refine(intent: str, agent: str = typer.Option(..., "--agent"),
                model: str = typer.Option(None, "--model"),
                budget: float = typer.Option(None, "--budget")) -> None:
     """Refine one source intent; resume its existing pipeline without a duplicate feature."""
-    from dkify.auto_cli import _default_agent
     from dkify.pipeline.triage import refine_intent
     try:
-        rid, outcomes = refine_intent(Path.cwd(), intent, agent=agent or _default_agent(Path.cwd()),
+        rid, outcomes = refine_intent(Path.cwd(), intent, agent=agent,
                                       model=model, budget_usd=budget)
     except RuntimeError as exc:
         console.print(f"[red]{exc}[/red]")

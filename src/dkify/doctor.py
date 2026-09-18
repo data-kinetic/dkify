@@ -154,6 +154,19 @@ def collect(project_root: Path) -> list[Finding]:
         agents = [agents]
     installed_packs = list(config.get("packs") or [])
 
+    # A retired dk-cli console script can own the same launch location as dkify.
+    # Report both paths before an updater or pip uninstall turns ownership into luck.
+    import shutil as _launcher_shutil
+    dkify_launcher = _launcher_shutil.which("dkify")
+    retired_launcher = _launcher_shutil.which("dk-cli")
+    if dkify_launcher and retired_launcher:
+        findings.append(Finding(
+            "error", "DK046", "both dk-cli and dkify launchers are installed",
+            f"dkify={dkify_launcher}; dk-cli={retired_launcher}. The retired distribution "
+            "must be removed before restoring the supported launcher.",
+            "python -m pip uninstall dk-cli && python -m pip install --force-reinstall dkify",
+        ))
+
     # ---- DK001 portability -------------------------------------------------
     stale = scan_stale(project_root)
     if stale:
@@ -521,7 +534,7 @@ def collect(project_root: Path) -> list[Finding]:
 
     # ---- DK026 the dependency graph ----------------------------------------
     #
-    # A stale graph is worse than no graph: `dk.swarm` executes its wave plan, and a plan
+    # A stale graph is worse than no graph: `dk-swarm` executes its wave plan, and a plan
     # computed from a tasks.md that has since changed is confidently wrong. The graph is
     # committed and deterministic, so this is a content comparison, not a guess.
     from dkify.graph import load_graph, staleness as _graph_staleness
@@ -701,7 +714,7 @@ def collect(project_root: Path) -> list[Finding]:
     # ---- DK024/DK025 agent runtimes ---------------------------------------
     #
     # `check` answers "was this scaffolded correctly?". This answers the question
-    # `dk.swarm` and `dk.auto` have to settle before they bet a budget on an agent:
+    # `dk-swarm` and `dk-auto` have to settle before they bet a budget on an agent:
     # can it be driven headlessly HERE, and will the constraints actually hold?
     import shutil as _shutil
 
@@ -722,7 +735,7 @@ def collect(project_root: Path) -> list[Finding]:
                     "note",
                     "DK024",
                     f"{_agent} can be driven headlessly but {_it.cli_binary} is not on PATH",
-                    "commands still render; `dkify auto`/`dk.swarm` cannot use this agent here",
+                    "commands still render; `dkify auto`/`dk-swarm` cannot use this agent here",
                     f"install {_it.cli_binary}, or drop {_agent} from .dk/config.yaml:ai",
                 )
             )
@@ -730,7 +743,7 @@ def collect(project_root: Path) -> list[Finding]:
             drivable.append((_agent, _caps))
 
     # Budget is the one constraint that cannot be delegated: only claude has a dollar
-    # flag. Saying so is the whole point — `dk.swarm` currently writes `--max-budget-usd`
+    # flag. Saying so is the whole point — `dk-swarm` currently writes `--max-budget-usd`
     # into a goose recipe, and a user who reads that believes in a cap that is not there.
     _advisory = [a for a, c in drivable if not c.budget_flag]
     if _advisory:
@@ -882,7 +895,7 @@ def collect(project_root: Path) -> list[Finding]:
                         )
                     )
             elif agent == "goose":
-                recipe = INTEGRATIONS["goose"]().command_path(project_root, "dk.status")
+                recipe = INTEGRATIONS["goose"]().command_path(project_root, "dk-status")
                 if not recipe.is_file():
                     findings.append(
                         Finding(
@@ -890,7 +903,7 @@ def collect(project_root: Path) -> list[Finding]:
                             "DK023",
                             "goose: the session brief is enabled but the recipe is missing",
                             f"goose receives the brief as {recipe.relative_to(project_root)} "
-                            "(`/dk.status`); without it goose has no way to be handed the "
+                            "(`/dk-status`); without it goose has no way to be handed the "
                             "digest Claude gets automatically.",
                             "dkify upgrade",
                         )
@@ -1104,7 +1117,7 @@ def collect(project_root: Path) -> list[Finding]:
     # outside the repository, which is the point — it is shared across every dkified project on
     # the machine. The consequence is that `mesh.mode` is committed and the mesh itself is not,
     # so a second machine has the mode set to `on-local` and no mesh at all. Nothing fails
-    # loudly: `dk.mesh` reads an empty tree and reports nothing to coordinate, which is
+    # loudly: `dk-mesh` reads an empty tree and reports nothing to coordinate, which is
     # indistinguishable from a quiet week. This is precisely the class of thing `doctor` exists
     # for and it was the one coordination primitive it said nothing about.
     if mesh_cfg_raw.get("mode", "off") != "off":
@@ -1149,7 +1162,7 @@ def collect(project_root: Path) -> list[Finding]:
                     f"mesh.mode is '{m['mode']}' but the mesh is not reachable — {health}",
                     "The mesh lives outside the repository, so it does not arrive with a clone. "
                     "Every mesh read returns nothing and every write has nowhere to go — "
-                    "`/dk.mesh` reports no peers, no handoffs and no decisions, which reads as "
+                    "`/dk-mesh` reports no peers, no handoffs and no decisions, which reads as "
                     "'nothing is happening' rather than 'you are not connected to anything'. "
                     "On an on-gh-* mode this also means the coordinator has never been cloned "
                     "here.",

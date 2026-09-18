@@ -211,7 +211,7 @@ def test_check_flags_a_stale_command_body_and_fails(tmp_path, monkeypatch):
     _git_init(tmp_path)
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
-    skill = tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md"
+    skill = tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md"
     assert skill.is_file()
     skill.write_text(skill.read_text() + "\n# an old hand-edit that is not the render\n")
 

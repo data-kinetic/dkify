@@ -43,8 +43,8 @@ def _real_run(**overrides) -> Run:
     """A real record in the ledger's own shape, secrets planted (SC-004/006)."""
     now = utc_now()
     base = {
-        "run_id": "2026-09-05T10-00-00Z-dk.plan-abc123",
-        "command": "dk.plan",
+        "run_id": "2026-09-05T10-00-00Z-dk-plan-abc123",
+        "command": "dk-plan",
         "kind": "command",
         "parent_run_id": None,
         "agent": "goose",
@@ -274,7 +274,7 @@ def test_enable_uses_latest_run_by_default(tmp_path, monkeypatch, no_network):
     """With no explicit run id, `enable` renders the most recent run in the
     ledger — the honest demonstration of what would egress next."""
     _write_run(tmp_path)  # older; index of the older run first
-    newest = _write_run(tmp_path, run_id="2026-09-05T11-00-00Z-dk.plan-def456")
+    newest = _write_run(tmp_path, run_id="2026-09-05T11-00-00Z-dk-plan-def456")
     run = _real_run()
     _index_run(tmp_path, run)
     _index_run(tmp_path, newest)
@@ -309,7 +309,7 @@ def test_preview_refuses_an_invalid_projection(tmp_path, monkeypatch, no_network
     """A record that scrubs into a shape the contract rejects is refused, not
     shown — the thing on screen must be exactly what would egress ([ZVAL])."""
     record = _real_run().to_dict()
-    del record["kind"]  # scrub then projects kind: null, which the schema forbids
+    record["kind"] = "invalid-kind"  # canonical SQLite state must fail projection
     from dkify.store.runs import upsert_payload
     upsert_payload(tmp_path, record, source="invalid-projection-fixture")
     monkeypatch.chdir(tmp_path)
@@ -440,7 +440,7 @@ def test_audit_refuses_when_the_record_cannot_be_re_rendered(tmp_path):
         journal.audit(tmp_path, "no-such-run")
 
     record = _real_run().to_dict()
-    del record["kind"]  # scrub then projects kind: null, which the schema forbids
+    record["kind"] = "invalid-kind"  # canonical SQLite state must fail projection
     from dkify.store.runs import upsert_payload
     upsert_payload(tmp_path, record, source="invalid-projection-fixture")
     with pytest.raises(ValueError, match="valid payload"):

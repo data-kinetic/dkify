@@ -1,8 +1,8 @@
-"""`dk.graph` — the dependency model that replaces pattern-matching prose.
+"""`dk-graph` — the dependency model that replaces pattern-matching prose.
 
-Every ordering decision in this harness used to be made by reading text: `dk.swarm`
+Every ordering decision in this harness used to be made by reading text: `dk-swarm`
 grepped `tasks.md` for the word "schema" and read the rest of its order out of a prose
-paragraph; `dk.stage` grouped by heuristic; `stage-status.md` was parsed by eyeball. None
+paragraph; `dk-stage` grouped by heuristic; `stage-status.md` was parsed by eyeball. None
 of those can be checked. These tests pin a model that can.
 """
 
@@ -404,18 +404,18 @@ def test_a_command_refuses_before_the_graph_is_built(tmp_path, monkeypatch):
 
 def test_dk_swarm_no_longer_tells_the_agent_to_grep_for_the_word_schema(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
-    body = (root / ".dk" / "commands" / "dk.swarm.md").read_text()
+    body = (root / ".dk" / "commands" / "dk-swarm.md").read_text()
     assert "dkify graph waves" in body
     assert 'schema-related keywords' not in body
 
 
 def test_dk_analyze_runs_the_decidable_checks_first(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
-    body = (root / ".dk" / "commands" / "dk.analyze.md").read_text()
+    body = (root / ".dk" / "commands" / "dk-analyze.md").read_text()
     assert "dkify graph cycles" in body
 
 
 def test_dk_graph_is_installed_on_a_dev_profile(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
-    assert (root / ".dk" / "commands" / "dk.graph.md").is_file()
-    assert (root / ".claude" / "skills" / "dk.graph" / "SKILL.md").is_file()
+    assert (root / ".dk" / "commands" / "dk-graph.md").is_file()
+    assert (root / ".claude" / "skills" / "dk-graph" / "SKILL.md").is_file()

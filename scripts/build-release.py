@@ -121,7 +121,7 @@ def main():
     with zipfile.ZipFile(wheels[0]) as archive:
         if json.loads(archive.read('dkify/_build.json')) != marker:
             raise ValueError('Packaged provenance differs from stamped source')
-        for required in ['dkify/templates/commands/dk.specify.md','dkify/store/schema.sql',
+        for required in ['dkify/templates/commands/dk-specify.md','dkify/store/schema.sql',
                          'dkify/schemas/exported/dk.execution.v1.json','dkify/local_worker.py']:
             archive.getinfo(required)
     artifacts=[{'name':p.name,'sha256':'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()}

@@ -40,7 +40,7 @@ GENERATED_MEMORY = ("attribution.md", "mesh.md", "plane.md", "issue-label-system
 
 #: Written once, then the project's: a live config whose values are the project's own.
 #: `gates.yaml` moved here from SEEDED_DISTRIBUTOR_ROOT in v1.0. Its own header already
-#: claimed it was "consulted by `dkd run` … and by the /dk.implement skill" — the second
+#: claimed it was "consulted by `dkd run` … and by the /dk-implement skill" — the second
 #: half was never true, and it could not become true while the file only installed when
 #: the distributor was switched on. `dkify implement` reads it on every project now.
 SEEDED_DK_ROOT = ("extensions.yml", "plane-bindings.yaml", "gates.yaml", "tags.yaml")
@@ -241,9 +241,9 @@ def build_core_plan(
         )
     )
 
-    # 6b. The canonical, agent-neutral bodies. These are what `dk.auto` delegates to and what
+    # 6b. The canonical, agent-neutral bodies. These are what `dk-auto` delegates to and what
     #     phase 2's headless runtime executes: an agent's print mode does not resolve
-    #     `/dk.plan`, but it will take the body as a prompt. Shipped verbatim from the
+    #     `/dk-plan`, but it will take the body as a prompt. Shipped verbatim from the
     #     template, frontmatter included, because the frontmatter IS the declaration.
     for spec in specs:
         plan.append(
@@ -292,7 +292,7 @@ def build_core_plan(
                     rel=str(cmd_path.relative_to(project_root)),
                     kind="generated",
                     render=(
-                        lambda i=integration, s=spec: i.render_command(
+                        lambda i=integration, s=spec: i.render_installed_command(
                             s.name, s.summary, s.body
                         ).encode()
                     ),

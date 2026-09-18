@@ -105,7 +105,7 @@ def plan_waves(
 def _tick_merged(root: Path, feature: str, task_id: str) -> None:
     """Tick the row in `tasks.md`, the way `implement_task` does when its gates pass.
 
-    WHY THIS EXISTS. `dk.implement` called `mark_done` and `dk.swarm` did not, so a swarm
+    WHY THIS EXISTS. `dk-implement` called `mark_done` and `dk-swarm` did not, so a swarm
     left every task it had merged still reading `[ ]`. The planner skips `[x]`, so the two
     disagreed about what was done and the checkpoint was the one being trusted: a resumed
     `--stage` run proposed re-executing tasks whose work was already merged, on top of that
@@ -143,6 +143,7 @@ def run_swarm(
     reviewer: str | None = None,
     allow_self_review: bool = False,
     no_review: bool = False,
+    parent_run_id: str | None = None,
 ) -> tuple[str, list[WaveOutcome]]:
     """Run each wave's tasks in isolated worktrees, then merge them back."""
     from dkify.runtime.invoke import run_headless
@@ -164,9 +165,10 @@ def run_swarm(
     waves = plan_waves(root, feature=feature, max_workers=max_workers,
                        stage_scoped=stage_scoped)
 
-    parent_id = make_run_id("dk.swarm", agent)
+    parent_id = make_run_id("dk-swarm", agent)
     ledger.save(Run(
-        run_id=parent_id, command="dk.swarm", kind="command", agent=agent,
+        run_id=parent_id, command="dk-swarm", kind="command", agent=agent,
+        parent_run_id=parent_run_id,
         feature=feature, model_alias=model, budget_usd=budget_usd, started_at=utc_now(),
     ))
 
@@ -175,7 +177,8 @@ def run_swarm(
     if unresolved:
         detail = "gate_unavailable: " + "; ".join(unresolved)
         ledger.save(Run(
-            run_id=parent_id, command="dk.swarm", kind="command", agent=agent,
+            run_id=parent_id, command="dk-swarm", kind="command", agent=agent,
+            parent_run_id=parent_run_id,
             feature=feature, started_at=utc_now(), ended_at=utc_now(),
             outcome="gate_unavailable", error=detail,
         ))
@@ -272,7 +275,8 @@ def run_swarm(
                 on_event("warn", str(exc))
 
     ledger.save(Run(
-        run_id=parent_id, command="dk.swarm", kind="command", agent=agent,
+        run_id=parent_id, command="dk-swarm", kind="command", agent=agent,
+        parent_run_id=parent_run_id,
         feature=feature, started_at=utc_now(), ended_at=utc_now(),
         outcome=("done" if all(o.ok for o in outcomes) else
                  "conflict" if any(o.conflicts for o in outcomes) else "blocked"),

@@ -53,7 +53,14 @@ fi
 
 if [[ ! -d "$VENV_DIR" ]]; then
   echo "Creating venv at $VENV_DIR ..."
-  python3 -m venv "$VENV_DIR"
+  "${DKIFY_PYTHON:-python3}" -m venv "$VENV_DIR"
+fi
+
+ENGINE_ABI="$("${DKIFY_PYTHON:-python3}" -I -c 'import sys; print(sys.version_info[:2])')"
+RUNTIME_ABI="$("$VENV_DIR/bin/python" -I -c 'import sys; print(sys.version_info[:2])')"
+if [[ "$ENGINE_ABI" != "$RUNTIME_ABI" ]]; then
+  echo "error: distributor Python differs from this engine; run dkify distributor bootstrap --force" >&2
+  exit 1
 fi
 
 # shellcheck disable=SC1091
@@ -62,6 +69,25 @@ source "$VENV_DIR/bin/activate"
 echo "Installing dkd in editable mode ..."
 pip install --quiet --upgrade pip
 pip install --quiet -e "$DIST_DIR[dev]" 2>/dev/null || pip install --quiet -e "$DIST_DIR"
+
+# [NOLOG] The provider loop delegates lifecycle to the invoking dkify engine.
+# Reuse that engine and its dependencies, never install a floating engine from PyPI.
+python - <<'PY'
+import json, os, pathlib, site
+paths = json.loads(os.environ.get("DKIFY_ENGINE_PATHS", "[]"))
+if paths:
+    if any("\n" in p or "\r" in p for p in paths):
+        raise SystemExit("Invalid engine import path")
+    pathlib.Path(site.getsitepackages()[0], "dkify-engine.pth").write_text("\n".join(paths) + "\n")
+PY
+python - <<'PY'
+import inspect
+try:
+    from dkify.pipeline.implement import implement_task
+    assert "review_config" in inspect.signature(implement_task).parameters
+except (ImportError, AssertionError):
+    raise SystemExit("Matching dkify engine unavailable; run dkify distributor run --bootstrap through the current installation")
+PY
 
 # pip can exit 0 having installed a package whose console script never landed
 # (a stale build backend, a wheel cache hit against an older pyproject). The

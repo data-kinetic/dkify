@@ -104,9 +104,9 @@ because:
 
 | Value | Meaning |
 |---|---|
-| `init` | `stage-status.md` just written by `/dk.stage init`, no stages executed yet |
+| `init` | `stage-status.md` just written by `/dk-stage init`, no stages executed yet |
 | `in-progress` | At least one stage is `⏳` |
-| `closing` | Current stage's tasks are all `✅`/`⏸`, waiting on user confirmation to run `/dk.stage close` |
+| `closing` | Current stage's tasks are all `✅`/`⏸`, waiting on user confirmation to run `/dk-stage close` |
 | `done` | All stages are `✅`, feature ready to merge/close |
 
 ## File paths the skill mutates
@@ -122,9 +122,9 @@ because:
 
 | Path | Why |
 |---|---|
-| `FEATURE_DIR/spec.md` | Immutable output from `/dk.specify` |
-| `FEATURE_DIR/plan.md` | Immutable output from `/dk.plan` |
-| `FEATURE_DIR/research.md` | Immutable output from `/dk.plan` |
-| `FEATURE_DIR/data-model.md` | Immutable output from `/dk.plan` |
-| `FEATURE_DIR/contracts/` | Immutable output from `/dk.plan` |
-| Source code | `/dk.implement` and `/dk.swarm` handle that |
+| `FEATURE_DIR/spec.md` | Immutable output from `/dk-specify` |
+| `FEATURE_DIR/plan.md` | Immutable output from `/dk-plan` |
+| `FEATURE_DIR/research.md` | Immutable output from `/dk-plan` |
+| `FEATURE_DIR/data-model.md` | Immutable output from `/dk-plan` |
+| `FEATURE_DIR/contracts/` | Immutable output from `/dk-plan` |
+| Source code | `/dk-implement` and `/dk-swarm` handle that |

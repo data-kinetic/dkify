@@ -10,7 +10,7 @@ from dkify.routing_cli import compare_results
 
 
 def evidence(**kwargs):
-    return replace(Evidence("dk.implement", "code", "medium", "normal", 2000, 1000,
+    return replace(Evidence("dk-implement", "code", "medium", "normal", 2000, 1000,
                             ("shell", "files"), "fingerprint"), **kwargs)
 
 
@@ -59,9 +59,9 @@ def test_evidence_changes_with_dependency_and_keeps_task_pin(tmp_path):
     feature = tmp_path / ".dk/specs/001-test"
     feature.mkdir(parents=True)
     (feature / "tasks.md").write_text("- [ ] T001 [model:mid] update auth\n")
-    first = evaluate(tmp_path, "dk.implement", "body", "001-test T001")
+    first = evaluate(tmp_path, "dk-implement", "body", "001-test T001")
     (feature / "plan.md").write_text("new dependency requirement")
-    second = evaluate(tmp_path, "dk.implement", "body", "001-test T001")
+    second = evaluate(tmp_path, "dk-implement", "body", "001-test T001")
     assert first.fingerprint != second.fingerprint
     assert first.explicit_alias == "mid" and first.risk == "high"
     assert "new dependency" not in str(second)
@@ -72,7 +72,7 @@ def test_runtime_preview_is_read_only_and_dispatch_model_matches(tmp_path, monke
     monkeypatch.setattr("shutil.which", lambda _: "/bin/true")
     dk = tmp_path / ".dk"
     (dk / "commands").mkdir(parents=True)
-    (dk / "commands/dk.implement.md").write_text("Implement carefully")
+    (dk / "commands/dk-implement.md").write_text("Implement carefully")
     (dk / "models.yaml").write_text(yaml.safe_dump({"models": {
         "base": {"tier": "mid", "codex": "model-base"},
         "small": {"tier": "mid", "codex": "model-small"}}}))
@@ -86,7 +86,7 @@ def test_runtime_preview_is_read_only_and_dispatch_model_matches(tmp_path, monke
     config["promotion"] = {"matrix": ".dk/comparison.json", "baseline": "base", "candidate": "small"}
     (dk / "routing.yaml").write_text(yaml.safe_dump(config))
     before = {str(p): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
-    spec, argv, run = build("codex", "dk.implement", project_root=tmp_path)
+    spec, argv, run = build("codex", "dk-implement", project_root=tmp_path)
     assert spec.model == run.model_alias == "small"
     assert "model-small" in argv.argv
     assert run.result["routing"]["selected"]["alias"] == "small"
@@ -114,7 +114,7 @@ def test_fidelity_inventory_never_infers_a_pass():
     assert len(data["commands"]) == 23 and len(data["packs"]) == 8
     assert all(c["status"] == "not_exercised" for c in data["commands"])
     with pytest.raises(ValueError):
-        inventory(Path(__file__).parents[1] / "templates", {"dk.plan": {"status": "verified"}})
+        inventory(Path(__file__).parents[1] / "templates", {"dk-plan": {"status": "verified"}})
 
 
 def test_catalog_dry_run_does_not_create_store_and_live_does_not_fake_scores(tmp_path, monkeypatch):
@@ -162,11 +162,11 @@ def test_pins_fail_closed_on_unknown_context_and_reviewer_collision():
 
 
 def test_evaluation_cache_binds_command_policy_and_output_without_writes(tmp_path):
-    a = evaluate(tmp_path, "dk.plan", "body", "", policy_fingerprint="one")
-    assert evaluate(tmp_path, "dk.plan", "body", "", policy_fingerprint="one") is a
-    assert evaluate(tmp_path, "dk.plan", "body", "", policy_fingerprint="two").fingerprint != a.fingerprint
-    assert evaluate(tmp_path, "dk.plan", "body", "", output_tokens=2048, policy_fingerprint="one").fingerprint != a.fingerprint
-    assert evaluate(tmp_path, "dk.implement", "body", "", policy_fingerprint="one").fingerprint != a.fingerprint
+    a = evaluate(tmp_path, "dk-plan", "body", "", policy_fingerprint="one")
+    assert evaluate(tmp_path, "dk-plan", "body", "", policy_fingerprint="one") is a
+    assert evaluate(tmp_path, "dk-plan", "body", "", policy_fingerprint="two").fingerprint != a.fingerprint
+    assert evaluate(tmp_path, "dk-plan", "body", "", output_tokens=2048, policy_fingerprint="one").fingerprint != a.fingerprint
+    assert evaluate(tmp_path, "dk-implement", "body", "", policy_fingerprint="one").fingerprint != a.fingerprint
     assert list(tmp_path.iterdir()) == []
 
 
@@ -190,7 +190,7 @@ def test_history_uses_recent_dimension_matched_verified_ledger_rows(tmp_path):
     first = candidate()
     for name, days, risk, done in (("good", 1, "normal", True), ("failed", 2, "normal", False),
                                    ("old", 60, "normal", True), ("other-risk", 1, "high", True)):
-        run = Run(name, "dk.implement", agent="codex", model_alias="mid", model_id="mid", outcome="done" if done else "gate_failed",
+        run = Run(name, "dk-implement", agent="codex", model_alias="mid", model_id="mid", outcome="done" if done else "gate_failed",
                   ended_at=now - timedelta(days=days), cost_actual_usd=.1, commit_sha="a" * 40,
                   gates=[GateResult("unit", "pytest", exit_code=0 if done else 1)],
                   result={"routing": {"evidence": asdict(evidence(risk=risk))}})

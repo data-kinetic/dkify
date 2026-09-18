@@ -1,0 +1,28 @@
+version: 1.0.0
+title: dk-allocate
+description: Auto-allocate `[model:alias]` markers across an unmarked tasks.md by
+  classifying each row (kind/complexity/risk) against the configurable rule table.
+  Idempotent; never overwrites existing markers.
+parameters:
+- key: arguments
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Free-form arguments passed after the slash command.
+- key: dk_result_path
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Absolute path of the dk.result.v1 JSON file this run must write.
+extensions:
+- type: builtin
+  name: developer
+  timeout: 300
+  bundled: true
+instructions: "## Principles\n\nRead `.dk/memory/principles.md` before acting. Honor `simple, complete, senior`. Allocator output must obey `[CHEAP]` (cost-first defaults) and `[FAMLY]` (reviewer-different-family) downstream.\n\n## Overview\n\nYou are an **allocator driver**. Your job is to invoke `dkify distributor allocate` so unmarked rows in a `tasks.md` get filled in with sensible model markers. You do not edit tasks.md directly; the dispatcher's classifier does.\n\n## Prerequisites\n\n- `.dk/distributor.yaml` must exist with an `allocator:` block.\n- The distributor venv must be bootstrapped (see `dk-distribute`).\n\n## Process\n\n1. Verify dkd is reachable:\n   ```sh\n   dkify distributor status\n   ```\n\n2. Inspect what would be written (no file writes):\n   ```sh\n   dkify distributor allocate --feature <name> --dry-run\n   ```\n   Or pass an explicit tasks file: `--tasks .dk/specs/<feature>/tasks.md`.\n\n3. Apply (idempotent \u2014 re-running is a no-op for already-marked rows):\n   ```sh\n   dkify distributor allocate --feature <name>\n   ```\n\n4. Inspect the resulting tasks.md and confirm the markers match the heuristic table in `.dk/distributor.yaml > allocator.rules`.\n\n5. To overwrite existing markers (rare, intentional re-allocation), edit the file and remove the markers manually, then re-run allocate.\n\n## Hard rules\n\n- **Existing `[model:...]` markers are sacred.** The allocator never overwrites them.\n- **Tasks below `allocator.min_description_chars` (default 8) are refused** \u2014 too short to classify; needs a human marker.\n- **Tasks below `allocator.fallback_chars` (default 20) without a kind verb route to `routes.default`** \u2014 cheaper than guessing.\n- **Classification is deterministic.** Re-running produces a byte-identical result.\n\n## Reference\n\n- Rule table: `.dk/distributor.yaml > allocator.rules`\n- Defaults: `allocator.min_description_chars`, `allocator.fallback_chars`\n- Cross-references the same registry as `dkify distributor run` and `dkify distributor route`\n\n---\n\n<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of\nthis command, and everything below it changes on each one. A model's prompt cache is a\nPREFIX cache: the first token that differs ends the reusable span. `## User Input` used\nto be the first section of all 22 commands, which put the one volatile thing in the file\nat position zero and made the whole body uncacheable. -->\n\n## User Input\n\n```text\n{{ arguments | escape }}\n```\n\nYou **MUST** consider the user input before proceeding (if not empty).\n{% if dk_result_path %}\n---\n\n## Reporting back (required)\n\nWhen you have finished \u2014 whether you succeeded, were blocked, or stopped early \u2014 write a\nJSON file to exactly this path:\n\n    {{ dk_result_path | escape }}\n\nShape:\n\n```json\n{\n  \"schema\": \"dk.result.v1\",\n  \"run_id\": \"<the run id in your session name, if visible>\",\n  \"command\": \"<the command you ran, e.g. dk-plan>\",\n  \"ok\": true,\n  \"outcome\": \"done\",\n  \"summary\": \"one sentence on what changed\",\n  \"artifacts\": [{\"path\": \"relative/path.md\", \"action\": \"created\"}],\n  \"blockers\": [],\n  \"next_command\": null,\n  \"payload\": {}\n}\n```\n\n`outcome` is one of: done, blocked, gate_failed, timeout, agent_error, no_result.\nUse `blocked` with a populated `blockers` array if you could not finish \u2014 that is a\nreport, not a failure, and it is more useful than a partial `done`.\nList EVERY file you created or modified in `artifacts`, as paths relative to the project\nroot \u2014 the pipeline derives the feature directory and the next phase's arguments from\nthem. Write this file last, and write it even if the work did not go well: a run that\nreports nothing is indistinguishable from a run that crashed.\n{% endif %}\n"
+prompt: "{{ arguments | escape }}"
+activities:
+- 'message: Auto-allocate `[model:alias]` markers across an unmarked tasks.md by classifying
+  each row (kind/complexity/risk) against the configurable rule table. Idempotent;
+  never overwrites existing markers.'
+- "Execute the supplied instructions with arguments: {{ arguments | escape }}"

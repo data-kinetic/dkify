@@ -2,7 +2,7 @@
 """Headless fallback for filling a Plane project's Overview rich-text body.
 
 The Overview body is a collaborative editor doc that the REST API cannot write (see
-.dk/memory/plane-api-description-write-limits.md). The PRIMARY route is the dk.plane
+.dk/memory/plane-api-description-write-limits.md). The PRIMARY route is the dk-plane
 `overview` skill mode driving the Chrome DevTools MCP against the user's logged-in
 Chrome. This script is the OPTIONAL headless fallback for cron/unattended runs: it uses
 Playwright with a saved login (storageState) so no MCP connection is required.

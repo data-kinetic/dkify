@@ -20,18 +20,18 @@
 
 *DK spec-driven development commands:*
 
-- `/dk.constitution` — Project conventions
-- `/dk.specify` — Feature specification
-- `/dk.clarify` — Resolve ambiguities
-- `/dk.plan` — Implementation plan
-- `/dk.tasks` — Task breakdown
-- `/dk.implement` — Execute tasks
-- `/dk.analyze` — Consistency audit
-- `/dk.checklist` — Pre-merge checklist
-- `/dk.taskstoissues` — Tasks to GitHub issues
-- `/dk.auto` — Autonomous pipeline
-- `/dk.debug` — E2E audit
-- `/dk.swarm` — Parallel implementation
+- `/dk-constitution` — Project conventions
+- `/dk-specify` — Feature specification
+- `/dk-clarify` — Resolve ambiguities
+- `/dk-plan` — Implementation plan
+- `/dk-tasks` — Task breakdown
+- `/dk-implement` — Execute tasks
+- `/dk-analyze` — Consistency audit
+- `/dk-checklist` — Pre-merge checklist
+- `/dk-taskstoissues` — Tasks to GitHub issues
+- `/dk-auto` — Autonomous pipeline
+- `/dk-debug` — E2E audit
+- `/dk-swarm` — Parallel implementation
 
 ## Code Style
 

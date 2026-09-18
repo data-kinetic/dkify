@@ -43,7 +43,7 @@ def execution_project(tmp_path, monkeypatch):
     )
     (root / ".dk/config.yaml").write_text("project: controlled\nagents: [goose]\ngoose:\n  provider: openai\n  model: synthetic-controlled\n")
     (root / ".dk/commands").mkdir()
-    (root / ".dk/commands/dk.implement.md").write_text(
+    (root / ".dk/commands/dk-implement.md").write_text(
         "Implement the requested task and report its outcome."
     )
     (root / ".gitignore").write_text(
@@ -325,7 +325,7 @@ def refinement_project(execution_project, tmp_path):
         ["git", "init", "--bare", str(remote)], check=True, capture_output=True
     )
     git(root, "config", f"url.{remote}.insteadOf", request["repositoryUrl"])
-    command = root / ".dk/commands/dk.specify.md"
+    command = root / ".dk/commands/dk-specify.md"
     command.write_text("Specify the requested feature and record the result.")
     git(root, "add", str(command))
     git(root, "commit", "-m", "enable specification")

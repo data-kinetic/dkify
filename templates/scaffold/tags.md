@@ -10,7 +10,7 @@
 | Tag | Principle | Enforcement |
 |-----|-----------|-------------|
 
-*None activated yet. Run `/dk.constitution` or `/dk.plan` to activate tags based on your project.*
+*None activated yet. Run `/dk-constitution` or `/dk-plan` to activate tags based on your project.*
 
 > **Distributor preset**: when `.dk/distributor.yaml` exists, copy these rows into the table above to enable CI-enforced multi-model dispatch constraints. Each one already has a referenced test in `.dk/distributor/tests/`.
 >

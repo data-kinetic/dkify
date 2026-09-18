@@ -101,7 +101,7 @@ Every mesh path is scoped by `.dk/config.yaml:mesh.tag`. Teams sharing the same 
 
 Publish on meaningful events, **not** every turn:
 
-1. Entering or exiting a `/dk.stage` stage.
+1. Entering or exiting a `/dk-stage` stage.
 2. Opening or resolving a blocker on another project.
 3. A cross-project decision is accepted.
 4. The user explicitly asks for a bump.
@@ -110,7 +110,7 @@ Stale statuses (> `mesh.stale_days` days old; default 7) are flagged by `dkify m
 
 ## Commands
 
-The slash command is `/dk.mesh` (see `.claude/commands/dk.mesh.md`). Every mutation goes through the `dkify mesh` Typer CLI — `/dk.mesh` is a thin intent router, not a file-writer.
+The slash command is `/dk-mesh` (see `.claude/commands/dk-mesh.md`). Every mutation goes through the `dkify mesh` Typer CLI — `/dk-mesh` is a thin intent router, not a file-writer.
 
 | Verb | Purpose |
 |---|---|

@@ -133,7 +133,7 @@ def test_it_migrates_a_dk_cli_project(tmp_path, monkeypatch):
     assert config["profile"] == "full"
     assert config["profile_overrides"] == {}
     assert not config["version"].startswith("0."), config["version"]
-    assert (root / ".dk" / "commands" / "dk.plan.md").is_file()
+    assert (root / ".dk" / "commands" / "dk-plan.md").is_file()
     assert (root / ".dk" / "pipelines" / "auto.yaml").is_file()
     assert (root / ".dk" / "models.yaml").is_file()
 
@@ -147,7 +147,7 @@ def test_the_profile_is_full_not_the_dev_default(tmp_path, monkeypatch):
     root = _dk_cli_project(tmp_path, monkeypatch)
     assert runner.invoke(app, ["migrate", "--from", "dk-cli"]).exit_code == 0
     assert _config(root)["profile"] == "full"
-    assert (root / ".claude" / "skills" / "dk.mesh" / "SKILL.md").is_file()
+    assert (root / ".claude" / "skills" / "dk-mesh" / "SKILL.md").is_file()
 
 
 def test_a_narrower_profile_has_to_be_asked_for(tmp_path, monkeypatch):
@@ -276,18 +276,18 @@ def test_a_project_with_no_manifest_is_refused_with_both_options_named(tmp_path,
     """`--adopt` freezes the file contents forever; `--force` overwrites edits nobody
     upstreamed. Both lose something, in opposite directions, so neither is a default."""
     root = _dk_cli_project(tmp_path, monkeypatch, manifest=False)
-    before = (root / ".claude" / "skills" / "dk.plan" / "SKILL.md").read_text()
+    before = (root / ".claude" / "skills" / "dk-plan" / "SKILL.md").read_text()
 
     result = runner.invoke(app, ["migrate", "--from", "dk-cli"])
     assert result.exit_code == 2, result.output
     assert "--adopt" in result.output and "--force" in result.output
     assert "profile" not in _config(root)
-    assert (root / ".claude" / "skills" / "dk.plan" / "SKILL.md").read_text() == before
+    assert (root / ".claude" / "skills" / "dk-plan" / "SKILL.md").read_text() == before
 
 
 def test_adopt_records_a_baseline_and_changes_no_file(tmp_path, monkeypatch):
     root = _dk_cli_project(tmp_path, monkeypatch, manifest=False)
-    skill = root / ".claude" / "skills" / "dk.plan" / "SKILL.md"
+    skill = root / ".claude" / "skills" / "dk-plan" / "SKILL.md"
     before = skill.read_text()
 
     result = runner.invoke(app, ["migrate", "--from", "dk-cli", "--adopt"])
@@ -299,14 +299,14 @@ def test_adopt_records_a_baseline_and_changes_no_file(tmp_path, monkeypatch):
 
 def test_force_takes_dkifys_version_and_backs_up_what_it_replaced(tmp_path, monkeypatch):
     root = _dk_cli_project(tmp_path, monkeypatch, manifest=False)
-    skill = root / ".claude" / "skills" / "dk.plan" / "SKILL.md"
+    skill = root / ".claude" / "skills" / "dk-plan" / "SKILL.md"
     skill.write_text("# my own version\n")
 
     result = runner.invoke(app, ["migrate", "--from", "dk-cli", "--force"])
     assert result.exit_code == 0, result.output
     assert skill.read_text() != "# my own version\n"
 
-    backups = list((root / ".dk" / ".upgrade-backup").rglob("dk.plan/SKILL.md"))
+    backups = list((root / ".dk" / ".upgrade-backup").rglob("dk-plan/SKILL.md"))
     assert backups, "the replaced file was not backed up"
     assert backups[0].read_text() == "# my own version\n"
     # And the summary must not still be telling you to run --adopt because nothing was

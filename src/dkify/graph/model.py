@@ -97,7 +97,7 @@ class Graph:
     def cycles(self) -> list[list[str]]:
         """Every dependency cycle, as a list of node ids in cycle order.
 
-        `dk.analyze` currently audits consistency by reading three markdown files and
+        `dk-analyze` currently audits consistency by reading three markdown files and
         forming an opinion. A cycle is the one class of inconsistency that can be decided
         rather than judged, so it should be decided.
         """
@@ -134,7 +134,7 @@ class Graph:
     def waves(self, *, feature: str | None = None, max_size: int | None = None) -> list[list[str]]:
         """Topological levels, split so that no wave contains a file conflict.
 
-        THIS REPLACES the grep planner: `dk.swarm` finds schema tasks by searching for the
+        THIS REPLACES the grep planner: `dk-swarm` finds schema tasks by searching for the
         word "schema", pulls them forward, and reads the rest of its ordering out of a
         prose paragraph. Here a wave is a set of tasks whose dependencies are all already
         satisfied AND which do not write the same files as each other.
@@ -181,7 +181,7 @@ class Graph:
     def blast_radius(self, path: str) -> list[str]:
         """Every task that touches this file, plus everything that depends on them.
 
-        The question `dk.implement` should ask before starting a task and never does.
+        The question `dk-implement` should ask before starting a task and never does.
         """
         direct = {
             e.frm for e in self.into(f"file:{path}", "touches-file")

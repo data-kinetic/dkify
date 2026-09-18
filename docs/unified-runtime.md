@@ -132,7 +132,7 @@ mutation; verified receipts stop retries, conflicts require reconciliation. Comp
 runs suppress intermediate exports until verification completes. Feature publication uses
 the acknowledged repository and project by default.
 
-Use `dkify runs submit dk.specify --work-item UUID` for explicit hosted submission,
+Use `dkify runs submit dk-specify --work-item UUID` for explicit hosted submission,
 then `dkify runs status UUID` or `dkify runs cancel UUID`. Refinement stages consume
 Carbon's available actions and verified predecessor revision. `--target local`
 selects the enrolled workspace, or use `--workspace UUID`; it requires a separately

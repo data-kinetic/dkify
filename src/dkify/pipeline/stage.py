@@ -1,4 +1,4 @@
-"""Reading `stage-status.md` — the checkpoint `/dk.stage` writes.
+"""Reading `stage-status.md` — the checkpoint `/dk-stage` writes.
 
 `templates/scripts/read-stage-status.sh` exists to do exactly this and emit JSON, and its
 header says why: "without asking the model to parse markdown line by line". **No command

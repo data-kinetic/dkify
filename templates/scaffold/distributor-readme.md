@@ -9,8 +9,8 @@
 | Action | Command |
 |--------|---------|
 | Annotate task with explicit model | `[model:claude-sonnet-impl] <task description>` |
-| Auto-fill markers across tasks.md | `dkify distributor allocate <feature>` (or `/dk.allocate`) |
-| Dispatch a single task | `dkd run --task T0042` (or `/dk.distribute`) |
+| Auto-fill markers across tasks.md | `dkify distributor allocate <feature>` (or `/dk-allocate`) |
+| Dispatch a single task | `dkd run --task T0042` (or `/dk-distribute`) |
 | Dispatch a whole feature | `dkd run --feature 0042-auth` |
 | See routing decision (no execution) | `dkd route --task "implement auth"` |
 | Health check | `dkify distributor check` |
@@ -80,4 +80,4 @@ To remove entirely, delete `.dk/distributor/`, `.dk/distributor.yaml`, `.dk/pric
 ## More
 
 - `docs/distributor.md` — complete reference
-- `docs/commands.md` — `/dk.distribute`, `/dk.allocate` skill docs
+- `docs/commands.md` — `/dk-distribute`, `/dk-allocate` skill docs

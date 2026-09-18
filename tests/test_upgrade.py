@@ -61,7 +61,7 @@ def test_upgrade_adds_missing_command(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _init_project(tmp_path)
 
-    mesh_skill = tmp_path / ".claude" / "skills" / "dk.mesh" / "SKILL.md"
+    mesh_skill = tmp_path / ".claude" / "skills" / "dk-mesh" / "SKILL.md"
     assert mesh_skill.is_file()
     mesh_skill.unlink()
 

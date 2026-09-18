@@ -1,6 +1,6 @@
 """The gated implement engine, the swarm, and the stage parser nothing used to call.
 
-`/dk.implement`'s entire verification was "after implementing a logical group of tasks,
+`/dk-implement`'s entire verification was "after implementing a logical group of tasks,
 run available validation: linting (if configured), type checking (if configured), tests
 (if configured)" — with no consequence attached either way. A task that broke the build
 was left in the tree with `[x]` beside it in tasks.md.
@@ -176,7 +176,9 @@ def test_the_rollback_returns_to_the_state_before_this_task(project):
     implement_feature(project, agent="claude", feature="001-x", only=["T002"],
                       invoke=FakeAgent(writes={"src/b.txt": "bad\n"}))
 
-    assert gitops.head_sha(project) == good_sha
+    assert gitops.head_sha(project) != good_sha  # the changed gate is checkpointed on target
+    assert (project / "src/a.txt").read_text() == "good\n"
+    assert not (project / "src/b.txt").exists()
     assert (project / "src" / "a.txt").read_text() == "good\n"
     assert not (project / "src" / "b.txt").exists()
 
@@ -248,7 +250,7 @@ STAGE_STATUS = """# F — Stage Status
 - ⏸ T003 — deferred, needs hardware
 
 ## Next action
-Run `/dk.stage exec` to start Stage 2.
+Run `/dk-stage exec` to start Stage 2.
 """
 
 
@@ -260,7 +262,7 @@ def test_the_stage_file_is_parsed_rather_than_eyeballed(project):
     status = read_stage_status(d)
     assert status.current_stage == 2
     assert status.pipeline_state == "in-progress"
-    assert status.next_action.startswith("Run `/dk.stage exec`")
+    assert status.next_action.startswith("Run `/dk-stage exec`")
 
 
 def test_a_deferred_task_is_excluded_even_though_the_range_contains_it(project):
@@ -329,7 +331,7 @@ def test_the_worker_cap_is_configuration_not_a_hardcoded_two(project):
 # ---------- the working tree ----------
 
 def test_the_stash_sets_work_aside_and_puts_it_back(project):
-    """THE DEFECT. `dk.swarm` told the agent: "Stage all tracked and untracked files…
+    """THE DEFECT. `dk-swarm` told the agent: "Stage all tracked and untracked files…
     Do NOT ask the user — just commit automatically." That is a destructive, unasked-for
     act on somebody's uncommitted work."""
     (project / "wip.txt").write_text("half-finished\n")
@@ -367,15 +369,15 @@ def test_changed_files_sees_a_brand_new_file(project):
 # ---------- the command bodies ----------
 
 def test_dk_implement_delegates_and_keeps_its_stage_awareness(project):
-    body = (project / ".dk" / "commands" / "dk.implement.md").read_text()
+    body = (project / ".dk" / "commands" / "dk-implement.md").read_text()
     assert "dkify implement run" in body
     assert "stage-status.md" in body
-    assert "/dk.stage close" in body
+    assert "/dk-stage close" in body
     assert "Never commit" in body
 
 
 def test_dk_swarm_no_longer_tells_the_agent_to_commit_the_users_tree(project):
-    body = (project / ".dk" / "commands" / "dk.swarm.md").read_text()
+    body = (project / ".dk" / "commands" / "dk-swarm.md").read_text()
     assert "dkify swarm run" in body
     assert "stash" in body.lower()
     # Checked against the IMPERATIVE lines, not the whole body: the rules section quotes
@@ -391,7 +393,7 @@ def test_dk_swarm_no_longer_tells_the_agent_to_commit_the_users_tree(project):
 
 
 def test_a_swarm_merge_ticks_the_row_and_commits_it(project):
-    """`dk.swarm` used to merge a task's work and leave its row reading `[ ]`.
+    """`dk-swarm` used to merge a task's work and leave its row reading `[ ]`.
 
     The planner skips `[x]`, so the checkpoint and the repository disagreed about what was
     done and the checkpoint was the one being trusted: a resumed `--stage` run proposed
@@ -562,7 +564,7 @@ def test_a_rollback_preserves_untracked_pipeline_artifacts(project):
     task's rollback must restore tracked changes and remove only the files that task
     created, leaving pre-existing untracked pipeline state intact."""
     project_dir = Path(project)
-    # An untracked pipeline artifact from a prior phase (never committed, like dk.auto
+    # An untracked pipeline artifact from a prior phase (never committed, like dk-auto
     # leaves spec/graph/memory).
     artifact = project_dir / ".dk" / "specs" / "002-z" / "memory" / "context.md"
     artifact.parent.mkdir(parents=True, exist_ok=True)
@@ -624,8 +626,12 @@ def test_deferred_task_with_a_diff_is_committed_not_ticked(project):
     )
     assert outcomes[0].status == "deferred"
     assert outcomes[0].commit_sha, "the completed half must be committed"
-    assert (project_dir / "src" / "controller.py").read_text() == "half done\n", \
-        "completed work was discarded by the defer path"
+    rec = Ledger(project_dir).load(outcomes[0].run_id) or {}
+    retained = Path(rec["worktree"])
+    assert (retained / "src" / "controller.py").read_text() == "half done\n", \
+        "completed work was not preserved in the retained task worktree"
+    assert not (project_dir / "src" / "controller.py").exists(), \
+        "a deferred commit must not merge into the target branch"
     # row not ticked — the whole task did NOT land
     assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
     # the commit carries the Dkify author + (deferred) subject + run id
@@ -637,7 +643,6 @@ def test_deferred_task_with_a_diff_is_committed_not_ticked(project):
     assert "(deferred)" in show
     assert f"Run-Id: {outcomes[0].run_id}" in show
     # ledger: deferred, with the sha
-    rec = Ledger(project_dir).load(outcomes[0].run_id) or {}
     assert rec.get("outcome") == "deferred"
     assert rec.get("commit_sha") == outcomes[0].commit_sha
 
@@ -678,7 +683,7 @@ def test_outcome_union_gains_deferred_interrupted_rejected():
 def test_run_carries_blockers():
     """C1. The agent's blockers must reach the record — the only durable copy if the
     harness (not the agent) writes memory/blockers.md, and the ledger is the record."""
-    run = Run(run_id="r", command="dk.implement", blockers=["B001 live verify pending"])
+    run = Run(run_id="r", command="dk-implement", blockers=["B001 live verify pending"])
     assert run.blockers == ["B001 live verify pending"]
 
 
@@ -792,6 +797,10 @@ def test_missing_declared_output_is_rejected(project):
     )
     assert outcomes[0].status == "rejected"
     assert "declared output" in outcomes[0].detail
+    rec = Ledger(project_dir).load(outcomes[0].run_id) or {}
+    assert (Path(rec["worktree"]) / "src/other.txt").read_text() == \
+        "not the declared output\n"
+    assert not (project_dir / "src/other.txt").exists()
 
 
 # ---------- G4: agent context carries sibling state ----------
@@ -844,7 +853,7 @@ def test_interrupted_batch_records_interrupted_parent(project):
     # the parent row records interrupted
     rows = [
         r for r in Ledger(project_dir).index()
-        if r.get("kind") == "command" and r.get("command") == "dk.implement"
+        if r.get("kind") == "command" and r.get("command") == "dk-implement"
     ]
     assert rows, "parent run was never recorded"
     assert rows[-1]["outcome"] == "interrupted"
@@ -862,7 +871,7 @@ def test_resume_rerun_skips_landed_tasks(project):
     from dkify.ledger import Run, make_run_id, utc_now, Ledger
 
     Ledger(project_dir).save(Run(
-        run_id=make_run_id("dk.implement", "claude"), command="dk.implement", kind="task",
+        run_id=make_run_id("dk-implement", "claude"), command="dk-implement", kind="task",
         agent="claude", feature="001-x", task_id="T002", outcome="deferred",
         started_at=utc_now(), ended_at=utc_now(),
     ))
@@ -938,14 +947,19 @@ def test_deferred_commit_excludes_preexisting_untracked_files(project):
     )
 
 
-def test_empty_done_is_rejected_despite_preexisting_untracked_files(project):
-    """#55 defect 2. A stray untracked file must not defeat G3's empty-`done` rejection.
+def test_cached_removal_requires_a_landed_ignore_rule(project):
+    target = project / "generated.txt"
+    target.write_text("generated\n")
+    subprocess.run(["git", "add", "generated.txt"], cwd=project, check=True)
+    subprocess.run(["git", "commit", "-qm", "generated baseline"], cwd=project, check=True)
+    subprocess.run(["git", "rm", "--cached", "generated.txt"], cwd=project, check=True)
+    assert gitops.unignored_cached_deletions(project) == ["generated.txt"]
+    (project / ".gitignore").write_text("generated.txt\n")
+    assert gitops.unignored_cached_deletions(project) == []
 
-    Isolating the `not real` branch takes care: a row that DECLARES a path is rejected by
-    the `missing` branch instead, which hides the bug. So this uses a row with no declared
-    path, and commits the tree first, leaving the stray file as the only non-pipeline
-    entry in the diff — exactly the shape that used to make an empty `done` look real.
-    """
+
+def test_preexisting_untracked_user_file_rejects_dispatch(project):
+    """2.4 refuses a dirty user tree before an isolated worker is launched."""
     _gates(project, "true")
     (Path(project) / ".dk" / "specs" / "001-x" / "tasks.md").write_text(
         "- [ ] T009 Refactor the thing, no declared output\n"
@@ -957,31 +971,27 @@ def test_empty_done_is_rejected_despite_preexisting_untracked_files(project):
     from dkify.pipeline.refinement import certify_refinement
     certify_refinement(project, "001-x", adopted=True)
 
-    _rid, outcomes = implement_feature(
-        project, agent="claude", feature="001-x", only=["T009"],
-        invoke=FakeAgent(outcome="done"),  # writes NOTHING
-    )
-
-    assert outcomes[0].status == "rejected", (
-        "an agent that wrote nothing was accepted because an unrelated file was untracked"
-    )
+    agent = FakeAgent(outcome="done")
+    with pytest.raises(gitops.GitError, match="pre-existing user changes"):
+        implement_feature(
+            project, agent="claude", feature="001-x", only=["T009"], invoke=agent
+        )
+    assert agent.calls == []
 
 
-def test_files_touched_excludes_preexisting_untracked_files(project):
-    """#55 defect 3. The ledger must not attribute unrelated files to the task."""
+def test_preexisting_untracked_user_file_is_not_attributed_to_task(project):
+    """A refused dispatch never creates a task run or attributes the user's file."""
     _gates(project, "true")
     _untracked(project, "_data/stray.csv", "unrelated")
     from dkify.pipeline.refinement import certify_refinement
     certify_refinement(project, "001-x", adopted=True)
 
-    _rid, outcomes = implement_feature(
-        project, agent="claude", feature="001-x", only=["T001"],
-        invoke=FakeAgent(writes={"src/a.txt": "hello"}, outcome="done"),
-    )
-
-    assert outcomes[0].status == "done"
-    row = Ledger(project).load(outcomes[0].run_id) or {}
-    assert "_data/stray.csv" not in (row.get("files_touched") or [])
+    with pytest.raises(gitops.GitError, match="pre-existing user changes"):
+        implement_feature(
+            project, agent="claude", feature="001-x", only=["T001"],
+            invoke=FakeAgent(writes={"src/a.txt": "hello"}, outcome="done"),
+        )
+    assert all(row.get("task_id") is None for row in Ledger(project).index())
 
 
 # ---------- D022: warn always, refuse above the threshold ----------
@@ -1056,9 +1066,7 @@ def test_rollback_limits_read_from_config(project):
 # ---------- #63: a gate that cannot run must not roll back work ----------
 
 def test_a_gate_that_cannot_run_is_gate_unavailable_not_rolled_back(project):
-    """#63. A gate that exits 127 ("command not found") NEVER ran — the tree holds
-    unjudged work, not failed work. The old code scored 127 != 0 as red and rolled the
-    task back. Now: recorded `gate_unavailable`, tree untouched, row still unticked."""
+    """A gate that cannot run retains unjudged work in its task worktree."""
     project_dir = Path(project)
     _gates(project_dir, "nonexistent-command-xyz")  # shell exits 127
     agent = FakeAgent(writes={"src/a.txt": "fine work\n"})
@@ -1066,12 +1074,13 @@ def test_a_gate_that_cannot_run_is_gate_unavailable_not_rolled_back(project):
         project_dir, agent="claude", feature="001-x", only=["T001"], invoke=agent
     )
     assert [o.status for o in outcomes] == ["gate_unavailable"]
-    assert (project_dir / "src" / "a.txt").read_text() == "fine work\n", \
-        "gate_unavailable must leave the work in the tree"
     assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
     rows = [r for r in Ledger(project_dir).index() if r.get("kind") == "task"]
     assert rows[0]["outcome"] == "gate_unavailable"
     rec = Ledger(project_dir).load(rows[0]["run_id"]) or {}
+    retained = Path(rec["worktree"])
+    assert (retained / "src" / "a.txt").read_text() == "fine work\n"
+    assert not (project_dir / "src" / "a.txt").exists()
     assert "command not found" in rec.get("error", "")
 
 
@@ -1125,7 +1134,7 @@ def test_commit_failure_unticked_recorded_and_work_preserved(project):
     ticked, NO ledger row, and the work uncommitted. Now the tick is reverted, the row
     is written (failed, not nothing), and the work survives for recovery."""
     project_dir = Path(project)
-    _gates(project_dir, "true")
+    _gates_committed(project_dir, "true")
 
     # A pre-commit hook that fails forces `git commit` to error out.
     hooks = project_dir / ".git" / "hooks"
@@ -1140,11 +1149,12 @@ def test_commit_failure_unticked_recorded_and_work_preserved(project):
     assert [o.status for o in outcomes] == ["failed"]
     assert "- [ ] T001" in (project_dir / ".dk" / "specs" / "001-x" / "tasks.md").read_text(), \
         "the tick must not outlive the failed commit"
-    assert (project_dir / "src" / "a.txt").read_text() == "hello\n", \
-        "the work stays in the tree for recovery"
     rows = [r for r in Ledger(project_dir).index() if r.get("kind") == "task"]
     assert rows[0]["outcome"] == "failed"
     rec = Ledger(project_dir).load(rows[0]["run_id"]) or {}
+    assert (Path(rec["worktree"]) / "src" / "a.txt").read_text() == "hello\n", \
+        "the work stays in its retained worktree for recovery"
+    assert not (project_dir / "src" / "a.txt").exists()
     assert "commit failed" in rec.get("error", "")
 
 
@@ -1187,7 +1197,7 @@ pathlib.Path("src").mkdir(exist_ok=True)
 pathlib.Path("src/a.txt").write_text("partial implementation\\n")
 ''' + ('''
 result_path.write_text(json.dumps({"schema":"dk.result.v1", "run_id":result_path.parent.name,
-    "command":"dk.implement", "ok":False, "outcome":"blocked", "summary":"Needs external evidence",
+    "command":"dk-implement", "ok":False, "outcome":"blocked", "summary":"Needs external evidence",
     "artifacts":[{"path":"src/a.txt","action":"created"}], "blockers":["External gate remains open"],
     "next_command":None, "payload":{}}))
 ''' if report else '') + '''
@@ -1200,17 +1210,20 @@ print(json.dumps({"type":"turn.completed", "usage":{"input_tokens":4,"output_tok
     _gates_committed(project, "true")
     _parent, outcomes = implement_feature(project, agent="codex", feature="001-x", only=["T001"])
     assert "- [ ] T001" in (project / ".dk/specs/001-x/tasks.md").read_text()
+    rec = Ledger(project).load(outcomes[0].run_id) or {}
+    retained = Path(rec["worktree"])
+    assert not (project / "src/a.txt").exists()
     if report:
         assert outcomes[0].status == "deferred"
         assert outcomes[0].commit_sha
-        assert (project / "src/a.txt").read_text() == "partial implementation\n"
-        reports = list((project / ".dk/runs").glob("*/result.json"))
+        assert (retained / "src/a.txt").read_text() == "partial implementation\n"
+        reports = list((retained / ".dk/runs").glob("*/result.json"))
         assert len(reports) == 1
         assert json.loads(reports[0].read_text())["outcome"] == "blocked"
         assert reports[0].with_name("codex-last-message.txt").read_text().startswith("Implementation complete")
     else:
         assert outcomes[0].status != "done"
-        assert not (project / "src/a.txt").exists()
+        assert not (retained / "src/a.txt").exists()
 
 def test_feature_context_reaches_parent_and_task_with_own_lineage(project):
     """[NOLOG] Normal batch execution retains shared identity on terminal records."""
@@ -1271,7 +1284,7 @@ def test_interrupted_batch_retains_managed_identity(project):
         implement_feature(project, agent="claude", feature="001-x", only=["T001"],
                           invoke=interrupt, run_context=context)
     records = [Ledger(project).load(row["run_id"]) for row in Ledger(project).index()]
-    parent = next(row for row in records if row["command"] == "dk.implement" and row["kind"] == "command")
+    parent = next(row for row in records if row["command"] == "dk-implement" and row["kind"] == "command")
     assert parent["outcome"] == "interrupted"
     for key, value in context.items():
         assert parent[key] == value
@@ -1298,7 +1311,7 @@ def test_batch_preserves_start_budget_model_and_unknown_usage(project, monkeypat
     else:
         implement_feature(project, **args)
     parents = [Ledger(project).load(row["run_id"]) for row in Ledger(project).index()
-               if row["kind"] == "command" and row["command"] == "dk.implement"]
+               if row["kind"] == "command" and row["command"] == "dk-implement"]
     parent = parents[-1]
     assert datetime.fromisoformat(parent["started_at"]) == start
     assert datetime.fromisoformat(parent["ended_at"]) == end
@@ -1307,11 +1320,10 @@ def test_batch_preserves_start_budget_model_and_unknown_usage(project, monkeypat
     assert parent["tokens"]["prompt"] is None and parent["tokens"]["completion"] is None
 
 
-@pytest.mark.parametrize('outcome,gate,status', [('done', 'true', 'done'), ('deferred', 'true', 'deferred'), ('done', 'false', 'gate_failed')])
 @pytest.mark.parametrize('staged', [False, True])
-def test_task_preserves_preexisting_tracked_work(project, outcome, gate, status, staged):
-    """Real commits/rollback must preserve local configuration and its index. [NOLOG]"""
-    _gates_committed(project, gate)
+def test_task_refuses_preexisting_tracked_work(project, staged):
+    """A dirty local configuration is preserved by refusing dispatch. [NOLOG]"""
+    _gates_committed(project, 'true')
     config = project / '.dk/config.yaml'
     config.write_text(config.read_text() + '\n# local-only telemetry preference\n')
     if staged:
@@ -1319,19 +1331,14 @@ def test_task_preserves_preexisting_tracked_work(project, outcome, gate, status,
         config.write_text(config.read_text() + '# additional unstaged preference\n')
     before = gitops.dirty_tracked_snapshot(project)
     original = config.read_bytes()
-    base = gitops.head_sha(project)
-    result = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
-                               invoke=FakeAgent({'src/a.txt': 'task output'}, outcome=outcome))[1][0]
-    assert result.status == status
+    agent = FakeAgent({'src/a.txt': 'task output'}, outcome='done')
+    with pytest.raises(gitops.GitError, match='pre-existing user changes'):
+        implement_feature(project, agent='claude', feature='001-x', only=['T001'],
+                          invoke=agent)
+    assert agent.calls == []
     assert config.read_bytes() == original
     assert not gitops.dirty_tracked_conflicts(project, before)
-    if result.commit_sha:
-        paths = subprocess.check_output(['git', 'diff', '--name-only', base, result.commit_sha], cwd=project, text=True).splitlines()
-        assert 'src/a.txt' in paths
-        assert '.dk/config.yaml' not in paths
-    else:
-        assert gitops.head_sha(project) == base
-        assert not (project / 'src/a.txt').exists()
+    assert not (project / 'src/a.txt').exists()
 
 
 @pytest.mark.parametrize('outcome', ['done', 'deferred', 'failed'])
@@ -1341,16 +1348,14 @@ def test_agent_edit_of_preexisting_dirty_file_is_preserved_conflict(project, out
     config.write_text(config.read_text() + '\n# local preference\n')
     subprocess.run(['git', 'add', '.dk/config.yaml'], cwd=project, check=True)
     staged = subprocess.check_output(['git', 'show', ':.dk/config.yaml'], cwd=project)
-    edited = config.read_text() + '# agent modification\n'
-    base = gitops.head_sha(project)
-    result = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
-        invoke=FakeAgent({'src/a.txt': 'partial work', '.dk/config.yaml': edited}, outcome=outcome))[1][0]
-    assert result.status == 'failed'
-    assert 'preexisting tracked work conflict: .dk/config.yaml' in result.detail
-    assert result.commit_sha is None and gitops.head_sha(project) == base
-    assert config.read_text() == edited
+    original = config.read_text()
+    agent = FakeAgent({'src/a.txt': 'partial work', '.dk/config.yaml': original + '# agent modification\n'}, outcome=outcome)
+    with pytest.raises(gitops.GitError, match='pre-existing user changes'):
+        implement_feature(project, agent='claude', feature='001-x', only=['T001'], invoke=agent)
+    assert agent.calls == []
+    assert config.read_text() == original
     assert subprocess.check_output(['git', 'show', ':.dk/config.yaml'], cwd=project) == staged
-    assert (project / 'src/a.txt').read_text() == 'partial work'
+    assert not (project / 'src/a.txt').exists()
     assert '- [ ] T001' in (project / '.dk/specs/001-x/tasks.md').read_text()
 
 
@@ -1359,14 +1364,14 @@ def test_gate_edit_of_preexisting_dirty_file_preserves_conflict(project, exit_co
     _gates_committed(project, f"printf '# gate edit\\n' >> .dk/config.yaml; exit {exit_code}")
     config = project / '.dk/config.yaml'
     config.write_text(config.read_text() + '\n# local preference\n')
-    base = gitops.head_sha(project)
-    _, results = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
-                                  invoke=FakeAgent({'src/a.txt': 'work survives'}))
-    assert results[0].status == 'failed'
-    assert 'preexisting tracked work conflict' in results[0].detail
-    assert gitops.head_sha(project) == base
-    assert config.read_text().endswith('# local preference\n# gate edit\n')
-    assert (project / 'src/a.txt').read_text() == 'work survives'
+    original = config.read_text()
+    agent = FakeAgent({'src/a.txt': 'work survives'})
+    with pytest.raises(gitops.GitError, match='pre-existing user changes'):
+        implement_feature(project, agent='claude', feature='001-x', only=['T001'],
+                          invoke=agent)
+    assert agent.calls == []
+    assert config.read_text() == original
+    assert not (project / 'src/a.txt').exists()
 
 
 @pytest.mark.parametrize('pipeline_file', ['tasks.md', 'memory/blockers.md'])
@@ -1386,11 +1391,14 @@ def test_engine_preserves_dirty_pipeline_files_before_its_own_writes(project, pi
     base = gitops.head_sha(project)
     _, results = implement_feature(project, agent='claude', feature='001-x', only=['T001'],
         invoke=FakeAgent({'src/a.txt': 'partial work'}, outcome='deferred', blockers=['B009 external gate']))
-    assert results[0].status == 'failed'
-    assert 'preexisting tracked work conflict' in results[0].detail
-    assert path.read_bytes() == original
-    assert gitops.head_sha(project) == base
-    assert (project / 'src/a.txt').read_text() == 'partial work'
+    assert results[0].status == 'deferred'
+    assert original.decode() in path.read_text()
+    if pipeline_file.endswith('blockers.md'):
+        assert 'B009 external gate' in path.read_text()
+    assert gitops.head_sha(project) != base
+    rec = Ledger(project).load(results[0].run_id) or {}
+    assert (Path(rec['worktree']) / 'src/a.txt').read_text() == 'partial work'
+    assert not (project / 'src/a.txt').exists()
 
 
 def test_scoped_rollback_restores_task_staged_add_and_delete(project):

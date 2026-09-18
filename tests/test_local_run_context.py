@@ -66,7 +66,7 @@ def test_attempt_reservations_are_atomic_and_scoped(session):
     from dkify.runtime.local_context import reserve_attempt
     from dkify.ledger import Ledger, Run
     # Imported historical evidence establishes the floor, without being rewritten.
-    old = Run(run_id="historical", command="dk.implement", kind="task", feature="feature", task_id="T001",
+    old = Run(run_id="historical", command="dk-implement", kind="task", feature="feature", task_id="T001",
               repository_id=session.repository_id, attempt=4)
     Ledger(session.root).save(old)
     before = Ledger(session.root).load("historical")

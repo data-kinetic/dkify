@@ -7,10 +7,10 @@ Until v1.0 the answer to "what commands are there?" was a hardcoded list of
 *body* was the file already rendered into some agent's directory. Three defects came
 out of that one arrangement:
 
-  * `dk.auto` could not delegate to `dk.plan`, because there was nothing agent-neutral
+  * `dk-auto` could not delegate to `dk-plan`, because there was nothing agent-neutral
     to point at — so it inlined a copy of five other command bodies, and a fix to
-    `dk.plan.md` never reached it.
-  * Headless invocation had to guess whether `/dk.plan` resolves in an agent's print
+    `dk-plan.md` never reached it.
+  * Headless invocation had to guess whether `/dk-plan` resolves in an agent's print
     mode. For codex, gemini, qwen, cursor and opencode it does not; only the body does.
   * A description lived in Python while the text it described lived in markdown, so the
     two could drift with nothing to notice.
@@ -21,7 +21,7 @@ is adding a file; it needs no edit here and no edit in `init.py`.
 
 The body is shipped into the project at `.dk/commands/<name>.md` as well as rendered per
 agent, which is what gives phase 2's headless runtime something agent-neutral to execute
-and phase 4's `dk.auto` something to delegate to.
+and phase 4's `dk-auto` something to delegate to.
 
 PROFILES
 
@@ -45,6 +45,15 @@ import yaml
 PROFILES: tuple[str, ...] = ("minimal", "dev", "full")
 
 DEFAULT_PROFILE = "dev"
+
+
+def canonical_name(name: str) -> str:
+    """Translate a 2.3 dotted command id without changing non-command schemas."""
+    return "dk-" + name[3:] if name.startswith("dk.") else name
+
+
+def legacy_name(name: str) -> str:
+    return "dk." + name[3:] if name.startswith("dk-") else name
 
 _FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\s*\n", re.S)
 
@@ -102,7 +111,7 @@ def strip_frontmatter(text: str) -> tuple[dict, str]:
 #: `.dk/commands/reference/<name>/*.md`.
 #:
 #: PROGRESSIVE DISCLOSURE, AND WHY IT IS ONE COPY RATHER THAN A PER-AGENT BUNDLE.
-#: `dk.debug` was 18KB, `dk.stage` 15KB — loaded in full on every invocation, most of it
+#: `dk-debug` was 18KB, `dk-stage` 15KB — loaded in full on every invocation, most of it
 #: procedure that matters for one branch of one mode. The spine says when to use the
 #: command, what it promises, and the steps; the bundle carries the detail, read when a
 #: step needs it.
@@ -130,7 +139,7 @@ def _spec_from(path: Path) -> CommandSpec:
     if not data:
         raise CatalogError(
             f"{path}: no frontmatter. Every command template declares its own "
-            f"name, summary, and profiles — see templates/commands/dk.plan.md."
+            f"name, summary, and profiles — see templates/commands/dk-plan.md."
         )
 
     name = str(data.get("name") or stem)
@@ -197,7 +206,7 @@ def resolve(
     """The command set a project actually installs.
 
     `overrides` is the escape hatch that stops a profile becoming a straitjacket:
-    `{"add": ["dk.mesh"], "remove": ["dk.debug"]}`. It is recorded in `.dk/config.yaml`
+    `{"add": ["dk-mesh"], "remove": ["dk-debug"]}`. It is recorded in `.dk/config.yaml`
     so `upgrade` respects it rather than reverting to the bare profile every run.
 
     `remove` is applied after `add`, so listing a name in both removes it — a stated
@@ -207,8 +216,8 @@ def resolve(
         raise CatalogError(f"unknown profile {profile!r}; valid profiles are {list(PROFILES)}")
 
     overrides = overrides or {}
-    add = {str(n) for n in overrides.get("add") or ()}
-    remove = {str(n) for n in overrides.get("remove") or ()}
+    add = {canonical_name(str(n)) for n in overrides.get("add") or ()}
+    remove = {canonical_name(str(n)) for n in overrides.get("remove") or ()}
 
     known = {s.name for s in specs}
     for name in sorted(add | remove):

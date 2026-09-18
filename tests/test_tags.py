@@ -347,7 +347,7 @@ def test_the_generated_ci_actually_gates_on_tags(project):
 
 def test_a_per_change_hook_is_installed(project):
     """`plan-before-edit.sh` passes if ANY plan file exists anywhere, so it passes forever
-    after `/dk.specify` runs once — for every file, in every feature."""
+    after `/dk-specify` runs once — for every file, in every feature."""
     hook = project / ".claude" / "hooks" / "tag-check.sh"
     assert hook.is_file()
     body = hook.read_text()

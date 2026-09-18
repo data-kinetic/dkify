@@ -71,7 +71,7 @@ Shape:
 {
   "schema": "dk.result.v1",
   "run_id": "<the run id in your session name, if visible>",
-  "command": "<the command you ran, e.g. dk.plan>",
+  "command": "<the command you ran, e.g. dk-plan>",
   "ok": true,
   "outcome": "done",
   "summary": "one sentence on what changed",
@@ -100,7 +100,7 @@ class _LiteralStr(str):
 class _PlainStr(str):
     """Marker so short strings dump as quoted scalars, never bare.
 
-    A bare scalar like `- /dk.specify {{ arguments }}` (space + `{{ }}`) is parsed by
+    A bare scalar like `- /dk-specify {{ arguments }}` (space + `{{ }}`) is parsed by
     goose's recipe validator as an inline map, not a string: `activities[1]: invalid
     type: map, expected a string`. Marking the activity strings forces a quoted scalar,
     which is valid YAML and round-trips as the exact string.
@@ -120,15 +120,10 @@ class _TemplateScalar(str):
 
 
 def _escaped_parameter(name: str) -> str:
-    # Goose enables replace, but not tojson. Unicode escapes keep the template
-    # valid YAML before rendering too. Backslash must be escaped first.
-    pairs = [(92, r"\u005c\u005c"), (34, r"\u005c\u0022")]
-    pairs += [(code, r"\u005cu" + f"{code:04x}") for code in range(32)]
-    pairs += [(code, r"\u005cu" + f"{code:04x}") for code in (0x85, 0x2028, 0x2029)]
-    expression = name
-    for code, replacement in pairs:
-        expression += " | replace('" + r"\u" + f"{code:04x}" + "', '" + replacement + "')"
-    return "{{ " + expression + " }}"
+    # Goose 1.45's MiniJinja supports `escape` but not Jinja's `replace` or
+    # `tojson`. Escaping makes quotes/newlines safe before Goose parses the
+    # rendered YAML; its normalized recipe turns prompts into literal scalars.
+    return "{{ " + name + " | escape }}"
 
 
 def _yaml_dump(data: dict) -> str:
@@ -164,7 +159,7 @@ def _yaml_dump(data: dict) -> str:
 #
 # It wraps the SAME scripts the Claude hook runs rather than reimplementing the digest — the two
 # briefs then cannot disagree about what "status" means, and a fix to the script reaches both.
-STATUS_RECIPE_NAME = "dk.status"
+STATUS_RECIPE_NAME = "dk-status"
 STATUS_RECIPE_DESCRIPTION = (
     "Mesh + distributor status brief — peer status, open handoffs, budget and recent "
     "distributor runs. The same digest Claude receives at session start."
@@ -353,10 +348,10 @@ class GooseIntegration(AgentIntegration):
     def render_command(self, command_name: str, description: str, body: str, *, literal_body: bool = False) -> str:
         if not literal_body:
             body = command_body(body)
-        if command_name == "dk.auto":
+        if command_name == "dk-auto":
             body = ("Operator boundary: your first tool call must invoke `dkify auto run` "
                     "with the supplied brief (or `dkify auto resume` only for an explicitly "
-                    "identified existing run). Do not delegate /dk.auto or run repository "
+                    "identified existing run). Do not delegate /dk-auto or run repository "
                     "exploration, pytest, tree, or phase work before invoking the CLI. "
                     "Keep the current provider/model; never invent a fallback model.\n\n" + body)
         # goose substitutes parameters with Jinja `{{ name }}`; map dk's $ARGUMENTS
@@ -433,7 +428,7 @@ class GooseIntegration(AgentIntegration):
         recipes_dir = self.command_dir(project_root)
         written: list[str] = []
 
-        # `/dk.status` — written FIRST, so the slash-command block below picks it up in the same
+        # `/dk-status` — written FIRST, so the slash-command block below picks it up in the same
         # pass. Built through `render_command` rather than hand-rolled: that is what guarantees
         # it carries the `extensions: [developer]` block, without which the recipe loads, reads
         # instructions telling it to run two shell scripts, and has no shell to run them in.
@@ -466,7 +461,7 @@ class GooseIntegration(AgentIntegration):
 
         # `.goose/env.sh` — the other way to reach the recipes, and the one that survives a
         # move. Sourcing it puts this project's recipes on GOOSE_RECIPE_PATH so they resolve
-        # by bare name (`goose run --recipe dk.plan`), without touching the machine-global
+        # by bare name (`goose run --recipe dk-plan`), without touching the machine-global
         # config at all.
         #
         # It derives the directory from ITS OWN LOCATION rather than a path baked in at
@@ -480,7 +475,7 @@ class GooseIntegration(AgentIntegration):
             "#!/usr/bin/env bash\n"
             "# Source this to make dk's goose recipes discoverable by bare name:\n"
             "#   source .goose/env.sh\n"
-            "#   goose run --recipe dk.plan --params arguments='<brief>'\n"
+            "#   goose run --recipe dk-plan --params arguments='<brief>'\n"
             "#\n"
             "# The directory is derived from this file's own location, not baked in at generate\n"
             "# time: the repo is cloned to a different path on every machine that uses it, and a\n"

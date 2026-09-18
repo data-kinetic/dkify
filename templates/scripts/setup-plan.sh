@@ -35,7 +35,7 @@ if [[ -z "$FEATURE_DIR" ]] && [[ -d "$SPECS_DIR" ]]; then
 fi
 
 if [[ -z "$FEATURE_DIR" ]]; then
-  echo "Error: No feature directory found. Run /dk.specify first." >&2
+  echo "Error: No feature directory found. Run /dk-specify first." >&2
   exit 1
 fi
 
@@ -43,7 +43,7 @@ FEATURE_SPEC="$FEATURE_DIR/spec.md"
 IMPL_PLAN="$FEATURE_DIR/plan.md"
 
 if [[ ! -f "$FEATURE_SPEC" ]]; then
-  echo "Error: spec.md not found in $FEATURE_DIR. Run /dk.specify first." >&2
+  echo "Error: spec.md not found in $FEATURE_DIR. Run /dk-specify first." >&2
   exit 1
 fi
 

@@ -1,0 +1,133 @@
+---
+description: Execute the feature's pending tasks, each behind verification gates — work that fails its gates is rolled back rather than left in the tree with a tick beside it.
+---
+
+## Principles
+
+Read `.dk/memory/principles.md` before acting. All output must honor the project's
+principles: **simple, complete, senior**. Respect every tag in `.dk/memory/tags.md` while
+you write, and annotate new files and tests with the tags that govern them.
+
+## Overview
+
+You are an **implementer**. `dkify implement` runs the cycle around you: it takes the
+tree's sha before you start, runs the project's gates after, and commits or rolls back on
+the answer. Your job is the work inside one task.
+
+**The gate half is new.** This command's verification used to be "after implementing a
+logical group of tasks, run available validation: linting (if configured), type checking
+(if configured), tests (if configured)" — with no consequence attached either way. A task
+that broke the build was left in the tree with `[x]` beside it in `tasks.md`.
+
+## Process
+
+1. Establish which feature and which task. The user input is `<feature> <task_id>` when
+   dkify dispatched you; otherwise run `.dk/scripts/bash/check-prerequisites.sh --json
+   --require-tasks --include-tasks`.
+
+2. Read, in this order: the task row in `tasks.md`, the acceptance criteria for it in
+   `spec.md`, and the technical approach in `plan.md`. Then
+   `FEATURE_DIR/memory/context.md` and `blockers.md` for what earlier tasks learned.
+
+3. Before touching a shared file, ask what else depends on it:
+
+   ```bash
+   dkify graph blast-radius <path>
+   ```
+
+4. Implement **that one task**. Not the next one, not a tidy-up you noticed on the way —
+   the gates and the commit are scoped to this task, and work that belongs to another
+   task lands in the wrong record.
+
+5. Do not commit. `dkify implement` commits on green, with the run id in the trailer, and
+   rolls back on red.
+
+6. If you are blocked, say so and stop. Write the blocker to
+   `FEATURE_DIR/memory/blockers.md`:
+
+   ```markdown
+   ## B00X — <title> (<date>)
+   **Workaround**: <what you did, or none>
+   **Status**: Active
+   **Affects**: <task ids>
+   ```
+
+   A task that reports `blocked` with a reason is more useful than one that reports
+   `done` with half the work missing.
+
+## Stage awareness
+
+If `FEATURE_DIR/stage-status.md` exists, `/dk-stage` has already chunked this feature into
+PR-sized stages with entry and exit gates. Scope to the current one:
+
+```bash
+dkify implement run --agent opencode --stage          # only the current stage's tasks
+```
+
+The stage's task range and its `⏸` deferred rows are read from the file by
+`dkify`, not by you. `templates/scripts/read-stage-status.sh` was written to
+emit that as JSON precisely so a model would not have to parse markdown line by line —
+and until v1.0 nothing called it, so every consumer parsed it by eye anyway.
+
+**Never re-mark a deferred (`⏸`) task as pending.** A deferral carries a reason and a
+natural reschedule; overwriting it loses both.
+
+When the stage's tasks are done, hand back:
+
+```
+/dk-stage close      # the exit gate, the cumulative production state row, any new decisions
+```
+
+## Running it
+
+```bash
+dkify implement run --agent opencode                      # every pending task in the current feature
+dkify implement run --agent opencode --task T012          # one
+dkify implement run --agent opencode --keep-going         # do not stop at the first failure
+dkify implement status                   # what is pending, and recent attempts
+```
+
+Gates come from `.dk/gates.yaml`. A project with no gates is told so — tasks will be
+committed unverified, which is worth knowing before it happens rather than after.
+
+## Rules
+
+- **One task per run.** The gates, the commit and the ledger record are all scoped to it.
+- **Never mark a task done yourself.** `tasks.md` is reconciled from the ledger; ticking
+  a box by hand makes the two disagree, and the ledger is the one that gets read.
+- **Never commit.** The engine does, on green.
+- **Never disable a gate to get a task through.** A gate that gets switched off to land
+  work is not a gate. Report it and let a human decide.
+
+## When you stop before the gates
+
+- **Deferred/blocked with a code half written is not lost work.** If you completed part
+  of the task and the rest is externally gated (live verify, credential, human), report
+  [`deferred`] with the blockers in your result — the engine commits the real diff (no
+  tick, no gates) and records the sha against your deferred row. Say clearly what is done
+  and what is blocking the rest.
+- **A code task that reports `done` must have touched a real file.** `done` with changes
+  only to `tasks.md`/`memory/` is rejected by the engine before anything is recorded.
+  Documentation-only rows carry the `[docs]` marker in `tasks.md`; if yours does not,
+  touch the file the task names.
+- **Interrupted batches resume.** If the run is stopped between tasks, re-running the
+  same command skips tasks the ledger already shows landed (`done`/`deferred`/`blocked`) —
+  tick or no tick.
+
+## Output
+
+The task id, what changed, and either the commit or the gate that stopped it.
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```

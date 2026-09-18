@@ -56,8 +56,11 @@ def cmd_check(
     root = _root()
     tagfile = load_tags(root)
     if not tagfile.tags:
-        console.print(f"[dim]No tags declared ({TAGS_REL} is absent or empty).[/dim]")
-        return
+        if as_json:
+            print(json.dumps({"verdict": "skipped", "reason": "no tags declared", "checks": []}))
+        else:
+            console.print(f"[yellow]SKIPPED[/yellow] No tags declared ({TAGS_REL} is absent or empty).")
+        raise typer.Exit(2)
 
     paths = _changed_paths(root) if changed else None
     if changed and not paths:
@@ -66,6 +69,12 @@ def cmd_check(
         return
 
     results = run_tags(tagfile, root, only=list(tag) if tag else None, changed=paths)
+    if not results:
+        if as_json:
+            print(json.dumps({"verdict": "skipped", "reason": "zero checks ran", "checks": []}))
+        else:
+            console.print("[yellow]SKIPPED[/yellow] zero tag checks ran.")
+        raise typer.Exit(2)
 
     if as_json:
         print(json.dumps([

@@ -187,11 +187,14 @@ def _ensure_store_block(config: dict) -> bool:
     return True
 
 
-def _ensure_plane_block(config: dict, *, enable: bool = False) -> bool:
+def _ensure_plane_block(
+    config: dict, *, enable: bool = False, agent: str | None = None,
+    model: str | None = None,
+) -> bool:
     """Add or backfill the `plane:` block. Return True if changed.
 
-    Plane is opt-in: the block lands dormant so the dk.plane / dk.business /
-    dk.bind commands scaffold for every agent but self-gate until the user flips
+    Plane is opt-in: the block lands dormant so the dk-plane / dk-business /
+    dk-bind commands scaffold for every agent but self-gate until the user flips
     `plane.enabled`, fills `.dk/plane-bindings.yaml`, and bootstraps the vendored
     client at `.dk/plane/`. When `enable=True` (i.e. `dkify upgrade --plane=on`),
     flip `enabled` on.
@@ -210,9 +213,23 @@ def _ensure_plane_block(config: dict, *, enable: bool = False) -> bool:
     default = default_plane_block(enabled=enable)
     block = config.get("plane")
     if isinstance(block, dict):
+        legacy_spawn = block.pop("spawn_cmd", None)
+        if legacy_spawn is not None:
+            inferred = str(legacy_spawn).strip().split(maxsplit=1)[0] or None
+            legacy_model = block.pop("model", None)
+            block.setdefault("driver", {
+                "agent": inferred if block.get("enabled") else None,
+                "model": legacy_model if block.get("enabled") else None,
+            })
+            changed = True
         for key, value in default.items():
             if key not in block:
                 block[key] = value
+                changed = True
+        if agent is not None:
+            driver = block.setdefault("driver", {"agent": None, "model": None})
+            if driver.get("agent") != agent or driver.get("model") != model:
+                driver.update(agent=agent, model=model)
                 changed = True
         if enable and not block.get("enabled"):
             block["enabled"] = True
@@ -227,6 +244,8 @@ def run_upgrade(
     verbose: bool = False,
     distributor: str = "",
     plane: str = "",
+    plane_agent: str | None = None,
+    plane_model: str | None = None,
     check_only: bool = False,
     force: bool = False,
     adopt: bool = False,
@@ -336,6 +355,18 @@ def run_upgrade(
         install_plane = plane == "on"
     else:
         install_plane = bool((config.get("plane") or {}).get("enabled"))
+    plane_block = config.get("plane") or {}
+    configured_plane_agent = (plane_block.get("driver") or {}).get("agent")
+    if install_plane and not (plane_agent or configured_plane_agent):
+        legacy = " Legacy plane.spawn_cmd cannot be used for dispatch." if plane_block.get("spawn_cmd") else ""
+        console.print(
+            "[red]Enabling Plane requires --plane-agent (or plane.driver.agent)."
+            f"{legacy}[/red]"
+        )
+        raise typer.Exit(1)
+    if plane_agent and plane_agent not in agents:
+        console.print("[red]--plane-agent must also be present in the project's ai list.[/red]")
+        raise typer.Exit(1)
 
     templates_dir = _find_templates_dir()
     added: list[str] = []
@@ -643,7 +674,9 @@ def run_upgrade(
     if _ensure_distributor_block(config, mode=effective_distributor_mode):
         config_changed = True
 
-    if _ensure_plane_block(config, enable=install_plane):
+    if _ensure_plane_block(
+        config, enable=install_plane, agent=plane_agent, model=plane_model
+    ):
         config_changed = True
 
     if _ensure_telemetry_block(config):
@@ -828,6 +861,12 @@ def upgrade_command(
         "--plane",
         help="Install the Plane orchestrator: vendor the dkplane client into .dk/plane/ and flip plane.enabled (off | on). Default: leave existing plane block as-is.",
     ),
+    plane_agent: str = typer.Option(
+        None, "--plane-agent", help="Explicit Plane delivery agent (required when enabling Plane)."
+    ),
+    plane_model: str = typer.Option(
+        None, "--plane-model", help="Optional model alias for the Plane delivery agent."
+    ),
     check_only: bool = typer.Option(
         False,
         "--check",
@@ -861,6 +900,8 @@ def upgrade_command(
         verbose=verbose,
         distributor=distributor,
         plane=plane,
+        plane_agent=plane_agent,
+        plane_model=plane_model,
         check_only=check_only,
         force=force,
         adopt=adopt,

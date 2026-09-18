@@ -16,11 +16,12 @@ from typing import Literal
 SCHEMA = "dk.run.v1"
 
 #: What kind of thing this run IS. A flat directory of runs cannot answer "which worker
-#: belonged to which wave", which is the question `dk.swarm --resume` has to answer.
+#: belonged to which wave", which is the question `dk-swarm --resume` has to answer.
 RunKind = Literal["command", "phase", "task", "wave", "worker"]
 
 Outcome = Literal[
     "done",
+    "done_with_findings",
     "failed",            # historical invocation/provider failure; distinct from blocked or no_result
     "blocked",
     "deferred",          # deliberately stopped on an external gate; work may be half-done
@@ -126,7 +127,7 @@ class Run:
     superseded_by: str | None = None
     error: str | None = None
 
-    #: True when this record describes a run that PLANNED but did not EXECUTE (dk.auto
+    #: True when this record describes a run that PLANNED but did not EXECUTE (dk-auto
     #: --dry-run). The record stays — it is the audit signal — but nothing claiming to
     #: have happened actually did: children are absent and `_completed()` must not treat
     #: the parent's all-skipped phases as real completions (#44).
@@ -161,8 +162,8 @@ def make_run_id(command: str, agent: str = "", *, when: datetime | None = None) 
 
     THE SUFFIX IS RANDOM, NOT DERIVED. An earlier version was `timestamp + command +
     sha256(agent)[:8]`, which is stable given the same inputs — and the inputs ARE the
-    same for a parent run and its own child: `dkify implement` opens a `dk.implement`
-    parent and then invokes `dk.implement` for the first task, same agent, same second.
+    same for a parent run and its own child: `dkify implement` opens a `dk-implement`
+    parent and then invokes `dk-implement` for the first task, same agent, same second.
     The two ids were identical, so the child overwrote the parent in the ledger and the
     parent's closing write overwrote the child. Four swarm workers dispatched in one
     second collided the same way. The timestamp still sorts; uniqueness is now actual.

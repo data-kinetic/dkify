@@ -1,19 +1,19 @@
 # Plane binding registry — maps your entities (Plane workspaces) and their domains
-# (Plane projects + optional bound repos) for the /dk.plane orchestrator.
+# (Plane projects + optional bound repos) for the /dk-plane orchestrator.
 #
-# Ships dormant. Fill real ids (or run `/dk.plane bind` to resolve them), then set
+# Ships dormant. Fill real ids (or run `/dk-plane bind` to resolve them), then set
 # `plane.enabled: true` in .dk/config.yaml. Secrets live in .env.local (env-var NAMES
-# only here — never commit tokens). Validate with `/dk.bind doctor`.
+# only here — never commit tokens). Validate with `/dk-bind doctor`.
 
 entities:
   - name: example-entity            # TODO: rename to your org/workspace
     workspace_slug: your-workspace  # TODO: Plane workspace slug
-    workspace_id: null              # resolved by `/dk.plane bind`
+    workspace_id: null              # resolved by `/dk-plane bind`
     api_key_env: PLANE_API_KEY      # env var holding this entity's token
     domains:
       engineering:
         project: Engineering
-        project_id: null            # resolved by `/dk.plane bind`
+        project_id: null            # resolved by `/dk-plane bind`
         repo_path: null             # absolute path to the bound repo (eng delivery)
         github: null                # owner/repo for PR-driven delivery
         knowledge: []               # optional context docs passed to delivery agents

@@ -57,14 +57,14 @@ def _init(tmp_path, monkeypatch, agents: str, *extra: str):
 def test_block_names_every_core_command():
     """THE DEFECT: the context file listed 13 of 21 commands.
 
-    Missing were `dk.allocate dk.bind dk.business dk.distribute dk.mesh dk.stage dk.sweep
-    dk.tag` — the mesh and the distributor among them. An agent cannot invoke what it has never
+    Missing were `dk-allocate dk-bind dk-business dk-distribute dk-mesh dk-stage dk-sweep
+    dk-tag` — the mesh and the distributor among them. An agent cannot invoke what it has never
     been told exists, so those features were shipped and unreachable from the one file every CLI
     reads first. Compared against the catalog itself, so adding a command and forgetting the
     context file is impossible rather than merely unlikely.
 
     Asserted against `full`, because the block describes what the project HAS: on a `dev`
-    install `/dk.plane` is absent on purpose, and naming it would send an agent at a command
+    install `/dk-plane` is absent on purpose, and naming it would send an agent at a command
     that was never written. The profile-scoped case is `test_block_names_only_the_profiles_commands`.
     """
     block = render_generated_block("demo", ["claude"], (), config={"profile": "full"})
@@ -139,7 +139,7 @@ def test_block_tells_a_hookless_agent_to_fetch_the_brief_itself():
 def test_block_routes_goose_to_its_status_recipe():
     config = {"mesh": {"mode": "on-local", "session_start_hook": True}}
     block = render_generated_block("proj", ["goose"], (), config=config)
-    assert "/dk.status" in block
+    assert "/dk-status" in block
 
 
 def test_block_states_plan_before_edit_for_agents_that_cannot_enforce_it():
@@ -153,9 +153,9 @@ def test_block_states_plan_before_edit_for_agents_that_cannot_enforce_it():
 
 
 def test_block_summarizes_a_paragraph_length_description():
-    """`dk.plane`'s description is 500 characters. Verbatim, it buries the other twenty."""
+    """`dk-plane`'s description is 500 characters. Verbatim, it buries the other twenty."""
     block = render_generated_block("demo", ["claude"], (), config={"profile": "full"})
-    plane_line = next(line for line in block.splitlines() if line.startswith("- `/dk.plane`"))
+    plane_line = next(line for line in block.splitlines() if line.startswith("- `/dk-plane`"))
     assert len(plane_line) < 200, plane_line
 
 
@@ -245,10 +245,10 @@ def test_refresh_context_appends_to_a_pre_existing_file(tmp_path):
     )
     body = (tmp_path / "CLAUDE.md").read_text()
     assert "Rules this team wrote by hand." in body
-    # `/dk.plan` rather than `/dk.mesh`: this test is about the block being APPENDED without
+    # `/dk-plan` rather than `/dk-mesh`: this test is about the block being APPENDED without
     # eating the prose above it, so its witness should be a command present in every profile.
-    # `dk.mesh` is `full`-only, and this call passes no profile.
-    assert "`/dk.plan`" in body
+    # `dk-mesh` is `full`-only, and this call passes no profile.
+    assert "`/dk-plan`" in body
 
 
 # ---------- AGENTS.md is shared: the block is keyed on the file, not the agent ----------
@@ -355,7 +355,7 @@ def test_upgrade_refreshes_a_stale_block_without_eating_the_prose(tmp_path, monk
     body = path.read_text()
     assert "Team notes." in body
     assert "something from three releases ago" not in body
-    assert "`/dk.distribute`" in body
+    assert "`/dk-distribute`" in body
 
 
 def test_upgrade_survives_a_context_file_with_a_broken_marker_pair(tmp_path, monkeypatch):
@@ -386,8 +386,8 @@ def test_goose_status_recipe_is_a_valid_recipe_with_tools(tmp_path, monkeypatch)
     produces prose.
     """
     _init(tmp_path, monkeypatch, "goose", "--distributor", "off")
-    recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk.status.yaml").read_text())
-    assert recipe["title"] == "dk.status"
+    recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk-status.yaml").read_text())
+    assert recipe["title"] == "dk-status"
     assert {"type": "builtin", "name": "developer", "timeout": 300, "bundled": True} in recipe[
         "extensions"
     ]
@@ -395,4 +395,4 @@ def test_goose_status_recipe_is_a_valid_recipe_with_tools(tmp_path, monkeypatch)
     assert "distributor-status-brief.sh" in recipe["instructions"]
 
     snippet = yaml.safe_load((tmp_path / ".goose" / "slash-commands.yaml").read_text())
-    assert "dk.status" in {c["command"] for c in snippet["slash_commands"]}
+    assert "dk-status" in {c["command"] for c in snippet["slash_commands"]}

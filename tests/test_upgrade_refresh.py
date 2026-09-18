@@ -2,7 +2,7 @@
 
 The headline test is `test_an_improved_template_reaches_an_existing_project`. Before the
 manifest, that could not pass: every generated file was skip-if-exists, so a fix to
-`templates/commands/dk.plan.md` reached no project that already existed. The rest of this file
+`templates/commands/dk-plan.md` reached no project that already existed. The rest of this file
 is the other half of the bargain — proving that making files reachable did not make them
 losable.
 """
@@ -21,7 +21,7 @@ from dkify.scaffold import manifest as mf
 runner = CliRunner()
 
 REPO_TEMPLATES = Path(__file__).parent.parent / "templates"
-PLAN_SKILL = ".claude/skills/dk.plan/SKILL.md"
+PLAN_SKILL = ".claude/skills/dk-plan/SKILL.md"
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def project(tmp_path, templates, monkeypatch):
 
 
 def _move_template(templates: Path, marker: str = "MARKER-upstream-improvement") -> str:
-    p = templates / "commands" / "dk.plan.md"
+    p = templates / "commands" / "dk-plan.md"
     p.write_text(p.read_text() + f"\n\n{marker}\n")
     return marker
 
@@ -121,8 +121,8 @@ def test_a_user_who_made_the_same_edit_stops_being_asked(project, templates):
     # Through the catalog, not by hand: "the same edit" means byte-identical to what the
     # CLI would write, and the CLI renders the frontmatter-stripped body the catalog gives
     # it — not the raw file text.
-    spec = next(s for s in load_catalog(templates) if s.name == "dk.plan")
-    would_write = ClaudeIntegration().render_command("dk.plan", spec.summary, spec.body)
+    spec = next(s for s in load_catalog(templates) if s.name == "dk-plan")
+    would_write = ClaudeIntegration().render_command("dk-plan", spec.summary, spec.body)
     (project / PLAN_SKILL).write_text(would_write)  # the same edit, arrived at by hand
 
     result = runner.invoke(app, ["upgrade"])
@@ -147,7 +147,7 @@ def test_lessons_md_is_never_refreshed_even_when_its_template_moves(project, tem
 
 
 def test_a_deleted_generated_file_is_restored(project):
-    skill = project / ".claude" / "skills" / "dk.mesh" / "SKILL.md"
+    skill = project / ".claude" / "skills" / "dk-mesh" / "SKILL.md"
     skill.unlink()
     assert runner.invoke(app, ["upgrade"]).exit_code == 0
     assert skill.is_file()
@@ -269,7 +269,7 @@ def test_check_exits_zero_when_there_is_nothing_to_do(project):
 def test_check_names_the_file_that_would_change(project, templates):
     _move_template(templates)
     result = runner.invoke(app, ["upgrade", "--check", "--verbose"])
-    assert "dk.plan" in result.output
+    assert "dk-plan" in result.output
 
 
 def test_diff_shows_the_conflicting_hunk(project, templates):

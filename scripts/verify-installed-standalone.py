@@ -91,7 +91,7 @@ def main():
         result = CliRunner().invoke(app, ['init', 'standalone', '--ai', 'goose', '--no-git',
                                         '--no-interactive', '--distributor', 'off'])
         assert result.exit_code == 0, result.output
-        assert (scaffold / '.goose/recipes/dk.specify.yaml').is_file()
+        assert (scaffold / '.goose/recipes/dk-specify.yaml').is_file()
         project, request = fixture.execution_project.__wrapped__(root, patch)
         result = execute(request, project)
         assert result['outcome'] == 'done', result

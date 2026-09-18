@@ -7,7 +7,7 @@ anybody's data.
 
 SCOPED TO THE PORTED PACKS ON PURPOSE. Twenty-one files already under `templates/` mention the
 originating company — `packs/pitch/**`, `packs/ci/runtime/ci/reference/case-studies.json`,
-`scaffold/principles.md`, `scaffold/attribution.md`, `commands/dk.sweep.md`. Widening this glob
+`scaffold/principles.md`, `scaffold/attribution.md`, `commands/dk-sweep.md`. Widening this glob
 is a separate cleanup with its own allowlist, and a gate that fails on arrival is a gate
 somebody deletes rather than fixes.
 """

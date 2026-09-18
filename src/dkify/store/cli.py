@@ -65,6 +65,24 @@ def cmd_recover(apply: bool = typer.Option(False, "--apply", help="Import only m
         raise typer.Exit(1)
 
 
+@store_app.command("repair")
+def cmd_repair(apply: bool = typer.Option(False, "--apply", help="Regenerate projections from SQLite."),
+               as_json: bool = typer.Option(False, "--json")) -> None:
+    """Check run.json/index.jsonl projections and explicitly repair divergence."""
+    import json
+    from dkify.ledger import Ledger
+    report = Ledger(_root()).repair_projections(apply=apply)
+    if as_json:
+        print(json.dumps(report))
+    else:
+        for key, rows in report.items():
+            console.print(f"{key}: {len(rows)}")
+            for run_id in rows:
+                console.print(f"  {run_id}")
+    if not apply and (report["missing"] or report["divergent"]):
+        raise typer.Exit(1)
+
+
 @store_app.command("status")
 def cmd_status() -> None:
     """DB path, schema version, run and remaining counts."""

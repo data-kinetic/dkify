@@ -7,7 +7,7 @@
 ## Task Format
 
 ```
-- [ ] [ID] [P?] [Story?] [needs:IDs?] [model:alias?] Description — `file/path.ext`
+- [ ] [ID] [P?] [Story?] [needs:IDs?] [model:alias?] [intent:change|verify] Description — `file/path.ext`
 ```
 
 - `[ID]`: Sequential, zero-padded (T001, T002, ...). The padding is load-bearing: commit
@@ -21,10 +21,12 @@
   that two tasks writing the same file conflict, but it cannot know that one must precede
   the other, and `dkify graph orphans` will say so.
 - `[Story]`: User story reference (US1, US2, ...)
-- `[model:alias]`: Optional explicit dispatch target (only when `.dk/distributor.yaml` exists). The router falls back to `routes.by_task_kind` and the phase label otherwise. Run `/dk.allocate` to auto-fill markers across the file.
+- `[model:alias]`: Optional explicit dispatch target (only when `.dk/distributor.yaml` exists). The router falls back to `routes.by_task_kind` and the phase label otherwise. Run `/dk-allocate` to auto-fill markers across the file.
+- `[intent:change|verify]`: `change` (the default) must touch every declared output;
+  `verify` may leave inspected files unchanged but must return durable evidence.
 - File paths in backticks for exact location
 
-> **Dependencies are read by `dkify graph`**, which builds the wave plan `/dk.swarm`
+> **Dependencies are read by `dkify graph`**, which builds the wave plan `/dk-swarm`
 > executes and answers "what breaks if I touch this file". It reads `[needs:]` and the
 > backtick paths — so a task that declares neither is invisible to ordering. The prose
 > "Dependencies & Execution Order" section below is for humans; the machine reads the rows.
@@ -74,5 +76,5 @@ Parallel opportunities:
 ## Implementation Strategy
 
 - **MVP-first**: Implement P1 stories before P2/P3
-- **Schema consolidation**: All schema tasks can be pulled to Phase 2 for `/dk.swarm`
+- **Schema consolidation**: All schema tasks can be pulled to Phase 2 for `/dk-swarm`
 - **Independent testability**: Each user story phase should produce a testable increment

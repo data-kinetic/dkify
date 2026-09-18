@@ -2,7 +2,7 @@
 
 WHY AN ALIAS LAYER
 
-`dk.swarm` hardcodes `--model sonnet`. That string means something to Claude Code, means
+`dk-swarm` hardcodes `--model sonnet`. That string means something to Claude Code, means
 nothing to codex, and is a different string again for goose, which does not take a model
 flag at all in the way the others do — it resolves models through a provider block in
 `~/.config/goose/config.yaml`. So "use the good model for this task" cannot be expressed

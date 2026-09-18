@@ -81,7 +81,7 @@ def test_a_changed_command_template_reaches_a_new_project(tmp_path, monkeypatch)
     """
     copy = _mutable_templates(tmp_path)
     marker = "MARKER-a-template-that-moved"
-    plan = copy / "commands" / "dk.plan.md"
+    plan = copy / "commands" / "dk-plan.md"
     plan.write_text(plan.read_text() + f"\n\n{marker}\n")
 
     project = tmp_path / "proj"
@@ -93,5 +93,5 @@ def test_a_changed_command_template_reaches_a_new_project(tmp_path, monkeypatch)
     result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git"])
     assert result.exit_code == 0, result.output
 
-    skill = project / ".claude" / "skills" / "dk.plan" / "SKILL.md"
+    skill = project / ".claude" / "skills" / "dk-plan" / "SKILL.md"
     assert marker in skill.read_text()

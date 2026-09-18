@@ -2,8 +2,8 @@
 
 The gate machinery already existed, in the vendored distributor, behind a feature that is
 `mode: 'off'` by default. `gates.yaml`'s own header even claimed it was "consulted by
-`dkd run` … and by the /dk.implement skill" — the second half was never true. Nothing in
-the interactive path read this file, and `/dk.implement`'s entire verification was:
+`dkd run` … and by the /dk-implement skill" — the second half was never true. Nothing in
+the interactive path read this file, and `/dk-implement`'s entire verification was:
 
     After implementing a logical group of tasks, run available validation:
     Linting (if configured), Type checking (if configured), Tests (if configured)
@@ -38,6 +38,9 @@ class GateSpec:
     command: str
     must_exit: int = 0
     timeout_s: int = 120
+    min_tests: int | None = None
+    max_skips: int | None = None
+    forbid_output: tuple[str, ...] = ()
 
 
 def load_gates(project_root: Path) -> list[GateSpec]:
@@ -63,8 +66,13 @@ def load_gates(project_root: Path) -> list[GateSpec]:
         if row["name"] in {g.name for g in out}:
             raise GateConfigError("Gate names must be unique")
         try:
-            gate = GateSpec(name=str(row["name"]), command=str(row["command"]),
-                            must_exit=int(row.get("must_exit", 0)), timeout_s=int(row.get("timeout_s", 120)))
+            gate = GateSpec(
+                name=str(row["name"]), command=str(row["command"]),
+                must_exit=int(row.get("must_exit", 0)), timeout_s=int(row.get("timeout_s", 120)),
+                min_tests=(int(row["min_tests"]) if row.get("min_tests") is not None else None),
+                max_skips=(int(row["max_skips"]) if row.get("max_skips") is not None else None),
+                forbid_output=tuple(str(value) for value in row.get("forbid_output") or ()),
+            )
         except (ValueError, TypeError) as exc:
             raise GateConfigError("Gate exit code and timeout must be integers") from exc
         if gate.timeout_s <= 0:
@@ -140,13 +148,28 @@ def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -
             check=False,
             env=env,
         )
+        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        policy_errors = []
+        if proc.returncode == gate.must_exit:
+            lowered = combined.lower()
+            for pattern in gate.forbid_output:
+                if pattern.lower() in lowered:
+                    policy_errors.append(f"forbidden output: {pattern}")
+            passed_counts = [int(value) for value in re.findall(r"\b(\d+)\s+passed\b", lowered)]
+            skipped_counts = [int(value) for value in re.findall(r"\b(\d+)\s+skipped\b", lowered)]
+            if gate.min_tests is not None and sum(passed_counts) < gate.min_tests:
+                policy_errors.append(f"only {sum(passed_counts)} test(s) passed; minimum is {gate.min_tests}")
+            if gate.max_skips is not None and sum(skipped_counts) > gate.max_skips:
+                policy_errors.append(f"{sum(skipped_counts)} skipped test(s); maximum is {gate.max_skips}")
+        exit_code = proc.returncode if not policy_errors else 3
+        stderr = proc.stderr + (("\n" if proc.stderr else "") + "; ".join(policy_errors) if policy_errors else "")
         return GateResult(
             name=gate.name,
             command=gate.command,
-            exit_code=proc.returncode,
+            exit_code=exit_code,
             elapsed_ms=int((time.monotonic() - start) * 1000),
             stdout_tail=proc.stdout[-4096:],
-            stderr_tail=proc.stderr[-4096:],
+            stderr_tail=stderr[-4096:],
         )
     except subprocess.TimeoutExpired:
         return GateResult(
