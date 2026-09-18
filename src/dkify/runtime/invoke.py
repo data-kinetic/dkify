@@ -112,6 +112,16 @@ def build(
         # The canonical, agent-neutral body — the copy that exists precisely so a print
         # mode with no `/dk-plan` still has something to run.
         canonical = Path(project_root) / ".dk" / "commands" / f"{command}.md"
+        # Hosted v1 contracts retain their historical dotted command ids and may
+        # execute against a 2.3 scaffold before `dkify upgrade` has migrated its
+        # managed filenames.  The run identity stays canonical, but its trusted
+        # command body remains readable during that compatibility window.
+        if not canonical.exists():
+            from dkify.commands import legacy_name
+
+            legacy = canonical.with_name(f"{legacy_name(command)}.md")
+            if legacy.exists():
+                canonical = legacy
         if not canonical.exists():
             raise UnsupportedInvocation(
                 f"{canonical} is missing. It is written by `dkify init`/`upgrade`; if this "
