@@ -67,7 +67,7 @@ def _bootstrap(client: Client, operation: dict, state: dict) -> dict:
     if actual_remote != remote:
         raise ControlPlaneError("Retained checkout remote differs from the provisioned repository")
     if not (destination / ".dk/config.yaml").exists():
-        init = [sys.argv[0], "init", state["name"], "--profile", state["install_profile"], "--no-git"]
+        init = [sys.executable, "-m", "dkify", "init", state["name"], "--profile", state["install_profile"], "--no-git"]
         if state["agents"]:
             init += ["--ai", ",".join(state["agents"])]
         subprocess.run(init, cwd=destination, check=True)
@@ -197,7 +197,7 @@ def provision(name: str, create_repository: str = typer.Option(None, "--create-r
 
 
 @project_app.command("resume")
-def resume(operation_id: str, profile: str = typer.Option("default", "--profile"), org: str = typer.Option(None, "--org"), api_base: str = typer.Option(None, "--api-base")):
+def resume(operation_id: str, profile: str = typer.Option(None, "--profile"), org: str = typer.Option(None, "--org"), api_base: str = typer.Option(None, "--api-base")):
     def run():
         path = _state_path(operation_id)
         if not path.exists():

@@ -23,6 +23,11 @@ from dkify.packs import pack_dir
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _isolate_uv_tool_receipts(tmp_path, monkeypatch):
+    monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
+
+
 def _init(root: Path, monkeypatch, *args: str, ai: str = "claude") -> None:
     root.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", str(root)], capture_output=True)
@@ -59,7 +64,7 @@ def test_doctor_detects_dual_uv_receipt_ownership(tmp_path, monkeypatch):
     monkeypatch.setenv("UV_TOOL_DIR", str(tools))
     monkeypatch.setenv("PATH", str(launcher.parent))
 
-    finding = _finding(root, "DK046")
+    finding = _finding(root, "DK047")
     assert "dk-cli, dkify" in finding.detail
     assert "uv tool uninstall dk-cli" in finding.remedy
 

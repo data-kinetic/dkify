@@ -2,10 +2,13 @@
 from pathlib import Path
 from urllib.parse import urlencode
 from uuid import UUID
+
 import typer
 from rich.console import Console
-from dkify.enrollment import call, destination, load_binding
+
+from dkify.command_names import normalize_command
 from dkify.credential_store import CredentialStoreError
+from dkify.enrollment import call, destination, load_binding
 
 runs_app = typer.Typer(help='Submit and inspect Carbon runs.', no_args_is_help=True)
 console = Console()
@@ -27,6 +30,7 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
            execution_profile: str = typer.Option(None, '--execution-profile')):
     """Submit an explicit stage; consume Carbon's authoritative continuation eligibility."""
     try:
+        command = normalize_command(command)
         if target not in ('hosted', 'local'):
             raise ValueError('--target must be hosted or local')
         bound = destination(Path.cwd(), repository=repository, project=project, org=org, profile=profile, api_base=api_base)
