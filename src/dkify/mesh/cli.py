@@ -45,7 +45,7 @@ console = Console()
 
 mesh_app = typer.Typer(
     name="mesh",
-    help="Cross-project agent-mesh coordination (dk.mesh).",
+    help="Cross-project agent-mesh coordination (dk-mesh).",
     no_args_is_help=True,
 )
 

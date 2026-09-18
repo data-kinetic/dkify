@@ -8,7 +8,7 @@ the chosen option, rationale, and the verification gate. `resume` cold-starts fr
 
 ## D-001 — pending
 
-_No decision recorded yet. Run `/dk.conductor status` to establish the feature and produce the
+_No decision recorded yet. Run `/dk-conductor status` to establish the feature and produce the
 first ranked option list._
 
-**Next action**: `Run /dk.conductor status`
+**Next action**: `Run /dk-conductor status`

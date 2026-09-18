@@ -106,8 +106,12 @@ class Ledger:
         self._save_sqlite(run)
         path = self.run_path(run.run_id)
         try:
-            _atomic_write(path, redact(json.dumps(run.to_dict(), indent=2, default=_default)))
-            self._index(run)
+            from dkify.store.runs import load_run
+            normalized = load_run(self.project_root, run.run_id)
+            if normalized is None:
+                raise OSError("authoritative row disappeared before projection")
+            _atomic_write(path, redact(json.dumps(normalized, indent=2, default=_default)))
+            self._index(normalized)
         except OSError:
             # SQLite committed. A failed compatible export cannot undo that receipt.
             sys.stderr.write("ledger: SQLite saved; JSON archive export failed; regenerate the archive\n")
@@ -129,7 +133,7 @@ class Ledger:
         except Exception as exc:
             raise LedgerError("SQLite run write failed; result was not acknowledged as durable") from exc
 
-    def _index(self, run: Run) -> None:
+    def _index(self, run: Run | dict) -> None:
         """One line per run, append-only.
 
         The index exists so that "what happened here recently" and "which workers belonged
@@ -138,22 +142,23 @@ class Ledger:
         indexed at start and again at close and two lines for one run would make every
         count double.
         """
+        record = run if isinstance(run, dict) else run.to_dict()
         row = {
-            "run_id": run.run_id,
-            "parent_run_id": run.parent_run_id,
-            "kind": run.kind,
-            "command": run.command,
-            "agent": run.agent,
-            "outcome": run.outcome,
-            "ts": (run.ended_at or run.started_at or utc_now()).isoformat(),
+            "run_id": record.get("run_id"),
+            "parent_run_id": record.get("parent_run_id"),
+            "kind": record.get("kind"),
+            "command": record.get("command"),
+            "agent": record.get("agent"),
+            "outcome": record.get("outcome"),
+            "ts": record.get("ended_at") or record.get("started_at") or utc_now().isoformat(),
             # #44: the record must say a dry run was a dry run — an all-skipped run that
             # reads `done` is indistinguishable from a real completion otherwise.
-            "dry_run": bool(run.dry_run),
+            "dry_run": bool(record.get("dry_run")),
             # Landed-query keys (G4/G5): the ledger is the record of whether a task is
             # done/deferred/blocked, so the line-scan needs these without opening run.json.
             # Old rows without them simply never match — a non-match, never an error.
-            "task_id": run.task_id,
-            "feature": run.feature,
+            "task_id": record.get("task_id"),
+            "feature": record.get("feature"),
         }
         self.root.mkdir(parents=True, exist_ok=True)
         existing = []
@@ -163,7 +168,7 @@ class Ledger:
                     rec = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if rec.get("run_id") != run.run_id:
+                if rec.get("run_id") != record.get("run_id"):
                     existing.append(rec)
         existing.append(row)
         _atomic_write(self.index_path, "\n".join(json.dumps(r) for r in existing) + "\n")
@@ -223,6 +228,37 @@ class Ledger:
             raise RecoveryRequired("Run index archive has no authoritative rows; run `dkify store recover` to inspect recovery")
         return rows
 
+    def repair_projections(self, *, apply: bool = False) -> dict[str, list[str]]:
+        """Check or regenerate run.json and index.jsonl from canonical SQLite rows."""
+        report: dict[str, list[str]] = {"missing": [], "divergent": [], "repaired": []}
+        rows = self.index()
+        for row in rows:
+            run_id = row["run_id"]
+            record = self.load(run_id)
+            if record is None:
+                continue
+            path = self.run_path(run_id)
+            current = None
+            if path.exists():
+                try:
+                    current = json.loads(path.read_text())
+                except (OSError, json.JSONDecodeError):
+                    pass
+            key = "missing" if current is None else "divergent"
+            if current != record:
+                report[key].append(run_id)
+                if apply:
+                    _atomic_write(path, redact(json.dumps(record, indent=2, default=_default)))
+                    report["repaired"].append(run_id)
+        if apply:
+            # Rebuild rather than append so deleted/stale archive rows disappear too.
+            existing = self.index_path
+            if existing.exists():
+                existing.unlink()
+            for row in rows:
+                self._index(self.load(row["run_id"]) or row)
+        return report
+
     def recover_archive(self, *, apply: bool = False) -> dict[str, list[str]]:
         """Report archive conflicts; explicitly import missing rows without overwriting SQLite.
 
@@ -259,7 +295,8 @@ class Ledger:
     def latest(self, *, command: str | None = None, kind: str | None = None) -> dict | None:
         rows = self.index()
         if command:
-            rows = [r for r in rows if r.get("command") == command]
+            from dkify.commands import canonical_name
+            rows = [r for r in rows if canonical_name(str(r.get("command") or "")) == canonical_name(command)]
         if kind:
             rows = [r for r in rows if r.get("kind") == kind]
         return rows[-1] if rows else None

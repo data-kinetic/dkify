@@ -37,9 +37,9 @@ def _init(root: Path, monkeypatch, *agents: str) -> None:
 
 def test_relocate_repoints_a_path_that_lives_in_this_project(tmp_path):
     (tmp_path / ".goose" / "recipes").mkdir(parents=True)
-    (tmp_path / ".goose" / "recipes" / "dk.plan.yaml").write_text("x")
-    old = "/somewhere/else/entirely/.goose/recipes/dk.plan.yaml"
-    assert relocate(old, tmp_path) == str(tmp_path / ".goose/recipes/dk.plan.yaml")
+    (tmp_path / ".goose" / "recipes" / "dk-plan.yaml").write_text("x")
+    old = "/somewhere/else/entirely/.goose/recipes/dk-plan.yaml"
+    assert relocate(old, tmp_path) == str(tmp_path / ".goose/recipes/dk-plan.yaml")
 
 
 def test_relocate_leaves_a_genuine_cross_repo_path_alone(tmp_path):
@@ -63,12 +63,12 @@ def test_relocate_ignores_relative_paths(tmp_path):
 
 
 def test_relocate_prefers_the_longest_matching_tail(tmp_path):
-    """`.goose/recipes/dk.plan.yaml` must win over a shallower coincidental `dk.plan.yaml`."""
+    """`.goose/recipes/dk-plan.yaml` must win over a shallower coincidental `dk-plan.yaml`."""
     (tmp_path / ".goose" / "recipes").mkdir(parents=True)
-    (tmp_path / ".goose" / "recipes" / "dk.plan.yaml").write_text("x")
-    (tmp_path / "dk.plan.yaml").write_text("a decoy")
-    got = relocate("/old/root/.goose/recipes/dk.plan.yaml", tmp_path)
-    assert got == str(tmp_path / ".goose/recipes/dk.plan.yaml")
+    (tmp_path / ".goose" / "recipes" / "dk-plan.yaml").write_text("x")
+    (tmp_path / "dk-plan.yaml").write_text("a decoy")
+    got = relocate("/old/root/.goose/recipes/dk-plan.yaml", tmp_path)
+    assert got == str(tmp_path / ".goose/recipes/dk-plan.yaml")
 
 
 # ---------- end to end ----------
@@ -224,8 +224,8 @@ def test_env_sh_works_under_zsh(tmp_path, monkeypatch):
 
 #: A path into somebody's home directory — the only shape that is unambiguously a leak of the
 #: machine that generated the file. `/tmp/...` is excluded on purpose: several command
-#: templates legitimately instruct the agent to write scratch files there (dk.swarm's worker
-#: logs, dk.mesh's decision bodies), and those are documentation, not configuration.
+#: templates legitimately instruct the agent to write scratch files there (dk-swarm's worker
+#: logs, dk-mesh's decision bodies), and those are documentation, not configuration.
 _HOME_PATH = re.compile(r"(?<![\w.])(/(?:Users|home)/[^\s\"':,)\]]+)")
 
 #: Vendored third-party trees. Their own tests and fixtures mention paths we do not author and

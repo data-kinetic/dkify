@@ -73,9 +73,9 @@ def _command_paths(command: str) -> list[tuple[str, Path]]:
     `dkify check` stopped keeping its own map of agent binaries.
     """
     try:
-        from dk_cli.integrations import INTEGRATIONS
+        from dkify.agents import INTEGRATIONS
     except ImportError:
-        pytest.skip("dk_cli is not importable from this environment")
+        pytest.skip("dkify is not importable from this environment")
     out = []
     for agent in _agents():
         cls = INTEGRATIONS.get(agent)
@@ -100,13 +100,13 @@ def test_the_repo_root_resolved_to_a_real_project() -> None:
     )
 
 
-@pytest.mark.parametrize("command", ["dk.distribute", "dk.allocate"])
+@pytest.mark.parametrize("command", ["dk-distribute", "dk-allocate"])
 def test_every_configured_agent_has_the_command(command: str) -> None:
     missing = [a for a, p in _command_paths(command) if not p.is_file()]
     assert not missing, f"{command} is missing for: {', '.join(missing)} — run `dkify upgrade`"
 
 
-@pytest.mark.parametrize("command", ["dk.distribute", "dk.allocate"])
+@pytest.mark.parametrize("command", ["dk-distribute", "dk-allocate"])
 def test_every_agent_names_the_dispatcher(command: str) -> None:
     for agent, path, text in _rendered(command):
         assert _INVOCATION.search(text), (
@@ -116,12 +116,12 @@ def test_every_agent_names_the_dispatcher(command: str) -> None:
 
 
 def test_every_agent_carries_the_safety_invariants() -> None:
-    for agent, path, text in _rendered("dk.distribute"):
+    for agent, path, text in _rendered("dk-distribute"):
         missing = [n for n in INVARIANTS if n not in text]
         assert not missing, f"{agent}: {path.name} lost {missing} — those are the guardrails"
 
 
-@pytest.mark.parametrize("command", ["dk.distribute", "dk.allocate"])
+@pytest.mark.parametrize("command", ["dk-distribute", "dk-allocate"])
 def test_the_agents_agree_with_each_other(command: str) -> None:
     """Rendered from one template, so the instruction body must be the same everywhere.
 

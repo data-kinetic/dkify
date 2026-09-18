@@ -1,4 +1,4 @@
-"""`dk.tags.v1` — the shape of an executable tag."""
+"""`dk-tags.v1` — the shape of an executable tag."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Literal
 
 import yaml
 
-SCHEMA = "dk.tags.v1"
+SCHEMA = "dk-tags.v1"
 TAGS_REL = ".dk/tags.yaml"
 
 Severity = Literal["error", "warn", "info"]

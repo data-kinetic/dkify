@@ -129,7 +129,7 @@ jobs:
           from dkify.scaffold.init import _find_templates_dir
           d = _find_templates_dir()
           assert "site-packages" in str(d), f"resolved to {d}, not the packaged copy"
-          assert (d / "commands" / "dk.plan.md").is_file(), "command templates missing from the wheel"
+          assert (d / "commands" / "dk-plan.md").is_file(), "command templates missing from the wheel"
           assert (d / "packs" / "cf" / "pack.yaml").is_file(), "pack templates missing from the wheel"
           print(f"packaged templates OK: {d}")
           PY
@@ -229,16 +229,17 @@ jobs:
         run: |
           dkify auto show
           printf 'A small thing that does one job.\n' > brief.md
-          dkify auto run brief.md --dry-run
-          test -s .dk/runs/index.jsonl || { echo "::error::the dry run wrote no ledger row"; exit 1; }
+          dkify auto run brief.md --agent goose --dry-run
+          test ! -e .dk/runs/index.jsonl || { echo "::error::the dry run wrote an archive projection"; exit 1; }
+          python -c "import sqlite3; assert sqlite3.connect('.dk/dkify.sqlite').execute('select count(*) from runs').fetchone()[0] == 0"
 
       - name: The argv is real, and the budget flag is only where it exists
         working-directory: /tmp/runtime
         run: |
           dkify agents list
-          dkify agents plan claude dk.plan -a 001-demo --budget 5 >/dev/null
-          dkify agents plan goose  dk.plan -a 001-demo --budget 5 >/dev/null
-          dkify agents plan codex  dk.plan -a 001-demo            >/dev/null
+          dkify agents plan claude dk-plan -a 001-demo --budget 5 >/dev/null
+          dkify agents plan goose  dk-plan -a 001-demo --budget 5 >/dev/null
+          dkify agents plan codex  dk-plan -a 001-demo            >/dev/null
 
           # Asserted against the argv `build()` returns, not against what rich printed: the
           # renderer wraps lines and abbreviates any argument over 120 characters, so a string
@@ -253,7 +254,7 @@ jobs:
 
           def argv_for(agent, **kw):
               _spec, argv, _run = build(
-                  agent, "dk.plan", project_root=Path.cwd(), arguments="001-demo", **kw
+                  agent, "dk-plan", project_root=Path.cwd(), arguments="001-demo", **kw
               )
               return argv.argv
 
@@ -268,7 +269,7 @@ jobs:
           if "--max-budget-usd" not in claude:
               fail.append("claude dropped the in-process budget flag it actually has")
 
-          # THE POINT OF THIS CHECK. dk.swarm used to write `--max-budget-usd 10` into a GOOSE
+          # THE POINT OF THIS CHECK. dk-swarm used to write `--max-budget-usd 10` into a GOOSE
           # recipe. goose has no such flag, so the user read a cap they did not have. The ceiling
           # is the harness's job everywhere except claude, and the argv must not pretend otherwise.
           if "run" not in goose or "--recipe" not in goose:

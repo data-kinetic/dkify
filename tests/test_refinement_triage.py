@@ -190,13 +190,13 @@ class RefiningAgent:
         directory = project_root / ".dk/specs/009-intent"
         directory.mkdir(parents=True, exist_ok=True)
         outputs = {
-            "dk.specify": ("spec.md", "# Endpoint\n"),
-            "dk.clarify": (
+            "dk-specify": ("spec.md", "# Endpoint\n"),
+            "dk-clarify": (
                 "spec.md",
                 "# Endpoint\n## Clarifications\nAccepted authentication contract.\n",
             ),
-            "dk.plan": ("plan.md", "Build and verify the endpoint.\n"),
-            "dk.tasks": (
+            "dk-plan": ("plan.md", "Build and verify the endpoint.\n"),
+            "dk-tasks": (
                 "tasks.md",
                 "- [ ] T001 Implement endpoint — `src/endpoint.py`\n",
             ),
@@ -217,7 +217,7 @@ class RefiningAgent:
             ended_at=utc_now(),
             files_touched=touched,
         )
-        if command == "dk.clarify" and command != self.blocked:
+        if command == "dk-clarify" and command != self.blocked:
             from dkify.pipeline.clarification import unresolved
             pending = unresolved(Ledger(project_root), parent_run_id)
             if pending:
@@ -233,7 +233,7 @@ def test_conductor_refines_before_tasks_and_reimport_resumes_same_feature(projec
     agent = RefiningAgent()
     identity = "issue:data-kinetic/carbon#12"
     rid, _outcomes = refine_intent(project, identity, agent="claude", invoke=agent)
-    assert agent.calls[:4] == ["dk.specify", "dk.clarify", "dk.plan", "dk.tasks"]
+    assert agent.calls[:4] == ["dk-specify", "dk-clarify", "dk-plan", "dk-tasks"]
     assert require_refinement(project, "009-intent")["mode"] == "pipeline"
     record = Ledger(project).load(rid)
     assert record["result"]["intent"]["id"] == identity
@@ -246,11 +246,11 @@ def test_conductor_refines_before_tasks_and_reimport_resumes_same_feature(projec
 
 def test_conductor_blocked_clarification_never_creates_tasks_or_success(project):
     imported(project)
-    agent = RefiningAgent(blocked="dk.clarify")
+    agent = RefiningAgent(blocked="dk-clarify")
     rid, _outcomes = refine_intent(
         project, "issue:data-kinetic/carbon#12", agent="claude", invoke=agent
     )
-    assert agent.calls == ["dk.specify", "dk.clarify"]
+    assert agent.calls == ["dk-specify", "dk-clarify"]
     assert Ledger(project).load(rid)["outcome"] == "blocked"
     assert not (project / ".dk/specs/009-intent/tasks.md").exists()
     with pytest.raises(RefinementRequired):
@@ -269,13 +269,13 @@ def test_conductor_cannot_refine_a_dependent_intent_before_its_prerequisite(proj
 
 def test_blocked_refinement_resume_retries_clarification_before_later_phases(project):
     imported(project)
-    first = RefiningAgent(blocked="dk.clarify")
+    first = RefiningAgent(blocked="dk-clarify")
     identity = "issue:data-kinetic/carbon#12"
     rid, _ = refine_intent(project, identity, agent="claude", invoke=first)
     resumed = RefiningAgent()
     next_rid, _ = refine_intent(project, identity, agent="claude", invoke=resumed)
     assert next_rid == rid
-    assert resumed.calls[:3] == ["dk.clarify", "dk.plan", "dk.tasks"]
+    assert resumed.calls[:3] == ["dk-clarify", "dk-plan", "dk-tasks"]
     assert Ledger(project).load(rid)["outcome"] == "done"
 
 

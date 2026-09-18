@@ -36,9 +36,9 @@ def test_contracts_cover_every_catalog_axis_and_default_to_unexercised():
 
 def test_verified_requires_retained_matching_bytes_and_all_contract_facets(tmp_path):
     ref = retained(tmp_path)
-    evidence = {"dk.plan": {"status": "verified", "evidence": [ref]}}
+    evidence = {"dk-plan": {"status": "verified", "evidence": [ref]}}
     data = inventory(TEMPLATES, evidence, evidence_root=tmp_path)
-    assert next(c for c in data["commands"] if c["name"] == "dk.plan")["status"] == "verified"
+    assert next(c for c in data["commands"] if c["name"] == "dk-plan")["status"] == "verified"
     assert data["counts"]["verified"] == 1
     (tmp_path / ref["path"]).write_text("changed after test")
     with pytest.raises(ValueError, match="hash differs"):
@@ -50,7 +50,7 @@ def test_verified_requires_retained_matching_bytes_and_all_contract_facets(tmp_p
     {"status": "verified", "evidence": []}, {"unknown": True},
 ])
 def test_invalid_evidence_rows_are_rejected(change):
-    with pytest.raises(ValueError): inventory(TEMPLATES, {"dk.plan": change})
+    with pytest.raises(ValueError): inventory(TEMPLATES, {"dk-plan": change})
 
 
 @pytest.mark.parametrize("change", [
@@ -62,7 +62,7 @@ def test_invalid_evidence_rows_are_rejected(change):
 def test_incomplete_or_malformed_verified_references_fail(tmp_path, change):
     ref = {**retained(tmp_path), **change}
     with pytest.raises(ValueError):
-        inventory(TEMPLATES, {"dk.plan": {"status": "verified", "evidence": [ref]}}, evidence_root=tmp_path)
+        inventory(TEMPLATES, {"dk-plan": {"status": "verified", "evidence": [ref]}}, evidence_root=tmp_path)
 
 
 def test_failed_evidence_is_not_reported_as_verified(tmp_path):
@@ -88,4 +88,4 @@ def test_evidence_symlink_cannot_escape_root(tmp_path):
     (root / "link.txt").symlink_to(tmp_path / ref["path"])
     ref["path"] = "link.txt"
     with pytest.raises(ValueError, match="within the evidence root"):
-        inventory(TEMPLATES, {"dk.plan": {"status": "verified", "evidence": [ref]}}, evidence_root=root)
+        inventory(TEMPLATES, {"dk-plan": {"status": "verified", "evidence": [ref]}}, evidence_root=root)

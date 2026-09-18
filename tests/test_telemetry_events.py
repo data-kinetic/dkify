@@ -38,7 +38,7 @@ from dkify.telemetry.outbox import Outbox, OutboxItem
 from dkify.telemetry.project import scrub_run
 
 CREATED = datetime(2026, 9, 6, 12, 0, 0, tzinfo=UTC)
-RUN_ID = "2026-09-06T12-00-00Z-dk.plan-a1b2c3"
+RUN_ID = "2026-09-06T12-00-00Z-dk-plan-a1b2c3"
 REMOTE_HASH = "sha256:" + "ab" * 32
 ORG_ID = "acme"
 ENDPOINT = "https://api.datakinetic.com"
@@ -76,7 +76,7 @@ def _final_run(**overrides) -> Run:
     now = utc_now()
     base = {
         "run_id": RUN_ID,
-        "command": "dk.plan",
+        "command": "dk-plan",
         "kind": "command",
         "parent_run_id": None,
         "agent": "goose",
@@ -351,7 +351,7 @@ def test_probe_answered_once_per_pass(tmp_path):
     decides the route's existence, and it does not change mid-pass."""
     _consented_config(tmp_path)
     outbox = Outbox(tmp_path)
-    for run_id in (RUN_ID, "2026-09-06T12-00-01Z-dk.plan-d4e5f6"):
+    for run_id in (RUN_ID, "2026-09-06T12-00-01Z-dk-plan-d4e5f6"):
         outbox.write(
             _item(run_id=run_id),
             scrub_run(_final_run(run_id=run_id)),

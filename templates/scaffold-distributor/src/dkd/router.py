@@ -256,7 +256,7 @@ def resolve_for_project(task: Task, config: DistributorConfig, repo_root) -> Rou
     if not path.exists():
         return static
     from dkify.routing import project_decision
-    decision = project_decision(repo_root, "dk.implement", task.description,
+    decision = project_decision(repo_root, "dk-implement", task.description,
         f"{task.feature} {task.task_id}", "dkd", task.model_marker,
         config.policy.budget_usd_per_run, default_alias=static.alias)
     return RouteDecision(task.task_id, decision.selected.alias, static.predicate,

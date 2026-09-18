@@ -1,0 +1,26 @@
+version: 1.0.0
+title: dk-status
+description: Mesh + distributor status brief — peer status, open handoffs, budget
+  and recent distributor runs. The same digest Claude receives at session start.
+parameters:
+- key: arguments
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Free-form arguments passed after the slash command.
+- key: dk_result_path
+  input_type: string
+  requirement: optional
+  default: ''
+  description: Absolute path of the dk.result.v1 JSON file this run must write.
+extensions:
+- type: builtin
+  name: developer
+  timeout: 300
+  bundled: true
+instructions: "Print the dk coordination brief for this project, then summarise it in two lines.\n\nRun both scripts from the project root. Each exits 0 and prints nothing when its feature is\nswitched off, so a silent run means \"nothing to report\", not a failure:\n\n```bash\nbash .dk/scripts/bash/mesh-status-brief.sh\nbash .dk/scripts/bash/distributor-status-brief.sh\n```\n\nThen state, in at most two sentences: any stale peer status or open handoff addressed to this\nproject, and the remaining distributor budget. If both were silent, say the mesh and distributor\nare off or have nothing outstanding \u2014 do not invent a digest.\n{% if dk_result_path %}\n---\n\n## Reporting back (required)\n\nWhen you have finished \u2014 whether you succeeded, were blocked, or stopped early \u2014 write a\nJSON file to exactly this path:\n\n    {% for c in dk_result_path %}{% if c == '\"' %}\"{% elif c == '\\' %}\\{% elif c == '\n' %}\n{% elif c == '\r' %}\r{% elif c == '\t' %}\t{% elif c == '\u0085' %}\u0085{% elif c == '\u2028' %}\u2028{% elif c == '\u2029' %}\u2029{% else %}{{ c }}{% endif %}{% endfor %}\n\nShape:\n\n```json\n{\n  \"schema\": \"dk.result.v1\",\n  \"run_id\": \"<the run id in your session name, if visible>\",\n  \"command\": \"<the command you ran, e.g. dk-plan>\",\n  \"ok\": true,\n  \"outcome\": \"done\",\n  \"summary\": \"one sentence on what changed\",\n  \"artifacts\": [{\"path\": \"relative/path.md\", \"action\": \"created\"}],\n  \"blockers\": [],\n  \"next_command\": null,\n  \"payload\": {}\n}\n```\n\n`outcome` is one of: done, blocked, gate_failed, timeout, agent_error, no_result.\nUse `blocked` with a populated `blockers` array if you could not finish \u2014 that is a\nreport, not a failure, and it is more useful than a partial `done`.\nList EVERY file you created or modified in `artifacts`, as paths relative to the project\nroot \u2014 the pipeline derives the feature directory and the next phase's arguments from\nthem. Write this file last, and write it even if the work did not go well: a run that\nreports nothing is indistinguishable from a run that crashed.\n{% endif %}\n"
+prompt: "{% for c in arguments %}{% if c == '\"' %}\"{% elif c == '\\' %}\\{% elif c == '\n' %}\n{% elif c == '\r' %}\r{% elif c == '\t' %}\t{% elif c == '\u0085' %}\u0085{% elif c == '\u2028' %}\u2028{% elif c == '\u2029' %}\u2029{% else %}{{ c }}{% endif %}{% endfor %}"
+activities:
+- 'message: Mesh + distributor status brief — peer status, open handoffs, budget and
+  recent distributor runs. The same digest Claude receives at session start.'
+- "Execute the supplied instructions with arguments: {% for c in arguments %}{% if c == '\"' %}\"{% elif c == '\\' %}\\{% elif c == '\n' %}\n{% elif c == '\r' %}\r{% elif c == '\t' %}\t{% elif c == '\u0085' %}\u0085{% elif c == '\u2028' %}\u2028{% elif c == '\u2029' %}\u2029{% else %}{{ c }}{% endif %}{% endfor %}"

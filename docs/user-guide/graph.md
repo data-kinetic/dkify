@@ -6,7 +6,7 @@
 
 ```bash
 dkify graph build          # rebuild .dk/graph/graph.json from the task files
-dkify graph waves          # safe parallel waves — the plan /dk.swarm executes
+dkify graph waves          # safe parallel waves — the plan /dk-swarm executes
 dkify graph render         # draw it (mermaid or dot)
 ```
 
@@ -60,7 +60,7 @@ answer from a stale graph.
 |---|---|
 | `build` | regenerate `.dk/graph/graph.json` |
 | `waves` | the safe parallel schedule — see below |
-| `cycles` | dependency cycles — **a real check**, where `dk.analyze` had prose review. A cycle means no topological order exists. |
+| `cycles` | dependency cycles — **a real check**, where `dk-analyze` had prose review. A cycle means no topological order exists. |
 | `blast-radius <path>` | every task that touches a file, and everything downstream of them. The question to ask **before starting work** — and the one nothing in the harness could answer before the graph existed. |
 | `critical-path` | the longest dependency chain — what actually sets the schedule. |
 | `orphans` | tasks with neither file nor dependency; see above. |
@@ -73,7 +73,7 @@ answer from a stale graph.
 dkify graph waves                # all features
 dkify graph waves --feature <n>  # one feature
 dkify graph waves --max 3        # cap tasks per wave
-dkify graph waves --json         # machine-readable, for CI or /dk.swarm
+dkify graph waves --json         # machine-readable, for CI or /dk-swarm
 dkify graph waves --strict       # refuse to answer from a stale graph
 ```
 
@@ -118,9 +118,9 @@ what produced it, and regeneration never clobbers a manual edit.
 ## Where it sits in the pipeline
 
 ```
-/dk.tasks  →  task rows with [needs:] + backtick paths
+/dk-tasks  →  task rows with [needs:] + backtick paths
 dkify graph build  →  .dk/graph/graph.json (edges declared + inferred)
-dkify graph waves  →  the schedule /dk.swarm executes
+dkify graph waves  →  the schedule /dk-swarm executes
 dkify graph blast-radius  →  "what breaks if I touch this file"
 ```
 

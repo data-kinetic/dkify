@@ -122,7 +122,7 @@ def test_a_pack_command_does_not_open_with_its_arguments(path):
 
 # ---------- progressive disclosure ----------
 #
-# `dk.debug` was 18KB and `dk.stage` 15KB, loaded in full on every invocation, most of it
+# `dk-debug` was 18KB and `dk-stage` 15KB, loaded in full on every invocation, most of it
 # procedure that matters for one branch of one mode. The spine says when to use the
 # command, what it promises, and the steps; the bundle carries the detail, read on demand.
 #
@@ -161,7 +161,7 @@ def test_every_reference_path_a_spine_names_exists(path):
 
 def test_the_split_commands_have_bundles():
     """The three that were worth splitting. If one loses its bundle, its spine is a stub."""
-    for name in ("dk.stage", "dk.debug", "dk.sweep"):
+    for name in ("dk-stage", "dk-debug", "dk-sweep"):
         bundle = load_reference(TEMPLATES / "commands", name)
         assert bundle, f"{name} has no reference bundle"
         assert all(f.endswith(".md") for f, _ in bundle)
@@ -169,7 +169,7 @@ def test_the_split_commands_have_bundles():
 
 def test_a_bundle_is_reachable_from_its_spine():
     """A reference file nothing points at is a file nobody reads."""
-    for name in ("dk.stage", "dk.debug", "dk.sweep"):
+    for name in ("dk-stage", "dk-debug", "dk-sweep"):
         body = _body(TEMPLATES / "commands" / f"{name}.md")
         named = {f for c, f in _REFERENCE_LINK.findall(body) if c == name}
         shipped = {f for f, _ in load_reference(TEMPLATES / "commands", name)}
@@ -179,4 +179,4 @@ def test_a_bundle_is_reachable_from_its_spine():
 
 
 def test_a_command_with_no_bundle_reports_an_empty_one():
-    assert load_reference(TEMPLATES / "commands", "dk.plan") == ()
+    assert load_reference(TEMPLATES / "commands", "dk-plan") == ()

@@ -13,7 +13,7 @@ set -euo pipefail
 # dkify splices between those markers precisely so that a note you wrote above or below
 # the block survives regeneration — and it refuses outright when it finds only one
 # marker, because a write that cannot locate its end would eat the file. This script had
-# neither guard, so running /dk.plan, /dk.constitution or /dk.tag destroyed the managed
+# neither guard, so running /dk-plan, /dk-constitution or /dk-tag destroyed the managed
 # block and any prose around it.
 #
 # Three smaller defects went with it:

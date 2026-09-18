@@ -131,8 +131,8 @@ def evaluate(root: Path, command: str, body: str, arguments: str, *, output_toke
     pin = re.search(r"\[model:([^\]]+)\]", arguments)
     signal = (arguments + " " + " ".join(paths)).lower()
     high_risk = bool(re.search(r"auth|credential|migration|rollback|payment|tenant|security|encrypt", signal))
-    complex_work = high_risk or command in {"dk.plan", "dk.analyze", "dk.specify", "dk.review"} or len(paths) > 5
-    kind = "docs" if "[docs]" in arguments else ("code" if command == "dk.implement" else command.removeprefix("dk."))
+    complex_work = high_risk or command in {"dk-plan", "dk-analyze", "dk-specify", "dk.review"} or len(paths) > 5
+    kind = "docs" if "[docs]" in arguments else ("code" if command == "dk-implement" else command.removeprefix("dk."))
     digest = hashlib.sha256(json.dumps([command, text, arguments, output_tokens, policy_fingerprint], ensure_ascii=False).encode()).hexdigest()
     if digest in _EVIDENCE_CACHE:
         _EVIDENCE_CACHE.move_to_end(digest)
@@ -284,7 +284,16 @@ def _history(root: Path, evidence: Evidence, candidates: list[Candidate], days: 
     if path.exists() and not (wal.exists() and wal.stat().st_size):
         try:
             with sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True) as con:
-                observations = [json.loads(row[0]) for row in con.execute("SELECT payload FROM runs WHERE ended_at IS NOT NULL")]
+                for row in con.execute(
+                    "SELECT payload, agent, model_alias, model_id, outcome, commit_sha, ended_at "
+                    "FROM runs WHERE ended_at IS NOT NULL"
+                ):
+                    detail = json.loads(row[0])
+                    detail.update(zip(
+                        ("agent", "model_alias", "model_id", "outcome", "commit_sha", "ended_at"),
+                        row[1:], strict=True,
+                    ))
+                    observations.append(detail)
         except (sqlite3.Error, ValueError):
             raise RoutingError("routing history cannot be read from the existing ledger") from None
     now = datetime.now(timezone.utc)

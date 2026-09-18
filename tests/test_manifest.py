@@ -14,7 +14,7 @@ from dkify.scaffold import manifest as mf
 
 
 def _entry(**kw) -> mf.Entry:
-    base = dict(sha256="a" * 64, cls="generated", source="templates/commands/dk.plan.md")
+    base = dict(sha256="a" * 64, cls="generated", source="templates/commands/dk-plan.md")
     base.update(kw)
     return mf.Entry(**base)
 
@@ -98,14 +98,14 @@ def test_tombstone_and_untombstone_are_idempotent(tmp_path):
 
 def test_round_trip_preserves_every_field(tmp_path):
     m = mf.Manifest(dkify_version="9.9.9", state="ok")
-    mf.record(m, ".claude/skills/dk.plan/SKILL.md", _entry(
+    mf.record(m, ".claude/skills/dk-plan/SKILL.md", _entry(
         source_sha256="b" * 64, owner="pack:cf", agent="claude", version="9.9.9",
     ))
     mf.save(tmp_path, m, dkify_version="9.9.9")
 
     back = mf.load(tmp_path)
     assert back.state == "ok"
-    e = back.entries[".claude/skills/dk.plan/SKILL.md"]
+    e = back.entries[".claude/skills/dk-plan/SKILL.md"]
     assert e.sha256 == "a" * 64
     assert e.source_sha256 == "b" * 64
     assert e.owner == "pack:cf"
@@ -279,8 +279,8 @@ def test_init_writes_a_manifest(tmp_path, monkeypatch):
 
     m = mf.load(tmp_path)
     assert m.state == "ok"
-    assert ".claude/skills/dk.plan/SKILL.md" in m.entries
-    assert mf.is_unmodified(m, tmp_path, ".claude/skills/dk.plan/SKILL.md")
+    assert ".claude/skills/dk-plan/SKILL.md" in m.entries
+    assert mf.is_unmodified(m, tmp_path, ".claude/skills/dk-plan/SKILL.md")
 
 
 def test_init_with_a_pack_keeps_the_packs_manifest_rows(tmp_path, monkeypatch):

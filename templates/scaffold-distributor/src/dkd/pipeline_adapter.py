@@ -47,7 +47,7 @@ class ProviderInvocation:
                 result = Result(run_id=rid, command=command, ok=True, outcome='done',
                                 payload={k:v for k,v in asdict(self.verdict).items()
                                          if k in ('score','approved','blockers','nits')}, channel='file')
-            elif command == 'dk.implement' or kwargs.get('body'):
+            elif command == 'dk-implement' or kwargs.get('body'):
                 prompt = assemble_user_prompt(kwargs.get("body") or self.task.description, repo_root=root,
                                               prior_attempts=self.prior_attempts)
                 prompt += ('\nDo not commit or tick tasks. Before the completion sentinel, write '

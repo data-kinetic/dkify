@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
-import os
+
 import pytest
 
 import yaml
@@ -13,7 +15,7 @@ from typer.testing import CliRunner
 from dkify.cli import app
 from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
-from dkify.agents.goose import GooseIntegration
+from dkify.agents.goose import GooseIntegration, _escaped_parameter
 
 runner = CliRunner()
 
@@ -67,29 +69,29 @@ def test_init_creates_recipe_files(tmp_path, monkeypatch):
 
 
 def test_init_renders_the_conductor_recipe(tmp_path, monkeypatch):
-    """FR-013. PR #49 shipped the dk.conductor template but the recipe was never rendered
-    on disk — `dkify check` flagged `.goose/recipes/dk.conductor.yaml` missing until the
+    """FR-013. PR #49 shipped the dk-conductor template but the recipe was never rendered
+    on disk — `dkify check` flagged `.goose/recipes/dk-conductor.yaml` missing until the
     scaffold pass caught up. `init --profile dev --ai goose` must ship it."""
     _init_with_goose(tmp_path, monkeypatch)
-    recipe = tmp_path / ".goose" / "recipes" / "dk.conductor.yaml"
-    assert recipe.is_file(), "dk.conductor recipe missing from a fresh goose init"
+    recipe = tmp_path / ".goose" / "recipes" / "dk-conductor.yaml"
+    assert recipe.is_file(), "dk-conductor recipe missing from a fresh goose init"
     recipe_yaml = yaml.safe_load(recipe.read_text())
-    assert recipe_yaml["title"] == "dk.conductor"
-    assert recipe_yaml["prompt"].startswith("{{ arguments | replace(")
+    assert recipe_yaml["title"] == "dk-conductor"
+    assert recipe_yaml["prompt"].startswith("{% for c in arguments %}")
 
 
 def test_init_recipes_are_valid_recipe_yaml(tmp_path, monkeypatch):
     _init_with_goose(tmp_path, monkeypatch)
     recipe = yaml.safe_load(
-        (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text()
+        (tmp_path / ".goose" / "recipes" / "dk-specify.yaml").read_text()
     )
     assert isinstance(recipe, dict)
     # Required goose recipe fields.
-    assert recipe["title"] == "dk.specify"
+    assert recipe["title"] == "dk-specify"
     assert recipe["description"]
     # At least one of instructions/prompt — we provide both.
     assert recipe["instructions"]
-    assert recipe["prompt"].startswith("{{ arguments | replace(")
+    assert recipe["prompt"].startswith("{% for c in arguments %}")
     # No leftover dk placeholder.
     assert "$ARGUMENTS" not in recipe["instructions"]
 
@@ -105,12 +107,12 @@ def test_a_recipe_instructs_the_agent_to_report_a_result(tmp_path, monkeypatch):
     """
     _init_with_goose(tmp_path, monkeypatch)
     recipe = yaml.safe_load(
-        (tmp_path / ".goose" / "recipes" / "dk.plan.yaml").read_text()
+        (tmp_path / ".goose" / "recipes" / "dk-plan.yaml").read_text()
     )
     keys = [p["key"] for p in recipe["parameters"]]
     assert "dk_result_path" in keys, f"recipe must declare the result-path parameter: {keys}"
     assert "Reporting back (required)" in recipe["instructions"]
-    assert "{{ dk_result_path | replace(" in recipe["instructions"]
+    assert "{% for c in dk_result_path %}" in recipe["instructions"]
     # The conditional guard means interactive runs (no dk_result_path) render nothing,
     # while headless runs get the full block on the substituted path.
     assert "{% if dk_result_path %}" in recipe["instructions"]
@@ -133,7 +135,7 @@ def test_init_writes_slash_commands_snippet(tmp_path, monkeypatch):
     # Strip the leading comment header before parsing.
     data = yaml.safe_load(text)
     commands = {c["command"] for c in data["slash_commands"]}
-    assert "dk.specify" in commands
+    assert "dk-specify" in commands
     # Each entry points at a real recipe file.
     for entry in data["slash_commands"]:
         assert entry["recipe_path"].endswith(".yaml")
@@ -157,8 +159,8 @@ def test_init_multi_agent_claude_and_goose(tmp_path, monkeypatch):
     )
     assert result.exit_code == 0, result.output
     # Both layouts exist independently; distinct context files (no clobber).
-    assert (tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md").is_file()
-    assert (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").is_file()
+    assert (tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md").is_file()
+    assert (tmp_path / ".goose" / "recipes" / "dk-specify.yaml").is_file()
     assert (tmp_path / "CLAUDE.md").is_file()
     assert (tmp_path / ".goosehints").is_file()
 
@@ -176,11 +178,11 @@ def test_check_passes_on_goose_project(tmp_path, monkeypatch):
 def test_upgrade_installs_missing_goose_recipes(tmp_path, monkeypatch):
     _init_with_goose(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").unlink()
+    (tmp_path / ".goose" / "recipes" / "dk-specify.yaml").unlink()
 
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").is_file()
+    assert (tmp_path / ".goose" / "recipes" / "dk-specify.yaml").is_file()
 
 
 def test_upgrade_writes_goose_extras_when_agent_added_post_init(tmp_path, monkeypatch):
@@ -208,7 +210,7 @@ def test_upgrade_writes_goose_extras_when_agent_added_post_init(tmp_path, monkey
 
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert (tmp_path / ".goose" / "recipes" / "dk.specify.yaml").is_file()
+    assert (tmp_path / ".goose" / "recipes" / "dk-specify.yaml").is_file()
     assert (tmp_path / ".goose" / "slash-commands.yaml").is_file()
 
 
@@ -218,15 +220,15 @@ def test_upgrade_writes_goose_extras_when_agent_added_post_init(tmp_path, monkey
 def test_goose_picks_up_distributor_commands_when_enabled(tmp_path, monkeypatch):
     _init_with_goose(tmp_path, monkeypatch, "--distributor", "on")
     recipes_dir = tmp_path / ".goose" / "recipes"
-    assert (recipes_dir / "dk.distribute.yaml").is_file()
-    assert (recipes_dir / "dk.allocate.yaml").is_file()
+    assert (recipes_dir / "dk-distribute.yaml").is_file()
+    assert (recipes_dir / "dk-allocate.yaml").is_file()
 
 
 def test_command_templates_use_standard_arguments_placeholder():
     """Regression guard: command templates must use the `$ARGUMENTS` placeholder,
     never raw `{{...}}` Jinja tokens. goose renders recipes whose `instructions`
     are Jinja-templated — an undefined `{{ FOO }}` makes `goose recipe validate`
-    fail with "Missing definitions for parameters" (caught dk.allocate/dk.distribute
+    fail with "Missing definitions for parameters" (caught dk-allocate/dk-distribute
     shipping `{{ARGS}}`). The only `{{ }}` goose should see is the one we inject
     for the `arguments` parameter during render."""
     from pathlib import Path
@@ -236,6 +238,38 @@ def test_command_templates_use_standard_arguments_placeholder():
         p.name for p in sorted(templates.glob("*.md")) if "{{" in p.read_text()
     ]
     assert not offenders, f"templates with raw Jinja tokens (use $ARGUMENTS): {offenders}"
+
+
+@pytest.mark.skipif(shutil.which("goose") is None, reason="goose CLI is not installed")
+def test_generated_auto_recipe_validates_and_renders_with_real_goose(tmp_path, monkeypatch):
+    """Keep generated MiniJinja filters aligned with the installed Goose parser."""
+    _init_with_goose(tmp_path, monkeypatch)
+    recipe = tmp_path / ".goose" / "recipes" / "dk-auto.yaml"
+
+    validated = subprocess.run(
+        ["goose", "recipe", "validate", str(recipe)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert validated.returncode == 0, validated.stderr or validated.stdout
+
+    rendered = subprocess.run(
+        [
+            "goose",
+            "run",
+            "--recipe",
+            str(recipe),
+            "--params",
+            'arguments=quote " and colon: remain data',
+            "--render-recipe",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rendered.returncode == 0, rendered.stderr or rendered.stdout
+    assert "quote" in rendered.stdout
 
 
 def test_a_recipe_declares_the_developer_extension(tmp_path, monkeypatch):
@@ -251,7 +285,7 @@ def test_a_recipe_declares_the_developer_extension(tmp_path, monkeypatch):
     _git_init(tmp_path)
     runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "goose", "--profile", "full", "--no-git"])
 
-    recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text())
+    recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk-specify.yaml").read_text())
     names = [e.get("name") for e in recipe.get("extensions") or []]
     assert "developer" in names, f"recipe declares no developer extension: {recipe.get('extensions')}"
 
@@ -276,14 +310,14 @@ def test_a_recipe_carries_activity_hints(tmp_path, monkeypatch):
     _git_init(tmp_path)
     runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "goose", "--profile", "full", "--no-git"])
 
-    recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk.specify.yaml").read_text())
+    recipe = yaml.safe_load((tmp_path / ".goose" / "recipes" / "dk-specify.yaml").read_text())
     activities = recipe.get("activities") or []
     assert any(a.startswith("message:") for a in activities)
     assert not any(a.startswith("/dk.") for a in activities)
 
 
 def test_activities_are_quoted_strings_not_bare_scalars(tmp_path, monkeypatch):
-    """Regression: activities[1] was emitted as a bare scalar `- /dk.specify {{ arguments }}`
+    """Regression: activities[1] was emitted as a bare scalar `- /dk-specify {{ arguments }}`
     (space + Jinja), which goose 1.47's recipe validator parses as an inline map and rejects
     with `activities[1]: invalid type: map, expected a string` — failing every `dkify auto`
     goose phase at load, before the model runs. The recipe must carry ACTIVITY hints as quoted
@@ -292,7 +326,7 @@ def test_activities_are_quoted_strings_not_bare_scalars(tmp_path, monkeypatch):
     _git_init(tmp_path)
     runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "goose", "--profile", "full", "--no-git"])
 
-    recipe_path = tmp_path / ".goose" / "recipes" / "dk.specify.yaml"
+    recipe_path = tmp_path / ".goose" / "recipes" / "dk-specify.yaml"
     raw = recipe_path.read_text()
     recipe = yaml.safe_load(raw)
     activities = recipe.get("activities") or []
@@ -303,12 +337,13 @@ def test_activities_are_quoted_strings_not_bare_scalars(tmp_path, monkeypatch):
         assert isinstance(a, str), f"activity is not a string: {a!r}"
 
     # It must round-trip exactly — no quoting was lost.
-    assert activities[1].startswith("Execute the supplied instructions with arguments: {{ arguments | replace("), activities
+    escaped_arguments = _escaped_parameter("arguments")
+    assert activities[1].startswith("Execute the supplied instructions with arguments: {% for c in arguments %}"), activities
     assert "message:" in activities[0], activities
 
     # And the rendered file must quote the second activity, so it is not a bare scalar.
-    # (An unquoted `- /dk.specify {{ arguments }}` is what the validator mis-reads.)
-    assert '- "Execute the supplied instructions with arguments: {{ arguments | replace(' in raw, raw
+    # (An unquoted `- /dk-specify {{ arguments }}` is what the validator mis-reads.)
+    assert '- "Execute the supplied instructions with arguments: ' + escaped_arguments + '"' in raw, raw
 
 
 @pytest.mark.parametrize('arguments', [
@@ -328,7 +363,7 @@ def test_actual_goose_render_preserves_arguments(tmp_path, arguments):
             pytest.fail('Required Goose render binary is missing')
         pytest.skip('Set DKIFY_GOOSE_RENDER_BINARY to Goose >=1.50.0')
     recipe = tmp_path / 'recipe.yaml'
-    recipe.write_text(GooseIntegration().render_command('dk.specify', 'Rendering test', '$ARGUMENTS\n'))
+    recipe.write_text(GooseIntegration().render_command('dk-specify', 'Rendering test', '$ARGUMENTS\n'))
     result = subprocess.run([binary, 'run', '--recipe', str(recipe), '--params', 'arguments=' + arguments,
                              '--render-recipe'], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
@@ -386,13 +421,13 @@ def test_actual_goose_dynamic_review_render_preserves_context_and_schema(tmp_pat
 
 def test_canonical_goose_invocation_preserves_installed_recipe(tmp_path):
     from dkify.runtime.invoke import build as build_invocation
-    canonical = tmp_path / '.dk/commands/dk.plan.md'
+    canonical = tmp_path / '.dk/commands/dk-plan.md'
     canonical.parent.mkdir(parents=True)
     canonical.write_text('Canonical body')
-    recipe = tmp_path / '.goose/recipes/dk.plan.yaml'
+    recipe = tmp_path / '.goose/recipes/dk-plan.yaml'
     recipe.parent.mkdir(parents=True)
     recipe.write_text('custom recipe extension configuration')
-    spec, argv, _ = build_invocation('goose', 'dk.plan', project_root=tmp_path)
+    spec, argv, _ = build_invocation('goose', 'dk-plan', project_root=tmp_path)
     assert not spec.body_override
     assert argv.argv[argv.argv.index('--recipe') + 1] == str(recipe)
     assert str(recipe) not in argv.prewrite
@@ -426,14 +461,14 @@ def test_actual_goose_dynamic_empty_arguments_reach_headless_provider(tmp_path, 
     server = ThreadingHTTPServer(('127.0.0.1', 0), Provider)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     if canonical:
-        command = tmp_path / '.dk/commands/dk.specify.md'
+        command = tmp_path / '.dk/commands/dk-specify.md'
         command.parent.mkdir(parents=True)
         command.write_text('Specify unique-task-context.')
-        recipe = tmp_path / '.goose/recipes/dk.specify.yaml'
+        recipe = tmp_path / '.goose/recipes/dk-specify.yaml'
         recipe.parent.mkdir(parents=True)
         recipe.write_text(GooseIntegration().render_command(
-            'dk.specify', 'Specify', 'Specify unique-task-context.'))
-        spec, argv, _ = build_invocation('goose', 'dk.specify', project_root=tmp_path)
+            'dk-specify', 'Specify', 'Specify unique-task-context.'))
+        spec, argv, _ = build_invocation('goose', 'dk-specify', project_root=tmp_path)
     else:
         spec, argv, _ = build_invocation('goose', 'dk.review', project_root=tmp_path,
                                        body='Review unique-task-context and report a verdict.', arguments='')

@@ -136,7 +136,7 @@ def test_init_registers_the_vendored_distributor_suite(tmp_path, monkeypatch):
 
 def test_init_registers_the_vendored_plane_suite(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
-    _init(proj, monkeypatch, "--plane")
+    _init(proj, monkeypatch, "--plane", "--plane-agent", "claude")
     assert (proj / ".dk" / "plane" / "tests").is_dir()
     assert "plane" in makefiles.registered_suites(proj)
 
@@ -192,7 +192,7 @@ def test_lint_suites_now_sees_an_unregistered_vendored_distributor(tmp_path, mon
 @needs_make
 def test_lint_suites_now_sees_an_unregistered_vendored_plane(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
-    _init(proj, monkeypatch, "--plane")
+    _init(proj, monkeypatch, "--plane", "--plane-agent", "claude")
     (proj / ".dk" / "make" / "plane.mk").unlink()
 
     r = _make(proj, "lint-suites")
@@ -204,7 +204,7 @@ def test_lint_suites_now_sees_an_unregistered_vendored_plane(tmp_path, monkeypat
 def test_lint_suites_passes_on_a_project_with_both_vendored_trees(tmp_path, monkeypatch):
     """The other half: widening the glob must not fail a project that is correctly wired."""
     proj = tmp_path / "proj"
-    _init(proj, monkeypatch, "--distributor", "on", "--plane")
+    _init(proj, monkeypatch, "--distributor", "on", "--plane", "--plane-agent", "claude")
     r = _make(proj, "lint-suites")
     assert r.returncode == 0, r.stdout + r.stderr
 
@@ -212,7 +212,7 @@ def test_lint_suites_passes_on_a_project_with_both_vendored_trees(tmp_path, monk
 @needs_make
 def test_the_vendored_suites_get_their_own_test_targets(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
-    _init(proj, monkeypatch, "--distributor", "on", "--plane")
+    _init(proj, monkeypatch, "--distributor", "on", "--plane", "--plane-agent", "claude")
     r = _make(proj, "-n", "test-distributor")
     assert r.returncode == 0, r.stderr
     assert ".dk/.venv/bin/python" in r.stdout, "one interpreter, the vendored trees included"

@@ -155,7 +155,7 @@ def command_body(text: str) -> str:
     Codex renderers wrap the body in a frontmatter block of their own. Without this, a
     template that declares itself produces a SKILL.md with two consecutive frontmatter
     blocks, the second of which renders as literal body text. That was a live defect in
-    `dk.stage` and `dk.mesh`, the only two templates that carried their own block.
+    `dk-stage` and `dk-mesh`, the only two templates that carried their own block.
 
     Core commands already arrive stripped, because the catalog splits them. This exists
     for the paths that do not go through the catalog — pack commands, `SHARED_SKILLS`,
@@ -165,7 +165,10 @@ def command_body(text: str) -> str:
     from dkify.commands import strip_frontmatter
 
     _, body = strip_frontmatter(text)
-    return body.lstrip("\n")
+    # Renderers add their own final newline. Normalizing here prevents a source
+    # template's trailing blank lines from becoming `git diff --check` errors in
+    # generated skills and command files.
+    return body.lstrip("\n").rstrip()
 
 
 class AgentIntegration(ABC):
@@ -208,6 +211,17 @@ class AgentIntegration(ABC):
     def render_command(self, command_name: str, description: str, body: str) -> str:
         """Render a canonical template into this agent's file format."""
 
+    def render_installed_command(self, command_name: str, description: str, body: str) -> str:
+        """Render an adapter-owned command, including its explicit launch agent."""
+        if command_name == "dk-auto":
+            body = body.replace("dkify auto run ", f"dkify auto run --agent {self.key} ")
+            body = body.replace("dkify auto resume ", f"dkify auto resume --agent {self.key} ")
+        if command_name == "dk-implement":
+            body = body.replace("dkify implement run ", f"dkify implement run --agent {self.key} ")
+        if command_name == "dk-swarm":
+            body = body.replace("dkify swarm run ", f"dkify swarm run --agent {self.key} ")
+        return self.render_command(command_name, description, body)
+
     @abstractmethod
     def context_file_path(self, project_root: Path) -> Path:
         """Path to the agent's context/instruction file (e.g., CLAUDE.md)."""
@@ -236,7 +250,7 @@ class AgentIntegration(ABC):
     # ------------------------------------------------------------------ runtime half
     #
     # Everything above renders files. Everything below RUNS one. The split is the point:
-    # `dk.swarm` hardcodes `claude -p --dangerously-skip-permissions --model sonnet` and
+    # `dk-swarm` hardcodes `claude -p --dangerously-skip-permissions --model sonnet` and
     # Carbon's speckit-runner hardcodes `goose run --recipe`, which are the same missing
     # method written twice, in two languages, in two repositories.
 
@@ -273,7 +287,7 @@ class AgentIntegration(ABC):
     def supports(self, spec: InvocationSpec) -> None:
         """Raise unless every constraint in `spec` can actually be honoured.
 
-        This is the honest gate. Today `dk.swarm` writes `--max-budget-usd 10` into a
+        This is the honest gate. Today `dk-swarm` writes `--max-budget-usd 10` into a
         GOOSE recipe — goose has no such flag, so the user reads a cap they do not have.
         A constraint that cannot be enforced is refused here and the caller decides
         whether to degrade deliberately or stop.

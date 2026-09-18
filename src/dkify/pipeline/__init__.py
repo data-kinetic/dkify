@@ -1,10 +1,10 @@
 """Running a declared sequence of commands, durably.
 
-`dk.auto` was a 12KB prompt with copies of five other command bodies inlined. Three
+`dk-auto` was a 12KB prompt with copies of five other command bodies inlined. Three
 defects came out of that one shape, and all three are structural rather than fixable in
 the prompt:
 
-  * A fix to `dk.plan.md` never reached it. There was one canonical body and `dk.auto`
+  * A fix to `dk-plan.md` never reached it. There was one canonical body and `dk-auto`
     was not reading it.
   * There was no point at which the run RETURNED from a phase, so there was nothing to
     checkpoint and nothing to resume from.

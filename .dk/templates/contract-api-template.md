@@ -1,7 +1,7 @@
 # API Contract: <Service Name>
 
 > Formal contract for a REST/JSON API. Drop into `.dk/specs/<feature>/contracts/`
-> and fill in. Generated or referenced by `/dk.plan`.
+> and fill in. Generated or referenced by `/dk-plan`.
 
 ## Purpose
 

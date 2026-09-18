@@ -9,7 +9,7 @@ def setup(monkeypatch):
     binding = {'repository_id': str(uuid4()), 'workspace_id': str(uuid4()), 'org_id': 'org_original',
                'api_base': 'https://api.datakinetic.com', 'profile': 'original'}
     monkeypatch.setattr(s, 'load_binding', lambda root: binding)
-    run = Run(run_id='run-test', command='dk.plan', started_at=utc_now(), ended_at=utc_now(), outcome='done')
+    run = Run(run_id='run-test', command='dk-plan', started_at=utc_now(), ended_at=utc_now(), outcome='done')
     return binding, run
 
 

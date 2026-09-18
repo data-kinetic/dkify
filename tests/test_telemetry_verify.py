@@ -58,7 +58,7 @@ def _real_run(**overrides) -> Run:
     now = utc_now()
     base = {
         "run_id": "2026-09-06T15-00-00Z-dk.verify-a1b2c3",
-        "command": "dk.implement",
+        "command": "dk-implement",
         "kind": "command",
         "parent_run_id": None,
         "agent": "goose",

@@ -17,7 +17,7 @@ FOUR CHANNELS, IN THIS ORDER, AND WHY
    five shapes, and they change between releases.
 
 3. THE SENTINEL LINE — degraded, and recorded as such.
-   `DK_RESULT_V1:{...}` on stdout. This is what `dk.swarm` does today as its ONLY
+   `DK_RESULT_V1:{...}` on stdout. This is what `dk-swarm` does today as its ONLY
    mechanism — grepping `SWARM_RESULT:` out of `/tmp/swarm-<name>.log`, then falling back
    to mining `git log`. Demoted here from sole mechanism to named fallback, and the run
    records `result_channel: "sentinel"` so a degradation is visible rather than assumed.
@@ -100,7 +100,7 @@ def is_active_blocker(b: object) -> bool:
     """True when this blocker is still in the way.
 
     A structured blocker is judged on its own `status` field, which is what the
-    `/dk.implement` skill tells agents to write (`**Status**: Active|Resolved`). A bare
+    `/dk-implement` skill tells agents to write (`**Status**: Active|Resolved`). A bare
     string carries no status and is treated as ACTIVE — an agent reporting prose is
     describing something it is stuck on, and reading that as "resolved" would silently
     change the meaning of every existing agent's report.
@@ -155,7 +155,7 @@ def _coerce(data: dict, *, run_id: str, command: str, channel: Channel) -> Resul
     outcome = str(data.get("outcome") or ("done" if ok else "no_result"))
     # An agent that says ok:true and then lists an ACTIVE blocker has contradicted itself;
     # the blocker is the more specific claim, so it wins. A blocker the agent RESOLVED is
-    # not a contradiction — it is the provenance the `/dk.implement` skill asks for, and
+    # not a contradiction — it is the provenance the `/dk-implement` skill asks for, and
     # the old non-emptiness test threw away verified work for reporting it (#58).
     raw = list(data.get("blockers") or [])
     blockers = [render_blocker(b) for b in raw]

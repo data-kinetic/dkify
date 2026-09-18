@@ -6,14 +6,14 @@ The parent run records the pipeline; each phase is a child run with `parent_run_
 So "where did this get to?" is a directory read, and `resume` is: look at the children,
 find the first phase with no successful record, and start there.
 
-That is the whole difference from what this replaces. The old `dk.auto` maintained "an
+That is the whole difference from what this replaces. The old `dk-auto` maintained "an
 in-memory JSON object throughout the run" and wrote it "at the very end", so a session
 that died at phase four had produced four phases of artifacts and zero record of having
 done so.
 
 GUARDS EXIST BECAUSE ONE PHASE IS NOT IDEMPOTENT.
 
-`dk.specify` runs `create-new-feature.sh`, which unconditionally increments the feature
+`dk-specify` runs `create-new-feature.sh`, which unconditionally increments the feature
 number and cuts a branch. The old prompt's protection was a sentence — "Run this script
 exactly once." — which a retry could not honour and a resume could not know about. Now
 `guard: feature_absent` is checked against the ledger, so the second run of a pipeline
@@ -30,7 +30,7 @@ from typing import Callable, Literal
 
 import yaml
 
-from dkify.ledger import Ledger, Run, make_run_id, utc_now
+from dkify.ledger import Ledger, Run, TokenUsage, make_run_id, utc_now
 from dkify.pipeline import gitops
 from dkify.pipeline.clarification import autonomous_body, detail, feature_file, project_memory, unresolved
 
@@ -41,6 +41,56 @@ OnFail = Literal["abort", "continue", "retry"]
 
 class PipelineError(RuntimeError):
     """The pipeline declaration itself is wrong."""
+
+
+_PHASE_ARTIFACT = {
+    "specify": "spec.md",
+    "clarify": "spec.md",
+    "plan": "plan.md",
+    "tasks": "tasks.md",
+    "graph": "graph.json",
+}
+
+
+def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
+                    reason: str, *, actor: str) -> str:
+    """Apply an audited operator verdict to one phase attempt and repair projections."""
+    allowed = {"done", "done_with_findings", "blocked", "no_result", "failed"}
+    if outcome not in allowed:
+        raise PipelineError(f"unsupported reconciliation outcome {outcome!r}")
+    if not reason.strip():
+        raise PipelineError("reconciliation requires a non-empty reason")
+    ledger = Ledger(project_root)
+    parent = ledger.load(run_id)
+    if parent is None or parent.get("command") not in ("dk-auto", "dk-auto"):
+        raise PipelineError(f"no dk-auto pipeline run {run_id}")
+    wanted = phase.removeprefix("dk.").removeprefix("dk-")
+    attempts = []
+    for row in ledger.children(run_id):
+        command = str(row.get("command") or "")
+        if command.removeprefix("dk.").removeprefix("dk-") == wanted:
+            attempts.append(ledger.load(row["run_id"]) or row)
+    if not attempts:
+        raise PipelineError(f"run {run_id} has no {phase} attempt")
+    record = attempts[-1]
+    if outcome in ("done", "done_with_findings") and wanted in _PHASE_ARTIFACT:
+        paths = [*(record.get("files_touched") or []),
+                 *((record.get("result") or {}).get("artifacts") or [])]
+        expected = _PHASE_ARTIFACT[wanted]
+        if not any(Path(project_root, path).is_file() and Path(path).name == expected for path in paths):
+            raise PipelineError(f"cannot reconcile {phase} as {outcome}: required {expected} is absent")
+    stamp = utc_now().isoformat()
+    result = dict(record.get("result") or {})
+    result.setdefault("reconciliations", []).append({
+        "actor": actor, "at": stamp, "reason": reason, "outcome": outcome,
+    })
+    record["result"] = result
+    record["outcome"] = outcome
+    record["ended_at"] = record.get("ended_at") or stamp
+    from dkify.store.runs import upsert_payload
+    upsert_payload(project_root, record, source="reconcile")
+    ledger.repair_projections(apply=True)
+    return str(record["run_id"])
 
 
 @dataclass(frozen=True)
@@ -65,7 +115,7 @@ class Pipeline:
 class PhaseOutcome:
     phase: Phase
     run_id: str | None
-    status: Literal["done", "failed", "skipped", "blocked"]
+    status: Literal["done", "done_with_findings", "failed", "skipped", "blocked"]
     detail: str = ""
     model: str = ""
 
@@ -120,13 +170,16 @@ def _feature_from(ledger: Ledger, parent_run_id: str) -> str | None:
     """
     for row in ledger.children(parent_run_id):
         record = ledger.load(row["run_id"]) or {}
-        if record.get("outcome") != "done" or record.get("dry_run"):
+        if record.get("dry_run"):
             continue
+        result = record.get("result") or {}
+        payload = result.get("payload") or {}
+        if isinstance(payload, dict) and payload.get("feature"):
+            return str(payload["feature"])
         for path in record.get("files_touched") or []:
             m = _FEATURE_DIR_RE.search(str(path))
             if m:
                 return m.group("name")
-        result = record.get("result") or {}
         for path in result.get("artifacts") or []:
             m = _FEATURE_DIR_RE.search(str(path))
             if m:
@@ -136,15 +189,17 @@ def _feature_from(ledger: Ledger, parent_run_id: str) -> str | None:
 
 def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
     """Commands that already finished successfully under this pipeline run."""
+    from dkify.commands import canonical_name
     latest = {}
     for row in ledger.children(parent_run_id):
         if not row.get("dry_run"):
-            latest[row.get("command")] = row
-    out = {command for command, row in latest.items() if row.get("outcome") == "done"}
+            latest[canonical_name(str(row.get("command") or ""))] = row
+    out = {command for command, row in latest.items()
+           if row.get("outcome") in ("done", "done_with_findings")}
     if unresolved(ledger, parent_run_id):
-        out.discard("dk.clarify")
+        out.discard("dk-clarify")
         # Later artifacts do not authorize skipping past an unresolved predecessor.
-        out.difference_update({"dk.plan", "dk.tasks", "dk.graph", "dk.analyze"})
+        out.difference_update({"dk-plan", "dk-tasks", "dk-graph", "dk-analyze"})
     return out
 
 
@@ -165,7 +220,7 @@ _ARTIFACT_COMMIT_AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
 def _commit_pipeline_artifacts(project_root: Path) -> None:
     """Commit untracked/changed pipeline artifacts after a phase completes.
 
-    A phase (dk.specify/clarify/plan/tasks/graph) writes load-bearing planning output —
+    A phase (dk-specify/clarify/plan/tasks/graph) writes load-bearing planning output —
     spec.md, plan.md, tasks.md, graph.json, decisions.md, memory context — that nothing
     else in the pipeline commits. Committing them here means a later red task's rollback
     (which is intentionally scoped to the task's own files) can never be the thing that
@@ -174,7 +229,7 @@ def _commit_pipeline_artifacts(project_root: Path) -> None:
     try:
         gitops.commit(
             project_root,
-            "dk.auto: checkpoint pipeline artifacts after phase\n\n"
+            "dk-auto: checkpoint pipeline artifacts after phase\n\n"
             "BUY THE TICKET. TAKE THE RIDE.\n\n"
             f"Co-Authored-By: Dkify <dkify@datakinetic.com>",
             author=_ARTIFACT_COMMIT_AUTHOR,
@@ -210,6 +265,11 @@ def run_pipeline(
 
     invoke = invoke or run_headless
     pipeline = load_pipeline(project_root)
+
+    # Planning is a pure query. It allocates no identity and creates no durable state.
+    if dry_run:
+        return "", [PhaseOutcome(phase, None, "skipped", "dry run") for phase in pipeline.phases]
+
     ledger = Ledger(project_root)
 
     saved = None
@@ -217,8 +277,9 @@ def run_pipeline(
         record = ledger.load(resume_run_id)
         if record is None:
             raise PipelineError(f"no run {resume_run_id} in {ledger.root}")
-        if record.get("command") != "dk.auto":
-            raise PipelineError("Only dk.auto runs can be resumed as a pipeline")
+        from dkify.commands import canonical_name
+        if canonical_name(str(record.get("command") or "")) != "dk-auto":
+            raise PipelineError("Only dk-auto runs can be resumed as a pipeline")
         parent_id = resume_run_id
         input_path = ledger.run_dir(parent_id) / "pipeline-input.json"
         if input_path.exists():
@@ -234,16 +295,16 @@ def run_pipeline(
         if model is None:
             model = (saved or {}).get("model") or record.get("model_alias")
     else:
-        parent_id = make_run_id("dk.auto", agent)
+        parent_id = make_run_id("dk-auto", agent)
         parent = Run(
             run_id=parent_id,
-            command="dk.auto",
+            command="dk-auto",
             kind="command",
             agent=agent,
             model_alias=model,
             budget_usd=budget_usd,
             started_at=utc_now(),
-            dry_run=dry_run,
+            dry_run=False,
         )
         ledger.save(parent)
         already = set()
@@ -281,8 +342,8 @@ def run_pipeline(
             outcomes.append(PhaseOutcome(phase, None, "skipped", f"feature {feature} already exists"))
             continue
 
-        if phase.command == "dk.specify" and resume_run_id and not feature:
-            uncertain = any(r.get("command") == "dk.specify" and not r.get("dry_run")
+        if phase.command == "dk-specify" and resume_run_id and not feature:
+            uncertain = any(r.get("command") == "dk-specify" and not r.get("dry_run")
                             for r in ledger.children(parent_id))
             before = (saved or {}).get("before_specify")
             if uncertain and (before is None or before != snapshot):
@@ -294,22 +355,18 @@ def run_pipeline(
         if on_phase:
             on_phase(phase, "start")
 
-        if dry_run:
-            outcomes.append(PhaseOutcome(phase, None, "skipped", "dry run"))
-            continue
-
-        arguments = phase.arguments or (brief if phase.command == "dk.specify" else (feature or ""))
-        if resume_run_id and phase.command == "dk.specify" and not arguments.strip():
+        arguments = phase.arguments or (brief if phase.command == "dk-specify" else (feature or ""))
+        if resume_run_id and phase.command == "dk-specify" and not arguments.strip():
             raise PipelineError(
                 "This run has no retained specify brief. Resume with --brief <original brief or file>; "
                 "inspect and preserve any existing feature branch before retrying."
             )
 
-        pending = unresolved(ledger, parent_id) if phase.command == "dk.clarify" else None
+        pending = unresolved(ledger, parent_id) if phase.command == "dk-clarify" else None
         spec_path = feature_file(project_root, feature, "spec.md")
         before_spec = spec_path.read_bytes() if spec_path and spec_path.exists() else None
         invoke_context = {}
-        if phase.command == "dk.clarify":
+        if phase.command == "dk-clarify":
             invoke_context["body"] = autonomous_body(project_root, pending, answer)
 
         attempts = phase.max_retries + 1 if phase.on_fail == "retry" else 1
@@ -336,7 +393,7 @@ def run_pipeline(
                     run = Run(run_id=make_run_id(phase.command, agent), command=phase.command,
                               parent_run_id=parent_id, agent=agent, outcome="blocked",
                               started_at=utc_now(), ended_at=utc_now(), blockers=[str(exc)],
-                              result={"outcome": "blocked", "summary": "Phase preflight refused; no agent process started."})
+                              result={"reported_outcome": "blocked", "summary": "Phase preflight refused; no agent process started."})
                     ledger.save(run)
                 if pending and run.outcome == "done":
                     payload = getattr(getattr(completed, "result", None), "payload", None) or run.result.get("payload") or {}
@@ -346,7 +403,7 @@ def run_pipeline(
                             and isinstance(payload.get("resolved_blockers"), list)
                             and pending["run_id"] in payload["resolved_blockers"] and changed):
                         run.outcome = "blocked"
-                        run.result["outcome"] = "blocked"
+                        run.result["reported_outcome"] = "blocked"
                         run.blockers = ["Prior clarification boundary remains unresolved: " + detail(pending)]
                         run.result["summary"] = "Recovery requires a recorded answer and changed spec, not a zero-question review."
                         ledger.save(run)
@@ -355,15 +412,27 @@ def run_pipeline(
                         # model cannot supply this top-level validation through payload.
                         run.result["clarification_validation"] = {"resolved_run_id": pending["run_id"]}
                         ledger.save(run)
-                if run.outcome in ("done", "blocked"):
-                    outcome = PhaseOutcome(phase, run.run_id, "done" if run.outcome == "done" else "blocked",
+                if run.outcome in ("done", "done_with_findings", "blocked"):
+                    status = run.outcome if run.outcome != "blocked" else "blocked"
+                    findings = ((run.result or {}).get("payload") or {}).get("findings") or []
+                    severities = {str(item.get("severity", "")).lower() for item in findings if isinstance(item, dict)}
+                    if run.outcome == "done" and phase.loop_until == "no_high" and findings:
+                        if severities & {"critical", "high"}:
+                            status = "blocked" if _loop + 1 >= loops else "failed"
+                            run.outcome = "blocked" if status == "blocked" else "done_with_findings"
+                        else:
+                            status = "done_with_findings"
+                            run.outcome = "done_with_findings"
+                        ledger.save(run)
+                    outcome = PhaseOutcome(phase, run.run_id, status,
                                            detail(run.to_dict()), run.model_id or run.model_alias or "")
-                    break
+                    if status != "failed":
+                        break
                 outcome = PhaseOutcome(
                     phase, run.run_id, "failed",
                     run.error or run.outcome,
                 )
-                if phase.command == "dk.specify" and (
+                if phase.command == "dk-specify" and (
                     gitops.current_branch(project_root) != snapshot["branch"]
                     or sorted(p.name for p in (project_root / ".dk/specs").glob("*") if p.is_dir())
                     != snapshot["features"]
@@ -373,7 +442,7 @@ def run_pipeline(
                     break
                 if attempt + 1 < attempts:
                     continue
-            if outcome and outcome.status in ("done", "blocked"):
+            if outcome and outcome.status in ("done", "done_with_findings", "blocked"):
                 break
 
         assert outcome is not None
@@ -382,14 +451,14 @@ def run_pipeline(
             on_phase(phase, outcome.status)
 
         # SEV-1 guard: commit the pipeline artifacts a phase produced (specs/graph/memory)
-        # so a later red-gate rollback's scoped clean can never destroy them. dk.auto
+        # so a later red-gate rollback's scoped clean can never destroy them. dk-auto
         # phases generate load-bearing planning output that nothing else commits; without
         # this, a fixture-deleted tree (git clean) lost feature 002's entire spec/plan.
 
         if feature is None:
             feature = _feature_from(ledger, parent_id)
 
-        if phase.command == "dk.tasks" and outcome.status == "done":
+        if phase.command == "dk-tasks" and outcome.status == "done":
             from dkify.pipeline.refinement import certify_refinement, RefinementRequired
             try:
                 if not feature:
@@ -399,18 +468,18 @@ def run_pipeline(
                 outcome.status = "blocked"
                 outcome.detail = str(exc)
                 run.outcome = "blocked"
-                run.result["outcome"] = "blocked"
+                run.result["reported_outcome"] = "blocked"
                 run.blockers = [str(exc)]
 
         memory_paths = project_memory(project_root, feature, parent_id, phase.command, run.run_id,
-                       outcome.status, detail(unresolved(ledger, parent_id)) if phase.command == "dk.clarify" and outcome.status == "blocked" else outcome.detail,
+                       outcome.status, detail(unresolved(ledger, parent_id)) if phase.command == "dk-clarify" and outcome.status == "blocked" else outcome.detail,
                        pending["run_id"] if pending and outcome.status == "done" else None)
         run.files_touched = list(dict.fromkeys([*run.files_touched, *memory_paths]))
         run.result["artifacts"] = list(dict.fromkeys([*(run.result.get("artifacts") or []), *memory_paths]))
         ledger.save(run)
-        if outcome.status == "done":
+        if outcome.status in ("done", "done_with_findings"):
             _commit_pipeline_artifacts(project_root)
-        if pending and outcome.status == "done":
+        if pending and outcome.status in ("done", "done_with_findings"):
             retained.pop("clarification_answer", None)
             _atomic_write(input_path, json.dumps(retained))
             answer = ""
@@ -418,12 +487,21 @@ def run_pipeline(
         if outcome.status == "blocked" or (outcome.status == "failed" and phase.on_fail == "abort"):
             break
 
+    # Certification is a real final phase because graph/analyze may have repaired the
+    # artifacts after the first tasks-time certificate.
+    if feature and all(o.status in ("done", "done_with_findings", "skipped") for o in outcomes):
+        from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+        try:
+            certify_refinement(project_root, feature, parent_run_id=parent_id)
+        except RefinementRequired as exc:
+            outcomes.append(PhaseOutcome(Phase("dk-refinement-certify"), None, "blocked", str(exc)))
+
     # Close the parent. Written last AND at start, so a killed pipeline still has a row
     # saying what was attempted.
     parent_record = ledger.load(parent_id) or {}
     parent = Run(
         run_id=parent_id,
-        command="dk.auto",
+        command="dk-auto",
         kind="command",
         agent=agent,
         model_alias=model,
@@ -431,13 +509,34 @@ def run_pipeline(
         feature=feature,
         started_at=utc_now() if not parent_record.get("started_at") else None,
         ended_at=utc_now(),
-        dry_run=dry_run,
-        outcome="done" if all(o.status in ("done", "skipped") for o in outcomes) else "blocked",
+        dry_run=False,
+        outcome=("done_with_findings" if any(o.status == "done_with_findings" for o in outcomes)
+                 and all(o.status in ("done", "done_with_findings", "skipped") for o in outcomes)
+                 else "done" if all(o.status in ("done", "skipped") for o in outcomes)
+                 else "blocked"),
         blockers=[o.detail or f"{o.phase.command}: {o.status}" for o in outcomes if o.status in ("failed", "blocked")],
         result={**(parent_record.get("result") or {}), "phases": [
             {"command": o.phase.command, "run_id": o.run_id, "status": o.status, "detail": o.detail, "model": o.model}
             for o in outcomes]},
     )
+    children = [ledger.load(row["run_id"]) or row for row in ledger.children(parent_id)]
+    parent.turns = sum(int(child.get("turns") or 0) for child in children) or None
+    parent.cost_estimate_usd = sum(float(child.get("cost_estimate_usd") or 0) for child in children) or None
+    parent.cost_actual_usd = sum(float(child.get("cost_actual_usd") or 0) for child in children) or None
+    token_fields = ("prompt", "completion", "thinking")
+    token_totals = {
+        key: sum(int((child.get("tokens") or {}).get(key) or 0) for child in children)
+        for key in token_fields
+    }
+    if any(token_totals.values()):
+        parent.tokens = TokenUsage(**token_totals)
+    parent.files_touched = list(dict.fromkeys(
+        path for child in children for path in child.get("files_touched") or []
+    ))
+    parent.result["artifacts"] = list(dict.fromkeys(
+        path for child in children
+        for path in ((child.get("result") or {}).get("artifacts") or [])
+    ))
     if parent_record.get("started_at"):
         from datetime import datetime
 

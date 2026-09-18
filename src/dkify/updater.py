@@ -258,6 +258,15 @@ def _rollback():
             raise UpdateError("No managed update to roll back")
         previous = state.get("previous")
         launcher = Path(state["launcher"])
+        managed = home() / "current/bin/dkify"
+        if launcher.exists() or launcher.is_symlink():
+            try:
+                if launcher.resolve() != managed.resolve():
+                    raise UpdateError(
+                        "Launcher ownership changed outside dkify; rollback refuses to adopt or overwrite it"
+                    )
+            except OSError as exc:
+                raise UpdateError("Launcher ownership cannot be verified") from exc
         if previous:
             environment = Path(previous["environment"])
             if not (environment / "bin/dkify").exists():

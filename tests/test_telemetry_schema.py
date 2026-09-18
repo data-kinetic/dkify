@@ -47,8 +47,8 @@ def _real_run(**overrides) -> Run:
     credential = "sk-ant-mf3k9x2m-AbCdEf1234567890AbCdEf1234567890AbCdEf"
     now = utc_now()
     base = {
-        "run_id": "2026-09-05T10-00-00Z-dk.plan-abc123",
-        "command": "dk.plan",
+        "run_id": "2026-09-05T10-00-00Z-dk-plan-abc123",
+        "command": "dk-plan",
         "kind": "command",
         "parent_run_id": None,
         "agent": "goose",

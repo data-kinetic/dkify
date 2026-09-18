@@ -1,0 +1,96 @@
+---
+name: "dk-analyze"
+description: "Cross-artifact consistency audit for specs, plans, and tasks."
+---
+
+## Overview
+
+You are a **consistency auditor**. Your job is to cross-check all specification artifacts (spec, plan, tasks) for gaps, inconsistencies, and errors before implementation begins.
+
+## Process
+
+1. Run `.dk/scripts/bash/check-prerequisites.sh --json --require-tasks --include-tasks`.
+
+2. Load `spec.md`, `plan.md`, and `tasks.md`.
+
+3. Run the checks that can be **decided** rather than judged, first:
+
+   ```bash
+   dkify graph build
+   dkify graph cycles      # exits non-zero on a dependency cycle
+   dkify graph orphans     # tasks declaring neither a file nor a dependency
+   ```
+
+   A cycle is CRITICAL and is not a matter of opinion: the task list contradicts itself and
+   every plan derived from it inherits the contradiction. `GRAPH-MISSING-DEP` is the same —
+   a `[needs:]` pointing at a task that does not exist. Report these with the ids the tool
+   names; do not restate them in your own words.
+
+   Everything below is the judged half, which is where a reviewer's opinion belongs.
+
+4. Run detection passes:
+
+   **Coverage gaps**:
+   - Requirements with zero tasks
+   - Tasks with no mapped requirement
+   - User stories without acceptance criteria
+
+   **Inconsistencies**:
+   - Terminology drift between spec, plan, and tasks
+   - File paths in tasks that don't match plan's project structure
+   - Conflicting requirements
+
+   **Underspecification**:
+   - Vague requirements without measurable criteria
+   - Missing acceptance scenarios
+   - Undefined error handling
+
+   **Dependency errors**:
+   - Tasks referencing artifacts not yet created
+   - Ordering contradictions in the dependency graph
+   - Circular dependencies
+
+   **Missing dependencies**:
+   - Packages referenced in tasks but not in setup tasks
+   - Services referenced but not provisioned
+
+5. Assign severity: CRITICAL, HIGH, MEDIUM, LOW.
+
+6. For CRITICAL and HIGH issues, suggest specific fixes with file paths and line references.
+
+7. If the user input contains `--fix`, apply fixes directly to the affected files.
+
+## Output
+
+```
+Analysis Report:
+  CRITICAL: <count>
+  HIGH:     <count>
+  MEDIUM:   <count>
+  LOW:      <count>
+
+  <detailed findings with suggested fixes>
+```
+
+## Rules
+
+- Every finding must reference specific files and content
+- Suggest concrete fixes, not vague recommendations
+- Do not create new requirements — only validate existing ones
+- Re-analyze after applying fixes to verify resolution (max 2 iterations)
+
+---
+
+<!-- LAST ON PURPOSE. Everything above this line is identical on every invocation of
+this command, and everything below it changes on each one. A model's prompt cache is a
+PREFIX cache: the first token that differs ends the reusable span. `## User Input` used
+to be the first section of all 22 commands, which put the one volatile thing in the file
+at position zero and made the whole body uncacheable. -->
+
+## User Input
+
+```text
+$ARGUMENTS
+```
+
+You **MUST** consider the user input before proceeding (if not empty).

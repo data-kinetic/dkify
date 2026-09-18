@@ -1,7 +1,7 @@
 # The autonomous pipeline — what `dkify auto run` walks.
 #
-# This file exists because `dk.auto` used to be a single 12KB prompt with copies of five
-# other command bodies inlined into it. A fix to `dk.plan.md` never reached it, and there
+# This file exists because `dk-auto` used to be a single 12KB prompt with copies of five
+# other command bodies inlined into it. A fix to `dk-plan.md` never reached it, and there
 # was no point at which the run "returned" from a phase — so there was no checkpoint, no
 # resume, and an audit trail held in memory until the very last step.
 #
@@ -23,27 +23,27 @@
 version: 1
 
 phases:
-  - command: dk.specify
+  - command: dk-specify
     on_fail: abort
     guard: feature_absent
     # Not idempotent: it creates a numbered feature dir and a branch.
     idempotent: false
 
-  - command: dk.clarify
+  - command: dk-clarify
     on_fail: continue
 
-  - command: dk.plan
+  - command: dk-plan
     on_fail: retry
     max_retries: 1
 
-  - command: dk.tasks
+  - command: dk-tasks
     on_fail: abort
 
-  - command: dk.graph
+  - command: dk-graph
     on_fail: continue
     arguments: build
 
-  - command: dk.analyze
+  - command: dk-analyze
     on_fail: continue
-    loop_until: no_critical
+    loop_until: no_high
     max_loops: 2

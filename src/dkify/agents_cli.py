@@ -2,7 +2,7 @@
 
 `dkify check` answers "was this scaffolded correctly?" and `dkify doctor` answers "will
 it run on this machine?". Neither answers "can I drive this agent headlessly, and with
-what?", which is the question `dk.swarm` and `dk.auto` need settled before they bet a
+what?", which is the question `dk-swarm` and `dk-auto` need settled before they bet a
 budget on an agent.
 """
 
@@ -84,7 +84,7 @@ def cmd_list() -> None:
 @agents_app.command("plan")
 def cmd_plan(
     agent: str = typer.Argument(..., help="Which agent."),
-    command: str = typer.Argument(..., help="Which dk command, e.g. dk.plan."),
+    command: str = typer.Argument(..., help="Which dk command, e.g. dk-plan."),
     arguments: str = typer.Option("", "--arguments", "-a"),
     model: str = typer.Option(None, "--model", "-m", help="A dkify alias from .dk/models.yaml."),
     budget: float = typer.Option(None, "--budget", help="USD ceiling for this run."),
@@ -167,7 +167,7 @@ def cmd_conformance(
 
         if caps.headless:
             try:
-                _spec, argv, _run = build(key, "dk.plan", project_root=project_root, model="impl-mid")
+                _spec, argv, _run = build(key, "dk-plan", project_root=project_root, model="impl-mid")
                 if not argv.argv:
                     problems.append("headless_invoke produced an empty argv")
                 elif argv.argv[0] != it.cli_binary:
@@ -178,7 +178,7 @@ def cmd_conformance(
                 problems.append(f"headless_invoke raised {type(exc).__name__}: {exc}")
         else:
             try:
-                build(key, "dk.plan", project_root=project_root)
+                build(key, "dk-plan", project_root=project_root)
                 problems.append("is not headless but headless_invoke did not refuse")
             except UnsupportedInvocation:
                 pass

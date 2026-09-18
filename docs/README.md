@@ -49,8 +49,8 @@ project-root **`index.html`** — open it in a browser, or read on.
 dkify init myproject --ai claude,codex --profile dev
 ```
 
-Then, in your agent: `/dk.constitution`, `/dk.specify brief.md`, `/dk.plan`, `/dk.tasks`,
-`/dk.implement`.
+Then, in your agent: `/dk-constitution`, `/dk-specify brief.md`, `/dk-plan`, `/dk-tasks`,
+`/dk-implement`.
 
 ## The shape of it
 

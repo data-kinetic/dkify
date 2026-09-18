@@ -137,7 +137,7 @@ def tasks(project_root: Path, feature: str | None = None,
 
     path = Path(project_root) / SPECS_REL / name / "tasks.md"
     if not path.is_file():
-        return {"feature": name, "tasks": [], "warning": "no tasks.md — run /dk.tasks"}
+        return {"feature": name, "tasks": [], "warning": "no tasks.md — run /dk-tasks"}
 
     nodes, edges, diags = parse_tasks(path.read_text(), feature=name)
     by_id: dict[str, dict[str, Any]] = {}

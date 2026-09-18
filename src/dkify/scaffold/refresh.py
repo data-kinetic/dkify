@@ -323,7 +323,7 @@ def _record(m: mf.Manifest, art: Artifact, sha: str | None, version: str) -> Non
 # until profiles existed that could not happen: the plan was the whole surface, always.
 #
 # A profile change makes it happen on purpose. `dkify profile set minimal` drops eleven
-# commands, and leaving their rendered files behind means an agent keeps a `/dk.swarm` that
+# commands, and leaving their rendered files behind means an agent keeps a `/dk-swarm` that
 # the project no longer claims to have — while deleting them unconditionally would throw away
 # a file somebody edited, which is the one thing this module exists to prevent.
 #

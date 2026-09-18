@@ -55,7 +55,7 @@ def relocate(value: str, project_root: Path) -> str | None:
         return None
     project_root = project_root.resolve()
 
-    # Longest tail first: `.goose/recipes/dk.plan.yaml` should win over `dk.plan.yaml`, which
+    # Longest tail first: `.goose/recipes/dk-plan.yaml` should win over `dk-plan.yaml`, which
     # might coincidentally exist somewhere shallower.
     for start in range(len(parts)):
         candidate = project_root.joinpath(*parts[start:])

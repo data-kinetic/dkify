@@ -10,7 +10,7 @@ What the API allows (confirmed against the official plane-sdk + live):
 
 What the API CANNOT write: the Overview rich-text body (`description_html` is read-only
 on projects — it is a collaborative editor doc). That is filled separately via browser
-automation (see the dk.plane `overview` skill mode); this module never attempts it.
+automation (see the dk-plane `overview` skill mode); this module never attempts it.
 
 Idempotent: milestones/pages are stamped external_source="dkplane" + a stable
 external_id, so re-running is a no-op. Pages with a matching external_id are replaced;

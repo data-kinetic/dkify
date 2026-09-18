@@ -34,7 +34,7 @@ def test_migrate_on_empty_dir(tmp_path):
 def test_ledger_save_is_sqlite_source_of_truth(tmp_path):
     run = Run(
         run_id="r1",
-        command="dk.implement",
+        command="dk-implement",
         kind="task",
         feature="feat",
         task_id="T001",
@@ -57,7 +57,7 @@ def test_errors_and_remaining_from_tasks_and_runs(tmp_path):
     )
     failed = Run(
         run_id="r-fail",
-        command="dk.implement",
+        command="dk-implement",
         kind="task",
         feature="feat",
         task_id="T001",
@@ -122,7 +122,7 @@ def test_http_redacts_secrets_in_errors(tmp_path):
     secret = "sk-" + ("a" * 24)
     failed = Run(
         run_id="r-secret",
-        command="dk.implement",
+        command="dk-implement",
         kind="task",
         feature="feat",
         task_id="T001",

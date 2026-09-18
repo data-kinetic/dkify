@@ -4,7 +4,7 @@
 > significant bug. Pair with `fix.md` once the fix lands.
 
 **Severity**: `Critical | High | Medium | Low`
-**Discovered**: YYYY-MM-DD via `<source: /dk.sweep, user report, alert, CI, etc.>`
+**Discovered**: YYYY-MM-DD via `<source: /dk-sweep, user report, alert, CI, etc.>`
 **Service / Component**: `<service name or file path>`
 **Reporter**: `<name or agent>`
 

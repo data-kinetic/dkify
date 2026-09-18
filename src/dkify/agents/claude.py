@@ -121,7 +121,7 @@ TAG_CHECK_HOOK = """\
 # WHY THIS EXISTS ALONGSIDE plan-before-edit.sh
 #
 # `plan-before-edit.sh` is a once-ever gate: it passes if ANY plan file exists anywhere
-# in the project. `/dk.specify` creates one on day one, after which it passes forever,
+# in the project. `/dk-specify` creates one on day one, after which it passes forever,
 # for every file, in every feature. It also matches only `Edit|Write`, so `sed -i` walks
 # straight past it.
 #
@@ -251,7 +251,8 @@ class ClaudeIntegration(AgentIntegration):
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)
         return f"""---
-description: {description}
+name: {json.dumps(command_name)}
+description: {json.dumps(description)}
 ---
 
 {body}

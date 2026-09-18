@@ -13,7 +13,7 @@ Notable shared conventions with Claude Code:
 - `@<path>` for file references
 
 Differences from Claude:
-- Flat filename-as-command layout (`.opencode/commands/dk.specify.md`)
+- Flat filename-as-command layout (`.opencode/commands/dk-specify.md`)
   instead of nested `<dir>/SKILL.md`
 - No native hook surface (no PreToolUse / SessionStart equivalent today)
 - Project config is JSON, not separate settings.json + skills tree

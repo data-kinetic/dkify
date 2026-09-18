@@ -29,6 +29,7 @@ _SUFFIXED_ID_RE = re.compile(r"^(?P<id>T\d+[a-zA-Z])\b")
 _PARALLEL_RE = re.compile(r"\[P\]")
 _STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
 _MODEL_RE = re.compile(r"\[model:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
+_INTENT_RE = re.compile(r"\[intent:(?P<intent>change|verify)\]")
 #: NEW GRAMMAR. `[needs:T004,T007]` — the declared dependency the format never had.
 _NEEDS_RE = re.compile(r"\[needs:(?P<ids>[^\]]+)\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
@@ -63,6 +64,24 @@ def declared_paths(text: str) -> list[str]:
     ]
 
 
+def task_intent(text: str) -> str:
+    match = _INTENT_RE.search(_BACKTICK_RE.sub("", text))
+    return match.group("intent") if match else "change"
+
+
+def task_rows(text: str) -> list[tuple[str, bool, str]]:
+    """Canonical `(id, done, full row)` parser shared by execution and analysis."""
+    rows = []
+    for line in text.splitlines():
+        match = _TASK_RE.match(line.strip())
+        if not match:
+            continue
+        identifier = _ID_RE.match(match.group("rest"))
+        if identifier:
+            rows.append((identifier.group("id"), match.group("done").lower() == "x", line.strip()))
+    return rows
+
+
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -78,6 +97,8 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
     edges: list[Edge] = []
     diags: list[Diagnostic] = []
     phase = ""
+    phase_order: list[str] = []
+    phase_tasks: dict[str, list[str]] = {}
     #: file -> [task ids that WRITE it]. Two writers of one file conflict.
     writers: dict[str, list[str]] = {}
     seen: set[str] = set()
@@ -86,6 +107,9 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
         phase_match = _PHASE_RE.match(line)
         if phase_match:
             phase = (phase_match.group("label") or "").strip()
+            if phase not in phase_order:
+                phase_order.append(phase)
+                phase_tasks[phase] = []
             continue
 
         m = _TASK_RE.match(line.strip())
@@ -115,6 +139,9 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
                                     f"{task_id} appears more than once in {feature}", [node_id]))
             continue
         seen.add(node_id)
+        phase_tasks.setdefault(phase, []).append(node_id)
+        if phase not in phase_order:
+            phase_order.append(phase)
 
         # WHY PADDING IS WORTH A DIAGNOSTIC. `tasks-template.md` has always said the ids
         # are zero-padded and that the padding is load-bearing, and nothing checked — so
@@ -150,6 +177,7 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
         description = _PARALLEL_RE.sub("", description)
         description = _STORY_RE.sub("", description)
         description = _MODEL_RE.sub("", description)
+        description = _INTENT_RE.sub("", description)
         description = _ID_RE.sub("", description)
         description = re.split(r"\s+[—–]\s+`", description)[0]
         description = description.strip(" —-–`").strip()
@@ -164,6 +192,7 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
                 "done": m.group("done").lower() == "x",
                 "parallel": bool(_PARALLEL_RE.search(markerless)),
                 "phase": phase,
+                "intent": task_intent(rest),
                 **({"story": story.group("story")} if story else {}),
                 **({"model": model.group("alias")} if model else {}),
             },
@@ -187,6 +216,20 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
         for i, a in enumerate(task_ids):
             for b in task_ids[i + 1:]:
                 edges.append(Edge(a, b, "conflicts-with", "inferred", why=f"both write {path}"))
+
+    # Phase order is executable structure, not prose advice: every task in a phase waits
+    # for the immediately preceding non-empty phase. This makes gates chained by
+    # construction and keeps the wave planner from starting a later phase early.
+    previous: list[str] = []
+    for phase_name in phase_order:
+        current = phase_tasks.get(phase_name, [])
+        if previous and current:
+            for task_id in current:
+                for prerequisite in previous:
+                    edges.append(Edge(task_id, prerequisite, "depends-on", "inferred",
+                                      why=f"phase order: {phase_name}"))
+        if current:
+            previous = current
 
     # Dependencies pointing at tasks that do not exist. The old prose section could say
     # anything; a declared edge can be checked.

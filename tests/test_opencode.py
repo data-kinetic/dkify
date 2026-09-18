@@ -59,7 +59,7 @@ def test_opencode_basics():
 def test_render_command_preserves_arguments_placeholder():
     """opencode shares Claude's $ARGUMENTS convention — no rewriting needed."""
     body = "User said: $ARGUMENTS"
-    rendered = OpenCodeIntegration().render_command("dk.specify", "gen spec", body)
+    rendered = OpenCodeIntegration().render_command("dk-specify", "gen spec", body)
     assert "$ARGUMENTS" in rendered
     assert "description: gen spec" in rendered
     # YAML frontmatter delimited by ---
@@ -90,7 +90,7 @@ def test_init_creates_command_files(tmp_path, monkeypatch):
 
 def test_init_writes_valid_yaml_frontmatter(tmp_path, monkeypatch):
     _init_with_opencode(tmp_path, monkeypatch)
-    sample = (tmp_path / ".opencode" / "commands" / "dk.specify.md").read_text()
+    sample = (tmp_path / ".opencode" / "commands" / "dk-specify.md").read_text()
     # Parse just the frontmatter block.
     assert sample.startswith("---\n")
     _, frontmatter, _ = sample.split("---", 2)
@@ -179,8 +179,8 @@ def test_init_multi_agent_claude_and_opencode(tmp_path, monkeypatch):
     )
     assert result.exit_code == 0, result.output
     # Both layouts exist independently.
-    assert (tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md").is_file()
-    assert (tmp_path / ".opencode" / "commands" / "dk.specify.md").is_file()
+    assert (tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md").is_file()
+    assert (tmp_path / ".opencode" / "commands" / "dk-specify.md").is_file()
     assert (tmp_path / "CLAUDE.md").is_file()
     assert (tmp_path / "AGENTS.md").is_file()
     assert (tmp_path / "opencode.json").is_file()
@@ -203,8 +203,8 @@ def test_init_codex_and_opencode_share_agents_md(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert (tmp_path / "AGENTS.md").is_file()
     # Both directories present.
-    assert (tmp_path / ".codex" / "skills" / "dk.specify" / "SKILL.md").is_file()
-    assert (tmp_path / ".opencode" / "commands" / "dk.specify.md").is_file()
+    assert (tmp_path / ".codex" / "skills" / "dk-specify" / "SKILL.md").is_file()
+    assert (tmp_path / ".opencode" / "commands" / "dk-specify.md").is_file()
 
 
 # ---------- check + upgrade ----------
@@ -221,11 +221,11 @@ def test_upgrade_installs_missing_opencode_commands(tmp_path, monkeypatch):
     _init_with_opencode(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
     # Delete one command to simulate a stale install.
-    (tmp_path / ".opencode" / "commands" / "dk.specify.md").unlink()
+    (tmp_path / ".opencode" / "commands" / "dk-specify.md").unlink()
 
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0
-    assert (tmp_path / ".opencode" / "commands" / "dk.specify.md").is_file()
+    assert (tmp_path / ".opencode" / "commands" / "dk-specify.md").is_file()
 
 
 # ---------- distributor commands available to opencode ----------
@@ -234,8 +234,8 @@ def test_upgrade_installs_missing_opencode_commands(tmp_path, monkeypatch):
 def test_opencode_picks_up_distributor_commands_when_enabled(tmp_path, monkeypatch):
     _init_with_opencode(tmp_path, monkeypatch, "--distributor", "on")
     cmd_dir = tmp_path / ".opencode" / "commands"
-    assert (cmd_dir / "dk.distribute.md").is_file()
-    assert (cmd_dir / "dk.allocate.md").is_file()
+    assert (cmd_dir / "dk-distribute.md").is_file()
+    assert (cmd_dir / "dk-allocate.md").is_file()
 
 
 def test_upgrade_writes_opencode_extras_when_agent_added_post_init(tmp_path, monkeypatch):
@@ -268,7 +268,7 @@ def test_upgrade_writes_opencode_extras_when_agent_added_post_init(tmp_path, mon
     assert result.exit_code == 0, result.output
 
     # Commands installed
-    assert (tmp_path / ".opencode" / "commands" / "dk.specify.md").is_file()
+    assert (tmp_path / ".opencode" / "commands" / "dk-specify.md").is_file()
     # Extras installed (the bug this guards against)
     opencode_json = tmp_path / "opencode.json"
     assert opencode_json.is_file(), "scaffold_extras() not invoked during upgrade"

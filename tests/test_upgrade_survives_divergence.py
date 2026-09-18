@@ -70,7 +70,7 @@ def test_the_rest_of_the_upgrade_still_lands(tmp_path, monkeypatch):
     _diverge(tmp_path)
 
     # Something upgrade is responsible for restoring, deleted.
-    skill = tmp_path / ".claude" / "skills" / "dk.mesh" / "SKILL.md"
+    skill = tmp_path / ".claude" / "skills" / "dk-mesh" / "SKILL.md"
     assert skill.is_file()
     skill.unlink()
 

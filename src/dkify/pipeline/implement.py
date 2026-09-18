@@ -2,7 +2,7 @@
 
 WHAT THIS REPLACES
 
-`/dk.implement` tracked per-task state as `[ ]` -> `[x]` in markdown and committed with a
+`/dk-implement` tracked per-task state as `[ ]` -> `[x]` in markdown and committed with a
 `T0XX:` prefix. Its verification was "after implementing a logical group of tasks, run
 available validation … if configured", with no consequence attached to the answer. There
 was no rollback: a task that broke the build was left in the tree with a tick beside it.
@@ -48,6 +48,7 @@ PIPELINE_PATHS = {
     ".dk/plans/",
     ".dk/bugs/",
     ".dk/packs/",
+    ".dk/gates.yaml",
 }
 
 #: Back-compat alias. The underscore name shipped first; keep it importable so an external
@@ -130,12 +131,8 @@ def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
     path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
     if not path.exists():
         return []
-    out = []
-    for line in path.read_text().splitlines():
-        m = _TASK_LINE.match(line.strip())
-        if m and m.group("mark") == " ":
-            out.append((m.group("id"), line.strip()))
-    return out
+    from dkify.graph.build import task_rows
+    return [(task_id, row) for task_id, done, row in task_rows(path.read_text()) if not done]
 
 
 def mark_done(project_root: Path, feature: str, task_id: str) -> bool:
@@ -304,7 +301,7 @@ def implement_task(
     taken BEFORE the agent runs, so a rollback returns the tree to a state that was
     green, not to whatever the previous task happened to leave behind.
     """
-    from dkify.graph.build import declared_paths
+    from dkify.graph.build import declared_paths, task_intent
     from dkify.runtime.invoke import apply_run_context, run_headless
 
     invoke = invoke or run_headless
@@ -373,7 +370,7 @@ def implement_task(
             # No agent was spent and no work was created, so there is nothing to roll
             # back — the task simply never ran. The record says why, with a repair.
             run = Run(
-                run_id=run_id or make_run_id("dk.implement", agent), command="dk.implement",
+                run_id=run_id or make_run_id("dk-implement", agent), command="dk-implement",
                 kind="task", feature=feature, task_id=task_id, agent=agent,
                 parent_run_id=parent_run_id,
                 started_at=utc_now(), ended_at=utc_now(), outcome="gate_unavailable",
@@ -390,9 +387,9 @@ def implement_task(
     if invoke is run_headless:
         from dkify.routing import project_decision
         from dkify.commands import strip_frontmatter
-        command_path = root / ".dk/commands/dk.implement.md"
+        command_path = root / ".dk/commands/dk-implement.md"
         body = strip_frontmatter(command_path.read_text())[1] if command_path.exists() else ""
-        routing_decision = project_decision(root, "dk.implement", body,
+        routing_decision = project_decision(root, "dk-implement", body,
                                             f"{feature} {task_id}", agent, model, budget_usd)
         if routing_decision is not None:
             agent, model = routing_decision.selected.agent, routing_decision.selected.alias
@@ -403,7 +400,7 @@ def implement_task(
         review_config = select_reviewer(root, agent, reviewer=reviewer,
                                        allow_self_review=allow_self_review, no_review=no_review)
     if review_config.unavailable:
-        run = Run(run_id=run_id or make_run_id("dk.implement", agent), command="dk.implement",
+        run = Run(run_id=run_id or make_run_id("dk-implement", agent), command="dk-implement",
                   kind="task", feature=feature, task_id=task_id, agent=agent,
                   parent_run_id=parent_run_id, started_at=utc_now(), ended_at=utc_now(),
                   outcome="reviewer_unavailable", error=review_config.unavailable)
@@ -422,7 +419,7 @@ def implement_task(
 
     completed = invoke(
         agent,
-        "dk.implement",
+        "dk-implement",
         project_root=root,
         arguments=arguments,
         model=model,
@@ -463,7 +460,7 @@ def implement_task(
     # G2 + #58: the agent's blockers are persisted for EVERY outcome, not only a deferred
     # one. A blocker the agent resolved itself no longer downgrades the task (D021), so
     # recording only on the deferred branch would silently drop exactly the notes the
-    # `/dk.implement` skill asks agents to write and later tasks read for context.
+    # `/dk-implement` skill asks agents to write and later tasks read for context.
     # `blockers.md` lives under a PIPELINE_PATHS prefix, so no scoped rollback erases it.
     reported_blockers = list(getattr(run, "blockers", []) or [])
     if reported_blockers:
@@ -537,20 +534,34 @@ def implement_task(
     # ledger then carried a false done. Rejection happens before any tick or commit so
     # nothing to undo exists (Q5).
     is_docs = bool(_DOCS_RE.search(description or ""))
+    intent = task_intent(description or "")
     # #55 defect 2: `touched` must exclude files that were already untracked before the
     # run, or a single stray file in the tree makes `real` non-empty and G3 can never fire.
     touched = [r for r in gitops.changed_files(root, pre_sha) if r not in excluded]
     real = [rel for rel in touched if not is_pipeline_path(rel)]
     declared = declared_paths(description or "") if not is_docs else []
-    missing = [p for p in declared if p not in touched]
-    if (not is_docs and not real) or missing:
+    missing = [p for p in declared if p not in touched] if intent == "change" else []
+    evidence = bool((run.result or {}).get("artifacts")) or bool((run.result or {}).get("payload"))
+    unsafe_untracking = gitops.unignored_cached_deletions(root)
+    if unsafe_untracking:
         reason = (
-            f"rejected: no changes outside pipeline files ({touched})"
-            if not real
+            "rejected: cached removal is not durable without a landed ignore rule: "
+            + ", ".join(unsafe_untracking)
+        )
+        run.outcome = "rejected"
+        run.error = reason + "; work retained for `dkify implement recover`"
+        ledger.save(run, export=finalize_export)
+        return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
+    if (intent == "change" and not is_docs and not real) or missing or (intent == "verify" and not evidence):
+        reason = (
+            "rejected: verify task produced no evidence"
+            if intent == "verify" and not evidence
+            else f"rejected: no changes outside pipeline files ({touched})"
+            if intent == "change" and not real
             else f"rejected: declared output(s) not touched: {', '.join(missing)}"
         )
         run.outcome = "rejected"
-        run.error = reason + _rollback(reason)
+        run.error = reason + "; work retained for `dkify implement recover`"
         ledger.save(run, export=finalize_export)
         return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
 
@@ -581,7 +592,7 @@ def implement_task(
                 task_id, run.run_id, "gate_unavailable", gates=results,
                 detail=run.error,
             )
-        # ROLLBACK. This is the half `/dk.implement` never had: work that fails its gates
+        # ROLLBACK. This is the half `/dk-implement` never had: work that fails its gates
         # is removed, rather than left in the tree with a tick beside it in tasks.md.
         # Scoped so pre-existing untracked pipeline state (specs/graph/memory) survives —
         # the blanket `clean -fd` destroyed it in the feature-002 rollout (SEV-1).
@@ -616,7 +627,7 @@ def implement_task(
                     return conflict
                 record_blockers(root, feature, blockers)
                 run.blockers.extend(blockers)
-                run.error += _rollback(reviewed.detail)
+                run.error += "; rejected work retained for `dkify implement recover`"
             ledger.save(run, export=finalize_export)
             return TaskOutcome(task_id, run.run_id, reviewed.status, gates=results, detail=run.error)
 
@@ -679,6 +690,7 @@ def implement_feature(
     allow_self_review: bool = False,
     no_review: bool = False,
     run_context: dict | None = None,
+    parent_run_id: str | None = None,
 ) -> tuple[str, list[TaskOutcome]]:
     """Every pending task in the feature, each through the gated cycle.
 
@@ -709,9 +721,10 @@ def implement_feature(
             apply_run_context(run, context)
         ledger.save(run)
 
-    parent_id = make_run_id("dk.implement", agent)
+    parent_id = make_run_id("dk-implement", agent)
     parent_run = Run(
-        run_id=parent_id, command="dk.implement", kind="command",
+        run_id=parent_id, command="dk-implement", kind="command",
+        parent_run_id=parent_run_id,
         agent=agent, feature=feature, model_alias=model,
         budget_usd=budget_usd, started_at=utc_now(),
     )
@@ -719,7 +732,7 @@ def implement_feature(
 
     tasks = pending_tasks(root, feature)
     if stage_scoped:
-        # `/dk.stage` wrote the current stage pointer and its task range; honour it as a
+        # `/dk-stage` wrote the current stage pointer and its task range; honour it as a
         # fact rather than as an instruction. Deferred (⏸) rows are excluded — a stage's
         # declared range contains them, and the old prompt asked the model to skip them.
         from dkify.pipeline.stage import read_stage_status
@@ -746,6 +759,27 @@ def implement_feature(
     if skipped is not None:
         skipped.extend(tid for tid, _ in landed_rows)
 
+    # Pipeline-owned planning artifacts are part of the target revision. Checkpoint
+    # those before branching, but refuse unrelated user changes rather than stashing or
+    # sweeping them into a task commit.
+    dirty = gitops.changed_files(root, gitops.head_sha(root))
+    user_dirty = [path for path in dirty if not is_pipeline_path(path)]
+    if user_dirty:
+        parent_run.ended_at = utc_now()
+        parent_run.outcome = "conflict"
+        parent_run.error = "pre-existing user changes: " + ", ".join(user_dirty)
+        save_parent(parent_run)
+        raise gitops.GitError(parent_run.error)
+    if dirty:
+        gitops.commit(
+            root,
+            f"dkify: checkpoint {feature} before implementation\n\n"
+            f"Run-Id: {parent_id}\n\nBuy the ticket. Take the ride.\n\n"
+            "Co-Authored-By: Dkify <dkify@datakinetic.com>",
+            author=COMMIT_AUTHOR,
+            paths=dirty,
+        )
+
     outcomes: list[TaskOutcome] = []
     try:
         for task_id, description in tasks:
@@ -755,12 +789,75 @@ def implement_feature(
             if context:
                 from dkify.runtime.local_context import reserve_attempt
                 task_context = {**context, "attempt": reserve_attempt(root, context["repository_id"], feature, task_id)}
+            branch = f"dkify/task/{parent_id}-{task_id}"
+            wt_path = root / ".dk" / "runs" / parent_id / "worktrees" / task_id
+            try:
+                gitops.worktree_add(root, wt_path, branch, base=gitops.head_sha(root))
+            except gitops.GitError as exc:
+                outcome = TaskOutcome(task_id, None, "failed", detail=str(exc))
+                outcomes.append(outcome)
+                if stop_on_failure:
+                    break
+                continue
             outcome = implement_task(
-                root, agent=agent, feature=feature, task_id=task_id, description=description,
+                wt_path, agent=agent, feature=feature, task_id=task_id, description=description,
                 model=model, budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
-                reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
+                gate_root=root, reviewer=reviewer, allow_self_review=allow_self_review,
+                no_review=no_review,
                 **({"run_context": task_context} if task_context else {}),
             )
+            if outcome.run_id:
+                from dkify.store.runs import upsert_payload
+                worker_ledger = Ledger(wt_path)
+                worker = worker_ledger.load(outcome.run_id)
+                if worker is not None:
+                    worker["worktree"] = str(wt_path)
+                    worker.setdefault("result", {})["recovery"] = {
+                        "branch": branch, "worktree": str(wt_path),
+                    }
+                    upsert_payload(root, worker, source="implement-worktree")
+                    # Reviewer and other task-scoped child dispatches are part of the
+                    # same recovery history, not private debris in the retained tree.
+                    for child_row in worker_ledger.index():
+                        child = worker_ledger.load(child_row["run_id"])
+                        if child and child.get("parent_run_id") == outcome.run_id:
+                            upsert_payload(root, child, source="implement-worktree-child")
+                    # Memory crosses the isolation boundary only after the harness has
+                    # classified the verdict. Rejected/no-result workers cannot dirty
+                    # the target branch merely by writing during their attempt.
+                    worker_blockers = list(worker.get("blockers") or [])
+                    if worker_blockers and outcome.status != "done":
+                        record_blockers(root, feature, worker_blockers)
+                        memory_path = f".dk/specs/{feature}/memory/blockers.md"
+                        gitops.commit(
+                            root,
+                            f"dkify: record {feature}/{task_id} {outcome.status}\n\n"
+                            f"Run-Id: {outcome.run_id}\n\nBuy the ticket. Take the ride.\n\n"
+                            "Co-Authored-By: Dkify <dkify@datakinetic.com>",
+                            author=COMMIT_AUTHOR,
+                            paths=[memory_path],
+                        )
+            if outcome.status == "done" and outcome.commit_sha:
+                ok, conflicts = gitops.merge(
+                    root, branch, f"dkify: merge {feature}/{task_id} ({parent_id})"
+                )
+                if ok:
+                    gitops.worktree_remove(root, wt_path, force=False)
+                else:
+                    gitops.merge_abort(root)
+                    outcome.status = "conflict"
+                    outcome.detail = (
+                        f"merge conflicts: {', '.join(conflicts)}; retained {wt_path} on {branch}"
+                    )
+                    if outcome.run_id:
+                        record = Ledger(root).load(outcome.run_id) or {}
+                        record["outcome"] = "conflict"
+                        record["error"] = outcome.detail
+                        upsert_payload(root, record, source="implement-merge")
+                        ledger.repair_projections(apply=True)
+            elif not outcome.detail.endswith(str(wt_path)):
+                outcome.detail = (outcome.detail + "; " if outcome.detail else "") + \
+                    f"worktree retained: {wt_path} ({branch})"
             outcomes.append(outcome)
             if on_task:
                 on_task(task_id, outcome.status)

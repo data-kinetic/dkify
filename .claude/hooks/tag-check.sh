@@ -4,7 +4,7 @@
 # WHY THIS EXISTS ALONGSIDE plan-before-edit.sh
 #
 # `plan-before-edit.sh` is a once-ever gate: it passes if ANY plan file exists anywhere
-# in the project. `/dk.specify` creates one on day one, after which it passes forever,
+# in the project. `/dk-specify` creates one on day one, after which it passes forever,
 # for every file, in every feature. It also matches only `Edit|Write`, so `sed -i` walks
 # straight past it.
 #

@@ -7,7 +7,7 @@ ai:
 - goose
 - opencode
 - qwen
-version: 2.0.1
+version: 2.4.0
 branch_numbering: sequential
 profile: dev
 profile_overrides:
@@ -68,13 +68,14 @@ plane:
     - Handoff
   overview:
     content_dir: _discovery/overview
-  model: sonnet
   max_budget_usd: 10
   max_concurrent: 2
   distribute: auto
-  spawn_cmd: claude -p
   poll_interval_s: 300
   autonomy: branch-pr
+  driver:
+    agent: null
+    model: null
 telemetry:
   enabled: false
   org_id: null

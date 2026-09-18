@@ -76,10 +76,10 @@ def test_init_claude_creates_skills(tmp_path, monkeypatch):
     assert skills_dir.is_dir()
 
     expected = [
-        "dk.constitution", "dk.specify", "dk.clarify", "dk.plan",
-        "dk.tasks", "dk.implement", "dk.analyze", "dk.checklist",
-        "dk.taskstoissues", "dk.auto", "dk.debug", "dk.swarm", "dk.tag",
-        "dk.sweep",
+        "dk-constitution", "dk-specify", "dk-clarify", "dk-plan",
+        "dk-tasks", "dk-implement", "dk-analyze", "dk-checklist",
+        "dk-taskstoissues", "dk-auto", "dk-debug", "dk-swarm", "dk-tag",
+        "dk-sweep",
     ]
     for cmd in expected:
         skill_file = skills_dir / cmd / "SKILL.md"
@@ -100,7 +100,7 @@ def test_init_gemini_creates_toml(tmp_path, monkeypatch):
     commands_dir = tmp_path / ".gemini" / "commands"
     assert commands_dir.is_dir()
 
-    toml_file = commands_dir / "dk.specify.toml"
+    toml_file = commands_dir / "dk-specify.toml"
     assert toml_file.is_file()
     content = toml_file.read_text()
     assert "name = " in content
@@ -132,8 +132,8 @@ def test_init_memory_system(tmp_path, monkeypatch):
     assert (memory_dir / "decisions.md").is_file()
     assert (memory_dir / "stack.md").is_file()
 
-    # dk.tag command exists
-    assert (tmp_path / ".claude" / "skills" / "dk.tag" / "SKILL.md").is_file()
+    # dk-tag command exists
+    assert (tmp_path / ".claude" / "skills" / "dk-tag" / "SKILL.md").is_file()
 
 
 def test_init_multi_agent(tmp_path, monkeypatch):
@@ -142,8 +142,8 @@ def test_init_multi_agent(tmp_path, monkeypatch):
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude,gemini", "--no-git"])
 
-    assert (tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md").is_file()
-    assert (tmp_path / ".gemini" / "commands" / "dk.specify.toml").is_file()
+    assert (tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md").is_file()
+    assert (tmp_path / ".gemini" / "commands" / "dk-specify.toml").is_file()
     assert (tmp_path / "CLAUDE.md").is_file()
     assert (tmp_path / "GEMINI.md").is_file()
 
@@ -296,7 +296,7 @@ def test_force_reinit_of_own_project_backs_up_only_unrecorded(tmp_path, monkeypa
     }
     # Manifest-recorded and byte-identical: no snapshot.
     assert ".dk/memory/principles.md" not in backup_rels
-    assert ".dk/commands/dk.plan.md" not in backup_rels
+    assert ".dk/commands/dk-plan.md" not in backup_rels
     # The config is rebuilt from flags and no manifest row covers it — always snapshotted.
     assert ".dk/config.yaml" in backup_rels
     assert (tmp_path / ".dk" / "config.yaml").is_file()
@@ -360,7 +360,7 @@ def test_init_claude_settings_uses_nested_hooks_schema(tmp_path, monkeypatch):
 def _command_text(root: Path, name: str) -> str:
     """A command's spine plus everything its reference bundle ships.
 
-    THE SPINE IS NO LONGER THE WHOLE COMMAND. `dk.debug`, `dk.stage` and `dk.sweep` were
+    THE SPINE IS NO LONGER THE WHOLE COMMAND. `dk-debug`, `dk-stage` and `dk-sweep` were
     18KB, 15KB and 11KB loaded in full on every invocation; the detail now lives in
     `.dk/commands/reference/<name>/*.md` and the spine points at it. A test asserting that
     a command "mentions" a template still wants to know the project has that instruction
@@ -394,27 +394,27 @@ def test_init_scaffolds_contract_and_bug_templates(tmp_path, monkeypatch):
         content = path.read_text()
         assert len(content) > 100, f"{t} appears to be empty"
 
-    # dk.plan command should reference the contract templates
-    plan_skill = tmp_path / ".claude" / "skills" / "dk.plan" / "SKILL.md"
+    # dk-plan command should reference the contract templates
+    plan_skill = tmp_path / ".claude" / "skills" / "dk-plan" / "SKILL.md"
     plan_content = plan_skill.read_text()
     assert "contract-api-template.md" in plan_content
     assert "contract-webhook-template.md" in plan_content
     assert "contract-schema-template.md" in plan_content
 
-    # dk.sweep should reference the bug report template — in its bundle since the split.
-    assert "bug-report-template.md" in _command_text(tmp_path, "dk.sweep")
+    # dk-sweep should reference the bug report template — in its bundle since the split.
+    assert "bug-report-template.md" in _command_text(tmp_path, "dk-sweep")
 
-    # dk.specify should reference the spec context template
-    specify_skill = tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md"
+    # dk-specify should reference the spec context template
+    specify_skill = tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md"
     assert "spec-context-template.md" in specify_skill.read_text()
 
 
 def test_init_scaffolds_dk_stage_across_all_agents(tmp_path, monkeypatch):
-    """dk.stage command, reference templates, and scripts land for every agent.
+    """dk-stage command, reference templates, and scripts land for every agent.
 
     The key generalization: reference files (stage-status-template,
     example-stage-status, gate-vocabulary) live in .dk/templates/ — a location
-    every agent reads from — not in .claude/skills/dk.stage/references/ which
+    every agent reads from — not in .claude/skills/dk-stage/references/ which
     only exists for Claude.
     """
     monkeypatch.chdir(tmp_path)
@@ -425,15 +425,15 @@ def test_init_scaffolds_dk_stage_across_all_agents(tmp_path, monkeypatch):
         ["init", "test-project", "--ai", "claude,codex,gemini,qwen", "--no-git"],
     )
 
-    # 1. dk.stage command file exists for each agent
+    # 1. dk-stage command file exists for each agent
     expected_command_paths = [
-        tmp_path / ".claude" / "skills" / "dk.stage" / "SKILL.md",
-        tmp_path / ".codex" / "skills" / "dk.stage" / "SKILL.md",
-        tmp_path / ".gemini" / "commands" / "dk.stage.toml",
-        tmp_path / ".qwen" / "commands" / "dk.stage.toml",
+        tmp_path / ".claude" / "skills" / "dk-stage" / "SKILL.md",
+        tmp_path / ".codex" / "skills" / "dk-stage" / "SKILL.md",
+        tmp_path / ".gemini" / "commands" / "dk-stage.toml",
+        tmp_path / ".qwen" / "commands" / "dk-stage.toml",
     ]
     for path in expected_command_paths:
-        assert path.is_file(), f"Missing dk.stage command at {path}"
+        assert path.is_file(), f"Missing dk-stage command at {path}"
 
     # 2. Agent-agnostic reference files land in .dk/templates/
     templates_dir = tmp_path / ".dk" / "templates"
@@ -450,30 +450,30 @@ def test_init_scaffolds_dk_stage_across_all_agents(tmp_path, monkeypatch):
         assert path.stat().st_mode & stat.S_IEXEC, f"{script} not executable"
 
     # 4. Gemini/Qwen rendering converted $ARGUMENTS → {{args}}
-    gemini_stage = (tmp_path / ".gemini" / "commands" / "dk.stage.toml").read_text()
-    assert "{{args}}" in gemini_stage, "Gemini dk.stage missing {{args}} placeholder"
-    assert "$ARGUMENTS" not in gemini_stage, "Gemini dk.stage still has $ARGUMENTS"
+    gemini_stage = (tmp_path / ".gemini" / "commands" / "dk-stage.toml").read_text()
+    assert "{{args}}" in gemini_stage, "Gemini dk-stage missing {{args}} placeholder"
+    assert "$ARGUMENTS" not in gemini_stage, "Gemini dk-stage still has $ARGUMENTS"
 
-    qwen_stage = (tmp_path / ".qwen" / "commands" / "dk.stage.toml").read_text()
+    qwen_stage = (tmp_path / ".qwen" / "commands" / "dk-stage.toml").read_text()
     assert "{{args}}" in qwen_stage
 
-    # 5. dk.stage references the agent-agnostic .dk/templates/ paths — in its bundle
+    # 5. dk-stage references the agent-agnostic .dk/templates/ paths — in its bundle
     #    since the split, which is still a path every agent reads from.
-    claude_stage = _command_text(tmp_path, "dk.stage")
+    claude_stage = _command_text(tmp_path, "dk-stage")
     assert ".dk/templates/stage-status-template.md" in claude_stage
     assert ".dk/templates/example-stage-status.md" in claude_stage
     assert ".dk/templates/gate-vocabulary.md" in claude_stage
     # And should NOT reference the Claude-specific references/ path
     assert "references/stage-status-template.md" not in claude_stage
 
-    # 6. dk.implement and dk.swarm are stage-aware
-    implement_skill = (tmp_path / ".claude" / "skills" / "dk.implement" / "SKILL.md").read_text()
+    # 6. dk-implement and dk-swarm are stage-aware
+    implement_skill = (tmp_path / ".claude" / "skills" / "dk-implement" / "SKILL.md").read_text()
     assert "stage-status.md" in implement_skill
-    assert "/dk.stage close" in implement_skill
+    assert "/dk-stage close" in implement_skill
 
-    swarm_skill = (tmp_path / ".claude" / "skills" / "dk.swarm" / "SKILL.md").read_text()
+    swarm_skill = (tmp_path / ".claude" / "skills" / "dk-swarm" / "SKILL.md").read_text()
     assert "stage-status.md" in swarm_skill
-    assert "/dk.stage close" in swarm_skill
+    assert "/dk-stage close" in swarm_skill
 
 
 def test_init_scaffolds_lessons_file(tmp_path, monkeypatch):
@@ -515,7 +515,7 @@ def test_init_scaffolds_sweep_command_and_config(tmp_path, monkeypatch):
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     # Command file generated for all agents
-    sweep_skill = tmp_path / ".claude" / "skills" / "dk.sweep" / "SKILL.md"
+    sweep_skill = tmp_path / ".claude" / "skills" / "dk-sweep" / "SKILL.md"
     assert sweep_skill.is_file()
     content = sweep_skill.read_text()
     assert "debug-sweep-config.json" in content
@@ -578,15 +578,15 @@ def test_init_command_templates_embed_principles(tmp_path, monkeypatch):
     runner.invoke(app, ["init", "test-project", "--ai", "claude,gemini", "--no-git"])
 
     # Claude markdown command should contain the reference
-    claude_specify = tmp_path / ".claude" / "skills" / "dk.specify" / "SKILL.md"
+    claude_specify = tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md"
     assert "principles.md" in claude_specify.read_text()
 
     # Gemini TOML command should embed the reference inside the prompt string
-    gemini_specify = tmp_path / ".gemini" / "commands" / "dk.specify.toml"
+    gemini_specify = tmp_path / ".gemini" / "commands" / "dk-specify.toml"
     assert "principles.md" in gemini_specify.read_text()
 
     # Verify all 5 workflow commands carry the preamble (Claude)
-    for cmd in ["dk.specify", "dk.plan", "dk.tasks", "dk.implement", "dk.swarm"]:
+    for cmd in ["dk-specify", "dk-plan", "dk-tasks", "dk-implement", "dk-swarm"]:
         skill_file = tmp_path / ".claude" / "skills" / cmd / "SKILL.md"
         assert "principles.md" in skill_file.read_text(), f"{cmd} missing principles preamble"
 
@@ -661,20 +661,20 @@ def test_init_principles_enforces_dkify_attribution(tmp_path, monkeypatch):
 
 
 def test_init_dk_sweep_has_dkify_trailer_not_claude(tmp_path, monkeypatch):
-    """Rendered dk.sweep skill no longer carries the hardcoded Claude trailer."""
+    """Rendered dk-sweep skill no longer carries the hardcoded Claude trailer."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
-    sweep = _command_text(tmp_path, "dk.sweep")
+    sweep = _command_text(tmp_path, "dk-sweep")
     assert "Co-Authored-By: Claude" not in sweep
     assert "Co-Authored-By: Dkify <dkify@datakinetic.com>" in sweep
     assert "Buy the ticket. Take the ride." in sweep
 
     # And nowhere in the rendered skill either — the trailer moved into the bundle, it did
     # not come back as a Claude one.
-    rendered = (tmp_path / ".claude" / "skills" / "dk.sweep" / "SKILL.md").read_text()
+    rendered = (tmp_path / ".claude" / "skills" / "dk-sweep" / "SKILL.md").read_text()
     assert "Co-Authored-By: Claude" not in rendered
 
 
@@ -878,13 +878,13 @@ def test_init_gh_custom_requires_remote(tmp_path, monkeypatch):
 
 
 def test_init_installs_dk_mesh_skill(tmp_path, monkeypatch):
-    """dk.mesh slash command / skill is generated for Claude."""
+    """dk-mesh slash command / skill is generated for Claude."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
-    skill = tmp_path / ".claude" / "skills" / "dk.mesh" / "SKILL.md"
+    skill = tmp_path / ".claude" / "skills" / "dk-mesh" / "SKILL.md"
     assert skill.is_file()
     assert "dkify mesh" in skill.read_text()
 

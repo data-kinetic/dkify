@@ -2,7 +2,7 @@
 
 Every principle tag constrains the CODE. Nothing constrained dkify's own spending, and
 the gap showed: `policy.budget_usd_per_run` was loaded, printed by `--estimate`, and
-never checked at runtime; `dk.swarm`'s "max 2 workers per wave" was a sentence inside a
+never checked at runtime; `dk-swarm`'s "max 2 workers per wave" was a sentence inside a
 prompt; `[model:x]` markers could route a docs task to a premium model with nothing to
 say otherwise.
 
@@ -167,7 +167,7 @@ def clamp_model(tagfile: TagFile, kind: str, alias: str, tier: str | None) -> st
 def max_workers(tagfile: TagFile, requested: int) -> int:
     """The parallelism ceiling. HARD.
 
-    `dk.swarm` used to carry "Max 2 workers per wave" as a sentence inside a prompt —
+    `dk-swarm` used to carry "Max 2 workers per wave" as a sentence inside a prompt —
     unreadable by anything, unchangeable without editing the command body.
     """
     budget = tagfile.budget("PARLL")

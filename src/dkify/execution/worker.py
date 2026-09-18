@@ -19,6 +19,7 @@ from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 
+from dkify.commands import canonical_name
 from dkify.execution.contract import identity, validate
 from dkify.ledger import Ledger, Run, utc_now
 from dkify.ledger.schema import GateResult, TokenUsage
@@ -458,7 +459,7 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
         else:
             completed = run_headless(
                 request["agent"],
-                request["command"],
+                canonical_name(request["command"]),
                 project_root=root,
                 arguments=request.get("arguments") or request.get("feature") or "",
                 model=request.get("model"),

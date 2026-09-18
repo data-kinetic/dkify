@@ -14,7 +14,7 @@ dkify swarm run --max-workers 8  # machine capacity, not a superstition
 
 ## Why it exists — what it replaced
 
-`/dk.swarm` used to be a prompt that promised parallel execution it could not safely
+`/dk-swarm` used to be a prompt that promised parallel execution it could not safely
 deliver:
 
 | old shape | new shape |

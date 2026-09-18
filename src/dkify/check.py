@@ -15,6 +15,26 @@ from dkify.agents.base import SHARED_SKILLS
 console = Console()
 
 
+def _skill_syntax_issue(path: Path) -> str | None:
+    """Validate portable Agent Skills fields independently of template freshness."""
+    if path.name != "SKILL.md":
+        return None
+    from dkify.commands import strip_frontmatter, CatalogError
+    try:
+        frontmatter, _ = strip_frontmatter(path.read_text())
+    except CatalogError as exc:
+        return str(exc)
+    name = frontmatter.get("name")
+    description = frontmatter.get("description")
+    if not isinstance(name, str) or not name.strip():
+        return "frontmatter requires a non-empty name"
+    if name != path.parent.name:
+        return f"frontmatter name {name!r} must match directory {path.parent.name!r}"
+    if not isinstance(description, str) or not description.strip():
+        return "frontmatter requires a non-empty description"
+    return None
+
+
 def _installed_manifest(pack_path: Path) -> dict | None:
     """The `pack.yaml` a pack was installed with, if it carries one.
 
@@ -142,7 +162,7 @@ def check_command(
                 console.print(f"  [red]MISSING[/red] .dk/scripts/bash/{script}")
 
     # Conductor wiring (dev/full projects): the decision-log seed must ship so a fresh
-    # feature dir can be cold-started by `/dk.conductor resume`. The seed is write-once —
+    # feature dir can be cold-started by `/dk-conductor resume`. The seed is write-once —
     # presence is the check (a written log must never be reported missing, and must never
     # be overwritten by re-running the feature script).
     checks_total += 1
@@ -183,7 +203,7 @@ def check_command(
 
     # Check agent command files
     # What this project is SUPPOSED to have, which is its profile's set — not the whole
-    # catalog. A `dev` install is missing `dk.plane` on purpose; reporting that as a defect
+    # catalog. A `dev` install is missing `dk-plane` on purpose; reporting that as a defect
     # would make `check` cry wolf on every developer machine.
     from dkify import commands
     from dkify.config import resolve_profile
@@ -209,13 +229,19 @@ def check_command(
             checks_total += 1
             cmd_path = integration.command_path(project_root, cmd_name)
             if cmd_path.is_file():
+                syntax_issue = _skill_syntax_issue(cmd_path)
+                if syntax_issue:
+                    issues.append(f"{cmd_path.relative_to(project_root)} INVALID — {syntax_issue}")
+                    if verbose:
+                        console.print(f"  [red]INVALID[/red] {cmd_path.relative_to(project_root)}")
+                    continue
                 # #43: `check` used to be an EXISTENCE check — a SKILL.md from three
                 # versions ago passed identically to a current one (the 91/91 mystery).
                 # The expected body is rendered and compared byte-for-byte; STALE fails
                 # the exit code, per D024 (a warning that does not fail is what let six
                 # commands diverge unnoticed). The remedy is `dkify upgrade` — `--adopt`
                 # would bless the stale bytes as canonical.
-                expected = integration.render_command(spec.name, spec.summary, spec.body)
+                expected = integration.render_installed_command(spec.name, spec.summary, spec.body)
                 if cmd_path.read_text() == expected:
                     checks_passed += 1
                     if verbose:
@@ -411,12 +437,12 @@ def check_command(
                         ".claude/settings.json missing"
                     )
             elif agent_name == "goose":
-                recipe = project_root / ".goose" / "recipes" / "dk.status.yaml"
+                recipe = project_root / ".goose" / "recipes" / "dk-status.yaml"
                 if recipe.is_file():
-                    console.print("  [green]OK[/green]    brief — goose (`/dk.status` recipe)")
+                    console.print("  [green]OK[/green]    brief — goose (`/dk-status` recipe)")
                 else:
                     console.print(
-                        "  [yellow]WARN[/yellow]  brief — goose: no .goose/recipes/dk.status.yaml"
+                        "  [yellow]WARN[/yellow]  brief — goose: no .goose/recipes/dk-status.yaml"
                         " (run `dkify upgrade`)"
                     )
             else:

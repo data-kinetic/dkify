@@ -1,6 +1,6 @@
 """Running one command through one agent, and recording it.
 
-This is the seam `dk.swarm` and Carbon's speckit-runner each reimplemented in their own
+This is the seam `dk-swarm` and Carbon's speckit-runner each reimplemented in their own
 terms. Everything agent-specific lives in the adapter; everything durable lives in the
 ledger; this module is the loop between them and nothing else.
 
@@ -110,7 +110,7 @@ def build(
     body_override = body is not None
     if body is None:
         # The canonical, agent-neutral body — the copy that exists precisely so a print
-        # mode with no `/dk.plan` still has something to run.
+        # mode with no `/dk-plan` still has something to run.
         canonical = Path(project_root) / ".dk" / "commands" / f"{command}.md"
         if not canonical.exists():
             raise UnsupportedInvocation(
@@ -213,7 +213,7 @@ def _run_headless(
 
     The record is written TWICE on purpose — once at start and once at close. A run that
     is killed halfway therefore still has a row saying what was attempted, which is the
-    difference between `dk.auto` being resumable and `dk.auto` losing its audit trail
+    difference between `dk-auto` being resumable and `dk-auto` losing its audit trail
     in memory the way it does today.
     """
     spec, argv, run = build(agent, command, project_root=project_root, **kwargs)
@@ -308,7 +308,7 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
         run.cost_actual_usd = envelope.total_cost_usd
         run.session_token = envelope.session_id
         run.result_channel = result.channel
-        run.result = {**run.result, "outcome": result.outcome, "summary": result.summary,
+        run.result = {**run.result, "reported_outcome": result.outcome, "summary": result.summary,
                        "artifacts": [a.path for a in result.artifacts], "payload": result.payload}
         run.files_touched = [a.path for a in result.artifacts]
         # G2: the agent's blockers reach the record only if we copy them — `run` was
@@ -324,6 +324,17 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
             run.outcome = "model_error"
         if run.error is None and rc != 0:
             run.error = (stderr or "").strip()[:2000] or f"exit {rc}"
+
+        from dkify.ledger.store import redact
+        tail_limit = 16_384 if run.outcome in ("no_result", "model_error", "timeout") else 2_048
+        run.result["diagnostics"] = {
+            "stdout_tail": redact((stdout or "")[-tail_limit:]),
+            "stderr_tail": redact((stderr or "")[-tail_limit:]),
+            "retention": "degraded" if tail_limit > 2_048 else "normal",
+            "native_session": envelope.session_id,
+            "blocking_questions": result.payload.get("questions")
+            if isinstance(result.payload, dict) else None,
+        }
 
         tx.event("run_end", outcome=run.outcome, exit_code=rc, channel=result.channel)
         ledger.save(run, export=finalize_export)

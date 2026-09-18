@@ -33,7 +33,7 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
                 'workItemId': _uuid(work_item), 'target': target, 'arguments': arguments}
         if feature:
             body['featureId'] = _uuid(feature)
-        if command == 'dk.implement' and not feature:
+        if command == 'dk-implement' and not feature:
             raise ValueError('Implementation requires --feature UUID from a published task sequence')
         if parent_run:
             body['parentRunId'] = _uuid(parent_run)
@@ -60,7 +60,7 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
                 if source_revision and source_revision != parent['sourceRevision']:
                     raise ValueError('--source-revision differs from the original retry source')
                 body['sourceRevision'] = parent['sourceRevision']
-        elif command in ('dk.specify', 'dk.clarify', 'dk.plan', 'dk.tasks'):
+        elif command in ('dk-specify', 'dk-clarify', 'dk-plan', 'dk-tasks'):
             query = urlencode({key: body[key] for key in ('projectId', 'repositoryId', 'workItemId')})
             context = call(bound, 'GET', 'runs/refinement-context?' + query)
             action = next((a for a in context.get('actions', []) if a.get('command') == command), None)

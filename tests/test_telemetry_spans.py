@@ -48,8 +48,8 @@ def _real_run(**overrides) -> Run:
     """A real ledger record with the secrets planted where spans must not see them."""
     started = datetime(2026, 9, 5, 10, 0, 0, tzinfo=UTC)
     base = {
-        "run_id": "2026-09-05T10-00-00Z-dk.plan-abc123",
-        "command": "dk.plan",
+        "run_id": "2026-09-05T10-00-00Z-dk-plan-abc123",
+        "command": "dk-plan",
         "kind": "command",
         "parent_run_id": None,
         "agent": "goose",
@@ -192,8 +192,8 @@ def test_root_span_shape_and_attribute_surface():
     assert root.start_time == "2026-09-05T10:00:00+00:00"
     assert root.end_time == "2026-09-05T10:00:05+00:00"
     assert root.attributes == {
-        "dk.run_id": "2026-09-05T10-00-00Z-dk.plan-abc123",
-        "dk.command": "dk.plan",
+        "dk.run_id": "2026-09-05T10-00-00Z-dk-plan-abc123",
+        "dk.command": "dk-plan",
         "dk.kind": "command",
         "dk.outcome": "done",
         "dk.agent": "goose",
@@ -273,7 +273,7 @@ def test_trace_and_span_ids_are_deterministic_digests():
     assert len(a[0].trace_id) == 32
     assert len(a[0].span_id) == 16
     # a different run derives a different trace
-    other = spans_from_run(_real_run(run_id="2026-09-05T11-00-00Z-dk.plan-def456"))
+    other = spans_from_run(_real_run(run_id="2026-09-05T11-00-00Z-dk-plan-def456"))
     assert other[0].trace_id != a[0].trace_id
     # every span id is unique within the trace
     ids = [s.span_id for s in a]

@@ -119,12 +119,13 @@ SCAFFOLD_TO_SUBDIR = {
 }
 
 
-def default_plane_block(*, enabled: bool = False, spawn_cmd: str = "claude -p") -> dict:
+def default_plane_block(*, enabled: bool = False, agent: str | None = None,
+                        model: str | None = None) -> dict:
     """Build the canonical `plane:` config block.
 
     Single source of truth shared by `dkify init` and `dkify upgrade` so the two
-    paths never drift. Ships dormant (`enabled=False`) by default; the dk.plane /
-    dk.business / dk.bind commands self-gate until the user flips `enabled`, fills
+    paths never drift. Ships dormant (`enabled=False`) by default; the dk-plane /
+    dk-business / dk-bind commands self-gate until the user flips `enabled`, fills
     `.dk/plane-bindings.yaml`, and bootstraps the vendored client at `.dk/plane/`.
     """
     return {
@@ -164,11 +165,10 @@ def default_plane_block(*, enabled: bool = False, spawn_cmd: str = "claude -p") 
         "overview": {
             "content_dir": "_discovery/overview",
         },
-        "model": "sonnet",
+        "driver": {"agent": agent, "model": model},
         "max_budget_usd": 10,
         "max_concurrent": 2,
         "distribute": "auto",
-        "spawn_cmd": spawn_cmd,
         "poll_interval_s": 300,
         "autonomy": "branch-pr",
     }
@@ -634,8 +634,9 @@ def init_command(
     mesh_handoff_expiry_days: int = typer.Option(DEFAULT_HANDOFF_EXPIRY_DAYS, "--mesh-handoff-expiry-days", help="Days of silence after which an open handoff is reported expired."),
     distributor: str = typer.Option("on", "--distributor", help="Distributor mode: off | on. Default is on; controls multi-model task dispatch."),
     distributor_session_start_hook: bool = typer.Option(True, "--distributor-session-start-hook/--no-distributor-session-start-hook", help="Inject the distributor brief into Claude SessionStart (default: on when distributor=on)."),
-    plane: bool = typer.Option(False, "--plane/--no-plane", "--orchestrate/--no-orchestrate", help="Enable the Plane-to-dkify orchestrator (dk.plane/dk.business/dk.bind) and vendor the dkplane client + sync engine into .dk/plane/. Opt-in. Default off (block scaffolds dormant, client not installed)."),
-    plane_spawn_cmd: str = typer.Option("claude -p", "--plane-spawn-cmd", help="Headless delivery driver for dk.plane run/sweep/watch (default: 'claude -p')."),
+    plane: bool = typer.Option(False, "--plane/--no-plane", "--orchestrate/--no-orchestrate", help="Enable the Plane-to-dkify orchestrator (dk-plane/dk-business/dk-bind) and vendor the dkplane client + sync engine into .dk/plane/. Opt-in. Default off (block scaffolds dormant, client not installed)."),
+    plane_agent: str = typer.Option(None, "--plane-agent", help="Explicit Plane delivery agent (required with --plane)."),
+    plane_model: str = typer.Option(None, "--plane-model", help="Optional dkify model alias for the Plane driver."),
     packs: str = typer.Option("", "--packs", "--work-types", help="Domain packs to install (comma-separated, e.g. gtm,cf,kw). Choose which types of work this project supports."),
     github_ci: bool = typer.Option(
         None,
@@ -666,6 +667,12 @@ def init_command(
             console.print(f"[red]Unknown agent: {agent}[/red]")
             console.print(f"Available: {', '.join(INTEGRATIONS.keys())}")
             raise typer.Exit(1)
+    if plane and not plane_agent:
+        console.print("[red]--plane requires --plane-agent; no delivery agent is inferred.[/red]")
+        raise typer.Exit(1)
+    if plane_agent and plane_agent not in agents:
+        console.print("[red]--plane-agent must also be present in --ai.[/red]")
+        raise typer.Exit(1)
 
     if profile not in commands.PROFILES:
         console.print(f"[red]Unknown profile: {profile}[/red]")
@@ -721,7 +728,7 @@ def init_command(
     if interactive:
         console.print(
             "\n[bold]Cross-project mesh setup[/bold] "
-            "(dk.mesh — coordinates status/handoffs/decisions across DK repos)"
+            "(dk-mesh — coordinates status/handoffs/decisions across DK repos)"
         )
         # The `on-gh-default` line used to name `data-kinetic-projects/dk-mesh-coordinator`
         # outright — one organisation's private repo, hardcoded into the prompt every user of
@@ -870,7 +877,7 @@ def init_command(
         # Which command set this project installs. Recorded explicitly, like the mesh keys
         # below: a profile that only exists as a default inside a `.get()` is one nobody
         # discovers and nobody can change. `profile_overrides` is the escape hatch that stops
-        # the profile becoming a straitjacket — `{add: [dk.mesh], remove: [dk.debug]}` — and
+        # the profile becoming a straitjacket — `{add: [dk-mesh], remove: [dk-debug]}` — and
         # it is recorded so `upgrade` respects it instead of reverting to the bare profile.
         "profile": profile,
         "profile_overrides": {"add": [], "remove": []},
@@ -902,7 +909,7 @@ def init_command(
             "venv_path": ".dk/distributor/.venv",
             "last_bootstrapped": None,
         },
-        "plane": default_plane_block(enabled=plane, spawn_cmd=plane_spawn_cmd),
+        "plane": default_plane_block(enabled=plane, agent=plane_agent, model=plane_model),
         "telemetry": default_telemetry_block(),
         "store": default_store_block(),
     }
@@ -1026,7 +1033,7 @@ def init_command(
         # Copy the committed reference template
         shutil.copy2(sweep_template_src, dk_dir / "debug-sweep-config.template.json")
         # Also bootstrap the working config (gitignored) from the template so
-        # /dk.sweep can run without a manual copy step. Users edit this file
+        # /dk-sweep can run without a manual copy step. Users edit this file
         # to fill in their Grafana URL, datasource UIDs, and service list.
         sweep_config_dst = dk_dir / "debug-sweep-config.json"
         if not sweep_config_dst.exists():
@@ -1037,7 +1044,7 @@ def init_command(
     # The catalog is resolved ONCE, here, and every agent renders the same set. Before v1.0
     # the set was a hardcoded list of tuples in this module and the only copy of a body was
     # whatever had already been rendered into some agent's directory — so there was nothing
-    # agent-neutral for `dk.auto` to delegate to, and it inlined five other command bodies
+    # agent-neutral for `dk-auto` to delegate to, and it inlined five other command bodies
     # instead. `.dk/commands/` is that missing neutral copy.
     console.print("[dim]Generating commands for each agent...[/dim]")
     files_created = []
@@ -1083,7 +1090,7 @@ def init_command(
         integration = integration_cls()
 
         for spec in specs:
-            rendered = integration.render_command(spec.name, spec.summary, spec.body)
+            rendered = integration.render_installed_command(spec.name, spec.summary, spec.body)
             cmd_path = integration.command_path(project_root, spec.name)
             cmd_path.parent.mkdir(parents=True, exist_ok=True)
             cmd_path.write_text(rendered)
@@ -1104,7 +1111,7 @@ def init_command(
             )
             files_created.append(str(skill_path.relative_to(project_root)))
 
-        # Step 5b: Generate agent-specific extras (hooks, settings, goose's /dk.status recipe)
+        # Step 5b: Generate agent-specific extras (hooks, settings, goose's /dk-status recipe)
         extras = integration.scaffold_extras(project_root)
         files_created.extend(extras)
 
@@ -1275,6 +1282,6 @@ def init_command(
 
     console.print(f"\n[dim]Created {len(files_created)} files.[/dim]")
     console.print("\n[bold green]Next steps:[/bold green]")
-    console.print("  1. Run [cyan]/dk.constitution[/cyan] to establish project conventions")
-    console.print("  2. Run [cyan]/dk.specify[/cyan] to create your first feature spec")
-    console.print("  3. Or run [cyan]/dk.auto <brief.md>[/cyan] for autonomous pipeline\n")
+    console.print("  1. Run [cyan]/dk-constitution[/cyan] to establish project conventions")
+    console.print("  2. Run [cyan]/dk-specify[/cyan] to create your first feature spec")
+    console.print("  3. Or run [cyan]/dk-auto <brief.md>[/cyan] for autonomous pipeline\n")

@@ -79,8 +79,8 @@ def _real_run(**overrides) -> Run:
     client_path = "/Users/nick/Code/acme-private/client/src/main.py"
     credential = "sk-ant-mf3k9x2m-AbCdEf1234567890AbCdEf1234567890AbCdEf"
     base = {
-        "run_id": "2026-09-05T10-00-00Z-dk.plan-abc123",
-        "command": "dk.plan",
+        "run_id": "2026-09-05T10-00-00Z-dk-plan-abc123",
+        "command": "dk-plan",
         "kind": "command",
         "parent_run_id": None,
         "agent": "goose",
@@ -119,7 +119,7 @@ def _real_run(**overrides) -> Run:
         "session_token": credential,
         "budget_usd": 10.0,
         "escalation_attempt": 1,
-        "superseded_by": "2026-09-05T12-00-00Z-dk.plan-def456",
+        "superseded_by": "2026-09-05T12-00-00Z-dk-plan-def456",
         "error": f"failed after touching {client_path} with {credential}",
     }
     base.update(overrides)
@@ -200,7 +200,7 @@ def test_every_result_channel_projects_cleanly(channel: str):
     payload = scrub_run(_real_run(result_channel=channel))
     assert payload["result_channel"] == channel
     assert payload["schema"] == "dk.run.v1"
-    assert payload["run_id"] == "2026-09-05T10-00-00Z-dk.plan-abc123"
+    assert payload["run_id"] == "2026-09-05T10-00-00Z-dk-plan-abc123"
 
 
 def test_none_and_sentinel_project_to_the_full_surface():

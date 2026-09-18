@@ -97,7 +97,7 @@ def test_session_uses_routed_executor_not_requested_agent(tmp_path, monkeypatch)
     from types import SimpleNamespace
     from dkify.runtime import invoke
     from dkify.ledger.schema import Run
-    selected = Run(run_id='routed', command='dk.plan', agent='dkd')
+    selected = Run(run_id='routed', command='dk-plan', agent='dkd')
     monkeypatch.setattr(invoke, 'build', lambda *a, **kw: (None, None, selected))
     seen = []
     @contextmanager
@@ -107,5 +107,5 @@ def test_session_uses_routed_executor_not_requested_agent(tmp_path, monkeypatch)
     monkeypatch.setattr(e, 'automatic_session', session)
     completed = SimpleNamespace(result=SimpleNamespace(outcome='done'))
     monkeypatch.setattr(invoke, '_execute_headless', lambda *a, **kw: completed)
-    assert invoke._run_headless('codex', 'dk.plan', project_root=tmp_path) is completed
+    assert invoke._run_headless('codex', 'dk-plan', project_root=tmp_path) is completed
     assert seen == ['dkd']

@@ -171,5 +171,5 @@ def test_check_names_who_receives_the_session_brief(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
 
     out = runner.invoke(app, ["check"]).output
-    assert "brief — goose (`/dk.status` recipe)" in out
+    assert "brief — goose (`/dk-status` recipe)" in out
     assert "brief — codex: no session-hook surface" in out

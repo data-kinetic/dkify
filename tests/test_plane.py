@@ -1,4 +1,4 @@
-"""Tests for the Plane orchestrator scaffold (dk.plane/dk.business/dk.bind).
+"""Tests for the Plane orchestrator scaffold (dk-plane/dk-business/dk-bind).
 
 Plane replaced the retired Linear MCP orchestrator. These tests assert the
 commands render for every agent, the opt-in `plane:` block ships dormant,
@@ -21,7 +21,7 @@ runner = CliRunner()
 
 # Derived from the registry so new agents (e.g. goose) are covered automatically.
 ALL_AGENTS = list(INTEGRATIONS)
-PLANE_COMMANDS = ["dk.plane", "dk.business", "dk.bind"]
+PLANE_COMMANDS = ["dk-plane", "dk-business", "dk-bind"]
 
 
 def _git_init(path: Path) -> None:
@@ -54,7 +54,7 @@ def test_plane_block_dormant_by_default(tmp_path, monkeypatch):
 
 def test_plane_flag_enables_block(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane"])
+    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane", "--plane-agent", "claude"])
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert config["plane"]["enabled"] is True
 
@@ -62,7 +62,7 @@ def test_plane_flag_enables_block(tmp_path, monkeypatch):
 def test_orchestrate_alias_enables_block(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--orchestrate"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--orchestrate", "--plane-agent", "claude"]
     )
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert config["plane"]["enabled"] is True
@@ -103,7 +103,7 @@ CONFIDENTIAL_MARKERS = (
 def test_plane_vendors_client_when_enabled(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane", "--plane-agent", "claude"]
     )
     plane_dir = tmp_path / ".dk" / "plane"
     assert (plane_dir / "plane" / "cli.py").is_file()
@@ -132,7 +132,7 @@ def test_plane_bootstrap_script_lands(tmp_path, monkeypatch):
 def test_plane_config_has_expanded_schema(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane", "--plane-agent", "claude"]
     )
     plane = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())["plane"]
     assert plane["rate_limit_per_min"] == 60
@@ -146,7 +146,7 @@ def test_plane_config_has_expanded_schema(tmp_path, monkeypatch):
 def test_plane_scaffold_assets_land_and_are_sanitized(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     runner.invoke(
-        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane"]
+        app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane", "--plane-agent", "claude"]
     )
     manifest = tmp_path / ".dk" / "integrations" / "plane" / "example-populate.yaml"
     lifecycle = tmp_path / ".dk" / "templates" / "plane-lifecycle-template.yaml"
@@ -166,7 +166,7 @@ def test_upgrade_plane_on_vendors_and_enables_idempotently(tmp_path, monkeypatch
     runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
     assert not (tmp_path / ".dk" / "plane").exists()
 
-    result = runner.invoke(app, ["upgrade", "--plane", "on"])
+    result = runner.invoke(app, ["upgrade", "--plane", "on", "--plane-agent", "claude"])
     assert result.exit_code == 0, result.output
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert config["plane"]["enabled"] is True
@@ -174,7 +174,7 @@ def test_upgrade_plane_on_vendors_and_enables_idempotently(tmp_path, monkeypatch
     assert (tmp_path / ".dk" / "integrations" / "plane" / "example-populate.yaml").is_file()
 
     # Re-running is safe (re-vendors the client, leaves user data alone).
-    result2 = runner.invoke(app, ["upgrade", "--plane", "on"])
+    result2 = runner.invoke(app, ["upgrade", "--plane", "on", "--plane-agent", "claude"])
     assert result2.exit_code == 0, result2.output
     assert (tmp_path / ".dk" / "plane" / "plane" / "cli.py").is_file()
 
@@ -214,4 +214,4 @@ def test_upgrade_migrates_legacy_linear_block(tmp_path, monkeypatch):
     assert migrated["plane"]["enabled"] is False
     # And the Plane commands get installed on upgrade.
     integration = INTEGRATIONS["claude"]()
-    assert integration.command_path(tmp_path, "dk.plane").exists()
+    assert integration.command_path(tmp_path, "dk-plane").exists()

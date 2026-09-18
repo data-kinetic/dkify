@@ -1,5 +1,7 @@
 """Codex integration — generates SKILL.md files in .codex/skills/ + AGENTS.md."""
 
+import json
+
 from pathlib import Path
 
 from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
@@ -90,7 +92,8 @@ class CodexIntegration(AgentIntegration):
     def render_command(self, command_name: str, description: str, body: str) -> str:
         body = command_body(body)
         return f"""---
-description: {description}
+name: {json.dumps(command_name)}
+description: {json.dumps(description)}
 ---
 
 {body}

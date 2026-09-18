@@ -6,7 +6,7 @@ loads before it does anything else. They were produced by a single hardcoded bod
 consequences, both found by reading a real deployment's files rather than the generator:
 
   1. THE LIST WENT STALE THE MOMENT A COMMAND SHIPPED. It named 13 commands out of 21. Missing
-     were `dk.allocate dk.bind dk.business dk.distribute dk.mesh dk.stage dk.sweep dk.tag` —
+     were `dk-allocate dk-bind dk-business dk-distribute dk-mesh dk-stage dk-sweep dk-tag` —
      including the mesh and the distributor, the two features most likely to be invisible
      without being named, because neither has a file in the repo that hints it exists. An agent
      cannot invoke what it has never heard of, so those features were shipped and unreachable.
@@ -82,28 +82,28 @@ _COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Spec pipeline — the main road",
         (
-            "dk.constitution",
-            "dk.specify",
-            "dk.clarify",
-            "dk.plan",
-            "dk.tasks",
-            "dk.stage",
-            "dk.implement",
-            "dk.analyze",
-            "dk.checklist",
+            "dk-constitution",
+            "dk-specify",
+            "dk-clarify",
+            "dk-plan",
+            "dk-tasks",
+            "dk-stage",
+            "dk-implement",
+            "dk-analyze",
+            "dk-checklist",
         ),
     ),
     (
         "Scale — run more than one thing at once",
-        ("dk.auto", "dk.swarm", "dk.distribute", "dk.allocate"),
+        ("dk-auto", "dk-swarm", "dk-distribute", "dk-allocate"),
     ),
     (
         "Coordination — across projects, issues, and the PM hub",
-        ("dk.mesh", "dk.taskstoissues", "dk.plane", "dk.business", "dk.bind"),
+        ("dk-mesh", "dk-taskstoissues", "dk-plane", "dk-business", "dk-bind"),
     ),
     (
         "Quality and operations",
-        ("dk.debug", "dk.sweep", "dk.tag"),
+        ("dk-debug", "dk-sweep", "dk-tag"),
     ),
 )
 
@@ -111,7 +111,7 @@ _COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 def _summarize(description: str, limit: int = 160) -> str:
     """One line for a command list, from a description that may be a paragraph.
 
-    `dk.plane`'s description is 500 characters of modes and caveats. Pasted verbatim into a
+    `dk-plane`'s description is 500 characters of modes and caveats. Pasted verbatim into a
     bulleted list it buries the other twenty commands, and a context file people stop reading is
     the same failure as a context file that omits them.
     """
@@ -177,7 +177,7 @@ def _session_brief_lines(owners: Sequence[str], config: dict) -> list[str]:
                 else "- `claude` — session hooks are off; run the commands above when you start"
             )
         elif agent == "goose":
-            lines.append("- `goose` — run `/dk.status` (recipe at `.goose/recipes/dk.status.yaml`)")
+            lines.append("- `goose` — run `/dk-status` (recipe at `.goose/recipes/dk-status.yaml`)")
         else:
             lines.append(
                 f"- `{agent}` — no session-hook surface; run the commands above yourself "
@@ -304,7 +304,7 @@ def render_generated_block(
     owner_list = list(owners) if owners is not None else agent_list
 
     # The block describes what this project HAS, which is its profile's set — not the whole
-    # catalog. An agent told about `/dk.plane` on a `dev` install would try to run a command
+    # catalog. An agent told about `/dk-plane` on a `dev` install would try to run a command
     # that was never written, and the context file is the one thing it always reads.
     profile, overrides = resolve_profile(cfg)
     try:
@@ -352,7 +352,7 @@ def render_generated_block(
 
     out.append("## Commands")
     out.append("")
-    out.append("Invoke as slash commands (`/dk.specify …`) in your agent CLI.")
+    out.append("Invoke as slash commands (`/dk-specify …`) in your agent CLI.")
     for title, names in grouped:
         out.append("")
         out.append(f"### {title}")
@@ -440,11 +440,11 @@ def render_generated_block(
     mesh_mode = mesh.get("mode", "off")
     dist_mode = dist.get("mode", "off")
     # Only describe the commands this profile actually installed. A `dev` install has no
-    # `/dk.mesh` file, and telling an agent that "/dk.mesh is inert until ..." points it at a
+    # `/dk-mesh` file, and telling an agent that "/dk-mesh is inert until ..." points it at a
     # command it cannot invoke — the same defect as omitting a command it does have, in the
     # other direction.
-    has_mesh = "dk.mesh" in described
-    has_dist = "dk.distribute" in described
+    has_mesh = "dk-mesh" in described
+    has_dist = "dk-distribute" in described
 
     if has_mesh or has_dist:
         out.append("")
@@ -453,7 +453,7 @@ def render_generated_block(
     if not has_mesh:
         pass
     elif mesh_mode == "off":
-        out.append("- **Mesh**: off. `/dk.mesh` is inert until `dkify mesh init` runs.")
+        out.append("- **Mesh**: off. `/dk-mesh` is inert until `dkify mesh init` runs.")
     else:
         out.append(
             f"- **Mesh**: `{mesh_mode}`, tag `{mesh.get('tag', 'default')}`. "
@@ -465,12 +465,12 @@ def render_generated_block(
         pass
     elif dist_mode == "on":
         out.append(
-            "- **Distributor**: on. `/dk.distribute` routes `tasks.md` rows to model sub-agents "
+            "- **Distributor**: on. `/dk-distribute` routes `tasks.md` rows to model sub-agents "
             "behind lint/type/test gates — `dkify distributor status --brief` for budget and "
             "recent runs."
         )
     else:
-        out.append("- **Distributor**: off. `/dk.distribute` is inert.")
+        out.append("- **Distributor**: off. `/dk-distribute` is inert.")
 
     out.append("")
     out.append("Getting the status brief:")

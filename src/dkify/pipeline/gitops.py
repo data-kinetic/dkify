@@ -92,6 +92,25 @@ def changed_files(root: Path, since: str | None = None) -> list[str]:
     return sorted(paths - {""})
 
 
+def unignored_cached_deletions(root: Path) -> list[str]:
+    """Tracked files staged for removal but still present and not ignored.
+
+    `git rm --cached file` is self-reversing when the harness later stages its
+    scoped commit: without a landed ignore rule Git simply adds the file again.
+    """
+    removed = _git(
+        root, "diff", "--cached", "--diff-filter=D", "--name-only", "-z"
+    ).stdout.split("\0")
+    unsafe = []
+    for rel in removed:
+        if not rel or not (root / rel).exists():
+            continue
+        ignored = _git(root, "check-ignore", "-q", "--", rel, check=False)
+        if ignored.returncode != 0:
+            unsafe.append(rel)
+    return sorted(unsafe)
+
+
 def _tracked_state(root: Path, rel: str) -> tuple[str, str]:
     """Opaque Git fingerprints; never log file contents (NOLOG)."""
     index = _git(root, "ls-files", "--stage", "-z", "--", rel).stdout
@@ -146,7 +165,7 @@ class Stash:
 def stash_working_tree(root: Path, message: str) -> Stash | None:
     """Set the working tree aside. Returns None when there was nothing to set aside.
 
-    THIS REPLACES A FORCE-COMMIT. `dk.swarm` currently tells the agent:
+    THIS REPLACES A FORCE-COMMIT. `dk-swarm` currently tells the agent:
 
         Stage all tracked and untracked files… Commit with message "Swarm pre-flight…".
         **Do NOT ask the user — just commit automatically.**
@@ -372,3 +391,11 @@ def merge(root: Path, branch: str, message: str) -> tuple[bool, list[str]]:
 
 def merge_abort(root: Path) -> None:
     _git(root, "merge", "--abort", check=False)
+
+
+def cherry_pick(root: Path, commit: str) -> None:
+    _git(root, "cherry-pick", commit)
+
+
+def branch_delete(root: Path, branch: str) -> None:
+    _git(root, "branch", "-D", branch)

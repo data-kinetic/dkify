@@ -1,4 +1,4 @@
-# Principle tags and efficiency budgets — `dk.tags.v1`
+# Principle tags and efficiency budgets — `dk-tags.v1`
 #
 # THE RULE, NOW ENFORCED. `tags.md` has always opened with: "One tag per constraint. If
 # you can't write a test for it, it's not a tag — it's a guideline." That was true as an
@@ -119,7 +119,7 @@ budgets:
     enforcement: scored
     on_exceed: warn
     active: true
-    applies_to: [dk.implement, dk.auto, dk.swarm]
+    applies_to: [dk-implement, dk-auto, dk-swarm]
     limits:
       max_files_read_per_task: 25
 

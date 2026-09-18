@@ -17,31 +17,31 @@ FACETS = {"inputs", "outputs", "side_effects", "recovery"}
 # Group contracts state acceptance obligations, not a claim that they passed.
 GROUPS = {
     "planning": {
-        "commands": "dk.constitution dk.specify dk.clarify dk.plan dk.tasks dk.analyze dk.checklist dk.stage",
+        "commands": "dk-constitution dk-specify dk-clarify dk-plan dk-tasks dk-analyze dk-checklist dk-stage",
         "inputs": ["Current brief, principles, existing feature artifacts and explicit clarifications"],
         "outputs": ["Consistent feature artifacts and an explicit completed/blocked assessment"],
         "side_effects": ["Declared project planning files only; preserve user context and unrelated edits"],
         "recovery": ["Resume from successful phases; retain blocked state and original artifacts"]},
     "execution": {
-        "commands": "dk.auto dk.conductor dk.implement dk.swarm dk.distribute",
+        "commands": "dk-auto dk-conductor dk-implement dk-swarm dk-distribute",
         "inputs": ["Refined task sequence, dependency graph, selected executor, budgets and required gates"],
         "outputs": ["Structured results, gate/reviewer evidence and committed owned work or honest deferred/failure status"],
         "side_effects": ["Provider spend, owned file edits, isolated worktrees and scoped commits"],
         "recovery": ["Preserve preexisting work and deferred diffs; scoped rollback, resumable terminal outcomes and idempotent export"]},
     "routing-and-graph": {
-        "commands": "dk.allocate dk.graph",
+        "commands": "dk-allocate dk-graph",
         "inputs": ["Task dependencies, explicit model pins, context estimates, policy and measured capability evidence"],
         "outputs": ["Deterministic task graph or auditable routing recommendation with rejected alternatives"],
         "side_effects": ["Only requested graph/assignment artifacts; previews make no provider calls or writes"],
         "recovery": ["Fail on cycles or invalid policy; retain explicit pins and do not treat unknown cost as zero"]},
     "coordination": {
-        "commands": "dk.bind dk.business dk.mesh dk.plane dk.taskstoissues",
+        "commands": "dk-bind dk-business dk-mesh dk-plane dk-taskstoissues",
         "inputs": ["Repository/organization identity, bindings, credentials and authorized remote operation"],
         "outputs": ["Validated mappings and acknowledged remote records with durable identifiers"],
         "side_effects": ["Authorized remote mutations and local durable coordination state; no credential logging"],
         "recovery": ["Idempotent retries, queued/unconfirmed state and reconciliation after lost acknowledgements"]},
     "quality-and-operations": {
-        "commands": "dk.debug dk.sweep dk.tag",
+        "commands": "dk-debug dk-sweep dk-tag",
         "inputs": ["Declared checks, target environment, active principles and actual observations"],
         "outputs": ["Reproducible findings, check results and verified fixes when authorized"],
         "side_effects": ["Documented probes and authorized fixes/issue records; previews remain observational"],

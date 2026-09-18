@@ -5,16 +5,16 @@ WHY THIS EXISTS
 Until v1.0 an adapter only knew how to *write* a command file. Nothing knew how to *run*
 one. So every caller that needed an agent hardcoded a particular agent:
 
-  * `dk.swarm` shells `claude -p --dangerously-skip-permissions --model sonnet` — and it
+  * `dk-swarm` shells `claude -p --dangerously-skip-permissions --model sonnet` — and it
     does so from inside the GOOSE recipe too, so a goose user's swarm launches Claude.
-  * Carbon's `speckit-runner` shells `goose run --recipe .goose/recipes/dk.<cmd>.yaml`.
+  * Carbon's `speckit-runner` shells `goose run --recipe .goose/recipes/dk-<cmd>.yaml`.
 
 Both are the same missing method, written twice, in two languages, in two repositories.
 
 THREE FACTS THAT SHAPE THIS DESIGN, each verified against the installed binaries rather
 than taken from documentation:
 
-  1. `/dk.plan` does not resolve in most agents' headless mode. Claude and goose have
+  1. `/dk-plan` does not resolve in most agents' headless mode. Claude and goose have
      slash/recipe surfaces; codex, gemini, qwen, cursor and opencode take a prompt and
      nothing else. So the unit of invocation is the BODY, which is why v1.0 ships the
      canonical body to `.dk/commands/<name>.md` rather than only rendering per agent.
@@ -41,8 +41,8 @@ class Tier(str, Enum):
 
     Emitting for an agent is cheap; certifying a RUNTIME is not — each one needs a
     conformance run, a model-alias map, and a maintained answer to "what changed in their
-    CLI this month". Tier is honest about which of those has been done, and `dk.swarm`
-    and `dk.auto` consult it before betting a budget on an agent.
+    CLI this month". Tier is honest about which of those has been done, and `dk-swarm`
+    and `dk-auto` consult it before betting a budget on an agent.
 
     A ⟶ certified: conformance passes and it is covered in CI.
     B ⟶ best effort: it works, conformance is advisory, breakage is expected to surface
@@ -61,7 +61,7 @@ class Capabilities:
 
     Every field is a fact about a shipped binary. `supports()` reads these to refuse an
     invocation the agent cannot honour, instead of dropping the constraint silently —
-    which is what `dk.swarm` does today when it writes `--max-budget-usd 10` into a goose
+    which is what `dk-swarm` does today when it writes `--max-budget-usd 10` into a goose
     recipe that has no such flag.
     """
 

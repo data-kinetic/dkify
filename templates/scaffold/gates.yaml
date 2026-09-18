@@ -36,11 +36,12 @@ gates:
   # Unscoped on purpose: a change in one module breaks a test in another, which is the whole
   # reason to run the suite rather than the diff.
   - name: pytest
-    # Exit 5 is "no tests collected" — true of every project before its first test file
-    # exists, and not a failure of the task under gate. Every other non-zero still fails.
-    command: "bash -c '\"${DK_VENV:-.dk/.venv}/bin/pytest\" -x -q; ec=$?; [ \"$ec\" = 5 ] && exit 0 || exit \"$ec\"'"
+    command: '"${DK_VENV:-.dk/.venv}/bin/pytest" -x -q'
     must_exit: 0
     timeout_s: 180
+    min_tests: 1
+    max_skips: 0  # raise explicitly when this project has intentional skips
+    forbid_output: ["no tests ran", "collected 0 items"]
 
   # --- TypeScript / Node (uncomment for TS projects) ---
   # - name: eslint

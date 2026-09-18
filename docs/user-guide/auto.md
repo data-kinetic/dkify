@@ -16,11 +16,11 @@ dkify auto show                     # the declared pipeline
 
 ## Why it is shaped this way
 
-`/dk.auto` used to be a **12KB prompt with copies of `/dk.specify`, `/dk.clarify`,
-`/dk.plan`, `/dk.tasks` and `/dk.analyze` inlined into it**. Three things followed from
+`/dk-auto` used to be a **12KB prompt with copies of `/dk-specify`, `/dk-clarify`,
+`/dk-plan`, `/dk-tasks` and `/dk-analyze` inlined into it**. Three things followed from
 that shape, none fixable by editing the prompt:
 
-1. A fix to `dk.plan.md` never reached the command, because it was reading its own stale
+1. A fix to `dk-plan.md` never reached the command, because it was reading its own stale
    copy rather than the canonical body.
 2. There was no point at which a run *returned* from a phase — so there was nothing to
    checkpoint and nothing to resume.
@@ -40,16 +40,16 @@ current declaration. The scaffolded default:
 ```yaml
 version: 1
 phases:
-  - command: dk.specify
+  - command: dk-specify
     on_fail: abort
     guard: feature_absent     # skip when the run already established a feature
     idempotent: false
-  - command: dk.clarify
+  - command: dk-clarify
     on_fail: continue
-  - command: dk.plan
+  - command: dk-plan
     on_fail: retry
     max_retries: 1
-  - command: dk.tasks
+  - command: dk-tasks
     on_fail: abort
 ```
 
@@ -61,7 +61,7 @@ phases:
 | `continue` | record it and go on |
 | `retry` | try again up to `max_retries`, then apply the fallback (the `on_fail` key above it resolves to `abort`) |
 
-`guard: feature_absent` is what stops a **resume** from re-running `/dk.specify`: that
+`guard: feature_absent` is what stops a **resume** from re-running `/dk-specify`: that
 phase creates a numbered feature directory and a branch, and its `guard` is checked
 against the ledger. The old prompt's answer to "run this exactly once" was a comment;
 the ledger makes it a fact.
@@ -80,12 +80,12 @@ recorded as having done so, and `resume` treats the halted phase as incomplete.
 ## Phases as invocations
 
 `dkify auto run` is a *pipeline operator* command in the agent
-[template](../../templates/commands/dk.auto.md): the agent starts the run, reads the phase
+[template](../../templates/commands/dk-auto.md): the agent starts the run, reads the phase
 table it reports, and acts on what failed. The rules in the command body are worth
 restating, because they are the discipline that keeps the ledger honest:
 
-- **Never re-implement a phase inline.** If `/dk.plan` needs to change, change
-  `.dk/commands/dk.plan.md`. That is the whole reason the command no longer carries a copy.
+- **Never re-implement a phase inline.** If `/dk-plan` needs to change, change
+  `.dk/commands/dk-plan.md`. That is the whole reason the command no longer carries a copy.
 - **Never run `create-new-feature.sh` yourself.** It increments the feature number and
   cuts a branch unconditionally; `dkify auto` guards it.
 - **Never report a phase as done that the table says failed.** The ledger is the record.
@@ -121,7 +121,7 @@ its reporting block. A missing result may also indicate interruption or agent
 failure; it cannot be diagnosed from the empty-prompt symptom alone.
 
 A resume continues from the **first phase that has no successful record**. It does **not**
-re-run `/dk.specify` — the phase's `idempotent: false` plus its `guard: feature_absent`
+re-run `/dk-specify` — the phase's `idempotent: false` plus its `guard: feature_absent`
 is checked against the ledger, so the numbered feature directory and branch are created
 once, not per attempt. (The template's "## User Input" section sits *last* on purpose:
 a model's prompt cache is a prefix cache, and putting the one volatile thing at position
@@ -129,8 +129,8 @@ zero used to make the whole body uncacheable.)
 
 ## When to hand off
 
-When the run completes, the pipeline operator hands off: `/dk.stage init` for a large task
-list, `/dk.implement` for a small one. The artifacts — spec, plan, tasks, graph — are all
+When the run completes, the pipeline operator hands off: `/dk-stage init` for a large task
+list, `/dk-implement` for a small one. The artifacts — spec, plan, tasks, graph — are all
 in `.dk/specs/<feature>/` and the graph is rebuilt, ready for `graph waves` and
 [`swarm`](swarm.md).
 
@@ -155,7 +155,7 @@ keys). A model changed only inside an interactive session must be exported or
 configured explicitly if that session does not expose it to child processes.
 No GPT-4o fallback is selected. Missing provider/model refuses execution.
 
-`dkify agents plan goose dk.clarify` previews the resolved choice without creating
+`dkify agents plan goose dk-clarify` previews the resolved choice without creating
 a run. Managed run JSON records `model_id` and `result.agent_runtime`, including
 provider, selection source and the unique native Goose `session_name`. Inspect that
 session through Goose's session tools; dkify retains the pointer and usage counters,

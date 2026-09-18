@@ -34,4 +34,3 @@ description: Capture, record, and consult lessons learned from development mista
 - Do not duplicate existing lessons — update if a similar one exists.
 - When consulting lessons before work, quote the relevant lesson so the user sees it.
 - Create `.dk/memory/lessons.md` on first use if it does not exist.
-

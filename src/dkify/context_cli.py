@@ -11,7 +11,7 @@ A truncate-and-rewrite of `CLAUDE.md`, with no awareness of the `dk:generated` m
 `dkify.scaffold.context` splices between those markers precisely so a hand-written note
 above or below the block survives regeneration — and the splice refuses outright when it
 finds only one marker, because a write that cannot locate its end would eat the file. The
-shell script had none of that, so running `/dk.plan`, `/dk.constitution` or `/dk.tag` on a
+shell script had none of that, so running `/dk-plan`, `/dk-constitution` or `/dk-tag` on a
 project destroyed the managed block and any prose around it.
 
 Three smaller defects went with it:

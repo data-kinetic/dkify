@@ -29,7 +29,7 @@ Present the plan, wait for approval, then execute. Keep project root clean — p
 
 - Offload research, exploration, and parallel work to subagents
 - Throw compute at hard problems rather than cramming one context window
-- When the **distributor** is enabled (`.dk/distributor.yaml` present), prefer dispatching well-scoped tasks via `/dk.distribute` over executing them in the orchestrator's own context. Use `/dk.allocate` to auto-mark tasks with `[model:alias]` before running `/dk.implement`.
+- When the **distributor** is enabled (`.dk/distributor.yaml` present), prefer dispatching well-scoped tasks via `/dk-distribute` over executing them in the orchestrator's own context. Use `/dk-allocate` to auto-mark tasks with `[model:alias]` before running `/dk-implement`.
 
 ### 3. Transparent execution
 

@@ -5,7 +5,7 @@ dkify renders one canonical command pipeline into every agent runtime a project 
 
 ```bash
 dkify agents list                              # what each CLI can do, and whether it is here
-dkify agents plan claude dk.plan -m impl-mid   # the exact command line; spends nothing
+dkify agents plan claude dk-plan -m impl-mid   # the exact command line; spends nothing
 dkify agents conformance                       # does each adapter honour its own declaration
 ```
 
@@ -33,7 +33,7 @@ Emitting for seven agents is cheap. *Certifying* seven headless runtimes is not 
 needs a conformance suite, a model-alias map, and a maintained answer to "what changed in
 their CLI this month".
 
-- **A — certified.** claude, codex, goose. Covered in CI. `dk.swarm` and `dkify auto` will
+- **A — certified.** claude, codex, goose. Covered in CI. `dk-swarm` and `dkify auto` will
   bet a budget on these.
 - **B — best effort.** cursor, gemini, qwen. They work; conformance is advisory.
 - **C — emit only.** opencode. Command files are written; headless execution is not
@@ -48,7 +48,7 @@ All seven get artifacts regardless of tier.
 
 So dkify enforces the ceiling itself — pre-flight against accumulated ledger spend, and a
 timeout as the hard stop — and `doctor` (`DK025`) says plainly where a budget is advisory.
-`dk.swarm` used to write `--max-budget-usd 10` into a **goose recipe**, and a goose user
+`dk-swarm` used to write `--max-budget-usd 10` into a **goose recipe**, and a goose user
 reading that believed in a cap that was not there.
 
 ## Model aliases
@@ -86,7 +86,7 @@ Four channels, in order:
 2. **The native envelope** — telemetry, not the result: tokens, cost, session id. Five
    vendors, five shapes, churning between releases.
 3. **The sentinel line** — `DK_RESULT_V1:{…}` on stdout, recorded as
-   `result_channel: "sentinel"` so the degradation is visible. This was `dk.swarm`'s *only*
+   `result_channel: "sentinel"` so the degradation is visible. This was `dk-swarm`'s *only*
    mechanism, grepped out of `/tmp`.
 4. **Artifact inspection** — against the command's own `writes:` frontmatter.
 

@@ -1,4 +1,4 @@
-"""CLI — verb contract for the /dk.plane, /dk.business, /dk.bind skills.
+"""CLI — verb contract for the /dk-plane, /dk-business, /dk-bind skills.
 
 Verbs: bind | pull | push | sync | status | reconcile | schema | doctor | hydrate
 Every verb supports --json and --dry-run; failures emit the JSON error envelope and
@@ -332,7 +332,7 @@ def _handover(args, cfg):
 def _overview(args, cfg):
     """Apply the API-writable Overview layer (meta + milestones + brief Page) for one
     or more clients from the handover manifest. The rich Overview body is filled
-    separately via the dk.plane `overview` skill mode (browser); this never attempts it."""
+    separately via the dk-plane `overview` skill mode (browser); this never attempts it."""
     import yaml
     from .sync.overview import apply_overview
     with open(args.manifest, encoding="utf-8") as fh:

@@ -1,19 +1,19 @@
-"""`dk.graph` — the harness's dependency model.
+"""`dk-graph` — the harness's dependency model.
 
 WHY THIS EXISTS
 
 Every planning decision in this harness was made by pattern-matching prose.
 
-  * `dk.swarm` computed its parallel waves by grepping tasks.md for the word "schema"
+  * `dk-swarm` computed its parallel waves by grepping tasks.md for the word "schema"
     and then reading a PROSE section called "Dependencies & Execution Order".
-  * `dk.stage` grouped tasks by heuristic, with "aim for 4-7 stages" as the rule.
+  * `dk-stage` grouped tasks by heuristic, with "aim for 4-7 stages" as the rule.
   * `tasks.md` had no dependency field at all.
   * `stage-status.md` was parsed by LLM eyeball, even though `read-stage-status.sh` exists
     to emit JSON and nothing ever called it.
   * mesh handoffs were matched by full-text substring scan of every file.
 
 So there was no machine-readable dependency model anywhere, and every consumer
-re-derived one — badly, differently, and privately. `dk.graph` is that model, built once
+re-derived one — badly, differently, and privately. `dk-graph` is that model, built once
 and read by all of them.
 
 WHAT MAKES THE PARALLELISM SOUND

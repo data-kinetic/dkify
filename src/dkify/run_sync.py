@@ -16,11 +16,21 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 import rfc8785
 
-from dkify.ledger.schema import Outcome, Run, RunKind
+from dkify.commands import legacy_name
+from dkify.ledger.schema import Run, RunKind
 
 SCHEMA = "dk.run.sync.v1"
 RECEIPT_SCHEMA = "dk.run.receipt.v1"
 HASH_PATTERN = r"^sha256:[0-9a-f]{64}$"
+# Frozen with the Carbon-certified v1 wire contract. New local verdicts are
+# projected compatibly instead of mutating this enum or its digest.
+WIRE_OUTCOMES = (
+    "done", "failed", "blocked", "deferred", "interrupted", "rejected",
+    "gate_failed", "gate_unavailable", "reviewer_rejected",
+    "reviewer_unavailable", "budget_halt", "turn_halt", "timeout",
+    "model_error", "sandbox_violation", "conflict", "stuck_loop",
+    "no_result", "cancelled",
+)
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -45,7 +55,7 @@ def run_projection_schema() -> dict:
         "run_id": {"type": "string", "minLength": 1, "maxLength": 200},
         "command": {"type": "string", "pattern": r"^dk\.[a-z][a-z0-9._-]*$"},
         "kind": {"enum": list(get_args(RunKind))},
-        "outcome": {"enum": list(get_args(Outcome))},
+        "outcome": {"enum": list(WIRE_OUTCOMES)},
         "dry_run": {"type": "boolean"},
         "revision": {"type": "integer", "minimum": 1},
         "attempt": {"type": "integer", "minimum": 1},
@@ -140,6 +150,12 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
     data = run.to_dict() if isinstance(run, Run) else dict(run)
     properties = run_projection_schema()["properties"]
     result = {key: data[key] for key in properties if key in data}
+    # The five certified wire contracts remain dotted in 2.4. Internal/generated
+    # command surfaces are hyphenated and are translated only at this boundary.
+    if "command" in result:
+        result["command"] = legacy_name(result["command"])
+    if result.get("outcome") == "done_with_findings":
+        result["outcome"] = "done"
     result.update(schema="dk.run.v1", dry_run=data.get("dry_run", False),
                   revision=data.get("revision", 1), attempt=data.get("attempt", 1),
                   files_touched_count=len(data.get("files_touched") or []))

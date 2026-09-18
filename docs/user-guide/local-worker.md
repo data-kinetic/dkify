@@ -54,7 +54,7 @@ Use the published feature UUID together with its work item. The CLI forwards bot
 identities to Carbon; the server validates the published task sequence.
 
 ```bash
-dkify runs submit dk.implement --feature FEATURE_UUID --work-item WORK_ITEM_UUID --target local --workspace WORKSPACE_UUID --agent codex
+dkify runs submit dk-implement --feature FEATURE_UUID --work-item WORK_ITEM_UUID --target local --workspace WORKSPACE_UUID --agent codex
 ```
 
 For hosted execution, use `--target hosted` and omit `--workspace`. Enrolled
@@ -67,7 +67,7 @@ original source and sends explicit parent lineage. A retry is separate from a ne
 refinement-stage continuation and may select an eligible hosted or local target.
 
 ```bash
-dkify runs submit dk.implement --feature FEATURE_UUID --work-item WORK_ITEM_UUID --parent-run TERMINAL_RUN_UUID --target hosted --agent codex
+dkify runs submit dk-implement --feature FEATURE_UUID --work-item WORK_ITEM_UUID --parent-run TERMINAL_RUN_UUID --target hosted --agent codex
 ```
 
 The CLI refuses disabled retry actions or changed project/repository/feature/task

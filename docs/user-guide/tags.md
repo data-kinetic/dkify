@@ -67,7 +67,7 @@ Bound at four points:
 | **distributor** | as a gate alongside lint and tests |
 
 The `PostToolUse` hook is a **per-change** gate. `plan-before-edit.sh` passes if *any*
-plan file exists anywhere, so it passes forever once `/dk.specify` has run — for every
+plan file exists anywhere, so it passes forever once `/dk-specify` has run — for every
 file, in every feature — and it does not match `Bash`, so `sed -i` walks past it.
 
 ## The human view
