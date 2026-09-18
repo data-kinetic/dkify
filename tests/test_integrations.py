@@ -96,12 +96,13 @@ def test_goose_render():
     assert recipe["version"]
     # $ARGUMENTS -> Jinja {{ arguments }}, backed by an optional `arguments` param.
     assert "$ARGUMENTS" not in recipe["instructions"]
-    assert "{{ arguments | escape }}" in recipe["instructions"]
+    assert "{% for c in arguments %}" in recipe["instructions"]
     assert "## Body" in recipe["instructions"]
     assert recipe["parameters"][0]["key"] == "arguments"
     assert recipe["parameters"][0]["requirement"] == "optional"
     assert recipe["parameters"][0]["default"] == ""
-    assert recipe["prompt"] == "{{ arguments | escape }}"
+    assert recipe["prompt"].startswith("{% for c in arguments %}")
+    assert recipe["prompt"].endswith("{% endfor %}")
 
 
 def test_goose_paths():

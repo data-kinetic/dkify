@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 from dkify.cli import app
 from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
-from dkify.agents.goose import GooseIntegration
+from dkify.agents.goose import GooseIntegration, _escaped_parameter
 
 runner = CliRunner()
 
@@ -77,7 +77,7 @@ def test_init_renders_the_conductor_recipe(tmp_path, monkeypatch):
     assert recipe.is_file(), "dk-conductor recipe missing from a fresh goose init"
     recipe_yaml = yaml.safe_load(recipe.read_text())
     assert recipe_yaml["title"] == "dk-conductor"
-    assert recipe_yaml["prompt"] == "{{ arguments | escape }}"
+    assert recipe_yaml["prompt"].startswith("{% for c in arguments %}")
 
 
 def test_init_recipes_are_valid_recipe_yaml(tmp_path, monkeypatch):
@@ -91,7 +91,7 @@ def test_init_recipes_are_valid_recipe_yaml(tmp_path, monkeypatch):
     assert recipe["description"]
     # At least one of instructions/prompt — we provide both.
     assert recipe["instructions"]
-    assert recipe["prompt"] == "{{ arguments | escape }}"
+    assert recipe["prompt"].startswith("{% for c in arguments %}")
     # No leftover dk placeholder.
     assert "$ARGUMENTS" not in recipe["instructions"]
 
@@ -112,7 +112,7 @@ def test_a_recipe_instructs_the_agent_to_report_a_result(tmp_path, monkeypatch):
     keys = [p["key"] for p in recipe["parameters"]]
     assert "dk_result_path" in keys, f"recipe must declare the result-path parameter: {keys}"
     assert "Reporting back (required)" in recipe["instructions"]
-    assert "{{ dk_result_path | escape }}" in recipe["instructions"]
+    assert "{% for c in dk_result_path %}" in recipe["instructions"]
     # The conditional guard means interactive runs (no dk_result_path) render nothing,
     # while headless runs get the full block on the substituted path.
     assert "{% if dk_result_path %}" in recipe["instructions"]
@@ -337,12 +337,13 @@ def test_activities_are_quoted_strings_not_bare_scalars(tmp_path, monkeypatch):
         assert isinstance(a, str), f"activity is not a string: {a!r}"
 
     # It must round-trip exactly — no quoting was lost.
-    assert activities[1] == "Execute the supplied instructions with arguments: {{ arguments | escape }}", activities
+    escaped_arguments = _escaped_parameter("arguments")
+    assert activities[1].startswith("Execute the supplied instructions with arguments: {% for c in arguments %}"), activities
     assert "message:" in activities[0], activities
 
     # And the rendered file must quote the second activity, so it is not a bare scalar.
     # (An unquoted `- /dk-specify {{ arguments }}` is what the validator mis-reads.)
-    assert '- "Execute the supplied instructions with arguments: {{ arguments | escape }}"' in raw, raw
+    assert '- "Execute the supplied instructions with arguments: ' + escaped_arguments + '"' in raw, raw
 
 
 @pytest.mark.parametrize('arguments', [

@@ -1176,7 +1176,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "93b411be69a82ec5df5064c47b8088945578bc8a091b3a3873c0b5eca8d79634",
+      "sha256": "37ada19bfc7a8c98f579e7fef246cdb33100be4901a2c103a1e150e008671fd5",
       "source": "templates/commands/dk-allocate.md",
       "version": "2.4.0"
     },
@@ -1184,7 +1184,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "215ae54bd1b61f9b11a9af52deae9602c7e55e7a9d4c9c8d4625da83e5648dda",
+      "sha256": "dec56f38520e1706c5fc149d85c4fda51000fe3e90cea0f0e3bd2e65a0824ffd",
       "source": "templates/commands/dk-analyze.md",
       "version": "2.4.0"
     },
@@ -1192,7 +1192,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "62b49e9b71a9972e5961fc012a2f6e3ee611246c975bc8bc158758e2772bc280",
+      "sha256": "adfae6829ec10f30d7a15c3a442ed6ce7ced71bb3c477ca2c485b80d9f3e6d77",
       "source": "templates/commands/dk-auto.md",
       "version": "2.4.0"
     },
@@ -1200,7 +1200,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "3939b750056255feb7c60ad14e375483ea283fc6a4fa39400465046f1a444459",
+      "sha256": "2dc2799dc501ca90c05be6f98dc03ccf2e31bfcea602a3a273066d25778ceb6d",
       "source": "templates/commands/dk-checklist.md",
       "version": "2.4.0"
     },
@@ -1208,7 +1208,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "69764975596247507cf74bd295ede530d9054ae6f929b26cfd03abbc4cf845d7",
+      "sha256": "604f642e258bf1c492b5f7d37233220f3073d9a6fcf6913b911957f6f50848eb",
       "source": "templates/commands/dk-clarify.md",
       "version": "2.4.0"
     },
@@ -1216,7 +1216,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "3fbee6eddff7f1c3621db1f91687015f2b6a760462c9b6ed9ffb663af426025c",
+      "sha256": "159935e5544e6f952d377cf4d6bd68c8bf3d7c04e7a7960cc3ddec49f2a03c29",
       "source": "templates/commands/dk-conductor.md",
       "version": "2.4.0"
     },
@@ -1224,7 +1224,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "6b9f699acf6e7256530ec3294667f14f561da28c40d3a2b05a405f36feeecfaa",
+      "sha256": "c8bff92f6a4653079903d8939e6ae9d8b8b34adf46adf76f20540cd3f49e65a0",
       "source": "templates/commands/dk-constitution.md",
       "version": "2.4.0"
     },
@@ -1232,7 +1232,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "5b967e2e166acf5fe7a00042e151fcb38044022df5ca2ea7fab2cfcc1e2bfe0d",
+      "sha256": "59d81dbd89e4ba3e06b4e89c426cfbe6d1146aed744b6d6838c4df0577e9aef1",
       "source": "templates/commands/dk-debug.md",
       "version": "2.4.0"
     },
@@ -1240,7 +1240,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "40dd0af48307f909b65911f7fa79b7fa12b4795587823efc1591348eab75f30d",
+      "sha256": "56a275ef1468cd3f03982bd520a9fcd426f64b7ad718999b8a376b21e5a2a54d",
       "source": "templates/commands/dk-distribute.md",
       "version": "2.4.0"
     },
@@ -1248,7 +1248,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "db5277ab09382517d410494521228e4e36431bfd98df56c0fa556f7d3164a917",
+      "sha256": "f4899cf5297b3bc11597768b619d610b82693701463d3cb0f1554eb647aeb9ae",
       "source": "templates/commands/dk-graph.md",
       "version": "2.4.0"
     },
@@ -1256,7 +1256,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "e048f89f052979694e8c2339fce666d8b445218d663924d771a160cdd264cbe3",
+      "sha256": "154b353be3499d8ea2233218e67dd031f1cd16859c1e190af669453a6e11b9c4",
       "source": "templates/commands/dk-implement.md",
       "version": "2.4.0"
     },
@@ -1264,7 +1264,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "41d6f3d004c4cbe34fd8b7610db63aed50e0dae0b66dfd3c0a73f5e3d76d06cc",
+      "sha256": "cd734f82d0c59aa42705eb437e6902ca7aa70aaff5c209a972904966d0325b59",
       "source": "templates/commands/dk-plan.md",
       "version": "2.4.0"
     },
@@ -1272,7 +1272,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "9e780fcb068e42f87b2fb7b12bc2f1b817d76796e27e1cd76caf8969aa84b489",
+      "sha256": "d9b86ca2fe6e56b1352f661abef8e564e7e9fd834848776985f05bfe526ace05",
       "source": "templates/commands/dk-specify.md",
       "version": "2.4.0"
     },
@@ -1280,7 +1280,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "b07445b2e6ea5126a935b48a5aed0dfe8b5f0b3104bacd7ac748cdad2c4de579",
+      "sha256": "0821c4849cb0e0060f622cb6c93c184472f4b95b3da482bbe371e8ebe149e6d0",
       "source": "templates/commands/dk-stage.md",
       "version": "2.4.0"
     },
@@ -1288,7 +1288,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "280900867848d4e9de45c7f30c065c97a294cb8961aaad9a894d3d3e3c1560e5",
+      "sha256": "bd4cfcd4be5064ccef13cb7a2814981431cecf110363739651a3acf6db5d606e",
       "source": "templates/commands/dk-swarm.md",
       "version": "2.4.0"
     },
@@ -1296,7 +1296,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "2b25c88181cc73e6c316ea5683ea03a5d9bf1b0476c0fb8cae408db2a227644a",
+      "sha256": "96998f0e555a9f78ac2112b8cb4ade1db0724daa0b42974ed0c138cdcac8730b",
       "source": "templates/commands/dk-tag.md",
       "version": "2.4.0"
     },
@@ -1304,7 +1304,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "d129fd0a35c0973c8e5766a08ef77350f8fe4fc690a11f476b6bb40c4e51f8ef",
+      "sha256": "dd5df64bfc2fa365c9684a34ce6afaba3088219d051451208be570f53f6db37e",
       "source": "templates/commands/dk-tasks.md",
       "version": "2.4.0"
     },
@@ -1312,7 +1312,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "d83be0ddd4a323492b78cfa13f90cbbff2e446be9f45898bb8dcccf4adc32521",
+      "sha256": "2c54edab646467c44fbfe7974d9cf79e296d55ed3bf5d5fc3a27629a7b320793",
       "source": "templates/commands/dk-taskstoissues.md",
       "version": "2.4.0"
     },
@@ -1320,7 +1320,7 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "36330c00e1ce58bea993e3015498fb839cbce311eed105d730bf2d067dd1197c",
+      "sha256": "8a8a461e7712808aeb02b1a17a0cefce4d374c5280b5044713177ec8685d8980",
       "source": "integrations.base:SHARED_SKILLS:lessons-learned",
       "version": "2.4.0"
     },

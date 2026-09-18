@@ -116,14 +116,29 @@ def _plain_representer(dumper: yaml.Dumper, data: _PlainStr):
 
 
 class _TemplateScalar(str):
-    """A template emitting escaped YAML string contents. [NOLOG]"""
+    """A template emitting escaped YAML double-quoted scalar contents. [NOLOG]"""
 
 
 def _escaped_parameter(name: str) -> str:
-    # Goose 1.45's MiniJinja supports `escape` but not Jinja's `replace` or
-    # `tojson`. Escaping makes quotes/newlines safe before Goose parses the
-    # rendered YAML; its normalized recipe turns prompts into literal scalars.
-    return "{{ " + name + " | escape }}"
+    # Goose exposes a deliberately small MiniJinja filter set: neither `replace`
+    # nor `tojson` is available, while `escape` is HTML escaping and therefore
+    # corrupts quotes, backslashes, and line breaks. Emit YAML double-quoted
+    # escapes one character at a time using only the control-flow syntax shared
+    # by Goose 1.45 and 1.50. The rendered YAML then decodes back to the exact
+    # parameter bytes. NEL/LS/PS need explicit escapes because YAML treats them
+    # as line separators even though JSON permits them unescaped.
+    return (
+        f"{{% for c in {name} %}}"
+        r"""{% if c == '\"' %}\""""
+        r"""{% elif c == '\\' %}\\"""
+        r"""{% elif c == '\n' %}\n"""
+        r"""{% elif c == '\r' %}\r"""
+        r"""{% elif c == '\t' %}\t"""
+        r"""{% elif c == '\u0085' %}\u0085"""
+        r"""{% elif c == '\u2028' %}\u2028"""
+        r"""{% elif c == '\u2029' %}\u2029"""
+        r"""{% else %}{{ c }}{% endif %}{% endfor %}"""
+    )
 
 
 def _yaml_dump(data: dict) -> str:

@@ -129,7 +129,7 @@ jobs:
           from dkify.scaffold.init import _find_templates_dir
           d = _find_templates_dir()
           assert "site-packages" in str(d), f"resolved to {d}, not the packaged copy"
-          assert (d / "commands" / "dk.plan.md").is_file(), "command templates missing from the wheel"
+          assert (d / "commands" / "dk-plan.md").is_file(), "command templates missing from the wheel"
           assert (d / "packs" / "cf" / "pack.yaml").is_file(), "pack templates missing from the wheel"
           print(f"packaged templates OK: {d}")
           PY
@@ -254,7 +254,7 @@ jobs:
 
           def argv_for(agent, **kw):
               _spec, argv, _run = build(
-                  agent, "dk.plan", project_root=Path.cwd(), arguments="001-demo", **kw
+                  agent, "dk-plan", project_root=Path.cwd(), arguments="001-demo", **kw
               )
               return argv.argv
 
@@ -269,7 +269,7 @@ jobs:
           if "--max-budget-usd" not in claude:
               fail.append("claude dropped the in-process budget flag it actually has")
 
-          # THE POINT OF THIS CHECK. dk.swarm used to write `--max-budget-usd 10` into a GOOSE
+          # THE POINT OF THIS CHECK. dk-swarm used to write `--max-budget-usd 10` into a GOOSE
           # recipe. goose has no such flag, so the user read a cap they did not have. The ceiling
           # is the harness's job everywhere except claude, and the argv must not pretend otherwise.
           if "run" not in goose or "--recipe" not in goose:
