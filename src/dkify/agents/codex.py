@@ -1,6 +1,7 @@
 """Codex integration — generates SKILL.md files in .codex/skills/ + AGENTS.md."""
 
 import json
+import os
 
 from pathlib import Path
 
@@ -51,7 +52,17 @@ class CodexIntegration(AgentIntegration):
         if spec.cwd is not None:
             argv += ["-C", str(spec.cwd)]
         if spec.autonomous:
-            argv += ["-s", "workspace-write"]
+            # Hosted execution already runs inside an isolated, disposable E2B or
+            # ARC workspace. Codex's workspace-write sandbox deliberately blocks
+            # .git ref updates, which prevents dkify from creating and publishing
+            # its required feature/task branches. Only the trusted worker boundary
+            # sets this marker; ordinary local runs retain workspace-write.
+            sandbox = (
+                "danger-full-access"
+                if os.environ.get("DKIFY_ISOLATED_EXECUTION") == "1"
+                else "workspace-write"
+            )
+            argv += ["-s", sandbox]
         prewrite = {}
         if spec.result_schema is not None:
             schema_path = spec.result_path.parent / "result-schema.json"

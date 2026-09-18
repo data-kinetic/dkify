@@ -97,6 +97,18 @@ def test_the_result_path_reaches_every_agent(project, agent):
     assert str(spec.result_path) in blob, f"{agent} was never told where to write its result"
 
 
+def test_codex_git_writes_are_enabled_only_inside_isolated_execution(
+    project, monkeypatch
+):
+    monkeypatch.delenv("DKIFY_ISOLATED_EXECUTION", raising=False)
+    _, local, _ = build("codex", "dk-plan", project_root=project)
+    assert local.argv[local.argv.index("-s") + 1] == "workspace-write"
+
+    monkeypatch.setenv("DKIFY_ISOLATED_EXECUTION", "1")
+    _, isolated, _ = build("codex", "dk-plan", project_root=project)
+    assert isolated.argv[isolated.argv.index("-s") + 1] == "danger-full-access"
+
+
 @pytest.mark.parametrize("agent", EMIT_ONLY)
 def test_an_emit_only_agent_refuses_rather_than_pretending(project, agent):
     with pytest.raises(UnsupportedInvocation, match="emit only"):
