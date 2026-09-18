@@ -122,6 +122,12 @@ def build(
             legacy = canonical.with_name(f"{legacy_name(command)}.md")
             if legacy.exists():
                 canonical = legacy
+                # Never invoke a stale agent-specific v1 surface under the new
+                # canonical id.  In particular, Goose must render the trusted
+                # legacy body into a per-run recipe instead of looking for a
+                # nonexistent `dk-*` recipe or recursively delegating through
+                # an old dotted recipe.
+                body_override = True
         if not canonical.exists():
             raise UnsupportedInvocation(
                 f"{canonical} is missing. It is written by `dkify init`/`upgrade`; if this "
