@@ -1,16 +1,33 @@
 """Promotion preserves the last working install and never installs checkout bytes. [NOLOG]"""
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import zipfile
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from dkify import updater
 from dkify.cli import app
-from tests.test_release_baseline import manifest, installed
+from tests.test_release_baseline import installed, manifest
+
+
+def test_update_refuses_foreign_uv_launcher_owner(accepted, tmp_path, monkeypatch):
+    launcher = tmp_path / "bin" / "dkify"
+    launcher.parent.mkdir()
+    launcher.write_text("foreign")
+    receipt = tmp_path / "tools" / "dk-cli" / "uv-receipt.toml"
+    receipt.parent.mkdir(parents=True)
+    receipt.write_text(
+        '[tool]\nrequirements = [{ name = "dk-cli" }]\n'
+        'entrypoints = [{ name = "dkify", install-path = "' + str(launcher) + '", from = "dk-cli" }]\n'
+    )
+    monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "tools"))
+
+    with pytest.raises(updater.UpdateError, match="foreign uv tool"):
+        updater.update(accepted, launcher=launcher)
+    assert launcher.read_text() == "foreign"
 
 
 @pytest.fixture
