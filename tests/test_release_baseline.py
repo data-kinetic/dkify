@@ -23,6 +23,42 @@ def installed(**overrides):
     return {"sha": "a" * 40, "version": "2.0.1", "provenance": "packaged-build", "dirty": False, **overrides}
 
 
+def v230_manifest():
+    data = manifest()
+    data["sources"]["dkify"] = {
+        "repository": baseline.V230_RELEASE["repository"],
+        "sha": baseline.V230_RELEASE["source_sha"],
+        "version": baseline.V230_RELEASE["version"],
+    }
+    data["artifacts"] = {"dkify_wheel": {
+        "url": baseline.V230_RELEASE["wheel_url"],
+        "sha256": baseline.V230_RELEASE["wheel_sha256"],
+    }}
+    return data
+
+
+def test_v230_baseline_is_bound_to_published_source_name_and_digest():
+    data = v230_manifest()
+    assert baseline.validate_v230_asset(data) is data["artifacts"]["dkify_wheel"]
+    assert baseline.validate(data) is data
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda data: data["sources"]["dkify"].update(sha="d" * 40),
+    lambda data: data["sources"]["dkify"].update(repository="https://github.com/example/dkify"),
+    lambda data: data["artifacts"]["dkify_wheel"].update(
+        url="https://github.com/data-kinetic/dkify/releases/download/v2.3.0/replacement.whl"),
+    lambda data: data["artifacts"]["dkify_wheel"].update(
+        url="https://github.com/data-kinetic/dkify/releases/download/v2.3.1/dkify-2.3.0-py3-none-any.whl"),
+    lambda data: data["artifacts"]["dkify_wheel"].update(sha256="sha256:" + "d" * 64),
+])
+def test_v230_rejects_replaced_or_mismatched_release_identity(mutate):
+    data = v230_manifest()
+    mutate(data)
+    with pytest.raises(baseline.BaselineError, match="immutable published release"):
+        baseline.validate(data)
+
+
 @pytest.mark.parametrize("mutate", [lambda p: p.update(status="candidate"), lambda p: p["sources"]["carbon"].update(sha=None),
     lambda p: p["images"]["runner"].update(digest=None), lambda p: p["acceptance"].pop(),
     lambda p: p["acceptance"][0].update(status="blocked"), lambda p: p["acceptance"][0].update(evidence=[]),
