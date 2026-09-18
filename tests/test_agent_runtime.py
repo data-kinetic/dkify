@@ -146,6 +146,20 @@ def test_goose_runs_its_recipe_not_the_raw_body(project):
     assert ".goose/recipes/dk-plan.yaml" in joined
 
 
+def test_canonical_run_reads_a_legacy_v1_command_body(project):
+    canonical = project / ".dk/commands/dk-plan.md"
+    legacy = canonical.with_name("dk.plan.md")
+    canonical.rename(legacy)
+    legacy.write_text("legacy v1 command body sentinel\n")
+
+    spec, argv, run = build(
+        "codex", "dk-plan", project_root=project, model="impl-mid"
+    )
+
+    assert spec.command == run.command == "dk-plan"
+    assert "legacy v1 command body sentinel" in (argv.stdin or "")
+
+
 def test_goose_alias_uses_flags_without_rewriting_global_config(project):
     _spec, argv, run = build("goose", "dk-plan", project_root=project, model="impl-mid")
     assert not argv.prewrite
