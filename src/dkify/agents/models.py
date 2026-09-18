@@ -75,6 +75,15 @@ DEFAULT_MODELS: dict[str, dict] = {
 
 TIERS = ("cheap", "mid", "premium")
 
+# Existing projects own their seeded models file, so upgrades intentionally do not
+# overwrite it. Translate only the exact Codex values dkify shipped for these aliases;
+# every other project-selected model remains untouched.
+LEGACY_CODEX_DEFAULTS = {
+    ("impl-premium", "gpt-5"): "gpt-6-astra",
+    ("impl-mid", "gpt-5-codex"): "gpt-5.6-terra",
+    ("docs-cheap", "gpt-5-mini"): "gpt-5.6-luna",
+}
+
 
 class UnknownAlias(KeyError):
     """An alias no `.dk/models.yaml` defines. Never falls back to the agent's default."""
@@ -146,7 +155,10 @@ def resolve(alias: str, agent: str, project_root: Path | None = None) -> str | G
             model=str(value.get("model", "")),
             base_url=value.get("base_url"),
         )
-    return str(value)
+    concrete = str(value)
+    if agent == "codex":
+        return LEGACY_CODEX_DEFAULTS.get((alias, concrete), concrete)
+    return concrete
 
 
 def tier_of(alias: str, project_root: Path | None = None) -> str | None:
