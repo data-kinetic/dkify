@@ -10,6 +10,7 @@ that shape, and these tests pin the fix for each:
 """
 
 import json
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -342,7 +343,8 @@ def test_auto_requires_explicit_agent(tmp_path, monkeypatch):
     runner.invoke(app, ["init", "a", "--ai", "opencode", "--no-git", "--profile", "dev"])
     result = runner.invoke(app, ["auto", "run", "b.md"])
     assert result.exit_code == 2
-    assert "Missing option '--agent'" in result.output
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "Missing option '--agent'" in plain
 
 
 # ---------- the command body ----------
