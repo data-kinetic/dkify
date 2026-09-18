@@ -154,17 +154,19 @@ def collect(project_root: Path) -> list[Finding]:
         agents = [agents]
     installed_packs = list(config.get("packs") or [])
 
-    # A retired dk-cli console script can own the same launch location as dkify.
-    # Report both paths before an updater or pip uninstall turns ownership into luck.
+    # Console-script names are insufficient: dk-cli historically installed an
+    # entrypoint *named dkify*. uv receipts are the durable ownership record.
     import shutil as _launcher_shutil
+    from dkify.launcher_ownership import claims_for
     dkify_launcher = _launcher_shutil.which("dkify")
-    retired_launcher = _launcher_shutil.which("dk-cli")
-    if dkify_launcher and retired_launcher:
+    launcher_claims = claims_for(Path(dkify_launcher)) if dkify_launcher else []
+    owners = sorted({claim.distribution for claim in launcher_claims})
+    if any(owner != "dkify" for owner in owners):
         findings.append(Finding(
-            "error", "DK046", "both dk-cli and dkify launchers are installed",
-            f"dkify={dkify_launcher}; dk-cli={retired_launcher}. The retired distribution "
+            "error", "DK046", "the dkify launcher has conflicting uv ownership",
+            f"launcher={dkify_launcher}; claimants={', '.join(owners)}. The retired tool "
             "must be removed before restoring the supported launcher.",
-            "python -m pip uninstall dk-cli && python -m pip install --force-reinstall dkify",
+            "uv tool uninstall dk-cli && uv tool install --force dkify",
         ))
 
     # ---- DK001 portability -------------------------------------------------

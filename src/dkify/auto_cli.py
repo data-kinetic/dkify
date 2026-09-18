@@ -51,9 +51,13 @@ def cmd_run(
     model: str = typer.Option(None, "--model", "-m", help="A dkify alias from .dk/models.yaml."),
     budget: float = typer.Option(None, "--budget", help="USD ceiling for the whole run."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show the phases and spend nothing."),
+    execution_profile: str = typer.Option(None, "--execution-profile", help="Hosted Carbon profile UUID; local auto does not select hosted runners."),
 ) -> None:
     """specify → clarify → plan → tasks → graph → analyze, each a real invocation."""
     root = _root()
+    if execution_profile:
+        console.print("[red]--execution-profile is for hosted Carbon dispatch; local auto remains explicit.[/red]")
+        raise typer.Exit(1)
     try:
         run_id, outcomes = run_pipeline(
             root, agent=agent, brief=brief, model=model, budget_usd=budget, dry_run=dry_run,

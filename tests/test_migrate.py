@@ -21,6 +21,22 @@ from dkify.cli import app
 
 runner = CliRunner()
 
+
+def test_tool_migration_retires_dk_cli_before_restoring_dkify(monkeypatch):
+    from dkify import migrate
+    calls = []
+    monkeypatch.setattr(migrate.shutil, "which", lambda name: "/usr/bin/uv")
+    monkeypatch.setattr(
+        migrate.subprocess,
+        "run",
+        lambda argv, **kwargs: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""),
+    )
+    migrate._migrate_tool_ownership()
+    assert calls == [
+        ["/usr/bin/uv", "tool", "uninstall", "dk-cli"],
+        ["/usr/bin/uv", "tool", "install", "--force", "dkify"],
+    ]
+
 LEGACY_TAGS_MD = """# Principle Tags
 
 One tag per constraint.

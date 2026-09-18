@@ -312,6 +312,12 @@ def triage_schema() -> dict:
 from dkify.execution.contract import event_schema, request_schema, result_schema
 
 
+def _exported_contract(name: str) -> dict:
+    source = pathlib.Path(__file__).resolve().parents[3] / "schemas" / f"{name}.json"
+    packaged = pathlib.Path(__file__).resolve().parent / "exported" / f"{name}.json"
+    return json.loads((source if source.exists() else packaged).read_text())
+
+
 EXPORTS = {
     "dk.run.sync.v1": lambda: __import__("dkify.run_sync", fromlist=["sync_schema"]).sync_schema(),
     "dk.execution.v1": request_schema,
@@ -322,6 +328,14 @@ EXPORTS = {
     "dk.pack.v1": pack_schema,
     "dk.run.v1": run_schema,
     "dk.mesh.v1": mesh_schema,
+    **{
+        name: (lambda contract=name: _exported_contract(contract))
+        for name in (
+            "dk.run.sync.v2", "dk.task-sequence.v2", "dk.execution.v2",
+            "dk.execution.event.v2", "dk.execution.result.v2",
+            "dk.project.provision.v1",
+        )
+    },
 }
 
 

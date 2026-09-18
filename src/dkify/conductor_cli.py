@@ -30,7 +30,11 @@ def cmd_run(feature: str = typer.Option(..., "--feature"),
             agent: str = typer.Option(..., "--agent"),
             model: str = typer.Option(None, "--model"),
             budget: float = typer.Option(None, "--budget"),
-            strategy: str = typer.Option("auto", "--strategy")) -> None:
+            strategy: str = typer.Option("auto", "--strategy"),
+            execution_profile: str = typer.Option(None, "--execution-profile")) -> None:
+    if execution_profile:
+        console.print("[red]--execution-profile is for hosted Carbon dispatch; local conductor remains explicit.[/red]")
+        raise typer.Exit(1)
     _run(feature, agent, model, budget, strategy)
 
 

@@ -1,0 +1,9 @@
+[
+  {"input": "dk.plan", "canonical": "dk-plan", "v1": "dk.plan"},
+  {"input": "/dk.plan", "canonical": "dk-plan", "v1": "dk.plan"},
+  {"input": "/dk-plan", "canonical": "dk-plan", "v1": "dk.plan"},
+  {"input": "plan", "canonical": "dk-plan", "v1": "dk.plan"},
+  {"input": "dk-plan", "canonical": "dk-plan", "v1": "dk.plan"},
+  {"input": "dk.mesh", "canonical": "dk-mesh", "v1": "dk.mesh"},
+  {"input": "dk.telemetry.verify", "canonical": "dk-telemetry-verify", "v1": "dk.telemetry-verify"}
+]

@@ -40,6 +40,8 @@ from pathlib import Path
 
 import yaml
 
+from dkify.command_names import normalize_command, to_v1_command
+
 #: Ordered widest-last. `minimal ⊂ dev ⊂ full` is a convention the templates keep, not
 #: something enforced here — a command is in a profile iff it says so.
 PROFILES: tuple[str, ...] = ("minimal", "dev", "full")
@@ -49,11 +51,11 @@ DEFAULT_PROFILE = "dev"
 
 def canonical_name(name: str) -> str:
     """Translate a 2.3 dotted command id without changing non-command schemas."""
-    return "dk-" + name[3:] if name.startswith("dk.") else name
+    return normalize_command(name)
 
 
 def legacy_name(name: str) -> str:
-    return "dk." + name[3:] if name.startswith("dk-") else name
+    return to_v1_command(name)
 
 _FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\s*\n", re.S)
 

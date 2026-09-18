@@ -89,7 +89,11 @@ class ExecutionStore:
     @staticmethod
     def failure(request: dict, outcome: str, message: str):
         return {
-            "schema": "dk.execution.result.v1",
+            "schema": (
+                "dk.execution.result.v2"
+                if request["schema"] == "dk.execution.v2"
+                else "dk.execution.result.v1"
+            ),
             **identity(request),
             "status": "aborted" if outcome == "cancelled" else "failed",
             "outcome": outcome,
@@ -313,13 +317,19 @@ class ExecutionStore:
                     data = json.loads(line)
                     if identity(data) != identity(request):
                         raise ValueError("Execution identity mismatch")
-                    if data.get("schema") == "dk.execution.event.v1":
+                    if data.get("schema") in (
+                        "dk.execution.event.v1",
+                        "dk.execution.event.v2",
+                    ):
                         with self.connect() as conn:
                             conn.execute(
                                 "INSERT INTO events VALUES (?,?,?)",
                                 (key, data["seq"], json.dumps(data)),
                             )
-                    elif data.get("schema") == "dk.execution.result.v1":
+                    elif data.get("schema") in (
+                        "dk.execution.result.v1",
+                        "dk.execution.result.v2",
+                    ):
                         result = data
                     else:
                         raise ValueError("Invalid execution response")

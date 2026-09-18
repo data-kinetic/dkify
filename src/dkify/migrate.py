@@ -32,6 +32,8 @@ re-renders the human view, and reports the debt.
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
+import subprocess
 
 import typer
 import yaml
@@ -62,6 +64,17 @@ def _major(version: str) -> int:
 
 def looks_like_dk_cli(config: dict) -> bool:
     return _major(config.get("version", "")) < FIRST_DKIFY_MAJOR
+
+
+def _migrate_tool_ownership() -> None:
+    """Retire the old uv receipt before restoring the supported launcher."""
+    uv = shutil.which("uv")
+    if not uv:
+        raise RuntimeError("--tool requires uv on PATH")
+    for args in (("tool", "uninstall", "dk-cli"), ("tool", "install", "--force", "dkify")):
+        result = subprocess.run([uv, *args], capture_output=True, text=True, check=False)
+        if result.returncode and not (args[1] == "uninstall" and "not installed" in result.stderr.lower()):
+            raise RuntimeError("uv tool ownership migration failed; launcher state was not assumed")
 
 
 def _profile_delta(templates_dir: Path, config: dict, target: str) -> tuple[list[str], list[str]]:
@@ -114,6 +127,9 @@ def migrate_command(
     ),
     refresh_packs: bool = typer.Option(
         False, "--packs", help="Also refresh installed packs' processes, templates and runtime."
+    ),
+    tool: bool = typer.Option(
+        False, "--tool", help="Retire the dk-cli uv receipt first, then force-restore the dkify launcher."
     ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every file added or skipped."),
 ) -> None:
@@ -330,6 +346,13 @@ def migrate_command(
             "the one that actually migrates the file contents.[/dim]"
         )
         raise typer.Exit(2)
+
+    if tool:
+        try:
+            _migrate_tool_ownership()
+        except RuntimeError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1)
 
     # Written BEFORE the plan is built, because the plan is a function of the profile.
     config["profile"] = target_profile

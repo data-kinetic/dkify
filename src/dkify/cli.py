@@ -53,6 +53,7 @@ from dkify.upgrades_cli import app as upgrades_app  # noqa: E402
 from dkify.migrate import migrate_command  # noqa: E402
 from dkify.telemetry.cli import telemetry_app  # noqa: E402
 from dkify.store.cli import models_app, store_app  # noqa: E402
+from dkify.project_cli import execution_profile_app, project_app, repository_app  # noqa: E402
 
 app.command(name="init")(init_command)
 app.command(name="check")(check_command)
@@ -80,6 +81,9 @@ app.add_typer(pack_app, name="pack")
 app.add_typer(telemetry_app, name="telemetry")
 app.add_typer(store_app, name="store")
 app.add_typer(models_app, name="models")
+app.add_typer(project_app, name="project")
+app.add_typer(repository_app, name="repository")
+app.add_typer(execution_profile_app, name="execution-profile")
 
 from dkify.feature_cli import feature_app  # noqa: E402
 app.add_typer(feature_app, name="feature")
