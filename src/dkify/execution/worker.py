@@ -535,11 +535,11 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
             outcome="cancelled",
             artifacts=artifacts(root, request, run.to_dict()),
         )
-    except (ValueError, RuntimeError, OSError) as exc:
+    except (ValueError, LookupError, RuntimeError, OSError) as exc:
         # Exceptions from the trusted boundary are diagnostic; never forward agent stderr.
         result["errorMessage"] = (
             str(exc)
-            if isinstance(exc, ValueError)
+            if isinstance(exc, (ValueError, LookupError))
             else "Execution failed; inspect the retained workspace and local ledger"
         )
         existing = ledger.load(request["runId"])

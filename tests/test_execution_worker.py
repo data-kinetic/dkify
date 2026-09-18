@@ -399,6 +399,24 @@ def test_v2_profile_budget_reaches_agent_invocation(execution_project, tmp_path,
     assert execute(request, root)["outcome"] == "done"
 
 
+def test_unknown_profile_model_alias_returns_durable_failed_result(
+    execution_project, tmp_path
+):
+    from dkify.execution.worker import execute
+
+    root, request, _ = refinement_project(execution_project, tmp_path)
+    request.update(schema="dk.execution.v2", command="dk-specify", model="not-defined")
+
+    result = execute(request, root)
+
+    assert result["status"] == "failed"
+    assert result["outcome"] == "failed"
+    assert "unknown model alias" in result["errorMessage"]
+    record = Ledger(root).load(request["runId"])
+    assert record["outcome"] == "failed"
+    assert record["ended_at"]
+
+
 def test_refinement_cannot_overwrite_existing_branch_and_retains_commit(
     execution_project, tmp_path
 ):

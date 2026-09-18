@@ -93,6 +93,7 @@ def child_environment(directory, credentials):
         DK_CREDENTIAL_STORE="file",
         DK_CREDENTIALS=str(home / "absent-credentials.json"),
         DK_TELEMETRY="0",
+        DKIFY_ISOLATED_EXECUTION="1",
         PYTHONSAFEPATH="1",
         PYTHONPATH=str(Path(__file__).resolve().parents[2]),
     )
