@@ -190,6 +190,23 @@ def test_one_alias_becomes_a_different_string_per_agent():
     assert isinstance(resolve("impl-mid", "goose"), GooseProvider)
 
 
+def test_legacy_seeded_codex_defaults_resolve_to_current_models(tmp_path):
+    models = tmp_path / ".dk" / "models.yaml"
+    models.parent.mkdir(parents=True)
+    models.write_text(
+        "models:\n"
+        "  impl-premium: {tier: premium, codex: gpt-5}\n"
+        "  impl-mid: {tier: mid, codex: gpt-5-codex}\n"
+        "  docs-cheap: {tier: cheap, codex: gpt-5-mini}\n"
+        "  custom: {tier: mid, codex: gpt-5}\n"
+    )
+
+    assert resolve("impl-premium", "codex", tmp_path) == "gpt-6-astra"
+    assert resolve("impl-mid", "codex", tmp_path) == "gpt-5.6-terra"
+    assert resolve("docs-cheap", "codex", tmp_path) == "gpt-5.6-luna"
+    assert resolve("custom", "codex", tmp_path) == "gpt-5"
+
+
 def test_an_unknown_alias_raises_rather_than_falling_back():
     """A run that silently used a different model produces a leaderboard row, a cost
     figure and a review verdict all attributed to the wrong thing."""
