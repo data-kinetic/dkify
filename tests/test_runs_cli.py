@@ -1,6 +1,8 @@
 """CLI delegates eligibility and pins continuation evidence. [NOLOG]"""
 from uuid import uuid4
+
 from typer.testing import CliRunner
+
 from dkify import runs_cli as r
 
 
@@ -20,9 +22,10 @@ def test_submit_uses_predecessor_and_local_workspace(monkeypatch):
             return {'actions': [{'command': 'dk-plan', 'enabled': True, 'sourceRevision': 'a' * 40, 'predecessorRunId': ids['predecessor']}]}
         return {'id': ids['run']}
     monkeypatch.setattr(r, 'call', call)
-    result = CliRunner().invoke(r.runs_app, ['submit', 'dk-plan', '--work-item', ids['work'], '--target', 'local'])
+    result = CliRunner().invoke(r.runs_app, ['submit', '/dk.plan', '--work-item', ids['work'], '--target', 'local'])
     assert result.exit_code == 0, result.output
     body = calls[-1][2]
+    assert body['command'] == 'dk-plan'
     assert body['continuationRunId'] == ids['predecessor']
     assert body['workspaceId'] == ids['workspace_id']
     assert body['sourceRevision'] == 'a' * 40
