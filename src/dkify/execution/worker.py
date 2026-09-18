@@ -19,7 +19,7 @@ from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 
-from dkify.commands import canonical_name
+from dkify.commands import canonical_name, legacy_name
 from dkify.execution.contract import identity, validate
 from dkify.ledger import Ledger, Run, utc_now
 from dkify.ledger.schema import GateResult, TokenUsage
@@ -122,7 +122,7 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
         "dk.clarify": "spec.md",
         "dk.plan": "plan.md",
         "dk.tasks": "tasks.md",
-    }[request["command"]]
+    }[legacy_name(request["command"])]
     path = directory / required
     if (
         not path.resolve().is_relative_to(directory)
@@ -130,7 +130,7 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
         or not path.read_text().strip()
     ):
         raise ValueError("Refinement did not produce its required artifact")
-    if request["command"] == "dk.clarify":
+    if legacy_name(request["command"]) == "dk.clarify":
         has_section = re.search(
             r"^#{1,6}\s+Clarifications\b",
             (directory / "spec.md").read_text(),
@@ -138,7 +138,7 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
         )
         if not has_section and not (directory / "clarify.md").is_file():
             raise ValueError("Clarification phase did not record explicit decisions")
-    if request["command"] == "dk.tasks":
+    if legacy_name(request["command"]) == "dk.tasks":
         clarify = (
             None
             if re.search(
@@ -256,8 +256,8 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
         if names - {g.name for g in selected}:
             raise ValueError("Selected gate does not exist at the pinned revision")
         selected = [g for g in selected if g.name in names]
-    if request["command"] != "dk.implement":
-        if request["command"] != "dk.specify":
+    if legacy_name(request["command"]) != "dk.implement":
+        if legacy_name(request["command"]) != "dk.specify":
             if not request.get("feature"):
                 raise ValueError(
                     "Refinement after specify requires an explicit feature"
@@ -268,7 +268,7 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
                 or not (directory / "spec.md").is_file()
             ):
                 raise ValueError("Refinement requires the prior specification")
-            if request["command"] in ("dk.plan", "dk.tasks"):
+            if legacy_name(request["command"]) in ("dk.plan", "dk.tasks"):
                 if (
                     not re.search(
                         r"^#{1,6}\s+Clarifications\b",
@@ -281,7 +281,7 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
                         "Refinement requires prior clarification decisions"
                     )
             if (
-                request["command"] == "dk.tasks"
+                legacy_name(request["command"]) == "dk.tasks"
                 and not (directory / "plan.md").is_file()
             ):
                 raise ValueError("Task generation requires a prior plan")
@@ -413,12 +413,17 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
         "attempt": request["attempt"],
         "parent_run_id": request.get("parentRunId"),
         "kind": request.get(
-            "kind", "task" if request["command"] == "dk.implement" else "command"
+            "kind",
+            "task" if legacy_name(request["command"]) == "dk.implement" else "command",
         ),
         "execution": identity(request),
     }
     result = {
-        "schema": "dk.execution.result.v1",
+        "schema": (
+            "dk.execution.result.v2"
+            if request["schema"] == "dk.execution.v2"
+            else "dk.execution.result.v1"
+        ),
         **identity(request),
         "status": "failed",
         "outcome": "failed",
@@ -441,7 +446,7 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
         from dkify.runtime.invoke import run_headless
 
         # Only selected existing gate declarations reach the engine, never caller shell bodies.
-        if request["command"] == "dk.implement":
+        if legacy_name(request["command"]) == "dk.implement":
             from dkify.pipeline.implement import implement_task
 
             outcome = implement_task(
@@ -450,6 +455,11 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
                 feature=request["feature"],
                 task_id=request["taskId"],
                 model=request.get("model"),
+                budget_usd=(
+                    request["budgetCents"] / 100
+                    if request.get("budgetCents") is not None
+                    else None
+                ),
                 run_id=request["runId"],
                 gate_specs=selected,
                 run_context=context,
@@ -463,6 +473,11 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
                 project_root=root,
                 arguments=request.get("arguments") or request.get("feature") or "",
                 model=request.get("model"),
+                budget_usd=(
+                    request["budgetCents"] / 100
+                    if request.get("budgetCents") is not None
+                    else None
+                ),
                 run_id=request["runId"],
                 run_context=context,
                 finalize_export=False,
@@ -567,6 +582,9 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
     result["run"] = project_sync_run(
         ledger.load(request["runId"]), remote_hash=remote_hash(repo_remote(root) or "")
     )
+    if request["schema"] == "dk.execution.v2":
+        result["run"]["schema"] = "dk.run.v2"
+        result["run"]["command"] = canonical_name(result["run"]["command"])
     emit("verdict", {"outcome": result["outcome"]})
     return result
 
@@ -581,7 +599,11 @@ def run_stdio(request: dict, root: Path) -> int:
         with lock:
             seq += 1
             row = {
-                "schema": "dk.execution.event.v1",
+                "schema": (
+                    "dk.execution.event.v2"
+                    if request["schema"] == "dk.execution.v2"
+                    else "dk.execution.event.v1"
+                ),
                 **identity(request),
                 "seq": seq,
                 "eventId": f"{request['attempt']}:{seq}",

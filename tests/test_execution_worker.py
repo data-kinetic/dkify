@@ -317,6 +317,19 @@ def test_execution_contract_schemas_accept_real_request_and_reject_false_done(
         jsonschema.validate(result, result_schema())
 
 
+def test_execution_v2_accepts_canonical_commands_and_profile_budget(execution_project):
+    _, request = execution_project
+    request = copy.deepcopy(request)
+    request["schema"] = "dk.execution.v2"
+    request["command"] = "dk-implement"
+    request["taskSequence"]["schema"] = "dk.task-sequence.v2"
+    request["budgetCents"] = 250
+    assert validate(request) == request
+    request["budgetCents"] = 0
+    with pytest.raises(ValueError, match="budgetCents"):
+        validate(request)
+
+
 def refinement_project(execution_project, tmp_path):
     """A real bare remote replaces GitHub transport, preserving normal Git semantics."""
     root, request = execution_project
@@ -364,6 +377,26 @@ def test_refinement_publishes_only_feature_to_create_only_branch(
     )
     assert (root / "unrelated.txt").is_file()
     assert Ledger(root).load(request["runId"])["result"]["publication"] == "published"
+
+
+def test_v2_profile_budget_reaches_agent_invocation(execution_project, tmp_path, monkeypatch):
+    from dkify.execution.worker import execute
+    from dkify.runtime import invoke
+
+    root, request, _ = refinement_project(execution_project, tmp_path)
+    request.update(
+        schema="dk.execution.v2",
+        command="dk-specify",
+        budgetCents=321,
+    )
+    original = invoke.run_headless
+
+    def capture(*args, **kwargs):
+        assert kwargs["budget_usd"] == 3.21
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(invoke, "run_headless", capture)
+    assert execute(request, root)["outcome"] == "done"
 
 
 def test_refinement_cannot_overwrite_existing_branch_and_retains_commit(

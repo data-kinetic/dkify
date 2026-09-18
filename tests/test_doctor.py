@@ -41,6 +41,29 @@ def _finding(root: Path, code: str):
     return matches[0]
 
 
+def test_doctor_detects_dual_uv_receipt_ownership(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    _init(root, monkeypatch)
+    launcher = tmp_path / "bin" / "dkify"
+    launcher.parent.mkdir()
+    launcher.write_text("#!/bin/sh\n")
+    launcher.chmod(0o755)
+    tools = tmp_path / "tools"
+    for name in ("dkify", "dk-cli"):
+        receipt = tools / name / "uv-receipt.toml"
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(
+            '[tool]\nrequirements = [{ name = "' + name + '" }]\n'
+            'entrypoints = [{ name = "dkify", install-path = "' + str(launcher) + '", from = "' + name + '" }]\n'
+        )
+    monkeypatch.setenv("UV_TOOL_DIR", str(tools))
+    monkeypatch.setenv("PATH", str(launcher.parent))
+
+    finding = _finding(root, "DK046")
+    assert "dk-cli, dkify" in finding.detail
+    assert "uv tool uninstall dk-cli" in finding.remedy
+
+
 def _edit_config(root: Path, **blocks) -> None:
     """Merge blocks into `.dk/config.yaml`, the way a second machine's clone arrives: the
     configuration is committed, everything it points at is not."""

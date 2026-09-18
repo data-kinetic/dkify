@@ -23,7 +23,8 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
            parent_run: str = typer.Option(None, '--parent-run', help='Terminal run UUID to retry as a new attempt.'),
            org: str = typer.Option(None, '--org'), profile: str = typer.Option(None, '--profile'),
            api_base: str = typer.Option(None, '--api-base'), agent: str = typer.Option(None, '--agent'),
-           arguments: str = typer.Option('', '--arguments'), source_revision: str = typer.Option(None, '--source-revision')):
+           arguments: str = typer.Option('', '--arguments'), source_revision: str = typer.Option(None, '--source-revision'),
+           execution_profile: str = typer.Option(None, '--execution-profile')):
     """Submit an explicit stage; consume Carbon's authoritative continuation eligibility."""
     try:
         if target not in ('hosted', 'local'):
@@ -48,6 +49,12 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
             body['agent'] = agent
         if source_revision:
             body['sourceRevision'] = source_revision
+        if execution_profile:
+            profiles = call(bound, 'GET', 'execution-profiles').get('profiles', [])
+            selected = [item for item in profiles if item.get('enabled') and execution_profile in (item.get('id'), item.get('slug'))]
+            if len(selected) != 1:
+                raise ValueError('--execution-profile must resolve to one enabled Carbon profile')
+            body['executionProfileId'] = _uuid(selected[0]['id'])
         if parent_run:
             parent = call(bound, 'GET', 'runs/' + body['parentRunId'])
             action = next((a for a in parent.get('actions', []) if a.get('command') == command), None)

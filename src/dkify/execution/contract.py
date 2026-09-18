@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlparse
 
 SCHEMA = "dk.execution.v1"
+SCHEMA_V2 = "dk.execution.v2"
 OUTCOMES = {
     "done",
     "blocked",
@@ -36,11 +37,27 @@ def identity(request: dict) -> dict:
 
 
 def validate(request: object) -> dict:
-    if not isinstance(request, dict) or request.get("schema") != SCHEMA:
-        raise ValueError("Expected dk.execution.v1 request")
+    if not isinstance(request, dict) or request.get("schema") not in (SCHEMA, SCHEMA_V2):
+        raise ValueError("Expected dk.execution.v1 or dk.execution.v2 request")
     from dkify.run_sync import _validate
+    from dkify.commands import legacy_name
 
-    errors = _validate(request, request_schema(), "execution")
+    candidate = dict(request)
+    if request["schema"] == SCHEMA_V2:
+        allowed = set(request_schema()["properties"]) | {"budgetCents"}
+        if set(candidate) - allowed:
+            raise ValueError("Invalid execution request: unsupported fields")
+        budget = candidate.pop("budgetCents", None)
+        if budget is not None and (type(budget) is not int or budget < 1):
+            raise ValueError("budgetCents must be a positive integer")
+        candidate["schema"] = SCHEMA
+        candidate["command"] = legacy_name(str(candidate.get("command", "")))
+        if isinstance(candidate.get("taskSequence"), dict):
+            candidate["taskSequence"] = dict(candidate["taskSequence"])
+            if candidate["taskSequence"].get("schema") == "dk.task-sequence.v2":
+                candidate["taskSequence"]["schema"] = "dk.task-sequence.v1"
+
+    errors = _validate(candidate, request_schema(), "execution")
     if errors:
         raise ValueError("Invalid execution request: " + "; ".join(errors))
     for field in (
@@ -52,18 +69,18 @@ def validate(request: object) -> dict:
         "agent",
     ):
         if (
-            request.get(field) in (".", "..")
-            or not isinstance(request.get(field), str)
-            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", request[field])
+            candidate.get(field) in (".", "..")
+            or not isinstance(candidate.get(field), str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", candidate[field])
         ):
             raise ValueError(f"Invalid {field}")
-    if type(request.get("attempt")) is not int or request["attempt"] < 1:
+    if type(candidate.get("attempt")) is not int or candidate["attempt"] < 1:
         raise ValueError("attempt must be a positive integer")
-    if request.get("command") not in COMMANDS:
+    if candidate.get("command") not in COMMANDS:
         raise ValueError("Unsupported execution command")
-    if not re.fullmatch(r"[a-fA-F0-9]{40}", str(request.get("sourceRevision", ""))):
+    if not re.fullmatch(r"[a-fA-F0-9]{40}", str(candidate.get("sourceRevision", ""))):
         raise ValueError("sourceRevision must be a full commit SHA")
-    repository = urlparse(str(request.get("repositoryUrl", "")))
+    repository = urlparse(str(candidate.get("repositoryUrl", "")))
     if (
         repository.scheme != "https"
         or repository.hostname != "github.com"
@@ -79,12 +96,12 @@ def validate(request: object) -> dict:
         or repository.fragment
     ):
         raise ValueError("Invalid repositoryUrl")
-    pin = request.get("runner")
+    pin = candidate.get("runner")
     if not isinstance(pin, dict) or not all(
         isinstance(pin.get(f), str) and pin[f] for f in ("version", "pin")
     ):
         raise ValueError("runner requires exact version and immutable pin")
-    selection = request.get("gateSelection")
+    selection = candidate.get("gateSelection")
     if selection != "all" and (
         not isinstance(selection, list)
         or not selection
@@ -92,16 +109,16 @@ def validate(request: object) -> dict:
         or len(set(selection)) != len(selection)
     ):
         raise ValueError("gateSelection must be all or distinct nonempty gate names")
-    feature = request.get("feature")
+    feature = candidate.get("feature")
     if feature is not None and (
         not isinstance(feature, str)
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", feature)
     ):
         raise ValueError("Invalid feature")
-    if request["command"] == "dk.implement":
-        if not feature or not re.fullmatch(r"T\d+", str(request.get("taskId", ""))):
+    if candidate["command"] == "dk.implement":
+        if not feature or not re.fullmatch(r"T\d+", str(candidate.get("taskId", ""))):
             raise ValueError("Task execution requires feature and canonical taskId")
-        sequence = request.get("taskSequence")
+        sequence = candidate.get("taskSequence")
         if (
             not isinstance(sequence, dict)
             or sequence.get("schema") != "dk.task-sequence.v1"
@@ -113,14 +130,14 @@ def validate(request: object) -> dict:
             ("feature", "feature"),
             ("source_revision", "sourceRevision"),
         ):
-            if sequence.get(wire) != request[local]:
+            if sequence.get(wire) != candidate[local]:
                 raise ValueError(f"Task sequence {wire} mismatch")
         from dkify.task_sync import validate_payload
 
         errors = validate_payload(sequence)
         if errors:
             raise ValueError("Invalid published refinement: " + "; ".join(errors))
-        if not any(task["id"] == request["taskId"] for task in sequence["tasks"]):
+        if not any(task["id"] == candidate["taskId"] for task in sequence["tasks"]):
             raise ValueError("Requested canonical task is not published")
     return request
 

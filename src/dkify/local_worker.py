@@ -325,9 +325,9 @@ class LocalWorker:
                         row = json.loads(raw)
                         if any(row.get(k) != v for k, v in identity(lease['request']).items()):
                             raise WorkerError("Execution output identity mismatch")
-                        if row.get('schema') == 'dk.execution.event.v1':
+                        if row.get('schema') in ('dk.execution.event.v1', 'dk.execution.event.v2'):
                             self.state['attempt']['events'].append(row)
-                        elif row.get('schema') == 'dk.execution.result.v1':
+                        elif row.get('schema') in ('dk.execution.result.v1', 'dk.execution.result.v2'):
                             if self.state['attempt'].get('result'):
                                 raise WorkerError("Execution emitted more than one terminal result")
                             self.state['attempt']['result'] = row
