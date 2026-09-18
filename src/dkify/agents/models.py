@@ -44,7 +44,7 @@ DEFAULT_MODELS: dict[str, dict] = {
     "impl-premium": {
         "tier": "premium",
         "claude": "opus",
-        "codex": "gpt-5",
+        "codex": "gpt-6-astra",
         "cursor": "claude-opus-4-8",
         "gemini": "gemini-2.5-pro",
         "qwen": "qwen3-coder-plus",
@@ -54,7 +54,7 @@ DEFAULT_MODELS: dict[str, dict] = {
     "impl-mid": {
         "tier": "mid",
         "claude": "sonnet",
-        "codex": "gpt-5-codex",
+        "codex": "gpt-5.6-terra",
         "cursor": "sonnet-4-thinking",
         "gemini": "gemini-2.5-flash",
         "qwen": "qwen3-coder-plus",
@@ -64,7 +64,7 @@ DEFAULT_MODELS: dict[str, dict] = {
     "docs-cheap": {
         "tier": "cheap",
         "claude": "haiku",
-        "codex": "gpt-5-mini",
+        "codex": "gpt-5.6-luna",
         "cursor": "sonnet-4-thinking",
         "gemini": "gemini-2.5-flash-lite",
         "qwen": "qwen3-coder-flash",

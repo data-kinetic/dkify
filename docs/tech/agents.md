@@ -60,7 +60,7 @@ models:
   impl-mid:
     tier: mid
     claude: sonnet
-    codex: gpt-5-codex
+    codex: gpt-5.6-terra
     cursor: sonnet-4-thinking
     goose: {provider: anthropic, model: claude-sonnet-4-5}
 ```

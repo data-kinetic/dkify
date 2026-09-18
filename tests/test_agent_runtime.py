@@ -184,7 +184,9 @@ def test_a_missing_canonical_body_names_the_fix(project):
 
 def test_one_alias_becomes_a_different_string_per_agent():
     assert resolve("impl-mid", "claude") == "sonnet"
-    assert resolve("impl-mid", "codex") == "gpt-5-codex"
+    assert resolve("impl-premium", "codex") == "gpt-6-astra"
+    assert resolve("impl-mid", "codex") == "gpt-5.6-terra"
+    assert resolve("docs-cheap", "codex") == "gpt-5.6-luna"
     assert isinstance(resolve("impl-mid", "goose"), GooseProvider)
 
 
