@@ -33,7 +33,7 @@ from pathlib import Path
 from dkify.tags.model import Budget, TagFile
 
 #: `.dk/models.yaml` tier names, cheapest first.
-TIER_ORDER = ("cheap", "mid", "premium")
+TIER_ORDER = ("bulk", "cheap", "mid", "premium")
 
 
 class BudgetExceeded(RuntimeError):

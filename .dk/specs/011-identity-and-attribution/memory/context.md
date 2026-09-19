@@ -106,3 +106,37 @@ tells you nothing about whether `git push` will work.
   config untouched." Any fix preserves that.
 - Secrets never under `.dk/`. This spec touches identity, never credentials.
 - No new runtime dependency.
+
+## Observed 2026-09-19: squash merge defeats the author identity
+
+While merging PR #166 (the spec kits themselves), the rule was followed to the
+letter: the commit was made with
+`--author="Dkify by Data Kinetic <dkify@datakinetic.com>"` and carried the
+prescribed trailer. After `gh pr merge --squash`:
+
+```
+author:    Nick King <nick@datakinetic.com>
+committer: GitHub <noreply@github.com>
+```
+
+The trailer survived. **The author did not** — GitHub's squash merge attributes
+the resulting commit to the merging account, discarding the `--author` of every
+squashed commit.
+
+This matters because the author identity is the half `attribution.md` argues
+for by name:
+
+> "This keeps bot commits visually distinct from human commits in `git log` and
+> in GitHub's author filter, while leaving the user's global git config
+> untouched."
+
+On any squash-merge workflow, that benefit does not exist. The `Co-Authored-By`
+trailer is the only part that reaches `main`, which inverts the file's own
+emphasis — it treats the author as the primary mechanism and the trailer as
+supporting detail.
+
+**Consequence for this spec:** FR-205 (enforce the trailer) is load-bearing and
+FR-202 (one identity resolver) is mostly about `git log` on feature branches and
+on non-squash workflows. Neither changes, but the rationale in `attribution.md`
+should be corrected so a reader does not expect author-based filtering to work
+on a squash-merged repo. Add a task.

@@ -180,8 +180,8 @@ def test_canonical_run_reads_a_legacy_v1_command_body(project):
 def test_goose_alias_uses_flags_without_rewriting_global_config(project):
     _spec, argv, run = build("goose", "dk-plan", project_root=project, model="impl-mid")
     assert not argv.prewrite
-    assert argv.argv[argv.argv.index("--provider") + 1] == "anthropic"
-    assert run.model_id == "claude-sonnet-4-5"
+    assert argv.argv[argv.argv.index("--provider") + 1] == "openrouter"
+    assert run.model_id == "deepseek/deepseek-v4.1-flash"
     assert run.result["agent_runtime"]["source"] == "alias"
 
 
