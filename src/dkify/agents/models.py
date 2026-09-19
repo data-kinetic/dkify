@@ -37,43 +37,61 @@ MODELS_REL = ".dk/models.yaml"
 #: Shipped defaults. A project overrides any row by writing its own `.dk/models.yaml`;
 #: `init` seeds this file so the mapping is visible and editable rather than buried here.
 #:
-#: Tiers are capability bands, not vendors: `cheap` for docs and mechanical edits, `mid`
-#: for ordinary code and tests, `premium` for design and review. Routing ceilings in the
-#: efficiency budgets refer to these names.
+#: Tiers are capability bands, not vendors: `bulk` for high-volume mechanical work,
+#: `cheap` for docs and small edits, `mid` for ordinary code and tests, `premium` for
+#: design and review. Routing ceilings in the efficiency budgets refer to these names.
+#:
+#: `bulk` was added below `cheap` rather than inserted mid-order on purpose: TIER_ORDER
+#: is cheapest-first and budgets compare rank, so appending at the bottom leaves every
+#: existing floor and ceiling meaning exactly what it meant before.
+#:
+#: An agent with fewer native bands than tiers maps more than one tier to the same model.
+#: That is expected, not a gap to fill with a worse model.
 DEFAULT_MODELS: dict[str, dict] = {
     "impl-premium": {
         "tier": "premium",
         "claude": "opus",
         "codex": "gpt-6-astra",
-        "cursor": "claude-opus-4-8",
+        "cursor": "grok-4.6",
         "gemini": "gemini-2.5-pro",
         "qwen": "qwen3-coder-plus",
         "opencode": "anthropic/claude-opus-4-8",
-        "goose": {"provider": "anthropic", "model": "claude-opus-4-8"},
+        "goose": {"provider": "openrouter", "model": "deepseek/deepseek-v4-pro-0813"},
     },
     "impl-mid": {
         "tier": "mid",
         "claude": "sonnet",
         "codex": "gpt-5.6-terra",
-        "cursor": "sonnet-4-thinking",
+        "cursor": "grok-4.3",
         "gemini": "gemini-2.5-flash",
         "qwen": "qwen3-coder-plus",
         "opencode": "anthropic/claude-sonnet-4-5",
-        "goose": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
+        "goose": {"provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash"},
     },
     "docs-cheap": {
         "tier": "cheap",
         "claude": "haiku",
         "codex": "gpt-5.6-luna",
-        "cursor": "sonnet-4-thinking",
+        "cursor": "grok-build-0.1",
         "gemini": "gemini-2.5-flash-lite",
         "qwen": "qwen3-coder-flash",
         "opencode": "anthropic/claude-haiku-4-5",
-        "goose": {"provider": "anthropic", "model": "claude-haiku-4-5"},
+        "goose": {"provider": "openrouter", "model": "deepseek/deepseek-v4-flash-0731:batch"},
+    },
+    "bulk-mechanical": {
+        "tier": "bulk",
+        "claude": "haiku",
+        "codex": "gpt-5.6-luna",
+        "cursor": "grok-build-0.1",
+        "gemini": "gemini-2.5-flash-lite",
+        "qwen": "qwen3-coder-flash",
+        "opencode": "anthropic/claude-haiku-4-5",
+        "goose": {"provider": "openrouter", "model": "deepseek/deepseek-v4-flash-0731"},
     },
 }
 
-TIERS = ("cheap", "mid", "premium")
+#: Cheapest-first. `tags/budgets.py` and `routing.py` compare rank against this order.
+TIERS = ("bulk", "cheap", "mid", "premium")
 
 # Existing projects own their seeded models file, so upgrades intentionally do not
 # overwrite it. Translate only the exact Codex values dkify shipped for these aliases;
@@ -175,9 +193,10 @@ def render_models_yaml() -> str:
 # capability is a different string in every CLI, and a `[model:...]` marker in a
 # tasks.md row has to mean the same thing whichever agent picks the row up.
 #
-# `tier` is the capability band (cheap | mid | premium). Efficiency budgets set
-# floors and ceilings against these names, so a docs task cannot silently route to
-# a premium model.
+# `tier` is the capability band (bulk | cheap | mid | premium), cheapest first.
+# Efficiency budgets set floors and ceilings against these names, so a docs task
+# cannot silently route to a premium model. An agent with fewer native bands than
+# tiers maps more than one tier to the same model; that is expected.
 #
 # Goose mappings select both --provider and --model for the child process.
 # No global config is rewritten and credentials remain in Goose/environment.

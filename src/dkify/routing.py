@@ -64,7 +64,7 @@ class Candidate:
     def __post_init__(self):
         if any(not isinstance(v, str) or not v.strip() for v in (self.alias, self.agent, self.model)):
             raise RoutingError("candidate needs nonempty alias, agent and concrete model")
-        if type(self.available) is not bool or self.tier not in {"cheap", "mid", "premium"}:
+        if type(self.available) is not bool or self.tier not in {"bulk", "cheap", "mid", "premium"}:
             raise RoutingError("candidate availability/tier is invalid")
         if not isinstance(self.tools, (tuple, list)) or any(not isinstance(t, str) or not t for t in self.tools):
             raise RoutingError("candidate tools must be a sequence of names")

@@ -37,3 +37,5 @@
 - [ ] T241 `doctor`: can git reach `origin` with the configured helper?
 - [ ] T242 `doctor`: flag authenticated-but-unreachable; name `gh auth setup-git`
 - [ ] T243 [P] Docs: the two-credential-store trap (gh keyring vs osxkeychain) — `docs/user-guide/auth.md`
+
+- [ ] T244 Correct the rationale in `attribution.md`: author identity does not survive `gh pr merge --squash` (observed on #166); the `Co-Authored-By` trailer is the only mechanism that reaches a squash-merged `main`
