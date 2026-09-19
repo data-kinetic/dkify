@@ -9,6 +9,7 @@ passing by never running. Each test here names the quiet failure it surfaces.
 import re
 import shutil
 import subprocess
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -956,3 +957,88 @@ def test_untracked_agent_command_surface_is_warn_not_info(tmp_path, monkeypatch)
     assert "agent command surfaces" in untracked.detail
     assert untracked.remedy == "dkify upgrade"
     assert "adopt" not in untracked.remedy
+
+
+def test_a_venv_behind_the_declared_dependencies_is_reported(tmp_path, monkeypatch):
+    """#172. A venv behind pyproject has every directory and binary in place, so DK016
+    ("the venv does not exist") passes and nothing else looks. It fails at import time,
+    which for a suite means COLLECTION errors — 62 modules on one missing package, while
+    doctor said 0 to fix and check said 120/120.
+    """
+    import venv as venv_module
+
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "0.1.0"\n'
+        'dependencies = ["rfc8785>=0.1.4,<0.2", "packaging>=24"]\n'
+    )
+    venv_module.EnvBuilder(with_pip=False).create(proj / ".dk" / ".venv")
+
+    dk048 = [f for f in collect(proj) if f.code == "DK048"]
+    assert dk048, [(f.code, f.title) for f in collect(proj)]
+    assert "rfc8785" in dk048[0].detail and "packaging" in dk048[0].detail
+    assert dk048[0].level == "warn"           # one command fixes it; not a hard failure
+    assert "uv pip install" in dk048[0].remedy
+
+
+def test_a_current_venv_is_not_reported(tmp_path, monkeypatch):
+    """The probe must stay silent on a working venv, or it becomes noise people filter."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "0.1.0"\ndependencies = ["packaging>=24"]\n'
+    )
+    # Symlink the WHOLE venv, not just bin/python: Python derives sys.prefix from the
+    # interpreter's own path, so a lone symlinked binary lands in a prefix with no
+    # site-packages and would look broken for the wrong reason.
+    real_venv = Path(sys.prefix)          # not sys.executable.resolve() — that follows
+                                          # through to the base interpreter, which is
+                                          # not a venv at all
+    if not (real_venv / "pyvenv.cfg").is_file():
+        pytest.skip("tests are not running inside a venv; nothing valid to point at")
+    (proj / ".dk" / ".venv").symlink_to(real_venv, target_is_directory=True)
+
+    assert not [f for f in collect(proj) if f.code == "DK048"]
+
+
+def test_a_scaffolded_project_without_a_pyproject_is_never_reported(tmp_path, monkeypatch):
+    """The check must not fire on an ordinary dkify project.
+
+    A scaffolded project has no pyproject, and its `.dk/.venv` is a runtime for packs
+    and gate tools — not somewhere dkify itself is installed. An earlier draft probed
+    for `import dkify` and would have flagged nearly every real project, which is worse
+    than the gap it closed.
+    """
+    import venv as venv_module
+
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    assert not (proj / "pyproject.toml").exists()
+    venv_module.EnvBuilder(with_pip=False).create(proj / ".dk" / ".venv")
+
+    assert not [f for f in collect(proj) if f.code == "DK048"]
+
+
+def test_optional_extras_are_not_treated_as_missing(tmp_path, monkeypatch):
+    """An uninstalled extra is a choice, not a fault."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "0.1.0"\ndependencies = []\n'
+        '[project.optional-dependencies]\nruntime = ["pandas>=2.0"]\n'
+    )
+    real_venv = Path(sys.prefix)
+    if not (real_venv / "pyvenv.cfg").is_file():
+        pytest.skip("tests are not running inside a venv")
+    (proj / ".dk" / ".venv").symlink_to(real_venv, target_is_directory=True)
+
+    assert not [f for f in collect(proj) if f.code == "DK048"]
+
+
+def test_no_venv_at_all_is_dk016_not_dk048(tmp_path, monkeypatch):
+    """The two checks must not both fire: one says 'absent', the other says 'behind'."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    assert not (proj / ".dk" / ".venv").exists()
+    assert not [f for f in collect(proj) if f.code == "DK048"]

@@ -36,7 +36,7 @@ DK020–DK027 agents, their context files, the session brief, runtimes and MCP �
 DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
 DK045 telemetry state (beside DK027) ·
-DK046 local sqlite store · DK047 launcher ownership.
+DK046 local sqlite store · DK047 launcher ownership · DK048 shared venv behind the project's declared dependencies.
 """
 
 from __future__ import annotations
@@ -67,10 +67,69 @@ class Finding:
     remedy: str
 
 
+#: DK048. Run inside `.dk/.venv` with the project's declared distribution names on argv,
+#: to find out which of them that interpreter cannot see.
+#:
+#: Distribution names, not module names. `pyproject.toml` declares what to install, and
+#: the install name and the import name differ often enough (`SQLAlchemy`/`sqlalchemy`,
+#: `psycopg2-binary`/`psycopg2`) that guessing the second from the first is how a check
+#: like this starts lying. `importlib.metadata` answers the question actually asked:
+#: is this distribution installed here.
+#:
+#: Names only on stdout, never a traceback or a path.
+_DEPENDENCY_PROBE = """
+import sys
+from importlib.metadata import distribution, PackageNotFoundError
+missing = []
+for name in sys.argv[1:]:
+    try:
+        distribution(name)
+    except PackageNotFoundError:
+        missing.append(name)
+print(", ".join(missing))
+"""
+
+
 #: The GitHub org owners dkify's telemetry backend serves (DK045). A repo whose origin
 #: resolves to one of these is in-org; anything else gets a WARN when telemetry is enabled.
 #: Kept deliberately tight — the known set is Data Kinetic's own orgs, not every fork.
 _KNOWN_REMOTE_ORGS = frozenset({"data-kinetic", "data-kinetic-projects"})
+
+
+def _declared_distributions(pyproject: Path) -> list[str]:
+    """Distribution names from `project.dependencies` — required ones only.
+
+    Requirement strings, reduced to their name: `rfc8785>=0.1.4,<0.2` -> `rfc8785`.
+    Anything with an environment marker or a URL is skipped — those are conditional by
+    construction, and a check that reports a correctly-absent conditional dependency is
+    a check people learn to ignore. Returns [] on anything unparsable; DK048 is a
+    convenience, never a gate.
+    """
+    import re as _re
+    import tomllib
+
+    try:
+        data = tomllib.loads(pyproject.read_text())
+    except (OSError, ValueError):
+        return []
+    project = data.get("project")
+    if not isinstance(project, dict):
+        return []
+    # Required only. An extra is opt-in by construction — dkify's own `runtime` extra
+    # carries pandas and psycopg2-binary for pack runtimes, and a developer who has not
+    # installed it has nothing wrong with their machine. Reporting that is how a check
+    # earns a reputation for crying wolf, and the symptom this exists for (#172) was a
+    # missing REQUIRED dependency.
+    raw: list[str] = list(project.get("dependencies") or [])
+
+    names = []
+    for requirement in raw:
+        if not isinstance(requirement, str) or ";" in requirement or "@" in requirement:
+            continue
+        match = _re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)", requirement)
+        if match:
+            names.append(match.group(1))
+    return sorted(set(names))
 
 
 def _remote_owner(url: str) -> str | None:
@@ -400,6 +459,43 @@ def collect(project_root: Path) -> list[Finding]:
                 "bash .dk/scripts/bash/setup-runtime.sh",
             )
         )
+
+    # ---- DK048: a venv that exists but is behind the project's own declaration ------
+    # DK016 above asks whether the venv is THERE. This asks whether it is still CURRENT.
+    # A venv merely behind `pyproject.toml` has every directory and every binary in
+    # place, so DK016 passes, and it fails only at import time — which for a test suite
+    # means COLLECTION errors rather than failures. Observed after a pull that added a
+    # dependency: 62 modules failed to collect on one missing package while doctor
+    # reported 0 to fix and check reported 120/120. See issue #172.
+    #
+    # Scoped to projects that declare dependencies of their own. A scaffolded project
+    # has no `pyproject.toml` and its `.dk/.venv` is a runtime for packs and gate tools,
+    # not a place dkify is installed — probing for dkify there would be a false positive
+    # on nearly every real project, which is worse than the gap being closed.
+    project_pyproject = project_root / "pyproject.toml"
+    if shared_venv.exists() and project_pyproject.is_file():
+        probe = shared_venv / "bin" / "python"
+        declared = _declared_distributions(project_pyproject)
+        if probe.is_file() and declared:
+            result = subprocess.run(
+                [str(probe), "-c", _DEPENDENCY_PROBE, *declared],
+                capture_output=True, text=True,
+            )
+            absent = result.stdout.strip()
+            if absent:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK048",
+                        ".dk/.venv is behind this project's declared dependencies",
+                        f"Not installed in {shared_venv}: {absent}. The venv exists and "
+                        "its binaries resolve, so DK016 passes — this fails at import "
+                        "time, which surfaces as test COLLECTION errors rather than "
+                        "failures. Usually means the venv predates a dependency added "
+                        "since it was built.",
+                        'VIRTUAL_ENV=.dk/.venv uv pip install -e ".[dev]"',
+                    )
+                )
 
     for slug in installed_packs:
         try:
