@@ -27,6 +27,7 @@ from pathlib import Path
 import yaml
 import json
 import os
+import sys
 
 from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, UnsupportedInvocation, Tier
 from dkify.agents.models import GooseProvider
@@ -196,6 +197,27 @@ are off or have nothing outstanding — do not invent a digest.
 """
 
 
+def goose_config_path() -> Path:
+    """Where goose keeps its global config on this platform.
+
+    Extracted so tests can write a fixture to the location the code will actually
+    read. It was inline, and `test_active_goose_config_inherited_and_attributed`
+    hard-coded the Linux/XDG path — so on macOS the fixture was written somewhere
+    the resolver never looks, the selection came back unresolved, and the test
+    failed for a reason that had nothing to do with the behaviour under test.
+    """
+    path_root = Path(os.environ.get("GOOSE_PATH_ROOT", "."))
+    if path_root.is_absolute():
+        config_dir = path_root / "config"
+    elif sys.platform == "darwin":
+        config_dir = Path.home() / "Library/Application Support/Block/goose"
+    elif sys.platform == "win32":
+        config_dir = Path(os.environ.get("APPDATA", str(Path.home()))) / "Block/goose/config"
+    else:
+        config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "goose"
+    return config_dir / "config.yaml"
+
+
 def resolve_goose_selection(alias, project_root):
     """Resolve only explicit choices; never rewrite machine config or guess a model. [NOLOG]"""
     from dkify.agents.models import resolve
@@ -223,17 +245,7 @@ def resolve_goose_selection(alias, project_root):
                 if any(not isinstance(defaults.get(key), str) or not defaults[key].strip() for key in ("provider", "model")):
                     raise UnsupportedInvocation("goose.model requires goose.provider in .dk/config.yaml")
                 return GooseProvider(str(defaults["provider"]), str(defaults["model"])), "project"
-    import sys
-    path_root = Path(os.environ.get("GOOSE_PATH_ROOT", "."))
-    if path_root.is_absolute():
-        config_dir = path_root / "config"
-    elif sys.platform == "darwin":
-        config_dir = Path.home() / "Library/Application Support/Block/goose"
-    elif sys.platform == "win32":
-        config_dir = Path(os.environ.get("APPDATA", str(Path.home()))) / "Block/goose/config"
-    else:
-        config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "goose"
-    path = config_dir / "config.yaml"
+    path = goose_config_path()
     try:
         config = yaml.safe_load(path.read_text()) if path.exists() else {}
     except (OSError, yaml.YAMLError):

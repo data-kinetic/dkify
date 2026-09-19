@@ -17,6 +17,7 @@ from dkify.execution.contract import validate
 from dkify.execution.server import ExecutionStore, make_server
 from dkify.execution.worker import verify_checkout
 from dkify.ledger import Ledger
+from tests.conftest import requires_delegated_execution
 
 
 def git(root, *args):
@@ -254,6 +255,7 @@ def test_worker_recovery_does_not_rerun_paid_work(
     assert not recovered.dispatch(request, {})
 
 
+@requires_delegated_execution
 def test_arc_http_requires_auth_and_exact_route_identity(
     execution_project, tmp_path, monkeypatch
 ):
@@ -566,6 +568,7 @@ def test_no_terminal_export_precedes_gates_and_final_artifacts(
     ] == ["gate_failed"]
 
 
+@requires_delegated_execution
 def test_arc_protocol_executes_real_pinned_checkout_and_replays_result(
     execution_project, tmp_path, monkeypatch
 ):

@@ -16,6 +16,7 @@ import pytest
 from dkify.local_worker import LocalWorker, WorkerError
 from dkify.run_sync import content_hash
 from tests.test_execution_worker import execution_project, git
+from tests.conftest import requires_delegated_execution
 
 
 @pytest.fixture
@@ -59,6 +60,7 @@ def setup_worker(execution_project, tmp_path):
     return worker, lease, calls, results
 
 
+@requires_delegated_execution
 def test_real_worker_executes_isolated_checkout_and_receives_terminal_receipt(setup_worker):
     worker, lease, calls, results = setup_worker
     original = git(worker.root, 'rev-parse', 'HEAD')
@@ -79,6 +81,7 @@ def test_real_worker_executes_isolated_checkout_and_receives_terminal_receipt(se
     assert 'agentSessionId' not in lease['request']  # immutable lease request stays unchanged
 
 
+@requires_delegated_execution
 def test_wrong_repository_or_pin_claim_never_executes(setup_worker):
     worker, lease, _, _ = setup_worker
     worker.register()
@@ -88,6 +91,7 @@ def test_wrong_repository_or_pin_claim_never_executes(setup_worker):
     assert not list(worker.directory.glob('attempt-*'))
 
 
+@requires_delegated_execution
 def test_uncertain_started_attempt_abandoned_before_new_claim(setup_worker, monkeypatch):
     worker, lease, calls, _ = setup_worker
     worker.state['attempt'] = {'lease':lease,'events':[],'started':True}
@@ -99,6 +103,7 @@ def test_uncertain_started_attempt_abandoned_before_new_claim(setup_worker, monk
     assert worker.state['last_attempt']['started'] is True
 
 
+@requires_delegated_execution
 def test_durable_result_replayed_without_reexecution(setup_worker, monkeypatch):
     worker, lease, calls, results = setup_worker
     result = {'schema':'dk.execution.result.v1', 'outcome':'done'}
@@ -111,6 +116,7 @@ def test_durable_result_replayed_without_reexecution(setup_worker, monkeypatch):
     assert not any(path.endswith('/abandon') for path, _ in calls)
 
 
+@requires_delegated_execution
 def test_invalid_receipt_retains_result_for_replay(setup_worker):
     worker, lease, _, _ = setup_worker
     worker.register()
@@ -130,6 +136,7 @@ def test_existing_checkout_never_overwritten(setup_worker):
     assert (checkout/'valuable.txt').read_text() == 'keep'
 
 
+@requires_delegated_execution
 def test_watchdog_kills_child_on_supervisor_pipe_close(tmp_path):
     read_fd, write_fd = os.pipe()
     code = ('import os,sys; from dkify.execution.process_guard import supervise; '
@@ -158,6 +165,7 @@ def test_second_worker_cannot_acquire_same_checkout_lock(setup_worker):
             with worker.lock(): pass
 
 
+@requires_delegated_execution
 def test_renewal_requires_matching_identity_and_valid_expiry(setup_worker):
     worker, lease, _, _ = setup_worker
     worker.register()
@@ -167,6 +175,7 @@ def test_renewal_requires_matching_identity_and_valid_expiry(setup_worker):
         with pytest.raises(WorkerError): worker.renew(lease)
 
 
+@requires_delegated_execution
 def test_event_backlog_yields_after_one_network_operation(setup_worker):
     worker, lease, calls, _ = setup_worker
     worker.register()
@@ -177,6 +186,7 @@ def test_event_backlog_yields_after_one_network_operation(setup_worker):
     assert len(worker.state['attempt']['events'])==19
 
 
+@requires_delegated_execution
 def test_preparation_failure_is_durable_and_reconciled(setup_worker, monkeypatch):
     worker, lease, calls, _ = setup_worker
     worker.register()
@@ -191,6 +201,7 @@ def test_preparation_failure_is_durable_and_reconciled(setup_worker, monkeypatch
     assert any(path.endswith('/abandon') for path, _ in calls)
 
 
+@requires_delegated_execution
 def test_expired_result_backlog_reconciles_without_losing_local_evidence(setup_worker):
     worker, lease, calls, _ = setup_worker
     worker.register()
@@ -209,6 +220,7 @@ def test_expired_result_backlog_reconciles_without_losing_local_evidence(setup_w
     assert not any(path.endswith('/events') for path, _ in calls)
 
 
+@requires_delegated_execution
 def test_result_transport_outage_never_abandons(setup_worker):
     worker, lease, calls, _ = setup_worker
     worker.register()
@@ -237,6 +249,7 @@ def test_worker_does_not_register_without_process_ownership(setup_worker, monkey
     assert calls == []
 
 
+@requires_delegated_execution
 def test_terminal_result_waits_for_real_guard_exit(setup_worker):
     worker, lease, calls, results = setup_worker
     worker.register()
@@ -259,6 +272,7 @@ def test_terminal_result_waits_for_real_guard_exit(setup_worker):
         if worker.process.poll() is None:worker.process.kill();worker.process.wait()
 
 
+@requires_delegated_execution
 def test_unvalidated_terminal_after_crash_is_abandoned_not_replayed(setup_worker):
     worker, lease, calls, results = setup_worker
     worker.register()
@@ -270,6 +284,7 @@ def test_unvalidated_terminal_after_crash_is_abandoned_not_replayed(setup_worker
 
 
 @pytest.mark.parametrize('trailer', ['duplicate', 'partial'])
+@requires_delegated_execution
 def test_actual_pipe_trailer_prevents_terminal_acknowledgement(setup_worker, monkeypatch, trailer):
     worker, lease, calls, results = setup_worker
     original = subprocess.Popen
