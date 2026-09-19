@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import pathlib
 from pathlib import Path
 
 import pytest
@@ -138,3 +139,78 @@ def test_pr_image_gate_cannot_publish_and_main_publishes_only_the_scanned_image(
     assert workflow["on"]["push"]["tags"] == ["v*"]
     assert not any("build-push-action" in step.get("uses", "") for step in publish["steps"])
     assert 'docker push "$IMAGE:$SOURCE_SHA"' in publish["steps"][-1]["run"]
+
+
+def test_tool_caches_do_not_block_a_stamp(checkout):
+    """#169. ruff/pytest/mypy caches are regenerated, never build inputs.
+
+    Each writes a `.gitignore` containing `*` inside its own cache directory, so
+    `git status` reports a clean tree while the build walk sees untracked files. That
+    combination made the refusal undiagnosable from git, and it blocked real release
+    stamps twice — once for two weeks unnoticed.
+    """
+    for cache in (".ruff_cache", ".mypy_cache", ".pytest_cache", "__pycache__"):
+        directory = checkout / "templates" / cache
+        directory.mkdir(parents=True)
+        (directory / ".gitignore").write_text("*\n")
+        (directory / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+    result = stamp(checkout)
+    assert result.returncode == 0, result.stderr
+
+
+def test_an_untracked_input_refusal_names_the_offending_paths(checkout):
+    """#169. "Contains untracked files" over 886 inputs, naming none, is why the
+    blocked stamp went undiagnosed. The refusal must say which."""
+    (checkout / "src/dkify/untracked.py").write_text("unreviewed\n")
+    result = stamp(checkout)
+    assert result.returncode != 0
+    assert "src/dkify/untracked.py" in result.stderr
+
+
+def test_cache_directories_match_the_dockerignore_excludes():
+    """#169/#170. `build_inputs` exists to reproduce what .dockerignore admits. A name
+    present in one and absent from the other is exactly the drift that caused this."""
+    import re
+
+    source = (ROOT / "scripts/stamp-build.py").read_text()
+    declared = re.search(r"CACHE_DIRECTORIES = \((.*?)\)", source, re.S).group(1)
+    declared = {name.strip().strip('"') for name in declared.split(",") if name.strip()}
+    ignored = {
+        line.strip().removeprefix("**/")
+        for line in (ROOT / ".dockerignore").read_text().splitlines()
+        if line.strip().startswith("**/") and not line.strip().endswith(".pyc")
+    }
+    assert declared == ignored, (
+        f"stamp-build.py and .dockerignore disagree: "
+        f"only in stamp-build {declared - ignored}, only in .dockerignore {ignored - declared}"
+    )
+
+
+def test_packaged_templates_cannot_ship_a_tool_cache():
+    """#170. `templates/` is packaged into the wheel, so a cache left there could ship
+    into every scaffolded project.
+
+    Presence on disk is not the risk — `__pycache__` appears the moment anyone runs the
+    scaffold suite, and the wheel excludes it. The risk is a cache path that git does
+    not ignore, because then it can be committed and packaged. Assert the ignore rules
+    cover every cache name under the packaged tree.
+    """
+    import re
+
+    source = (ROOT / "scripts/stamp-build.py").read_text()
+    declared = re.search(r"CACHE_DIRECTORIES = \((.*?)\)", source, re.S).group(1)
+    caches = sorted(name.strip().strip('"') for name in declared.split(",") if name.strip())
+
+    unignored = []
+    for cache in caches:
+        probe = f"templates/scaffold-distributor/{cache}/probe"
+        result = subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", probe])
+        if result.returncode != 0:
+            unignored.append(probe)
+    assert not unignored, f"packaged paths git would let you commit: {unignored}"
+
+    tracked = subprocess.check_output(
+        ["git", "-C", str(ROOT), "ls-files", "templates/"], text=True
+    ).splitlines()
+    shipped = [path for path in tracked if set(pathlib.PurePosixPath(path).parts) & set(caches)]
+    assert not shipped, f"tool cache files tracked under templates/: {shipped}"
