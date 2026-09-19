@@ -24,6 +24,13 @@ venv/
 .dk/distributor/.mypy_cache/
 .dk/distributor/.pytest_cache/
 .dk/distributor/.ruff_cache/
+# `templates/` is packaged into the wheel, so a cache left here is a candidate for
+# shipping into every scaffolded project. ruff/pytest/mypy each write a `.gitignore`
+# holding `*` inside their own cache, so git never reports these — but the build walk
+# does, and refuses to stamp. See #169, #170.
+templates/**/.ruff_cache/
+templates/**/.mypy_cache/
+templates/**/.pytest_cache/
 .dk/distributor/**/__pycache__/
 .dk/telemetry/
 .dk/runs/
