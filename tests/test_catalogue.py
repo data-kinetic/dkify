@@ -88,3 +88,40 @@ def test_everything_at_once_is_ordered_by_alias():
         {"a-priced": {"prompt_per_mtok": 1.0, "completion_per_mtok": 2.0}},
     )
     assert [d.alias for d in drifts] == ["a-priced", "b-retired"]
+
+
+# ---------- duplicated-by-necessity constants ----------
+
+def test_the_two_model_marker_regexes_stay_identical():
+    """`[model:alias]` is parsed by two regexes in two codebases.
+
+    `dkify.graph.build._MODEL_RE` and `dkd.tasks._MODEL_RE` are byte-identical and
+    deliberately duplicated: `templates/scaffold-distributor/pyproject.toml` does not
+    declare dkify, and every dkify import inside dkd is deferred to a function body so
+    the vendored runtime still works standalone. Sharing the pattern would turn a soft
+    dependency into a hard one.
+
+    So they cannot be merged — but they can be pinned together, the same way
+    CACHE_DIRECTORIES is pinned to .dockerignore. If they ever diverge, `allocate` writes
+    a marker that `graph` reads differently, and the two disagree about which task is
+    routed where. See .dk/plans/routing-consolidation-investigation.md.
+    """
+    import re as _re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    patterns = {}
+    for label, rel in (
+        ("dkify", "src/dkify/graph/build.py"),
+        ("dkd", "templates/scaffold-distributor/src/dkd/tasks.py"),
+    ):
+        source = (root / rel).read_text()
+        match = _re.search(r"^_MODEL_RE = re\.compile\((.+)\)$", source, _re.M)
+        assert match, f"{rel} no longer defines _MODEL_RE the expected way"
+        patterns[label] = match.group(1)
+
+    assert patterns["dkify"] == patterns["dkd"], (
+        f"the `[model:alias]` parsers have diverged:\n"
+        f"  dkify: {patterns['dkify']}\n"
+        f"  dkd:   {patterns['dkd']}"
+    )

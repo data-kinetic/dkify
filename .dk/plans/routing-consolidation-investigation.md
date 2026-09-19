@@ -123,6 +123,20 @@ escalation}.py` (≈1,235 LOC) reduced to a thin adapter; `routing.py` grows;
 is the same write-through mechanism 009 builds for task state; doing it twice
 would be the mistake.
 
+**Now specified** as [012-one-routing-decision](../specs/012-one-routing-decision/),
+D401–D409, with two additions this investigation did not have:
+
+- The two `_MODEL_RE` copies **cannot** simply be merged. The scaffold does not declare
+  dkify and defers every dkify import into a function body so the vendored runtime works
+  standalone; sharing the pattern would turn a soft dependency into a hard one. They are
+  pinned together by test (`tests/test_catalogue.py`) until D403 removes the second
+  reader — containment, not a fix.
+- `routing.py:134` mixes dashed catalog commands with the dotted internal `dk.review` in
+  one membership test. It works only because `dk.review` is dotted everywhere; the moment
+  anything normalizes ids on that path — which is what 010's A-INV proposes — every
+  review is silently classified as not-complex. Recorded as D406, deliberately not
+  renamed: `pipeline/reviewer.py:232` compares it against persisted ledger rows.
+
 ---
 
 ## Follow-ups opened by the 2026-09-19 model refresh — all four resolved
