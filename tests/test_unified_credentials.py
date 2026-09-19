@@ -87,6 +87,23 @@ def test_explicit_profile_does_not_inherit_another_environment_profile(store, mo
         auth.bound_credential(profile="two", org_id="org_one", api_base="https://two.test")
 
 
+def test_profile_binding_supplies_omitted_control_plane_destination(store):
+    auth.save(
+        auth.Credential(
+            org_id="org_one", token="stored", api_base="https://carbon.example.test"
+        )
+    )
+
+    credential = auth.bound_credential(profile="default")
+
+    assert credential.org_id == "org_one"
+    assert credential.api_base == "https://carbon.example.test"
+    with pytest.raises(CredentialStoreError, match="does not match"):
+        auth.bound_credential(profile="default", org_id="org_other")
+    with pytest.raises(CredentialStoreError, match="does not match"):
+        auth.bound_credential(profile="default", api_base="https://other.example.test")
+
+
 def legacy(tmp_path):
     path = tmp_path / "legacy-config.yaml"
     data = {"auth": {"api_key": "OLD_API_KEY", "token": "dk_clerk_OLD", "refresh_token": "OLD_REFRESH",

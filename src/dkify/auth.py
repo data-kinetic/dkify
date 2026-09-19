@@ -497,14 +497,24 @@ def normalize_api_base(value: str) -> str:
     return value.rstrip("/")
 
 
-def bound_credential(*, profile: str, org_id: str, api_base: str) -> Credential:
-    """Resolve and refresh only the requested profile, then enforce exact destination identity."""
+def bound_credential(
+    *, profile: str, org_id: str | None = None, api_base: str | None = None
+) -> Credential:
+    """Resolve one profile and enforce any explicitly requested destination identity.
+
+    A command that selects only a profile inherits that profile's organization and API
+    endpoint. Explicit overrides remain fail-closed: neither may redirect the selected
+    credential to another tenant or host.
+    """
     from dkify.credential_store import CredentialStoreError
-    endpoint = normalize_api_base(api_base)
     credential = active_credential(profile)
     if credential is None:
         raise CredentialStoreError("No credential in the selected profile")
-    if credential.org_id != org_id or normalize_api_base(credential.api_base) != endpoint:
+    requested_org = org_id or credential.org_id
+    endpoint = normalize_api_base(api_base or credential.api_base)
+    if not requested_org:
+        raise CredentialStoreError("Selected profile has no organization binding")
+    if credential.org_id != requested_org or normalize_api_base(credential.api_base) != endpoint:
         raise CredentialStoreError("Selected profile does not match the requested organization and API destination")
     if credential.expired:
         raise CredentialStoreError("Selected credential is expired and could not be renewed")

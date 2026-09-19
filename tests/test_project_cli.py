@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 
 from dkify import project_cli
 from dkify.cli import app
-from dkify.control_plane import ControlPlaneError, absolute_empty_destination
+from dkify.control_plane import Client, ControlPlaneError, absolute_empty_destination
 
 
 def test_provision_destination_must_be_absolute_and_empty(tmp_path):
@@ -24,6 +24,18 @@ def test_provision_destination_must_be_absolute_and_empty(tmp_path):
 def test_control_plane_surfaces_are_registered(surface):
     result = CliRunner().invoke(app, [surface, "--help"])
     assert result.exit_code == 0, result.output
+
+
+def test_control_plane_client_uses_environment_profile_binding(monkeypatch):
+    monkeypatch.setenv("DK_API_TOKEN", "synthetic-token")
+    monkeypatch.setenv("DK_ORG_ID", "org_one")
+    monkeypatch.setenv("DK_API_BASE", "https://carbon.example.test")
+
+    client = Client()
+
+    assert client.org_id == "org_one"
+    assert client.api_base == "https://carbon.example.test"
+    assert client.token == "synthetic-token"
 
 
 def test_manifest_schema_is_packaged():

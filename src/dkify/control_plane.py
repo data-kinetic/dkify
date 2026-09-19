@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from dkify import auth
+from dkify.credential_store import CredentialStoreError
 
 
 class ControlPlaneError(ValueError):
@@ -16,7 +17,12 @@ class ControlPlaneError(ValueError):
 
 class Client:
     def __init__(self, *, profile="default", org_id=None, api_base=None):
-        credential = auth.bound_credential(profile=profile, org_id=org_id, api_base=api_base)
+        try:
+            credential = auth.bound_credential(
+                profile=profile, org_id=org_id, api_base=api_base
+            )
+        except CredentialStoreError as exc:
+            raise ControlPlaneError(str(exc)) from None
         self.profile, self.org_id = profile, credential.org_id
         self.api_base, self.token = credential.api_base.rstrip("/"), credential.token
 
