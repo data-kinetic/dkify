@@ -1,5 +1,5 @@
 {
-  "dkify_version": "2.4.0",
+  "dkify_version": "2.5.1",
   "entries": {
     ".claude/hooks/plan-before-edit.sh": {
       "agent": "claude",

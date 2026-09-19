@@ -262,6 +262,13 @@ GITIGNORE_ENTRIES: list[str] = [
     ".dk/dkify.sqlite",
     ".dk/dkify.sqlite-wal",
     ".dk/dkify.sqlite-shm",
+    # Machine-specific by construction: every entry is an ABSOLUTE recipe path, written
+    # so the block can be pasted into ~/.config/goose/config.yaml verbatim. Committing it
+    # means the next clone inherits another machine's paths — which is precisely the
+    # DK001 finding ("N absolute path(s) point at a different checkout"), and `upgrade`
+    # rewriting it then makes the tree dirty on that machine, so it ping-pongs forever.
+    # Observed in dkify's own repo, holding /home/nick/... paths on a macOS checkout.
+    ".goose/slash-commands.yaml",
     "\n# DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);",
     "# it does not match .envrc, which is commonly committed.",
     ".env",

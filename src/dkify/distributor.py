@@ -1114,6 +1114,77 @@ def cmd_sync_models(
     raise typer.Exit(code)
 
 
+@distributor_app.command("drift")
+def cmd_drift(
+    json_out: bool = typer.Option(False, "--json", help="Emit JSON for tooling."),
+):
+    """Check configured models against the provider catalogue.
+
+    `sync-models` answers "has anyone looked recently" by stamping `_meta.last_synced`.
+    This answers the question after it: is what they wrote still true. Three kinds of
+    answer — an id the provider has retired (a run fails after you have already paid for
+    the agent invocation), a price that disagrees with the live rate, and a dated pin
+    with a later sibling.
+
+    Network, on purpose and only here. `doctor` and `check` promise not to reach out.
+    """
+    import json as _json
+    import urllib.request
+
+    import yaml as _yaml
+
+    from dkify.catalogue import compare
+
+    project_root = Path.cwd()
+    dist_path = project_root / ".dk" / "distributor.yaml"
+    models_path = project_root / ".dk" / "models.yaml"
+    if not dist_path.is_file() and not models_path.is_file():
+        console.print("[dim]no .dk/distributor.yaml or .dk/models.yaml to check[/dim]")
+        raise typer.Exit(0)
+
+    configured: dict[str, str] = {}
+    if dist_path.is_file():
+        models = (_yaml.safe_load(dist_path.read_text()) or {}).get("models") or {}
+        configured.update({
+            alias: body["id"] for alias, body in models.items()
+            if isinstance(body, dict) and body.get("provider") == "openrouter" and body.get("id")
+        })
+    # Agent aliases reach OpenRouter too, through a goose provider/model mapping.
+    if models_path.is_file():
+        agent_models = (_yaml.safe_load(models_path.read_text()) or {}).get("models") or {}
+        for alias, body in agent_models.items():
+            goose = (body or {}).get("goose")
+            if isinstance(goose, dict) and goose.get("provider") == "openrouter" and goose.get("model"):
+                configured[f"{alias} (goose)"] = goose["model"]
+
+    if not configured:
+        console.print("[dim]no OpenRouter-backed models configured[/dim]")
+        raise typer.Exit(0)
+
+    prices_file = prices_path(project_root)
+    prices = _yaml.safe_load(prices_file.read_text()) if prices_file and prices_file.is_file() else {}
+    prices = {k: v for k, v in (prices or {}).items() if isinstance(v, dict) and k != "_meta"}
+
+    try:
+        with urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=30) as response:
+            catalogue = {m["id"]: m for m in _json.loads(response.read())["data"]}
+    except Exception as exc:  # noqa: BLE001 — any failure here is "could not check"
+        console.print(f"[yellow]could not fetch the OpenRouter catalogue: {exc}[/yellow]")
+        raise typer.Exit(2) from exc
+
+    drifts = compare(configured, catalogue, prices)
+    if json_out:
+        console.print_json(_json.dumps([d.__dict__ for d in drifts]))
+    elif not drifts:
+        console.print(f"[green]{len(configured)} model(s) match the catalogue[/green]")
+    else:
+        for drift in drifts:
+            style = {"retired": "red", "price": "yellow", "newer": "cyan"}[drift.kind]
+            console.print(f"[{style}]{drift.kind:<8}[/{style}] {drift.alias} [dim]({drift.model_id})[/dim]")
+            console.print(f"         [dim]{drift.detail}[/dim]")
+    raise typer.Exit(1 if any(d.kind == "retired" for d in drifts) else 0)
+
+
 @distributor_app.command("prune-telemetry")
 def cmd_prune_telemetry(
     keep_days: int = typer.Option(30, "--keep-days", help="Keep run records newer than N days."),

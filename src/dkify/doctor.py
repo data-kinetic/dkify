@@ -31,6 +31,13 @@ someone needs told before they wonder why the first command failed. The distribu
 until a venv exists and three keys are set. Exit code stays 0 — these are "to look at", not
 "to fix".
 
+WHAT DOCTOR DOES NOT CHECK. `.dk/models.yaml` used to carry a header claiming this
+command "reports an alias its agent no longer recognises". It never did — the only
+alias-aware code here is `configured_aliases`, which reads the distributor pool and is a
+different thing. Verifying an agent-native id means invoking that CLI, which doctor does
+not do. `dkify distributor drift` verifies the OpenRouter-backed ids against the live
+catalogue instead; the header now says so.
+
 CODE RANGES. DK001–DK005 portability and manifest · DK010–DK017 packs and their suites ·
 DK020–DK027 agents, their context files, the session brief, runtimes and MCP ·
 DK030–DK035 the distributor ·

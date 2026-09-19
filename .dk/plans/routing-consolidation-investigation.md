@@ -125,7 +125,68 @@ would be the mistake.
 
 ---
 
-## Follow-ups opened by the 2026-09-19 model refresh
+## Follow-ups opened by the 2026-09-19 model refresh — all four resolved
+
+Kept for the record, because what they turned up was worse than what they were filed for.
+
+**1. Prices — done, and the audit found real errors.** All ten OpenRouter-backed rows in
+`templates/scaffold/prices.yaml` were re-verified against the live catalogue and stamped
+`2026-09-19`. Two material findings on the way:
+
+- `plan-premium` pointed at `anthropic/claude-opus-4.1`, priced in `prices.yaml` at
+  5.00/25.00 per Mtok. The live rate is **15.00/75.00** — every plan estimate understated
+  by 3x, and `run --estimate` reported it as confidently as a correct number. Repointed to
+  `anthropic/claude-opus-5`, which is newer, has 5x the context, and actually costs the
+  5/25 that was already written down.
+- **Three ids had been retired by the provider and were not in the catalogue at all**:
+  `anthropic/claude-4.6-sonnet-20260217`, `anthropic/claude-4.7-opus-20260416`,
+  `x-ai/grok-4.1-fast`. A dispatch to any of them fails at the provider, after the agent
+  invocation has been paid for. Now `anthropic/claude-sonnet-5`,
+  `anthropic/claude-opus-5` and `x-ai/grok-4.3`.
+
+The NVIDIA-hosted rows are untouched and still stamped `2026-04-30`. NVIDIA does not
+expose unit prices via an API, so they cannot be verified the same way; `prices_age_days()`
+already flags them as `~$est`.
+
+**2. Drift detection — done, as `dkify distributor drift`.** `sync-models` stamps
+`_meta.last_synced`, which answers "has anyone looked recently". This answers the question
+after it: was what they wrote still true. Three kinds — an id the provider has retired, a
+price that disagrees with the live rate, and a dated pin with a later sibling (the answer
+to "pinning honours *never a moving tag* and also means nothing notices when `-0910`
+appears"). The comparison is a pure function over a catalogue mapping
+(`dkify.catalogue.compare`), so it is testable without network; only the command fetches.
+
+Run against the pre-fix configuration it reports exactly the four problems above, and
+against the fixed one it reports none.
+
+**3. Existing projects missing the band — done, as `ensure_model_aliases`.** `init` writes
+`.dk/models.yaml` only when missing and upgrade never rewrote it, so `bulk-mechanical`
+reached new projects only; an existing project kept three tiers and a
+`[model:bulk-mechanical]` marker would raise `UnknownAlias` — a hard failure, since
+resolution never falls back to an agent default. Now appended on upgrade, append-only, and
+never touching a row the project set by hand. Same posture and the same reasoning as
+`ensure_gitignore`.
+
+`LEGACY_CODEX_DEFAULTS` could not cover this: it translates a stale *value* at resolve
+time, and a missing alias has no value to translate.
+
+**4. Cursor slugs — resolved by deleting a false assurance.** `models.yaml` shipped a
+header saying *"Model ids move. `dkify doctor` reports an alias its agent no longer
+recognises."* **It never did.** `doctor.py` has no such check; its only alias-aware code
+reads the distributor pool, which is a different thing. That is the third instance in this
+repo of a documented capability with no reader, after `extensions.yml` hooks and
+`attribution.md`.
+
+The cursor ids still cannot be verified from here — `cursor-agent` is not installed, and an
+agent-native id has no catalogue to ask. What changed is that the header no longer claims
+otherwise: it now says what `distributor drift` does cover (every OpenRouter-backed id,
+including the goose rows), and notes that the claude rows are capability aliases that float
+and therefore do not rot, while the cursor rows are concrete ids that do.
+
+---
+
+## Original follow-up text, as filed
+
 
 Recorded here rather than in a spec, because each is small and independent.
 

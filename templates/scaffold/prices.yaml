@@ -56,61 +56,61 @@ glm-5.1-reviewer:
 
 # --- OpenRouter ---
 claude-opus-reviewer:
-  prompt_per_mtok: 5.00
-  completion_per_mtok: 25.00
+  prompt_per_mtok: 5.0
+  completion_per_mtok: 25.0
   thinking_per_mtok: 25.00
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 plan-premium:
-  prompt_per_mtok: 5.00
-  completion_per_mtok: 25.00
+  prompt_per_mtok: 5.0
+  completion_per_mtok: 25.0
   thinking_per_mtok: 25.00
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 claude-sonnet-impl:
-  prompt_per_mtok: 3.00
-  completion_per_mtok: 15.00
+  prompt_per_mtok: 2.0
+  completion_per_mtok: 10.0
   thinking_per_mtok: 15.00
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 claude-haiku-cheap:
-  prompt_per_mtok: 1.00
-  completion_per_mtok: 5.00
+  prompt_per_mtok: 1.0
+  completion_per_mtok: 5.0
   thinking_per_mtok: 5.00
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 gpt-codex-reviewer:
   prompt_per_mtok: 1.75
-  completion_per_mtok: 14.00
+  completion_per_mtok: 14.0
   thinking_per_mtok: 14.00
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 gemini-pro-reviewer:
-  prompt_per_mtok: 2.00
-  completion_per_mtok: 12.00
+  prompt_per_mtok: 2.0
+  completion_per_mtok: 12.0
   thinking_per_mtok: 12.00
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 gemini-flash-impl:
-  prompt_per_mtok: 0.50
-  completion_per_mtok: 3.00
+  prompt_per_mtok: 0.5
+  completion_per_mtok: 3.0
   thinking_per_mtok: 3.00
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 gemini-flash-lite:
   prompt_per_mtok: 0.25
-  completion_per_mtok: 1.50
+  completion_per_mtok: 1.5
   thinking_per_mtok: 1.50
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 grok-fast-impl:
-  prompt_per_mtok: 0.20
-  completion_per_mtok: 0.50
+  prompt_per_mtok: 1.25
+  completion_per_mtok: 2.5
   thinking_per_mtok: 0.50
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
 
 qwen-coder-or:
   prompt_per_mtok: 0.12
-  completion_per_mtok: 0.80
+  completion_per_mtok: 0.8
   thinking_per_mtok: 0.80
-  last_verified: 2026-05-03
+  last_verified: 2026-09-19
