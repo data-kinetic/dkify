@@ -7,7 +7,7 @@ ai:
 - goose
 - opencode
 - qwen
-version: 2.4.0
+version: 2.5.1
 branch_numbering: sequential
 profile: dev
 profile_overrides:

@@ -62,11 +62,16 @@ models:
     ctx: 131072
     tags: [reasoning, code, "family:glm"]
 
-  # --- OpenRouter SOTA pool (verified 2026-05-03) ---
+  # --- OpenRouter SOTA pool (verified 2026-09-19 against openrouter.ai/api/v1/models) ---
+  # Three ids in the 2026-05-03 set had been retired by the provider and were no longer
+  # in the catalogue at all: anthropic/claude-4.6-sonnet-20260217,
+  # anthropic/claude-4.7-opus-20260416 and x-ai/grok-4.1-fast. A dispatch to any of them
+  # fails at the provider, not at validation — nothing here checks an id against the
+  # catalogue, which is what `dkify distributor sync-models` now does.
   # Implementer tier (premium quality, escalation targets)
   claude-sonnet-impl:
     provider: openrouter
-    id: anthropic/claude-4.6-sonnet-20260217
+    id: anthropic/claude-sonnet-5
     thinking: true
     ctx: 1000000
     tags: [reasoning, code, long, "family:anthropic"]
@@ -90,7 +95,7 @@ models:
     tags: [code, cheap, "family:google"]
   grok-fast-impl:
     provider: openrouter
-    id: x-ai/grok-4.1-fast
+    id: x-ai/grok-4.3
     thinking: true
     ctx: 2000000
     tags: [reasoning, code, cheap, long, "family:xai"]
@@ -104,7 +109,7 @@ models:
   # --- Reviewer pool (different family from implementer per [FAMLY]) ---
   claude-opus-reviewer:
     provider: openrouter
-    id: anthropic/claude-4.7-opus-20260416
+    id: anthropic/claude-opus-5
     thinking: true
     ctx: 1000000
     tags: [review, judge, reasoning, long, "family:anthropic"]
@@ -128,9 +133,12 @@ models:
     tags: [review, judge, "family:glm"]
 
   # High-capacity OpenRouter planner — plans/reasons, then cheaper workers execute.
+  # Was anthropic/claude-opus-4.1, whose live rate is 15/75 per Mtok while prices.yaml
+  # claimed 5/25 — every plan estimate understated by 3x. claude-opus-5 is newer, has 5x
+  # the context, and actually costs the 5/25 that was already written down.
   plan-premium:
     provider: openrouter
-    id: anthropic/claude-opus-4.1
+    id: anthropic/claude-opus-5
     thinking: true
     ctx: 1000000
     tags: [reasoning, long, "family:anthropic"]

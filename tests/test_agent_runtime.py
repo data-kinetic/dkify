@@ -515,3 +515,61 @@ def test_silent_zero_exit_is_no_result_and_unknown_measurements_stay_unknown(pro
     assert completed.run.tokens.prompt is None
     assert completed.run.tokens.completion is None
     assert completed.run.turns is None
+
+
+# ---------- upgrade adds capability bands a project predates ----------
+
+def test_upgrade_appends_a_missing_alias_without_touching_existing_rows(tmp_path):
+    """`init` writes models.yaml only when missing and upgrade never rewrote it, so a
+    band added later (`bulk-mechanical`) reached new projects only. An existing project
+    kept three tiers, and a `[model:bulk-mechanical]` marker would raise UnknownAlias —
+    a hard failure, since resolution never falls back to an agent default.
+    """
+    from dkify.agents.models import DEFAULT_MODELS, ensure_model_aliases, load_models
+
+    dk = tmp_path / ".dk"
+    dk.mkdir()
+    (dk / "models.yaml").write_text(
+        "models:\n"
+        "  impl-premium:\n"
+        "    tier: premium\n"
+        "    claude: my-own-choice\n"        # a row the project edited by hand
+        "    codex: gpt-5.6-terra\n"
+    )
+
+    added = ensure_model_aliases(tmp_path)
+
+    assert "bulk-mechanical" in added
+    models = load_models(tmp_path)
+    assert models["bulk-mechanical"]["tier"] == "bulk"
+    # the hand-edited row survives untouched
+    assert models["impl-premium"]["claude"] == "my-own-choice"
+    assert set(DEFAULT_MODELS) <= set(models)
+
+
+def test_appending_aliases_is_idempotent(tmp_path):
+    from dkify.agents.models import ensure_model_aliases
+
+    dk = tmp_path / ".dk"
+    dk.mkdir()
+    (dk / "models.yaml").write_text("models:\n  impl-premium:\n    tier: premium\n")
+
+    first = ensure_model_aliases(tmp_path)
+    before = (dk / "models.yaml").read_text()
+    second = ensure_model_aliases(tmp_path)
+
+    assert first and not second
+    assert (dk / "models.yaml").read_text() == before
+
+
+def test_an_unparsable_models_file_is_left_alone(tmp_path):
+    """A file we cannot parse is a doctor finding, not ours to rewrite."""
+    from dkify.agents.models import ensure_model_aliases
+
+    dk = tmp_path / ".dk"
+    dk.mkdir()
+    broken = "models:\n  - this is not a mapping\n   bad: indent: here\n"
+    (dk / "models.yaml").write_text(broken)
+
+    assert ensure_model_aliases(tmp_path) == []
+    assert (dk / "models.yaml").read_text() == broken

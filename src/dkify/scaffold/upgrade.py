@@ -714,6 +714,16 @@ def run_upgrade(
         if ensure_gitignore(project_root):
             added.append(".gitignore (rules added)")
 
+        # Model aliases. Same reason as the ignore rules above: `init` writes
+        # `.dk/models.yaml` only when missing and upgrade never rewrote it, so a
+        # capability band added after a project was created reached new projects only.
+        # Append-only — an existing row is the project's, not ours.
+        from dkify.agents.models import ensure_model_aliases
+
+        new_aliases = ensure_model_aliases(project_root)
+        if new_aliases:
+            added.append(f".dk/models.yaml ({', '.join(new_aliases)} added)")
+
         from dkify.store.db import db_path, init_store
 
         store_path = db_path(project_root, config)

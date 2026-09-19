@@ -32,6 +32,8 @@ from pathlib import Path
 
 import yaml
 
+from dkify import __version__
+
 MODELS_REL = ".dk/models.yaml"
 
 #: Shipped defaults. A project overrides any row by writing its own `.dk/models.yaml`;
@@ -179,6 +181,57 @@ def resolve(alias: str, agent: str, project_root: Path | None = None) -> str | G
     return concrete
 
 
+def ensure_model_aliases(project_root: Path) -> list[str]:
+    """Append shipped aliases the project's `.dk/models.yaml` does not define yet.
+
+    Append-only, and it never touches a row that already exists — `models.yaml` is
+    user-owned, and `init` seeds it precisely so a project can edit it. Same posture as
+    `ensure_gitignore`, for the same reason: the one thing worse than a missing row is a
+    tool that discards the row somebody set by hand.
+
+    WHY IT IS NEEDED. `init` writes `models.yaml` only when missing, and upgrade
+    deliberately does not overwrite it. That is right for existing rows and wrong for new
+    ones: `bulk-mechanical` shipped as a fourth capability band and reached new projects
+    only. Every existing project kept three tiers, and a `[model:bulk-mechanical]` marker
+    in its tasks.md would raise UnknownAlias — a hard failure, since resolution never
+    falls back to an agent default (see `UnknownAlias`).
+
+    `LEGACY_CODEX_DEFAULTS` cannot cover this: it translates a stale VALUE at resolve
+    time, and a missing alias has no value to translate.
+    """
+    path = project_root / MODELS_REL
+    if not path.is_file():
+        return []
+    try:
+        data = yaml.safe_load(path.read_text())
+    except yaml.YAMLError:
+        return []  # a file we cannot parse is a doctor finding, not ours to rewrite
+    if not isinstance(data, dict) or not isinstance(data.get("models"), dict):
+        return []
+
+    missing = [alias for alias in DEFAULT_MODELS if alias not in data["models"]]
+    if not missing:
+        return []
+
+    rendered = [
+        "",
+        f"# Added by dkify {__version__}: capability bands this project did not have yet.",
+        "# Edit freely — these are defaults, not a managed section.",
+    ]
+    for alias in missing:
+        rendered.append(
+            yaml.dump({alias: DEFAULT_MODELS[alias]}, default_flow_style=False,
+                      sort_keys=False).rstrip()
+        )
+    # One level of indent throughout, comments included: these are entries under the
+    # top-level `models:` mapping, and a comment at column 0 reads like a new section.
+    lines = [line for chunk in rendered for line in chunk.split("\n")]
+    body = "\n".join("" if not line else "  " + line for line in lines)
+    with open(path, "a") as handle:
+        handle.write(body.rstrip() + "\n")
+    return missing
+
+
 def tier_of(alias: str, project_root: Path | None = None) -> str | None:
     row = load_models(project_root).get(alias) or {}
     return row.get("tier")
@@ -203,7 +256,15 @@ def render_models_yaml() -> str:
 # Without --model, optional goose.provider/model in .dk/config.yaml wins over
 # active Goose environment/config. Configure the model your provider supports.
 #
-# Model ids move. `dkify doctor` reports an alias its agent no longer recognises.
+# Model ids move, and nothing here verifies one. `dkify distributor drift` checks every
+# OpenRouter-backed id — the goose rows below, and the distributor pool — against the live
+# catalogue, and reports ids the provider has retired and prices that have changed. It
+# cannot check an id that is private to an agent CLI (claude's `opus`, cursor's model
+# names): there is no catalogue to ask, and the first sign is the CLI rejecting it.
+#
+# Two consequences worth knowing. The claude rows are capability ALIASES on purpose —
+# `opus`/`sonnet`/`haiku` float to whatever that CLI currently calls best, so they do not
+# rot. The cursor rows are concrete ids and do.
 
 """
     return header + yaml.dump({"models": DEFAULT_MODELS}, default_flow_style=False, sort_keys=False)
