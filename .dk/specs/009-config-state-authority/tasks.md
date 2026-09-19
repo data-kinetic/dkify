@@ -1,0 +1,74 @@
+# Tasks — 009-config-state-authority
+
+Dependency-ordered. `[P]` = safe to run in parallel with its siblings.
+Paths are dkify repo paths.
+
+## Phase 0 — Reproduce
+
+- [ ] T001 Fixture project with `.dk/pipelines/auto.yaml` naming dotted commands — `tests/fixtures/dotted_auto/`
+- [ ] T002 Failing test: the brief reaches specify through `run_pipeline` — `tests/test_auto_pipeline.py`
+- [ ] T003 Failing test: `dkify doctor` reports an unresolvable command id — `tests/test_doctor_config.py`
+
+## Phase 1 — Registry and resolver
+
+- [ ] T010 `src/dkify/config/types.py` — field types per data-model Part A
+- [ ] T011 `src/dkify/config/registry.py` — one `ConfigFile` per `.dk` config file
+- [ ] T012 `src/dkify/config/resolve.py` — four-layer precedence + `Resolved` provenance
+- [ ] T013 `command-id` resolver: `normalize_command()`, dotted-legacy warning, closest-match error
+- [ ] T014 Keep `read_config()` as a compatibility shim over the registry
+- [ ] T015 [P] Unit tests for each field type — `tests/test_config_types.py`
+- [ ] T016 [P] Precedence tests incl. `DK_*` env derivation — `tests/test_config_resolve.py`
+- [ ] T017 T002 goes green
+
+## Phase 2 — Migrate ad-hoc loaders
+
+- [ ] T020 `pipeline/auto.py:149` reads phases through the registry (**priority — this is the 2026-09-19 break**)
+- [ ] T021 [P] `pipeline/gates.py` — `.dk/gates.yaml`
+- [ ] T022 [P] `routing.py` — `.dk/routing.yaml`
+- [ ] T023 [P] `distributor.py` — `.dk/distributor.yaml`, `.dk/prices.yaml`
+- [ ] T024 [P] `tags/model.py` — `.dk/tags.yaml`
+- [ ] T025 [P] `agents/models.py` — `.dk/models.yaml`
+- [ ] T026 [P] `secrets.py` — `.dk/secrets.yaml`
+- [ ] T027 [P] remaining registered-path loaders
+- [ ] T028 Tree test: no direct `yaml.safe_load` of a registered `.dk` path outside `config/` — `tests/test_no_adhoc_config_reads.py`
+
+## Phase 3 — CLI and doctor
+
+- [ ] T030 `dkify config get|set|validate`
+- [ ] T031 `dkify config explain` — value, layer, file, line
+- [ ] T032 `doctor` check generated from the registry: every typed field resolves
+- [ ] T033 `check.py:190` stops asserting bare existence of `extensions.yml`
+- [ ] T034 T003 goes green
+
+## Phase 4 — Dead config
+
+- [ ] T040 Decide and execute: implement `extensions.yml` `hooks.after_<phase>`, or remove it from `scaffold/artifacts.py:46` and the seeded set
+- [ ] T041 Decide and execute: enforce `tags.yaml applies_to` in `tags/check.py`, or delete it from `tags/model.py:278`
+- [ ] T042 CI check: a registry key with no reader fails the build — `tests/test_no_orphan_config_keys.py`
+
+## Phase 5 — State authority
+
+- [ ] T050 Migration: `work_items` += `actor`, `source`, `line_sha`; new `task_files` table — `src/dkify/store/schema.sql`
+- [ ] T051 `store/work.py` — render helper reusing `_TASK_LINE` capture groups, byte-preserving outside `mark`
+- [ ] T052 [P] Byte-preservation test on a fixture with irregular spacing — `tests/test_tasks_render.py`
+- [ ] T053 Write-through in `pipeline/implement.py`: transition writes `work_items` + re-renders + updates `task_files` in one operation
+- [ ] T054 Write-through in `pipeline/swarm.py`, per worktree merge
+- [ ] T055 Hand-edit detection: file sha vs `task_files.tasks_sha`, located by `line_sha`
+- [ ] T056 Operator verdict path, following `pipeline/auto.py:55 reconcile_phase` (actor, timestamp, mandatory reason)
+- [ ] T057 `dkify store status` — drift report, both sides, remedy, non-zero exit
+- [ ] T058 `ingest_work()` documented and re-scoped as a repair tool
+- [ ] T059 Test: after an implement run, `implement status` is correct with no intervening `store ingest`
+- [ ] T060 Test: hand tick + ledger run never disagree silently
+
+## Phase 6 — Migration and docs
+
+- [ ] T070 `dkify upgrade` normalizes dotted `command-id` fields in project-owned config and reports each rewrite
+- [ ] T071 [P] `docs/tech/config.md` — registry, precedence, field types
+- [ ] T072 [P] `docs/unified-runtime.md` — correct the authority statement to D106
+- [ ] T073 Upgrade test: a 2.4-era fixture project has its `auto.yaml` rewritten, and says so
+
+## Fix-forward (found during research, small, independent)
+
+- [ ] T080 [P] `pipeline/auto.py:65` — `("dk-auto", "dk-auto")` should include the legacy `"dk.auto"`
+- [ ] T081 [P] Manifest-track `scaffold_extras` outputs (`.goose/slash-commands.yaml`, `.goose/env.sh`, the status recipe). Untracked today, which is why orphan recipes become live slash commands, `upgrade` cannot prune them, and every no-op `dkify upgrade` reports `added: 3` *(= 010 T123)*
+- [ ] T082 [P] `agents/goose.py:440` + emitted header — `/dk.*` -> `/dk-*`
