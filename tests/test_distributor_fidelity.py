@@ -11,6 +11,16 @@ import pytest
 
 SRC = Path(__file__).resolve().parents[1] / 'templates/scaffold-distributor/src'
 sys.path.insert(0, str(SRC))
+
+# `dkd.providers.{nvidia,openai,openrouter}` all import `openai` at module scope, and
+# `dkd.agent.executor` imports them, so without the package this module is unimportable.
+# CI gets it from `pip install -e "templates/scaffold-distributor[dev]"`; a developer who
+# ran only `pip install -e ".[dev]"` does not. Skip rather than fail — the same trade
+# pyproject.toml already documents for SQLAlchemy. See issue #168.
+pytest.importorskip(
+    "openai",
+    reason='requires `pip install -e "templates/scaffold-distributor[dev]"`',
+)
 from dkd.budget import Budget
 from dkd.agent.loop import LoopHalt
 from dkd.config import DistributorConfig
@@ -104,7 +114,19 @@ def test_plan_first_dry_run_never_calls_planner_or_writes(tmp_path, monkeypatch)
     assert list(tmp_path.iterdir())==[path]
 
 
-@pytest.mark.parametrize("reported,gate_cmd,expected", [("done","python3 -m py_compile src/helper.py","done"), ("done","false","gate_failed"), ("blocked","false","deferred"), ("no_result","false","failed")])
+#: The passing gate writes an explicit `cfile` rather than relying on the default
+#: `__pycache__` location. macOS ships its system python3 with
+#: `sys.pycache_prefix = ~/Library/Caches/com.apple.python`, so the default redirects
+#: bytecode out of the tree entirely and the "gate ran before the reviewer" assertion
+#: below was false on every macOS host. An explicit cfile is deterministic on any
+#: platform and under any interpreter. See issue #168.
+_COMPILE_GATE = (
+    "python3 -c \"import py_compile; "
+    "py_compile.compile('src/helper.py', cfile='src/helper.pyc', doraise=True)\""
+)
+
+
+@pytest.mark.parametrize("reported,gate_cmd,expected", [("done",_COMPILE_GATE,"done"), ("done","false","gate_failed"), ("blocked","false","deferred"), ("no_result","false","failed")])
 def test_real_provider_adapter_uses_shared_gates_review_and_commit(tmp_path, monkeypatch, reported, gate_cmd, expected):
     """Exercise provider adapter with fake generation and actual lifecycle/git/gates."""
     import subprocess
@@ -149,7 +171,7 @@ def test_real_provider_adapter_uses_shared_gates_review_and_commit(tmp_path, mon
         calls.append('review')
         assert 'return 42' in kwargs['prompt']
         assert 'private unrelated content' not in kwargs['prompt']
-        assert (tmp_path/'src/__pycache__').is_dir()  # gate ran before reviewer
+        assert (tmp_path/'src/helper.pyc').is_file()  # gate ran before reviewer
         return ReviewerVerdict(model='review',score=5,approved=True,blockers=[],nits=[])
     monkeypatch.setattr(adapter,'run_loop',loop)
     monkeypatch.setattr(adapter,'review',reviewer)
