@@ -68,7 +68,6 @@ UNTYPED = {
     ".dk/tags.yaml",
     ".dk/routing.yaml",
     ".dk/prices.yaml",
-    ".dk/secrets.yaml",
     ".dk/distributor.yaml",
     ".dk/extensions.yml",
     ".dk/plane-bindings.yaml",

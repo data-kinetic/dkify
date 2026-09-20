@@ -75,7 +75,8 @@ def test_a_misspelled_key_is_refused_and_the_nearest_one_is_named(tmp_path: Path
     with pytest.raises(secrets.SecretsError) as exc:
         secrets.load(_project(tmp_path, bad))
     assert "secrets" in str(exc.value)
-    assert "did you mean `secret`" in str(exc.value)
+    # The registry names the nearest key too (T026); only the quoting changed.
+    assert "did you mean 'secret'" in str(exc.value)
 
 
 def test_a_duplicate_name_is_refused(tmp_path: Path) -> None:
@@ -385,7 +386,9 @@ def test_a_row_targeting_nothing_is_refused(tmp_path: Path) -> None:
 
 def test_an_unknown_target_is_refused(tmp_path: Path) -> None:
     bad = MANIFEST + '  - name: ODD\n    secret: true\n    targets: [staging]\n    why: ""\n'
-    with pytest.raises(secrets.SecretsError, match="targets must be"):
+    # Stronger than the old "targets must be": the message now names the row,
+    # the element and the valid set (T026).
+    with pytest.raises(secrets.SecretsError, match=r"secrets\[3\]\.targets\[0\]"):
         secrets.load(_project(tmp_path, bad))
 
 
