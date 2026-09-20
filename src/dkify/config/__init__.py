@@ -168,7 +168,9 @@ from dkify.config.resolve import (  # noqa: E402
     Resolved,
     env_name,
     load,
+    read_raw,
     resolve,
+    write_raw,
 )
 from dkify.config.types import (  # noqa: E402
     ConfigError,
@@ -209,5 +211,7 @@ __all__ = [
     "gate",
     "is_registered",
     "load",
+    "read_raw",
     "resolve",
+    "write_raw",
 ]

@@ -228,6 +228,43 @@ class Document:
         return self.resolved.get(key)
 
 
+def read_raw(rel: str | ConfigFile, project_root: Path | None = None,
+             env: dict[str, str] | None = None) -> dict:
+    """The file exactly as written, with no schema applied.
+
+    `load()` returns a *validated and defaulted* document, which is what every
+    reader wants and exactly what a writer must not have: round-tripping it would
+    materialise every default into the file and silently drop anything the schema
+    does not declare. `dkify config set` needs the bytes as they are.
+
+    Lives here rather than in the CLI so that the registry owns writes as well as
+    reads — the Phase 2 gate is about where a registered path gets parsed, and
+    "except when we are writing it" is not an exception worth carving.
+    """
+    entry = entry_for(rel) if isinstance(rel, str) else rel
+    path = entry.path(project_root, dict(os.environ if env is None else env))
+    return _parse(path) if path.is_file() else {}
+
+
+def write_raw(rel: str | ConfigFile, project_root: Path | None, data: dict,
+              env: dict[str, str] | None = None) -> Path:
+    """Write a project config file back. Refuses a machine-scoped entry.
+
+    Machine files are shared by every repo on the box; a project-scoped command
+    that could rewrite one is a footgun pointed at every other checkout.
+    """
+    entry = entry_for(rel) if isinstance(rel, str) else rel
+    if entry.scope != "project":
+        raise ConfigError(f"{entry.rel} is machine-scoped; not writable from a project")
+    path = entry.path(project_root, dict(os.environ if env is None else env))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix == ".json":
+        path.write_text(json.dumps(data, indent=2) + "\n")
+    else:
+        path.write_text(yaml.dump(data, default_flow_style=False, sort_keys=False))
+    return path
+
+
 def load(
     rel: str | ConfigFile,
     project_root: Path | None = None,
