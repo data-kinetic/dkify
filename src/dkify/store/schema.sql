@@ -52,7 +52,26 @@ CREATE TABLE IF NOT EXISTS work_items (
     last_run_id TEXT,
     last_error TEXT,
     updated_at TEXT NOT NULL,
+    -- v2 (009 Phase 5). WHO moved this item and HOW, so that a tick in tasks.md and
+    -- a row here can be told apart when they disagree instead of one silently
+    -- winning. `source` is 'run' | 'manual' | 'reconcile'.
+    actor TEXT,
+    source TEXT,
+    -- sha of the tasks.md LINE this row was last written from. Locates a hand edit
+    -- to the task that was edited; `task_files.tasks_sha` only says the file moved.
+    line_sha TEXT,
     PRIMARY KEY (feature, task_id)
+);
+
+-- v2 (009 Phase 5). One row per feature's tasks.md: the hash of the file as of the
+-- last write-through. A per-FEATURE fact, which is why it is not a column on
+-- work_items — plan.md said "a per-feature tasks_sha row" on that table and T055
+-- reads `task_files.tasks_sha`; this is the shape that makes T055 possible.
+CREATE TABLE IF NOT EXISTS task_files (
+    feature TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    tasks_sha TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS events (

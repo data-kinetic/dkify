@@ -49,7 +49,7 @@ Paths are dkify repo paths.
 
 ## Phase 5 — State authority
 
-- [ ] T050 Migration: `work_items` += `actor`, `source`, `line_sha`; new `task_files` table — `src/dkify/store/schema.sql`
+- [x] T050 Migration: `work_items` += `actor`, `source`, `line_sha`; new `task_files` table — `src/dkify/store/schema.sql` (and the additive-column mechanism `migrate()` lacked)
 - [ ] T051 `store/work.py` — render helper reusing `_TASK_LINE` capture groups, byte-preserving outside `mark`
 - [ ] T052 [P] Byte-preservation test on a fixture with irregular spacing — `tests/test_tasks_render.py`
 - [ ] T053 Write-through in `pipeline/implement.py`: transition writes `work_items` + re-renders + updates `task_files` in one operation
