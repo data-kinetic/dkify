@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from dkify.pipeline.implement import _TASK_LINE
@@ -62,6 +63,158 @@ def render_mark(line: str, done: bool) -> str:
     offset = len(line) - len(stripped)
     start, end = offset + match.start("mark"), offset + match.end("mark")
     return line[:start] + ("x" if done else " ") + line[end:]
+
+
+@dataclass(frozen=True)
+class TaskDrift:
+    """One task where `tasks.md` and `work_items` disagree."""
+
+    task_id: str
+    file_tick: bool | None      # what the file says; None when the line is gone
+    store_tick: bool | None     # what the row says; None when there is no row
+    kind: str                   # hand_edit | missing_row | missing_line
+
+    def describe(self) -> str:
+        if self.kind == "missing_row":
+            return f"{self.task_id}: in tasks.md, no row in the store"
+        if self.kind == "missing_line":
+            return f"{self.task_id}: a row in the store, no line in tasks.md"
+        was = "done" if self.store_tick else "pending"
+        now = "done" if self.file_tick else "pending"
+        return f"{self.task_id}: tasks.md says {now}, the store says {was}"
+
+
+@dataclass(frozen=True)
+class Drift:
+    """What `tasks.md` and the store disagree about for one feature (T055)."""
+
+    feature: str
+    current_sha: str
+    recorded_sha: str | None
+    tasks: tuple[TaskDrift, ...] = ()
+
+    @property
+    def file_moved(self) -> bool:
+        """The file changed since the last write-through. Not the same as drift.
+
+        A retitle, a reordering or an added paragraph all move the hash without any
+        checkbox disagreeing. Reporting those as drift would train people to run the
+        remedy reflexively, and a remedy people run without reading is how a real
+        disagreement gets overwritten.
+        """
+        return self.recorded_sha is not None and self.current_sha != self.recorded_sha
+
+    @property
+    def clean(self) -> bool:
+        """No task disagrees. THIS is what a non-zero exit hangs on, not `file_moved`."""
+        return not self.tasks
+
+
+def detect_drift(project_root: Path, feature: str) -> Drift:
+    """Compare `tasks.md` against `work_items` for one feature (T055).
+
+    TWO HASHES, TWO JOBS. `task_files.tasks_sha` answers "has the file been touched
+    since we last wrote it" in one comparison and no parsing — cheap enough to run on
+    every load. `work_items.line_sha` answers "which task" once the answer to the
+    first is yes. The file hash alone cannot locate anything; the line hashes alone
+    would mean re-reading every feature's file to learn nothing had changed.
+
+    A MOVED FILE IS NOT DRIFT. Only a disagreeing checkbox is. That distinction is
+    the difference between a report people read and a report people dismiss.
+
+    A PROJECT ADOPTING PHASE 5 will report its already-ticked tasks as `missing_row`
+    on the first run, because nothing recorded who completed them. That is a true
+    statement rather than a bug, and backfilling it is Phase 6's migration — guessing
+    an actor for work nobody recorded would be the wrong kind of quiet.
+    """
+    path = Path(project_root) / _FEATURE_DIR / feature / "tasks.md"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    from_file: dict[str, bool] = {}
+    for line in text.splitlines(keepends=True):
+        match = _TASK_LINE.match(line.lstrip())
+        if match:
+            from_file[match.group("id")] = match.group("mark").strip().lower() == "x"
+
+    with open_store(project_root) as con:
+        recorded = con.execute(
+            "SELECT tasks_sha FROM task_files WHERE feature = ?", (feature,)
+        ).fetchone()
+        rows = con.execute(
+            "SELECT task_id, tick FROM work_items WHERE feature = ?", (feature,)
+        ).fetchall()
+
+    from_store = {str(r["task_id"]): bool(r["tick"]) for r in rows}
+
+    drifted: list[TaskDrift] = []
+    for task_id in sorted(set(from_file) | set(from_store)):
+        in_file, in_store = from_file.get(task_id), from_store.get(task_id)
+        if task_id not in from_store:
+            # A MISSING ROW IS ONLY A DISAGREEMENT WHEN THE BOX IS TICKED.
+            #
+            # The write-through creates a row per TRANSITION, so on any real feature
+            # most tasks have never had one — they have not been worked yet. An
+            # unticked task with no row is not two sources disagreeing, it is one
+            # source with nothing to say, and reporting it would make this report
+            # mostly noise the moment a single task ran. (First version did exactly
+            # that; the fixture's pre-ticked T003 is what exposed it.)
+            #
+            # A TICKED box with no row is different in kind: the store cannot
+            # corroborate a completion claim, which is the inversion #56 and #57.5
+            # both exist to stop, and precisely what `ingest_work` used to paper over.
+            if in_file:
+                drifted.append(TaskDrift(task_id, in_file, None, "missing_row"))
+        elif task_id not in from_file:
+            drifted.append(TaskDrift(task_id, None, in_store, "missing_line"))
+        elif in_file != in_store:
+            drifted.append(TaskDrift(task_id, in_file, in_store, "hand_edit"))
+
+    return Drift(
+        feature=feature,
+        current_sha=file_sha(text),
+        recorded_sha=str(recorded["tasks_sha"]) if recorded else None,
+        tasks=tuple(drifted),
+    )
+
+
+def reconcile_task(
+    project_root: Path,
+    feature: str,
+    task_id: str,
+    *,
+    done: bool,
+    actor: str,
+    reason: str,
+) -> bool:
+    """Apply an audited operator verdict to one task (T056).
+
+    Follows `pipeline/auto.py:reconcile_phase`, which already decided what an operator
+    verdict costs: a named actor, a timestamp, and a MANDATORY non-empty reason. The
+    reason is the part that matters and the part most likely to be argued away — a
+    verdict with no reason is indistinguishable from the drift it is resolving, six
+    months later, to the person trying to work out what happened.
+
+    Recorded with `source="reconcile"` so it is never mistaken afterwards for
+    something a run did.
+    """
+    if not reason.strip():
+        raise ValueError("reconciliation requires a non-empty reason")
+
+    changed = record_transition(
+        project_root, feature, task_id,
+        done=done, actor=actor, source="reconcile",
+        outcome="reconciled", error=None,
+    )
+    with open_store(project_root) as con:
+        con.execute(
+            """
+            INSERT INTO events (run_id, kind, feature, task_id, detail, created_at)
+            VALUES (NULL, 'reconcile', ?, ?, ?, ?)
+            """,
+            (feature, task_id, f"{actor}: {'done' if done else 'pending'} — {reason.strip()}",
+             utc_now_iso()),
+        )
+    return changed
 
 
 def record_transition(

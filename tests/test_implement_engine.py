@@ -1554,3 +1554,165 @@ def test_a_transition_for_an_unknown_task_writes_nothing(project):
     """A row claiming a task the file does not have is worse than no row."""
     assert not mark_done(project, "001-x", "T999")
     assert _work_row(project, "001-x", "T999") is None
+
+
+# ---------- drift detection and the operator verdict (T055/T056/T060) ----------
+
+def _tasks(project):
+    return project / ".dk" / "specs" / "001-x" / "tasks.md"
+
+
+def test_a_transitioned_task_does_not_itself_drift(project):
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    drift = detect_drift(project, "001-x")
+    assert "T001" not in [d.task_id for d in drift.tasks]
+
+
+def test_an_untouched_pending_task_is_not_drift(project):
+    """Most tasks on a real feature have never been transitioned.
+
+    Reporting every one of them the moment a single task runs is how a drift report
+    becomes noise nobody reads. T002 is pending with no row: one source with nothing
+    to say, not two sources disagreeing.
+    """
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    assert "T002" not in [d.task_id for d in detect_drift(project, "001-x").tasks]
+
+
+def test_a_ticked_task_with_no_row_is_drift(project):
+    """Different in kind: the store cannot corroborate a completion claim.
+
+    The fixture ships `- [x] T003 Already done`, which is exactly the shape a project
+    adopting Phase 5 has — and exactly what `ingest_work` used to paper over.
+    """
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    drifted = {d.task_id: d for d in detect_drift(project, "001-x").tasks}
+    assert drifted["T003"].kind == "missing_row"
+    assert drifted["T003"].file_tick is True
+
+
+def test_a_hand_tick_is_detected_and_named(project):
+    """T060. The hand tick and the ledger must never disagree SILENTLY.
+
+    They are allowed to disagree — a person is entitled to tick a box — but the
+    disagreement has to be visible and attributable, which is what this reports.
+    """
+    from dkify.store.work import detect_drift
+
+    # A row that says PENDING is what makes this a hand EDIT rather than a ticked
+    # task the store has never heard of — the two are different findings and the
+    # report has to tell them apart.
+    mark_done(project, "001-x", "T002")
+    mark_pending(project, "001-x", "T002", outcome="failed")
+
+    path = _tasks(project)
+    path.write_text(path.read_text().replace("- [ ] T002", "- [x] T002"))
+
+    drift = detect_drift(project, "001-x")
+    found = {d.task_id: d for d in drift.tasks}
+
+    assert not drift.clean
+    assert found["T002"].kind == "hand_edit"
+    assert found["T002"].file_tick is True
+    assert found["T002"].store_tick is False
+    assert "tasks.md says done" in found["T002"].describe()
+    assert "the store says pending" in found["T002"].describe()
+
+
+def test_a_moved_file_is_not_by_itself_drift(project):
+    """A retitle moves the hash and disagrees with nothing.
+
+    Reporting it as drift would train people to run the remedy reflexively, and a
+    remedy run without reading is how a real disagreement gets overwritten.
+    """
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    path = _tasks(project)
+    path.write_text(path.read_text().replace("First thing", "First thing, renamed"))
+
+    drift = detect_drift(project, "001-x")
+
+    assert drift.file_moved, "the file did change, and that is reported"
+    assert "T001" not in [d.task_id for d in drift.tasks], (
+        "a retitle disagrees with nothing"
+    )
+
+
+def test_a_project_that_has_never_run_reports_only_its_ticked_tasks(project):
+    """Day one has no rows at all, and most tasks are pending.
+
+    The accurate statement is not "clean" — the fixture's `- [x] T003` is a
+    completion the store cannot corroborate, and saying so is the point. What must
+    NOT happen is every pending task reporting too, which is what a rule keyed on
+    "no row" rather than "ticked with no row" would have done.
+    """
+    from dkify.store.work import detect_drift
+
+    drift = detect_drift(project, "001-x")
+
+    assert [d.task_id for d in drift.tasks] == ["T003"]
+    assert drift.recorded_sha is None, "nothing has ever been written for this feature"
+
+
+def test_a_deleted_task_line_is_reported_rather_than_forgotten(project):
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    path = _tasks(project)
+    path.write_text("".join(l for l in path.read_text().splitlines(keepends=True)
+                            if "T001" not in l))
+
+    drift = detect_drift(project, "001-x")
+    assert ("T001", "missing_line") in [(d.task_id, d.kind) for d in drift.tasks]
+
+
+def test_a_verdict_resolves_the_drift_and_says_who(project):
+    from dkify.store.work import detect_drift, reconcile_task
+
+    mark_done(project, "001-x", "T001")
+    path = _tasks(project)
+    path.write_text(path.read_text().replace("- [ ] T002", "- [x] T002"))
+    assert not detect_drift(project, "001-x").clean
+
+    reconcile_task(project, "001-x", "T002", done=True, actor="nick",
+                   reason="finished it by hand during the incident")
+
+    assert "T002" not in [d.task_id for d in detect_drift(project, "001-x").tasks]
+    row = _work_row(project, "001-x", "T002")
+    assert row["actor"] == "nick"
+    assert row["source"] == "reconcile"
+
+
+def test_a_verdict_without_a_reason_is_refused(project):
+    """The reason is the part most likely to be argued away, and the part that makes
+    the record worth having six months later."""
+    import pytest as _pytest
+
+    from dkify.store.work import reconcile_task
+
+    for reason in ("", "   ", "\n"):
+        with _pytest.raises(ValueError, match="non-empty reason"):
+            reconcile_task(project, "001-x", "T001", done=True, actor="nick", reason=reason)
+
+
+def test_a_verdict_is_auditable_afterwards(project):
+    from dkify.store.db import open_store
+    from dkify.store.work import reconcile_task
+
+    reconcile_task(project, "001-x", "T001", done=True, actor="nick",
+                   reason="verified against the deploy log")
+
+    with open_store(project) as con:
+        row = con.execute(
+            "SELECT * FROM events WHERE kind = 'reconcile' AND task_id = 'T001'"
+        ).fetchone()
+    assert row is not None
+    assert "nick" in row["detail"]
+    assert "verified against the deploy log" in row["detail"]

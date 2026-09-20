@@ -54,12 +54,12 @@ Paths are dkify repo paths.
 - [x] T052 [P] Byte-preservation test on a fixture with irregular spacing — `tests/test_tasks_render.py`
 - [x] T053 Write-through in `pipeline/implement.py`: `store/work.py:record_transition`, reached through `mark_done`/`mark_pending`
 - [x] T054 Write-through in `pipeline/swarm.py` — already routed, because its merge calls `mark_done`
-- [ ] T055 Hand-edit detection: file sha vs `task_files.tasks_sha`, located by `line_sha`
-- [ ] T056 Operator verdict path, following `pipeline/auto.py:55 reconcile_phase` (actor, timestamp, mandatory reason)
+- [x] T055 Hand-edit detection: `store/work.py:detect_drift` — file sha for "did anything move", per-task comparison for "which"
+- [x] T056 Operator verdict path: `reconcile_task`, following `reconcile_phase` — named actor, timestamp, mandatory reason, `source=reconcile`
 - [ ] T057 `dkify store status` — drift report, both sides, remedy, non-zero exit
 - [ ] T058 `ingest_work()` documented and re-scoped as a repair tool
 - [x] T059 Test: after an implement run, `implement status` is correct with no intervening `store ingest`
-- [ ] T060 Test: hand tick + ledger run never disagree silently
+- [x] T060 Test: hand tick + ledger run never disagree silently
 
 ## Phase 6 — Migration and docs
 
