@@ -341,7 +341,16 @@ REGISTRY: tuple[ConfigFile, ...] = (
     ),
     # --- project scope, registered but not yet typed (Phase 2 owns these) ---
     ConfigFile(".dk/models.yaml", "dkify.agents.models", seeded=True),
-    ConfigFile(".dk/tags.yaml", "dkify.tags.model", seeded=True),
+    ConfigFile(
+        rel=".dk/tags.yaml", owner="dkify.tags.model", seeded=True,
+        note="READ through the registry, deliberately NOT typed. `tags/model.py"
+             ":validate` is error-COLLECTING — a malformed tag is dropped and the "
+             "rest of the file is honoured, because a broken tag must not make the "
+             "CLI unusable. `coerce()` is fail-fast, so a schema here would turn one "
+             "mistyped budget into every tag in the project disappearing. Typing it "
+             "needs a collecting mode on the resolver — a design decision, not a "
+             "migration. Phase 4 (T041) already owns a tags.yaml question.",
+    ),
     ConfigFile(".dk/routing.yaml", "dkify.routing"),
     ConfigFile(".dk/prices.yaml", "dkify.distributor", seeded=True),
     ConfigFile(

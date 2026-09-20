@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-import yaml
+from dkify.config import ConfigError, load as config_load
 
 SCHEMA = "dk-tags.v1"
 TAGS_REL = ".dk/tags.yaml"
@@ -290,15 +290,32 @@ def load_tags(project_root: Path, *, strict: bool = False) -> TagFile:
 
     `strict` raises on any problem; otherwise a malformed entry is dropped and the rest is
     returned — `doctor` reports, and a broken tag should not make the CLI unusable.
+
+    T024 MIGRATES THE READ AND NOT THE TYPING, WHICH IS THE WHOLE FINDING.
+
+    The registry's `coerce()` is fail-fast: the first bad field raises and the
+    rest of the file is never seen. `validate()` below is error-*collecting* —
+    "everything it could read plus every problem it found" — because this file
+    is allowed to be partly wrong. Those are different contracts, not different
+    amounts of rigour, and putting `tags.yaml` behind a schema would quietly
+    replace the second with the first: one mistyped budget and every tag in the
+    project disappears instead of one.
+
+    So the file is read through the registry (which is what the Phase 2 gate
+    asks for, and what gets a parse failure reported with its path) and stays
+    `schema=None` in the registry with this as the reason. Typing it needs a
+    collecting mode on the resolver, which is a design decision rather than a
+    migration — and Phase 4 (T041) already owns a `tags.yaml` question
+    (`applies_to`: enforce or delete), so that is where both belong.
     """
     path = Path(project_root) / TAGS_REL
     if not path.exists():
         return TagFile()
     try:
-        data = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError as exc:
+        data = config_load(TAGS_REL, project_root).data
+    except ConfigError as exc:
         if strict:
-            raise TagValidationError([f"{TAGS_REL}: {exc}"]) from exc
+            raise TagValidationError([str(exc)]) from exc
         return TagFile()
     tagfile, problems = validate(data)
     if problems and strict:
