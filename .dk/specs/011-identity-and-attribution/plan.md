@@ -63,6 +63,23 @@ returns 0 while the line is plainly there. Matching is case-insensitive, and
 `4873580` carries the same trailer six times, because squash concatenates six branch
 commit messages that each ended with it. Reproduced on `main`, today.
 
+### V6 — a message that DOCUMENTS the ban must not trip it
+
+Found by running `banned_phrases()` against this feature's own Phase 1 commit, which
+quotes `Co-Authored-By: Claude …` seven times while explaining the findings above. A
+substring scan flags it. `git interpret-trailers --parse` on the same message reports
+exactly one trailer: `Co-Authored-By: Dkify <dkify@datakinetic.com>`.
+
+So the two are different jobs. **Detection** over the whole message is right for a doctor
+finding or a warning. **Stripping** must operate only on the trailer block as git defines
+it — the final contiguous run of `Key: value` lines — or the enforcer mangles every commit
+that discusses the rule, including this feature's own commits and the examples inside
+`attribution.md`. Phase 4 uses `git interpret-trailers` semantics for the strip and keeps
+the whole-message scan for the warning.
+
+`banned_phrases()` returns matchers and says nothing about where to apply them; that
+choice belongs to the caller, and Phase 4 is where it gets made.
+
 ## Phases
 
 ### Phase 1 — One source (T201–T204)
@@ -111,8 +128,12 @@ that identity instead. Both halves are required for the success criterion "a
 `Co-Authored-By: Claude` line cannot reach a dkify-produced commit" to hold on `main`; the
 plan says so rather than claiming the stripper alone achieves it.
 
+Per V6 the strip is scoped to the trailer block, never the body, so a commit explaining
+the rule keeps its prose. The whole-message scan survives as the warning.
+
 **Gate:** a banned line cannot survive dkify's own construction, in any case variant; the
-configured trailer appears exactly once across a multi-commit squash.
+configured trailer appears exactly once across a multi-commit squash; and a message that
+merely quotes a banned phrase in its body is left untouched.
 
 ### Phase 5 — Credential clarity (T240–T244)
 
