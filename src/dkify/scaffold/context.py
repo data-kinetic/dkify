@@ -208,6 +208,60 @@ def _discipline_lines(owners: Sequence[str]) -> list[str]:
 
 
 
+def _session_naming_lines() -> list[str]:
+    """The agent session naming convention, for every scaffolded project.
+
+    WHY IT SHIPS IN THE GENERATED BLOCK. Plan 5.4: `dkify context refresh` renders
+    `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and `.goosehints` from this one function, so the
+    rule reaches every agent surface and cannot drift between them. Documentation alone is
+    insufficient as enforcement (5.5) — the registry, the doctor checks and the hooks are
+    the enforcement — but an unstated rule is not even a rule.
+
+    MACHINE STATE IS DELIBERATELY ABSENT. The registry is user-level (`~/.dk/namespace.yaml`)
+    and this block is committed to a repo that travels between machines, so naming a
+    project's org here would bake one developer's vocabulary into everyone's checkout. The
+    block states the convention and the command; the command reads the machine.
+    """
+    return [
+        "Name a session for the mandate it holds, not the task in front of it, the directory",
+        "it starts in, or the topic it is currently discussing. Those all go stale while the",
+        "session keeps running, and a roster of stale names cannot be used to work out who is",
+        "doing what or which repos are contended.",
+        "",
+        "```",
+        "<org>/[<program>/]<project>/<focus>[+<role>][#<n>]",
+        "```",
+        "",
+        "Derive it rather than inventing it — the command resolves every segment except the",
+        "one a machine cannot know, and refuses to guess a project it does not recognise:",
+        "",
+        "```bash",
+        "dkify namespace name --focus <your-mandate>   # asks only for focus",
+        "dkify namespace roster                        # the live fleet, reconciled",
+        "```",
+        "",
+        "- **`project` is where the change lands**, never the current working directory. A",
+        "  session touching several repos names the one that gates the others.",
+        "- **The accuracy test is \"will this still be true when the session ends?\"** A mandate",
+        "  survives scope growth; a task name rots the moment the task is done.",
+        "- **`org`, `program` and `project` are immutable for the life of a session.** `focus`",
+        "  may widen to subsume what it already covered, never move sideways. Work that lands",
+        "  in a different project is a NEW session, not a rename.",
+        "- **Address by name, reconcile by ref.** The name is an index key, not a manifest —",
+        "  branch, worktree and PR numbers belong in the status line.",
+        "- **One session per working tree.** Several sessions on one project are fine once each",
+        "  holds its own `git worktree`; two in one tree collide over HEAD, the index and the",
+        "  stash.",
+        "- **Offer both kinds when proposing a new session.** Background can be launched",
+        "  directly and stops itself; interactive needs a human to open a terminal and cannot",
+        "  reliably self-close. If you can state complete exit criteria, background is",
+        "  available — if you cannot, it needs a human in the loop.",
+        "",
+        "`dkify doctor` reports drift: unregistered names (DK051), two sessions sharing a",
+        "working tree (DK052), and sessions past their declared exit criteria (DK053).",
+    ]
+
+
 def active_tags(project_root: Path | None) -> list[str]:
     """The active-tag rows for the generated block, from `.dk/tags.yaml` when it exists.
 
@@ -455,6 +509,11 @@ def render_generated_block(
     if discipline:
         out.append("")
         out.extend(discipline)
+
+    out.append("")
+    out.append("## Session naming")
+    out.append("")
+    out.extend(_session_naming_lines())
 
     mesh = cfg.get("mesh") or {}
     dist = cfg.get("distributor") or {}
