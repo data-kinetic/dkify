@@ -2,10 +2,10 @@
 
 ## Phase 1 — One source
 
-- [ ] T201 `src/dkify/attribution.py` — parse `.dk/memory/attribution.md`; `identity()`, `trailer()`, `banned_phrases()`
-- [ ] T202 Packaged default reproducing today's identity and trailer byte-for-byte
-- [ ] T203 [P] Test: absent file -> default; malformed file -> default + doctor finding
-- [ ] T204 [P] Test: editing the file changes `identity()` with no regeneration
+- [x] T201 `src/dkify/attribution.py` — parse `.dk/memory/attribution.md`; `identity()`, `trailer()`, `banned_phrases()`
+- [x] T202 Packaged default reproducing today's identity and trailer byte-for-byte
+- [x] T203 [P] Test: absent file -> default; malformed file -> default + doctor finding
+- [x] T204 [P] Test: editing the file changes `identity()` with no regeneration
 
 ## Phase 2 — Collapse the literals
 
