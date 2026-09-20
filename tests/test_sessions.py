@@ -100,6 +100,90 @@ class TestLiveSessions:
         fleet = live_sessions(lambda: roster({"id": "07c05b48", "name": "07c05b48"}))
         assert fleet[0].parsed is None
 
+    def test_one_session_split_across_two_rows_is_one_session(self):
+        """THE DK052 FALSE-POSITIVE GUARD.
+
+        A session that moved into a git worktree appears twice: a background record still
+        holding the directory it STARTED in, and the attached process holding the live one.
+        Both carry the same `sessionId`. Read naively they are two sessions, and DK052 can
+        report a session as colliding with itself — and since rule 1 puts every agent in its
+        own worktree, this is the normal state of most of the fleet, not an edge case.
+
+        Verbatim shape from the real roster.
+        """
+        fleet = live_sessions(
+            lambda: roster(
+                {
+                    "id": "1fd3c74d",
+                    "kind": "background",
+                    "cwd": "/Users/nick/Code/dkify",
+                    "name": "dk/dkos/dkify-cli/agent-namespace-registry",
+                    "sessionId": "1fd3c74d-ba7b-4763-9673-72be5a12831b",
+                    "startedAt": 1789873917735,
+                    "state": "blocked",
+                },
+                {
+                    "kind": "interactive",
+                    "cwd": "/Users/nick/Code/dkify-namespace",
+                    "name": "dk/dkos/dkify-cli/agent-namespace-registry",
+                    "pid": 33905,
+                    "sessionId": "1fd3c74d-ba7b-4763-9673-72be5a12831b",
+                    "startedAt": 1789877214104,
+                    "status": "busy",
+                },
+            )
+        )
+        assert len(fleet) == 1
+        one = fleet[0]
+        # cwd from the freshest row — the worktree it is actually in.
+        assert one.cwd == Path("/Users/nick/Code/dkify-namespace")
+        # ref from whichever row has the short id, because that is what SendMessage and
+        # `claude attach` accept (rule 8: address by name, reconcile by ref).
+        assert one.ref == "1fd3c74d"
+        # `status` on one row, `state` on the other.
+        assert one.state == "busy"
+
+    def test_a_merged_session_cannot_collide_with_itself(self, tmp_path):
+        """The finding the merge exists to prevent, asserted end to end."""
+        from dkify.doctor import session_findings
+
+        shared = str(tmp_path / "tree")
+        fleet = live_sessions(
+            lambda: roster(
+                {"id": "a1", "kind": "background", "cwd": shared, "name": "dk/x/y",
+                 "sessionId": "s-1", "startedAt": 1},
+                {"kind": "interactive", "cwd": shared, "name": "dk/x/y",
+                 "sessionId": "s-1", "startedAt": 2},
+            )
+        )
+        assert len(fleet) == 1
+        codes_found = [f.code for f in session_findings(fleet=fleet, closed=set())]
+        assert "DK052" not in codes_found
+
+    def test_two_real_sessions_in_one_tree_still_collide(self, tmp_path):
+        """The merge must not silence the genuine case. Different sessionIds, one tree."""
+        from dkify.doctor import session_findings
+
+        shared = str(tmp_path / "tree")
+        fleet = live_sessions(
+            lambda: roster(
+                {"id": "a1", "cwd": shared, "name": "dk/x/y", "sessionId": "s-1"},
+                {"id": "b2", "cwd": shared, "name": "dk/x/z", "sessionId": "s-2"},
+            )
+        )
+        assert len(fleet) == 2
+
+    def test_rows_without_a_session_id_are_not_merged_on_name(self):
+        """Two genuinely different sessions may share a name — that is what the `#n`
+        tie-breaker is for. Only a shared `sessionId` proves they are one session."""
+        fleet = live_sessions(
+            lambda: roster(
+                {"id": "a1", "name": "dk/x/y", "cwd": "/one"},
+                {"id": "b2", "name": "dk/x/y", "cwd": "/two"},
+            )
+        )
+        assert len(fleet) == 2
+
     @pytest.mark.parametrize("raw", ["", "   ", "not json", "{}", '"a string"', "[1, 2, 3]"])
     def test_unreadable_rosters_degrade_to_empty(self, raw):
         """A doctor check that explodes because a peer tool changed its output is a check

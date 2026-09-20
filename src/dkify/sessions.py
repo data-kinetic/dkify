@@ -168,24 +168,68 @@ def live_sessions(reader: Callable[[], str] | None = None) -> list[LiveSession]:
     if not isinstance(rows, list):
         return []
 
-    sessions: list[LiveSession] = []
+    return _collapse(row for row in rows if isinstance(row, dict))
+
+
+def _collapse(rows: Iterable[dict]) -> list[LiveSession]:
+    """One `LiveSession` per real session, merging the rows the roster splits it into.
+
+    ONE SESSION CAN APPEAR TWICE, and taking the rows at face value made DK052 capable of
+    reporting a session as colliding with itself. Observed on a session that had moved into
+    a git worktree:
+
+        {"id": "1fd3c74d", "kind": "background",  "cwd": ".../dkify",
+         "sessionId": "1fd3c74d-...", "startedAt": 1789873917735}
+        {               "kind": "interactive", "cwd": ".../dkify-namespace", "pid": 33905,
+         "sessionId": "1fd3c74d-...", "startedAt": 1789877214104}
+
+    Same `sessionId`; two rows. The background record keeps the directory the session
+    STARTED in and does not follow it into a worktree, while the attached process carries
+    the live one. Since plan rule 1 puts every agent in its own worktree, most sessions end
+    up in exactly this state — so a naive reader mis-attributes the working tree of nearly
+    the whole fleet, which is precisely what DK052 exists to get right.
+
+    So: group on `sessionId`, take cwd and kind from the most recently started row (the live
+    one), and take the ref from whichever row has a short id, because that is what
+    `SendMessage` and `claude attach` accept. Rows with no `sessionId` are left alone rather
+    than guessed at — two genuinely different sessions may share a name, which is what the
+    `#n` tie-breaker in the grammar is for.
+    """
+    groups: dict[str, list[dict]] = {}
+    order: list[str] = []
     for row in rows:
-        if not isinstance(row, dict):
-            continue
         name = str(row.get("name") or "").strip()
-        # An id-shaped name means the harness auto-named it and nobody has chosen one. Keep
-        # the row — an unnamed session is exactly what the unregistered-name check is for.
         ref = str(row.get("id") or row.get("ref") or "").strip()
         if not ref and not name:
             continue
-        cwd = row.get("cwd")
+        key = str(row.get("sessionId") or "").strip() or f"\0{ref or name}"
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(row)
+
+    sessions: list[LiveSession] = []
+    for key in order:
+        group = groups[key]
+        # The freshest row describes where the session actually is now.
+        live = max(group, key=lambda r: r.get("startedAt") or 0)
+        # An id-shaped name means the harness auto-named it and nobody has chosen one. Keep
+        # it — an unnamed session is exactly what the unregistered-name check is for.
+        ref = next(
+            (str(r.get("id") or r.get("ref")).strip() for r in group if r.get("id") or r.get("ref")),
+            "",
+        )
+        name = next((str(r["name"]).strip() for r in group if r.get("name")), "")
+        cwd = live.get("cwd")
         sessions.append(
             LiveSession(
                 ref=ref or name,
                 name=name or ref,
                 cwd=Path(cwd) if cwd else None,
-                kind=str(row.get("kind") or "unknown"),
-                state=str(row.get("state") or "unknown"),
+                kind=str(live.get("kind") or "unknown"),
+                # The two rows disagree on the key as well as the value: a background record
+                # carries `state`, an attached process carries `status`.
+                state=str(live.get("state") or live.get("status") or "unknown"),
             )
         )
     return sessions

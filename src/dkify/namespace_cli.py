@@ -383,7 +383,7 @@ def roster_command():
             status = f"[red]{parsed.coordinates.prefix} unregistered[/red]"
         else:
             status = "[green]ok[/green]"
-        closed = " [yellow](closed, still alive)[/yellow]" if session.ref in done else ""
+        closed = " [yellow](reported done, still alive)[/yellow]" if session.ref in done else ""
         console.print(
             f"[dim]{_ref(session.ref)}[/dim] {escape(session.name)}  {status}"
             f"  [dim]{escape(session.kind)}[/dim]{closed}"
