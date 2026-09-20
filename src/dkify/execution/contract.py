@@ -28,7 +28,37 @@ OUTCOMES = {
     "cancelled",
     "failed",
 }
-COMMANDS = {"dk.specify", "dk.clarify", "dk.plan", "dk.tasks", "dk.implement"}
+#: The v1 wire enum, FROZEN. These are the five ids `dk.execution.v1` shipped with, and
+#: v1 is a published contract — widening it would not be a bigger v1, it would be a
+#: different one. `schemas/dk.execution.v1.json` is generated from this and is asserted
+#: byte-identical. New commands reach the wire through v2, never by editing this tuple.
+V1_COMMANDS = ("dk.clarify", "dk.implement", "dk.plan", "dk.specify", "dk.tasks")
+
+
+def commands() -> frozenset[str]:
+    """What this executor will admit: canonical dashed, generated from the catalog.
+
+    NOT A LITERAL (D203) and NOT THE WHOLE CATALOG. It is the commands that declare
+    `headless: true`, which today is exactly the five v1 shipped — so this generates
+    the set that was previously hand-maintained rather than widening it. A command
+    joins by declaring itself headless-capable in its own template, which is a
+    reviewable edit next to the prose that says what the command does.
+
+    WHERE THE ANSWER COMES FROM CHANGED, and that is worth saying out loud. The old
+    literal lived in code, so it shipped inside the pinned image and nothing at runtime
+    could move it. This reads the template tree, which `DK_TEMPLATES_DIR` can point
+    elsewhere — so anything able to set that variable on a worker can also decide what
+    the worker will run unattended. That is deliberately the SAME resolution the rest
+    of dkify uses (an executor admitting a different catalog from the one it then
+    executes is a worse failure), and it sits inside a trust boundary that already
+    holds: the image is pinned by sha, and D210 puts the worker's environment in the
+    placement provider's care. It is a property of this design, not an oversight.
+    """
+    from dkify.commands import available
+
+    return available(headless_only=True)
+
+
 IDENTITY = ("internalRunId", "runId", "orgId", "attempt")
 
 
@@ -40,7 +70,12 @@ def validate(request: object) -> dict:
     if not isinstance(request, dict) or request.get("schema") not in (SCHEMA, SCHEMA_V2):
         raise ValueError("Expected dk.execution.v1 or dk.execution.v2 request")
     from dkify.run_sync import _validate
-    from dkify.commands import legacy_name
+    from dkify.commands import canonical_name
+
+    # Read the catalog ONCE per validation. It costs ~11ms, and the two consumers
+    # below would otherwise pay it twice over for an answer that cannot change
+    # mid-call.
+    admitted = commands()
 
     candidate = dict(request)
     if request["schema"] == SCHEMA_V2:
@@ -51,13 +86,34 @@ def validate(request: object) -> dict:
         if budget is not None and (type(budget) is not int or budget < 1):
             raise ValueError("budgetCents must be a positive integer")
         candidate["schema"] = SCHEMA
-        candidate["command"] = legacy_name(str(candidate.get("command", "")))
         if isinstance(candidate.get("taskSequence"), dict):
             candidate["taskSequence"] = dict(candidate["taskSequence"])
             if candidate["taskSequence"].get("schema") == "dk.task-sequence.v2":
                 candidate["taskSequence"]["schema"] = "dk.task-sequence.v1"
 
-    errors = _validate(candidate, request_schema(), "execution")
+    # THE INVERSION (D204). Every request is raised to the canonical dashed form here,
+    # once, and every check below it speaks that form. A v1 request is upgraded; a v2
+    # request is already canonical, so `canonical_name` is a no-op on it and the
+    # "no rewrite" promise holds because there is nothing left to rewrite it to.
+    #
+    # A malformed command is LEFT ALONE rather than normalized. `canonical_name` raises
+    # on junk, and a bare ValueError from a name parser is a worse answer than the
+    # schema's "command: not one of [...]" — so the schema gets to speak first.
+    raw = candidate.get("command")
+    if isinstance(raw, str):
+        try:
+            candidate["command"] = canonical_name(raw)
+        except ValueError:
+            pass
+        else:
+            # BEFORE the schema check, deliberately. The admission schema carries the
+            # same set as an enum, so left to itself it answers every rejection with
+            # "not one of [...]" — which cannot tell "there is no such command" from
+            # "that command exists and may not run unattended". Those need different
+            # things from the reader, so they get different sentences.
+            _admit(candidate["command"], admitted)
+
+    errors = _validate(candidate, _admission_schema(admitted), "execution")
     if errors:
         raise ValueError("Invalid execution request: " + "; ".join(errors))
     for field in (
@@ -76,8 +132,6 @@ def validate(request: object) -> dict:
             raise ValueError(f"Invalid {field}")
     if type(candidate.get("attempt")) is not int or candidate["attempt"] < 1:
         raise ValueError("attempt must be a positive integer")
-    if candidate.get("command") not in COMMANDS:
-        raise ValueError("Unsupported execution command")
     if not re.fullmatch(r"[a-fA-F0-9]{40}", str(candidate.get("sourceRevision", ""))):
         raise ValueError("sourceRevision must be a full commit SHA")
     repository = urlparse(str(candidate.get("repositoryUrl", "")))
@@ -115,7 +169,7 @@ def validate(request: object) -> dict:
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", feature)
     ):
         raise ValueError("Invalid feature")
-    if candidate["command"] == "dk.implement":
+    if candidate["command"] == "dk-implement":
         if not feature or not re.fullmatch(r"T\d+", str(candidate.get("taskId", ""))):
             raise ValueError("Task execution requires feature and canonical taskId")
         sequence = candidate.get("taskSequence")
@@ -140,6 +194,40 @@ def validate(request: object) -> dict:
         if not any(task["id"] == candidate["taskId"] for task in sequence["tasks"]):
             raise ValueError("Requested canonical task is not published")
     return request
+
+
+def _admit(command: str, admitted: frozenset[str] | None = None) -> None:
+    """Refuse a command the executor may not run, saying which kind of refusal it is."""
+    admitted = commands() if admitted is None else admitted
+    if command in admitted:
+        return
+    from dkify.commands import available
+
+    if command in available():
+        raise ValueError(
+            f"Unsupported execution command: {command} is installed but does not "
+            f"declare headless: true, so it may not run unattended"
+        )
+    raise ValueError(
+        f"Unsupported execution command: {command} is not a dkify command. "
+        f"This runner admits {', '.join(sorted(admitted))}"
+    )
+
+
+def _admission_schema(admitted: frozenset[str] | None = None) -> dict:
+    """`request_schema()` with the command enum the EXECUTOR enforces.
+
+    Two different questions wore one schema, and that is what made the executor
+    normalize backwards. `request_schema()` is the published `dk.execution.v1`
+    artifact: frozen, dotted, byte-identical, exported to consumers who are not this
+    process. This is the live admission check: canonical, dashed, generated. They agree
+    on every other field by construction — this replaces exactly one property — so
+    there is no second schema to keep in step, only one override with a stated reason.
+    """
+    admitted = commands() if admitted is None else admitted
+    schema = request_schema()
+    schema["properties"] = {**schema["properties"], "command": {"enum": sorted(admitted)}}
+    return schema
 
 
 def _object(properties, required=None):
@@ -194,7 +282,7 @@ def request_schema():
             "arguments": {"type": "string"},
             "kind": {"enum": ["command", "phase", "task", "wave", "worker"]},
             "sourceRevision": {"type": "string", "pattern": "^[a-fA-F0-9]{40}$"},
-            "command": {"enum": sorted(COMMANDS)},
+            "command": {"enum": sorted(V1_COMMANDS)},
             "class": {"enum": ["standard", "external", "internal", "system"]},
             "strategy": {"enum": ["fast", "thorough", "safe"]},
             "taskSequence": task_sequence_schema(),

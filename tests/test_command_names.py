@@ -77,3 +77,46 @@ def test_the_dotted_and_dashed_spellings_of_one_command_differ():
     assert to_v1_command("dk-auto") == "dk.auto"
     assert normalize_command("dk.auto") == "dk-auto"
     assert to_v1_command("dk-auto") != normalize_command("dk-auto")
+
+
+# ---------- T106: parity with Carbon's port of this normalizer ----------
+
+def test_parity_with_carbons_normalization_fixtures():
+    """The same input/canonical/v1 triples both ports are tested against.
+
+    `packages/carbon-core/runs/commands.ts` is a direct port of this module, and two
+    ports of one function drift silently — each stays self-consistent while they stop
+    agreeing with each other, and the disagreement only shows up as a run that routes
+    to nothing. The fixture file is copied verbatim from Carbon rather than rewritten
+    here, so a divergence is a diff in one file and not a judgement call.
+
+    Copied from `packages/carbon-core/runs/command-normalization.fixtures.json`.
+    """
+    import json
+    import pathlib
+
+    from dkify.command_names import normalize_command, to_v1_command
+
+    fixtures = json.loads(
+        (pathlib.Path(__file__).parent / "fixtures" / "command-normalization.fixtures.json")
+        .read_text()
+    )
+    assert fixtures, "empty fixture file would make this vacuous"
+    for case in fixtures:
+        canonical = normalize_command(case["input"])
+        assert canonical == case["canonical"], case
+        assert to_v1_command(canonical) == case["v1"], case
+
+
+def test_the_v1_projection_is_not_always_a_round_trip():
+    """`dk.telemetry.verify` -> `dk-telemetry-verify` -> `dk.telemetry-verify`.
+
+    The fixture above pins this and it looks like a bug, so it is stated outright: only
+    the FIRST separator comes back as a dot. A nested dotted id has no v1 spelling to
+    return to, because v1 never had one — the round trip is lossy by construction, not
+    by accident, and code that assumes `to_v1_command(normalize_command(x)) == x` is
+    wrong for exactly this shape.
+    """
+    from dkify.command_names import normalize_command, to_v1_command
+
+    assert to_v1_command(normalize_command("dk.telemetry.verify")) == "dk.telemetry-verify"
