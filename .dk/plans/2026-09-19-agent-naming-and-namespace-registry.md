@@ -443,11 +443,20 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
    candidate fixes, neither costed: have the SessionStart hook record the roster ref alongside
    its own, or have `namespace roster` reconcile on `sessionId` the way #186's degrouping already
    does for `claude agents --json`.
+
+   **Assigned 2026-09-20 by Nick to `dk/dkos/dkify-cli/ref-reconciliation`** (background, own
+   worktree `~/Code/dkify-refs`). That mandate ends at a **costed** proposal committed here —
+   which of the two candidate fixes, what it costs, and what it cannot cover — not at an
+   implementation. Sequencing OQ3's `version:` bump depends on the answer, since a ledger row
+   that cannot be matched to a roster row is also a lineage row that cannot survive a schema
+   change. Note a fourth identifier space beyond the three above: `namespace roster` prints a
+   *name* in its ref column when it holds no ref for a session.
 2. Should the registry be generated from, or validated against, `.dk/config.yaml` in each project,
    rather than maintained by hand?
 
-   **Proposed: validated, never generated — and not against `name:`.** Worked 2026-09-19 by
-   `agent-namespace`; not yet accepted. Four findings, the first two fatal to generation:
+   **ACCEPTED 2026-09-20 by Nick.** Validated, never generated — and not against `name:`.
+   Worked 2026-09-19 by `agent-namespace`; approved as proposed, including the optional
+   `namespace:` key and **DK054**. Four findings, the first two fatal to generation:
 
    - **A registered repo need not have a `.dk/` at all.** `~/Code/stryker-vision-lab` does not,
      and it is the *first* repo of its own project. Generation cannot see it.
@@ -478,8 +487,10 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
    rename of every `blai/*` session name? (Rule 5 says `org`/`project` are immutable — inserting a
    program segment between them needs an explicit migration story.)
 
-   **Proposed: not a breaking rename, under three conditions.** Worked 2026-09-19 by
-   `agent-namespace`; not yet accepted. §3.2 already carries the answer — names are parsed by
+   **ACCEPTED 2026-09-20 by Nick.** Not a breaking rename, under the four corrected
+   conditions below — all four, not a subset; condition 4's reinstall sequencing is the one
+   that bites soonest. Worked 2026-09-19 by `agent-namespace`, corrected the same day by
+   `agent-namespace-registry`. §3.2 already carries the answer — names are parsed by
    anchoring the ends, "the first segment is always `org`, the last is always `focus`, everything
    between is the path to the project." Inserting a program lengthens the middle. It does not
    touch `org`, `focus`, or the project *slug*; `vertex` stays `vertex` and gains a parent. What
