@@ -126,3 +126,67 @@ def test_doctor_reports_a_legacy_dotted_command_id(project):
     assert "dk.specify" in finding.detail
     assert "dk-specify" in finding.detail
     assert finding.remedy
+
+
+# ---------- DK007: a configured agent's provider credential (T035) ----------
+
+DK_CREDENTIAL = "DK007"
+
+
+@pytest.fixture
+def goose_project(tmp_path, monkeypatch):
+    """A goose project. Every shipped goose alias resolves to openrouter."""
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(
+        app, ["init", "demo", "--ai", "goose", "--no-git", "--profile", "full"]
+    )
+    assert result.exit_code == 0, result.output
+    return tmp_path
+
+
+def test_a_missing_provider_credential_is_reported_for_a_configured_agent(
+    goose_project, monkeypatch
+):
+    """The gap T035 names, and why it became load-bearing.
+
+    `agents/goose.py` resolves an alias to a provider/model pair and never asks
+    whether that provider's credential exists. Harmless while the shipped
+    default was `anthropic`, which authenticates through the agent's own CLI —
+    not harmless once it became `openrouter`, in a project where the distributor
+    may be off and DK033 therefore silent.
+    """
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+    found = _findings(goose_project, DK_CREDENTIAL)
+    assert found, f"{DK_CREDENTIAL} not raised for a goose project with no OPENROUTER_API_KEY"
+    finding = found[0]
+    assert finding.level == "warn"
+    assert "OPENROUTER_API_KEY" in finding.title
+    # Names which aliases need it, so the reader can tell whether they care.
+    assert "[goose]" in finding.detail
+    assert finding.remedy
+
+
+def test_a_present_credential_is_not_reported(goose_project, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "set-for-this-test")
+    assert not _findings(goose_project, DK_CREDENTIAL)
+
+
+def test_a_credential_in_env_local_counts_as_set(goose_project, monkeypatch):
+    """`doctor` and `check` disagreeing about whether a variable is set is a bug
+    report about the tools, not about the project."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    (goose_project / ".env.local").write_text("OPENROUTER_API_KEY=from-env-local\n")
+    assert not _findings(goose_project, DK_CREDENTIAL)
+
+
+def test_another_agents_provider_is_not_reported(project, monkeypatch):
+    """A claude-only project is not told about goose's credential.
+
+    `models.yaml` carries a row for seven agents. Reporting all of them would
+    make this a check people learn to scroll past, which is a check that has
+    stopped working.
+    """
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert not _findings(project, DK_CREDENTIAL)
