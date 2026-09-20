@@ -48,3 +48,17 @@ models:
     goose:
       provider: anthropic
       model: claude-haiku-4-5
+
+  # Added by dkify 2.5.1: capability bands this project did not have yet.
+  # Edit freely — these are defaults, not a managed section.
+  bulk-mechanical:
+    tier: bulk
+    claude: haiku
+    codex: gpt-5.6-luna
+    cursor: grok-build-0.1
+    gemini: gemini-2.5-flash-lite
+    qwen: qwen3-coder-flash
+    opencode: anthropic/claude-haiku-4-5
+    goose:
+      provider: openrouter
+      model: deepseek/deepseek-v4-flash-0731

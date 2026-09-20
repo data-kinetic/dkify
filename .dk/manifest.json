@@ -1,6 +1,14 @@
 {
   "dkify_version": "2.5.1",
   "entries": {
+    ".claude/hooks/cross-repo-edit.sh": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "6e78f088a556302467a8ae0a225474b3e77e51dd14a51b88988d9006820ddd03",
+      "source": "agents.claude:CROSS_REPO_EDIT_HOOK",
+      "version": "2.5.1"
+    },
     ".claude/hooks/plan-before-edit.sh": {
       "agent": "claude",
       "class": "generated",
@@ -8,6 +16,22 @@
       "sha256": "acd5af62f37e591cd5f481990c11c982d6ad92271c7c059621a6548dce82d707",
       "source": "agents.claude:PLAN_BEFORE_EDIT_HOOK",
       "version": "2.0.0"
+    },
+    ".claude/hooks/session-end.sh": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "e0602b98c120c9bb2cadf8f3fbc9a973ff8776257a8bfaa4d2ef65e36658f83d",
+      "source": "agents.claude:SESSION_END_HOOK",
+      "version": "2.5.1"
+    },
+    ".claude/hooks/session-name.sh": {
+      "agent": "claude",
+      "class": "generated",
+      "owner": "core",
+      "sha256": "5cbfb6af25e2bfe1ec75089bf28eb98a303e5b1bea680b99013c80454a1d05cd",
+      "source": "agents.claude:SESSION_NAME_HOOK",
+      "version": "2.5.1"
     },
     ".claude/hooks/tag-check.sh": {
       "agent": "claude",
@@ -21,9 +45,9 @@
       "agent": "claude",
       "class": "merge",
       "owner": "core",
-      "sha256": "55766a60b040a1f2269e8665b26e1b4484a8b034ba554778fa8673e8305bb9d1",
+      "sha256": "32c8a3837c5e65e0b3e7bfddfe9e8ebcd8ca891de176888c43e258d1edc5e136",
       "source": "integrations.claude:CLAUDE_SETTINGS",
-      "version": "2.0.0"
+      "version": "2.5.1"
     },
     ".claude/skills/dk-allocate/SKILL.md": {
       "agent": "claude",
