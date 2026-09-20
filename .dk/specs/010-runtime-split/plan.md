@@ -20,7 +20,7 @@ not touched.
 | Touches | `execution/contract.py`, `commands.py`, `run_sync.py`, `agents/goose.py`, `scaffold/artifacts.py`, `templates/commands/*.md` frontmatter |
 | Does not touch | `deploy/`, `execution/{server,worker}.py` semantics, any schema, the Carbon repo |
 | Tests | pytest; shared normalization fixtures mirroring `carbon-core/runs/command-normalization.fixtures.json` |
-| Prerequisite | [009](../009-config-state-authority/) Phase 5 merged |
+| Prerequisite | [009](../009-config-state-authority/) Phase 5 merged — **met** 2026-09-20, [#209](https://github.com/data-kinetic/dkify/pull/209) |
 
 ## Why 009 first
 
