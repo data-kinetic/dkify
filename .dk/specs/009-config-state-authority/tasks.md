@@ -56,8 +56,8 @@ Paths are dkify repo paths.
 - [x] T054 Write-through in `pipeline/swarm.py` — already routed, because its merge calls `mark_done`
 - [x] T055 Hand-edit detection: `store/work.py:detect_drift` — file sha for "did anything move", per-task comparison for "which"
 - [x] T056 Operator verdict path: `reconcile_task`, following `reconcile_phase` — named actor, timestamp, mandatory reason, `source=reconcile`
-- [ ] T057 `dkify store status` — drift report, both sides, remedy, non-zero exit
-- [ ] T058 `ingest_work()` documented and re-scoped as a repair tool
+- [x] T057 `dkify store status` — drift report, both sides, remedy, non-zero exit; plus `dkify store reconcile`
+- [x] T058 `ingest_work()` re-scoped: non-destructive by default, `--overwrite` for the real repair, and removed from `status`
 - [x] T059 Test: after an implement run, `implement status` is correct with no intervening `store ingest`
 - [x] T060 Test: hand tick + ledger run never disagree silently
 

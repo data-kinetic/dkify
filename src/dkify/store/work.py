@@ -311,8 +311,30 @@ def record_transition(
     return changed
 
 
-def ingest_work(project_root: Path) -> int:
-    """Rebuild work_items from markdown + latest run outcomes. Returns row count."""
+def ingest_work(project_root: Path, *, overwrite: bool = False) -> int:
+    """REPAIR TOOL. Fill in work_items from markdown + latest run outcomes (T058).
+
+    NOT THE WRITE PATH ANY MORE. Phase 5 made the transition itself write both sides
+    (`record_transition`), and this became what its name always implied: a way to
+    recover a store that has lost rows, or to seed one for a project adopting Phase 5.
+
+    IT USED TO BE DESTRUCTIVE, AND TWO COMMANDS CALLED IT IMPLICITLY. `DELETE FROM
+    work_items` followed by a rebuild from markdown, run by `dkify store status` and
+    `dkify store remaining` on every invocation. With a write-through that was no
+    longer merely wasteful — it erased `actor`, `source` and `line_sha` on every
+    status call, and it re-derived every tick from `tasks.md`, which forced the store
+    to agree with the file and made drift UNDETECTABLE BY CONSTRUCTION. The command
+    whose job is to report a disagreement was destroying the evidence first.
+
+    So it upserts, and by default it does NOT overwrite what the write-through
+    recorded: a task the store already knows about keeps its tick, actor, source and
+    line_sha. That makes it safe to call from a read-only report and leaves
+    `detect_drift` something to find.
+
+    `overwrite=True` is the real repair — re-derive every row from the markdown,
+    declaring the file to be the truth. That is a destructive act with a legitimate
+    use, so it is a flag somebody types rather than the default somebody inherits.
+    """
     root = Path(project_root)
     specs = root / _FEATURE_DIR
     rows: list[tuple] = []
@@ -345,12 +367,24 @@ def ingest_work(project_root: Path) -> int:
                     )
                 )
     with open_store(project_root) as con:
-        con.execute("DELETE FROM work_items")
+        if overwrite:
+            con.execute("DELETE FROM work_items")
         con.executemany(
             """
             INSERT INTO work_items (
-                feature, task_id, stage, tick, last_outcome, last_run_id, last_error, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                feature, task_id, stage, tick, last_outcome, last_run_id, last_error,
+                updated_at, actor, source, line_sha
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ingest', 'reconcile', NULL)
+            ON CONFLICT(feature, task_id) DO UPDATE SET
+                -- `stage` and the run outcomes are this tool's to refresh: it derives
+                -- them from stage-status.md and the ledger, which the write-through
+                -- does not read. The tick and its provenance are NOT — those are what
+                -- `record_transition` wrote, and overwriting them here is what made
+                -- drift undetectable.
+                stage = excluded.stage,
+                last_outcome = COALESCE(excluded.last_outcome, work_items.last_outcome),
+                last_run_id = COALESCE(excluded.last_run_id, work_items.last_run_id),
+                updated_at = excluded.updated_at
             """,
             rows,
         )

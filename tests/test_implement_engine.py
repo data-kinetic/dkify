@@ -1716,3 +1716,76 @@ def test_a_verdict_is_auditable_afterwards(project):
     assert row is not None
     assert "nick" in row["detail"]
     assert "verified against the deploy log" in row["detail"]
+
+
+# ---------- `dkify store status` and the re-scoped repair tool (T057/T058) ----------
+
+def test_store_status_reports_drift_and_exits_non_zero(project):
+    """T057. Both sides, the remedy, and an exit code CI can act on."""
+    mark_done(project, "001-x", "T002")
+    mark_pending(project, "001-x", "T002")
+    path = _tasks(project)
+    path.write_text(path.read_text().replace("- [ ] T002", "- [x] T002"))
+
+    result = runner.invoke(app, ["store", "status"])
+
+    assert result.exit_code == 1
+    assert "T002" in result.output
+    assert "hand_edit" in result.output
+    assert "dkify store reconcile" in result.output, "the remedy travels with the drift"
+
+
+def test_store_status_no_longer_destroys_the_evidence(project):
+    """T058, and the defect that made T057 impossible until it was found.
+
+    `cmd_status` called `ingest_work`, which DELETEd every row and rebuilt from
+    tasks.md — forcing the store to agree with the file and making drift undetectable
+    by construction. The command whose job is to report a disagreement was destroying
+    the evidence before looking at it.
+    """
+    mark_done(project, "001-x", "T001", actor="nick", source="manual")
+
+    runner.invoke(app, ["store", "status"])
+
+    row = _work_row(project, "001-x", "T001")
+    assert row["actor"] == "nick", "status must not rewrite recorded provenance"
+    assert row["source"] == "manual"
+
+
+def test_ingest_backfills_without_overwriting_what_the_run_recorded(project):
+    """The default is a gap-filler, which is what makes it safe to call."""
+    from dkify.store.work import ingest_work
+
+    mark_done(project, "001-x", "T001", actor="nick", source="manual")
+    ingest_work(project)
+
+    row = _work_row(project, "001-x", "T001")
+    assert row["tick"] == 1
+    assert row["actor"] == "nick"
+    assert row["source"] == "manual"
+
+
+def test_ingest_overwrite_declares_the_file_to_be_the_truth(project):
+    """The real repair, and destructive — so it is a flag somebody types."""
+    from dkify.store.work import ingest_work
+
+    mark_done(project, "001-x", "T001", actor="nick", source="manual")
+    ingest_work(project, overwrite=True)
+
+    row = _work_row(project, "001-x", "T001")
+    assert row["actor"] == "ingest"
+    assert row["source"] == "reconcile"
+
+
+def test_the_reconcile_command_requires_an_actor_and_a_reason(project):
+    """Optional provenance is provenance that stops being written."""
+    assert runner.invoke(
+        app, ["store", "reconcile", "001-x", "T001", "--done"]
+    ).exit_code != 0
+
+    ok = runner.invoke(app, [
+        "store", "reconcile", "001-x", "T001", "--done",
+        "--actor", "nick", "--reason", "verified by hand",
+    ])
+    assert ok.exit_code == 0, ok.output
+    assert _work_row(project, "001-x", "T001")["source"] == "reconcile"
