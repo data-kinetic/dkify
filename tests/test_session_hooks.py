@@ -18,7 +18,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from dkify.agents.claude import CROSS_REPO_EDIT_HOOK, SESSION_NAME_HOOK
+from dkify.agents.claude import (
+    CROSS_REPO_EDIT_HOOK,
+    SESSION_END_HOOK,
+    SESSION_NAME_HOOK,
+)
 
 pytestmark = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("python3") is None,
@@ -83,6 +87,7 @@ def world(tmp_path):
     hooks.mkdir()
     (hooks / "session-name.sh").write_text(SESSION_NAME_HOOK)
     (hooks / "cross-repo-edit.sh").write_text(CROSS_REPO_EDIT_HOOK)
+    (hooks / "session-end.sh").write_text(SESSION_END_HOOK)
 
     env = dict(os.environ)
     env["PATH"] = f"{bin_dir}{os.pathsep}" + env["PATH"]
@@ -163,6 +168,22 @@ class TestSessionNameHook:
         assert result.returncode == 0
         assert not world["ledger"].exists()
 
+    def test_an_old_dkify_is_not_reported_as_an_unregistered_repo(self, world, tmp_path):
+        """A dkify predating `namespace` exits 2 ("No such command"), which is NOT the same
+        as a repo missing from the registry.
+
+        This is every scaffolded project until it upgrades, so conflating the two would send
+        the whole fleet hunting through a registry that is not the problem.
+        """
+        stub = tmp_path / "bin" / "dkify"
+        stub.write_text("#!/usr/bin/env bash\necho 'No such command' >&2\nexit 2\n")
+        stub.chmod(0o755)
+        result = run_hook(world, "session-name.sh", {"session_id": "abc"}, world["repo_a"])
+        assert result.returncode == 0
+        assert "no 'namespace' command" in result.stdout
+        assert "Reinstall dkify" in result.stdout
+        assert "not in ~/.dk/namespace.yaml" not in result.stdout
+
 
 class TestCrossRepoEditHook:
     def payload(self, path: Path) -> dict:
@@ -223,3 +244,43 @@ class TestCrossRepoEditHook:
             result = run_hook(world, "cross-repo-edit.sh", payload, world["repo_a"])
             assert result.returncode == 0
             assert result.stderr == ""
+
+
+class TestSessionEndHook:
+    """`close` is written HERE and nowhere else — plan 6.9's SessionStart/SessionEnd pair."""
+
+    def test_it_writes_close(self, world):
+        run_hook(world, "session-name.sh", {"session_id": "4498c6"}, world["repo_a"])
+        result = run_hook(world, "session-end.sh", {"session_id": "4498c6"}, world["repo_a"])
+        assert result.returncode == 0
+        events = [json.loads(ln)["event"] for ln in world["ledger"].read_text().splitlines()]
+        assert events == ["spawn", "close"]
+
+    def test_it_recovers_the_name_from_the_ledger(self, world):
+        """A SessionEnd payload carries no display name. Without the lookup, every lineage
+        would end in a record nobody can read."""
+        run_hook(world, "session-name.sh", {"session_id": "4498c6"}, world["repo_a"])
+        run_hook(world, "session-end.sh", {"session_id": "4498c6"}, world["repo_a"])
+        last = json.loads(world["ledger"].read_text().splitlines()[-1])
+        assert last["name"] == "dk/dkos/dkify-cli"
+
+    def test_it_records_a_session_that_never_reported_done(self, world):
+        """Plan 6.7: the ledger survives a session that dies abruptly. That is the whole
+        reason the writer lives in the hook pair rather than in a command body."""
+        result = run_hook(world, "session-end.sh", {"session_id": "nope"}, world["repo_a"])
+        assert result.returncode == 0
+        assert json.loads(world["ledger"].read_text().splitlines()[-1])["event"] == "close"
+
+    def test_it_never_fails_a_session_end(self, world, tmp_path):
+        for payload, cwd in [
+            ({}, world["repo_a"]),
+            ({"session_id": ""}, world["repo_a"]),
+            ({"unexpected": "shape"}, tmp_path),
+        ]:
+            assert run_hook(world, "session-end.sh", payload, cwd).returncode == 0
+
+    def test_it_does_nothing_without_dkify_on_path(self, world):
+        world["env"]["PATH"] = "/usr/bin:/bin"
+        result = run_hook(world, "session-end.sh", {"session_id": "abc"}, world["repo_a"])
+        assert result.returncode == 0
+        assert not world["ledger"].exists()

@@ -18,7 +18,7 @@ from dkify.doctor import session_findings
 from dkify.namespace import Registry
 from dkify.sessions import (
     LiveSession,
-    closed_refs,
+    finished_refs,
     history,
     live_sessions,
     read_ledger,
@@ -100,6 +100,90 @@ class TestLiveSessions:
         fleet = live_sessions(lambda: roster({"id": "07c05b48", "name": "07c05b48"}))
         assert fleet[0].parsed is None
 
+    def test_one_session_split_across_two_rows_is_one_session(self):
+        """THE DK052 FALSE-POSITIVE GUARD.
+
+        A session that moved into a git worktree appears twice: a background record still
+        holding the directory it STARTED in, and the attached process holding the live one.
+        Both carry the same `sessionId`. Read naively they are two sessions, and DK052 can
+        report a session as colliding with itself — and since rule 1 puts every agent in its
+        own worktree, this is the normal state of most of the fleet, not an edge case.
+
+        Verbatim shape from the real roster.
+        """
+        fleet = live_sessions(
+            lambda: roster(
+                {
+                    "id": "1fd3c74d",
+                    "kind": "background",
+                    "cwd": "/Users/nick/Code/dkify",
+                    "name": "dk/dkos/dkify-cli/agent-namespace-registry",
+                    "sessionId": "1fd3c74d-ba7b-4763-9673-72be5a12831b",
+                    "startedAt": 1789873917735,
+                    "state": "blocked",
+                },
+                {
+                    "kind": "interactive",
+                    "cwd": "/Users/nick/Code/dkify-namespace",
+                    "name": "dk/dkos/dkify-cli/agent-namespace-registry",
+                    "pid": 33905,
+                    "sessionId": "1fd3c74d-ba7b-4763-9673-72be5a12831b",
+                    "startedAt": 1789877214104,
+                    "status": "busy",
+                },
+            )
+        )
+        assert len(fleet) == 1
+        one = fleet[0]
+        # cwd from the freshest row — the worktree it is actually in.
+        assert one.cwd == Path("/Users/nick/Code/dkify-namespace")
+        # ref from whichever row has the short id, because that is what SendMessage and
+        # `claude attach` accept (rule 8: address by name, reconcile by ref).
+        assert one.ref == "1fd3c74d"
+        # `status` on one row, `state` on the other.
+        assert one.state == "busy"
+
+    def test_a_merged_session_cannot_collide_with_itself(self, tmp_path):
+        """The finding the merge exists to prevent, asserted end to end."""
+        from dkify.doctor import session_findings
+
+        shared = str(tmp_path / "tree")
+        fleet = live_sessions(
+            lambda: roster(
+                {"id": "a1", "kind": "background", "cwd": shared, "name": "dk/x/y",
+                 "sessionId": "s-1", "startedAt": 1},
+                {"kind": "interactive", "cwd": shared, "name": "dk/x/y",
+                 "sessionId": "s-1", "startedAt": 2},
+            )
+        )
+        assert len(fleet) == 1
+        codes_found = [f.code for f in session_findings(fleet=fleet, closed=set())]
+        assert "DK052" not in codes_found
+
+    def test_two_real_sessions_in_one_tree_still_collide(self, tmp_path):
+        """The merge must not silence the genuine case. Different sessionIds, one tree."""
+        from dkify.doctor import session_findings
+
+        shared = str(tmp_path / "tree")
+        fleet = live_sessions(
+            lambda: roster(
+                {"id": "a1", "cwd": shared, "name": "dk/x/y", "sessionId": "s-1"},
+                {"id": "b2", "cwd": shared, "name": "dk/x/z", "sessionId": "s-2"},
+            )
+        )
+        assert len(fleet) == 2
+
+    def test_rows_without_a_session_id_are_not_merged_on_name(self):
+        """Two genuinely different sessions may share a name — that is what the `#n`
+        tie-breaker is for. Only a shared `sessionId` proves they are one session."""
+        fleet = live_sessions(
+            lambda: roster(
+                {"id": "a1", "name": "dk/x/y", "cwd": "/one"},
+                {"id": "b2", "name": "dk/x/y", "cwd": "/two"},
+            )
+        )
+        assert len(fleet) == 2
+
     @pytest.mark.parametrize("raw", ["", "   ", "not json", "{}", '"a string"', "[1, 2, 3]"])
     def test_unreadable_rosters_degrade_to_empty(self, raw):
         """A doctor check that explodes because a peer tool changed its output is a check
@@ -135,8 +219,9 @@ class TestLedger:
     def test_it_appends_rather_than_replaces(self, ledger):
         record("spawn", ref="a", name="dk/dkos/hydrogen/one")
         record("rename", ref="a", name="dk/dkos/hydrogen/one-widened")
+        record("done", ref="a", name="dk/dkos/hydrogen/one-widened")
         record("close", ref="a", name="dk/dkos/hydrogen/one-widened")
-        assert [r["event"] for r in read_ledger()] == ["spawn", "rename", "close"]
+        assert [r["event"] for r in read_ledger()] == ["spawn", "rename", "done", "close"]
 
     def test_the_file_is_private(self, ledger):
         record("spawn", ref="a", name="dk/dkos/hydrogen/one")
@@ -172,16 +257,37 @@ class TestLedger:
             "dk/dkos/carbon-stack/contract-v2-with-dkify-cli",
         ]
 
-    def test_closed_refs_finds_only_close_events(self, ledger):
+    def test_finished_refs_finds_done_without_close(self, ledger):
+        record("spawn", ref="a", name="dk/dkos/hydrogen/one")
+        record("done", ref="a", name="dk/dkos/hydrogen/one")
+        record("spawn", ref="b", name="dk/dkos/hydrogen/two")
+        assert finished_refs() == {"a"}
+
+    def test_a_close_after_done_retires_the_ref(self, ledger):
+        """Finished AND stopped is the whole point, not a finding."""
+        record("done", ref="a", name="dk/dkos/hydrogen/one")
+        record("close", ref="a", name="dk/dkos/hydrogen/one")
+        assert finished_refs() == set()
+
+    def test_a_done_after_a_close_counts_again(self, ledger):
+        """Ordering, not mere presence. A ref that ended and was resumed under a widened
+        mandate can report `done` again, and that later report is the live one."""
+        record("done", ref="a", name="dk/dkos/hydrogen/one")
+        record("close", ref="a", name="dk/dkos/hydrogen/one")
+        record("done", ref="a", name="dk/dkos/hydrogen/one-widened")
+        assert finished_refs() == {"a"}
+
+    def test_a_close_with_no_done_is_not_finished(self, ledger):
+        """A session killed mid-mandate ended without reporting. Not a DK053 case — it is
+        gone, and a check about roster slots has nothing to say about it."""
         record("spawn", ref="a", name="dk/dkos/hydrogen/one")
         record("close", ref="a", name="dk/dkos/hydrogen/one")
-        record("spawn", ref="b", name="dk/dkos/hydrogen/two")
-        assert closed_refs() == {"a"}
+        assert finished_refs() == set()
 
     def test_an_absent_ledger_reads_as_empty(self, tmp_path, monkeypatch):
         monkeypatch.setenv("DK_SESSIONS_LEDGER", str(tmp_path / "nope.jsonl"))
         assert read_ledger() == []
-        assert closed_refs() == set()
+        assert finished_refs() == set()
 
     def test_a_failed_write_does_not_raise(self, tmp_path, monkeypatch):
         """The ledger is diagnostic. A hook that aborts a session start because a log line
@@ -299,26 +405,41 @@ class TestDK052OneSessionPerTree:
 
 
 class TestDK053PastExitCriteria:
-    def test_a_closed_session_still_alive_is_reported(self, registry):
+    def test_a_session_that_reported_done_and_is_still_alive(self, registry):
         """Plan 6.8 as amended: an interactive session cannot self-close, so it lingers. Two
         were alive four days after their work had merged."""
         fleet = [
-            LiveSession(ref="done", name="dk/dkos/hydrogen/agent-roster", kind="interactive"),
+            LiveSession(ref="fin", name="dk/dkos/hydrogen/agent-roster", kind="interactive"),
             LiveSession(ref="busy", name="dk/dkos/dkify-cli/release-hardening"),
         ]
-        findings = session_findings(registry=registry, fleet=fleet, closed={"done"})
+        findings = session_findings(registry=registry, fleet=fleet, closed={"fin"})
         assert codes(findings) == ["DK053"]
-        assert "[done]" in findings[0].detail
+        assert "[fin]" in findings[0].detail
         assert "interactive" in findings[0].detail
         assert "[busy]" not in findings[0].detail
 
-    def test_a_closed_session_that_actually_exited_is_silent(self, registry):
-        """The ledger keeps `close` forever. Only a ref that is *also* still on the roster is
-        a finding — otherwise every retirement would become permanent noise."""
+    def test_a_finished_session_that_actually_exited_is_silent(self, registry):
+        """Only a ref that is *also* still on the roster is a finding — otherwise every
+        retirement would become permanent noise."""
         fleet = [LiveSession(ref="busy", name="dk/dkos/dkify-cli/release-hardening")]
         assert session_findings(registry=registry, fleet=fleet, closed={"gone"}) == []
 
     def test_it_reads_the_ledger_when_not_injected(self, registry, ledger):
-        record("close", ref="done", name="dk/dkos/hydrogen/agent-roster")
-        fleet = [LiveSession(ref="done", name="dk/dkos/hydrogen/agent-roster")]
+        record("done", ref="fin", name="dk/dkos/hydrogen/agent-roster")
+        fleet = [LiveSession(ref="fin", name="dk/dkos/hydrogen/agent-roster")]
         assert codes(session_findings(registry=registry, fleet=fleet)) == ["DK053"]
+
+    def test_keying_on_close_would_make_this_check_dead(self, registry, ledger):
+        """THE REASON `done` AND `close` ARE TWO EVENTS.
+
+        The lingering case is a human who walked away: SessionEnd never runs, so no `close`
+        is ever written. A DK053 keyed on `close` would therefore never fire on the one
+        situation it exists for. Keyed on `done`, it fires — and a session that genuinely
+        ended stops being reported because its `close` retires it.
+        """
+        record("done", ref="fin", name="dk/dkos/hydrogen/agent-roster")
+        fleet = [LiveSession(ref="fin", name="dk/dkos/hydrogen/agent-roster")]
+        assert codes(session_findings(registry=registry, fleet=fleet)) == ["DK053"]
+
+        record("close", ref="fin", name="dk/dkos/hydrogen/agent-roster")
+        assert session_findings(registry=registry, fleet=fleet) == []

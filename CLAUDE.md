@@ -186,8 +186,15 @@ dkify namespace roster                        # the live fleet, reconciled
   reliably self-close. If you can state complete exit criteria, background is
   available — if you cannot, it needs a human in the loop.
 
+- **Report when you are done, then stop.** `dkify namespace record done --ref <id>
+  --name <name>` puts that in the lineage ledger instead of leaving it in narration.
+  You cannot record `close` — that means "this session ended", which only the
+  SessionEnd hook can observe. Unrelated work arriving at a finished session is a
+  spawn, always.
+
 `dkify doctor` reports drift: unregistered names (DK051), two sessions sharing a
-working tree (DK052), and sessions past their declared exit criteria (DK053).
+working tree (DK052), and sessions that reported done but are still on the roster
+(DK053).
 
 ## Coordination state
 

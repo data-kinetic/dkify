@@ -177,9 +177,23 @@ session_id=$(printf '%s' "$payload" | python3 -c \\
   'import json,sys; print((json.load(sys.stdin) or {}).get("session_id",""))' 2>/dev/null) || exit 0
 [ -n "$session_id" ] || exit 0
 
-prefix=$(dkify namespace resolve 2>/dev/null) || prefix=""
+prefix=$(dkify namespace resolve 2>/dev/null)
+status=$?
 
-if [ -n "$prefix" ]; then
+# Branch on the EXIT STATUS, never on whether $prefix looks empty: `namespace resolve`
+# prints its failure explanation on stdout, so a failed call still captures text.
+#
+# Exit 2 is typer's "No such command" — an installed dkify older than the one that shipped
+# `namespace`. That is NOT an unregistered repo, and conflating them would send every
+# project on a stale CLI hunting through a registry that is not the problem. Which is every
+# scaffolded project until it upgrades.
+if [ "$status" -eq 2 ]; then
+  echo "session naming: this dkify has no 'namespace' command, so no name can be derived."
+  echo "Reinstall dkify from main, then run 'dkify namespace name --focus <mandate>'."
+  exit 0
+fi
+
+if [ "$status" -eq 0 ] && [ -n "$prefix" ]; then
   dkify namespace record spawn --ref "$session_id" --name "$prefix" >/dev/null 2>&1 || true
   echo "session naming: this repo is ${prefix}. Your session name should be"
   echo "  ${prefix}/<focus>   — focus is your standing mandate, not the task in front of you."
@@ -188,6 +202,34 @@ else
   echo "session naming: this repo is not in ~/.dk/namespace.yaml, so no name can be derived."
   echo "Run 'dkify namespace resolve' for the entry to add. Do not guess a project."
 fi
+exit 0
+"""
+
+SESSION_END_HOOK = """\
+#!/usr/bin/env bash
+# session-end.sh — SessionEnd. Writes the `close` record, and is the ONLY thing that does.
+#
+# WHY THIS IS A HOOK AND NOT A COMMAND AN AGENT CALLS. `close` means "this session ended",
+# which is an observable fact. It does not mean "I believe my mandate is complete", which is
+# an assertion a session makes about itself — and plan 6.7 is explicit that the ledger exists
+# precisely so lineage does not depend on that kind of self-report.
+#
+# The distinction is not theoretical. The session that built this feature recorded its own
+# `close` the moment it judged itself finished. In-scope work then arrived, and DK053 reported
+# it as past its exit criteria while it was doing exactly what its mandate covered — a false
+# positive produced by the author of the check, on the author's own session, within the hour.
+#
+# A session cannot observe its own ending. This hook can.
+set -uo pipefail
+
+payload=$(cat)
+command -v dkify >/dev/null 2>&1 || exit 0
+
+session_id=$(printf '%s' "$payload" | python3 -c \\
+  'import json,sys; print((json.load(sys.stdin) or {}).get("session_id",""))' 2>/dev/null) || exit 0
+[ -n "$session_id" ] || exit 0
+
+dkify namespace session-end --ref "$session_id" >/dev/null 2>&1 || true
 exit 0
 """
 
@@ -262,6 +304,19 @@ CLAUDE_SETTINGS = {
                     {
                         "type": "command",
                         "command": "bash .claude/hooks/session-name.sh",
+                    }
+                ],
+            }
+        ],
+        # The other half of the pair. `close` is written HERE and nowhere else — a session
+        # cannot observe its own ending, so it must not be the thing that reports it.
+        "SessionEnd": [
+            {
+                "matcher": ".*",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "bash .claude/hooks/session-end.sh",
                     }
                 ],
             }
@@ -377,6 +432,7 @@ description: {json.dumps(description)}
             ("plan-before-edit.sh", PLAN_BEFORE_EDIT_HOOK),
             ("tag-check.sh", TAG_CHECK_HOOK),
             ("session-name.sh", SESSION_NAME_HOOK),
+            ("session-end.sh", SESSION_END_HOOK),
             ("cross-repo-edit.sh", CROSS_REPO_EDIT_HOOK),
         ):
             hook_path = project_root / ".claude" / "hooks" / name

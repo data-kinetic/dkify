@@ -1537,9 +1537,17 @@ def session_findings(
 
     # ---- DK053 finished sessions still holding a roster slot ----------------
     # Plan 6.8, as amended: a background session stops itself, but an interactive one cannot
-    # — the human owns the terminal — so it lingers. A session that recorded `close` and is
-    # still live has reported its own mandate complete; no judgment about plan files needed.
-    done = closed if closed is not None else sessions_mod.closed_refs()
+    # — the human owns the terminal — so it lingers.
+    #
+    # Keyed on `done` WITHOUT a following `close`. Those are two events precisely so this
+    # check can exist: `done` is the session's own report that its criteria are met (6.8
+    # tells it to report), and `close` is the SessionEnd hook observing that it really ended.
+    # Keying on `close` instead would make this dead code — the lingering case is a human who
+    # walked away, so SessionEnd never runs.
+    #
+    # Not a criticism of the session. It may simply mean the human widened the mandate after
+    # the report, in which case the answer is a fresh `done` later, not a close now.
+    done = closed if closed is not None else sessions_mod.finished_refs()
     lingering = [s for s in live if s.ref in done]
     if lingering:
         who = ", ".join(
@@ -1549,10 +1557,11 @@ def session_findings(
             Finding(
                 "warn",
                 "DK053",
-                f"{len(lingering)} session(s) past their declared exit criteria are still alive",
-                f"{who}. Each recorded `close` in the lineage ledger and is still on the "
-                "roster. A finished session that stays alive is what makes a roster "
-                "unreadable, and unrelated work arriving at one is a spawn, always.",
+                f"{len(lingering)} session(s) reported done but are still on the roster",
+                f"{who}. Each recorded `done` in the lineage ledger and has not ended. A "
+                "finished session that stays alive is what makes a roster unreadable, and "
+                "unrelated work arriving at one is a spawn, always. If the mandate genuinely "
+                "widened, that is a widened focus and a later `done`, not a close.",
                 "claude stop <id>   # or attach and close it if it still holds a worktree",
             )
         )
