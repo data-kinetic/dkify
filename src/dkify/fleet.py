@@ -473,12 +473,9 @@ def read_mesh_config(repo: Path) -> tuple[str | None, str | None, bool]:
     config = repo / ".dk" / "config.yaml"
     if not config.is_file():
         return None, None, False
-    try:
-        import yaml
+    from dkify.config import read_config
 
-        loaded = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
-    except Exception:
-        return None, None, False
+    loaded = read_config(repo)
     mesh = loaded.get("mesh") or {}
     mode = mesh.get("mode")
     if mode is False:
@@ -495,12 +492,9 @@ def project_name(repo: Path) -> str | None:
     config = repo / ".dk" / "config.yaml"
     if not config.is_file():
         return None
-    try:
-        import yaml
+    from dkify.config import read_config
 
-        loaded = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
-    except Exception:
-        return None
+    loaded = read_config(repo)
     project = loaded.get("project") or {}
     name = project.get("name") or loaded.get("name")
     return str(name) if name else None

@@ -44,20 +44,39 @@ def config_path(project_root: Path) -> Path:
     return Path(project_root) / CONFIG_REL
 
 
-def read_config(project_root: Path) -> dict:
+def read_config(project_root: Path, *, strict: bool = False) -> dict:
     """The project's config, or `{}` if there is not one.
 
-    Never raises on a malformed file: callers are `check`, `doctor` and `upgrade`, and a
-    config that will not parse is a thing they should *report*, not die on.
+    Never raises on a malformed file by default: callers are `check`, `doctor` and
+    `upgrade`, and a config that will not parse is a thing they should *report*, not die
+    on.
+
+    `strict=True` raises `ConfigError` for a file that exists and will not parse, instead
+    of flattening it to `{}`. Added for T027, where three callers had hand-rolled their
+    own parse *specifically* to keep that distinction — `agents/goose.py` turns it into
+    `UnsupportedInvocation("Cannot read .dk/config.yaml Goose settings")`, and
+    `upgrades_cli` reports it rather than silently comparing against an empty config.
+    Migrating them onto the lenient read would have quietly deleted a real behaviour, so
+    the reader learns the distinction instead of the callers keeping their own parsers.
+
+    Note it stays a *parse* check, not a schema check: absence and a partially-filled
+    file behave exactly as before. `CONFIG_SCHEMA` requires `name`, so putting these
+    callers behind the full typed `load()` would refuse files they accept today.
     """
     p = config_path(project_root)
     if not p.exists():
         return {}
     try:
         data = yaml.safe_load(p.read_text())
-    except yaml.YAMLError:
+    except yaml.YAMLError as exc:
+        if strict:
+            raise ConfigError(f"{p}: {exc}") from exc
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        if strict:
+            raise ConfigError(f"{p} is not a mapping")
+        return {}
+    return data
 
 
 def write_config(project_root: Path, config: dict) -> Path:

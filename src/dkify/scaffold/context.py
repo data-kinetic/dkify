@@ -668,12 +668,9 @@ def refresh_context(
 
     cfg = config
     if cfg is None:
-        cfg_path = project_root / ".dk" / "config.yaml"
-        if cfg_path.exists():
-            try:
-                cfg = yaml.safe_load(cfg_path.read_text()) or {}
-            except yaml.YAMLError:
-                cfg = {}
+        from dkify.config import read_config
+
+        cfg = read_config(project_root)  # T027; absent or unparseable is {}
     cfg = cfg or {}
 
     resolved = resolve_pack_manifests(project_root, packs)
@@ -737,12 +734,9 @@ def refresh_canonical_context(
 
     cfg = config
     if cfg is None:
-        cfg_path = Path(project_root) / ".dk" / "config.yaml"
-        if cfg_path.exists():
-            try:
-                cfg = yaml.safe_load(cfg_path.read_text()) or {}
-            except yaml.YAMLError:
-                cfg = {}
+        from dkify.config import read_config
+
+        cfg = read_config(Path(project_root))  # T027; absent or unparseable is {}
     cfg = cfg or {}
 
     block = render_generated_block(

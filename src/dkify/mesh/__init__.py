@@ -53,11 +53,10 @@ DEFAULT_HANDOFF_EXPIRY_DAYS = 30
 # ---------- project config I/O ----------
 
 def _read_project_config(project_root: Path) -> dict:
-    path = project_root / ".dk" / "config.yaml"
-    if not path.exists():
-        return {}
-    with open(path) as f:
-        return yaml.safe_load(f) or {}
+    """T027: one reader. Same contract — absent or unparseable is `{}`."""
+    from dkify.config import read_config
+
+    return read_config(project_root)
 
 
 def _write_project_config(project_root: Path, config: dict) -> None:

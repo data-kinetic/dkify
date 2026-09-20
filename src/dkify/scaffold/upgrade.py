@@ -30,7 +30,7 @@ import yaml
 from rich.console import Console
 
 from dkify.agents import INTEGRATIONS
-from dkify.config import default_store_block, default_telemetry_block
+from dkify.config import default_store_block, default_telemetry_block, read_config
 from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK
 from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
 from dkify.scaffold import makefiles
@@ -353,7 +353,7 @@ def run_upgrade(
         )
         return
 
-    config = yaml.safe_load(config_path.read_text()) or {}
+    config = read_config(project_root)  # T027
     agents = config.get("ai", ["claude"])
     if isinstance(agents, str):
         agents = [agents]

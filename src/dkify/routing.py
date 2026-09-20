@@ -291,6 +291,28 @@ def _number(value, name: str, *, integer=False):
     return int(value) if integer else float(value)
 
 
+#: Registered `.dk` paths this module reads. Named rather than inlined so the
+#: Phase 2 gate can see them and so a rename is one edit.
+ROUTING_REL = ".dk/routing.yaml"
+MODELS_REL = ".dk/models.yaml"
+DISTRIBUTOR_REL = ".dk/distributor.yaml"
+
+
+def _registered(rel: str, root: Path) -> dict:
+    """One registered config file, through the registry, as a `RoutingError`.
+
+    `_mapping` below still exists for paths nothing registers. This wrapper is
+    the registry equivalent and keeps the error type every caller in this module
+    already handles.
+    """
+    from dkify.config import ConfigError, load as config_load
+
+    try:
+        return config_load(rel, root).data
+    except ConfigError as exc:
+        raise RoutingError(str(exc)) from None
+
+
 def _mapping(path: Path, *, optional=False) -> dict:
     if optional and not path.exists():
         return {}
@@ -370,7 +392,9 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
     path = root / ".dk/routing.yaml"
     if not path.exists():
         return None
-    config = _mapping(path)
+    # T022. `_mapping` stays for non-registered paths; these three go through
+    # the registry, which is also where "must contain a mapping" now lives.
+    config = _registered(ROUTING_REL, root)
     if not isinstance(config, dict) or config.get("schema") != SCHEMA:
         raise RoutingError(f"routing configuration requires schema: {SCHEMA}")
     output_tokens = _number(config.get("output_tokens", 4096), "output_tokens", integer=True)
@@ -387,13 +411,14 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
     entries = config.get("candidates", [])
     if not isinstance(entries, list):
         raise RoutingError("routing candidates must be a list")
-    aliases = _mapping(root / ".dk/models.yaml").get("models") if (root / ".dk/models.yaml").exists() else load_models(root)
+    aliases = (_registered(MODELS_REL, root).get("models")
+               if (root / MODELS_REL).exists() else load_models(root))
     if not isinstance(aliases, dict):
         raise RoutingError("models.yaml requires a models mapping")
     direct = {}
     direct_path = root / ".dk/distributor.yaml"
     if direct_path.exists():
-        direct = _mapping(direct_path)
+        direct = _registered(DISTRIBUTOR_REL, root)
         if not isinstance(direct.get("models", {}), dict) or not isinstance(direct.get("providers", {}), dict):
             raise RoutingError("distributor models/providers must be mappings")
     keys = set()

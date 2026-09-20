@@ -22,6 +22,7 @@ from rich.console import Console
 from rich.table import Table
 
 from dkify.scaffold.init import _find_templates_dir
+from dkify.config import read_config
 
 app = typer.Typer(help="Evaluate available dkify fixes across repo deployments.", no_args_is_help=True)
 console = Console()
@@ -62,9 +63,9 @@ def _scan_one(repo: Path, *, packs: bool = True) -> dict:
     from dkify.scaffold.refresh import Mode, Status, apply, reconcile_dropped
 
     try:
-        config = yaml.safe_load((repo / ".dk/config.yaml").read_text())
-        if not isinstance(config, dict):
-            raise TypeError("config must be a mapping")
+        # T027: strict — reporting a config that will not parse is the point of
+        # this command, and the lenient read would compare against `{}` instead.
+        config = read_config(repo, strict=True)
         m = load_manifest(repo)
         if m.state in ("future", "corrupt", "missing"):
             return {"error": f"manifest {m.state} — cannot compare"}

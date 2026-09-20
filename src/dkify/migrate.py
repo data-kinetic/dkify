@@ -159,7 +159,9 @@ def migrate_command(
         )
         raise typer.Exit(1)
 
-    config = yaml.safe_load(config_path.read_text()) or {}
+    from dkify.config import read_config
+
+    config = read_config(project_root)  # T027
     version = str(config.get("version", "")) or "(unset)"
 
     if not looks_like_dk_cli(config) and "profile" in config:
