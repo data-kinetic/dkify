@@ -68,6 +68,11 @@ then re-dashed and relabelled it.
 held all session and is recorded because the next carbon session should adopt it, not because
 anyone is currently on the other end. Do not wait for a reply from that address.
 
+Every carbon fact in this section was **read back and confirmed by that session before it
+signed off**, which is the only window in which anyone could confirm it. Treat it as verified,
+not as my account of what I was told — the distinction matters here for the same reason the
+naming plan's §6.7 puts the lineage ledger in the hook rather than in the agent's narration.
+
 Carbon at retirement: `main` `19857f9`, 1074 passed / 7 skipped, typecheck and lint 24/24,
 `contracts:check` clean, stack verified from that commit (app 307 → `/sign-in`, api `/health`
 and `/health/rls` 200, dkify loop 9/9). #222–#232 merged; **#193 and #194 remain open**, older
