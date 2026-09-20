@@ -425,6 +425,55 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
    they address by ref. FleetView still untested. Rule 1 holds; its display does not.
 2. Should the registry be generated from, or validated against, `.dk/config.yaml` in each project,
    rather than maintained by hand?
+
+   **Proposed: validated, never generated — and not against `name:`.** Worked 2026-09-19 by
+   `agent-namespace`; not yet accepted. Four findings, the first two fatal to generation:
+
+   - **A registered repo need not have a `.dk/` at all.** `~/Code/stryker-vision-lab` does not,
+     and it is the *first* repo of its own project. Generation cannot see it.
+   - **`~/hydrogen` has a `.dk/` but is not a git repository.** The registry matches it by
+     absolute path. Generation would have to scan arbitrary paths to find what the registry
+     already states.
+   - **`.dk/config.yaml` carries only `name:`** — one bare segment, no org, no program. It could
+     supply at most a third of a coordinate.
+   - **`name:` and the project slug are different vocabularies, and already disagree.** This
+     repo's config says `name: dkify`; its registry project is `dkify-cli`. A naive equality
+     check would fire on the one repo that is correct.
+
+   The deeper objection is authority. `name:` is project-local and mutable by anyone with commit
+   access, so deriving coordinates from it lets a project rename itself into another org's
+   namespace. The registry is authoritative *because* it sits outside the projects — the same
+   reason `entry_snippet()` offers YAML to a human rather than writing it.
+
+   So: an **optional** `namespace: dk/dkos/dkify-cli` key in `.dk/config.yaml`, which a new
+   doctor check (**DK054**, the next free id) cross-checks against the registry. Absent key,
+   no check — absence is legitimate, not drift. The registry stays the authority; the key only
+   makes disagreement visible.
+
+   Cost of being wrong: low. The key is additive, and a check that only reports costs nothing
+   to withdraw.
 3. Does `blai` need a `programs` layer in future, and does adding one later constitute a breaking
    rename of every `blai/*` session name? (Rule 5 says `org`/`project` are immutable — inserting a
    program segment between them needs an explicit migration story.)
+
+   **Proposed: not a breaking rename, under three conditions.** Worked 2026-09-19 by
+   `agent-namespace`; not yet accepted. §3.2 already carries the answer — names are parsed by
+   anchoring the ends, "the first segment is always `org`, the last is always `focus`, everything
+   between is the path to the project." Inserting a program lengthens the middle. It does not
+   touch `org`, `focus`, or the project *slug*; `vertex` stays `vertex` and gains a parent. What
+   rule 5 makes immutable is the identity, not the depth of the path to it.
+
+   The three conditions:
+
+   1. **The slug itself never changes** — only the path above it. A slug rename is a new project,
+      as rule 5 already says.
+   2. **No retrofit.** §7 governs: live `blai/vertex/*` sessions retire under the names they
+      have, and only sessions starting after the change get `blai/<program>/vertex/*`. The
+      migration boundary is session start, which is where every other name decision already sits.
+   3. **Bump `version:` in the registry**, so a resolver can tell which shape it is reading.
+
+   Lineage survives because the ledger reconciles by `ref`, not by name — the same property that
+   lets a session be renamed at all. The residual risk is not renaming but ambiguity: two projects
+   sharing a slug under different programs. Resolution is by repo path, so it does not arise
+   there; `namespace check` validates a *name*, and must walk the full path rather than matching
+   the slug alone.
