@@ -208,3 +208,51 @@ def test_unpromoted_active_route_cannot_fallback_to_ineligible_incumbent(change,
     first, cheap = candidate(**change), candidate("cheap", mean_cost_usd=.03)
     with pytest.raises(RoutingError, match="incumbent cannot meet"):
         select(evidence(), [first, cheap], first, mode="active", budget_usd=budget)
+
+
+# ---------- command spelling ----------
+
+@pytest.mark.parametrize("command,expected_kind", [
+    ("dk-plan", "plan"),
+    ("dk-tasks", "tasks"),
+    ("dk-analyze", "analyze"),
+    ("dk-implement", "code"),     # explicit branch, not a prefix strip
+    ("dk.review", "review"),      # the dotted internal pseudo-command
+])
+def test_kind_strips_the_prefix_in_either_spelling(tmp_path, command, expected_kind):
+    """`removeprefix("dk.")` stripped only the DOTTED prefix.
+
+    After the 2.5.1 rename every catalog command is dashed, so `dk-plan` produced
+    `kind="dk-plan"` rather than `"plan"`. Only `dk.review` still came out right, and only
+    because it is the one id that stayed dotted.
+    """
+    (tmp_path / ".dk").mkdir()
+    assert evaluate(tmp_path, command, "body", "args").kind == expected_kind
+
+
+def test_both_spellings_of_one_command_classify_identically(tmp_path):
+    """The v1 wire is dotted and the catalog is dashed; they describe the same work."""
+    (tmp_path / ".dk").mkdir()
+    dotted = evaluate(tmp_path, "dk.plan", "body", "args")
+    dashed = evaluate(tmp_path, "dk-plan", "body", "args")
+    assert (dotted.kind, dotted.complexity) == (dashed.kind, dashed.complexity)
+
+
+def test_review_is_complex_in_either_spelling(tmp_path):
+    """The hazard this fixes.
+
+    The membership test read `{"dk-plan", "dk-analyze", "dk-specify", "dk.review"}` —
+    three dashed ids and one dotted. It worked only because `dk.review` is dotted
+    everywhere. Normalizing command ids anywhere upstream (010's A-INV proposes exactly
+    that for the executor) would have silently classified every review as not-complex,
+    and complexity feeds the tier floor at `select()`.
+    """
+    (tmp_path / ".dk").mkdir()
+    for spelling in ("dk.review", "dk-review"):
+        assert evaluate(tmp_path, spelling, "body", "args").complexity == "high", spelling
+
+
+def test_a_non_dk_command_still_classifies_without_raising(tmp_path):
+    """Normalization must not turn a classification heuristic into a validator."""
+    (tmp_path / ".dk").mkdir()
+    assert evaluate(tmp_path, "not a command", "body", "args").complexity == "medium"

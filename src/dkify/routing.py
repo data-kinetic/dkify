@@ -21,6 +21,26 @@ SCHEMA = "dk.routing.v1"
 _EVIDENCE_CACHE: OrderedDict[str, Evidence] = OrderedDict()
 
 
+def _canonical(command: str) -> str:
+    """`command` in the canonical dashed form, or unchanged if it is not a dk command.
+
+    Deliberately non-raising. `normalize_command` rejects anything that is not a dk
+    command id, and this is a classification heuristic, not a validator — an unrecognised
+    string should simply fail to match the sets below, exactly as it did before.
+
+    Note this does NOT canonicalize the digest on line ~136, which still hashes the
+    command as given. That digest keys the evidence cache and is recorded on decisions, so
+    changing it would give the same work a different evidence id than its own history.
+    Worth doing under 009's config work, not as part of a spelling fix.
+    """
+    from dkify.command_names import normalize_command
+
+    try:
+        return normalize_command(command)
+    except ValueError:
+        return command
+
+
 class RoutingError(ValueError):
     pass
 
@@ -131,8 +151,24 @@ def evaluate(root: Path, command: str, body: str, arguments: str, *, output_toke
     pin = re.search(r"\[model:([^\]]+)\]", arguments)
     signal = (arguments + " " + " ".join(paths)).lower()
     high_risk = bool(re.search(r"auth|credential|migration|rollback|payment|tenant|security|encrypt", signal))
-    complex_work = high_risk or command in {"dk-plan", "dk-analyze", "dk-specify", "dk.review"} or len(paths) > 5
-    kind = "docs" if "[docs]" in arguments else ("code" if command == "dk-implement" else command.removeprefix("dk."))
+    # `command` arrives in either spelling. Catalog commands are dashed (`dk-plan`); the
+    # v1 wire is dotted (`dk.plan`); and `dk.review` is an internal pseudo-command that is
+    # dotted EVERYWHERE and must stay that way, because `pipeline/reviewer.py:232`
+    # compares it against persisted ledger rows. Normalize once, here, so every comparison
+    # below is written in the canonical dashed form and is right for both spellings.
+    #
+    # Both lines below were wrong before this:
+    #
+    #   * the membership test mixed three dashed ids with the dotted `dk.review`, and
+    #     worked only because that one id happens to be dotted everywhere. Normalizing
+    #     command ids anywhere upstream — which is what 010's A-INV proposes for the
+    #     executor — would have silently classified every review as not-complex.
+    #   * `removeprefix("dk.")` strips only the DOTTED prefix, so after the 2.5.1 rename
+    #     every dashed command produced `kind="dk-plan"` rather than `"plan"`. Only
+    #     `dk.review` still came out right, for the same accidental reason.
+    canonical = _canonical(command)
+    complex_work = high_risk or canonical in {"dk-plan", "dk-analyze", "dk-specify", "dk-review"} or len(paths) > 5
+    kind = "docs" if "[docs]" in arguments else ("code" if canonical == "dk-implement" else canonical.removeprefix("dk-"))
     digest = hashlib.sha256(json.dumps([command, text, arguments, output_tokens, policy_fingerprint], ensure_ascii=False).encode()).hexdigest()
     if digest in _EVIDENCE_CACHE:
         _EVIDENCE_CACHE.move_to_end(digest)
