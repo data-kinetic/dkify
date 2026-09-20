@@ -396,3 +396,51 @@ def test_goose_status_recipe_is_a_valid_recipe_with_tools(tmp_path, monkeypatch)
 
     snippet = yaml.safe_load((tmp_path / ".goose" / "slash-commands.yaml").read_text())
     assert "dk-status" in {c["command"] for c in snippet["slash_commands"]}
+
+
+# --------------------------------------------------------------- session naming (plan 5.4)
+
+
+def test_block_carries_the_session_naming_convention():
+    """Plan 5.4. One function renders CLAUDE.md, AGENTS.md, GEMINI.md and .goosehints, so a
+    rule placed here reaches every agent surface and cannot drift between them."""
+    block = render_generated_block("proj", ["claude"], (), config={})
+    assert "## Session naming" in block
+    assert "<org>/[<program>/]<project>/<focus>[+<role>][#<n>]" in block
+    assert "dkify namespace name --focus" in block
+
+
+def test_session_naming_reaches_every_agent_surface():
+    """A convention that only Claude is told about is not a convention. The failure it
+    prevents — an unreadable roster — is shared by every agent that holds a session."""
+    for agent in ("claude", "goose", "codex", "gemini", "qwen", "cursor", "opencode"):
+        block = render_generated_block("proj", [agent], (), config={})
+        assert "## Session naming" in block, agent
+
+
+def test_session_naming_states_the_rules_that_carry_the_failures():
+    """Each of these maps to an observed 2026-09-19 failure, not to taste. If one is dropped
+    from the block, the failure it prevents comes back."""
+    block = render_generated_block("proj", ["claude"], (), config={})
+    assert "never the current working directory" in block   # `Dkify upgrade`: 1 name, 3 repos
+    assert "will this still be true when the session ends?" in block  # activity-shaped names
+    assert "NEW session, not a rename" in block              # renames burned provenance
+    assert "One session per working tree" in block           # two sessions, one carbon tree
+
+
+def test_session_naming_offers_both_session_kinds():
+    """Plan 6.10: a spawn suggestion offering only one kind has made the human's decision for
+    them. Background stalls silently; interactive lingers. Both were observed."""
+    block = render_generated_block("proj", ["claude"], (), config={})
+    assert "Background" in block and "interactive" in block
+    assert "exit criteria" in block
+
+
+def test_session_naming_names_no_machine_specific_vocabulary():
+    """The registry is user-level and this block is committed to a repo that travels between
+    machines. Baking one developer's org into everyone's checkout is exactly the drift the
+    user-level registry exists to avoid."""
+    block = render_generated_block("proj", ["claude"], (), config={})
+    naming = block.split("## Session naming", 1)[1].split("##", 1)[0]
+    for machine_specific in ("dk/dkos", "blai/", "carbon-stack", "~/.dk/namespace.yaml"):
+        assert machine_specific not in naming, machine_specific

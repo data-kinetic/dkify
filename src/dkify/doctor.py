@@ -43,7 +43,9 @@ DK020–DK027 agents, their context files, the session brief, runtimes and MCP �
 DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
 DK045 telemetry state (beside DK027) ·
-DK046 local sqlite store · DK047 launcher ownership · DK048 shared venv behind the project's declared dependencies.
+DK046 local sqlite store · DK047 launcher ownership · DK048 shared venv behind the project's declared dependencies ·
+DK050–DK053 the agent session roster: the namespace registry, names it does not recognise,
+two sessions in one working tree, and sessions past their declared exit criteria.
 """
 
 from __future__ import annotations
@@ -1415,6 +1417,149 @@ def collect(project_root: Path) -> list[Finding]:
     return findings
 
 
+#: DK050–DK053 look at the machine's live agent roster, not at this checkout.
+#:
+#: THEY ARE DELIBERATELY NOT PART OF `collect()`. That function's contract is "every problem
+#: THIS CHECKOUT has", and it is called by tests and by other commands that need the same
+#: answer twice. Roster findings depend on whatever sessions happen to be running, so folding
+#: them in made `collect()` return different findings on the same checkout minute to minute —
+#: which immediately broke two tests asserting a freshly scaffolded project is clean. They
+#: were right to break: a project is not unhealthy because of a session in another repo.
+#:
+#: `doctor_command` calls both, because the plan asks `dkify doctor` to report these and that
+#: is the surface people read. A session spans repos even when a project does not — which is
+#: why the registry is user-level — so scoping these per-project would hide the one failure
+#: they exist to catch: a name claiming one repo while the session touches three.
+#:
+#: All four degrade to silence rather than to noise. No registry, no `claude` binary, or an
+#: unreadable roster produces no findings at all, because a machine that has not opted into
+#: the naming scheme is not a broken machine.
+def session_findings(
+    registry=None,
+    fleet: list | None = None,
+    closed: set[str] | None = None,
+) -> list[Finding]:
+    """The agent-roster checks. Arguments are injection points for tests, not for callers."""
+    from dkify.namespace import Registry as NamespaceRegistry
+    from dkify.namespace import registry_path
+    from dkify import sessions as sessions_mod
+
+    findings: list[Finding] = []
+
+    # ---- DK050 the registry itself -----------------------------------------
+    try:
+        reg = registry if registry is not None else NamespaceRegistry.load()
+    except RuntimeError as e:
+        return [
+            Finding(
+                "warn",
+                "DK050",
+                "the namespace registry cannot be read",
+                str(e),
+                f"fix or remove {registry_path()}",
+            )
+        ]
+
+    live = fleet if fleet is not None else sessions_mod.live_sessions()
+    if not live:
+        # Nothing to reconcile. Say nothing — an absent registry only matters once there are
+        # sessions to name, and reporting it on every machine would train people to skip it.
+        return findings
+
+    if not reg.exists:
+        findings.append(
+            Finding(
+                "info",
+                "DK050",
+                f"{len(live)} agent session(s) running with no namespace registry",
+                "Session names cannot be reconciled against anything, so a name is only as "
+                "good as the attention of whoever typed it. The registry is the closed "
+                "vocabulary that holds a project token steady across its repos.",
+                f"create {registry_path()} — see .dk/plans/"
+                "2026-09-19-agent-naming-and-namespace-registry.md section 4.2",
+            )
+        )
+        return findings
+
+    # ---- DK051 names the registry does not recognise ------------------------
+    # Rule 8: address by name, reconcile by ref. The ref is what identifies the session in
+    # the finding, because the name is the thing under suspicion.
+    unregistered: list[str] = []
+    for session in live:
+        parsed = session.parsed
+        if parsed is None:
+            unregistered.append(f"[{session.ref}] {session.name!r} — not <org>/[<program>/]"
+                                "<project>/<focus>")
+            continue
+        problems = parsed.violations()
+        if problems:
+            unregistered.append(f"[{session.ref}] {session.name} — {problems[0]}")
+        elif not reg.knows(parsed.coordinates):
+            unregistered.append(
+                f"[{session.ref}] {session.name} — {parsed.coordinates.prefix} is not a "
+                "registered project"
+            )
+    if unregistered:
+        findings.append(
+            Finding(
+                "warn",
+                "DK051",
+                f"{len(unregistered)} live session name(s) the registry does not recognise",
+                "; ".join(unregistered),
+                "rename the session to a registered org/project, or add the project to "
+                f"{registry_path()}",
+            )
+        )
+
+    # ---- DK052 one session per working tree ---------------------------------
+    # Plan 6.4's cap is per TREE, not per project: two sessions on `carbon-stack` were fine
+    # once they held separate worktrees; one tree with two sessions was not. On 2026-09-19
+    # that pair collided twice before negotiating worktrees between themselves.
+    by_tree: dict[Path, list] = {}
+    for session in live:
+        tree = session.working_tree
+        if tree is not None:
+            by_tree.setdefault(tree, []).append(session)
+    for tree, sharing in sorted(by_tree.items()):
+        if len(sharing) > 1:
+            who = ", ".join(f"[{s.ref}] {s.name}" for s in sharing)
+            findings.append(
+                Finding(
+                    "warn",
+                    "DK052",
+                    f"{len(sharing)} live sessions share the working tree {tree}",
+                    f"{who}. Two agents editing one tree collide over HEAD, the index and "
+                    "the stash. The cap is one session per working tree, not per project — "
+                    "several sessions on one project are fine once each holds its own tree.",
+                    f"git -C {tree} worktree add ../{tree.name}-<agent> -b <branch> origin/main",
+                )
+            )
+
+    # ---- DK053 finished sessions still holding a roster slot ----------------
+    # Plan 6.8, as amended: a background session stops itself, but an interactive one cannot
+    # — the human owns the terminal — so it lingers. A session that recorded `close` and is
+    # still live has reported its own mandate complete; no judgment about plan files needed.
+    done = closed if closed is not None else sessions_mod.closed_refs()
+    lingering = [s for s in live if s.ref in done]
+    if lingering:
+        who = ", ".join(
+            f"[{s.ref}] {s.name}" + (" (interactive)" if s.interactive else "") for s in lingering
+        )
+        findings.append(
+            Finding(
+                "warn",
+                "DK053",
+                f"{len(lingering)} session(s) past their declared exit criteria are still alive",
+                f"{who}. Each recorded `close` in the lineage ledger and is still on the "
+                "roster. A finished session that stays alive is what makes a roster "
+                "unreadable, and unrelated work arriving at one is a spawn, always.",
+                "claude stop <id>   # or attach and close it if it still holds a worktree",
+            )
+        )
+
+    return findings
+
+
 _LEVEL_STYLE = {"error": "red", "warn": "yellow", "info": "dim"}
 _LEVEL_LABEL = {"error": "FAIL", "warn": "WARN", "info": "note"}
 
@@ -1440,7 +1585,7 @@ def doctor_command(
         if repaired:
             console.print()
 
-    findings = collect(project_root)
+    findings = collect(project_root) + session_findings()
     if not findings:
         console.print("[green]All good.[/green] Nothing to fix in this checkout.")
         return
@@ -1453,7 +1598,13 @@ def doctor_command(
             style = _LEVEL_STYLE[level]
             console.print(f"[{style}]{_LEVEL_LABEL[level]}[/{style}]  [bold]{f.title}[/bold] [dim]({f.code})[/dim]")
             if verbose or level == "error":
-                console.print(f"      [dim]{f.detail}[/dim]")
+                # markup=False: a finding's detail is DATA, not markup. DK051/DK053 quote
+                # session refs in the roster's own `[4498c6]` notation, and Rich reads a
+                # bracketed token as a style tag and deletes it — which silently removed the
+                # one identifier the naming scheme says to reconcile by (plan rule 8:
+                # address by name, reconcile by ref). Any finding embedding a bracketed
+                # value had the same latent bug.
+                console.print("      " + f.detail, style="dim", markup=False)
             if f.remedy:
                 console.print(f"      [cyan]{f.remedy}[/cyan]")
         console.print()

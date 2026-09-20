@@ -905,7 +905,16 @@ def test_init_no_session_start_hook_when_mesh_flag_false(tmp_path, monkeypatch):
 
     import json
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
-    assert "SessionStart" not in settings.get("hooks", {})
+    # SessionStart itself is now unconditional — session-name.sh writes the lineage ledger
+    # and derives the naming prefix, neither of which has anything to do with the mesh. So
+    # this asserts what its docstring always said it asserted: no *mesh* entry.
+    commands = [
+        hook["command"]
+        for entry in settings["hooks"].get("SessionStart", [])
+        for hook in entry["hooks"]
+    ]
+    assert not any("mesh-status-brief.sh" in c for c in commands), commands
+    assert any("session-name.sh" in c for c in commands), commands
     # PreToolUse still present (regression: abf2a62)
     assert "PreToolUse" in settings["hooks"]
 
@@ -932,7 +941,13 @@ def test_session_start_hook_added_when_mesh_enabled(tmp_path, monkeypatch):
     import json
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
     assert "SessionStart" in settings["hooks"]
-    entry = settings["hooks"]["SessionStart"][0]
+    # The mesh entry is appended after the unconditional session-name entry, so find it by
+    # its command rather than by position — the index was never the thing under test.
+    entry = next(
+        e
+        for e in settings["hooks"]["SessionStart"]
+        if any("mesh-status-brief.sh" in h["command"] for h in e["hooks"])
+    )
     # Nested-hooks schema (not flat)
     assert "hooks" in entry
     assert "command" not in entry
