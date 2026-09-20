@@ -24,12 +24,14 @@ from __future__ import annotations
 
 import re
 import json
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Literal
 
 import yaml
 
+from dkify.config.types import CommandId, Context as ConfigContext, FieldError, Where
 from dkify.ledger import Ledger, Run, TokenUsage, make_run_id, utc_now
 from dkify.pipeline import gitops
 from dkify.pipeline.clarification import autonomous_body, detail, feature_file, project_memory, unresolved
@@ -109,6 +111,10 @@ class Phase:
 class Pipeline:
     version: int = 1
     phases: list[Phase] = field(default_factory=list)
+    #: Legacy spellings accepted and normalized on load (FR-006). Carried rather
+    #: than raised so `doctor` can report them (T032) and `upgrade` can rewrite
+    #: them (T070) without re-reading the file.
+    deprecations: list = field(default_factory=list)
 
 
 @dataclass
@@ -118,6 +124,29 @@ class PhaseOutcome:
     status: Literal["done", "done_with_findings", "failed", "skipped", "blocked"]
     detail: str = ""
     model: str = ""
+
+
+def _command_id(value, index: int, ctx: ConfigContext) -> str:
+    """`phases[i].command` is a `command-id`, not a string (D102, FR-006).
+
+    This is the one line the 2026-09-19 break needed and did not have. The value
+    used to be stored verbatim, so a pre-2.5.1 `dk.specify` survived the loader
+    intact and then failed every downstream `== "dk-specify"` comparison in
+    silence — `:358` handed specify `feature or ""` instead of the brief.
+
+    Phase 1 types the field; Phase 2 (T020) moves the whole file read onto
+    `dkify.config.resolve.load`. Doing the field first is deliberate: it is what
+    makes the reproduction go green, and it does not require deciding what a
+    missing key means in thirty-one other loaders on the same day.
+
+    `FieldError` is translated to `PipelineError` so this function keeps the
+    contract `load_pipeline` already had with its callers.
+    """
+    where = Where(PIPELINE_REL, f"phases[{index}].command")
+    try:
+        return CommandId().coerce(value, where, ctx)
+    except FieldError as exc:
+        raise PipelineError(str(exc)) from exc
 
 
 def load_pipeline(project_root: Path) -> Pipeline:
@@ -135,6 +164,7 @@ def load_pipeline(project_root: Path) -> Pipeline:
     if not isinstance(raw, list) or not raw:
         raise PipelineError(f"{PIPELINE_REL}: declares no phases")
 
+    ctx = ConfigContext(project_root=Path(project_root))
     phases = []
     for i, entry in enumerate(raw):
         if not isinstance(entry, dict) or not entry.get("command"):
@@ -146,7 +176,7 @@ def load_pipeline(project_root: Path) -> Pipeline:
                 f"valid: abort, continue, retry"
             )
         phases.append(Phase(
-            command=str(entry["command"]),
+            command=_command_id(entry["command"], i, ctx),
             on_fail=on_fail,  # type: ignore[arg-type]
             max_retries=int(entry.get("max_retries", 0)),
             guard=entry.get("guard"),
@@ -155,7 +185,15 @@ def load_pipeline(project_root: Path) -> Pipeline:
             loop_until=entry.get("loop_until"),
             max_loops=int(entry.get("max_loops", 1)),
         ))
-    return Pipeline(version=int(data.get("version", 1)), phases=phases)
+    for note in ctx.deprecations:
+        # FR-006. Structured on the Pipeline for `doctor` to report (T032); also
+        # emitted so a developer running the loader directly sees it now.
+        warnings.warn(note.message, DeprecationWarning, stacklevel=2)
+    return Pipeline(
+        version=int(data.get("version", 1)),
+        phases=phases,
+        deprecations=list(ctx.deprecations),
+    )
 
 
 _FEATURE_DIR_RE = re.compile(r"\.dk/specs/(?P<name>[^/]+)/")

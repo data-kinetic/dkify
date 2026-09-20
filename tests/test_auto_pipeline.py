@@ -131,21 +131,13 @@ def test_a_phase_without_a_command_is_refused(project):
         load_pipeline(project)
 
 
-# ---------- the 2026-09-19 break (T002) ----------
+# ---------- the 2026-09-19 break (T002, fixed in Phase 1 T013/T017) ----------
 #
-# REPRODUCTION, NOT REGRESSION. This test is expected to FAIL until Phase 1 of
-# 009-config-state-authority teaches the loader that `command:` is a typed
-# `command-id` field. `strict=True` is the point: the day the registry lands and
-# this starts passing, the suite goes red until the marker is removed, so the
-# fix cannot land silently and the marker cannot outlive the defect.
-#
-# Run `pytest --runxfail tests/test_auto_pipeline.py -k dotted` to see the real
-# assertion error rather than the XFAIL summary.
+# This arrived in Phase 0 carrying `xfail(strict=True)` and failing on
+# `assert '' == 'brief.md'`. Phase 1 gave `phases[].command` the `command-id`
+# type, the assertion started passing, the strict marker turned that into a red
+# suite, and the marker came off. That sequence is the evidence the fix is real.
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="009 T002: `command:` is an untyped string; Phase 1 makes it a command-id",
-)
 def test_a_dotted_pipeline_declaration_still_reaches_specify_with_the_brief(project):
     """A project scaffolded before the 2.5.1 rename degrades in silence.
 
@@ -176,6 +168,47 @@ def test_a_dotted_pipeline_declaration_still_reaches_specify_with_the_brief(proj
     assert _commands(inv) == [
         "dk-specify", "dk-clarify", "dk-plan", "dk-tasks", "dk-graph", "dk-analyze"
     ]
+
+
+def test_a_dotted_declaration_is_normalized_and_reported_not_silently_accepted(project):
+    """FR-006: accepted, rewritten, and never silent about it.
+
+    Normalizing without reporting would trade one silent failure for another —
+    the project would keep working and nobody would ever learn their `auto.yaml`
+    is two spellings behind. The record is structured rather than printed so
+    `doctor` can report it (T032) and `upgrade` can rewrite the file (T070)
+    without re-reading it.
+    """
+    overlay("dotted_auto", project)
+    with pytest.warns(DeprecationWarning, match="pre-2.5.1 spelling"):
+        pipeline = load_pipeline(project)
+
+    assert [d.old for d in pipeline.deprecations] == [
+        "dk.specify", "dk.clarify", "dk.plan", "dk.tasks", "dk.graph", "dk.analyze"
+    ]
+    first = pipeline.deprecations[0]
+    assert first.new == "dk-specify"
+    assert first.where.key == "phases[0].command"
+    assert first.where.rel == ".dk/pipelines/auto.yaml"
+
+
+def test_an_unresolvable_command_is_refused_with_the_closest_match(project):
+    """D102: a dotted id is old, a misspelled one names nothing.
+
+    `dk-speciffy` survives `normalize_command()` — it is well-formed — and is
+    absent from the catalog. Accepting it is how a phase gets dispatched to an
+    agent with no such command. The closest match is in the message because
+    "unknown command" without it sends the reader back to `dkify profile show`.
+    """
+    path = project / ".dk" / "pipelines" / "auto.yaml"
+    path.write_text(yaml.dump({"phases": [{"command": "dk-speciffy"}]}))
+
+    with pytest.raises(PipelineError) as caught:
+        load_pipeline(project)
+    message = str(caught.value)
+    assert "phases[0].command" in message
+    assert "dk-speciffy" in message
+    assert "dk-specify" in message
 
 
 # ---------- running ----------

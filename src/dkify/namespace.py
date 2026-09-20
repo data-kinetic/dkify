@@ -37,10 +37,23 @@ from pathlib import Path
 
 import yaml
 
+from dkify.config.versioning import Migration, VersionError, gate
+
 #: Schema version written into the file. A reader that finds a higher number refuses rather
 #: than guessing, because a half-understood registry resolves a *wrong* project, and a wrong
 #: project is worse than no answer — it is the `Dkify upgrade` failure with extra confidence.
+#:
+#: A *lower* number is migrated forward through `MIGRATIONS` instead. That asymmetry is the
+#: whole rule, and it is enforced by `dkify.config.versioning.gate` rather than restated
+#: here — `Registry.load` used to implement it as `version != VERSION`, which refused both
+#: directions and left an older file with no way forward at all.
 VERSION = 1
+
+#: Declared, in-memory, one step each. Empty while VERSION is 1: there is no v0, so there
+#: is nothing to migrate from. The chain is checked on load, and a gap in it reports itself
+#: as a dkify defect rather than silently skipping a step — which is the failure mode that
+#: makes an undeclared migration worse than a refusal.
+MIGRATIONS: tuple[Migration, ...] = ()
 
 NAMESPACE_REL = ".dk/namespace.yaml"
 
@@ -309,13 +322,23 @@ class Registry:
         if not isinstance(raw, dict):
             raise RegistryError(f"{target} is not a mapping")
 
-        version = raw.get("version", VERSION)
-        if version != VERSION:
-            raise RegistryError(
-                f"{target} declares version {version!r}; this dkify understands {VERSION}. "
-                "Upgrade dkify rather than editing the file — a half-understood registry "
-                "resolves the wrong project."
+        # ONE DIRECTION, NOT TWO. This used to be `if version != VERSION`, an exact
+        # inequality that refused a *lower* version as well as a higher one — so a v1
+        # file failed closed against a v2 dkify with no migration path in existence,
+        # and the error told the user to upgrade the tool they had just upgraded. The
+        # rule the comment on VERSION always stated is the right one, and it now lives
+        # in `dkify.config.versioning` so every versioned registry entry gets it rather
+        # than restating it: migrate a lower version forward through its declared chain,
+        # refuse a higher one. See that module for why those are not the same mistake.
+        try:
+            raw = gate(
+                raw,
+                current=VERSION,
+                migrations=MIGRATIONS,
+                what=str(target),
             )
+        except VersionError as e:
+            raise RegistryError(str(e)) from e
 
         repos: dict[Path, Coordinates] = {}
         for org, org_body in _mapping(raw.get("orgs"), target, "orgs").items():
