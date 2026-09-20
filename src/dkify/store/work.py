@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -10,6 +11,57 @@ from dkify.pipeline.stage import read_stage_status
 from dkify.store.db import open_store, utc_now_iso
 
 _FEATURE_DIR = Path(".dk") / "specs"
+
+
+def line_sha(line: str) -> str:
+    """Hash of one tasks.md line as written, for locating a hand edit (T055).
+
+    The WHOLE line, not the parts this module understands. A hand edit that
+    retitles a task without touching its checkbox still changes the line, and a
+    hash over only the fields we parse would call that "no change" — which is the
+    silent disagreement Phase 5 exists to end.
+    """
+    return hashlib.sha256(line.encode("utf-8")).hexdigest()
+
+
+def file_sha(text: str) -> str:
+    """Hash of a whole tasks.md, for `task_files.tasks_sha`."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def render_mark(line: str, done: bool) -> str:
+    """Set one task line's checkbox, preserving every other byte (FR-017).
+
+    SPLICED BY SPAN, NOT REASSEMBLED FROM GROUPS. `_TASK_LINE` captures `lead`,
+    `mark` and `mid`, and rebuilding the line from them would round-trip through
+    this module's idea of what the spacing is — which is how a re-render quietly
+    normalises `-   [ ]  T001` into `- [ ] T001` and turns a one-character state
+    change into a diff across the file. Writing only the `mark` span cannot do
+    that, because every other byte is copied rather than regenerated: indentation,
+    irregular spacing, trailing whitespace, and whatever follows the id.
+
+    `_TASK_LINE` is anchored, and `implement.py` matches it against a STRIPPED
+    line, so the offset of the strip is added back before splicing. That is the
+    detail that makes an indented task line safe; matching the raw line with a
+    `search` would find a `- [` in prose further along it.
+
+    A line already carrying the right state is returned UNCHANGED, including an
+    uppercase `X` somebody typed on purpose. Rewriting a byte to the same meaning
+    is still a write, and this function's whole claim is that it does not make
+    those.
+    """
+    stripped = line.lstrip()
+    match = _TASK_LINE.match(stripped)
+    if match is None:
+        return line
+
+    current = match.group("mark")
+    if (current.strip().lower() == "x") == done:
+        return line
+
+    offset = len(line) - len(stripped)
+    start, end = offset + match.start("mark"), offset + match.end("mark")
+    return line[:start] + ("x" if done else " ") + line[end:]
 
 
 def ingest_work(project_root: Path) -> int:
