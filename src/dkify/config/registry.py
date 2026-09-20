@@ -210,6 +210,108 @@ _DISTRIBUTOR = Mapping({
 # for where one registered file lives is the defect this whole feature exists to end.
 # `last_bootstrapped` was written as None and never set by anything.
 
+#: `.dk/models.yaml`. The alias map: `models: {<alias>: {tier, <agent>: ...}}`.
+#:
+#: BOTH LEVELS are mappings whose KEYS ARE THE DATA — an alias is named by the
+#: project, and the agent columns are whichever of the seven a row fills in — so
+#: `additional` is on for both, and `tier` is the one key a row declares by name.
+#:
+#: Typed only once collecting mode existed (T024/T025 recorded why). `load_models`
+#: falls back to DEFAULT_MODELS when the file will not read, and under `coerce` one
+#: misspelled key would have discarded the project's entire alias map in silence —
+#: every `[model:…]` marker resolving to a shipped default, no error, no exit code,
+#: and a bill that looks slightly wrong at the end of the month. Under `validate` the
+#: bad row drops alone and the good rows still apply, which is what the fallback was
+#: protecting in the first place.
+#: `.dk/tags.yaml`. The project's principle tags and efficiency budgets.
+#:
+#: Typed only once collecting mode existed. `load_tags(strict=False)` drops a
+#: malformed entry and honours the rest — "a broken tag should not make the CLI
+#: unusable" — and under `coerce` one mistyped budget would have taken every tag in
+#: the project with it. `identity="id"` is what reproduces the old hand-rolled
+#: behaviour: a row that cannot name itself is dropped, anything else is repaired to
+#: its default and reported.
+VALID_SEVERITY: tuple[str, ...] = ("error", "warn", "info")
+VALID_KINDS: tuple[str, ...] = ("grep", "command", "pytest", "file_exists", "manual")
+
+_SCOPE = Mapping({
+    "include": Field(Sequence(Str()), default=[]),
+    "exclude": Field(Sequence(Str()), default=[]),
+})
+
+_TAG = Mapping(
+    {
+        "id": Field(Str(), required=True),
+        "title": Field(Str(), default=""),
+        "severity": Field(Enum(VALID_SEVERITY), default="error"),
+        "active": Field(Bool(), default=False),
+        "category": Field(Str(), default=""),
+        "scope": Field(_SCOPE, default={}),
+        # OPAQUE ON PURPOSE. An enforcement row is a discriminated union on `kind`:
+        # a grep needs `pattern`, a command needs `run`, a file_exists needs `path`.
+        # The type system has no union, and inventing one for a single file would be
+        # the speculative layer the Constitution forbids. `_enforcement_from` already
+        # states those rules and already collects, so it keeps them — the same split
+        # Phase 2 made for gate-name uniqueness and the `secrets.yaml` rules.
+        "enforce": Field(Sequence(Opaque()), default=[]),
+        "guidance": Field(Str(), default=""),
+    },
+    identity="id",
+)
+
+_BUDGET = Mapping(
+    {
+        "id": Field(Str(), required=True),
+        "title": Field(Str(), default=""),
+        "enforcement": Field(Enum(("hard", "scored")), default="scored"),
+        # `Sequence(Str())`, NOT `Sequence(CommandId())`, and the reason is the
+        # default. An empty `applies_to` means "governs every command", so a bad
+        # element being dropped would WIDEN the budget to everything — a stated
+        # ceiling silently switching itself off. Narrowing on a typo is the
+        # fail-safe direction and is what T041 tests; `_command_matches` compares an
+        # unnormalizable name as written for exactly that reason. Reporting the typo
+        # is worth having, but not at the price of the value it reports on.
+        "applies_to": Field(Sequence(Str()), default=[]),
+        "limits": Field(Mapping({}, additional=True), default={}),
+        "routing": Field(Mapping({}, additional=True), default={}),
+        "on_exceed": Field(Enum(("warn", "offload", "halt")), default="warn"),
+        "active": Field(Bool(), default=True),
+    },
+    identity="id",
+)
+
+TAGS_SCHEMA = Mapping({
+    "schema": Field(Str(), default=None),
+    "version": Field(Int(), default=1),
+    "tags": Field(Sequence(_TAG), default=[]),
+    "budgets": Field(Sequence(_BUDGET), default=[]),
+})
+
+#: The model-tier vocabulary, in order from cheapest. Declared HERE rather than in
+#: `tags/budgets.py` where it used to live, because two places now need it — the
+#: MDLFL ceiling that compares tiers, and the schema that declares which values
+#: `models.yaml` may hold — and the config layer is where a declared vocabulary
+#: belongs (the same reason `AgentId` and `CommandId` are types rather than lists).
+#:
+#: Restating it here instead would have been a second authority for one fact, and it
+#: would have drifted immediately: the first draft of this schema guessed three tiers
+#: and DK006 rejected `bulk-mechanical` on a freshly scaffolded project — a shipped
+#: alias failing its own audit, which is exactly the class of defect this feature
+#: exists to end, caught by the check the feature built.
+#:
+#: `budgets.py` imports it from here. The reverse would cycle: `tags/model.py` reads
+#: `tags.yaml` through this package.
+TIER_ORDER: tuple[str, ...] = ("bulk", "cheap", "mid", "premium")
+
+_MODEL_ROW = Mapping(
+    {"tier": Field(Enum(TIER_ORDER), default=None)},
+    additional=True,
+)
+
+MODELS_SCHEMA = Mapping({
+    "models": Field(Mapping({}, values=_MODEL_ROW), default={}),
+})
+
 CONFIG_SCHEMA = Mapping({
     "name": Field(Str(), required=True),
     "ai": Field(Sequence(AgentId()), default=["claude"]),
@@ -356,23 +458,19 @@ REGISTRY: tuple[ConfigFile, ...] = (
     # --- project scope, registered but not yet typed (Phase 2 owns these) ---
     ConfigFile(
         rel=".dk/models.yaml", owner="dkify.agents.models", seeded=True,
-        note="READ through the registry, deliberately NOT typed. `load_models` "
-             "falls back to DEFAULT_MODELS when the file will not parse; with "
-             "additionalProperties:false a single misspelled key would stop being "
-             "ignored and start discarding the project's ENTIRE alias map in "
-             "silence — every [model:...] marker resolving to a shipped default. "
-             "Typing it needs that fallback to change, which is a behaviour "
-             "decision about a hot path, not a migration.",
+        schema=MODELS_SCHEMA,
+        note="read COLLECTING, never fail-fast. The whole-file fallback to "
+             "DEFAULT_MODELS was what made typing this unsafe until `validate` "
+             "existed: one bad row must not take a project's alias map with it.",
     ),
     ConfigFile(
         rel=".dk/tags.yaml", owner="dkify.tags.model", seeded=True,
-        note="READ through the registry, deliberately NOT typed. `tags/model.py"
-             ":validate` is error-COLLECTING — a malformed tag is dropped and the "
-             "rest of the file is honoured, because a broken tag must not make the "
-             "CLI unusable. `coerce()` is fail-fast, so a schema here would turn one "
-             "mistyped budget into every tag in the project disappearing. Typing it "
-             "needs a collecting mode on the resolver — a design decision, not a "
-             "migration. Phase 4 (T041) already owns a tags.yaml question.",
+        schema=TAGS_SCHEMA,
+        note="validated COLLECTING by `tags/model.py:validate`, never coerced. A "
+             "malformed tag is dropped and the rest of the file is honoured, because "
+             "a broken tag must not make the CLI unusable; `enforce[]` stays opaque "
+             "here because it is a union on `kind` that a per-field schema cannot "
+             "state.",
     ),
     ConfigFile(".dk/routing.yaml", "dkify.routing"),
     ConfigFile(".dk/prices.yaml", "dkify.distributor", seeded=True),

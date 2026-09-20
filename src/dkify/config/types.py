@@ -179,10 +179,37 @@ def _installed_commands() -> tuple[str, ...]:
 # ---------- leaf types ----------
 
 
+#: What `validate()` returns in place of a value it could not build at all, as
+#: distinct from a value that is legitimately `None`. A sentinel rather than `None`
+#: because a declared field may hold `None` on purpose — `mesh.remote: null` is the
+#: standing example — and a collector that confused the two would silently drop it.
+UNUSABLE = object()
+
+
 class FieldType:
     """Coerce a raw YAML/JSON value into the value the owner module wants."""
 
     name = "value"
+
+    def validate(self, value: Any, where: Where, ctx: Context) -> tuple[Any, list[FieldError]]:
+        """Collecting counterpart to `coerce`: every problem, not just the first.
+
+        WHY BOTH EXIST. `coerce` is fail-fast and right for a file that must be
+        correct before anything runs — `auto.yaml` with one bad command should stop,
+        not proceed with five of six phases. `validate` is right for a file whose
+        loader ALREADY degrades: `tags.yaml` drops a malformed tag and honours the
+        rest because "a broken tag should not make the CLI unusable", and
+        `models.yaml` must not discard a project's whole alias map over one typo.
+
+        Those are different contracts, not different amounts of rigour, and Phase 2
+        recorded that it could not type the lenient files without this. A scalar has
+        nothing to collect — the first problem is the only problem — so the default
+        is `coerce` with the exception caught. Containers override it.
+        """
+        try:
+            return self.coerce(value, where, ctx), []
+        except FieldError as exc:
+            return UNUSABLE, [exc]
 
     def coerce(self, value: Any, where: Where, ctx: Context) -> Any:
         raise NotImplementedError
@@ -436,10 +463,19 @@ class Mapping(FieldType):
         *,
         additional: bool = False,
         values: FieldType | None = None,
+        identity: str | None = None,
     ):
         self.fields = dict(fields)
         self.additional = additional or values is not None
         self.values = values
+        #: The field that IDENTIFIES this mapping among its siblings, for collecting
+        #: mode. It does two things a plain `required` cannot. An entry whose identity
+        #: is missing or unreadable is dropped rather than repaired, because everything
+        #: downstream keys on it and a tag with no id is not a damaged tag, it is not a
+        #: tag. And a `Sequence` labels each element by its identity VALUE, so a problem
+        #: reads `tags[NOLOG]` instead of `tags[3]` — the difference between a message
+        #: you can act on and one you have to go counting list entries to use.
+        self.identity = identity
 
     def coerce(self, value, where, ctx):
         if value is None:
@@ -484,6 +520,87 @@ class Mapping(FieldType):
         return out
 
 
+    def validate(self, value, where, ctx):
+        """Collect, repair what is repairable, and drop only what has no identity.
+
+        THE THREE OUTCOMES, which are the whole design and are taken from what
+        `tags/model.py` already did by hand:
+
+          * a bad OPTIONAL field falls back to its declared default and reports.
+            A tag whose `severity` says `warnn` is still a tag; refusing it would
+            lose a working check over a typo in its label.
+          * a missing or bad IDENTITY field makes the whole mapping unusable, so it
+            is dropped and reported. Nothing downstream can key on it.
+          * an unknown key reports and is otherwise ignored. In fail-fast mode D104
+            makes this an error; here the file is already being read leniently, and
+            discarding a whole entry over a key we do not recognise would be the
+            `models.yaml` failure — a typo taking the good rows with it.
+        """
+        problems: list[FieldError] = []
+        if value is None:
+            value = {}
+        if not isinstance(value, dict):
+            return UNUSABLE, [FieldError(where, f"expected a mapping, got {type(value).__name__}")]
+
+        out: dict[str, Any] = {}
+        for name, spec in self.fields.items():
+            key = f"{where.key}.{name}" if where.key else name
+            at = where.with_key(key)
+            if name in value:
+                if value[name] is None and not spec.required:
+                    out[name] = spec.default if spec.has_default else None
+                    continue
+                got, errs = spec.type.validate(value[name], at, ctx)
+                problems += errs
+                # KEYED ON UNUSABLE, NOT ON `errs`. A scalar that fails produces
+                # nothing and takes its default. A CONTAINER that reports problems
+                # has still built everything it could — `models:` with one bad row
+                # returns the good ones — and substituting the default there would
+                # throw away the whole point of collecting: one typo would cost the
+                # project its entire alias map, which is the exact failure this mode
+                # exists to prevent. Caught by a test, having written it the other way.
+                if got is not UNUSABLE:
+                    out[name] = got
+                elif name == self.identity:
+                    return UNUSABLE, problems
+                elif spec.has_default:
+                    out[name] = spec.default
+            elif spec.required:
+                problems.append(FieldError(at, "is required and absent"))
+                if name == self.identity:
+                    return UNUSABLE, problems
+                if spec.has_default:
+                    out[name] = spec.default
+            elif spec.has_default:
+                out[name] = spec.default
+
+        for name in [k for k in value if k not in self.fields]:
+            key = f"{where.key}.{name}" if where.key else str(name)
+            at = where.with_key(key)
+            if not self.additional:
+                known = tuple(self.fields)
+                problems.append(FieldError(
+                    at,
+                    "is not a declared key" + (f"; declared: {', '.join(known)}" if known else ""),
+                    suggestion=_closest(str(name), known),
+                ))
+                continue
+            got, errs = (self.values.validate(value[name], at, ctx) if self.values
+                         else (value[name], []))
+            problems += errs
+            if not errs:
+                out[name] = got
+        return out, problems
+
+    def identify(self, value: Any) -> str | None:
+        """This mapping's identity VALUE, for labelling a problem path. Best effort."""
+        if self.identity and isinstance(value, dict):
+            found = value.get(self.identity)
+            if isinstance(found, str) and found.strip():
+                return found.strip().strip("[] ")
+        return None
+
+
 class Sequence(FieldType):
     name = "sequence"
 
@@ -504,6 +621,39 @@ class Sequence(FieldType):
             self.item.coerce(entry, where.with_key(f"{where.key}[{i}]"), ctx)
             for i, entry in enumerate(value)
         ]
+
+    def validate(self, value, where, ctx):
+        """Every element that reads, plus every problem — a bad row drops alone.
+
+        This is the behaviour `load_tags(strict=False)` promises in as many words
+        ("a broken tag should not make the CLI unusable") and the one `coerce` cannot
+        offer: there, the first bad row raises and the rest of the file is never seen.
+        """
+        problems: list[FieldError] = []
+        if value is None:
+            value = []
+        if not isinstance(value, list):
+            return UNUSABLE, [FieldError(where, f"expected a list, got {type(value).__name__}")]
+
+        out: list[Any] = []
+        for i, entry in enumerate(value):
+            # Labelled by identity where the item type has one, so a problem reads
+            # `tags[NOLOG]` rather than `tags[3]`. Falls back to the index, which is
+            # all there is to say about a row too broken to name itself.
+            label = self.item.identify(entry) if isinstance(self.item, Mapping) else None
+            at = where.with_key(f"{where.key}[{label if label else i}]")
+            got, errs = self.item.validate(entry, at, ctx)
+            problems += errs
+            if got is UNUSABLE:
+                continue
+            out.append(got)
+
+        if len(out) < self.min_length:
+            problems.append(FieldError(
+                where,
+                f"needs at least {self.min_length} entr{'y' if self.min_length == 1 else 'ies'}",
+            ))
+        return out, problems
 
 
 #: The declared vocabulary of FR-002, by the name the registry and `dkify config

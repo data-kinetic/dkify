@@ -168,19 +168,25 @@ def validate_command(
         checked += 1
         redact = entry.rel in SECRET_RELS
         try:
-            document = config_load(entry, root)
-        except FieldError as exc:
-            problems += 1
-            where = exc.where
-            at = f"{entry.rel}:{where.line}" if where.line else entry.rel
-            detail = "is not valid" if redact else exc.message
-            console.print(f"[red]FAIL[/red]  {at}: {where.key}: {detail}")
-            if exc.suggestion and not redact:
-                console.print(f"      [cyan]did you mean {exc.suggestion!r}?[/cyan]")
-            continue
+            # COLLECTING, not fail-fast. The command is called `validate` and the
+            # question behind it is "what do I have to fix", not "what is the first
+            # thing wrong" — fixing one problem and running again to discover the
+            # next is the workflow this feature exists to end.
+            document = config_load(entry, root, collect=True)
         except ConfigError as exc:
             problems += 1
             console.print(f"[red]FAIL[/red]  {entry.rel if redact else exc}")
+            continue
+
+        if document.problems:
+            problems += 1
+            for problem in document.problems:
+                where = problem.where
+                at = f"{entry.rel}:{where.line}" if where.line else entry.rel
+                detail = "is not valid" if redact else problem.message
+                console.print(f"[red]FAIL[/red]  {at}: {where.key}: {detail}")
+                if problem.suggestion and not redact:
+                    console.print(f"      [cyan]did you mean {problem.suggestion!r}?[/cyan]")
             continue
         for note in document.deprecations:
             console.print(

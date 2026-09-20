@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from dkify.config import ConfigError, load as config_load
+from dkify.config import ConfigError, read_raw
 
 SCHEMA = "dk-tags.v1"
 TAGS_REL = ".dk/tags.yaml"
@@ -23,8 +23,10 @@ CheckKind = Literal[
     "manual",       # migration debt: reported as SKIP, never as PASS
 ]
 
-VALID_SEVERITY = ("error", "warn", "info")
-VALID_KINDS = ("grep", "command", "pytest", "file_exists", "manual")
+#: Declared with TAGS_SCHEMA, which needs them to build its enums. Imported rather
+#: than restated for the reason TIER_ORDER moved: the first schema that restated a
+#: vocabulary drifted from it immediately, and DK006 caught it on a fresh project.
+from dkify.config.registry import VALID_KINDS, VALID_SEVERITY  # noqa: E402
 
 
 class TagValidationError(ValueError):
@@ -229,29 +231,42 @@ def _enforcement_from(raw: dict, where: str, problems: list[str]) -> Enforcement
 
 
 def validate(data: dict) -> tuple[TagFile, list[str]]:
-    """Parse and check. Returns everything it could read plus every problem it found."""
+    """Parse and check. Returns everything it could read plus every problem it found.
+
+    THE STRUCTURE IS THE SCHEMA'S NOW (009). `TAGS_SCHEMA.validate` does the field
+    types, the defaults, the unknown-key reports and the drop-or-repair decision,
+    which is what this function used to do by hand across seventy lines. It reads
+    collecting, not fail-fast, because that is what this file has always promised:
+    a broken tag is dropped and the rest are honoured.
+
+    WHAT STAYS HERE, because none of it is a per-field fact — the same split Phase 2
+    made for gate-name uniqueness and the `secrets.yaml` rules:
+
+      * an enforcement row is a discriminated union on `kind` (`_enforcement_from`).
+      * a tag must declare at least one enforcement. That is a rule about the whole
+        tag, and `tags.md` has always said it in prose: "if you can't write a test
+        for it, it's not a tag — it's a guideline".
+      * an id may not be declared twice. A property of the list, not of a row in it.
+    """
+    from dkify.config.registry import TAGS_SCHEMA
+    from dkify.config.types import UNUSABLE, Context, Where
+
     problems: list[str] = []
     if not isinstance(data, dict):
         return TagFile(), [f"<root>: must be a mapping, got {type(data).__name__}"]
 
-    out = TagFile(version=int(data.get("version", 1)))
+    shaped, errors = TAGS_SCHEMA.validate(data, Where(TAGS_REL, ""), Context())
+    problems += [f"{e.where.key or '<root>'}: {e.message}" for e in errors]
+    if shaped is UNUSABLE:
+        return TagFile(), problems
 
-    for i, raw in enumerate(data.get("tags") or []):
-        where = f"tags[{i}]"
-        if not isinstance(raw, dict):
-            problems.append(f"{where}: must be a mapping")
-            continue
-        tag_id = str(raw.get("id", "")).strip("[] ")
-        if not tag_id:
-            problems.append(f"{where}: has no id")
-            continue
+    out = TagFile(version=int(shaped.get("version") or 1))
+
+    for raw in shaped.get("tags") or []:
+        tag_id = str(raw["id"]).strip("[] ")
         where = f"tags[{tag_id}]"
         if not raw.get("title"):
             problems.append(f"{where}: has no title")
-        severity = str(raw.get("severity", "error"))
-        if severity not in VALID_SEVERITY:
-            problems.append(f"{where}: severity {severity!r}; valid: {', '.join(VALID_SEVERITY)}")
-            severity = "error"
 
         checks: list[Enforcement] = []
         for j, rawcheck in enumerate(raw.get("enforce") or []):
@@ -263,9 +278,9 @@ def validate(data: dict) -> tuple[TagFile, list[str]]:
                 checks.append(check)
 
         if not checks:
-            # THE RULE, ENFORCED. `tags.md` has always said "if you can't write a test for
-            # it, it's not a tag — it's a guideline". This is where that stops being a
-            # sentence in a header.
+            # THE RULE, ENFORCED. `tags.md` has always said "if you can't write a test
+            # for it, it's not a tag — it's a guideline". This is where that stops being
+            # a sentence in a header.
             problems.append(
                 f"{where}: declares no enforcement. A tag with no runnable check is a "
                 f"guideline — put it in the constitution, not here."
@@ -274,16 +289,16 @@ def validate(data: dict) -> tuple[TagFile, list[str]]:
         raw_scope = raw.get("scope") or {}
         out.tags.append(Tag(
             id=tag_id,
-            title=str(raw.get("title", "")),
-            severity=severity,  # type: ignore[arg-type]
+            title=str(raw.get("title") or ""),
+            severity=raw.get("severity") or "error",
             active=bool(raw.get("active", False)),
-            category=str(raw.get("category", "")),
+            category=str(raw.get("category") or ""),
             scope=Scope(
                 include=tuple(str(p) for p in (raw_scope.get("include") or ())),
                 exclude=tuple(str(p) for p in (raw_scope.get("exclude") or ())),
             ),
             enforce=tuple(checks),
-            guidance=str(raw.get("guidance", "")),
+            guidance=str(raw.get("guidance") or ""),
         ))
 
     seen: set[str] = set()
@@ -292,27 +307,15 @@ def validate(data: dict) -> tuple[TagFile, list[str]]:
             problems.append(f"tags[{tag.id}]: declared more than once")
         seen.add(tag.id)
 
-    for i, raw in enumerate(data.get("budgets") or []):
-        where = f"budgets[{i}]"
-        if not isinstance(raw, dict) or not raw.get("id"):
-            problems.append(f"{where}: needs an id")
-            continue
-        enforcement = str(raw.get("enforcement", "scored"))
-        if enforcement not in ("hard", "scored"):
-            problems.append(f"budgets[{raw['id']}]: enforcement {enforcement!r}; valid: hard, scored")
-            enforcement = "scored"
-        on_exceed = str(raw.get("on_exceed", "warn"))
-        if on_exceed not in ("warn", "offload", "halt"):
-            problems.append(f"budgets[{raw['id']}]: on_exceed {on_exceed!r}; valid: warn, offload, halt")
-            on_exceed = "warn"
+    for raw in shaped.get("budgets") or []:
         out.budgets.append(Budget(
             id=str(raw["id"]).strip("[] "),
-            title=str(raw.get("title", "")),
-            enforcement=enforcement,  # type: ignore[arg-type]
+            title=str(raw.get("title") or ""),
+            enforcement=raw.get("enforcement") or "scored",
             applies_to=tuple(str(c) for c in (raw.get("applies_to") or ())),
             limits=raw.get("limits") or {},
             routing=raw.get("routing") or {},
-            on_exceed=on_exceed,  # type: ignore[arg-type]
+            on_exceed=raw.get("on_exceed") or "warn",
             active=bool(raw.get("active", True)),
         ))
 
@@ -325,28 +328,20 @@ def load_tags(project_root: Path, *, strict: bool = False) -> TagFile:
     `strict` raises on any problem; otherwise a malformed entry is dropped and the rest is
     returned — `doctor` reports, and a broken tag should not make the CLI unusable.
 
-    T024 MIGRATES THE READ AND NOT THE TYPING, WHICH IS THE WHOLE FINDING.
-
-    The registry's `coerce()` is fail-fast: the first bad field raises and the
-    rest of the file is never seen. `validate()` below is error-*collecting* —
-    "everything it could read plus every problem it found" — because this file
-    is allowed to be partly wrong. Those are different contracts, not different
-    amounts of rigour, and putting `tags.yaml` behind a schema would quietly
-    replace the second with the first: one mistyped budget and every tag in the
-    project disappears instead of one.
-
-    So the file is read through the registry (which is what the Phase 2 gate
-    asks for, and what gets a parse failure reported with its path) and stays
-    `schema=None` in the registry with this as the reason. Typing it needs a
-    collecting mode on the resolver, which is a design decision rather than a
-    migration — and Phase 4 (T041) already owns a `tags.yaml` question
-    (`applies_to`: enforce or delete), so that is where both belong.
+    READ RAW, VALIDATED COLLECTING. `read_raw` rather than `load` is deliberate and is
+    the only correct order now that this file has a schema: `load` COERCES, and a
+    fail-fast coerce is precisely the contract this loader must not have — one
+    mistyped budget would take every tag in the project with it. `validate()` below
+    applies TAGS_SCHEMA in collecting mode instead, so the file is still read through
+    the registry (which is what the Phase 2 gate asks, and what gets a parse failure
+    reported with its path) and validated exactly once, by the function that owns the
+    rules a per-field schema cannot state.
     """
     path = Path(project_root) / TAGS_REL
     if not path.exists():
         return TagFile()
     try:
-        data = config_load(TAGS_REL, project_root).data
+        data = read_raw(TAGS_REL, project_root)
     except ConfigError as exc:
         if strict:
             raise TagValidationError([str(exc)]) from exc

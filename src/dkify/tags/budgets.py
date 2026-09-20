@@ -33,7 +33,9 @@ from pathlib import Path
 from dkify.tags.model import Budget, TagFile
 
 #: `.dk/models.yaml` tier names, cheapest first.
-TIER_ORDER = ("bulk", "cheap", "mid", "premium")
+#: Re-exported from the registry, which declares it for `models.yaml`'s `tier`
+#: field. One vocabulary, one place; see the note at its definition.
+from dkify.config.registry import TIER_ORDER  # noqa: E402
 
 
 class BudgetExceeded(RuntimeError):

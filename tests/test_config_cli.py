@@ -139,12 +139,43 @@ def test_validate_reports_a_retired_spelling_without_failing(project):
 
 
 def test_validate_says_so_for_a_registered_but_untyped_file(project):
-    """`tags.yaml` is read through the registry and deliberately not typed.
+    """Reporting an untyped file as `ok` would claim a check that did not happen.
 
-    Reporting it as `ok` would claim a check that did not happen.
+    This used to name `tags.yaml`, which is typed now. The distinction it guards is
+    not — files still enter the registry before they have a schema, and the day one
+    of them starts reporting `ok` is the day this command starts lying.
     """
-    result = runner.invoke(app, ["config", "validate", ".dk/tags.yaml"])
+    result = runner.invoke(app, ["config", "validate", ".dk/plane-bindings.yaml"])
     assert "not yet typed" in result.output
+
+
+def test_validate_reports_every_problem_not_just_the_first(project):
+    """The command is called `validate`, and the question behind it is "what do I
+    have to fix" — not "what is the first thing wrong"."""
+    path = project / ".dk" / "tags.yaml"
+    path.write_text(yaml.dump({"tags": [
+        {"id": "A", "title": "t", "severity": "loud", "enforce": [{"kind": "manual"}]},
+        {"id": "B", "title": "t", "severity": "quiet", "enforce": [{"kind": "manual"}]},
+    ]}))
+
+    result = runner.invoke(app, ["config", "validate", ".dk/tags.yaml"])
+
+    assert result.exit_code == 1
+    assert "tags[A].severity" in result.output
+    assert "tags[B].severity" in result.output, "the second problem is the point"
+
+
+def test_a_broken_tag_does_not_take_the_file_with_it(project):
+    """`tags.yaml` is collecting: the row that cannot name itself drops alone."""
+    path = project / ".dk" / "tags.yaml"
+    path.write_text(yaml.dump({"tags": [
+        {"title": "no id here", "enforce": [{"kind": "manual"}]},
+        {"id": "KEPT", "title": "t", "enforce": [{"kind": "manual"}]},
+    ]}))
+
+    from dkify.tags import load_tags
+
+    assert [t.id for t in load_tags(project).tags] == ["KEPT"]
 
 
 # ---------- set ----------
