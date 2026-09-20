@@ -336,8 +336,10 @@ the 52-vs-28 skip count says out loud if anyone reads it.
 Record the platform and the skip count beside any baseline figure, because the
 skip count is what exposes a platform mismatch. Pre-warm bytecode with
 `compileall` before trusting a local suite, and treat CI as the authority when a
-local run disagrees. `PYTHONDONTWRITEBYTECODE=1` is not the workaround — it
-propagates to children and breaks 28 other tests. Tracked as #201.
+local run disagrees. `PYTHONDONTWRITEBYTECODE=1` across the whole suite is not
+the workaround — it propagates to children and breaks 28 other tests. The right
+scope is the process that holds the limit: fixed in #204 (#201) by running the
+ARC worker with `-B` and that variable in *its* environment only.
 
 Tags: testing, verification, execution
 

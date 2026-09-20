@@ -193,21 +193,23 @@ environmental and not yours:
 
 The 3 xfails are T003's, and they are supposed to be there until Phase 3.
 
-**Pre-warm the bytecode cache before trusting a local run.** On a cold
-checkout the suite poisons its own cache: `dkify.execution.limited` sets
-`RLIMIT_FSIZE` on its children, which then write truncated `.pyc` into the
-*shared* venv, and 7 unrelated tests fail with
-`EOFError: marshal data too short`. Run
+**On a checkout predating #204, pre-warm the bytecode cache.** The suite used
+to poison its own cache: `dkify.execution.limited` set `RLIMIT_FSIZE` on its
+children, which then wrote truncated `.pyc` into the *shared* venv, and 7
+unrelated tests failed with `EOFError: marshal data too short` — 9 failures
+where there are 2. Fixed in **#204** (#201): the worker now runs with `-B` and
+`PYTHONDONTWRITEBYTECODE`, so a cold run is clean and no pre-warm is needed.
+
+Before that commit, or if truncated `.pyc` are already on disk from an older
+run, clear them once:
 
 ```sh
 find . -name __pycache__ -type d -prune -exec rm -rf {} +
-.dk/.venv/bin/python -m compileall -q .dk/.venv/lib/python3.11/site-packages src tests
 ```
 
-first, or read 9 failures where there are 2. Tracked as **#201**; CI is
-unaffected, so **CI is the authority** when a local run disagrees.
-`PYTHONDONTWRITEBYTECODE=1` is not a workaround — it propagates to every child
-and breaks 28 other tests.
+Do **not** reach for `PYTHONDONTWRITEBYTECODE=1` on the whole suite as a
+workaround — it propagates to every child and breaks 28 other tests. CI was
+never affected, so **CI remains the authority** when a local run disagrees.
 
 > An earlier revision of
 > `.dk/plans/2026-09-20-009-first-sequencing-and-execution.md` recorded the
