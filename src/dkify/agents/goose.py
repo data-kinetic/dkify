@@ -444,6 +444,17 @@ class GooseIntegration(AgentIntegration):
             recipe["parameters"] = [p for p in recipe["parameters"] if p["key"] != RESULT_PATH_PARAM]
         return _yaml_dump(recipe)
 
+    def volatile_extras(self) -> frozenset[str]:
+        """Only the slash-command block. Goose requires ABSOLUTE recipe paths there,
+        so its bytes differ on every machine.
+
+        `.goose/env.sh` is deliberately NOT here: it derives its directory from
+        `BASH_SOURCE` at source time rather than baking one in at generate time,
+        precisely so it survives being cloned elsewhere. Same problem, solved in the
+        file instead of in the manifest — and the difference is worth keeping visible.
+        """
+        return frozenset({".goose/slash-commands.yaml"})
+
     def scaffold_extras(self, project_root: Path) -> list[str]:
         """Emit a ready-to-merge `slash_commands:` block for the global goose config.
 

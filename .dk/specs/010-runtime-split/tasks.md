@@ -32,7 +32,7 @@ Dependency-ordered. `[P]` = safe in parallel with siblings.
 - [ ] T120 Measure per agent: does the CLI resolve a pointer to `.dk/commands/<name>.md` in print mode? Record the command used — `docs/tech/agents.md`
 - [ ] T121 [P] Record canonical and per-agent rendered size per command
 - [ ] T122 Apply T120: pointer render where supported, full copy where not
-- [ ] T123 [P] Manifest-track `scaffold_extras` outputs — `.goose/{slash-commands.yaml,env.sh}` and the status recipe. **Root cause of three symptoms**: orphan recipes register as live slash commands (`agents/goose.py:459`), `upgrade` cannot prune them, and it reports a spurious `added: 3` on every no-op run forever *(= 009 T081)*
+- [x] T123 [P] Manifest-track `scaffold_extras` outputs — `.goose/{slash-commands.yaml,env.sh}` and the status recipe. **Root cause of three symptoms**: orphan recipes register as live slash commands (`agents/goose.py:459`), `upgrade` cannot prune them, and it reports a spurious `added: 3` on every no-op run forever *(= 009 T081)*
 - [ ] T124 [P] `agents/goose.py:18,440,469` — `/dk.*` -> `/dk-*` *(= 009 T082)*
 - [ ] T125 Per-command size budget; overflow into `.dk/commands/reference/<name>/`
 - [ ] T126 [P] Test: every agent resolves every command in print mode after the change

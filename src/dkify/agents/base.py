@@ -230,6 +230,17 @@ class AgentIntegration(ABC):
         """Generate any extra files beyond commands and context. Returns relative paths created."""
         return []
 
+    def volatile_extras(self) -> frozenset[str]:
+        """Extras whose content is a function of the absolute checkout path.
+
+        Declared by the integration that WRITES them, because it is the only thing
+        that knows whether a path got baked in. `upgrade` records these in the
+        manifest but never hash-compares them: the hash differs per machine by
+        design, so comparing it would report a conflict on every fresh clone, on a
+        file nobody edited.
+        """
+        return frozenset()
+
     def mcp_config_path(self, project_root: Path) -> Path | None:
         """Where `scaffold_mcp` merges servers, or None when this agent has no MCP surface.
 

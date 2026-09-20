@@ -856,3 +856,110 @@ def test_an_unknown_command_is_reported_elsewhere_not_silently_rewritten(project
     runner.invoke(app, ["upgrade"])
 
     assert "dk.speciffy" in path.read_text(), "left for the check that explains it"
+
+
+# ---------- manifest-tracked scaffold_extras (010 T123 / 009 T081) ----------
+
+def _goose_project(tmp_path, templates, monkeypatch):
+    """A goose project, adopted, so the manifest describes the steady state."""
+    root = tmp_path / "goose-proj"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    assert runner.invoke(
+        app, ["init", "g", "--profile", "dev", "--ai", "goose", "--no-git"]
+    ).exit_code == 0
+    runner.invoke(app, ["upgrade", "--adopt"])
+    runner.invoke(app, ["upgrade"])          # settle: first tracked run records them
+    return root
+
+
+EXTRAS = (
+    ".goose/slash-commands.yaml",
+    ".goose/env.sh",
+    ".goose/recipes/dk-status.yaml",
+)
+
+
+def test_scaffold_extras_are_manifest_tracked(tmp_path, templates, monkeypatch):
+    """The root cause. Untracked, these were written every run and recorded nowhere."""
+    root = _goose_project(tmp_path, templates, monkeypatch)
+    entries = mf.load(root).entries
+    for rel in EXTRAS:
+        assert rel in entries, f"{rel} is written every upgrade and tracked nowhere"
+
+
+def test_a_no_op_upgrade_reports_nothing_added(tmp_path, templates, monkeypatch):
+    """Symptom 3, and the loudest one: `added: 3` on every no-op run forever.
+
+    A count that is always wrong is a count people stop reading.
+    """
+    root = _goose_project(tmp_path, templates, monkeypatch)
+
+    for _ in range(3):
+        result = runner.invoke(app, ["upgrade"])
+        assert result.exit_code == 0, result.output
+        assert "added:     0" in result.output, result.output
+
+
+def test_the_slash_command_block_is_volatile_and_the_env_script_is_not(tmp_path, templates, monkeypatch):
+    """Goose bakes ABSOLUTE recipe paths into the slash-command block, so its bytes
+    differ per machine and must never be hash-compared.
+
+    `.goose/env.sh` faces the same problem and solves it in the file — it derives its
+    directory from `BASH_SOURCE` at source time rather than baking one in — so it is
+    comparable like anything else. The difference is worth keeping visible.
+    """
+    root = _goose_project(tmp_path, templates, monkeypatch)
+    entries = mf.load(root).entries
+
+    assert entries[".goose/slash-commands.yaml"].volatile is True
+    assert entries[".goose/env.sh"].volatile is False
+
+
+def test_the_status_recipe_is_not_pruned_as_an_orphan(tmp_path, templates, monkeypatch):
+    """The interaction tracking creates, and the reason it needed a source marker.
+
+    `dk-status.yaml` lives under `.goose/recipes/`, which the orphan sweep covers,
+    and it is NEVER in the plan — it is written by `scaffold_extras`. Once tracked,
+    the sweep deleted it and `scaffold_extras` recreated it on the same run: churn
+    that also reported it as `added` forever.
+    """
+    root = _goose_project(tmp_path, templates, monkeypatch)
+    status = root / ".goose" / "recipes" / "dk-status.yaml"
+    assert status.is_file()
+
+    runner.invoke(app, ["upgrade"])
+
+    assert status.is_file(), "the status recipe survives the orphan sweep"
+    assert ".goose/recipes/dk-status.yaml" in mf.load(root).entries
+
+
+def test_a_real_orphan_recipe_is_still_pruned(tmp_path, templates, monkeypatch):
+    """The exemption must stay narrow, so this prunes a real one.
+
+    A recipe whose COMMAND left the profile is a plan artifact with a template
+    source, and must still be swept — otherwise the fix for the churn quietly
+    reintroduces symptom 2: orphan recipes `upgrade` cannot prune, which then
+    register as live slash commands because `scaffold_extras` globs that directory.
+    """
+    root = _goose_project(tmp_path, templates, monkeypatch)
+
+    # A recipe dkify wrote from the plan and no longer plans: exactly the shape of a
+    # command that dropped out of the profile.
+    orphan = root / ".goose" / "recipes" / "dk-gone.yaml"
+    orphan.write_text("# left behind by a command that is no longer in this profile\n")
+    m = mf.load(root)
+    mf.record(m, ".goose/recipes/dk-gone.yaml", mf.Entry(
+        sha256=mf.sha256_file(orphan),
+        cls="generated",
+        source="templates/commands/dk-gone.md",
+        owner="core",
+        agent="goose",
+    ))
+    mf.save(root, m, dkify_version="0.0.0-test")
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+
+    assert not orphan.exists(), "a plan artifact that left the plan is still pruned"
+    assert ".goose/recipes/dk-gone.yaml" not in mf.load(root).entries

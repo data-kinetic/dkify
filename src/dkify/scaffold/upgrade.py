@@ -141,6 +141,68 @@ def _ensure_mesh_block(config: dict) -> bool:
     return True
 
 
+def _record_extra(
+    m: mf.Manifest,
+    project_root: Path,
+    rel: str,
+    *,
+    agent: str,
+    volatile: bool,
+) -> str:
+    """Manifest-track one `scaffold_extras` output. Returns added|updated|skipped.
+
+    WHY THIS EXISTS (010 T123 / 009 T081). These files were written on every upgrade
+    and recorded nowhere, which produced three symptoms from one cause:
+
+      1. `upgrade` appended each one to `added` unconditionally, so a no-op run
+         reported `added: 3` forever. A count that is always wrong is a count people
+         stop reading, and it was the loudest thing in the output.
+      2. `reconcile_dropped` only reconciles entries the manifest knows, so these
+         could never be pruned — `.goose/recipes/dk-status.yaml` stays after the
+         recipe stops being generated, and `scaffold_extras` globs that directory to
+         build the slash-command block, so an orphan re-registers as a live command.
+      3. Nothing could tell a file the user had edited from one dkify wrote, because
+         there was no recorded hash to compare against.
+
+    Tracking them fixes all three, and the classification is what makes the count
+    honest: a file identical to what we last wrote is `skipped`, not `added`.
+
+    `volatile` entries are recorded and never hash-compared — see `volatile_extras`.
+    """
+    # BOTH IMPORTED LOCALLY, like every other use in this module. `mf` and
+    # `__version__` are not module-level names here, and assuming they were cost
+    # three separate NameErrors on the one code path that reaches this helper.
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+
+    path = project_root / rel
+    if not path.is_file():
+        return "skipped"
+
+    digest = mf.sha256_file(path)
+    previous = m.entries.get(rel)
+    if previous is None:
+        outcome = "added"
+    elif volatile or previous.sha256 == digest:
+        # A volatile file is "as we left it" by definition — its bytes are a function
+        # of where the checkout lives, so a difference says nothing about whether
+        # anybody touched it.
+        outcome = "skipped"
+    else:
+        outcome = "updated"
+
+    mf.record(m, rel, mf.Entry(
+        sha256=digest,
+        cls="generated",
+        source=f"{agent}:scaffold_extras",
+        owner="core",
+        agent=agent,
+        version=__version__,
+        volatile=volatile,
+    ))
+    return outcome
+
+
 def _ensure_distributor_block(config: dict, *, mode: str = "off") -> bool:
     """Add a `distributor:` block to the config if missing. Return True if changed.
 
@@ -409,6 +471,9 @@ def run_upgrade(
     templates_dir = _find_templates_dir()
     added: list[str] = []
     skipped: list[str] = []
+    #: `scaffold_extras` outputs whose recorded hash moved — reported separately from
+    #: the plan's own updates, which are derived from the refresh report much later.
+    extras_updated: list[str] = []
     blocked: list[str] = []  # things this run refused to do, each carrying its reason
 
     def _install_if_missing(dest: Path, src: Path, *, executable: bool = False) -> None:
@@ -651,8 +716,17 @@ def run_upgrade(
         # Claude is excluded: its extras are in the plan, where settings.json gets merge
         # handling. `scaffold_extras()` would clobber the user's entries.
         if agent_name != "claude" and not check_only:
-            for path in INTEGRATIONS[agent_name]().scaffold_extras(project_root):
-                added.append(path)
+            integration = INTEGRATIONS[agent_name]()
+            volatile = integration.volatile_extras()
+            for path in integration.scaffold_extras(project_root):
+                outcome = _record_extra(
+                    manifest_obj, project_root, path,
+                    agent=agent_name, volatile=path in volatile,
+                )
+                # Its OWN accumulator: `updated` is not bound until the plan report is
+                # built, hundreds of lines below, and reaching for it here is a
+                # NameError that only fires on the agent path that reaches this loop.
+                {"added": added, "updated": extras_updated, "skipped": skipped}[outcome].append(path)
 
     # dkify's own MCP server, for a project that predates it. Merge-aware and idempotent,
     # so this is a no-op on every run after the first — and skipped under `--check`, which
