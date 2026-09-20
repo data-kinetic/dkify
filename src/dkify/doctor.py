@@ -61,6 +61,7 @@ from typing import Literal
 import typer
 import yaml
 from rich.console import Console
+from dkify.config import read_config
 
 console = Console()
 
@@ -214,8 +215,13 @@ def collect(project_root: Path) -> list[Finding]:
     from dkify.services import read_state
 
     findings: list[Finding] = []
-    config_path = project_root / ".dk" / "config.yaml"
-    config = yaml.safe_load(config_path.read_text()) or {} if config_path.exists() else {}
+    # T027. Lenient on purpose, and now deliberately so: this used to let a
+    # malformed `.dk/config.yaml` raise straight out of `collect()`, so the one
+    # command whose job is to diagnose a broken checkout died on the file it was
+    # asked to diagnose. It now proceeds with `{}`; reporting the bad file is
+    # the registry-generated check's job (T032, DK006).
+    config_path = project_root / ".dk" / "config.yaml"   # still probed at :276 and :319
+    config = read_config(project_root)
     project_name = config.get("name", project_root.name)
     agents = config.get("ai") or ["claude"]
     if isinstance(agents, str):

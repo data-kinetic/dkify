@@ -100,11 +100,27 @@ def _config_path(project_root: Optional[Path] = None) -> Path:
     return (project_root or Path.cwd()) / ".dk" / "config.yaml"
 
 
-def _read_project_config(project_root: Optional[Path] = None) -> dict:
-    path = _config_path(project_root)
-    if not path.exists():
+def _registered(rel: str, project_root: Path) -> dict:
+    """One registered `.dk` config file, through the registry (T023).
+
+    Returns `{}` for a file that will not parse, matching what the three call
+    sites did with `_yaml.safe_load(...) or {}` — these are read to *report* on
+    a project's model and price configuration, and the report is more useful
+    than a traceback.
+    """
+    from dkify.config import ConfigError, load as config_load
+
+    try:
+        return config_load(rel, project_root).data or {}
+    except ConfigError:
         return {}
-    return yaml.safe_load(path.read_text()) or {}
+
+
+def _read_project_config(project_root: Optional[Path] = None) -> dict:
+    """T027: one reader. Same contract — absent or unparseable is `{}`."""
+    from dkify.config import read_config
+
+    return read_config(project_root or Path.cwd())
 
 
 def _write_project_config(config: dict, project_root: Optional[Path] = None) -> None:
@@ -1144,14 +1160,14 @@ def cmd_drift(
 
     configured: dict[str, str] = {}
     if dist_path.is_file():
-        models = (_yaml.safe_load(dist_path.read_text()) or {}).get("models") or {}
+        models = (_registered(".dk/distributor.yaml", project_root) or {}).get("models") or {}
         configured.update({
             alias: body["id"] for alias, body in models.items()
             if isinstance(body, dict) and body.get("provider") == "openrouter" and body.get("id")
         })
     # Agent aliases reach OpenRouter too, through a goose provider/model mapping.
     if models_path.is_file():
-        agent_models = (_yaml.safe_load(models_path.read_text()) or {}).get("models") or {}
+        agent_models = (_registered(".dk/models.yaml", project_root) or {}).get("models") or {}
         for alias, body in agent_models.items():
             goose = (body or {}).get("goose")
             if isinstance(goose, dict) and goose.get("provider") == "openrouter" and goose.get("model"):
@@ -1162,7 +1178,10 @@ def cmd_drift(
         raise typer.Exit(0)
 
     prices_file = prices_path(project_root)
-    prices = _yaml.safe_load(prices_file.read_text()) if prices_file and prices_file.is_file() else {}
+    # Found by reading, not by the gate: `prices_path()` returns the path, and a
+    # path a function returns is one the scan cannot follow. Noted in the gate's
+    # own docstring as a known limit rather than left as a silent gap.
+    prices = _registered(".dk/prices.yaml", project_root) if prices_file and prices_file.is_file() else {}
     prices = {k: v for k, v in (prices or {}).items() if isinstance(v, dict) and k != "_meta"}
 
     try:

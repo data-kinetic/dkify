@@ -32,6 +32,8 @@ from pathlib import Path
 
 import yaml
 
+from dkify.config import ConfigError, load as config_load
+
 from dkify import __version__
 
 MODELS_REL = ".dk/models.yaml"
@@ -143,15 +145,30 @@ class GooseProvider:
 
 
 def load_models(project_root: Path | None = None) -> dict[str, dict]:
-    """The project's alias map, or the shipped defaults when it has none."""
+    """The project's alias map, or the shipped defaults when it has none.
+
+    T025 MIGRATES THE READ AND NOT THE TYPING, for a sharper reason than
+    `tags.yaml`'s.
+
+    This loader falls back to `DEFAULT_MODELS` when the file will not parse.
+    Combine that with `additionalProperties: false` and a single misspelled key
+    stops being ignored and starts discarding the project's *entire* alias map
+    in silence — every `[model:...]` marker in every tasks.md resolving to a
+    shipped default instead of what the project chose. Strictly worse than
+    today, where the typo is ignored and the real rows still apply.
+
+    Typing it therefore needs the fallback to change too, and that is a
+    behaviour decision about a hot path (`resolve()` runs for every dispatched
+    task), not a loader migration. Recorded at the registry entry.
+    """
     if project_root is None:
         return dict(DEFAULT_MODELS)
     path = Path(project_root) / MODELS_REL
     if not path.exists():
         return dict(DEFAULT_MODELS)
     try:
-        data = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError:
+        data = config_load(MODELS_REL, project_root).data
+    except ConfigError:
         return dict(DEFAULT_MODELS)
     models = data.get("models")
     return models if isinstance(models, dict) and models else dict(DEFAULT_MODELS)
@@ -203,8 +220,8 @@ def ensure_model_aliases(project_root: Path) -> list[str]:
     if not path.is_file():
         return []
     try:
-        data = yaml.safe_load(path.read_text())
-    except yaml.YAMLError:
+        data = config_load(MODELS_REL, project_root).data
+    except ConfigError:
         return []  # a file we cannot parse is a doctor finding, not ours to rewrite
     if not isinstance(data, dict) or not isinstance(data.get("models"), dict):
         return []

@@ -29,9 +29,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Literal
 
-import yaml
 
-from dkify.config.types import CommandId, Context as ConfigContext, FieldError, Where
+from dkify.config import ConfigError, load as config_load
+from dkify.config.types import Context as ConfigContext
 from dkify.ledger import Ledger, Run, TokenUsage, make_run_id, utc_now
 from dkify.pipeline import gitops
 from dkify.pipeline.clarification import autonomous_body, detail, feature_file, project_memory, unresolved
@@ -126,73 +126,68 @@ class PhaseOutcome:
     model: str = ""
 
 
-def _command_id(value, index: int, ctx: ConfigContext) -> str:
-    """`phases[i].command` is a `command-id`, not a string (D102, FR-006).
-
-    This is the one line the 2026-09-19 break needed and did not have. The value
-    used to be stored verbatim, so a pre-2.5.1 `dk.specify` survived the loader
-    intact and then failed every downstream `== "dk-specify"` comparison in
-    silence — `:358` handed specify `feature or ""` instead of the brief.
-
-    Phase 1 types the field; Phase 2 (T020) moves the whole file read onto
-    `dkify.config.resolve.load`. Doing the field first is deliberate: it is what
-    makes the reproduction go green, and it does not require deciding what a
-    missing key means in thirty-one other loaders on the same day.
-
-    `FieldError` is translated to `PipelineError` so this function keeps the
-    contract `load_pipeline` already had with its callers.
-    """
-    where = Where(PIPELINE_REL, f"phases[{index}].command")
-    try:
-        return CommandId().coerce(value, where, ctx)
-    except FieldError as exc:
-        raise PipelineError(str(exc)) from exc
-
-
 def load_pipeline(project_root: Path) -> Pipeline:
+    """The declared pipeline, validated by the registry (T020).
+
+    Everything this used to do by hand — parse the file, check `phases` is a
+    non-empty list, reject an `on_fail` outside the three it understands, coerce
+    `max_retries` with `int()` — `AUTO_SCHEMA` now declares. So this function is
+    a read plus a shape change, and the validation lives in one place where
+    `dkify config validate` and the `doctor` check (T032) see the same rules
+    rather than each reimplementing them.
+
+    WHAT CHANGED FOR A CALLER, precisely (plan risk 2 asks for this per loader):
+
+    * A key `auto.yaml` does not declare is now an **error** rather than being
+      ignored (D104). That is the point of the migration; it is also the only
+      way a user-visible behaviour changes here.
+    * A value of the wrong *type* is an error rather than being coerced. The old
+      `int(entry.get("max_retries", 0))` accepted `"2"` and `2.9`; the schema
+      does not. Nothing in the scaffold or the tests wrote either.
+    * Defaults are unchanged and now stated once, in `AUTO_SCHEMA`, instead of
+      being spread across seven `.get()` calls.
+    * Error messages gained the key path (`phases[0].command`) and, where the
+      file is on disk, its line.
+
+    `PipelineError` is still what escapes, because that is what every caller
+    catches and what `auto_cli` turns into an exit code.
+    """
     path = Path(project_root) / PIPELINE_REL
     if not path.exists():
+        # Checked here rather than left to the schema's `phases` being required:
+        # "the file is missing, here is what writes it" is a better answer than
+        # "phases is required and absent" for the one case that is not a typo.
         raise PipelineError(
             f"{PIPELINE_REL} is missing. It is written by `dkify init`/`upgrade`."
         )
-    try:
-        data = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError as exc:
-        raise PipelineError(f"{PIPELINE_REL}: {exc}") from exc
-
-    raw = data.get("phases")
-    if not isinstance(raw, list) or not raw:
-        raise PipelineError(f"{PIPELINE_REL}: declares no phases")
 
     ctx = ConfigContext(project_root=Path(project_root))
-    phases = []
-    for i, entry in enumerate(raw):
-        if not isinstance(entry, dict) or not entry.get("command"):
-            raise PipelineError(f"{PIPELINE_REL}: phases[{i}] has no command")
-        on_fail = str(entry.get("on_fail", "abort"))
-        if on_fail not in ("abort", "continue", "retry"):
-            raise PipelineError(
-                f"{PIPELINE_REL}: phases[{i}].on_fail is {on_fail!r}; "
-                f"valid: abort, continue, retry"
-            )
-        phases.append(Phase(
-            command=_command_id(entry["command"], i, ctx),
-            on_fail=on_fail,  # type: ignore[arg-type]
-            max_retries=int(entry.get("max_retries", 0)),
-            guard=entry.get("guard"),
-            idempotent=bool(entry.get("idempotent", True)),
-            arguments=str(entry.get("arguments", "")),
-            loop_until=entry.get("loop_until"),
-            max_loops=int(entry.get("max_loops", 1)),
-        ))
-    for note in ctx.deprecations:
+    try:
+        document = config_load(PIPELINE_REL, project_root, ctx=ctx)
+    except ConfigError as exc:
+        raise PipelineError(str(exc)) from exc
+
+    phases = [
+        Phase(
+            command=entry["command"],
+            on_fail=entry["on_fail"],  # type: ignore[arg-type]
+            max_retries=entry["max_retries"],
+            guard=entry["guard"],
+            idempotent=entry["idempotent"],
+            arguments=entry["arguments"],
+            loop_until=entry["loop_until"],
+            max_loops=entry["max_loops"],
+        )
+        for entry in document.data["phases"]
+    ]
+    for note in document.deprecations:
         # FR-006. Structured on the Pipeline for `doctor` to report (T032); also
         # emitted so a developer running the loader directly sees it now.
         warnings.warn(note.message, DeprecationWarning, stacklevel=2)
     return Pipeline(
-        version=int(data.get("version", 1)),
+        version=document.data["version"],
         phases=phases,
-        deprecations=list(ctx.deprecations),
+        deprecations=list(document.deprecations),
     )
 
 

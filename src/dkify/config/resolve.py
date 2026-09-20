@@ -124,11 +124,22 @@ def line_of(text: str, key: str) -> int | None:
 
 
 def _parse(path: Path) -> dict:
+    """Read and decode one config file, or raise `ConfigError` naming it.
+
+    A file that will not parse is a `ConfigError` like any other problem with
+    it, not a raw `yaml.YAMLError` or `json.JSONDecodeError`. Letting the
+    decoder's own exception escape would put the burden on all thirty-one
+    migrating callers to wrap it — and the one thing every one of them wants
+    from that exception, the path, is exactly what it does not carry.
+    """
     text = path.read_text()
-    if path.suffix == ".json":
-        data = json.loads(text) if text.strip() else {}
-    else:
-        data = yaml.safe_load(text) or {}
+    try:
+        if path.suffix == ".json":
+            data = json.loads(text) if text.strip() else {}
+        else:
+            data = yaml.safe_load(text) or {}
+    except (yaml.YAMLError, json.JSONDecodeError) as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
     if not isinstance(data, dict):
         raise ConfigError(f"{path} is not a mapping")
     return data

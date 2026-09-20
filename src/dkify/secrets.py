@@ -49,22 +49,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
 
+from dkify.config import ConfigError, load as config_load
 from dkify.scaffold.env import read_env_local
 
 SCHEMA = "dk.secrets.v1"
 SECRETS_REL = ".dk/secrets.yaml"
 
-TOP_LEVEL = {"schema", "store", "secrets"}
-REQUIRED = ("schema", "secrets")
-STORE_KEYS = {"provider", "workspace", "project", "config"}
-SECRET_KEYS = {"name", "secret", "why", "consumers", "required", "targets"}
 
-#: Doppler is the only provider wired today. The field exists so the manifest names its
-#: store rather than assuming one, and so a second provider is a new branch here instead of
-#: a rewrite of every caller.
-PROVIDERS = {"doppler"}
 
 #: `data-kinetic`. `~/Code/doppler-clean-up/DK_MASTER_RECOMMENDATIONS.md` designates it the
 #: legacy workspace, to be frozen and renamed `zzz-archived-*`; `DK-Master`
@@ -83,7 +75,6 @@ _NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 #: with `targets: [deploy]` is rendered for a deploy target and skipped for `.env.local`.
 LOCAL = "local"
 DEPLOY = "deploy"
-TARGETS = {LOCAL, DEPLOY}
 
 # Provenance, in the order `_raw` consults the sources. `store` means the value is in the
 # backing store but is not bound in this process — sync would place it.
@@ -180,7 +171,35 @@ def exists(project_root: Path) -> bool:
 
 
 def load(project_root: Path) -> Manifest:
-    """Parse and validate `.dk/secrets.yaml`. Raises `SecretsError` with a usable message."""
+    """Parse and validate `.dk/secrets.yaml`. Raises `SecretsError` with a usable message.
+
+    T026: the shape, the unknown-key rejection and the per-field types are
+    `SECRETS_SCHEMA`'s now. The module docstring's "WHY THE VALIDATOR IS
+    HAND-ROLLED" argument still holds and is now met centrally — `Mapping`
+    rejects an unknown key *and names the nearest valid one*, which was the
+    whole point of not taking `jsonschema`.
+
+    Three rules stay here because they are not per-field facts:
+
+      * `schema` must equal `SCHEMA` exactly. A version marker compared against
+        one id is not an enum over a closed set — an older id has to read as
+        "wrong version", with that message, not as "not one of".
+      * a name must be UPPER_SNAKE. A regex constraint on one field in one file
+        does not yet justify a `pattern` on the `str` type; when a second file
+        needs one, that is when it earns its place (Constitution: no
+        speculative layer).
+      * `targets` may not be empty. The schema declares the members; only a
+        hand-written message can say what to do about an empty list.
+      * a name may not be declared twice. Two rows for one name means two
+        answers to "is this a secret" and to "who reads it", which is a property
+        of the list rather than of any row in it.
+
+    WHAT CHANGED FOR A CALLER: nothing a correct file would notice. This loader
+    already rejected unknown keys, already required `schema` and `secrets`, and
+    already defaulted every optional field the same way. What it gains is the
+    key path and line in the message, and `store.provider` being checked against
+    its declared set by the same machinery as everything else.
+    """
     path = secrets_path(project_root)
     if not path.is_file():
         raise SecretsError(
@@ -188,58 +207,40 @@ def load(project_root: Path) -> Manifest:
             f"packs' declared env vars and whatever is already bound in .env.local."
         )
     try:
-        raw = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError as exc:
-        raise SecretsError(f"{SECRETS_REL} is not valid YAML: {exc}") from exc
-    if not isinstance(raw, dict):
-        raise SecretsError(f"{SECRETS_REL} must be a mapping, not {type(raw).__name__}")
+        data = config_load(SECRETS_REL, project_root).data
+    except ConfigError as exc:
+        raise SecretsError(str(exc)) from exc
 
-    _reject_unknown(raw, TOP_LEVEL, SECRETS_REL)
-    for key in REQUIRED:
-        if key not in raw:
-            raise SecretsError(f"{SECRETS_REL}: missing required key `{key}`")
-    if raw["schema"] != SCHEMA:
+    if data["schema"] != SCHEMA:
         raise SecretsError(
-            f"{SECRETS_REL}: schema is {raw['schema']!r}, expected {SCHEMA!r}"
+            f"{SECRETS_REL}: schema is {data['schema']!r}, expected {SCHEMA!r}"
         )
 
-    store = _store(raw.get("store") or {})
-    bindings = _bindings(raw["secrets"])
+    store = _store(data["store"] or {})
+    bindings = _bindings(data["secrets"])
     declared = {b.name for b in bindings}
     bound = read_env_local(project_root)
     undeclared = tuple(sorted(n for n, v in bound.items() if v and n not in declared))
     return Manifest(path=path, store=store, bindings=bindings, undeclared=undeclared)
 
 
-def _store(raw: Any) -> Store:
-    if not isinstance(raw, dict):
-        raise SecretsError(f"{SECRETS_REL}: `store` must be a mapping")
-    _reject_unknown(raw, STORE_KEYS, f"{SECRETS_REL}: store")
-    provider = str(raw.get("provider") or "doppler")
-    if provider not in PROVIDERS:
-        raise SecretsError(
-            f"{SECRETS_REL}: store.provider {provider!r} is not one of "
-            f"{', '.join(sorted(PROVIDERS))}"
-        )
+def _store(raw: dict) -> Store:
+    """Shape and provider are `SECRETS_SCHEMA`'s; this is the projection."""
     return Store(
-        provider=provider,
-        workspace=str(raw.get("workspace") or ""),
-        project=str(raw.get("project") or ""),
-        config=str(raw.get("config") or ""),
+        provider=raw.get("provider") or "doppler",
+        workspace=raw.get("workspace") or "",
+        project=raw.get("project") or "",
+        config=raw.get("config") or "",
     )
 
 
-def _bindings(raw: Any) -> tuple[Binding, ...]:
-    if not isinstance(raw, list):
-        raise SecretsError(f"{SECRETS_REL}: `secrets` must be a list of mappings")
+def _bindings(raw: list) -> tuple[Binding, ...]:
+    """Project schema-validated rows, enforcing the two list-level rules."""
     out: list[Binding] = []
     seen: set[str] = set()
     for i, row in enumerate(raw):
         where = f"{SECRETS_REL}: secrets[{i}]"
-        if not isinstance(row, dict):
-            raise SecretsError(f"{where} must be a mapping, not {type(row).__name__}")
-        _reject_unknown(row, SECRET_KEYS, where)
-        name = str(row.get("name") or "")
+        name = row["name"]
         if not _NAME_RE.match(name):
             raise SecretsError(
                 f"{where}: name {name!r} must be an UPPER_SNAKE environment variable name"
@@ -249,17 +250,7 @@ def _bindings(raw: Any) -> tuple[Binding, ...]:
             # reads it". Refusing is cheaper than picking one.
             raise SecretsError(f"{where}: {name} is declared twice")
         seen.add(name)
-        consumers = row.get("consumers") or []
-        if not isinstance(consumers, list) or not all(isinstance(c, str) for c in consumers):
-            raise SecretsError(f"{where}: consumers must be a list of pack slugs")
-        targets = row.get("targets")
-        if targets is None:
-            targets = sorted(TARGETS)
-        if not isinstance(targets, list) or not set(targets) <= TARGETS:
-            raise SecretsError(
-                f"{where}: targets must be a list drawn from {sorted(TARGETS)}"
-            )
-        if not targets:
+        if not row["targets"]:
             raise SecretsError(
                 f"{where}: targets is empty — a credential bound nowhere is a row that "
                 f"cannot be acted on. Delete it, or name where it belongs."
@@ -267,31 +258,14 @@ def _bindings(raw: Any) -> tuple[Binding, ...]:
         out.append(
             Binding(
                 name=name,
-                secret=bool(row.get("secret", True)),
-                why=str(row.get("why") or ""),
-                consumers=tuple(consumers),
-                required=bool(row.get("required", True)),
-                targets=tuple(sorted(targets)),
+                secret=row["secret"],
+                why=row["why"],
+                consumers=tuple(row["consumers"]),
+                required=row["required"],
+                targets=tuple(sorted(row["targets"])),
             )
         )
     return tuple(out)
-
-
-def _reject_unknown(raw: dict, allowed: set[str], where: str) -> None:
-    """`additionalProperties: false`, with the nearest valid key named.
-
-    A misspelling has to be louder than a silence — `packs/validate.py` exists because
-    `require:` for `requires:` installed cleanly and dropped every declaration in it.
-    """
-    for key in raw:
-        if key in allowed:
-            continue
-        near = difflib.get_close_matches(str(key), sorted(allowed), n=1, cutoff=0.6)
-        hint = f" — did you mean `{near[0]}`?" if near else ""
-        raise SecretsError(f"{where}: unknown key `{key}`{hint}")
-
-
-# -- resolving ---------------------------------------------------------------------------
 
 
 def resolve(

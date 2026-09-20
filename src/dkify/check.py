@@ -11,6 +11,7 @@ from rich.table import Table
 from dkify.agents import INTEGRATIONS
 from dkify.scaffold.init import _find_templates_dir
 from dkify.agents.base import SHARED_SKILLS
+from dkify.config import read_config, resolve_profile
 
 console = Console()
 
@@ -70,7 +71,8 @@ def _print_updates_report(project_root: Path) -> None:
         return
 
     templates_dir = _find_templates_dir()
-    config = yaml.safe_load((project_root / ".dk" / "config.yaml").read_text())
+    # T027: strict — a config that will not parse is a finding, not a default.
+    config = read_config(project_root, strict=True)
     _profile, _overrides = resolve_profile(config)
     ai = config.get("ai", [])
     if isinstance(ai, str):

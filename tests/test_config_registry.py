@@ -64,12 +64,10 @@ def test_an_unregistered_path_raises_rather_than_returning_none():
 #: per-loader question and belongs with the loader. Shrink this list; never
 #: extend it without a task that removes the entry again.
 UNTYPED = {
-    ".dk/gates.yaml",
     ".dk/models.yaml",
     ".dk/tags.yaml",
     ".dk/routing.yaml",
     ".dk/prices.yaml",
-    ".dk/secrets.yaml",
     ".dk/distributor.yaml",
     ".dk/extensions.yml",
     ".dk/plane-bindings.yaml",

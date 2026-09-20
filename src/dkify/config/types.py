@@ -201,12 +201,29 @@ class Str(FieldType):
 
 
 class Int(FieldType):
+    """An integer, optionally bounded.
+
+    The bounds are part of the declaration rather than a check the owner module
+    runs afterwards, because a bound that lives in the reader is a bound
+    `dkify config validate` and `doctor` cannot see — which is the split this
+    feature exists to close. `reviewer.timeout_s` is the worked example: its
+    1..1800 range was enforced in `pipeline/reviewer.py` and nowhere else.
+    """
+
     name = "int"
+
+    def __init__(self, minimum: int | None = None, maximum: int | None = None):
+        self.minimum = minimum
+        self.maximum = maximum
 
     def coerce(self, value, where, ctx):
         # `bool` is an `int` in Python and almost never what a config meant.
         if isinstance(value, bool) or not isinstance(value, int):
             raise FieldError(where, f"expected an integer, got {type(value).__name__}")
+        if self.minimum is not None and value < self.minimum:
+            raise FieldError(where, f"must be at least {self.minimum}, got {value}")
+        if self.maximum is not None and value > self.maximum:
+            raise FieldError(where, f"must be at most {self.maximum}, got {value}")
         return value
 
 

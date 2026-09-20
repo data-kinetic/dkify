@@ -21,8 +21,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
-
+from dkify.config import ConfigError, load as config_load
 from dkify.ledger.schema import GateResult
 
 GATES_REL = ".dk/gates.yaml"
@@ -49,35 +48,33 @@ def load_gates(project_root: Path) -> list[GateSpec]:
     No gates is a legitimate state — a fresh scaffold has not chosen its toolchain yet —
     and it is reported rather than defaulted. Inventing `pytest -x -q` for a Go project
     would produce a gate that fails for the wrong reason on every task.
+
+    T021: the shape, the types and the positive-timeout rule are `GATES_SCHEMA`'s now.
+    What stays here is the one rule a per-field schema cannot state — names must be
+    unique, which is a property of the list rather than of any row in it.
+
+    WHAT CHANGED FOR A CALLER: an undeclared key under `gates:` is now an error rather
+    than ignored (D104), and `must_exit`/`timeout_s` must be integers rather than
+    anything `int()` would swallow. Defaults, the empty-file case and `GateConfigError`
+    are unchanged.
     """
-    path = Path(project_root) / GATES_REL
-    if not path.exists():
-        return []
     try:
-        data = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError as exc:
-        raise GateConfigError("Invalid YAML in .dk/gates.yaml; no task dispatched") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("gates") or [], list):
-        raise GateConfigError("gates must be a list in .dk/gates.yaml")
-    out = []
-    for row in data.get("gates") or []:
-        if not isinstance(row, dict) or not row.get("name") or not row.get("command"):
-            raise GateConfigError("Each gate needs a name and command")
-        if row["name"] in {g.name for g in out}:
+        document = config_load(GATES_REL, project_root)
+    except ConfigError as exc:
+        raise GateConfigError(f"{exc}; no task dispatched") from exc
+
+    out: list[GateSpec] = []
+    seen: set[str] = set()
+    for row in document.data["gates"]:
+        if row["name"] in seen:
             raise GateConfigError("Gate names must be unique")
-        try:
-            gate = GateSpec(
-                name=str(row["name"]), command=str(row["command"]),
-                must_exit=int(row.get("must_exit", 0)), timeout_s=int(row.get("timeout_s", 120)),
-                min_tests=(int(row["min_tests"]) if row.get("min_tests") is not None else None),
-                max_skips=(int(row["max_skips"]) if row.get("max_skips") is not None else None),
-                forbid_output=tuple(str(value) for value in row.get("forbid_output") or ()),
-            )
-        except (ValueError, TypeError) as exc:
-            raise GateConfigError("Gate exit code and timeout must be integers") from exc
-        if gate.timeout_s <= 0:
-            raise GateConfigError("Gate timeout must be positive")
-        out.append(gate)
+        seen.add(row["name"])
+        out.append(GateSpec(
+            name=row["name"], command=row["command"],
+            must_exit=row["must_exit"], timeout_s=row["timeout_s"],
+            min_tests=row["min_tests"], max_skips=row["max_skips"],
+            forbid_output=tuple(row["forbid_output"]),
+        ))
     return out
 
 

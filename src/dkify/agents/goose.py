@@ -231,14 +231,15 @@ def resolve_goose_selection(alias, project_root):
     else:
         chosen = None
         if project_root:
-            path = Path(project_root) / ".dk/config.yaml"
+            # T027: strict, because this caller hand-rolled its own parse
+            # precisely to keep "cannot read it" distinct from "it says nothing".
+            from dkify.config import ConfigError, read_config
+
             try:
-                data = yaml.safe_load(path.read_text()) if path.exists() else {}
-            except (OSError, yaml.YAMLError) as exc:
+                data = read_config(Path(project_root), strict=True)
+            except (OSError, ConfigError) as exc:
                 raise UnsupportedInvocation("Cannot read .dk/config.yaml Goose settings") from exc
-            if data is not None and not isinstance(data, dict):
-                raise UnsupportedInvocation(".dk/config.yaml must be a mapping")
-            defaults = (data or {}).get("goose", {})
+            defaults = data.get("goose", {})
             if defaults and not isinstance(defaults, dict):
                 raise UnsupportedInvocation("goose settings must be a mapping")
             if isinstance(defaults, dict) and (defaults.get("model") or defaults.get("provider")):

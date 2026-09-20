@@ -8,6 +8,8 @@ from pathlib import Path
 
 import yaml
 
+from dkify.config import read_config
+
 from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, InvocationSpec, Tier
 from typing import ClassVar
 
@@ -39,10 +41,9 @@ def _build_claude_settings(project_root: Path) -> dict:
     settings = copy.deepcopy(CLAUDE_SETTINGS)
     config_path = project_root / ".dk" / "config.yaml"
     if config_path.exists():
-        try:
-            cfg = yaml.safe_load(config_path.read_text()) or {}
-        except yaml.YAMLError:
-            cfg = {}
+        # T027. Same contract as the hand-rolled parse it replaces: unparseable
+        # is `{}`, because a broken config must not stop a session hook.
+        cfg = read_config(project_root)
         mesh_cfg = cfg.get("mesh") or {}
         if mesh_cfg.get("session_start_hook"):
             settings.setdefault("hooks", {}).setdefault("SessionStart", []).append(

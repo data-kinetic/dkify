@@ -224,6 +224,76 @@ CONFIG_SCHEMA = Mapping({
     "store": Field(Opaque(), default=None),
 })
 
+#: `.dk/gates.yaml`. Two modules read this file and neither knew about the
+#: other: `pipeline/gates.py` parses `gates:`, `pipeline/reviewer.py` parses
+#: `reviewer:`, each with its own `yaml.safe_load` and its own idea of what a
+#: missing key means. That is the disease in miniature, so the schema covers
+#: both keys rather than whichever one the migrating tranche happened to touch.
+_GATE = Mapping({
+    "name": Field(Str(), required=True),
+    "command": Field(Str(), required=True),
+    "must_exit": Field(Int(), default=0),
+    # Positive by declaration. `load_gates` enforced this by hand afterwards.
+    "timeout_s": Field(Int(minimum=1), default=120),
+    "min_tests": Field(Int(minimum=0), default=None),
+    "max_skips": Field(Int(minimum=0), default=None),
+    "forbid_output": Field(Sequence(Str()), default=()),
+})
+
+_REVIEWER = Mapping({
+    # Not an `enum`: this is a consent marker compared against one exact
+    # schema id, and a project pinning an older one must read as "not
+    # consented" rather than as a validation error.
+    "schema": Field(Str(), default=None),
+    "enabled": Field(Bool(), default=False),
+    "allow_self_review": Field(Bool(), default=False),
+    # The 1..1800 range lived in `pipeline/reviewer.py` and nowhere else.
+    "timeout_s": Field(Int(minimum=1, maximum=1800), default=300),
+    "agent": Field(AgentId(), default=None),
+})
+
+GATES_SCHEMA = Mapping({
+    "gates": Field(Sequence(_GATE), default=[]),
+    "reviewer": Field(_REVIEWER, default=None),
+})
+
+#: `.dk/secrets.yaml` — `dk.secrets.v1`. It holds *declarations*, never values
+#: ("Names and reasons only — never a value", `secrets.py:Binding`), which is
+#: what makes it safe to read through the generic resolver at all.
+#:
+#: `secrets.py`'s docstring argued the validator had to be hand-rolled because
+#: `additionalProperties: false` *with the nearest valid key named* is the whole
+#: value of checking a file this small, and a generic validator's "Additional
+#: properties are not allowed" tells you what is wrong and not what to write
+#: instead. That argument is why `Mapping` suggests a closest match; the
+#: requirement is met centrally now rather than once per file.
+_SECRET_ROW = Mapping({
+    "name": Field(Str(), required=True),
+    "secret": Field(Bool(), default=True),
+    "why": Field(Str(), default=""),
+    "consumers": Field(Sequence(Str()), default=[]),
+    "required": Field(Bool(), default=True),
+    # Deliberately no `min_length`: "a credential bound nowhere is a row that
+    # cannot be acted on — delete it, or name where it belongs" is advice the
+    # generic "needs at least 1 entry" cannot carry, so `secrets.py` keeps that
+    # check and its message.
+    "targets": Field(Sequence(Enum(("deploy", "local"))), default=["deploy", "local"]),
+})
+
+SECRETS_SCHEMA = Mapping({
+    "schema": Field(Str(), required=True),
+    "store": Field(Mapping({
+        "provider": Field(Enum(("doppler",)), default="doppler"),
+        # Not decoration: one project name exists in two Doppler workspaces, so
+        # an unqualified `project:` is ambiguous for exactly the project the
+        # consolidation is named after (secrets.py:Store).
+        "workspace": Field(Str(), default=""),
+        "project": Field(Str(), default=""),
+        "config": Field(Str(), default=""),
+    }), default=None),
+    "secrets": Field(Sequence(_SECRET_ROW), required=True),
+})
+
 #: `~/.dk/namespace.yaml` — the machine-scoped exemplar, and the file whose
 #: version gate this phase fixes. `orgs` is keyed by org name and `projects` by
 #: project name, so the *keys* are the data: `additional`/`values` rather than a
@@ -261,13 +331,44 @@ REGISTRY: tuple[ConfigFile, ...] = (
         seeded=True,
         note="the 2026-09-19 break happened here; `command` is a command-id",
     ),
+    ConfigFile(
+        rel=".dk/gates.yaml",
+        owner="dkify.pipeline.gates",
+        schema=GATES_SCHEMA,
+        seeded=True,
+        note="read by two modules — pipeline/gates.py for `gates:`, "
+             "pipeline/reviewer.py for `reviewer:`",
+    ),
     # --- project scope, registered but not yet typed (Phase 2 owns these) ---
-    ConfigFile(".dk/gates.yaml", "dkify.pipeline.gates", seeded=True),
-    ConfigFile(".dk/models.yaml", "dkify.agents.models", seeded=True),
-    ConfigFile(".dk/tags.yaml", "dkify.tags.model", seeded=True),
+    ConfigFile(
+        rel=".dk/models.yaml", owner="dkify.agents.models", seeded=True,
+        note="READ through the registry, deliberately NOT typed. `load_models` "
+             "falls back to DEFAULT_MODELS when the file will not parse; with "
+             "additionalProperties:false a single misspelled key would stop being "
+             "ignored and start discarding the project's ENTIRE alias map in "
+             "silence — every [model:...] marker resolving to a shipped default. "
+             "Typing it needs that fallback to change, which is a behaviour "
+             "decision about a hot path, not a migration.",
+    ),
+    ConfigFile(
+        rel=".dk/tags.yaml", owner="dkify.tags.model", seeded=True,
+        note="READ through the registry, deliberately NOT typed. `tags/model.py"
+             ":validate` is error-COLLECTING — a malformed tag is dropped and the "
+             "rest of the file is honoured, because a broken tag must not make the "
+             "CLI unusable. `coerce()` is fail-fast, so a schema here would turn one "
+             "mistyped budget into every tag in the project disappearing. Typing it "
+             "needs a collecting mode on the resolver — a design decision, not a "
+             "migration. Phase 4 (T041) already owns a tags.yaml question.",
+    ),
     ConfigFile(".dk/routing.yaml", "dkify.routing"),
     ConfigFile(".dk/prices.yaml", "dkify.distributor", seeded=True),
-    ConfigFile(".dk/secrets.yaml", "dkify.secrets"),
+    ConfigFile(
+        rel=".dk/secrets.yaml",
+        owner="dkify.secrets",
+        schema=SECRETS_SCHEMA,
+        note="declarations only — never a credential value; see SECRET_RELS for "
+             "why it is still not rendered",
+    ),
     ConfigFile(".dk/distributor.yaml", "dkify.distributor", seeded=True),
     ConfigFile(
         ".dk/extensions.yml", "dkify.check", seeded=True,
