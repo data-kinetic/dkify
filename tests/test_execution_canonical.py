@@ -241,3 +241,103 @@ def test_every_admissible_command_actually_validates(execution_project):  # noqa
             validate(request)
         except ValueError as exc:
             assert "command" not in str(exc).lower(), f"{name}: {exc}"
+
+
+# ---------- T115/T116: admission refuses before a job exists, and stays narrow ----------
+
+
+def _store(tmp_path, monkeypatch):
+    """An ExecutionStore that admits but never actually runs anything."""
+    from dkify.execution import server
+
+    monkeypatch.setattr(server.ExecutionStore, "run", lambda *a: None)
+    return server.ExecutionStore(tmp_path / "store")
+
+
+def _jobs(store) -> int:
+    with store.connect() as conn:
+        return conn.execute("SELECT count(*) FROM jobs").fetchone()[0]
+
+
+@pytest.mark.parametrize(
+    "command,why",
+    [("dk-nonsense", "not a dkify command at all"),
+     ("dk-debug", "installed, but does not declare headless: true")],
+)
+def test_an_inadmissible_command_creates_no_job(execution_project, tmp_path, monkeypatch, command, why):  # noqa: F811
+    """T115. Rejected at validation means rejected BEFORE a row exists.
+
+    `dispatch()` validates on its first line and inserts further down, so the order is
+    already right — this pins it. The cost of getting it wrong is not a bad error
+    message: it is a queued job for a command the runner will never accept, which then
+    has to be reaped by something that knows it was never admissible.
+    """
+    _, base = execution_project
+    store = _store(tmp_path, monkeypatch)
+    request = copy.deepcopy(base)
+    request.update(schema="dk.execution.v2", command=command)
+    request["taskSequence"]["schema"] = "dk.task-sequence.v2"
+
+    with pytest.raises(ValueError):
+        store.dispatch(request, {})
+    assert _jobs(store) == 0, f"a job was created for a command that is {why}"
+
+
+@pytest.mark.parametrize("field", ["mcp", "mcpServers", "env", "environment"])
+def test_a_request_may_not_attach_mcp_or_env(execution_project, field):  # noqa: F811
+    """T116 / FR-108. Widening `COMMANDS` must not widen what a request may CARRY.
+
+    These are different axes and it would be easy to assume the first implies the second:
+    the allow-list now comes from the catalog, but the request shape is still closed
+    (`additionalProperties: false`, and the v2 path's explicit field allow-list). A
+    request that could attach its own MCP servers or environment would be choosing what
+    the sandbox can reach, which is the project's decision and the image's, never the
+    caller's.
+    """
+    _, base = execution_project
+    for schema, command in (("dk.execution.v1", "dk.implement"), ("dk.execution.v2", "dk-implement")):
+        request = copy.deepcopy(base)
+        request.update(schema=schema, command=command)
+        if schema == "dk.execution.v2":
+            request["taskSequence"]["schema"] = "dk.task-sequence.v2"
+        request[field] = {"anything": "at all"}
+        with pytest.raises(ValueError):
+            validate(request)
+
+
+def test_dispatch_refuses_credentials_outside_the_allow_list(execution_project, tmp_path, monkeypatch):  # noqa: F811
+    """The env half of FR-108, at the dispatch boundary rather than the schema.
+
+    `ALLOWED_CREDENTIALS` is a fixed set of NAMES; a caller cannot introduce a new one by
+    naming it in a dispatch. [NOLOG] — the assertion is on the name, never a value.
+    """
+    _, base = execution_project
+    store = _store(tmp_path, monkeypatch)
+    request = copy.deepcopy(base)
+
+    with pytest.raises(ValueError):
+        store.dispatch(request, {"TOTALLY_NEW_CREDENTIAL": "x"})
+    assert _jobs(store) == 0
+
+
+def test_the_allow_list_being_generated_did_not_open_the_credential_set(execution_project, tmp_path, monkeypatch):  # noqa: F811
+    """The two axes, asserted together, because that is the claim FR-108 makes.
+
+    An admissible command with an inadmissible credential is still refused — so command
+    admission and credential admission are independent, and generating the first from the
+    catalog did nothing to the second.
+    """
+    from dkify.execution.server import ALLOWED_CREDENTIALS
+
+    _, base = execution_project
+    assert "dk-implement" in commands(), "fixture drifted"
+    assert "TOTALLY_NEW_CREDENTIAL" not in ALLOWED_CREDENTIALS
+
+    store = _store(tmp_path, monkeypatch)
+    request = copy.deepcopy(base)
+    request.update(schema="dk.execution.v2", command="dk-implement")
+    request["taskSequence"]["schema"] = "dk.task-sequence.v2"
+
+    with pytest.raises(ValueError):
+        store.dispatch(request, {"TOTALLY_NEW_CREDENTIAL": "x"})
+    assert _jobs(store) == 0

@@ -24,8 +24,8 @@ Dependency-ordered. `[P]` = safe in parallel with siblings.
 - [x] T112 Validation rejects a non-headless command with a reason, before job creation
 - [x] T113 Rejection error for an unknown command names the installed set
 - [x] T114 [P] Test: every installed headless-capable command validates
-- [ ] T115 [P] Test: an uninstalled command is rejected and creates no job
-- [ ] T116 [P] Test: request-time MCP/env widening is still refused
+- [x] T115 [P] Test: an uninstalled command is rejected and creates no job
+- [x] T116 [P] Test: request-time MCP/env widening is still refused
 
 ## Phase 3 — Project surface
 
@@ -48,9 +48,9 @@ Dependency-ordered. `[P]` = safe in parallel with siblings.
 
 ## Phase 4 — The plan hook
 
-- [ ] T130 `plan-before-edit.sh` derives the feature from the edited path and checks that feature's `plan.md`
-- [ ] T131 Fall back to project-wide behaviour only for paths outside `.dk/specs/`
-- [ ] T132 Test: edit under a plan-less feature blocks; edit under a planned feature passes
+- [x] T130 `plan-before-edit.sh` derives the feature from the edited path and checks that feature's `plan.md`
+- [x] T131 Fall back to project-wide behaviour only for paths outside `.dk/specs/`
+- [x] T132 Test: edit under a plan-less feature blocks; edit under a planned feature passes
 
 ## Fix-forward (independent, small)
 

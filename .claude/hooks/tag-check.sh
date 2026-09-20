@@ -3,10 +3,12 @@
 #
 # WHY THIS EXISTS ALONGSIDE plan-before-edit.sh
 #
-# `plan-before-edit.sh` is a once-ever gate: it passes if ANY plan file exists anywhere
-# in the project. `/dk-specify` creates one on day one, after which it passes forever,
-# for every file, in every feature. It also matches only `Edit|Write`, so `sed -i` walks
-# straight past it.
+# `plan-before-edit.sh` is a PER-FEATURE gate: an edit under `.dk/specs/<feature>/` is
+# judged by that feature's own `plan.md`. It used to be a once-ever gate — any plan file
+# anywhere satisfied it, so `/dk-specify` creating one on day one made it pass forever,
+# for every file, in every feature (D209; fixed in 010 T130). Outside `.dk/specs/` it is
+# still the project-wide check, deliberately (T131), so for code paths it remains
+# advisory. And it matches only `Edit|Write`, so `sed -i` still walks straight past it.
 #
 # This one is per-change. It runs after each edit, scoped to the files git reports as
 # changed, and blocks on an `error`-severity tag failure — which is what `.dk/tags.yaml`
