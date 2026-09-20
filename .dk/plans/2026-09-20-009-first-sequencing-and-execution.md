@@ -119,6 +119,8 @@ declares the shape; 013 and item 6 consume it.
 | 2 | Merge `fix/json-force-color` | execution note below | merged, suite green |
 | 3 | Delete `feat/004-fleet-watcher`, file the `cherry` bug | execution note below | branch gone, bug filed |
 | 4 | **Implement 009** from its own kit + the additions above | its plan.md | Phase 5 merged |
+
+Item 4 status: Phase 0 merged (#199), Phase 1 merged (#202). Phase 2 is next.
 | 5 | Telemetry storage-authority reconciliation | companion plan | D-A applied |
 | 6 | Agent-session lifecycle | companion plan | — |
 
@@ -159,13 +161,30 @@ subject in `git log origin/main`, rather than trusting patch-ids in a squash-mer
 
 ## Gates and verification
 
-Every phase verifies against the real environment, not CI alone. Baseline on main:
-`.dk/.venv/bin/python -m pytest -q` → **2599 passed / 52 skipped**.
+Every phase verifies against the real environment, not CI alone — but know what the real
+environment does to you first. The baseline and the pre-warm requirement now live in
+[009's plan.md](../specs/009-config-state-authority/plan.md#baseline), so there is one copy
+to keep true. In short: on `main` at `a523ae9`, Linux, **bytecode pre-warmed**,
+`.dk/.venv/bin/python -m pytest -q` → **2693 passed / 28 skipped / 3 xfailed**, plus two
+environmental failures (an HTTPS clone, a missing `[runtime]` extra).
 
-- **Phase 0** is three reproduction tests. They must **fail** before anything else is written;
-  a Phase 0 that passes on arrival means the defect was mis-specified, not absent.
+> **Correction.** This document originally recorded the baseline as *2599 passed / 52
+> skipped*. That measurement was taken on macOS, where `requires_delegated_execution` skips
+> the subreaper tests. On Linux the suite truncates its own `.pyc` via `RLIMIT_FSIZE`
+> children (**#201**) and a cold run shows **9** failures, 7 of them phantoms — so the
+> recorded figure was not reachable on Linux or on CI, and anyone verifying against it would
+> have read seven unrelated failures as their own. Pre-warm with `compileall`, and treat CI
+> as the authority when a local run disagrees.
+
+- **Phase 0** is three reproduction *tasks* (T001-T003) yielding four tests — T001 is the
+  fixture overlay, T002 is one test, T003 is three. They must **fail** before anything else is
+  written; a Phase 0 that passes on arrival means the defect was mis-specified, not absent.
+  They fail as `xfail(strict=True)`, which keeps the suite gate green while making the suite
+  go red the day one starts passing — so the marker cannot outlive the defect.
 - **Phase 1–2** (registry, resolver, 31 loader migrations) — the migration is the risk, not the
   registry. Migrate loaders in tranches with the suite green between each, never in one commit.
+  Phase 1 landed in **#202** (see the merge note below); the untyped tranches it left are
+  pinned by `UNTYPED` in `tests/test_config_registry.py`, which is Phase 2's progress bar.
 - **Phase 3** (`dkify config`, doctor check) — the doctor check is the regression net for
   everything after; land it before Phase 4 deletes anything.
 - **Phase 4** (dead config) deletes. Do it *after* Phase 3 so the check proves what is dead.
@@ -180,5 +199,14 @@ Every phase verifies against the real environment, not CI alone. Baseline on mai
 2. **The 31-loader migration is where a silent behaviour change hides.** Each loader carries its
    own idea of what a missing key means; a registry that defaults differently changes behaviour
    without failing a test. Phase 2 needs a per-loader note of the old default and the new one.
-3. **D-A is a decision, not a discovery.** If Phase 5 reaches its end without D-A written down,
+3. **Stacked PRs lose work silently in a squash-merge repo.** Phase 1 was merged as #200 into
+   Phase 0's branch, and Phase 0 was squash-merged into `main` one second later using the head
+   it had recorded *before* #200 landed. Both PRs reported merged; only Phase 0's content
+   reached `main`, and nothing caught it — `main` stayed green, because Phase 0's tests are
+   `xfail` and legitimately still fail without Phase 1. Recovered as #202.
+   **For the remaining phases: do not stack.** Branch each phase from `main` and merge it
+   before starting the next, or if stacking is unavoidable, merge the parent first and let
+   GitHub retarget the child. After any squash merge of this feature, verify by file
+   (`git cat-file -e origin/main:<a file the PR added>`) rather than trusting the merged flag.
+4. **D-A is a decision, not a discovery.** If Phase 5 reaches its end without D-A written down,
    item 5 will decide it by rebase. That is the failure this ordering exists to prevent.

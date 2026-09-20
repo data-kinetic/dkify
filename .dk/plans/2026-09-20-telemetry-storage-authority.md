@@ -53,7 +53,11 @@ that reasoning should be read before any of it is salvaged.
 
 ## Gates
 
-- `.dk/.venv/bin/python -m pytest -q` green at each tranche; baseline **2599 passed / 52 skipped**.
+- `.dk/.venv/bin/python -m pytest -q` green at each tranche. The baseline and the
+  bytecode pre-warm it requires live in
+  [009's plan.md](../specs/009-config-state-authority/plan.md#baseline) — one copy, kept
+  true. The figure this line used to carry (*2599 passed / 52 skipped*) was measured on
+  macOS and is not reachable on Linux or CI; see that section and #201.
 - `dkify doctor` reports the telemetry finding identically before and after the port, or the
   difference is explained in the commit that causes it.
 - No tranche leaves two readers of the same record with different authorities — that is the

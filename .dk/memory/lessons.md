@@ -321,3 +321,42 @@ answers to the original question and never silently reuse them on later attempts
 Model/provider configuration belongs to per-process invocation, not writes to a
 shared credential-bearing Goose configuration. Native session pointers preserve
 local diagnostics without copying raw private conversations into telemetry.
+
+## 2026-09-20 — A baseline taken on another OS is not a baseline
+
+009's sequencing plan recorded `pytest -q` as 2599 passed / 52 skipped. On Linux
+the same commit gives 9 failures. Seven are phantoms: `dkify.execution.limited`
+sets `RLIMIT_FSIZE` on its children, those children import `rich`/`typer`/
+`pygments` and write truncated `.pyc` into the *shared* venv, and every later
+test that imports one dies with `EOFError: marshal data too short`. Every corrupt
+file is exactly 4096 bytes — the limit the ARC tests use. The macOS measurement
+never saw it because `requires_delegated_execution` skips those tests there, which
+the 52-vs-28 skip count says out loud if anyone reads it.
+
+Record the platform and the skip count beside any baseline figure, because the
+skip count is what exposes a platform mismatch. Pre-warm bytecode with
+`compileall` before trusting a local suite, and treat CI as the authority when a
+local run disagrees. `PYTHONDONTWRITEBYTECODE=1` is not the workaround — it
+propagates to children and breaks 28 other tests. Tracked as #201.
+
+Tags: testing, verification, execution
+
+## 2026-09-20 — Stacked PRs lose work silently in a squash-merge repo
+
+009 Phase 1 was opened against Phase 0's branch so each PR would show one phase.
+Phase 1 merged into that branch at 10:35:39; Phase 0 squash-merged into main at
+10:35:40, using the head it had recorded *before* Phase 1 landed. The branch was
+then auto-deleted. Both PRs reported merged; only Phase 0 reached main.
+
+Nothing caught it. Main stayed green — Phase 0's reproductions are
+`xfail(strict=True)` and legitimately still fail without Phase 1's fix — so CI,
+the PR state and the checkbox file all agreed that work which was not there had
+landed. A squash merge takes the PR's recorded head, so anything merged into the
+base branch after that head is outside the squash.
+
+Branch each phase from the default branch and merge it before starting the next.
+If stacking is unavoidable, merge the parent first and let GitHub retarget the
+child. After any squash merge, verify by file — `git cat-file -e
+origin/main:<a file the PR added>` — never by the merged flag. Recovered as #202.
+
+Tags: git, review, verification
