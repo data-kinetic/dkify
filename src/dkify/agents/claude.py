@@ -277,6 +277,22 @@ esac
 exit 0
 """
 
+#: Every hook script Claude's scaffold installs, as (filename, constant name, body).
+#
+# ONE list, because there used to be two. `scaffold_extras()` wrote the files at `init` and
+# `scaffold.artifacts._claude_artifacts()` planned them for `upgrade`, both hand-maintained,
+# and the naming scheme's three hooks were added to the first only. `init` got five, every
+# existing project kept two, `upgrade --check` said "Up to date", and the generated
+# settings.json referenced scripts that were never written. Two lists that must agree will
+# not, so there is now one and both consumers render from it.
+CLAUDE_HOOK_SCRIPTS: tuple[tuple[str, str, str], ...] = (
+    ("plan-before-edit.sh", "PLAN_BEFORE_EDIT_HOOK", PLAN_BEFORE_EDIT_HOOK),
+    ("tag-check.sh", "TAG_CHECK_HOOK", TAG_CHECK_HOOK),
+    ("session-name.sh", "SESSION_NAME_HOOK", SESSION_NAME_HOOK),
+    ("session-end.sh", "SESSION_END_HOOK", SESSION_END_HOOK),
+    ("cross-repo-edit.sh", "CROSS_REPO_EDIT_HOOK", CROSS_REPO_EDIT_HOOK),
+)
+
 CLAUDE_SETTINGS = {
     "hooks": {
         "PreToolUse": [
@@ -427,14 +443,8 @@ description: {json.dumps(description)}
         settings_path.write_text(json.dumps(_build_claude_settings(project_root), indent=2) + "\n")
         created.append(str(settings_path.relative_to(project_root)))
 
-        # .claude/hooks/plan-before-edit.sh — enforce plan-before-code
-        for name, body in (
-            ("plan-before-edit.sh", PLAN_BEFORE_EDIT_HOOK),
-            ("tag-check.sh", TAG_CHECK_HOOK),
-            ("session-name.sh", SESSION_NAME_HOOK),
-            ("session-end.sh", SESSION_END_HOOK),
-            ("cross-repo-edit.sh", CROSS_REPO_EDIT_HOOK),
-        ):
+        # .claude/hooks/* — from CLAUDE_HOOK_SCRIPTS, the same list `upgrade` plans from
+        for name, _const, body in CLAUDE_HOOK_SCRIPTS:
             hook_path = project_root / ".claude" / "hooks" / name
             hook_path.parent.mkdir(parents=True, exist_ok=True)
             hook_path.write_text(body)
