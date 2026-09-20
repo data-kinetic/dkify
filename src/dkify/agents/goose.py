@@ -15,7 +15,7 @@ How dk maps onto goose:
   `AGENTS.md`; `.goosehints` keeps dk's context distinct from Codex/opencode's
   AGENTS.md when several agents are selected at once).
 - `scaffold_extras` emits `.goose/slash-commands.yaml` — a ready-to-merge
-  `slash_commands:` block so the recipes light up as `/dk.*` commands.
+  `slash_commands:` block so the recipes light up as `/dk-*` commands.
 - `scaffold_mcp` emits `.goose/extensions.yaml` — `streamable_http` extension
   blocks for any pack MCP servers, paste-able into a recipe or the global config.
 """
@@ -450,7 +450,7 @@ class GooseIntegration(AgentIntegration):
         Recipes alone are runnable (`goose run --recipe <path>`); registering them
         as slash commands requires a `slash_commands:` mapping in
         `~/.config/goose/config.yaml`. We generate that block (one entry per recipe,
-        with absolute paths so it works verbatim when pasted) so `/dk.*` commands
+        with absolute paths so it works verbatim when pasted) so `/dk-*` commands
         work out of the box.
         """
         recipes_dir = self.command_dir(project_root)
@@ -479,7 +479,7 @@ class GooseIntegration(AgentIntegration):
         header = (
             "# dk slash commands for goose.\n"
             "# Merge this `slash_commands:` block into ~/.config/goose/config.yaml\n"
-            "# to invoke the dk recipes as /dk.* commands in any goose session.\n"
+            "# to invoke the dk recipes as /dk-* commands in any goose session.\n"
             "# (Paths are absolute for this project; regenerate after `dkify upgrade`.)\n"
         )
         out_path = project_root / ".goose" / "slash-commands.yaml"

@@ -64,7 +64,13 @@ def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
         raise PipelineError("reconciliation requires a non-empty reason")
     ledger = Ledger(project_root)
     parent = ledger.load(run_id)
-    if parent is None or parent.get("command") not in ("dk-auto", "dk-auto"):
+    # BOTH SPELLINGS, and the second one used to be a copy of the first. A pipeline
+    # recorded before the 2.5.1 rename carries `dk.auto`, and with `("dk-auto",
+    # "dk-auto")` it could never be reconciled — the operator escape hatch was shut
+    # for exactly the runs old enough to need it. Silent, too: the tuple works for
+    # every current run, so nothing failed until somebody reached for the old one.
+    # `conductor.py` and `implement_cli.py` had the pair right; this was the odd one.
+    if parent is None or parent.get("command") not in ("dk-auto", "dk.auto"):
         raise PipelineError(f"no dk-auto pipeline run {run_id}")
     wanted = phase.removeprefix("dk.").removeprefix("dk-")
     attempts = []
