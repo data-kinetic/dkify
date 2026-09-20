@@ -417,12 +417,32 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
    roster, `SendMessage` `to` field, FleetView)? The `to` field accepts any non-newline string up
    to 300 chars, so this is expected to work, but it has not been verified end to end.
 
-   **Partly answered, 2026-09-19** (`agent-namespace`, confirmed independently by the dk-os
-   coordination session). `SendMessage`'s `to` field carries a `/`-containing name end to end.
-   The roster renders the full name for an *interactive* session but shows a **background**
-   session by its job ref, even after `/rename` sets a grammar-valid name — so on background
-   sessions the name→mandate link the scheme exists to provide is not visible to peers, and
-   they address by ref. FleetView still untested. Rule 1 holds; its display does not.
+   **Answered 2026-09-20** (`agent-namespace`, with the dk-os coordination session). The split
+   is not interactive vs background — it is **launch vs rename**:
+
+   - `SendMessage`'s `to` field carries a `/`-containing name end to end, both directions,
+     verified between three sessions.
+   - A name set at launch with `claude -n "<name>"` (`-n, --name <name>`, "Set a display name
+     for this session") reaches the roster in full, **including for background sessions**:
+     `dk/dkos/dkify-cli/release-hardening` displayed complete within a minute of a `--bg` launch.
+   - A name set *after* start with `/rename` does not reach the roster. This session has been
+     `dk/dkos/dkify-cli/agent-namespace` since its first turn and still lists as its job ref, so
+     peers address it by ref and cannot read its mandate.
+
+   **Therefore §7's "apply at session start, do not retrofit" is not only a provenance rule —
+   it is a mechanical requirement.** A retrofitted name is invisible to the surface the scheme
+   exists to serve. §5 should say `claude -n` explicitly wherever it tells a human to start a
+   session. FleetView remains unverified.
+
+4. **Raised 2026-09-20 by `agent-namespace`: the roster ref and the ledger ref are different
+   identifiers, which rule 8 assumes they are not.** "Address by name, reconcile by ref" only
+   works if one ref reconciles. Observed: the registry session is `1fd3c74d` in
+   `~/.dk/sessions.jsonl` and `[26601e]` in `ListAgents`; the release-hardening session was
+   spawned as `bd279f4d` and lists as `[d1cc21]`. Neither is wrong on its own, but a ledger row
+   cannot currently be matched to a roster row without a third mapping that nothing writes. Two
+   candidate fixes, neither costed: have the SessionStart hook record the roster ref alongside
+   its own, or have `namespace roster` reconcile on `sessionId` the way #186's degrouping already
+   does for `claude agents --json`.
 2. Should the registry be generated from, or validated against, `.dk/config.yaml` in each project,
    rather than maintained by hand?
 
