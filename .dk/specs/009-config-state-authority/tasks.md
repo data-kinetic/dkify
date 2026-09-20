@@ -22,15 +22,15 @@ Paths are dkify repo paths.
 
 ## Phase 2 — Migrate ad-hoc loaders
 
-- [ ] T020 `pipeline/auto.py:149` reads phases through the registry (**priority — this is the 2026-09-19 break**)
-- [ ] T021 [P] `pipeline/gates.py` — `.dk/gates.yaml`
-- [ ] T022 [P] `routing.py` — `.dk/routing.yaml`
-- [ ] T023 [P] `distributor.py` — `.dk/distributor.yaml`, `.dk/prices.yaml`
-- [ ] T024 [P] `tags/model.py` — `.dk/tags.yaml`
-- [ ] T025 [P] `agents/models.py` — `.dk/models.yaml`
-- [ ] T026 [P] `secrets.py` — `.dk/secrets.yaml`
-- [ ] T027 [P] remaining registered-path loaders
-- [ ] T028 Tree test: no direct `yaml.safe_load` of a registered `.dk` path outside `config/` — `tests/test_no_adhoc_config_reads.py`
+- [x] T020 `pipeline/auto.py:149` reads phases through the registry (**priority — this is the 2026-09-19 break**)
+- [x] T021 [P] `pipeline/gates.py` — `.dk/gates.yaml`
+- [x] T022 [P] `routing.py` — `.dk/routing.yaml`
+- [x] T023 [P] `distributor.py` — `.dk/distributor.yaml`, `.dk/prices.yaml`
+- [x] T024 [P] `tags/model.py` — `.dk/tags.yaml`
+- [x] T025 [P] `agents/models.py` — `.dk/models.yaml`
+- [x] T026 [P] `secrets.py` — `.dk/secrets.yaml`
+- [x] T027 [P] remaining registered-path loaders
+- [x] T028 Tree test: no direct `yaml.safe_load` of a registered `.dk` path outside `config/` — `tests/test_no_adhoc_config_reads.py`
 
 ## Phase 3 — CLI and doctor
 
