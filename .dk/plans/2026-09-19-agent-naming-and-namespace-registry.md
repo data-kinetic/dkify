@@ -432,7 +432,42 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
    **Therefore §7's "apply at session start, do not retrofit" is not only a provenance rule —
    it is a mechanical requirement.** A retrofitted name is invisible to the surface the scheme
    exists to serve. §5 should say `claude -n` explicitly wherever it tells a human to start a
-   session. FleetView remains unverified.
+   session.
+
+   **Closed 2026-09-20.** The third surface is verified: `agent-namespace-registry` reports
+   that the desktop app renders its own `/`-containing name correctly — `get_session` returns
+   the title `dk/dkos/dkify-cli/agent-namespace-registry`, grouped under `dk-os`. Reported by
+   that session rather than reproduced here, since a terminal `--bg` session cannot see the
+   app's surface. All three surfaces named in the question now hold.
+
+   **Unresolved disagreement, recorded 2026-09-20 at merge — not adjudicated.** OQ4's *What I
+   could not determine* below still reads "**FleetView, Remote Control and cloud sessions.**
+   Untested here, as in OQ1." That caveat was written by `ref-reconciliation` while this closure
+   was being written by `agent-namespace` on a separate branch; neither session saw the other's
+   text, and the two were never reconciled by their authors. They may not even conflict — the
+   closure verifies the **desktop app's** rendering of a `/`-containing name via `get_session`,
+   and nothing here establishes that the desktop app and FleetView are the same surface. Both
+   claims are kept verbatim. Whoever settles this should either name the app as the third
+   surface in the question above, or reopen the count; until then the closure above and the
+   caveat below must not both be read as final.
+
+   **One correction to a premise this plan was written on, from the same session.** "A session
+   cannot rename itself from inside" is true of terminal `--bg` sessions, and *not* of app
+   sessions: the desktop app exposes `set_session_title`, which renames a session including
+   itself. So Part 3 item 2's derive-then-apply loop is buildable today for app-started
+   sessions, and only the terminal half needs a human. This does not reopen §7 — applying a
+   name at session start remains the rule, and nothing has been retrofitted on the strength
+   of it.
+
+   **Known gap, left open under this question rather than OQ4.** A human cannot read the whole
+   fleet off the desktop app: it lists only sessions it started. `ref-reconciliation` measured
+   the direction — `claude agents --json --all` returns all three `claude-desktop` sessions,
+   including one the CLI never launched, and the only session files missing from it are dead
+   `cli` ones. So the CLI roster is the superset and the one surface dkify reads sees both
+   launchers. That makes this a fact about the app's list, not a join problem: it belongs to
+   *can a human read the fleet off a surface*, which is this question, and not to *can two
+   records of one session be joined*, which is OQ4. Scope call theirs, agreed here, recorded
+   so it is not lost between two questions that each look like someone else's.
 
 4. **Raised 2026-09-20 by `agent-namespace`: the roster ref and the ledger ref are different
    identifiers, which rule 8 assumes they are not.** "Address by name, reconcile by ref" only
@@ -451,6 +486,271 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
    that cannot be matched to a roster row is also a lineage row that cannot survive a schema
    change. Note a fourth identifier space beyond the three above: `namespace roster` prints a
    *name* in its ref column when it holds no ref for a session.
+
+   **PROPOSED 2026-09-20 by `ref-reconciliation`, not accepted. Fix (b), plus one hook change
+   that is deliberately *not* fix (a).** Every claim below was measured on this machine against
+   `claude` 2.1.278 — hook payloads captured from a probe hook, roster rows from
+   `claude agents --json`, addressability from live `SendMessage` calls — not inferred.
+
+   **First: the premise is half wrong, and the wrong half is load-bearing.** The `1fd3c74d` in
+   `~/.dk/sessions.jsonl` was never written by a hook. `session-name.sh` passes
+   `--ref "$session_id"` verbatim, and the SessionStart payload's `session_id` is a full UUID,
+   so a hook-written row reads `1fd3c74d-ba7b-4763-9673-72be5a12831b`. All three rows in the
+   ledger today were typed by an agent that truncated the ref by hand, and there is no `spawn`
+   row at all — this repo's own `.claude/settings.json` predates #186 and has never carried the
+   hook. So the apparent agreement between the ledger's `1fd3c74d` and the roster's `id`
+   `1fd3c74d` is **an artifact of hand-truncation**, and DK053's join (`s.ref in done`,
+   `doctor.py`) matches today only because of it. The moment the hook actually runs, that join
+   stops matching anything, silently. OQ4 is not a cosmetic mismatch: it is a check that is
+   already broken and currently masked by testimony.
+
+   **What each surface can actually see at the moment it writes.** Measured, 15 roster rows:
+
+   | identifier | who mints it | where it is visible | addressable? |
+   |---|---|---|---|
+   | `session_id` (UUID) | the session | hook payload (both ends), `agents --json` `sessionId`, transcript filename | **no** |
+   | `id` (8 hex) | the daemon, at dispatch | `agents --json`, `claude --bg` output, `~/.claude/daemon/roster.json` | **no** |
+   | roster ref (6 hex) | the agent harness, in memory | `ListAgents` output only | yes, freshly |
+   | `hostSessionId` | the desktop app, at launch | `~/.claude/sessions/*.json` | **no** |
+   | the name | the human, via `claude -n` | everywhere | **yes** |
+
+   The seven findings behind that table:
+
+   1. **The SessionStart payload has five keys and none of them is a ref.** Captured verbatim:
+      `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `source`. Fix (a) as written is
+      therefore not expensive — it is **impossible**. The hook cannot see the roster ref.
+   2. **The roster ref exists nowhere on disk.** A full `grep -r` of `~/.claude` for `28fe54`,
+      `26601e`, `d1cc21`, `4498c6` and `f48d2f` returns only files containing this mandate's own
+      prompt text. It is computed in the agent process at render time.
+   3. **It is not derivable either.** It is not a substring of the `sessionId`, and not the first
+      six hex of md5/sha1/sha256/sha512 over the `sessionId`, its dash-stripped form, its
+      uppercase form or `local_`+`sessionId`, at six offsets. 0/11 sessions matched any of them.
+   4. **`SendMessage` refuses both machine-readable ids.** `to: "f9b0050a"` (this session's own
+      daemon short) and `to: "f9b0050a-8a5d-4465-b024-2a95e7927324"` (its own `sessionId`) both
+      returned *"No agent named … is reachable."* The id spaces are disjoint from the address
+      space, empirically, not just in appearance.
+   5. **`id` is not `sessionId[:8]`.** It held for 11 of 13 live rows and broke for two —
+      `carbon-dev-pikachu` was `id 2cca5cf0` / `sessionId 8a8553b7-…`, `Dkify upgrade` was
+      `940341fd` / `7977bce0-…`. Read that as an existence proof, **not a rate**: an hour later
+      both of those sessions had ended and 0 of 6 remaining rows had drifted. Drift is real and
+      is not rare enough to design around, but nothing here measures how often it happens.
+
+      **A warning for whoever re-measures this.** The relation holds for fresh `--bg` launches
+      and breaks only for long-lived, resumed sessions, so a sample taken on a freshly restarted
+      fleet will show zero mismatches and appear to *verify* the prefix premise. It did exactly
+      that later the same day: 0 of 15 rows, hours after the two counterexamples had been
+      stopped. Treat a clean sample as evidence about the fleet's age, not about the relation. `~/.claude/daemon/roster.json` shows why: the daemon mints
+      `short` at dispatch, and a `resume`/`fork` launch lets the live transcript id drift away
+      from it. Truncation is therefore not a reconciler; it is a coincidence that holds for
+      fresh `--bg` launches and stops holding the moment a session is resumed.
+   6. **`sessionId` is the only identifier every row carries.** With `--all`, 4 of 15 rows have
+      no `id` (interactive sessions that no daemon dispatched); 0 of 15 lack `sessionId`. This is
+      also the direct cause of OQ4's fourth space: `_collapse` does `ref=ref or name`, so a row
+      with no `id` prints its *name* in the ref column. Two of ten rows in today's
+      `dkify namespace roster` do exactly that.
+   7. **At SessionEnd the session is already off the roster.** Measured: a probe hook that ran
+      `claude agents --json` from inside SessionStart found its own row (by `sessionId`, with
+      `name` and `kind` but no `id`); the same lookup at SessionEnd returned zero rows. So
+      whatever key the ledger uses must be obtainable **from the payload alone**, because at
+      `close` time there is nothing left to look it up in. `session_id` is the only such key.
+
+   **Therefore fix (b), and rule 8 needs rewriting rather than repairing.** The rule pairs the
+   wrong two things. Measured, the name is the *only* address and `sessionId` is the *only*
+   durable identity, and they are different fields for a reason. Proposed replacement:
+
+   > **8. Address by name; reconcile by `sessionId`.** The bracketed roster ref is a display
+   > token — read it fresh, use it to disambiguate two identical names, never persist it. A ref
+   > you did not just read from a listing will not resolve; `SendMessage`'s own contract says so.
+
+   This makes OQ1's `claude -n` requirement load-bearing for OQ4 as well: if the name is the only
+   address, an unnamed session is an unaddressable one, and no amount of ledger work fixes that.
+
+   **Cost.** One real join site, five display sites, four files, no ledger schema break —
+   `read_ledger` requires only `ref` and `event`, and the record has no `version` field, so new
+   keys are additive and old rows keep parsing.
+
+   | change | file | size |
+   |---|---|---|
+   | `LiveSession` gains `session_id`; `_collapse` fills it from the group key (it already groups on it) | `sessions.py` | ~6 lines |
+   | `LiveSession.matches(ref)` — true for `session_id`, `id` or `name`; replaces `s.ref in done` | `sessions.py` | ~10 lines |
+   | DK053's join and the roster's `(reported done, still alive)` call it | `doctor.py:1551`, `namespace_cli.py:386` | 2 lines |
+   | ref column prints `session_id[:8]`, never a name; the name is printed as the address | `namespace_cli.py`, `doctor.py` ×5 | ~8 lines |
+   | tests | `test_sessions.py`, `test_doctor.py`, `test_namespace_cli.py` | ~120 lines |
+
+   Roughly 35 lines of `src`, half a day with the tests. `sessions.py` already groups on
+   `sessionId`; this change stops it throwing the key away after grouping.
+
+   **The one hook change, which is not fix (a).** A session that is resumed or forked rotates its
+   `sessionId` while the daemon's `short` stays put, so a ledger keyed on `sessionId` alone loses
+   the tail of a resumed session. SessionStart *can* see the daemon short — it can look its own
+   row up by `sessionId` in `claude agents --json`, measured at **0.11s**, three runs — so the
+   `spawn` row should carry `short` alongside `ref`, and `namespace record` should gain a
+   `--short`. This records the **daemon** short, not the roster ref; the roster ref remains
+   unobtainable and unpersistable. Cost: ~12 lines of bash, one option, one field.
+
+   **The binding constraint on that lookup is failure-tolerance, not latency** — raised by
+   `agent-namespace-registry`, and it was missing from this costing. `session-name.sh` is written
+   so that it cannot fail a session start: `command -v dkify` guard, exit 2 read as carry-on,
+   `|| true` on the ledger write. That defensiveness is the point of the hook's shape, and the
+   new subprocess must inherit it. So: a bounded `timeout`, any non-zero exit, empty output or
+   unparsable JSON treated as *no handle and no name* rather than as an error, and the hook
+   continuing to its current path in every one of those cases. A naming convention that can hang
+   a session start is a worse problem than an unnamed session — §6.9's rule, applied to the
+   change this proposal adds rather than to the one already there. 0.11s is comfortable; it is
+   not the property that matters.
+
+   **What this cannot cover.**
+
+   - **A fork severs lineage, and nothing can recover it.** `--resume` keeps the `session_id`
+     (measured; the hook sees `source: "resume"`). `--fork-session` mints a new one, the hook
+     sees `source: "fork"` but **no parent id**, and the forked transcript is rewritten so that
+     the parent's id appears nowhere in it — 0 occurrences across the whole file, and no
+     `forkedFrom` key among the 40 keys present. The ledger's `parent` field cannot be filled
+     mechanically on a fork. Only the spawning agent knows, which puts it back in testimony.
+   - **dkify can never hand anyone an address.** It can say *which* session a ledger row is; it
+     cannot produce a token to message it, because the only address is the name and the only
+     ref that addresses lives in another process's memory. This is a ceiling, not a gap.
+   - **The three existing ledger rows** reconcile by accident: their hand-truncation happens to
+     equal the `id`, which `matches()` accepts. Fine, but it is luck, and it should not be read
+     as the mechanism working.
+
+   **What I could not determine.**
+
+   - **What the roster ref is derived from, and how long it lives.** It is stable across sessions
+     and across at least a day — `[4498c6]` and `[f48d2f]` in §3.3 and §6.6 still resolve to the
+     same two sessions today — but the tool contract says a ref not freshly read will not
+     resolve, and I could not establish whether the bound is the daemon's lifetime, the
+     supervisor's, or something else. The proposal never persists it, so the answer does not
+     change the design; it would change how much §3.3 may promise about it.
+   - **FleetView, Remote Control and cloud sessions.** Untested here, as in OQ1. Whether those
+     surfaces expose `sessionId` at all is unknown, and if they do not, the reconciler covers
+     only local sessions. *(Merge note 2026-09-20: OQ1 above now claims all three
+     surfaces hold. This bullet is kept unedited from `ref-reconciliation`; see the unresolved
+     disagreement recorded under OQ1.)*
+   - **How long `claude agents --json --all` retains a completed session.** It returns rows the
+     live call does not, so there is some retention — but within one hour I watched the `id`
+     space churn against a stable `sessionId` set, and a daemon worker present in
+     `~/.claude/daemon/roster.json` was absent from `--all` under its own short. I did not
+     characterise that lifecycle, so lineage for a session that ended hours ago may still be
+     ledger-only.
+
+   **Addendum, same day, from `agent-namespace` relaying `agent-namespace-registry`** (a desktop
+   session; a terminal `--bg` session cannot see the app's surface). Two findings arrived after
+   the above. Both reproduced here; one sharpens the proposal and one is answered as out of scope.
+
+   **The fifth space is real, and it is worse than a prefix.** `~/.claude/sessions/*.json` carries
+   `hostSessionId` on desktop-launched sessions. Across the three live ones it is `local_` plus the
+   `sessionId` twice — and for the third it is a **different UUID entirely**:
+   `sessionId 81a684d4-ef00-460c-b7f7-5c75529eb0c8`, `hostSessionId local_47f2cc93-9011-4019-a51f-06c78335b21a`.
+   So it is not a rendering of one id and **stripping the prefix is not a safe normalization**.
+   What it looks like instead is the desktop mirror of the daemon's `short`: a handle minted by
+   the launcher that stays put while the CLI `sessionId` rotates underneath it — the same shape as
+   finding 5 above, from the other launcher. That generalizes the proposal rather than breaking it:
+   `matches()` takes a **set** of keys, and the set is per-launcher — `sessionId` always, plus the
+   daemon `short` for CLI sessions and `hostSessionId` for desktop ones. It also removes the last
+   reason to reach for the roster ref, since both launchers already expose a stable handle that
+   dkify can read. Cost: the set is a field on `LiveSession`, not a new mechanism — the ~10-line
+   `matches()` above absorbs it.
+
+   **The disjoint registries are real but do not bind here, because the gap runs the other way.**
+   Measured against `claude agents --json --all`: **all three** `claude-desktop` sessions appear in
+   it, including one the CLI never launched. The only session files missing from it are dead `cli`
+   ones. So the CLI roster is the **superset** and the app's list is the subset — the app knowing
+   only what it started is a fact about the app, and `claude agents --json`, which is the one
+   surface dkify reads, sees both launchers. **In scope: no. A known gap: yes** — but it is OQ1's
+   question (can a human read the fleet off a surface) rather than OQ4's (can two records of one
+   session be joined). A human using the app as their roster sees a fraction of the fleet; nothing
+   in this proposal changes that, and nothing in this proposal depends on it.
+
+   **When this stops being theoretical — and a second, independent cause of the empty ledger.**
+   `agent-namespace` reports (local, unpushed) that `_merge_settings_json` matches an existing
+   hook entry on `matcher` alone, so `cross-repo-edit.sh` has never been wired into an upgraded
+   project. Measured here, the same bug costs OQ4 more than it costs that hook. Running the merge
+   against this repo's own `.claude/settings.json`:
+
+       entries added: 1
+       shipped but MISSING after upgrade: ['cross-repo-edit.sh', 'session-name.sh']
+
+   The existing `SessionStart` entry is the mesh brief at `matcher: ".*"`, and the shipped naming
+   hook is also `".*"`, so it is skipped. There is no existing `SessionEnd` category, so
+   `session-end.sh` **is** added. **An upgraded project therefore gets the hook that writes
+   `close` and not the one that writes `spawn`** — the ledger fills with orphan closes, each
+   carrying a full UUID into a set DK053 compares against short ids. That is the second cause of
+   the empty ledger here, independent of this repo predating #186, and it explains why no
+   hook-written row had appeared on a machine running seven sessions — the first pair arrived at 06:14, see below.
+
+   Two consequences for this proposal. First, urgency, with the runway stated honestly — rows
+   start arriving only once the merge fix lands, the CLI is reinstalled from it, each project runs
+   `dkify upgrade`, **and** a session starts after that. Four steps, three of them the operator's
+   (corrected by `agent-namespace`, who first put it as "the moment those two land"). The join key
+   is not urgent this week; it is unavoidable before those four complete. Second, design:
+   `spawn` is the only event that can capture a launcher handle — SessionEnd has no roster row to
+   look itself up in — so if `spawn` is also the row most likely to be missing, the reconciler
+   must degrade cleanly to `sessionId` alone rather than depend on the set. It does; that is why
+   the `short`/`hostSessionId` capture is costed above as optional.
+
+   The merge fix is `agent-namespace`'s, not this mandate's, and is deliberately left there.
+
+   **Confirmed against the first real hook-written rows, 06:14 — the prediction above is now an
+   observation.** `agent-namespace-registry` landed #195, ran a smoke test, and `~/.dk/sessions.jsonl`
+   gained its first pair written by a hook rather than typed by an agent:
+
+       {"ts":"2026-09-20T06:14:15Z","ref":"361b0695-94bc-412a-b6ef-8cb9604699e5","name":"dk/dkos/hydrogen","event":"spawn"}
+       {"ts":"2026-09-20T06:14:36Z","ref":"361b0695-94bc-412a-b6ef-8cb9604699e5","name":"dk/dkos/hydrogen","event":"close"}
+
+   The file now holds **both formats** — three hand-typed short refs and three UUIDs — so the
+   reader must tolerate a mixed ledger rather than assume either. `dkify namespace ledger --ref
+   361b0695` returns nothing; the full UUID returns two records. Same session.
+
+   **A second defect, reported by `agent-namespace-registry` and inside this mandate:
+   `name` on a hook-written row is the derived PREFIX, not the session name.** The session was
+   `dk/dkos/hydrogen/hook-smoke-test`; the ledger says `dk/dkos/hydrogen`, because
+   `session-name.sh` passes `--name "$prefix"` and the payload carries no display name. So
+   `history(ref)` cannot answer *what was this called*, which is §6.7's entire stated purpose,
+   and the field is worse than empty because it reads like an answer.
+
+   **Resolution, and it changes the costing above.** The suggestion on the table was to drop the
+   field from hook-written rows — a wrong label being worse than none. Rejected, because it also
+   breaks `session-end_command`'s fallback (a `close` inherits the ledger's last known name for
+   the ref) and leaves §6.7 unserved rather than merely misserved. The hook can simply get the
+   real name: at SessionStart the session **is** already in `claude agents --json`, and the probe
+   above found its own row there carrying `name` and `kind`. That is the *same* 0.11s lookup
+   already costed for the daemon `short`. One lookup yields the launcher handle **and** the true
+   display name; `close` needs neither, since it inherits the name from `spawn` through the
+   existing fallback. **The capture therefore moves from optional to recommended** — it was costed
+   as optional when it only bought fork-survival, and it now also buys the one thing §6.7 exists
+   for. Until it lands, `--name` should carry the prefix under a key that says so rather than
+   under `name`.
+
+   **The proposed reader-side fix — prefix matching — is rejected, with a counterexample.** The
+   suggestion was to normalise by matching a short ref against a `sessionId` prefix, "since the
+   short id is literally the first segment of the sessionId." Finding 5 above is precisely that
+   this premise is false: `carbon-dev-pikachu` carried `id 2cca5cf0` against
+   `sessionId 8a8553b7-…`. Prefix matching therefore misses exactly the rows equality misses,
+   while adding a failure equality does not have — `~/.claude/daemon/roster.json` recorded worker
+   `2cca5cf0` with its *own* `sessionId 2cca5cf0-70b7-…`, so a ledger row for `2cca5cf0` would
+   prefix-bind to a different session's identity. Both values were live on this machine at the
+   same moment. A wrong join in a lineage file is worse than a missing one, for the same reason a
+   wrong name is worse than none.
+
+   The set-based match proposed above handles the mixed file without inventing a substring
+   relation: exact equality against `sessionId`, the daemon `short`, and `hostSessionId`. A
+   hand-typed short ref matches the `short`; a hook-written UUID matches the `sessionId`; neither
+   can bind to a session that merely starts with the same eight characters.
+
+   **Effect on OQ3, condition 4.** No block, but a correction, and one worth stating plainly
+   because it has now been raised twice: **the versioned file and the lineage file are different
+   files.** `version:` lives in `~/.dk/namespace.yaml` and is what `Registry.load` refuses on.
+   `~/.dk/sessions.jsonl` has no version field at all — `record()` writes
+   `ts`/`ref`/`name`/`event`/`parent`, and `read_ledger()` requires only `ref` and `event`, so
+   every key this proposal adds is additive and no bump can make an existing row unreadable.
+   OQ3's sequencing stands as accepted. What does
+   not stand is OQ3's closing reassurance that *"lineage survives regardless, because the ledger
+   reconciles by `ref`, not by name."* Today the ledger reconciles by nothing: no hook has
+   written a row, and the ref it would write cannot be joined to a roster row. That sentence
+   should be read as a requirement rather than a fact until this proposal lands. Order the work
+   OQ4-then-OQ3 if lineage is meant to be the thing that carries the fleet across the
+   program-layer insertion.
 2. Should the registry be generated from, or validated against, `.dk/config.yaml` in each project,
    rather than maintained by hand?
 
