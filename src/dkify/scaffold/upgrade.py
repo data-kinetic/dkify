@@ -800,6 +800,20 @@ def run_upgrade(
         console.print(f"  [yellow]blocked[/yellow]:   {len(blocked)}")
     if local:
         console.print(f"  [dim]adopted[/dim]:   {len(local)}")
+    # T070. The migration the 2.5.1 rename omitted: every project that wrote a
+    # `dk.specify` before the rename still has one, and `CommandId` normalizes it on
+    # every read while reporting a deprecation nobody acts on. Reported per rewrite
+    # rather than as a count, because "3 config values migrated" is not something an
+    # operator can check, and this edits files they wrote by hand.
+    from dkify.config.migrate import normalize_command_ids
+
+    migrated = normalize_command_ids(project_root, apply=not check_only)
+    if migrated:
+        verb = "would rewrite" if check_only else "rewrote"
+        console.print(f"  [cyan]{verb}[/cyan]:  {len(migrated)} retired command id(s)")
+        for rewrite in migrated:
+            console.print(f"      [dim]{rewrite.describe()}[/dim]")
+
     removed = [o for o in dropped if o.action == "removed"]
     kept = [o for o in dropped if o.action == "kept"]
     if removed:

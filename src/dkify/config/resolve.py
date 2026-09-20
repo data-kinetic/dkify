@@ -48,6 +48,7 @@ from dkify.config.types import (
     Field,
     FieldError,
     Mapping,
+    Sequence,
     Where,
 )
 from dkify.config.versioning import gate
@@ -170,14 +171,33 @@ def flatten(value: Any, prefix: str = "") -> dict[str, Any]:
 
 
 def _declared_keys(schema: Mapping | None, prefix: str = "") -> dict[str, Field]:
-    """Every dotted leaf key the schema declares, with its `Field`."""
+    """Every dotted leaf key the schema declares, with its `Field`.
+
+    RECURSES THROUGH SEQUENCES OF MAPPINGS, as `phases[].command`. It did not until
+    Phase 6, and the omission was invisible because the function still returned a
+    plausible-looking list: `auto.yaml` reported two keys (`version`, `phases`) when
+    it declares six, and `tags.yaml` reported four while every field of every tag and
+    budget sat underneath a `Sequence`.
+
+    That mattered beyond this function. `tests/test_no_orphan_config_keys.py` builds
+    its entire notion of "declared" from here, so the T042 gate was silently checking
+    the top level of each file and nothing nested — a gate that looked green over the
+    keys it could not see. Its docstring lists the limits it knows about, and this was
+    not one of them, which is the worse kind: a stated scope that is wider than the
+    real one.
+    """
     out: dict[str, Field] = {}
     if schema is None:
         return out
     for name, spec in schema.fields.items():
         key = f"{prefix}.{name}" if prefix else name
-        if isinstance(spec.type, Mapping) and spec.type.fields:
-            out.update(_declared_keys(spec.type, key))
+        inner = spec.type
+        # `[]` rather than an index: this is the SHAPE of the key, not one instance of
+        # it, and `phases[0].command` would claim the schema declares a first element.
+        if isinstance(inner, Sequence) and isinstance(inner.item, Mapping) and inner.item.fields:
+            out.update(_declared_keys(inner.item, f"{key}[]"))
+        elif isinstance(inner, Mapping) and inner.fields:
+            out.update(_declared_keys(inner, key))
         else:
             out[key] = spec
     return out
