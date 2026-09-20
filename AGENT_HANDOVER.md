@@ -24,18 +24,36 @@ the tool               work happens there                            control pla
 
 ## 2. State as of handover
 
-- **The installed CLI does not match `main`, and did not when this line first claimed it did.**
-  Verified 2026-09-19 by the `agent-namespace` session: `dkify --version` → 2.5.1, but
-  `_build.json` carries sha `5c5a498` — that is #180, now four merges behind (#182, #184,
-  #185, #186). So everything #185 added is merged and **inert**: `dkify namespace` answers
-  `No such command`, DK050–053 do not run, and the SessionStart/SessionEnd hooks write no
-  ledger rows. Reinstalling from `main` is a prerequisite for testing any of it, not a nicety.
+- **The CLI was reinstalled 2026-09-20 00:03 and the scheme is live — but the install is
+  unstamped.** History, because both halves matter: until that point `_build.json` carried sha
+  `5c5a498` (#180, four merges behind), so `dkify namespace` answered `No such command` and
+  DK050–053 never ran. §2 asserted the stamp matched `main`; it did not, and had not since #180.
+  The reinstall fixed the inertness — `dkify namespace resolve`, `roster` and the checks all
+  answer now. It did **not** write a stamp: there is no `_build.json` in the installed package
+  at all, so `installed_identity()` returns `provenance: "unknown"`, `sha: None`, and
+  `release_baseline.compare()` can never match, since a match needs sha equality and
+  `dirty is False`. A stale stamp was wrong and detectable; an absent one is unverifiable.
+  Re-stamp with `scripts/stamp-build.py` on a clean tree (see §5 on tool caches).
 - **PR #182 is merged** (`3e169ae`), closing #181. `main` has since taken #184 (this document
   and the naming plan), #185 (the naming scheme and `~/.dk/namespace.yaml`) and #186
   (`c47a440`, merged 2026-09-20). The tree is clean.
 - `.dk/plans/2026-09-19-agent-naming-and-namespace-registry.md` is the roster-review session's
   work, not mine. Part 4 was approved 2026-09-19, and the file is now committed verbatim — see
   PR #184, which also carries this handover. It is the mandate for the session named in §7 below.
+
+### First real run of DK050–053 (2026-09-20, post-reinstall)
+
+The naming checks had never executed against a live fleet before the reinstall. First run:
+
+| check | finding |
+|---|---|
+| DK051 | **6** live session names the registry does not recognise — most are pre-scheme names, but one is a session carrying a *valid* name set by `/rename`, which no surface can see (see OQ1) |
+| DK052 | three shared trees: `~/Code/carbon` (2), `~/Code/dkify` (2), `~/hydrogen` (**3**) |
+| DK053 | 1 session reported done and still on the roster |
+
+`~/hydrogen` with three sessions in one tree is the largest collision on the machine and nobody
+has claimed it. `dkify namespace roster` also prints a *name* in the ref column when it has no
+ref for a session, which is open question 4 showing up in dkify's own output.
 
 ### Merged this session
 
