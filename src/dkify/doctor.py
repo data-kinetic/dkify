@@ -1598,7 +1598,13 @@ def doctor_command(
             style = _LEVEL_STYLE[level]
             console.print(f"[{style}]{_LEVEL_LABEL[level]}[/{style}]  [bold]{f.title}[/bold] [dim]({f.code})[/dim]")
             if verbose or level == "error":
-                console.print(f"      [dim]{f.detail}[/dim]")
+                # markup=False: a finding's detail is DATA, not markup. DK051/DK053 quote
+                # session refs in the roster's own `[4498c6]` notation, and Rich reads a
+                # bracketed token as a style tag and deletes it — which silently removed the
+                # one identifier the naming scheme says to reconcile by (plan rule 8:
+                # address by name, reconcile by ref). Any finding embedding a bracketed
+                # value had the same latent bug.
+                console.print("      " + f.detail, style="dim", markup=False)
             if f.remedy:
                 console.print(f"      [cyan]{f.remedy}[/cyan]")
         console.print()
