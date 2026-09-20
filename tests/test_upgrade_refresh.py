@@ -103,6 +103,58 @@ def test_the_session_hooks_reach_a_project_that_predates_them(project):
         assert hook.stat().st_mode & 0o111, f"{rel} is not executable"
 
 
+CROSS_REPO_COMMAND = "bash .claude/hooks/cross-repo-edit.sh"
+
+
+def _pretool_commands(project: Path) -> list[str]:
+    settings = json.loads((project / ".claude" / "settings.json").read_text())
+    return [
+        hook.get("command")
+        for entry in settings.get("hooks", {}).get("PreToolUse", [])
+        for hook in entry.get("hooks", [])
+    ]
+
+
+def test_a_hook_sharing_an_existing_matcher_is_wired_on_upgrade(project):
+    """THE SECOND HALF OF THE #193 DEFECT: script written, never wired.
+
+    `cross-repo-edit.sh` rides the same `Edit|Write` entry as `plan-before-edit.sh`. The
+    merge matched on `matcher` alone, so an entry whose matcher already existed was skipped
+    whole and the new command inside it never landed. Every existing project had that
+    matcher, so plan 6.2's first hard trigger was dead everywhere while the script sat on
+    disk looking installed.
+    """
+    settings_path = project / ".claude" / "settings.json"
+    settings = json.loads(settings_path.read_text())
+    for entry in settings["hooks"]["PreToolUse"]:
+        entry["hooks"] = [h for h in entry["hooks"] if h.get("command") != CROSS_REPO_COMMAND]
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+    assert CROSS_REPO_COMMAND not in _pretool_commands(project)
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert CROSS_REPO_COMMAND in _pretool_commands(project)
+
+
+def test_a_hook_the_user_added_under_the_same_matcher_survives(project):
+    """The reason the merge was conservative in the first place, kept.
+
+    Merging into an existing entry is only safe if it adds. A command already there is left
+    exactly where it is, and one a human added is not dkify's to remove.
+    """
+    settings_path = project / ".claude" / "settings.json"
+    settings = json.loads(settings_path.read_text())
+    mine = {"type": "command", "command": "bash .claude/hooks/my-own.sh"}
+    settings["hooks"]["PreToolUse"][0]["hooks"].append(mine)
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    commands = _pretool_commands(project)
+    assert "bash .claude/hooks/my-own.sh" in commands
+    assert CROSS_REPO_COMMAND in commands
+
+
 def test_check_reports_the_missing_session_hooks_rather_than_up_to_date(project):
     """`upgrade --check` answered 'Up to date' while the hooks it reports on were absent.
 

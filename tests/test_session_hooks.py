@@ -335,3 +335,28 @@ def test_each_generated_hook_has_its_own_body(tmp_path):
 
     assert len(bodies) >= 5
     assert len(set(bodies.values())) == len(bodies), "two hooks rendered identical bodies"
+
+
+def test_every_generated_hook_script_is_wired_in_settings(tmp_path):
+    """The mirror of `test_upgrade_installs_every_hook_settings_json_refers_to`.
+
+    That one catches a script settings.json names and the plan never writes. This catches
+    the opposite and equally silent case: a script the plan writes that settings.json never
+    names, which installs cleanly, looks present on disk, and runs never.
+    """
+    from dkify.agents.claude import _build_claude_settings
+    from dkify.scaffold.artifacts import _claude_artifacts
+
+    settings = _build_claude_settings(tmp_path)
+    wired = {
+        token
+        for entries in settings.get("hooks", {}).values()
+        for entry in entries
+        for hook in entry.get("hooks", [])
+        for token in hook.get("command", "").split()
+        if token.startswith(".claude/hooks/")
+    }
+
+    produced = {a.rel for a in _claude_artifacts(tmp_path) if a.rel.startswith(".claude/hooks/")}
+    unwired = produced - wired
+    assert not unwired, f"hook scripts installed but never wired into settings.json: {unwired}"
