@@ -207,7 +207,14 @@ CONFIG_SCHEMA = Mapping({
     "name": Field(Str(), required=True),
     "ai": Field(Sequence(AgentId()), default=["claude"]),
     "version": Field(Str(), default=None, doc="the dkify version that built this scaffold"),
-    "branch_numbering": Field(Bool(), default=True),
+    # An enum, not a bool. Declared `Bool()` in Phase 1 and wrong from the day it
+    # was written: `init` writes the string `"sequential"` or `"timestamp"`
+    # (`scaffold/init.py:630`). Nothing caught it because nothing read
+    # `config.yaml` *through the schema* — `read_config` is the shim — so the
+    # declaration sat unexercised until DK006 ran it against a real scaffold and
+    # reported every freshly-initialised project as broken. Exactly the class of
+    # defect this feature exists to find, found in its own registry.
+    "branch_numbering": Field(Enum(("sequential", "timestamp")), default="sequential"),
     "profile": Field(Str(), default=None),
     "profile_overrides": Field(Mapping({
         "add": Field(Sequence(CommandId()), default=[]),

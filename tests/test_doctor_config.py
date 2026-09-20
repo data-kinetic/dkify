@@ -11,11 +11,12 @@ config file a declared type (FR-001/FR-002) and generating a doctor check from
 the registry (FR-007). These tests are the reproduction half of that: they
 describe the report `doctor` owes and, today, does not make.
 
-REPRODUCTION, NOT REGRESSION. Every test here is expected to FAIL until Phase 3
-(T032/T034) lands the registry-generated check. They carry `strict=True` so the
-day the check starts working the suite goes red until the marker is removed —
-the fix cannot land silently, and the marker cannot outlive the defect. Use
-`pytest --runxfail tests/test_doctor_config.py` to see the real assertions.
+REPRODUCTION THEN REGRESSION. These arrived in Phase 0 carrying
+`xfail(strict=True)` and failing on a `doctor` that printed `0 to fix` over a
+project whose pipeline could not run. Phase 3 (T032) generated the check from
+the registry, they started passing, the strict markers turned that into a red
+suite, and the markers came off here (T034). That sequence is the evidence the
+check does what it was cut for.
 """
 
 import subprocess
@@ -71,10 +72,6 @@ def _set_first_phase_command(root: Path, value: str) -> None:
     path.write_text(yaml.dump(data, default_flow_style=False, sort_keys=False))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="009 T003: no registry, so no typed-field check; Phase 3 T032 adds it",
-)
 def test_doctor_reports_an_unresolvable_command_id(project):
     """A misspelled command is not a degraded pipeline — it is a dead one.
 
@@ -97,10 +94,6 @@ def test_doctor_reports_an_unresolvable_command_id(project):
     assert finding.remedy
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="009 T003: no registry, so no typed-field check; Phase 3 T032 adds it",
-)
 def test_doctor_does_not_report_zero_to_fix_for_a_broken_pipeline(project):
     """The exact symptom of 2026-09-19, asserted against the user-visible output.
 
@@ -115,10 +108,6 @@ def test_doctor_does_not_report_zero_to_fix_for_a_broken_pipeline(project):
     assert result.exit_code == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="009 T003: no registry, so no typed-field check; Phase 3 T032 adds it",
-)
 def test_doctor_reports_a_legacy_dotted_command_id(project):
     """A dotted value resolves, so it is a warning — but it is never silence.
 

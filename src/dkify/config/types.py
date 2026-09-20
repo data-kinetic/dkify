@@ -452,7 +452,17 @@ class Mapping(FieldType):
             key = f"{where.key}.{name}" if where.key else name
             at = where.with_key(key)
             if name in value:
-                out[name] = spec.type.coerce(value[name], at, ctx)
+                if value[name] is None and not spec.required:
+                    # AN EXPLICIT NULL MEANS "NOT SET", and takes the declared
+                    # default. `.dk/config.yaml` writes nulls deliberately —
+                    # `mesh.remote: null` means "whatever this dkify ships", and
+                    # `scaffold/init.py` says so in as many words: pinning the
+                    # string there would freeze every new project to today's URL.
+                    # Without this a freshly-initialised project fails its own
+                    # audit, which is how DK006 found this gap on its first run.
+                    out[name] = spec.default if spec.has_default else None
+                else:
+                    out[name] = spec.type.coerce(value[name], at, ctx)
             elif spec.required:
                 raise FieldError(at, "is required and absent")
             elif spec.has_default:
