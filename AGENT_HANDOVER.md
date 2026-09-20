@@ -26,9 +26,10 @@ the tool               work happens there                            control pla
 
 - `main` is current; the installed CLI was reinstalled from it and stamped (`dkify --version`
   → 2.5.1, `_build.json` sha matches `main`).
-- Working tree is on `fix/181-define-dk-run-v2` with **PR #182 green and mergeable**.
-- One untracked file is **not mine**: `.dk/plans/2026-09-19-agent-naming-and-namespace-registry.md`,
-  left by a roster-review session. Draft, Part 4 pending approval. Do not commit it blind.
+- **PR #182 is merged** (`3e169ae` on `main`), closing #181. The tree is clean.
+- `.dk/plans/2026-09-19-agent-naming-and-namespace-registry.md` is the roster-review session's
+  work, not mine. Part 4 was approved 2026-09-19, and the file is now committed verbatim — see
+  PR #184, which also carries this handover. It is the mandate for the session named in §7 below.
 
 ### Merged this session
 
@@ -101,3 +102,44 @@ then re-dashed and relabelled it.
 `Co-Authored-By: Claude` or `🤖 Generated with`. It is banned there by name. Note the rule
 currently reaches only the opencode adapter (spec 011) — a pointer lives outside the
 `dk:generated` markers in `CLAUDE.md` so upgrades preserve it.
+
+## 7. The next session
+
+The naming plan (§2) supplies the grammar, so this handover names its own successor rather
+than leaving the choice to whoever opens the terminal.
+
+```
+proposed name:  dk/dkos/dkify-cli/agent-namespace
+kind:           interactive (recommended)
+                run: cd ~/Code/dkify && claude "implement .dk/plans/2026-09-19-agent-naming-and-namespace-registry.md"
+why that name:  org/program/project come from the plan's own registry (4.2), which already
+                lists dkify-cli: { repos: [~/Code/dkify] }. Rule 2 puts `project` where the
+                change lands, and every enforcement surface in Part 3 is dkify's — the
+                SessionStart hook, a doctor check beside DK048, and the context block that
+                `dkify context refresh` renders. hydrogen only receives the result through
+                `dkify upgrade`, so dkify-cli gates.
+                `agent-namespace` is the mandate, not the task (Rule 1): handling this
+                handover finishes in an hour, the scheme does not. 32 chars, focus segment
+                15 — inside the 3.6 budget, which `agent-namespace-registry` (24) is not.
+                No `-with-carbon-stack`: 3.4 reserves the suffix for jointly owned mandates,
+                and carbon is adjacency here at most.
+why interactive: 6.10's rule is that background needs complete exit criteria. Section 8 has
+                three open questions — including whether the registry is generated from each
+                project's `.dk/config.yaml` (OQ2) and whether `blai` gaining a `programs`
+                layer breaks Rule 5 immutability (OQ3) — so the schema is not settled. The
+                work also writes `~/.dk/namespace.yaml`, beside `credentials.json`, and will
+                push and merge: approvals an agent should not self-grant.
+inherits:       ~/Code/dkify on `main`; the plan file; this document; issues #179 and #183.
+seed the registry from §1 and §4 here — the three repo paths and the observed session names
+                in the plan's own migration table (7) are the first rows of namespace.yaml.
+stays behind:   the release-hardening remainder — #179, #183, specs 009–012. Under 6.3's
+                instrumental-vs-independent test these are a different mandate, not a
+                prerequisite of the naming scheme. They belong to a second session,
+                `dk/dkos/dkify-cli/release-hardening`, which is also the corrected name for
+                the session that wrote this file (see the plan's migration table).
+                6.4 caps one session per *working tree*, not per project, so the two may run
+                together only if the second takes `.claude/worktrees/`. Sequencing is simpler.
+```
+
+Per 7 of the plan — *apply at session start, do not retrofit* — the session that wrote this
+document is not being renamed. It retires under the name it had.
