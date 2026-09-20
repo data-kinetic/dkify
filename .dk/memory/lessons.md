@@ -356,9 +356,19 @@ the PR state and the checkbox file all agreed that work which was not there had
 landed. A squash merge takes the PR's recorded head, so anything merged into the
 base branch after that head is outside the squash.
 
-Branch each phase from the default branch and merge it before starting the next.
-If stacking is unavoidable, merge the parent first and let GitHub retarget the
-child. After any squash merge, verify by file — `git cat-file -e
-origin/main:<a file the PR added>` — never by the merged flag. Recovered as #202.
+A squash merge resolves the PR's head and squashes *that*; anything merged into
+the base **branch** afterwards is outside it. So the rule is to branch each unit
+of work from the default branch and merge it before the next one opens.
+
+Stacking is for getting parallel review of work that can be judged
+independently. Where the units are gate-dependent — each one's design follows
+from the last — that review is not available, so stacking buys nothing and pays
+for it with this. Weigh it that way rather than as a blanket ban: the question
+is whether the child could actually be reviewed before the parent lands.
+
+Whatever the choice, verify a squash merge by file — `git cat-file -e
+origin/main:<a file the PR added>` — never by the merged flag, and never by CI
+being green: a suite whose reproductions are `xfail` is green precisely when the
+fix is the part that went missing. Recovered as #202.
 
 Tags: git, review, verification

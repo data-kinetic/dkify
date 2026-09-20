@@ -119,10 +119,44 @@ declares the shape; 013 and item 6 consume it.
 | 2 | Merge `fix/json-force-color` | execution note below | merged, suite green |
 | 3 | Delete `feat/004-fleet-watcher`, file the `cherry` bug | execution note below | branch gone, bug filed |
 | 4 | **Implement 009** from its own kit + the additions above | its plan.md | Phase 5 merged |
-
-Item 4 status: Phase 0 merged (#199), Phase 1 merged (#202). Phase 2 is next.
 | 5 | Telemetry storage-authority reconciliation | companion plan | D-A applied |
 | 6 | Agent-session lifecycle | companion plan | — |
+
+Item 4 status: Phase 0 merged (#199), Phase 1 merged (#202). Phase 2 is next.
+
+### How 009's phases are merged — decided, not open
+
+**One phase per PR, branched from `main`, merged before the next one opens.**
+No stacking. This is a decision about 009 specifically, and the reason is worth
+having because it is what makes it the right call here rather than a blanket
+rule someone has to argue with later:
+
+- **Stacking buys parallel review, and 009 has none to buy.** The phases are
+  gate-dependent by construction — Phase 3's doctor check is generated from the
+  registry Phase 2 migrates loaders onto, Phase 4 deletes what Phase 3's check
+  proves dead, Phase 5's write-through needs Phase 2's loaders. A stacked child
+  cannot be reviewed on its merits before its parent lands, so the thing
+  stacking is for is not available.
+- **What it costs instead is a failure mode that reports success.** A squash
+  merge resolves the PR's head and squashes *that*; anything merged into the
+  base **branch** after that resolution is outside the squash. Two merges
+  seconds apart race, and the loser vanishes with both PRs showing "merged".
+  That is not hypothetical — see risk 3.
+
+Serialising costs a review round-trip per phase. That is the price, it is
+small, and it is paid knowingly.
+
+**The backstop applies whatever anyone decides later.** After any squash merge
+of this feature, confirm the content by file rather than by the merged flag:
+
+```sh
+git fetch origin main
+git cat-file -e origin/main:<a file the PR added> && echo present || echo LOST
+```
+
+`main` being green does not stand in for this. Phase 0's reproductions are
+`xfail(strict=True)`, so a `main` carrying Phase 0 without Phase 1 is green and
+wrong at the same time — which is exactly how #200 went unnoticed.
 
 ### Execution note — item 2, `fix/json-force-color`
 
@@ -204,9 +238,8 @@ environmental failures (an HTTPS clone, a missing `[runtime]` extra).
    it had recorded *before* #200 landed. Both PRs reported merged; only Phase 0's content
    reached `main`, and nothing caught it — `main` stayed green, because Phase 0's tests are
    `xfail` and legitimately still fail without Phase 1. Recovered as #202.
-   **For the remaining phases: do not stack.** Branch each phase from `main` and merge it
-   before starting the next, or if stacking is unavoidable, merge the parent first and let
-   GitHub retarget the child. After any squash merge of this feature, verify by file
-   (`git cat-file -e origin/main:<a file the PR added>`) rather than trusting the merged flag.
+   **Decided:** one phase per PR, branched from `main`, merged before the next opens — see
+   *How 009's phases are merged* above for the reasoning and the by-file check that catches
+   this regardless of what anyone chooses later.
 4. **D-A is a decision, not a discovery.** If Phase 5 reaches its end without D-A written down,
    item 5 will decide it by rebase. That is the failure this ordering exists to prevent.
