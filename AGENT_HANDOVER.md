@@ -24,16 +24,22 @@ the tool               work happens there                            control pla
 
 ## 2. State as of handover
 
-- **The CLI was reinstalled 2026-09-20 00:03 and the scheme is live — but the install is
-  unstamped.** History, because both halves matter: until that point `_build.json` carried sha
-  `5c5a498` (#180, four merges behind), so `dkify namespace` answered `No such command` and
-  DK050–053 never ran. §2 asserted the stamp matched `main`; it did not, and had not since #180.
-  The reinstall fixed the inertness — `dkify namespace resolve`, `roster` and the checks all
-  answer now. It did **not** write a stamp: there is no `_build.json` in the installed package
-  at all, so `installed_identity()` returns `provenance: "unknown"`, `sha: None`, and
-  `release_baseline.compare()` can never match, since a match needs sha equality and
-  `dirty is False`. A stale stamp was wrong and detectable; an absent one is unverifiable.
-  Re-stamp with `scripts/stamp-build.py` on a clean tree (see §5 on tool caches).
+- **The CLI is reinstalled, stamped and live as of 2026-09-20 00:06.** `_build.json` carries
+  `c47a4408a3ff1ddd7762e5cd239d937882a5bdc7`, which is `origin/main` exactly; `dkify namespace`
+  and DK050–053 all answer. Until 2026-09-19 the stamp read `5c5a498` (#180, four merges behind)
+  and the whole scheme was inert — §2 asserted the stamp matched `main`, and it had not since
+  #180.
+- **The install is a shared artifact with no lease, and it was clobbered mid-verification.**
+  One session stamped a clean detached `origin/main` tree, installed from it and verified the
+  stamp. Four minutes later a *different* session reinstalled over it at 00:03:07, and a check
+  at that moment found no `_build.json` at all. Both readings were true, four minutes apart.
+  `~/.local/share/uv/tools/dkify` is one binary for nine sessions, `uv tool install --force`
+  overwrites it silently, and a plain source install carries **no** stamp, because `_build.json`
+  is generated and gitignored rather than committed. So any session reinstalling without running
+  `scripts/stamp-build.py` first downgrades provenance for everyone, with no warning — and an
+  absent stamp is worse than a stale one: `installed_identity()` falls through to
+  `provenance: "unknown"`, `sha: None`, and `release_baseline.compare()` can never match once
+  the sha is `None`. A stale stamp is a wrong answer you can catch; no stamp is no answer.
 - **PR #182 is merged** (`3e169ae`), closing #181. `main` has since taken #184 (this document
   and the naming plan), #185 (the naming scheme and `~/.dk/namespace.yaml`) and #186
   (`c47a440`, merged 2026-09-20). The tree is clean.
@@ -78,6 +84,13 @@ is open.** The original note follows, for the record. Closes #181, defines `sche
 (transcribed from four already-agreeing inline copies) and makes `project_sync_run` / `envelope`
 version-aware, removing the `worker.py:586` patch that dotted a command, validated against v1,
 then re-dashed and relabelled it.
+
+**Proposed check, not this mandate's to build:** `dkify doctor` could compare
+`installed_identity().sha` against `origin/main` and report an unstamped or drifted install,
+rather than leaving provenance to whoever happens to look. It is the DK052 problem one level up
+— a shared artifact with no lease — but the artifact is the installed binary, not a working
+tree, and nothing about it is naming. Under 6.3 that makes it independent work: it belongs to
+`release-hardening` or to a new mandate, not to `agent-namespace`.
 
 **The registry has gaps that block naming.** `~/.dk/namespace.yaml` lists only `~/Code/dkify`
 and `~/Code/dkify-namespace` under `dkify-cli`. Three live worktrees — `~/Code/dkify-plugreg`,
