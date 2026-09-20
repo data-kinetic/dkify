@@ -7,6 +7,10 @@
           {
             "type": "command",
             "command": "bash .claude/hooks/plan-before-edit.sh"
+          },
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/cross-repo-edit.sh"
           }
         ]
       }
@@ -29,6 +33,21 @@
           {
             "type": "command",
             "command": "bash .dk/scripts/bash/mesh-status-brief.sh"
+          },
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/session-name.sh"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/session-end.sh"
           }
         ]
       }
