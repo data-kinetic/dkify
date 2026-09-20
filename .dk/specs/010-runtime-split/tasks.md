@@ -30,13 +30,21 @@ Dependency-ordered. `[P]` = safe in parallel with siblings.
 ## Phase 3 — Project surface
 
 - [ ] T120 Measure per agent: does the CLI resolve a pointer to `.dk/commands/<name>.md` in print mode? Record the command used — `docs/tech/agents.md`
-- [ ] T121 [P] Record canonical and per-agent rendered size per command
+- [x] T121 [P] Record canonical and per-agent rendered size per command
 - [ ] T122 Apply T120: pointer render where supported, full copy where not
 - [x] T123 [P] Manifest-track `scaffold_extras` outputs — `.goose/{slash-commands.yaml,env.sh}` and the status recipe. **Root cause of three symptoms**: orphan recipes register as live slash commands (`agents/goose.py:459`), `upgrade` cannot prune them, and it reports a spurious `added: 3` on every no-op run forever *(= 009 T081)*
 - [x] T124 [P] `agents/goose.py:18,440,469` — `/dk.*` -> `/dk-*` *(= 009 T082)*
-- [ ] T125 Per-command size budget; overflow into `.dk/commands/reference/<name>/`
+- [x] T125 Per-command size budget; overflow into `.dk/commands/reference/<name>/`
 - [ ] T126 [P] Test: every agent resolves every command in print mode after the change
-- [ ] T127 [P] Test: `gates.py:96 preflight` green with `DK_VENV` pointed at a non-project interpreter
+- [x] T127 [P] Test: `gates.py:96 preflight` green with `DK_VENV` pointed at a non-project interpreter
+
+> **T120/T122/T126 are blocked, not skipped.** They need the six agent CLIs
+> (codex, gemini, qwen, cursor, opencode, goose) on the machine doing the work; only
+> `claude` is installed in the container this was run in. D207 forbids a blanket change
+> without a per-agent measurement, and one data point out of seven is not one.
+> `docs/tech/agents.md` records the exact commands to run and what to look for, plus the
+> measured reason the payoff is small: per-agent duplication is 0.65 MB against a 76.5 MB
+> venv, so FR-109 (done, T127) is worth ~118x FR-110 (T122).
 
 ## Phase 4 — The plan hook
 
