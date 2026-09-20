@@ -166,6 +166,35 @@ class TestLedger:
         result = invoke("record", "retire", "--ref", "a", "--name", "dk/dkos/dkify-cli/x")
         assert result.exit_code == 1
 
+    def test_close_is_not_recordable_by_hand(self, home):
+        """`close` means 'this session ended', which a session cannot observe about itself.
+        It belongs to the SessionEnd hook; `done` is how an agent reports completion."""
+        result = invoke("record", "close", "--ref", "a", "--name", "dk/dkos/dkify-cli/x")
+        assert result.exit_code == 1
+        assert "not recordable by hand" in result.output
+        assert "done" in result.output
+        # The ledger file itself, not the CLI's message — pytest's tmp_path is named after
+        # this test, so the word "close" appears in every path it prints.
+        assert not (home / "sessions.jsonl").exists()
+
+    def test_done_is_recordable_by_hand(self, home):
+        """The one event a session legitimately reports about itself — 6.8 tells it to."""
+        assert invoke(
+            "record", "done", "--ref", "a", "--name", "dk/dkos/dkify-cli/x"
+        ).exit_code == 0
+        assert "done" in invoke("ledger").output
+
+    def test_session_end_writes_close(self, home):
+        assert invoke("session-end", "--ref", "a", "--name", "dk/dkos/dkify-cli/x").exit_code == 0
+        assert "close" in invoke("ledger").output
+
+    def test_session_end_recovers_the_name_from_the_ledger(self, home):
+        """A SessionEnd payload carries no display name, and a `close` with no name is a
+        record nobody can read."""
+        invoke("record", "spawn", "--ref", "a", "--name", "dk/dkos/dkify-cli/release")
+        assert invoke("session-end", "--ref", "a").exit_code == 0
+        assert "dk/dkos/dkify-cli/release" in invoke("ledger", "--ref", "a").output
+
     def test_ledger_reconstructs_a_rename_without_asking_the_session(self, home):
         invoke("record", "spawn", "--ref", "a", "--name", "dk/dkos/dkify-cli/one")
         invoke("record", "rename", "--ref", "a", "--name", "dk/dkos/dkify-cli/one-widened")

@@ -18,7 +18,7 @@ from dkify.doctor import session_findings
 from dkify.namespace import Registry
 from dkify.sessions import (
     LiveSession,
-    closed_refs,
+    finished_refs,
     history,
     live_sessions,
     read_ledger,
@@ -135,8 +135,9 @@ class TestLedger:
     def test_it_appends_rather_than_replaces(self, ledger):
         record("spawn", ref="a", name="dk/dkos/hydrogen/one")
         record("rename", ref="a", name="dk/dkos/hydrogen/one-widened")
+        record("done", ref="a", name="dk/dkos/hydrogen/one-widened")
         record("close", ref="a", name="dk/dkos/hydrogen/one-widened")
-        assert [r["event"] for r in read_ledger()] == ["spawn", "rename", "close"]
+        assert [r["event"] for r in read_ledger()] == ["spawn", "rename", "done", "close"]
 
     def test_the_file_is_private(self, ledger):
         record("spawn", ref="a", name="dk/dkos/hydrogen/one")
@@ -172,16 +173,37 @@ class TestLedger:
             "dk/dkos/carbon-stack/contract-v2-with-dkify-cli",
         ]
 
-    def test_closed_refs_finds_only_close_events(self, ledger):
+    def test_finished_refs_finds_done_without_close(self, ledger):
+        record("spawn", ref="a", name="dk/dkos/hydrogen/one")
+        record("done", ref="a", name="dk/dkos/hydrogen/one")
+        record("spawn", ref="b", name="dk/dkos/hydrogen/two")
+        assert finished_refs() == {"a"}
+
+    def test_a_close_after_done_retires_the_ref(self, ledger):
+        """Finished AND stopped is the whole point, not a finding."""
+        record("done", ref="a", name="dk/dkos/hydrogen/one")
+        record("close", ref="a", name="dk/dkos/hydrogen/one")
+        assert finished_refs() == set()
+
+    def test_a_done_after_a_close_counts_again(self, ledger):
+        """Ordering, not mere presence. A ref that ended and was resumed under a widened
+        mandate can report `done` again, and that later report is the live one."""
+        record("done", ref="a", name="dk/dkos/hydrogen/one")
+        record("close", ref="a", name="dk/dkos/hydrogen/one")
+        record("done", ref="a", name="dk/dkos/hydrogen/one-widened")
+        assert finished_refs() == {"a"}
+
+    def test_a_close_with_no_done_is_not_finished(self, ledger):
+        """A session killed mid-mandate ended without reporting. Not a DK053 case — it is
+        gone, and a check about roster slots has nothing to say about it."""
         record("spawn", ref="a", name="dk/dkos/hydrogen/one")
         record("close", ref="a", name="dk/dkos/hydrogen/one")
-        record("spawn", ref="b", name="dk/dkos/hydrogen/two")
-        assert closed_refs() == {"a"}
+        assert finished_refs() == set()
 
     def test_an_absent_ledger_reads_as_empty(self, tmp_path, monkeypatch):
         monkeypatch.setenv("DK_SESSIONS_LEDGER", str(tmp_path / "nope.jsonl"))
         assert read_ledger() == []
-        assert closed_refs() == set()
+        assert finished_refs() == set()
 
     def test_a_failed_write_does_not_raise(self, tmp_path, monkeypatch):
         """The ledger is diagnostic. A hook that aborts a session start because a log line
@@ -299,26 +321,41 @@ class TestDK052OneSessionPerTree:
 
 
 class TestDK053PastExitCriteria:
-    def test_a_closed_session_still_alive_is_reported(self, registry):
+    def test_a_session_that_reported_done_and_is_still_alive(self, registry):
         """Plan 6.8 as amended: an interactive session cannot self-close, so it lingers. Two
         were alive four days after their work had merged."""
         fleet = [
-            LiveSession(ref="done", name="dk/dkos/hydrogen/agent-roster", kind="interactive"),
+            LiveSession(ref="fin", name="dk/dkos/hydrogen/agent-roster", kind="interactive"),
             LiveSession(ref="busy", name="dk/dkos/dkify-cli/release-hardening"),
         ]
-        findings = session_findings(registry=registry, fleet=fleet, closed={"done"})
+        findings = session_findings(registry=registry, fleet=fleet, closed={"fin"})
         assert codes(findings) == ["DK053"]
-        assert "[done]" in findings[0].detail
+        assert "[fin]" in findings[0].detail
         assert "interactive" in findings[0].detail
         assert "[busy]" not in findings[0].detail
 
-    def test_a_closed_session_that_actually_exited_is_silent(self, registry):
-        """The ledger keeps `close` forever. Only a ref that is *also* still on the roster is
-        a finding — otherwise every retirement would become permanent noise."""
+    def test_a_finished_session_that_actually_exited_is_silent(self, registry):
+        """Only a ref that is *also* still on the roster is a finding — otherwise every
+        retirement would become permanent noise."""
         fleet = [LiveSession(ref="busy", name="dk/dkos/dkify-cli/release-hardening")]
         assert session_findings(registry=registry, fleet=fleet, closed={"gone"}) == []
 
     def test_it_reads_the_ledger_when_not_injected(self, registry, ledger):
-        record("close", ref="done", name="dk/dkos/hydrogen/agent-roster")
-        fleet = [LiveSession(ref="done", name="dk/dkos/hydrogen/agent-roster")]
+        record("done", ref="fin", name="dk/dkos/hydrogen/agent-roster")
+        fleet = [LiveSession(ref="fin", name="dk/dkos/hydrogen/agent-roster")]
         assert codes(session_findings(registry=registry, fleet=fleet)) == ["DK053"]
+
+    def test_keying_on_close_would_make_this_check_dead(self, registry, ledger):
+        """THE REASON `done` AND `close` ARE TWO EVENTS.
+
+        The lingering case is a human who walked away: SessionEnd never runs, so no `close`
+        is ever written. A DK053 keyed on `close` would therefore never fire on the one
+        situation it exists for. Keyed on `done`, it fires — and a session that genuinely
+        ended stops being reported because its `close` retires it.
+        """
+        record("done", ref="fin", name="dk/dkos/hydrogen/agent-roster")
+        fleet = [LiveSession(ref="fin", name="dk/dkos/hydrogen/agent-roster")]
+        assert codes(session_findings(registry=registry, fleet=fleet)) == ["DK053"]
+
+        record("close", ref="fin", name="dk/dkos/hydrogen/agent-roster")
+        assert session_findings(registry=registry, fleet=fleet) == []

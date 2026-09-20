@@ -17,10 +17,24 @@ while an interactive one cannot: the human owns the terminal. That needs a fact 
 check, and "read the exit criteria out of a plan file and judge whether they are met" is not
 one.
 
-The ledger already carries the fact. A session records `close` when its mandate is complete.
-A session that has recorded `close` and is *still in the live roster* is, by definition, past
-its exit criteria and still holding a roster slot. That is the 4-day case from 2026-09-19,
-and it needs no fourth event and no natural-language judgment.
+The ledger carries it, in TWO events that the original three-event set collapsed into one.
+
+`done` is the agent's own report that its exit criteria are met. 6.8 already tells a finished
+session to "report, request close, and stop" — this records that report rather than leaving it
+in narration, which is exactly the complaint 6.7 makes about narration. It is the one thing a
+session legitimately says about itself, because it is the one thing only the session knows.
+
+`close` is written by the SessionEnd hook and means the session actually ended. A session
+cannot observe its own ending, so `dkify namespace record` refuses it.
+
+DK053 is then exact: **a ref with `done`, no `close`, still on the live roster.** It has
+reported itself finished and is still holding a slot.
+
+Why this is not over-engineering. Collapsing the two, as the original plan did, breaks the
+check in whichever direction you resolve it. If the agent writes `close`, the ledger carries
+testimony where 6.9 asked for a hook. If the hook writes it, DK053 becomes dead code — the
+lingering case is a human who walked away, SessionEnd never fires, and no `close` is ever
+written. Both were tried here before the split.
 
 WHAT READS THE ROSTER. `claude agents --json`. This is Claude Code specific, and deliberately
 so — it is the harness that has a session roster. Every other agent dkify supports gets an
@@ -43,9 +57,33 @@ from dkify.namespace import SessionName, landing_repo
 
 LEDGER_REL = ".dk/sessions.jsonl"
 
-#: Plan 6.7. A `rename` is recorded but never trusted as identity — the ref is identity
-#: (plan rule 8), the name is convenience.
-EVENTS = ("spawn", "rename", "close")
+#: Plan 6.7 fixes the event set at three. This is four, and the addition is a deliberate
+#: amendment (approved 2026-09-20) rather than a liberty: `done` and `close` were the same
+#: event in the original set, and collapsing them is what made DK053 wrong in both possible
+#: directions.
+#:
+#:   spawn   SessionStart hook   a session started
+#:   rename  agent or hook       the name changed
+#:   done    THE AGENT           exit criteria met — 6.8's "report, request close, and stop"
+#:   close   SessionEnd hook     the session actually ended
+#:
+#: `done` is the one event a session legitimately reports about itself, because it is the one
+#: thing only the session knows. 6.8 already instructs it to report — this records that report
+#: instead of leaving it in narration, which is the whole complaint 6.7 makes about narration.
+#:
+#: `close` is a fact about the world and a session cannot observe its own ending, so it is
+#: hook-written and `dkify namespace record` refuses it.
+#:
+#: Why not three. With one `close` meaning both, either the agent writes it — and the ledger
+#: carries testimony where 6.9 asked for a hook — or the hook writes it, and DK053 becomes
+#: dead code, since the lingering case is a human walking away and SessionEnd never runs.
+#:
+#: A `rename` is recorded but never trusted as identity — the ref is identity (rule 8), the
+#: name is convenience.
+EVENTS = ("spawn", "rename", "done", "close")
+
+#: Events an agent may write. `close` is absent by design; see `EVENTS`.
+AGENT_EVENTS = ("spawn", "rename", "done")
 
 
 def ledger_path() -> Path:
@@ -222,10 +260,24 @@ def read_ledger(path: Path | None = None) -> list[dict]:
     return records
 
 
-def closed_refs(records: Iterable[dict] | None = None) -> set[str]:
-    """Refs that have recorded `close` — sessions that reported their mandate complete."""
-    rows = read_ledger() if records is None else records
-    return {str(r["ref"]) for r in rows if r.get("event") == "close"}
+def finished_refs(records: Iterable[dict] | None = None) -> set[str]:
+    """Refs that reported `done` and have not since recorded `close`.
+
+    The set DK053 reports on once intersected with the live roster: sessions that said their
+    mandate was complete and have not actually ended. A ref whose `close` landed is dropped —
+    it finished AND stopped, which is the whole point and not a finding.
+
+    Ordering matters, not mere presence: a session may report `done`, have its focus widened
+    by the human, and report `done` again later. Only a `close` after the last `done` retires
+    it.
+    """
+    rows = list(read_ledger() if records is None else records)
+    last: dict[str, str] = {}
+    for row in rows:
+        event = row.get("event")
+        if event in ("done", "close"):
+            last[str(row["ref"])] = event
+    return {ref for ref, event in last.items() if event == "done"}
 
 
 def history(ref: str, records: Iterable[dict] | None = None) -> list[dict]:

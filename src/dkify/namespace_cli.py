@@ -284,20 +284,43 @@ def ledger_command(
         )
 
 
+#: `close` is NOT in this set, and that is the whole point — see `record_command`.
+RECORDABLE_BY_HAND = ("spawn", "rename", "done")
+
+
 @namespace_app.command("record")
 def record_command(
-    event: str = typer.Argument(..., help="spawn | rename | close"),
+    event: str = typer.Argument(..., help="spawn | rename | done"),
     ref: str = typer.Option(..., "--ref", help="The session's immutable ref."),
     name: str = typer.Option(..., "--name", help="The session's name at this moment."),
     parent: str = typer.Option(None, "--parent", help="The ref of the spawning session."),
 ):
-    """Append one event to the lineage ledger. Called by hooks, not by hand.
+    """Append a `spawn`, `rename` or `done` to the lineage ledger.
 
-    Exposed as a command because the hook that writes the ledger is a shell script — the
-    plan is explicit that the ledger is written by the hook and never by an agent narrating
-    what it thinks happened.
+    `close` IS NOT ACCEPTED HERE — it is written by the SessionEnd hook through
+    `namespace session-end`. Use `done` to report that your exit criteria are met.
+
+    The split is the difference between testimony and evidence, and it exists because
+    collapsing the two breaks DK053 in whichever direction you resolve it. `done` is the one
+    event a session legitimately reports about itself: only the session knows whether its
+    mandate is met, and plan 6.8 already tells a finished session to report. `close` is a
+    fact about the world — a session cannot observe its own ending, so it does not get to
+    claim it.
     """
     from dkify.sessions import record
+
+    if event == "close":
+        console.print("[red]`close` is not recordable by hand.[/red]")
+        console.print(
+            "\n[dim]It means 'this session ended', which only the SessionEnd hook can "
+            "observe. To report that your exit criteria are met, record `done` — that is "
+            "the event for it, and plan 6.8's 'report, request close, and stop'.[/dim]"
+        )
+        raise typer.Exit(1)
+
+    if event not in RECORDABLE_BY_HAND:
+        console.print(f"[red]{event!r} is not one of {', '.join(RECORDABLE_BY_HAND)}.[/red]")
+        raise typer.Exit(1)
 
     try:
         entry = record(event, ref=ref, name=name, parent=parent)
@@ -310,10 +333,38 @@ def record_command(
     )
 
 
+@namespace_app.command("session-end")
+def session_end_command(
+    ref: str = typer.Option(..., "--ref", help="The session's immutable ref."),
+    name: str = typer.Option("", "--name", help="The session's last known name."),
+):
+    """Record `close`. THE SessionEnd HOOK'S ENTRY POINT — not a way to declare yourself done.
+
+    Separate from `record` so that the only spelling of `close` in the CLI is one that names
+    the moment it belongs to. An agent reaching for this mid-session is writing "this session
+    ended" about a session that is still running, and the command name says so.
+
+    Falls back to the ledger's last known name for the ref when `--name` is absent, because
+    a SessionEnd hook payload does not carry the display name and a `close` with no name is
+    a record nobody can read.
+    """
+    from dkify.sessions import history, record
+
+    if not name:
+        previous = history(ref)
+        name = previous[-1]["name"] if previous else ref
+
+    entry = record("close", ref=ref, name=name)
+    console.print(
+        f"[dim]{entry['ts']} {entry['event']} "
+        f"{_ref(entry['ref'])} {escape(entry['name'])}[/dim]"
+    )
+
+
 @namespace_app.command("roster")
 def roster_command():
     """The live fleet, reconciled against the registry — what `dkify doctor` reports on."""
-    from dkify.sessions import closed_refs, live_sessions
+    from dkify.sessions import finished_refs, live_sessions
 
     registry = _load()
     fleet = live_sessions()
@@ -321,7 +372,7 @@ def roster_command():
         console.print("[dim]No live agent sessions (or no `claude` on PATH).[/dim]")
         return
 
-    done = closed_refs()
+    done = finished_refs()
     for session in sorted(fleet, key=lambda s: s.name):
         parsed = session.parsed
         if parsed is None:
