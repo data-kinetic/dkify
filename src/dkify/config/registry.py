@@ -340,7 +340,16 @@ REGISTRY: tuple[ConfigFile, ...] = (
              "pipeline/reviewer.py for `reviewer:`",
     ),
     # --- project scope, registered but not yet typed (Phase 2 owns these) ---
-    ConfigFile(".dk/models.yaml", "dkify.agents.models", seeded=True),
+    ConfigFile(
+        rel=".dk/models.yaml", owner="dkify.agents.models", seeded=True,
+        note="READ through the registry, deliberately NOT typed. `load_models` "
+             "falls back to DEFAULT_MODELS when the file will not parse; with "
+             "additionalProperties:false a single misspelled key would stop being "
+             "ignored and start discarding the project's ENTIRE alias map in "
+             "silence — every [model:...] marker resolving to a shipped default. "
+             "Typing it needs that fallback to change, which is a behaviour "
+             "decision about a hot path, not a migration.",
+    ),
     ConfigFile(
         rel=".dk/tags.yaml", owner="dkify.tags.model", seeded=True,
         note="READ through the registry, deliberately NOT typed. `tags/model.py"
