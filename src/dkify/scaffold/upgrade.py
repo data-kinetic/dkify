@@ -31,7 +31,7 @@ from rich.console import Console
 
 from dkify.agents import INTEGRATIONS
 from dkify.config import default_store_block, default_telemetry_block, read_config
-from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK
+from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK, VESTIGIAL_DISTRIBUTOR_KEYS
 from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
 from dkify.scaffold import makefiles
 from dkify.scaffold.init import (
@@ -142,14 +142,27 @@ def _ensure_mesh_block(config: dict) -> bool:
 
 
 def _ensure_distributor_block(config: dict, *, mode: str = "off") -> bool:
-    """Add a `distributor:` block to the config if missing. Return True if changed."""
+    """Add a `distributor:` block to the config if missing. Return True if changed.
+
+    Also strips the keys the block no longer declares. That is not tidying: once a key
+    stops being declared, `additionalProperties: false` (D104) makes it an ERROR rather
+    than something ignored, so every project that ever ran `init` would start failing
+    `dkify config validate` over two values dkify itself wrote. Removing a key from a
+    schema and removing it from the files on disk are one change, not two.
+    """
     if "distributor" in config and isinstance(config["distributor"], dict):
+        block = config["distributor"]
+        changed = False
+        for key in VESTIGIAL_DISTRIBUTOR_KEYS:
+            if key in block:
+                del block[key]
+                changed = True
         # Update mode if caller requested an override
-        if mode != "off" and config["distributor"].get("mode") != mode:
-            config["distributor"]["mode"] = mode
-            config["distributor"]["session_start_hook"] = mode == "on"
+        if mode != "off" and block.get("mode") != mode:
+            block["mode"] = mode
+            block["session_start_hook"] = mode == "on"
             return True
-        return False
+        return changed
     block = dict(DEFAULT_DISTRIBUTOR_BLOCK)
     block["mode"] = mode
     block["session_start_hook"] = mode == "on"

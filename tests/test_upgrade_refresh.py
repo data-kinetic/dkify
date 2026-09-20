@@ -10,6 +10,7 @@ losable.
 import json
 import shutil
 import subprocess
+import yaml
 from pathlib import Path
 
 import pytest
@@ -717,3 +718,40 @@ def test_retiring_is_reported_and_writes_nothing_under_check(project):
 
     assert path.is_file(), "--check must not remove a file"
     assert "removed" in result.output.lower()
+
+
+# ---------- keys the distributor block stopped declaring (T042) ----------
+
+def test_upgrade_strips_a_key_the_schema_no_longer_declares(project):
+    """Removing a key from a schema and removing it from disk are ONE change.
+
+    `additionalProperties: false` (D104) turns an undeclared key into an error rather
+    than something ignored, so leaving `gates_path` in place would make every project
+    that ever ran `init` fail `dkify config validate` over a value dkify wrote itself.
+    """
+    config = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(config.read_text())
+    data.setdefault("distributor", {})["gates_path"] = ".dk/gates.yaml"
+    data["distributor"]["last_bootstrapped"] = None
+    config.write_text(yaml.dump(data, sort_keys=False))
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+
+    block = yaml.safe_load(config.read_text())["distributor"]
+    assert "gates_path" not in block
+    assert "last_bootstrapped" not in block
+    # the four that are actually read survive
+    assert block["venv_path"] == ".dk/distributor/.venv"
+
+
+def test_a_stripped_config_then_validates(project):
+    """The point of stripping, asserted end to end rather than inferred."""
+    config = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(config.read_text())
+    data.setdefault("distributor", {})["gates_path"] = ".dk/gates.yaml"
+    config.write_text(yaml.dump(data, sort_keys=False))
+
+    runner.invoke(app, ["upgrade"])
+
+    result = runner.invoke(app, ["config", "validate", ".dk/config.yaml"])
+    assert result.exit_code == 0, result.output

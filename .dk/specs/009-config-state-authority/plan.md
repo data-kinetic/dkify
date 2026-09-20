@@ -143,8 +143,10 @@ alone does not fail `doctor`; it must not be silent either.
 - `extensions.yml`: implement `hooks.after_<phase>` against the existing
   pipeline phase boundaries, or remove from `scaffold/artifacts.py:46` and the
   seeded set. Decide in the PR; do not carry.
-- `tags.yaml applies_to`: enforce in `tags/check.py` or delete from
-  `tags/model.py:278`.
+- `tags.yaml applies_to`: enforce or delete. NOTE, corrected during Phase 4: this
+  says `tags/check.py`, and it could never have been enforced there. `applies_to`
+  is a field of `Budget`; `check.py` runs `Tag.enforce` checks and never reads a
+  budget. It is enforced in `TagFile.budget()`, which all five consumers go through.
 - CI check: a registry key with no reader fails the build.
 
 **Gate:** no schema key without a reader.
