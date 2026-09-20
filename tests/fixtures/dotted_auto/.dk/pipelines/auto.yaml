@@ -1,0 +1,32 @@
+# A pre-2.5.1 pipeline declaration: every phase named in the legacy dotted
+# spelling. Byte-for-byte the shape `dkify init` wrote before the rename.
+#
+# Line numbers matter to the tests that assert an error names one, so keep the
+# `command:` keys where they are when editing this file.
+
+version: 1
+
+phases:
+  - command: dk.specify
+    on_fail: abort
+    guard: feature_absent
+    idempotent: false
+
+  - command: dk.clarify
+    on_fail: continue
+
+  - command: dk.plan
+    on_fail: retry
+    max_retries: 1
+
+  - command: dk.tasks
+    on_fail: abort
+
+  - command: dk.graph
+    on_fail: continue
+    arguments: build
+
+  - command: dk.analyze
+    on_fail: continue
+    loop_until: no_high
+    max_loops: 2
