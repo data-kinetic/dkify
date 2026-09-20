@@ -34,12 +34,12 @@ Paths are dkify repo paths.
 
 ## Phase 3 — CLI and doctor
 
-- [ ] T030 `dkify config get|set|validate`
-- [ ] T031 `dkify config explain` — value, layer, file, line
-- [ ] T032 `doctor` check generated from the registry: every typed field resolves
-- [ ] T033 `check.py:190` stops asserting bare existence of `extensions.yml`
-- [ ] T034 T003 goes green
-- [ ] T035 `doctor`: a `model-alias` whose resolved provider needs a credential must report when that credential is absent. Today nothing validates this — `OPENROUTER_API_KEY` is known only to `distributor.py:92` and `store/models_review.py:50`, and the goose agent path (`agents/goose.py`) checks no provider credential at all. Became load-bearing when the shipped goose default moved from `anthropic` to `openrouter`.
+- [x] T030 `dkify config get|set|validate`
+- [x] T031 `dkify config explain` — value, layer, file, line
+- [x] T032 `doctor` check generated from the registry: every typed field resolves
+- [x] T033 `check.py:190` stops asserting bare existence of `extensions.yml`
+- [x] T034 T003 goes green
+- [x] T035 `doctor`: a `model-alias` whose resolved provider needs a credential must report when that credential is absent. Today nothing validates this — `OPENROUTER_API_KEY` is known only to `distributor.py:92` and `store/models_review.py:50`, and the goose agent path (`agents/goose.py`) checks no provider credential at all. Became load-bearing when the shipped goose default moved from `anthropic` to `openrouter`.
 
 ## Phase 4 — Dead config
 

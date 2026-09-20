@@ -38,7 +38,9 @@ different thing. Verifying an agent-native id means invoking that CLI, which doc
 not do. `dkify distributor drift` verifies the OpenRouter-backed ids against the live
 catalogue instead; the header now says so.
 
-CODE RANGES. DK001–DK005 portability and manifest · DK010–DK017 packs and their suites ·
+CODE RANGES. DK001–DK005 portability and manifest · DK006 typed config fields that do
+not resolve, generated from the registry · DK007 a configured agent's model alias
+naming a provider whose credential is absent · DK010–DK017 packs and their suites ·
 DK020–DK027 agents, their context files, the session brief, runtimes and MCP ·
 DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
@@ -195,6 +197,141 @@ def _pack_manifest(pack_path: Path) -> dict | None:
         return yaml.safe_load(p.read_text()) or None
     except yaml.YAMLError:
         return None
+
+
+def _typed_config_findings(project_root: Path) -> list[Finding]:
+    """DK006 — every typed field in every installed config file resolves (FR-007).
+
+    THE CHECK 009 EXISTS FOR. On 2026-09-19 a command rename left a project's
+    `.dk/pipelines/auto.yaml` naming `dk.specify`; the pipeline ran, every phase
+    reported success, the brief was silently dropped, and this command printed
+    `0 to fix`. It had no way to know: nothing declared what a value in that file
+    was supposed to mean, so nothing could check one.
+
+    GENERATED, NOT ENUMERATED. This walks the registry rather than naming files,
+    so a config file typed in a later phase is checked the day its schema lands
+    and nobody has to remember to add a case here. That is the difference between
+    a check that stays true and a list that rots.
+
+    TWO OUTCOMES, DELIBERATELY DIFFERENT (US-1, FR-006):
+
+      * a value that does not resolve — `dk-speciffy` — is an **error** with the
+        closest match, and takes `doctor` to a non-zero exit;
+      * a value that resolves but is written in a retired spelling — `dk.specify`
+        — is a **warn** naming the file and the new spelling. It still works, so
+        failing the audit would be wrong; saying nothing is how it stayed broken
+        for a day.
+
+    PROJECT SCOPE ONLY. Machine-scoped entries have their own checks
+    (DK050-DK053 cover the namespace registry), and auditing a user's `~/.dk`
+    during a project audit would report findings about files this checkout does
+    not own.
+
+    [NOLOG]. For an entry in `SECRET_RELS` the offending *value* is never
+    echoed, only the key path and the rule it broke. `secrets.yaml` holds
+    declarations rather than credentials, so this costs nothing today and is the
+    posture that has to already be in place the first time it does.
+    """
+    from dkify.config import ConfigError, FieldError, SECRET_RELS, entries
+    from dkify.config import load as config_load
+
+    out: list[Finding] = []
+    for entry in entries(scope="project", typed=True):
+        if not entry.path(project_root).is_file():
+            continue
+        redact = entry.rel in SECRET_RELS
+        try:
+            document = config_load(entry, project_root)
+        except FieldError as exc:
+            where = exc.where
+            at = f"{entry.rel}:{where.line}" if where.line else entry.rel
+            detail = (f"{at}: {where.key}: is not valid" if redact
+                      else f"{at}: {where.key}: {exc.message}")
+            if exc.suggestion and not redact:
+                detail += f" — did you mean {exc.suggestion!r}?"
+            out.append(Finding(
+                "error", "DK006",
+                f"{entry.rel} has a value that does not resolve",
+                detail,
+                f"fix {where.key} in {entry.rel}; "
+                f"`dkify config validate {entry.rel}` checks every typed field",
+            ))
+            continue
+        except ConfigError as exc:
+            out.append(Finding(
+                "error", "DK006", f"{entry.rel} could not be read",
+                entry.rel if redact else str(exc),
+                f"`dkify config validate {entry.rel}`",
+            ))
+            continue
+
+        for note in document.deprecations:
+            at = (f"{entry.rel}:{note.where.line}" if note.where.line else entry.rel)
+            out.append(Finding(
+                "warn", "DK006",
+                f"{entry.rel} uses a retired spelling",
+                f"{at}: {note.where.key}: {note.old!r} is the old name for {note.new!r}",
+                f"write {note.new!r} in {entry.rel}; `dkify upgrade` rewrites these",
+            ))
+    return out
+
+
+def _agent_credential_findings(project_root: Path, agents: list[str],
+                               env_local: dict) -> list[Finding]:
+    """DK007 — a configured agent's model alias names a provider with no credential.
+
+    THE GAP THIS CLOSES. `DK033` checks provider keys for the *distributor*, and
+    only when the distributor is switched on. Nothing checked the **agent** path
+    at all: `agents/goose.py` resolves an alias to a `provider`/`model` pair and
+    never asks whether that provider's credential exists.
+
+    That was survivable while the shipped goose default was `anthropic`, which
+    authenticates through the agent's own CLI. It stopped being survivable when
+    the default moved to `openrouter`: every shipped alias now names a provider
+    that needs `OPENROUTER_API_KEY`, in a project where the distributor may be
+    off and DK033 therefore silent. The failure arrives at the first dispatch,
+    as an authentication error from a subprocess, which is the furthest possible
+    point from the missing variable.
+
+    SCOPED TO CONFIGURED AGENTS. `models.yaml` carries a row for seven agents;
+    reporting goose's credential to a claude-only project would be noise, and a
+    check people learn to ignore is a check that has stopped working.
+
+    Resolved against `.env.local` as well as the process environment, for the
+    reason DK033 gives: that is where the keys live, and `doctor` and `check`
+    disagreeing about whether a variable is set is a bug report about the tools.
+    """
+    from dkify.agents.models import load_models
+    from dkify.distributor import PROVIDER_ENV_VARS
+    from dkify.scaffold.env import env_set
+
+    needed: dict[str, set[str]] = {}
+    for alias, row in (load_models(project_root) or {}).items():
+        if not isinstance(row, dict):
+            continue
+        for agent in agents:
+            mapping = row.get(agent)
+            provider = mapping.get("provider") if isinstance(mapping, dict) else None
+            var = PROVIDER_ENV_VARS.get(provider) if provider else None
+            if var:
+                needed.setdefault(var, set()).add(f"{alias}[{agent}]")
+
+    out: list[Finding] = []
+    for var in sorted(needed):
+        if env_set(var, env_local):
+            continue
+        users = ", ".join(sorted(needed[var])[:4])
+        more = len(needed[var]) - 4
+        out.append(Finding(
+            "warn", "DK007",
+            f"{var} is unset and {len(needed[var])} configured model alias(es) need it",
+            f"{users}{f' and {more} more' if more > 0 else ''} resolve to a provider "
+            f"that authenticates with {var}, which is set in neither this shell nor "
+            ".env.local. Nothing fails until a task is dispatched; then it fails as an "
+            "authentication error from the agent, a long way from the missing variable.",
+            f"export {var}=…   # or add it to .env.local",
+        ))
+    return out
 
 
 def collect(project_root: Path) -> list[Finding]:
@@ -443,6 +580,14 @@ def collect(project_root: Path) -> list[Finding]:
                 )
         except Exception:  # pragma: no cover
             pass
+
+    # ---- DK006 typed config fields ----------------------------------------
+    findings.extend(_typed_config_findings(project_root))
+
+    # ---- DK007 agent model-alias credentials ------------------------------
+    findings.extend(
+        _agent_credential_findings(project_root, agents, read_env_local(project_root))
+    )
 
     # ---- DK010-016 packs ---------------------------------------------------
     env_local = read_env_local(project_root)

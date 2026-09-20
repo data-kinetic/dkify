@@ -1,0 +1,183 @@
+"""`dkify config` — the four verbs, and the refusals that matter (T030/T031).
+
+US-2 is the reason this command exists: *"I want to ask where a resolved value
+came from, so that I do not grep sixteen files and guess at precedence."* So the
+tests that matter most are not "does it print a value" but "does it name the
+layer that won, and does it refuse the things it must refuse".
+"""
+
+import subprocess
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from dkify.cli import app
+
+runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_uv_tool_receipts(tmp_path, monkeypatch):
+    monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(
+        app, ["init", "demo", "--ai", "claude", "--no-git", "--profile", "full"]
+    )
+    assert result.exit_code == 0, result.output
+    return tmp_path
+
+
+# ---------- explain: the command US-2 asked for ----------
+
+def test_explain_names_the_layer_the_file_and_the_line(project):
+    """The spec's own worked example, run for real."""
+    result = runner.invoke(app, ["config", "explain", "distributor.gates_path"])
+    assert result.exit_code == 0, result.output
+    assert ".dk/gates.yaml" in result.output          # the value
+    assert "file" in result.output                    # the layer that won
+    assert ".dk/config.yaml:" in result.output        # the file AND a line number
+
+
+def test_explain_says_when_the_environment_won(project, monkeypatch):
+    """The case that sends people grepping: the file says one thing, the run used another."""
+    monkeypatch.setenv("DK_DISTRIBUTOR_GATES_PATH", "/tmp/override.yaml")
+    result = runner.invoke(app, ["config", "explain", "distributor.gates_path"])
+    assert result.exit_code == 0, result.output
+    assert "/tmp/override.yaml" in result.output
+    assert "env" in result.output
+    assert "DK_DISTRIBUTOR_GATES_PATH" in result.output
+
+
+def test_explain_names_the_variable_even_when_it_is_unset(project):
+    """Half of answering "why is this value that" is saying how to change it."""
+    result = runner.invoke(app, ["config", "explain", "mesh.stale_days"])
+    assert "DK_MESH_STALE_DAYS" in result.output
+
+
+# ---------- get: the half meant for a script ----------
+
+def test_get_prints_the_value_and_nothing_else(project):
+    """`$(dkify config get ...)` — anything else on stdout is a bug in every caller."""
+    result = runner.invoke(app, ["config", "get", "distributor.gates_path"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == ".dk/gates.yaml"
+
+
+def test_get_refuses_an_undeclared_key_rather_than_printing_nothing(project):
+    """An empty line is indistinguishable from an empty value in a shell."""
+    result = runner.invoke(app, ["config", "get", "nope.nope"])
+    assert result.exit_code == 1
+    assert "no key" in result.output
+
+
+def test_an_unregistered_file_lists_the_ones_that_exist(project):
+    result = runner.invoke(app, ["config", "get", "x", "-f", ".dk/invented.yaml"])
+    assert result.exit_code == 2
+    assert "not a declared config file" in result.output
+    assert ".dk/config.yaml" in result.output
+
+
+# ---------- [NOLOG] ----------
+
+@pytest.mark.parametrize("verb", ["get", "explain"])
+def test_a_secret_file_is_refused_outright_not_redacted(project, verb):
+    """A command that sometimes prints `***` is one flag away from printing the value.
+
+    `validate` still works on these — whether a file is *correct* is a different
+    question from what it holds — and the refusal says so rather than leaving the
+    user with no way to check it.
+    """
+    result = runner.invoke(app, ["config", verb, "schema", "-f", ".dk/secrets.yaml"])
+    assert result.exit_code == 2
+    assert "will not render" in result.output
+    assert "validate" in result.output
+
+
+# ---------- validate ----------
+
+def test_validate_checks_every_typed_file_and_exits_zero_on_a_clean_project(project):
+    result = runner.invoke(app, ["config", "validate"])
+    assert result.exit_code == 0, result.output
+    assert ".dk/config.yaml" in result.output
+    assert ".dk/pipelines/auto.yaml" in result.output
+
+
+def test_validate_fails_on_the_2026_09_19_break(project):
+    """The same file that made `doctor` print `0 to fix`, addressable on its own."""
+    path = project / ".dk" / "pipelines" / "auto.yaml"
+    path.write_text(yaml.dump({"phases": [{"command": "dk-speciffy"}]}))
+
+    result = runner.invoke(app, ["config", "validate", ".dk/pipelines/auto.yaml"])
+    assert result.exit_code == 1
+    assert "dk-speciffy" in result.output
+    assert "dk-specify" in result.output          # the closest match
+
+
+def test_validate_reports_a_retired_spelling_without_failing(project):
+    """A dotted id resolves, so it warns. Failing would be wrong; silence was the bug."""
+    path = project / ".dk" / "pipelines" / "auto.yaml"
+    path.write_text(yaml.dump({"phases": [{"command": "dk.specify"}]}))
+
+    result = runner.invoke(app, ["config", "validate", ".dk/pipelines/auto.yaml"])
+    assert result.exit_code == 0, result.output
+    assert "WARN" in result.output
+    assert "dk.specify" in result.output
+    assert "dk-specify" in result.output
+
+
+def test_validate_says_so_for_a_registered_but_untyped_file(project):
+    """`tags.yaml` is read through the registry and deliberately not typed.
+
+    Reporting it as `ok` would claim a check that did not happen.
+    """
+    result = runner.invoke(app, ["config", "validate", ".dk/tags.yaml"])
+    assert "not yet typed" in result.output
+
+
+# ---------- set ----------
+
+def test_set_writes_the_value_and_reports_the_change(project):
+    result = runner.invoke(app, ["config", "set", "mesh.stale_days", "14"])
+    assert result.exit_code == 0, result.output
+    assert "7 -> 14" in result.output
+
+    written = yaml.safe_load((project / ".dk" / "config.yaml").read_text())
+    # An integer, not the string "14": the type is what makes the difference,
+    # and a quoted number here would fail its own schema on the next read.
+    assert written["mesh"]["stale_days"] == 14
+
+
+def test_set_refuses_a_key_the_schema_does_not_declare(project):
+    """D104. A `set` that invents keys lets a typo create a second spelling."""
+    before = (project / ".dk" / "config.yaml").read_text()
+    result = runner.invoke(app, ["config", "set", "mesh.stale_dayz", "14"])
+    assert result.exit_code == 1
+    assert "no key" in result.output
+    assert (project / ".dk" / "config.yaml").read_text() == before
+
+
+def test_set_refuses_a_value_the_type_rejects_and_writes_nothing(project):
+    before = (project / ".dk" / "config.yaml").read_text()
+    result = runner.invoke(app, ["config", "set", "branch_numbering", "weekly"])
+    assert result.exit_code == 1
+    assert "sequential" in result.output          # the members, not just a refusal
+    assert (project / ".dk" / "config.yaml").read_text() == before
+
+
+def test_set_refuses_a_machine_scoped_file(project):
+    """Machine config is shared by every repo on the box.
+
+    A project-scoped command that could rewrite it is a footgun pointed at every
+    other checkout on the machine.
+    """
+    result = runner.invoke(
+        app, ["config", "set", "version", "1", "-f", ".dk/namespace.yaml"]
+    )
+    assert result.exit_code == 2
+    assert "machine-scoped" in result.output

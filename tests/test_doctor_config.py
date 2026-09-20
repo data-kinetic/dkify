@@ -11,11 +11,12 @@ config file a declared type (FR-001/FR-002) and generating a doctor check from
 the registry (FR-007). These tests are the reproduction half of that: they
 describe the report `doctor` owes and, today, does not make.
 
-REPRODUCTION, NOT REGRESSION. Every test here is expected to FAIL until Phase 3
-(T032/T034) lands the registry-generated check. They carry `strict=True` so the
-day the check starts working the suite goes red until the marker is removed —
-the fix cannot land silently, and the marker cannot outlive the defect. Use
-`pytest --runxfail tests/test_doctor_config.py` to see the real assertions.
+REPRODUCTION THEN REGRESSION. These arrived in Phase 0 carrying
+`xfail(strict=True)` and failing on a `doctor` that printed `0 to fix` over a
+project whose pipeline could not run. Phase 3 (T032) generated the check from
+the registry, they started passing, the strict markers turned that into a red
+suite, and the markers came off here (T034). That sequence is the evidence the
+check does what it was cut for.
 """
 
 import subprocess
@@ -71,10 +72,6 @@ def _set_first_phase_command(root: Path, value: str) -> None:
     path.write_text(yaml.dump(data, default_flow_style=False, sort_keys=False))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="009 T003: no registry, so no typed-field check; Phase 3 T032 adds it",
-)
 def test_doctor_reports_an_unresolvable_command_id(project):
     """A misspelled command is not a degraded pipeline — it is a dead one.
 
@@ -97,10 +94,6 @@ def test_doctor_reports_an_unresolvable_command_id(project):
     assert finding.remedy
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="009 T003: no registry, so no typed-field check; Phase 3 T032 adds it",
-)
 def test_doctor_does_not_report_zero_to_fix_for_a_broken_pipeline(project):
     """The exact symptom of 2026-09-19, asserted against the user-visible output.
 
@@ -115,10 +108,6 @@ def test_doctor_does_not_report_zero_to_fix_for_a_broken_pipeline(project):
     assert result.exit_code == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="009 T003: no registry, so no typed-field check; Phase 3 T032 adds it",
-)
 def test_doctor_reports_a_legacy_dotted_command_id(project):
     """A dotted value resolves, so it is a warning — but it is never silence.
 
@@ -137,3 +126,67 @@ def test_doctor_reports_a_legacy_dotted_command_id(project):
     assert "dk.specify" in finding.detail
     assert "dk-specify" in finding.detail
     assert finding.remedy
+
+
+# ---------- DK007: a configured agent's provider credential (T035) ----------
+
+DK_CREDENTIAL = "DK007"
+
+
+@pytest.fixture
+def goose_project(tmp_path, monkeypatch):
+    """A goose project. Every shipped goose alias resolves to openrouter."""
+    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(
+        app, ["init", "demo", "--ai", "goose", "--no-git", "--profile", "full"]
+    )
+    assert result.exit_code == 0, result.output
+    return tmp_path
+
+
+def test_a_missing_provider_credential_is_reported_for_a_configured_agent(
+    goose_project, monkeypatch
+):
+    """The gap T035 names, and why it became load-bearing.
+
+    `agents/goose.py` resolves an alias to a provider/model pair and never asks
+    whether that provider's credential exists. Harmless while the shipped
+    default was `anthropic`, which authenticates through the agent's own CLI —
+    not harmless once it became `openrouter`, in a project where the distributor
+    may be off and DK033 therefore silent.
+    """
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+    found = _findings(goose_project, DK_CREDENTIAL)
+    assert found, f"{DK_CREDENTIAL} not raised for a goose project with no OPENROUTER_API_KEY"
+    finding = found[0]
+    assert finding.level == "warn"
+    assert "OPENROUTER_API_KEY" in finding.title
+    # Names which aliases need it, so the reader can tell whether they care.
+    assert "[goose]" in finding.detail
+    assert finding.remedy
+
+
+def test_a_present_credential_is_not_reported(goose_project, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "set-for-this-test")
+    assert not _findings(goose_project, DK_CREDENTIAL)
+
+
+def test_a_credential_in_env_local_counts_as_set(goose_project, monkeypatch):
+    """`doctor` and `check` disagreeing about whether a variable is set is a bug
+    report about the tools, not about the project."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    (goose_project / ".env.local").write_text("OPENROUTER_API_KEY=from-env-local\n")
+    assert not _findings(goose_project, DK_CREDENTIAL)
+
+
+def test_another_agents_provider_is_not_reported(project, monkeypatch):
+    """A claude-only project is not told about goose's credential.
+
+    `models.yaml` carries a row for seven agents. Reporting all of them would
+    make this a check people learn to scroll past, which is a check that has
+    stopped working.
+    """
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert not _findings(project, DK_CREDENTIAL)
