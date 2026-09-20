@@ -5,9 +5,9 @@ Paths are dkify repo paths.
 
 ## Phase 0 — Reproduce
 
-- [ ] T001 Fixture project with `.dk/pipelines/auto.yaml` naming dotted commands — `tests/fixtures/dotted_auto/`
-- [ ] T002 Failing test: the brief reaches specify through `run_pipeline` — `tests/test_auto_pipeline.py`
-- [ ] T003 Failing test: `dkify doctor` reports an unresolvable command id — `tests/test_doctor_config.py`
+- [x] T001 Fixture project with `.dk/pipelines/auto.yaml` naming dotted commands — `tests/fixtures/dotted_auto/`
+- [x] T002 Failing test: the brief reaches specify through `run_pipeline` — `tests/test_auto_pipeline.py`
+- [x] T003 Failing test: `dkify doctor` reports an unresolvable command id — `tests/test_doctor_config.py`
 
 ## Phase 1 — Registry and resolver
 
