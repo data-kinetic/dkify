@@ -85,6 +85,13 @@ class CommandSpec:
     #: `(filename, content)` for the command's reference bundle — the detail its spine
     #: points at instead of carrying. See `REFERENCE_DIR`.
     reference: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    #: May this command run with no human at the keyboard? DEFAULT FALSE, and the
+    #: default is the whole point: a command earns headless execution by declaring it,
+    #: rather than by nobody having thought about it. `dk-debug` drives a browser and
+    #: files issues; `dk-mesh` writes to a shared directory other projects read. Those
+    #: are not headless-capable by omission, and an allow-list generated from the bare
+    #: catalog would have said they were.
+    headless: bool = False
 
     def in_profile(self, profile: str) -> bool:
         return profile in self.profiles
@@ -177,7 +184,27 @@ def _spec_from(path: Path) -> CommandSpec:
         writes=tuple(str(w) for w in data.get("writes") or ()),
         reads=tuple(str(r) for r in data.get("reads") or ()),
         reference=load_reference(path.parent, stem),
+        headless=_headless(path, data),
     )
+
+
+def _headless(path: Path, data: dict) -> bool:
+    """Read `headless:` strictly. Absent is False; anything but a real bool is an error.
+
+    NO TRUTHINESS. `headless: "false"` is a non-empty string, and under a `bool(...)`
+    it would read as True — the one misreading that hands a sandbox a command whose
+    author wrote the word "false". A declaration that governs unattended execution
+    fails loudly when it is malformed rather than guessing which way the author meant.
+    """
+    if "headless" not in data:
+        return False
+    value = data["headless"]
+    if not isinstance(value, bool):
+        raise CatalogError(
+            f"{path}: headless must be true or false, not {value!r}. "
+            f"Omit the key for a command that cannot run unattended."
+        )
+    return value
 
 
 def load_catalog(templates_dir: Path) -> tuple[CommandSpec, ...]:
@@ -241,3 +268,37 @@ def catalog_for(project_root: Path, templates_dir: Path, config: dict | None = N
     cfg = config if config is not None else read_config(project_root)
     profile, overrides = resolve_profile(cfg)
     return resolve(load_catalog(templates_dir), profile, overrides)
+
+
+def available(*, headless_only: bool = False) -> frozenset[str]:
+    """Every command this dkify build ships, by canonical dashed name.
+
+    `headless_only` narrows to those that declare `headless: true`. That is the set an
+    executor may admit; the full set is what an error message names, so a caller asking
+    "why was my command rejected" can tell "no such command" from "not unattended".
+
+    THE CATALOG, NOT A PROFILE. `resolve()` answers "what does this project install";
+    this answers "what does this dkify know how to run", which is the question an
+    executor's allow-list is asking — it validates a request before any project is
+    checked out, so there is no profile to consult yet. Narrowing a request to the
+    project's own installed set is a separate check with a separate error message
+    (FR-107), and it needs the project.
+
+    Deliberately not cached, for the reason `load_catalog` states: `upgrade`'s tests
+    edit templates in place, and a cache keyed on the templates dir hands back the
+    pre-edit parse.
+
+    IT COSTS ~11ms, not the "under a millisecond" `load_catalog`'s docstring claims —
+    measured, because the first version of this docstring repeated that figure without
+    checking and was wrong by an order of magnitude. Most of it is `load_reference`
+    globbing a directory per command, not the 23 reads. That is still nothing against
+    admitting a job that will start a container, so it stays uncached; callers on the
+    validation path read it once and pass it down rather than paying it per check.
+    """
+    from dkify.scaffold.init import _find_templates_dir
+
+    return frozenset(
+        spec.name
+        for spec in load_catalog(_find_templates_dir())
+        if spec.headless or not headless_only
+    )

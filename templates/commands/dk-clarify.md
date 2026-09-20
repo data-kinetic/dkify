@@ -4,6 +4,7 @@ summary: "Detect and resolve ambiguities in a specification."
 profiles: [dev, full]
 stage: clarify
 writes: ["spec.md", "memory/context.md", "memory/blockers.md", "memory/changelog.md"]
+headless: true
 ---
 
 ## Overview

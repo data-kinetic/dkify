@@ -3,6 +3,7 @@ name: dk-implement
 summary: "Execute the feature's pending tasks, each behind verification gates — work that fails its gates is rolled back rather than left in the tree with a tick beside it."
 profiles: [minimal, dev, full]
 stage: implement
+headless: true
 ---
 
 ## Principles

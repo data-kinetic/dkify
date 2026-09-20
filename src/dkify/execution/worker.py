@@ -19,7 +19,7 @@ from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 
-from dkify.commands import canonical_name, legacy_name
+from dkify.commands import canonical_name
 from dkify.execution.contract import identity, validate
 from dkify.ledger import Ledger, Run, utc_now
 from dkify.ledger.schema import GateResult, TokenUsage
@@ -118,11 +118,11 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
     if not directory.is_relative_to(root):
         raise ValueError("Refinement feature is outside checkout")
     required = {
-        "dk.specify": "spec.md",
-        "dk.clarify": "spec.md",
-        "dk.plan": "plan.md",
-        "dk.tasks": "tasks.md",
-    }[legacy_name(request["command"])]
+        "dk-specify": "spec.md",
+        "dk-clarify": "spec.md",
+        "dk-plan": "plan.md",
+        "dk-tasks": "tasks.md",
+    }[canonical_name(request["command"])]
     path = directory / required
     if (
         not path.resolve().is_relative_to(directory)
@@ -130,7 +130,7 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
         or not path.read_text().strip()
     ):
         raise ValueError("Refinement did not produce its required artifact")
-    if legacy_name(request["command"]) == "dk.clarify":
+    if canonical_name(request["command"]) == "dk-clarify":
         has_section = re.search(
             r"^#{1,6}\s+Clarifications\b",
             (directory / "spec.md").read_text(),
@@ -138,7 +138,7 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
         )
         if not has_section and not (directory / "clarify.md").is_file():
             raise ValueError("Clarification phase did not record explicit decisions")
-    if legacy_name(request["command"]) == "dk.tasks":
+    if canonical_name(request["command"]) == "dk-tasks":
         clarify = (
             None
             if re.search(
@@ -256,8 +256,8 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
         if names - {g.name for g in selected}:
             raise ValueError("Selected gate does not exist at the pinned revision")
         selected = [g for g in selected if g.name in names]
-    if legacy_name(request["command"]) != "dk.implement":
-        if legacy_name(request["command"]) != "dk.specify":
+    if canonical_name(request["command"]) != "dk-implement":
+        if canonical_name(request["command"]) != "dk-specify":
             if not request.get("feature"):
                 raise ValueError(
                     "Refinement after specify requires an explicit feature"
@@ -268,7 +268,7 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
                 or not (directory / "spec.md").is_file()
             ):
                 raise ValueError("Refinement requires the prior specification")
-            if legacy_name(request["command"]) in ("dk.plan", "dk.tasks"):
+            if canonical_name(request["command"]) in ("dk-plan", "dk-tasks"):
                 if (
                     not re.search(
                         r"^#{1,6}\s+Clarifications\b",
@@ -281,7 +281,7 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
                         "Refinement requires prior clarification decisions"
                     )
             if (
-                legacy_name(request["command"]) == "dk.tasks"
+                canonical_name(request["command"]) == "dk-tasks"
                 and not (directory / "plan.md").is_file()
             ):
                 raise ValueError("Task generation requires a prior plan")
@@ -414,7 +414,7 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
         "parent_run_id": request.get("parentRunId"),
         "kind": request.get(
             "kind",
-            "task" if legacy_name(request["command"]) == "dk.implement" else "command",
+            "task" if canonical_name(request["command"]) == "dk-implement" else "command",
         ),
         "execution": identity(request),
     }
@@ -446,7 +446,7 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
         from dkify.runtime.invoke import run_headless
 
         # Only selected existing gate declarations reach the engine, never caller shell bodies.
-        if legacy_name(request["command"]) == "dk.implement":
+        if canonical_name(request["command"]) == "dk-implement":
             from dkify.pipeline.implement import implement_task
 
             outcome = implement_task(
