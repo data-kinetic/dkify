@@ -52,8 +52,21 @@ console = Console()
 def _merge_settings_json(existing: dict, new: dict) -> tuple[dict, int]:
     """Deep-merge `new` into `existing`, adding only missing entries.
 
-    Returns (merged, additions_count). Entries are matched by their
-    `matcher` field under each hook category (PreToolUse, SessionStart, etc.).
+    Returns (merged, additions_count). Entries are matched by their `matcher` field under
+    each hook category (PreToolUse, SessionStart, etc.), and within a matching entry the
+    `hooks` array is merged by command.
+
+    That second half is the fix for a hook that shares a matcher with one already there.
+    Matching on the matcher ALONE skipped the whole entry, so `cross-repo-edit.sh` — which
+    rides the same `Edit|Write` entry as `plan-before-edit.sh`, because one blocks an
+    unplanned edit and the other warns that the edit leaves the project — could reach a
+    fresh `init` and never reach an upgrade. Plan 6.2's first hard trigger was dead in every
+    existing project, with the script sitting on disk unwired.
+
+    The conservatism it replaces was the right instinct aimed one level too high: what must
+    not be clobbered is a hook a human added, not the entry it happens to live in. So a
+    command already present is left exactly as it is, nothing is removed or reordered, and
+    only commands dkify ships and the file lacks are appended.
     """
     result = copy.deepcopy(existing) if existing else {}
     hooks_old = result.setdefault("hooks", {})
@@ -61,11 +74,23 @@ def _merge_settings_json(existing: dict, new: dict) -> tuple[dict, int]:
     added = 0
     for category, entries_new in hooks_new.items():
         entries_old = hooks_old.setdefault(category, [])
-        existing_matchers = {e.get("matcher") for e in entries_old if isinstance(e, dict)}
+        by_matcher = {e.get("matcher"): e for e in entries_old if isinstance(e, dict)}
         for entry in entries_new:
-            if entry.get("matcher") not in existing_matchers:
+            current = by_matcher.get(entry.get("matcher"))
+            if current is None:
                 entries_old.append(copy.deepcopy(entry))
+                by_matcher[entry.get("matcher")] = entries_old[-1]
                 added += 1
+                continue
+            commands = current.setdefault("hooks", [])
+            if not isinstance(commands, list):
+                continue
+            present = {h.get("command") for h in commands if isinstance(h, dict)}
+            for hook in entry.get("hooks", []):
+                if isinstance(hook, dict) and hook.get("command") not in present:
+                    commands.append(copy.deepcopy(hook))
+                    present.add(hook.get("command"))
+                    added += 1
     return result, added
 
 
