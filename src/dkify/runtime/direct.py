@@ -88,10 +88,31 @@ def main():
     return 0 if result.run.outcome in {"done", "blocked", "deferred"} else 1
 
 
+def report_failure(exc: BaseException) -> None:
+    """What the child says on stderr when it dies. A function so it can be tested.
+
+    TWO CASES, and the split is the point:
+
+    * A MISSING IMPORT is named. It is an environment fault, not a provider one
+      (D025 draws the same line for gates): the child runs in
+      `.dk/distributor/.venv`, and if `distributor bootstrap` has not installed the
+      provider SDKs it dies here. A module name is a package name — it carries none
+      of the credential or request content the redaction protects. Reported bare
+      this was indistinguishable from a provider failure: the parent recorded
+      `model_error`, stderr said `ModuleNotFoundError` and nothing else.
+    * ANYTHING ELSE is redacted to its type. Provider errors can contain credentials
+      or request content, and the type alone cannot. [NOLOG]
+    """
+    if isinstance(exc, ModuleNotFoundError):
+        print(f"ModuleNotFoundError: {exc.name} — is `.dk/distributor/.venv` "
+              f"bootstrapped? (dkify distributor bootstrap)", file=sys.stderr)
+        return
+    print(type(exc).__name__, file=sys.stderr)
+
+
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:
-        # Provider errors can contain credentials or request content.
-        print(type(exc).__name__, file=sys.stderr)
+        report_failure(exc)
         raise SystemExit(1)

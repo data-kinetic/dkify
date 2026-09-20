@@ -200,3 +200,31 @@ def test_direct_rejects_malformed_budget_configuration(tmp_path, monkeypatch, co
     monkeypatch.setattr('dkify.routing.project_decision', lambda *a, **k: None)
     with pytest.raises(UnsupportedInvocation, match='must be mappings'):
         invoke.build('dkd', 'dk-plan', project_root=tmp_path, body='plan')
+
+
+def test_a_missing_provider_sdk_names_itself(capsys):
+    """An unbootstrapped runtime must not look like a provider failure.
+
+    Reported bare, a missing import was indistinguishable from one: the parent
+    recorded `model_error`, stderr said `ModuleNotFoundError` and nothing else, and
+    identifying `openai` as the missing piece meant reconstructing the child's
+    environment by hand. A module name is a package name — it carries none of what
+    the redaction protects.
+    """
+    from dkify.runtime.direct import report_failure
+
+    report_failure(ModuleNotFoundError(name="openai"))
+
+    err = capsys.readouterr().err
+    assert "openai" in err
+    assert "bootstrap" in err, "it says what to DO, not just what broke"
+
+
+def test_a_provider_error_is_still_redacted_to_its_type(capsys):
+    """The protection the change above must not widen. [NOLOG]"""
+    from dkify.runtime.direct import report_failure
+
+    report_failure(RuntimeError("sk-live-abcdef provider rejected the request"))
+
+    err = capsys.readouterr().err.strip()
+    assert err == "RuntimeError", "type only — no message, no credential"
