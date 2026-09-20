@@ -416,6 +416,13 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
 1. Does `ListAgents` render and address a `/`-containing name cleanly in every surface (terminal
    roster, `SendMessage` `to` field, FleetView)? The `to` field accepts any non-newline string up
    to 300 chars, so this is expected to work, but it has not been verified end to end.
+
+   **Partly answered, 2026-09-19** (`agent-namespace`, confirmed independently by the dk-os
+   coordination session). `SendMessage`'s `to` field carries a `/`-containing name end to end.
+   The roster renders the full name for an *interactive* session but shows a **background**
+   session by its job ref, even after `/rename` sets a grammar-valid name — so on background
+   sessions the name→mandate link the scheme exists to provide is not visible to peers, and
+   they address by ref. FleetView still untested. Rule 1 holds; its display does not.
 2. Should the registry be generated from, or validated against, `.dk/config.yaml` in each project,
    rather than maintained by hand?
 3. Does `blai` need a `programs` layer in future, and does adding one later constitute a breaking

@@ -24,9 +24,14 @@ the tool               work happens there                            control pla
 
 ## 2. State as of handover
 
-- `main` is current; the installed CLI was reinstalled from it and stamped (`dkify --version`
-  → 2.5.1, `_build.json` sha matches `main`).
-- **PR #182 is merged** (`3e169ae` on `main`), closing #181. The tree is clean.
+- **The installed CLI does not match `main`, and did not when this line first claimed it did.**
+  Verified 2026-09-19 by the `agent-namespace` session: `dkify --version` → 2.5.1, but
+  `_build.json` carries sha `5c5a498` — that is #180, now three merges behind (#182, #184,
+  #185). So everything #185 added is merged and **inert**: `dkify namespace` answers
+  `No such command`, DK050–053 do not run, and the SessionStart/SessionEnd hooks write no
+  ledger rows. Reinstalling from `main` is a prerequisite for testing any of it, not a nicety.
+- **PR #182 is merged** (`3e169ae`), closing #181. `main` has since taken #184 (this document
+  and the naming plan) and #185 (the naming scheme and `~/.dk/namespace.yaml`). The tree is clean.
 - `.dk/plans/2026-09-19-agent-naming-and-namespace-registry.md` is the roster-review session's
   work, not mine. Part 4 was approved 2026-09-19, and the file is now committed verbatim — see
   PR #184, which also carries this handover. It is the mandate for the session named in §7 below.
@@ -46,10 +51,19 @@ the tool               work happens there                            control pla
 
 ## 3. Open work
 
-**PR #182 — merge this first.** Green, mergeable, closes #181. Defines `schemas/dk.run.v2.json`
+**PR #182 — merged as `3e169ae`; nothing to do.** The open PR is now **#186**, from the
+`~/Code/dkify-namespace` worktree, which splits `done` from `close` in the session ledger.
+The original note follows, for the record. Closes #181, defines `schemas/dk.run.v2.json`
 (transcribed from four already-agreeing inline copies) and makes `project_sync_run` / `envelope`
 version-aware, removing the `worker.py:586` patch that dotted a command, validated against v1,
 then re-dashed and relabelled it.
+
+**The registry has gaps that block naming.** `~/.dk/namespace.yaml` lists only `~/Code/dkify`
+and `~/Code/dkify-namespace` under `dkify-cli`. Three live worktrees — `~/Code/dkify-plugreg`,
+`~/Code/dkify-spec013`, and any `~/Code/dkify-release` — resolve to `None`, so a session started
+in one cannot derive a name. This is deliberate refusal, not a bug: `entry_snippet()` offers YAML
+for a human to paste rather than writing the file, "a tool that edits it silently on a cache miss
+would let a typo become a project." The rows need a human.
 
 **Issues, in the order I would take them:**
 
