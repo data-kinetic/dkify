@@ -155,6 +155,69 @@ def test_a_hook_the_user_added_under_the_same_matcher_survives(project):
     assert CROSS_REPO_COMMAND in commands
 
 
+def _wired(project: Path) -> set[str]:
+    settings = json.loads((project / ".claude" / "settings.json").read_text())
+    return {
+        token
+        for entries in settings.get("hooks", {}).values()
+        for entry in entries
+        for hook in entry.get("hooks", [])
+        for token in hook.get("command", "").split()
+        if token.startswith(".claude/hooks/")
+    }
+
+
+def _project_that_predates_the_naming_hooks(project: Path) -> None:
+    """A project whose own SessionStart entry occupies the matcher dkify ships on.
+
+    This is the real shape, not a contrivance: every meshed project has the status brief at
+    `matcher: ".*"`, which is the matcher `session-name.sh` arrives on.
+    """
+    settings_path = project / ".claude" / "settings.json"
+    settings = json.loads(settings_path.read_text())
+    settings["hooks"]["SessionStart"] = [
+        {
+            "matcher": ".*",
+            "hooks": [{"type": "command", "command": "bash .dk/scripts/bash/mesh-status-brief.sh"}],
+        }
+    ]
+    settings["hooks"].pop("SessionEnd", None)
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+
+
+def test_the_spawn_hook_lands_beside_a_projects_own_session_start_entry(project):
+    """Found by `ref-reconciliation` measuring the merge against a real settings.json.
+
+    The mesh brief holds `matcher: ".*"` under SessionStart, which is exactly where
+    `session-name.sh` arrives — so matching on matcher alone dropped it, while `session-end.sh`
+    landed because no SessionEnd category existed to collide with.
+    """
+    _project_that_predates_the_naming_hooks(project)
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+
+    settings = json.loads((project / ".claude" / "settings.json").read_text())
+    start = [h["command"] for e in settings["hooks"]["SessionStart"] for h in e["hooks"]]
+    assert "bash .claude/hooks/session-name.sh" in start
+    assert "bash .dk/scripts/bash/mesh-status-brief.sh" in start, "the project's own hook was lost"
+
+
+def test_no_project_gets_a_close_writer_without_a_spawn_writer(project):
+    """The invariant behind the last test, stated as the consequence rather than the cause.
+
+    `session-end.sh` writes `close` and `session-name.sh` writes `spawn`. Installing one
+    without the other fills the ledger with closes for sessions it never saw begin — lineage
+    that is worse than absent, because it looks like data.
+    """
+    _project_that_predates_the_naming_hooks(project)
+    runner.invoke(app, ["upgrade"])
+
+    wired = _wired(project)
+    if ".claude/hooks/session-end.sh" in wired:
+        assert ".claude/hooks/session-name.sh" in wired, "close is wired, spawn is not"
+
+
 def test_check_reports_the_missing_session_hooks_rather_than_up_to_date(project):
     """`upgrade --check` answered 'Up to date' while the hooks it reports on were absent.
 
