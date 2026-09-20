@@ -177,9 +177,23 @@ session_id=$(printf '%s' "$payload" | python3 -c \\
   'import json,sys; print((json.load(sys.stdin) or {}).get("session_id",""))' 2>/dev/null) || exit 0
 [ -n "$session_id" ] || exit 0
 
-prefix=$(dkify namespace resolve 2>/dev/null) || prefix=""
+prefix=$(dkify namespace resolve 2>/dev/null)
+status=$?
 
-if [ -n "$prefix" ]; then
+# Branch on the EXIT STATUS, never on whether $prefix looks empty: `namespace resolve`
+# prints its failure explanation on stdout, so a failed call still captures text.
+#
+# Exit 2 is typer's "No such command" — an installed dkify older than the one that shipped
+# `namespace`. That is NOT an unregistered repo, and conflating them would send every
+# project on a stale CLI hunting through a registry that is not the problem. Which is every
+# scaffolded project until it upgrades.
+if [ "$status" -eq 2 ]; then
+  echo "session naming: this dkify has no 'namespace' command, so no name can be derived."
+  echo "Reinstall dkify from main, then run 'dkify namespace name --focus <mandate>'."
+  exit 0
+fi
+
+if [ "$status" -eq 0 ] && [ -n "$prefix" ]; then
   dkify namespace record spawn --ref "$session_id" --name "$prefix" >/dev/null 2>&1 || true
   echo "session naming: this repo is ${prefix}. Your session name should be"
   echo "  ${prefix}/<focus>   — focus is your standing mandate, not the task in front of you."

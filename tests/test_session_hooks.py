@@ -168,6 +168,22 @@ class TestSessionNameHook:
         assert result.returncode == 0
         assert not world["ledger"].exists()
 
+    def test_an_old_dkify_is_not_reported_as_an_unregistered_repo(self, world, tmp_path):
+        """A dkify predating `namespace` exits 2 ("No such command"), which is NOT the same
+        as a repo missing from the registry.
+
+        This is every scaffolded project until it upgrades, so conflating the two would send
+        the whole fleet hunting through a registry that is not the problem.
+        """
+        stub = tmp_path / "bin" / "dkify"
+        stub.write_text("#!/usr/bin/env bash\necho 'No such command' >&2\nexit 2\n")
+        stub.chmod(0o755)
+        result = run_hook(world, "session-name.sh", {"session_id": "abc"}, world["repo_a"])
+        assert result.returncode == 0
+        assert "no 'namespace' command" in result.stdout
+        assert "Reinstall dkify" in result.stdout
+        assert "not in ~/.dk/namespace.yaml" not in result.stdout
+
 
 class TestCrossRepoEditHook:
     def payload(self, path: Path) -> dict:
