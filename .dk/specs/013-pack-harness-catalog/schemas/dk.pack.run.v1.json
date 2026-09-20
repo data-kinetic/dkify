@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.pack.run.v1.json",
+  "title": "dk.pack.run.v1",
+  "description": "HTTP envelope for starting and inspecting a pack command. Ledger record remains dk.run.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "pack", "command"],
+  "properties": {
+    "schema": { "const": "dk.pack.run.v1" },
+    "run_id": { "type": "string", "minLength": 1 },
+    "pack": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+    "command": { "type": "string" },
+    "arguments": { "type": "string" },
+    "resume": { "type": ["string", "null"] },
+    "parent_run_id": { "type": ["string", "null"] },
+    "source": { "enum": ["api", "skill", "schedule", "cli"] },
+    "schedule_id": { "type": ["string", "null"] },
+    "agent": { "type": ["string", "null"] },
+    "timeout_s": { "type": "integer", "minimum": 1, "maximum": 86400 },
+    "budget_usd": { "type": ["number", "null"], "minimum": 0 },
+    "status": { "enum": ["queued", "running", "finished"] },
+    "outcome": { "type": ["string", "null"] },
+    "ignored_fields": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "created_at": { "type": "string" },
+    "events": { "type": "array" },
+    "result": { "type": ["object", "null"] },
+    "artifacts": { "type": "array" },
+    "error": { "type": ["string", "null"] }
+  }
+}
