@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.catalog.v1.json",
+  "title": "dk.catalog.v1",
+  "description": "Projection of available/installed packs. Illustrative contract for the dkify adaptation; runtime validation stays hand-rolled beside packs/validate.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "generated_at", "capabilities", "packs"],
+  "properties": {
+    "schema": { "const": "dk.catalog.v1" },
+    "generated_at": { "type": "string" },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runs", "plugins", "schedules", "stream"],
+      "properties": {
+        "runs": { "type": "boolean" },
+        "plugins": { "type": "boolean" },
+        "schedules": { "type": "boolean" },
+        "stream": { "type": "boolean" },
+        "registry": { "type": "boolean" }
+      }
+    },
+    "packs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/catalogPack" }
+    }
+  },
+  "$defs": {
+    "catalogPack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "slug", "version", "installed", "runnable", "commands"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^dk\\.pack\\.[a-z][a-z0-9-]{1,31}$" },
+        "slug": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "summary": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string" },
+        "domain": { "type": "string", "maxLength": 32 },
+        "visibility": { "enum": ["shared", "private", "community"] },
+        "store": { "enum": ["dkify", "api"] },
+        "mirrors": {
+          "type": "array",
+          "items": { "enum": ["dkify", "api"] }
+        },
+        "trust": { "enum": ["first_party", "org", "community"] },
+        "runtime_policy": { "enum": ["execute", "skills_only", "deny"] },
+        "plugin_id": { "type": "string" },
+        "installed": { "type": "boolean" },
+        "runnable": { "type": "boolean" },
+        "setup_state": { "enum": ["unknown", "needed", "passed"] },
+        "requires": { "type": "object" },
+        "read_model": { "type": ["object", "null"] },
+        "commands": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/catalogCommand" }
+        },
+        "plugin": {
+          "type": "object",
+          "properties": { "available": { "type": "boolean" } }
+        },
+        "manifest_errors": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "catalogCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "verb": { "type": "string" },
+        "kind": { "enum": ["setup", "deterministic", "agentic", "export", "serve"] },
+        "network": { "enum": ["none", "allowlist", "open"] },
+        "resumable": { "type": "boolean" },
+        "idempotent": { "type": "boolean" },
+        "schedule": { "enum": ["none", "manual", "cron"] },
+        "description": { "type": "string" },
+        "inferred": { "type": "boolean" },
+        "consumes_required": { "type": "boolean" }
+      }
+    }
+  }
+}
