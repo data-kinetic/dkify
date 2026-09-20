@@ -119,7 +119,7 @@ why that name:  org/program/project come from the plan's own registry (4.2), whi
                 `dkify context refresh` renders. hydrogen only receives the result through
                 `dkify upgrade`, so dkify-cli gates.
                 `agent-namespace` is the mandate, not the task (Rule 1): handling this
-                handover finishes in an hour, the scheme does not. 32 chars, focus segment
+                handover finishes in an hour, the scheme does not. 33 chars, focus segment
                 15 — inside the 3.6 budget, which `agent-namespace-registry` (24) is not.
                 No `-with-carbon-stack`: 3.4 reserves the suffix for jointly owned mandates,
                 and carbon is adjacency here at most.
