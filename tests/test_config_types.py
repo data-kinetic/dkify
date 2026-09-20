@@ -28,6 +28,7 @@ from dkify.config.types import (
     PathField,
     Sequence,
     Str,
+    UNUSABLE,
     Where,
     TYPES,
 )
@@ -242,3 +243,113 @@ def test_a_null_mapping_or_sequence_is_empty_not_a_type_error(ctx):
     """`key:` with nothing after it parses as `None` and means "empty"."""
     assert Mapping({}).coerce(None, WHERE, ctx) == {}
     assert Sequence(Str()).coerce(None, WHERE, ctx) == []
+
+
+# ---------- collecting mode: every problem, not just the first ----------
+#
+# Phase 2 migrated `tags.yaml` and `models.yaml` onto the registry and deliberately
+# left them UNTYPED, recording why at each declaration site: their loaders degrade on
+# bad input and `coerce` is fail-fast, so typing them would have swapped one contract
+# for another silently. `validate` is the missing half.
+
+def _row():
+    return Mapping(
+        {
+            "id": Field(Str(), required=True),
+            "severity": Field(Enum(("error", "warn", "info")), default="error"),
+            "title": Field(Str(), default=""),
+        },
+        identity="id",
+    )
+
+
+def _at(key="tags"):
+    return Where(".dk/tags.yaml", key)
+
+
+def test_a_bad_optional_field_falls_back_and_the_entry_survives():
+    """A tag whose severity is misspelled is still a tag.
+
+    Refusing it would lose a working check over a typo in its label — which is the
+    trade `coerce` forces and the reason these files were never typed.
+    """
+    out, problems = _row().validate(
+        {"id": "NOLOG", "severity": "warnn"}, _at("tags[0]"), Context()
+    )
+    assert out["id"] == "NOLOG"
+    assert out["severity"] == "error", "the declared default, not the bad value"
+    assert [p.message for p in problems] == ["'warnn' is not one of error, warn, info"]
+    assert problems[0].suggestion == "warn"
+
+
+def test_an_entry_with_no_identity_is_dropped_not_repaired():
+    """Nothing downstream can key on it. A tag with no id is not a damaged tag."""
+    out, problems = _row().validate({"severity": "warn"}, _at("tags[0]"), Context())
+    assert out is UNUSABLE
+    assert "is required and absent" in problems[0].message
+
+
+def test_one_bad_row_drops_alone():
+    """`load_tags(strict=False)`'s promise, in the type system: "a broken tag should
+    not make the CLI unusable"."""
+    out, problems = Sequence(_row()).validate(
+        [{"id": "A"}, {"severity": "warn"}, {"id": "C"}], _at(), Context()
+    )
+    assert [r["id"] for r in out] == ["A", "C"]
+    assert len(problems) == 1
+
+
+def test_a_problem_is_labelled_by_identity_not_by_index():
+    """`tags[NOLOG]` beats `tags[3]`: one you can act on, one you go counting for."""
+    _, problems = Sequence(_row()).validate(
+        [{"id": "A"}, {"id": "NOLOG", "severity": "nope"}], _at(), Context()
+    )
+    assert problems[0].where.key == "tags[NOLOG].severity"
+
+
+def test_a_row_too_broken_to_name_itself_falls_back_to_its_index():
+    _, problems = Sequence(_row()).validate([{"severity": "warn"}], _at(), Context())
+    assert problems[0].where.key == "tags[0].id"
+
+
+def test_an_unknown_key_reports_without_discarding_the_entry():
+    """D104 is an ERROR fail-fast and a REPORT here.
+
+    Collecting mode is for files already read leniently; discarding a whole entry
+    over an unrecognised key is the `models.yaml` failure — a typo taking the good
+    data with it.
+    """
+    out, problems = _row().validate(
+        {"id": "NOLOG", "nonsense": 1}, _at("tags[0]"), Context()
+    )
+    assert out["id"] == "NOLOG"
+    assert "is not a declared key" in problems[0].message
+
+
+def test_collecting_finds_every_problem_where_coerce_finds_one():
+    """The distinction the mode exists for."""
+    rows = [{"id": "A", "severity": "x"}, {"id": "B", "severity": "y"}]
+    _, problems = Sequence(_row()).validate(rows, _at(), Context())
+    assert len(problems) == 2
+
+    with pytest.raises(FieldError):
+        Sequence(_row()).coerce(rows, _at(), Context())
+
+
+def test_an_explicit_null_is_still_not_set_in_collecting_mode():
+    """The Phase 3 rule survives the second code path rather than being restated in it."""
+    out, problems = _row().validate(
+        {"id": "NOLOG", "title": None}, _at("tags[0]"), Context()
+    )
+    assert out["title"] == ""
+    assert problems == []
+
+
+def test_a_scalar_has_nothing_to_collect():
+    """The first problem is the only problem, so the default is coerce-with-catch."""
+    out, problems = Enum(("a", "b")).validate("z", _at("x"), Context())
+    assert out is UNUSABLE
+    assert len(problems) == 1
+
+    ok, none = Enum(("a", "b")).validate("a", _at("x"), Context())
+    assert ok == "a" and none == []

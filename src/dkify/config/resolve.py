@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -41,6 +41,7 @@ import yaml
 
 from dkify.config.registry import ConfigFile, Scope, entry_for
 from dkify.config.types import (
+    UNUSABLE,
     ConfigError,
     Context,
     Deprecation,
@@ -219,6 +220,11 @@ class Document:
     data: dict
     resolved: dict[str, Resolved]
     deprecations: list[Deprecation]
+    #: Only ever non-empty for a `collect=True` read. A fail-fast read raises on the
+    #: first problem, so there is nothing left to carry; a collecting one keeps going
+    #: and hands back everything it could not use. `doctor`'s DK006 and `dkify config
+    #: validate` are what surface these — a loader on a hot path must not print.
+    problems: list[FieldError] = field(default_factory=list)
 
     def get(self, key: str, default: Any = None) -> Any:
         found = self.resolved.get(key)
@@ -272,6 +278,7 @@ def load(
     flags: dict[str, Any] | None = None,
     env: dict[str, str] | None = None,
     ctx: Context | None = None,
+    collect: bool = False,
 ) -> Document:
     """Read, version-gate, validate and resolve one declared config file.
 
@@ -305,7 +312,14 @@ def load(
             )
 
     where = Where(entry.rel, "", path if exists else None)
-    data = entry.schema.coerce(raw, where, ctx) if entry.schema is not None else dict(raw)
+    problems: list[FieldError] = []
+    if entry.schema is None:
+        data = dict(raw)
+    elif collect:
+        got, problems = entry.schema.validate(raw, where, ctx)
+        data = dict(raw) if got is UNUSABLE else got
+    else:
+        data = entry.schema.coerce(raw, where, ctx)
 
     layer: Layer = "machine" if entry.scope == "machine" else "file"
     declared = _declared_keys(entry.schema)
@@ -343,7 +357,7 @@ def load(
                 key, _coerce_env(env[name], spec, at, ctx), "env", entry.scope, name
             )
 
-    return Document(entry, path, exists, data, resolved, list(ctx.deprecations))
+    return Document(entry, path, exists, data, resolved, list(ctx.deprecations), problems)
 
 
 def resolve(

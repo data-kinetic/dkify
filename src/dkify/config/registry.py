@@ -210,6 +210,44 @@ _DISTRIBUTOR = Mapping({
 # for where one registered file lives is the defect this whole feature exists to end.
 # `last_bootstrapped` was written as None and never set by anything.
 
+#: `.dk/models.yaml`. The alias map: `models: {<alias>: {tier, <agent>: ...}}`.
+#:
+#: BOTH LEVELS are mappings whose KEYS ARE THE DATA — an alias is named by the
+#: project, and the agent columns are whichever of the seven a row fills in — so
+#: `additional` is on for both, and `tier` is the one key a row declares by name.
+#:
+#: Typed only once collecting mode existed (T024/T025 recorded why). `load_models`
+#: falls back to DEFAULT_MODELS when the file will not read, and under `coerce` one
+#: misspelled key would have discarded the project's entire alias map in silence —
+#: every `[model:…]` marker resolving to a shipped default, no error, no exit code,
+#: and a bill that looks slightly wrong at the end of the month. Under `validate` the
+#: bad row drops alone and the good rows still apply, which is what the fallback was
+#: protecting in the first place.
+#: The model-tier vocabulary, in order from cheapest. Declared HERE rather than in
+#: `tags/budgets.py` where it used to live, because two places now need it — the
+#: MDLFL ceiling that compares tiers, and the schema that declares which values
+#: `models.yaml` may hold — and the config layer is where a declared vocabulary
+#: belongs (the same reason `AgentId` and `CommandId` are types rather than lists).
+#:
+#: Restating it here instead would have been a second authority for one fact, and it
+#: would have drifted immediately: the first draft of this schema guessed three tiers
+#: and DK006 rejected `bulk-mechanical` on a freshly scaffolded project — a shipped
+#: alias failing its own audit, which is exactly the class of defect this feature
+#: exists to end, caught by the check the feature built.
+#:
+#: `budgets.py` imports it from here. The reverse would cycle: `tags/model.py` reads
+#: `tags.yaml` through this package.
+TIER_ORDER: tuple[str, ...] = ("bulk", "cheap", "mid", "premium")
+
+_MODEL_ROW = Mapping(
+    {"tier": Field(Enum(TIER_ORDER), default=None)},
+    additional=True,
+)
+
+MODELS_SCHEMA = Mapping({
+    "models": Field(Mapping({}, values=_MODEL_ROW), default={}),
+})
+
 CONFIG_SCHEMA = Mapping({
     "name": Field(Str(), required=True),
     "ai": Field(Sequence(AgentId()), default=["claude"]),
@@ -356,13 +394,10 @@ REGISTRY: tuple[ConfigFile, ...] = (
     # --- project scope, registered but not yet typed (Phase 2 owns these) ---
     ConfigFile(
         rel=".dk/models.yaml", owner="dkify.agents.models", seeded=True,
-        note="READ through the registry, deliberately NOT typed. `load_models` "
-             "falls back to DEFAULT_MODELS when the file will not parse; with "
-             "additionalProperties:false a single misspelled key would stop being "
-             "ignored and start discarding the project's ENTIRE alias map in "
-             "silence — every [model:...] marker resolving to a shipped default. "
-             "Typing it needs that fallback to change, which is a behaviour "
-             "decision about a hot path, not a migration.",
+        schema=MODELS_SCHEMA,
+        note="read COLLECTING, never fail-fast. The whole-file fallback to "
+             "DEFAULT_MODELS was what made typing this unsafe until `validate` "
+             "existed: one bad row must not take a project's alias map with it.",
     ),
     ConfigFile(
         rel=".dk/tags.yaml", owner="dkify.tags.model", seeded=True,

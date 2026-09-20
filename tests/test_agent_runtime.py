@@ -233,6 +233,35 @@ def test_a_project_can_override_the_alias_map(project):
     assert resolve("impl-mid", "claude", project) == "haiku"
 
 
+def test_one_bad_row_costs_that_alias_and_not_the_whole_map(project):
+    """The behaviour typing this file was waiting on.
+
+    Before collecting mode there were two options and both were wrong. Untyped, a
+    bad `tier` was ignored entirely. Typed fail-fast, it would have discarded the
+    project's ENTIRE alias map in silence — every `[model:...]` marker resolving to
+    a shipped default, no error and no exit code. Now the bad row drops alone.
+    """
+    (project / ".dk" / "models.yaml").write_text(
+        "models:\n"
+        "  impl-mid:\n    tier: mid\n    claude: haiku\n"
+        "  broken:\n    tier: luxurious\n    claude: opus\n"
+    )
+
+    assert resolve("impl-mid", "claude", project) == "haiku", (
+        "the good row must survive its neighbour"
+    )
+    with pytest.raises(UnknownAlias):
+        resolve("broken", "claude", project)
+
+
+def test_a_project_that_only_has_bad_rows_still_gets_the_defaults(project):
+    """The whole-file fallback stays for what it was always for: nothing usable."""
+    (project / ".dk" / "models.yaml").write_text(
+        "models:\n  broken:\n    tier: luxurious\n"
+    )
+    assert resolve("impl-mid", "claude", project) == "sonnet"
+
+
 # ---------- the result protocol ----------
 
 def test_the_file_beats_the_sentinel(tmp_path):

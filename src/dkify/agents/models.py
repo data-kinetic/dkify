@@ -147,19 +147,28 @@ class GooseProvider:
 def load_models(project_root: Path | None = None) -> dict[str, dict]:
     """The project's alias map, or the shipped defaults when it has none.
 
-    T025 MIGRATES THE READ AND NOT THE TYPING, for a sharper reason than
-    `tags.yaml`'s.
+    READ COLLECTING, and that is the point rather than a detail. T025 migrated the
+    read and left the typing undone because this loader falls back to
+    `DEFAULT_MODELS` when the file will not parse: under a fail-fast schema, one
+    misspelled key would have stopped being ignored and started discarding the
+    project's ENTIRE alias map in silence — every `[model:...]` marker in every
+    tasks.md resolving to a shipped default instead of what the project chose, with
+    no error, no exit code, and a bill that looks slightly wrong at the end of the
+    month.
 
-    This loader falls back to `DEFAULT_MODELS` when the file will not parse.
-    Combine that with `additionalProperties: false` and a single misspelled key
-    stops being ignored and starts discarding the project's *entire* alias map
-    in silence — every `[model:...]` marker in every tasks.md resolving to a
-    shipped default instead of what the project chose. Strictly worse than
-    today, where the typo is ignored and the real rows still apply.
+    `validate` removes that trade. A row that does not read is dropped and reported;
+    the rows that do read still apply. So a typo now costs the one alias it is in,
+    where before it was ignored entirely and after a naive typing it would have cost
+    all of them.
 
-    Typing it therefore needs the fallback to change too, and that is a
-    behaviour decision about a hot path (`resolve()` runs for every dispatched
-    task), not a loader migration. Recorded at the registry entry.
+    The whole-file fallback stays for the cases it was always for — no project, no
+    file, or nothing usable left — because "this project has not chosen" and "this
+    project chose badly" want the same answer from a resolver on a hot path.
+
+    NOTHING IS PRINTED HERE. `resolve()` runs for every dispatched task, and a loader
+    that warns on each call teaches people to ignore it. The problems reach the user
+    through the paths built for that: DK006 in `doctor`, generated from the registry,
+    and `dkify config validate .dk/models.yaml`.
     """
     if project_root is None:
         return dict(DEFAULT_MODELS)
@@ -167,7 +176,7 @@ def load_models(project_root: Path | None = None) -> dict[str, dict]:
     if not path.exists():
         return dict(DEFAULT_MODELS)
     try:
-        data = config_load(MODELS_REL, project_root).data
+        data = config_load(MODELS_REL, project_root, collect=True).data
     except ConfigError:
         return dict(DEFAULT_MODELS)
     models = data.get("models")
