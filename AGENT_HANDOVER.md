@@ -26,12 +26,13 @@ the tool               work happens there                            control pla
 
 - **The installed CLI does not match `main`, and did not when this line first claimed it did.**
   Verified 2026-09-19 by the `agent-namespace` session: `dkify --version` → 2.5.1, but
-  `_build.json` carries sha `5c5a498` — that is #180, now three merges behind (#182, #184,
-  #185). So everything #185 added is merged and **inert**: `dkify namespace` answers
+  `_build.json` carries sha `5c5a498` — that is #180, now four merges behind (#182, #184,
+  #185, #186). So everything #185 added is merged and **inert**: `dkify namespace` answers
   `No such command`, DK050–053 do not run, and the SessionStart/SessionEnd hooks write no
   ledger rows. Reinstalling from `main` is a prerequisite for testing any of it, not a nicety.
 - **PR #182 is merged** (`3e169ae`), closing #181. `main` has since taken #184 (this document
-  and the naming plan) and #185 (the naming scheme and `~/.dk/namespace.yaml`). The tree is clean.
+  and the naming plan), #185 (the naming scheme and `~/.dk/namespace.yaml`) and #186
+  (`c47a440`, merged 2026-09-20). The tree is clean.
 - `.dk/plans/2026-09-19-agent-naming-and-namespace-registry.md` is the roster-review session's
   work, not mine. Part 4 was approved 2026-09-19, and the file is now committed verbatim — see
   PR #184, which also carries this handover. It is the mandate for the session named in §7 below.
@@ -51,9 +52,11 @@ the tool               work happens there                            control pla
 
 ## 3. Open work
 
-**PR #182 — merged as `3e169ae`; nothing to do.** The open PR is now **#186**, from the
-`~/Code/dkify-namespace` worktree, which splits `done` from `close` in the session ledger.
-The original note follows, for the record. Closes #181, defines `schemas/dk.run.v2.json`
+**PR #182 — merged as `3e169ae`; nothing to do.** #186 has since merged too (`c47a440`),
+splitting `done` from `close` in the session ledger, degrouping the duplicate `claude agents
+--json` rows that let DK052 report a session as colliding with itself, and correcting the hook
+that told every un-upgraded project to fix a registry that was never the problem. **No dkify PR
+is open.** The original note follows, for the record. Closes #181, defines `schemas/dk.run.v2.json`
 (transcribed from four already-agreeing inline copies) and makes `project_sync_run` / `envelope`
 version-aware, removing the `worker.py:586` patch that dotted a command, validated against v1,
 then re-dashed and relabelled it.
