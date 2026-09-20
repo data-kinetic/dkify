@@ -70,6 +70,6 @@ Paths are dkify repo paths.
 
 ## Fix-forward (found during research, small, independent)
 
-- [ ] T080 [P] `pipeline/auto.py:65` — `("dk-auto", "dk-auto")` should include the legacy `"dk.auto"`
+- [x] T080 [P] `pipeline/auto.py` — `("dk-auto", "dk-auto")` was the same string twice; now `("dk-auto", "dk.auto")`, with a tree test that catches the shape
 - [ ] T081 [P] Manifest-track `scaffold_extras` outputs (`.goose/slash-commands.yaml`, `.goose/env.sh`, the status recipe). Untracked today, which is why orphan recipes become live slash commands, `upgrade` cannot prune them, and every no-op `dkify upgrade` reports `added: 3` *(= 010 T123)*
-- [ ] T082 [P] `agents/goose.py:440` + emitted header — `/dk.*` -> `/dk-*`
+- [x] T082 [P] `agents/goose.py` + emitted header — `/dk.*` -> `/dk-*` (3 sites; the recipe stems were already dashed, only the prose lied)
