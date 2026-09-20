@@ -160,7 +160,9 @@ def run_swarm(
     from dkify.tags.budgets import max_workers as _cap
 
     tagfile = load_tags(root)
-    max_workers = _cap(tagfile, max_workers)
+    # Named rather than inferred: this IS the dk-swarm path, so a PARLL budget scoped
+    # to other commands must not clamp it and one scoped to this must.
+    max_workers = _cap(tagfile, max_workers, command="dk-swarm")
 
     waves = plan_waves(root, feature=feature, max_workers=max_workers,
                        stage_scoped=stage_scoped)

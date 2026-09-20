@@ -111,6 +111,26 @@ class Scope:
         return not any(_glob_re(p).match(rel_path) for p in self.exclude)
 
 
+def _command_matches(command: str, applies_to: tuple[str, ...]) -> bool:
+    """`dk.implement`, `/dk-implement` and `dk-implement` are the same command.
+
+    Normalized on both sides because `applies_to` is written by hand in `tags.yaml` and
+    the caller's command id comes from a run record — two sources that have no reason to
+    agree on spelling. A name that will not normalize is compared as written rather than
+    raising: a typo in a budget's scope should narrow that budget, never break the run it
+    was supposed to be measuring.
+    """
+    from dkify.command_names import normalize_command
+
+    def norm(value: str) -> str:
+        try:
+            return normalize_command(value)
+        except ValueError:
+            return value.strip().lstrip("/")
+
+    return norm(command) in {norm(c) for c in applies_to}
+
+
 @dataclass(frozen=True)
 class Tag:
     id: str
@@ -159,8 +179,22 @@ class TagFile:
     def tag(self, tag_id: str) -> Tag | None:
         return next((t for t in self.tags if t.id == tag_id.strip("[]")), None)
 
-    def budget(self, budget_id: str) -> Budget | None:
-        return next((b for b in self.budgets if b.id == budget_id.strip("[]")), None)
+    def budget(self, budget_id: str, *, command: str | None = None) -> Budget | None:
+        """The budget, unless `applies_to` says it does not govern `command` (FR-010).
+
+        ENFORCING `applies_to` HERE rather than at each consumer is what makes it real
+        for budgets nobody has written a consumer for yet. Every caller already reads a
+        `None` as "no such budget, carry on", so the scoping arrives at all five lookup
+        sites at once and a sixth cannot forget it.
+
+        `command=None` means the caller does not KNOW which dk command is running, not
+        that none is — and a budget silently skipped on a maybe would be the worse
+        failure of the two. Every live consumer passes one.
+        """
+        found = next((b for b in self.budgets if b.id == budget_id.strip("[]")), None)
+        if found is None or not found.applies_to or command is None:
+            return found
+        return found if _command_matches(command, found.applies_to) else None
 
 
 def _enforcement_from(raw: dict, where: str, problems: list[str]) -> Enforcement | None:

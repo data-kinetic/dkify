@@ -9,6 +9,7 @@ zero tag references. Propagation was `awk … | head -20`, which dropped every t
 about the fifteenth.
 """
 
+import json
 import subprocess
 
 import pytest
@@ -17,7 +18,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify.tags import TAGS_REL, load_tags, validate
-from dkify.tags.budgets import BudgetExceeded, check_spend, clamp_model, max_workers
+from dkify.tags.budgets import BudgetExceeded, check_spend, clamp_model, max_workers, score_run
 from dkify.tags.check import run_tags
 from dkify.tags.migrate import parse_markdown_tags
 from dkify.tags.model import Budget, Enforcement, Scope, Tag, TagFile
@@ -415,3 +416,92 @@ def test_the_shipped_nolog_pattern_flags_values_not_prose(project, line, leaks):
     (project / "src" / "a.py").write_text(line + "\n")
     fail = [r for r in run_tags(load_tags(project), project, only=["NOLOG"]) if r.status == "fail"]
     assert bool(fail) is leaks
+
+
+# ---------- applies_to: which commands a budget governs (T041 / FR-010) ----------
+#
+# `applies_to` was parsed into `Budget` and read by nothing, while the SHIPPED
+# `tags.yaml` set it to `[dk-implement, dk-auto, dk-swarm]` on CTXBG. That is the
+# expensive kind of dead config: not an absence, a wrong answer. A project author
+# scoping a budget to three commands got it applied to all of them, silently.
+
+def _budget(**kw):
+    return TagFile(budgets=[Budget(id="PARLL", title="t", enforcement="hard",
+                                   limits={"max_workers": 4}, **kw)])
+
+
+def test_a_budget_scoped_to_other_commands_does_not_apply():
+    tf = _budget(applies_to=("dk-implement", "dk-swarm"))
+    assert max_workers(tf, 8, command="dk-specify") == 8
+
+
+def test_a_budget_scoped_to_this_command_applies():
+    tf = _budget(applies_to=("dk-implement", "dk-swarm"))
+    assert max_workers(tf, 8, command="dk-swarm") == 4
+
+
+def test_a_budget_with_no_applies_to_governs_every_command():
+    """The default has to stay "everything", or enforcing this key would quietly
+    switch off every budget in every tags.yaml that never mentioned it."""
+    tf = _budget()
+    assert max_workers(tf, 8, command="dk-specify") == 4
+
+
+def test_an_unknown_command_does_not_skip_the_budget():
+    """`command=None` means the caller does not know, not that nothing is running.
+
+    Skipping on a maybe is the worse of the two failures: it turns a stated ceiling
+    off for every path that has not been taught to pass its command yet.
+    """
+    tf = _budget(applies_to=("dk-implement",))
+    assert max_workers(tf, 8) == 4
+
+
+def test_the_retired_dotted_spelling_still_matches():
+    """`applies_to` is hand-written in tags.yaml; the command id comes from a run
+    record. Two sources with no reason to agree on spelling."""
+    tf = _budget(applies_to=("dk.implement",))
+    assert max_workers(tf, 8, command="dk-implement") == 4
+    assert max_workers(tf, 8, command="/dk-implement") == 4
+
+
+def test_a_misspelled_applies_to_narrows_the_budget_and_does_not_raise():
+    """A typo in a budget's scope must not break the run it was measuring."""
+    tf = _budget(applies_to=("dk-implment",))
+    assert max_workers(tf, 8, command="dk-implement") == 8
+
+
+def _transcript(project, run_id: str, command: str, reads: list[str]) -> None:
+    from dkify.ledger import Ledger
+
+    path = Ledger(project).transcript_path(run_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [json.dumps({"type": "run_start", "data": {"command": command}})]
+    lines += [json.dumps({"type": "tool_call", "data": {"name": "Read", "path": p}})
+              for p in reads]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def test_ctxbg_is_scored_for_a_command_it_names(tmp_path):
+    """The shipped configuration, end to end."""
+    _transcript(tmp_path, "r1", "dk-implement", [f"f{i}.py" for i in range(5)])
+    tf = TagFile(budgets=[Budget(id="CTXBG", title="t", applies_to=("dk-implement",),
+                                 limits={"max_files_read_per_task": 2})])
+
+    score = score_run(tmp_path, "r1", tf)
+
+    assert score.files_read == 5
+    assert any("CTXBG" in n for n in score.notes)
+
+
+def test_ctxbg_is_not_scored_for_a_command_it_does_not_name(tmp_path):
+    """Same transcript, same budget, a command outside its scope — and the whole
+    point of the key: a per-TASK file budget says nothing about `dk-specify`."""
+    _transcript(tmp_path, "r1", "dk-specify", [f"f{i}.py" for i in range(5)])
+    tf = TagFile(budgets=[Budget(id="CTXBG", title="t", applies_to=("dk-implement",),
+                                 limits={"max_files_read_per_task": 2})])
+
+    score = score_run(tmp_path, "r1", tf)
+
+    assert score.files_read == 5, "the measurement still happens"
+    assert not score.notes, "only the judgement is scoped"

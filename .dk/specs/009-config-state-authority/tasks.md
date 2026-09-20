@@ -44,7 +44,7 @@ Paths are dkify repo paths.
 ## Phase 4 — Dead config
 
 - [x] T040 Decided: REMOVED. `extensions.yml` deleted from the scaffold, the registry and the template tree; `RETIRED_SEEDED` retires the copies already installed
-- [ ] T041 Decide and execute: enforce `tags.yaml applies_to` in `tags/check.py`, or delete it from `tags/model.py:278`
+- [x] T041 Decided: ENFORCED — in `TagFile.budget()`, not `tags/check.py`. `applies_to` is a `Budget` field and `check.py` only runs `Tag.enforce`, so it could never have been enforced there
 - [ ] T042 CI check: a registry key with no reader fails the build — `tests/test_no_orphan_config_keys.py`
 
 ## Phase 5 — State authority

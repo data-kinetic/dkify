@@ -267,6 +267,7 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
         load_tags(project_root),
         estimate_usd=run.budget_usd or 0.0,
         feature=run.feature,
+        command=command,
     )
 
     ledger = Ledger(project_root)
