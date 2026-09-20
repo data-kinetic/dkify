@@ -4,6 +4,54 @@
 > Format: ID, title, date. Then Context, Decision, Rationale, Tags.
 > Only record decisions that a future developer or AI session needs to know about.
 
+## D026 — Record authority is declared PER RECORD TYPE: SQLite for runs, JSONL for the rest (2026-09-20)
+
+**Context**: 009's open question D-A, deliberately left undecided through Phases 1-4 so
+that no phase would foreclose it by accident. `ConfigFile.record` has carried each
+append-only record type's name and *no* authority since Phase 1, waiting for this.
+Three types are affected: `dk.run.v1` (`.dk/runs/`), `dk.session.v1`
+(`~/.dk/sessions.jsonl`), `dk.telemetry.sent.v1` (`.dk/telemetry/sent.jsonl`).
+
+**Decision**: There is no single answer, and asking for one was the error in the
+framing. Authority is declared per record type, on the registry entry:
+
+- **`dk.run.v1` → SQLite.** `run.json` and `index.jsonl` are projections.
+- **`dk.session.v1` → JSONL.** The file is the record.
+- **`dk.telemetry.sent.v1` → JSONL.** The journal is the record.
+
+Each direction gets exactly one writer, and the reverse direction is a repair tool
+that says so — the same re-scoping T058 applies to `ingest_work()`.
+
+**Rationale**: The code had already chosen, in opposite directions, and nobody had
+written it down — which is the "two authorities and no declaration" state the Phase 1
+note warned about, found to be worse than that note assumed.
+
+For runs, SQLite is already load-bearing and says so in its own error messages:
+`ledger/store.py` refuses an archive fallback when the SQLite index read fails, tells
+the operator to run `dkify store recover`, and `repair_projections` regenerates
+`run.json` and `index.jsonl` "from canonical SQLite rows". Meanwhile
+`store/runs.py:ingest_file_runs` backfills SQLite *from* those same files. Both cannot
+be right. Declaring SQLite authoritative ratifies the claim that already carries
+weight and demotes the backfill to repair, rather than inventing a third arrangement.
+
+For sessions, the writer decides it. `~/.dk/sessions.jsonl` is appended by a
+SessionStart bash hook whose own header states the constraints: it must never block a
+session start, it must record lineage mechanically rather than trust a session's
+self-report, and it must survive a session that dies abruptly. A hook that has to work
+before the project's venv is guaranteed cannot open a SQLite transaction; append-only
+JSONL survives a partial write, which a b-tree does not.
+
+The earlier guess — "hooks append JSONL, a reprojection owns the SQLite side" — reads
+well and is wrong for runs, where nothing appends from a hook and SQLite is already
+canonical. Per-type is not a failure to decide; it is the decision, because the two
+record types have different writers with different constraints.
+
+**Consequences**: `ConfigFile` gains `authority`, non-null wherever `record` is set,
+with a test that pins that pairing so a future record type cannot be added without an
+answer. `ingest_file_runs` is documented as a repair tool.
+
+**Tags**: `[VERSN]`
+
 ## D001 — Telemetry payload is the scrubbed `dk.run.v1` record, no new wire schema (2026-09-03)
 
 **Context**: The exporter must validate every payload before egress (FR-009) and the

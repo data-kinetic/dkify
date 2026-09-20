@@ -276,7 +276,19 @@ def upsert_payload(project_root: Path, payload: dict, *, source: str) -> None:
 
 
 def ingest_file_runs(project_root: Path) -> int:
-    """Backfill sqlite from `.dk/runs/` and `.dk/telemetry/runs/`."""
+    """REPAIR TOOL. Rebuild SQLite rows from `.dk/runs/` and `.dk/telemetry/runs/`.
+
+    NOT THE WRITE PATH (D026). SQLite is the record for `dk.run.v1`; `run.json` and
+    `index.jsonl` are projections of it, and `Ledger.repair_projections` regenerates
+    them in that direction. This function runs the other way, which is only ever
+    correct when the SQLite side has been lost or truncated and the files are what
+    survived.
+
+    Before D026 both directions existed with nothing saying which was primary — the
+    "two authorities and no declaration" state 009 was written to end. Calling this on
+    a healthy project re-imports projections over their own source, so it belongs in
+    recovery, behind `dkify store recover`, and not in any routine path.
+    """
     count = 0
     ledger_root = Path(project_root) / ".dk" / "runs"
     if ledger_root.is_dir():

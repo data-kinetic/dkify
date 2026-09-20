@@ -55,29 +55,33 @@ deliberately and cannot quietly grow.
 
 ---
 
-D-A IS NOT DECIDED HERE, AND MUST NOT BE DECIDED BY ACCIDENT.
+D-A IS DECIDED (D026), PER RECORD TYPE RATHER THAN GLOBALLY.
 
-D-A is "SQLite or JSONL for machine-global append-only records", and it belongs
-to Phase 5, not to this module. It is named here because Phase 1 is where record
-*shape* gets declared, and a registry that quietly assumed one store would
-foreclose the decision without anybody voting on it.
+Phases 1-4 carried `record` with no authority so that no phase would foreclose the
+question by accident. D026 answers it, and the answer is that asking for ONE store
+was the error in the framing — the record types have different writers with
+different constraints:
 
-The record types that will need the declaration, marked below with `record=`:
+    ~/.dk/sessions.jsonl        dk.session.v1            jsonl
+    .dk/telemetry/sent.jsonl    dk.telemetry.sent.v1     jsonl
+    .dk/runs/                   dk.run.v1                sqlite
 
-    ~/.dk/sessions.jsonl        session lineage — spawn / rename / done / close
-    .dk/telemetry/sent.jsonl    telemetry journal
-    .dk/runs/                   the run ledger
+The code had already chosen, in opposite directions, and nobody had written it
+down — which is the "two authorities and no declaration" state this note used to
+warn about, found to be worse than it assumed. `Ledger.repair_projections`
+regenerates `run.json` and `index.jsonl` "from canonical SQLite rows" while
+`store/runs.py:ingest_file_runs` backfills SQLite from those same files. Both
+cannot be right; D026 ratifies the claim that already carries weight (SQLite refuses
+an archive fallback and tells the operator to run `dkify store recover`) and demotes
+the backfill to a repair tool.
 
-The asymmetry that decides it: JSONL survives a partial write and can be
-appended by a shell hook with no dependency, which is exactly what a SessionStart
-hook needs; SQLite gives transactions and joins, which is what a reconciliation
-query needs. A defensible outcome is **both with a declared direction** — hooks
-append JSONL, a reprojection owns the SQLite side, and this registry names which
-is authoritative per record type. What must not happen is two authorities and no
-declaration, which is the state today.
+Sessions go the other way for a reason the writer dictates rather than a preference:
+the SessionStart bash hook must never block a session start and must survive a
+session dying abruptly, so it cannot open a transaction, and an append-only line
+survives a partial write where a b-tree does not.
 
-`ConfigFile.record` therefore carries the record type's name and *no* authority.
-When D-A is recorded, the authority goes here.
+`ConfigFile.authority` is non-null wherever `record` is set, and a test pins that
+pairing so a new record type cannot be added without answering the question.
 """
 
 from __future__ import annotations
@@ -105,6 +109,12 @@ from dkify.config.versioning import Migration
 
 Scope = Literal["project", "machine"]
 
+#: Where an append-only record type actually LIVES, as opposed to where it is
+#: also visible. D026 decides this per type rather than globally, because the
+#: writers have different constraints: a SessionStart hook cannot open a
+#: transaction, and the run ledger already treats SQLite as canonical.
+Authority = Literal["sqlite", "jsonl"]
+
 #: FR-004 / D103, extended for scope. Lowest precedence first.
 PRECEDENCE: tuple[str, ...] = ("default", "machine", "file", "env", "flag")
 
@@ -128,6 +138,11 @@ class ConfigFile:
     #: Append-only record type this path holds. Set means "D-A applies"; the
     #: authority is deliberately absent until Phase 5 records the decision.
     record: str | None = None
+    #: Which store is the RECORD for `record`, decided per type in D026. The other
+    #: side is a projection, and the code that writes it says so. Non-null wherever
+    #: `record` is set — a test pins that pairing, so a new record type cannot be
+    #: added without answering the question this field exists to hold.
+    authority: Authority | None = None
     note: str = ""
 
     @property
@@ -492,12 +507,17 @@ REGISTRY: tuple[ConfigFile, ...] = (
              "check (FR-011) can see it",
     ),
     ConfigFile(
-        ".dk/runs", "dkify.ledger.store", record="dk.run.v1",
-        note="D-A: append-only run records; authority undeclared until Phase 5",
+        ".dk/runs", "dkify.ledger.store", record="dk.run.v1", authority="sqlite",
+        note="D026: SQLite is the record. `run.json` and `index.jsonl` are "
+             "projections — `Ledger.repair_projections` regenerates them from "
+             "canonical rows, and `store/runs.py:ingest_file_runs` is a REPAIR "
+             "tool, not the write path.",
     ),
     ConfigFile(
-        ".dk/telemetry/sent.jsonl", "dkify.telemetry.journal", record="dk.telemetry.sent.v1",
-        note="D-A: append-only; authority undeclared until Phase 5",
+        ".dk/telemetry/sent.jsonl", "dkify.telemetry.journal",
+        record="dk.telemetry.sent.v1", authority="jsonl",
+        note="D026: the journal is the record. Append-only, survives a partial "
+             "write, and nothing joins against it.",
     ),
     # --- machine scope ---
     ConfigFile(
@@ -518,8 +538,11 @@ REGISTRY: tuple[ConfigFile, ...] = (
         scope="machine",
         path_env="DK_SESSIONS_LEDGER",
         record="dk.session.v1",
-        note="D-A: appended by a SessionStart shell hook, which is the strongest "
-             "argument for JSONL; authority undeclared until Phase 5",
+        authority="jsonl",
+        note="D026: the file is the record. Appended by a SessionStart bash hook "
+             "that must never block a session start and must survive a session "
+             "dying abruptly — it cannot open a transaction, and an append-only "
+             "line survives a partial write where a b-tree does not.",
     ),
     ConfigFile(
         rel=".dk/credentials.json",

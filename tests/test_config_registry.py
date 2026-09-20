@@ -150,15 +150,19 @@ def test_the_append_only_record_types_are_marked_for_d_a():
     }
 
 
-def test_no_entry_declares_a_storage_authority_yet():
-    """The decision is absent by design, not by omission.
+def test_the_authority_field_exists_because_a_decision_was_recorded():
+    """This replaces the Phase 1 guard, which fired exactly as intended.
 
-    If a later change gives `ConfigFile` an `authority` field, this test fails
-    and whoever added it has to record D-A in
-    `.dk/specs/009-config-state-authority/memory/decisions.md` — which is the
-    point.
+    That test asserted `ConfigFile` had NO `authority` field, so that adding one
+    would fail the suite and force whoever added it to record D-A first. It failed
+    when D026 was written, which is the whole reason it existed; retiring it is the
+    deliberate act it was demanding, not a workaround for it.
+
+    What replaces it is the pairing below: every record type must name an authority,
+    so the question cannot go unanswered again for a NEW record type either.
     """
-    assert not hasattr(ConfigFile, "authority")
+    assert hasattr(ConfigFile, "authority")
+    assert any(e.authority for e in REGISTRY), "D026 is recorded; something must use it"
 
 
 # ---------- the version gate ----------
@@ -273,3 +277,35 @@ def test_a_newer_namespace_registry_still_refuses(tmp_path):
     with pytest.raises(RegistryError) as caught:
         Registry.load(path)
     assert "understands 1" in str(caught.value)
+
+
+# ---------- D026: every record type names its authority ----------
+
+def test_a_record_type_declares_where_its_record_actually_lives():
+    """D-A was carried undecided from Phase 1 to Phase 5 on purpose. It is decided
+    now (D026), and this is what stops the next record type being added without an
+    answer — which is how the question went unwritten in the first place."""
+    for entry in REGISTRY:
+        if entry.record:
+            assert entry.authority, f"{entry.rel} declares {entry.record} with no authority"
+            assert entry.authority in ("sqlite", "jsonl"), entry.authority
+
+
+def test_authority_is_only_claimed_by_something_that_has_records():
+    """The inverse: an authority on an entry with no record type is a copy-paste."""
+    for entry in REGISTRY:
+        if entry.authority:
+            assert entry.record, f"{entry.rel} claims an authority but declares no record"
+
+
+def test_the_run_ledger_is_sqlite_and_the_hook_written_ledgers_are_not():
+    """The substance of D026, not just its shape.
+
+    Per record type, not globally — the framing that asked for one store is what the
+    decision rejects. A future change that unifies these should have to edit a test
+    that says why they differ.
+    """
+    by_rel = {e.rel: e for e in REGISTRY}
+    assert by_rel[".dk/runs"].authority == "sqlite"
+    assert by_rel[".dk/sessions.jsonl"].authority == "jsonl"
+    assert by_rel[".dk/telemetry/sent.jsonl"].authority == "jsonl"
