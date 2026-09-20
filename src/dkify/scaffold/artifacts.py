@@ -43,7 +43,22 @@ GENERATED_MEMORY = ("attribution.md", "mesh.md", "plane.md", "issue-label-system
 #: claimed it was "consulted by `dkd run` … and by the /dk-implement skill" — the second
 #: half was never true, and it could not become true while the file only installed when
 #: the distributor was switched on. `dkify implement` reads it on every project now.
-SEEDED_DK_ROOT = ("extensions.yml", "plane-bindings.yaml", "gates.yaml", "tags.yaml")
+#:
+#: `extensions.yml` was removed in 009 (T040/FR-009). It seeded a worked example of
+#: `hooks.after_<phase>` into every project and no parser for it existed anywhere, so
+#: the one thing it reliably did was invite people to write config that does nothing.
+#: See RETIRED_SEEDED below for what happens to the copies already on disk.
+SEEDED_DK_ROOT = ("plane-bindings.yaml", "gates.yaml", "tags.yaml")
+
+#: Seeded files dkify has STOPPED shipping, and retires from projects that still carry one.
+#:
+#: Seeded normally means "the project's own, never touched again", and that rule is why
+#: `reconcile_dropped` skips anything not `generated`. A file nobody has edited is not
+#: the project's in any sense that rule is protecting, though — and leaving it installed
+#: means every existing project keeps documenting a capability that does not exist, which
+#: is the defect D111 names rather than a copy of it. So: removed when it is still byte
+#: for byte what dkify wrote, reported and left alone the moment somebody touched it.
+RETIRED_SEEDED: tuple[str, ...] = (".dk/extensions.yml",)
 
 #: The same, but only when the distributor is switched on. Gated rather than always-installed
 #: because their presence is what `dkify check` reads as "the distributor is configured" — a

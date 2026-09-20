@@ -43,7 +43,7 @@ Paths are dkify repo paths.
 
 ## Phase 4 — Dead config
 
-- [ ] T040 Decide and execute: implement `extensions.yml` `hooks.after_<phase>`, or remove it from `scaffold/artifacts.py:46` and the seeded set
+- [x] T040 Decided: REMOVED. `extensions.yml` deleted from the scaffold, the registry and the template tree; `RETIRED_SEEDED` retires the copies already installed
 - [ ] T041 Decide and execute: enforce `tags.yaml applies_to` in `tags/check.py`, or delete it from `tags/model.py:278`
 - [ ] T042 CI check: a registry key with no reader fails the build — `tests/test_no_orphan_config_keys.py`
 

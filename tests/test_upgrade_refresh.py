@@ -652,3 +652,68 @@ def test_upgrade_preserves_commands_when_pack_template_unavailable(tmp_path, tem
     for rel, content in before.items():
         assert (tmp_path / rel).read_bytes() == content
         assert mf.load(tmp_path).entries[rel].owner == "pack:cf"
+
+
+# ---------- retiring a seed dkify stopped shipping (T040) ----------
+
+#: What `templates/scaffold/extensions.yml` held before 009 deleted it. Inlined rather
+#: than read from the tree for the obvious reason: the file is gone, and a test that
+#: needs the old bytes to prove the old bytes get removed cannot source them from the
+#: thing it is proving was removed.
+LEGACY_EXTENSIONS = (
+    'schema_version: "1.0"\n'
+    "\n"
+    "extensions: {}\n"
+    "hooks: {}\n"
+)
+
+
+def _as_a_pre_009_project(root: Path, body: str = LEGACY_EXTENSIONS) -> Path:
+    """Put `.dk/extensions.yml` back, with the manifest row a real one would carry."""
+    path = root / ".dk" / "extensions.yml"
+    path.write_text(body)
+    m = mf.load(root)
+    mf.record(m, ".dk/extensions.yml", mf.Entry(
+        sha256=mf.sha256_bytes(LEGACY_EXTENSIONS.encode()),
+        cls="seeded",
+        source="templates/scaffold/extensions.yml",
+        owner="core",
+    ))
+    mf.save(root, m, dkify_version="0.0.0-test")
+    return path
+
+
+def test_an_untouched_extensions_yml_is_retired_on_upgrade(project):
+    """FR-009. Deleting it from the scaffold is half the job — every project that already
+    installed one is still documenting a hook runner that does not exist."""
+    path = _as_a_pre_009_project(project)
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+
+    assert not path.exists(), "a retired seed nobody edited should be gone"
+    assert ".dk/extensions.yml" not in mf.load(project).entries
+
+
+def test_an_edited_extensions_yml_is_left_alone(project):
+    """The hash check is what makes retiring a SEEDED file safe at all.
+
+    Seeded means the project's own. Retiring one is justified only while nobody has
+    touched it; the moment somebody has, this is somebody's file and the rule that
+    applies is the same one every other edited seed gets — report it, keep it.
+    """
+    path = _as_a_pre_009_project(project, LEGACY_EXTENSIONS + "\n# ours\nextensions: {mine: 1}\n")
+
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+
+    assert path.is_file(), "an edited file is the project's, whatever dkify decided"
+    assert "mine" in path.read_text()
+
+
+def test_retiring_is_reported_and_writes_nothing_under_check(project):
+    """`upgrade --check` stays CI-usable: it may not delete the thing it is reporting."""
+    path = _as_a_pre_009_project(project)
+
+    result = runner.invoke(app, ["upgrade", "--check"])
+
+    assert path.is_file(), "--check must not remove a file"
+    assert "removed" in result.output.lower()

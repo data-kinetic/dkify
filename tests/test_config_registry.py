@@ -42,7 +42,7 @@ def test_the_files_the_research_counted_are_all_declared():
     for rel in (
         ".dk/config.yaml", ".dk/gates.yaml", ".dk/models.yaml", ".dk/tags.yaml",
         ".dk/routing.yaml", ".dk/prices.yaml", ".dk/secrets.yaml",
-        ".dk/distributor.yaml", ".dk/extensions.yml", ".dk/plane-bindings.yaml",
+        ".dk/distributor.yaml", ".dk/plane-bindings.yaml",
         ".dk/pipelines/auto.yaml", ".dk/integrations/plane/map.yaml",
         ".dk/debug-e2e-config.json", ".dk/debug-sweep-config.json",
         ".dk/manifest.json",
@@ -69,7 +69,6 @@ UNTYPED = {
     ".dk/routing.yaml",
     ".dk/prices.yaml",
     ".dk/distributor.yaml",
-    ".dk/extensions.yml",
     ".dk/plane-bindings.yaml",
     ".dk/integrations/plane/map.yaml",
     ".dk/debug-e2e-config.json",

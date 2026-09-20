@@ -189,15 +189,14 @@ def check_command(
         "memory/tags.md",
         "memory/decisions.md",
         "memory/stack.md",
-        # `extensions.yml` is deliberately absent from this list (T033).
+        # `extensions.yml` was here once and is not coming back (T033, then T040).
         #
-        # It documents `hooks.after_<phase>` and NOTHING PARSES IT — research R3
-        # found readers at `check.py` (this existence test), `scaffold/init.py`
-        # (a copy) and `scaffold/artifacts.py` (the seeded list), and no parser
-        # anywhere. Counting its presence as a passing check is how `check`
-        # reported 120/120 over a project whose hook capability was fiction: the
-        # check was true and meant nothing, which is worse than not checking,
-        # because it manufactures confidence in the thing that is missing.
+        # It documented `hooks.after_<phase>` and nothing parsed it, so checking
+        # for its presence is how `check` reported 120/120 over a project whose
+        # hook capability was fiction — a check that was true and meant nothing,
+        # which is worse than not checking, because it manufactures confidence in
+        # exactly the thing that is missing. T033 took it off this list; T040
+        # deleted the file. The note stays so nobody re-adds it as an oversight.
         #
         # Whether the file is implemented or deleted is D111/FR-009, decided in
         # Phase 4 (T040). This removes the false assurance now rather than

@@ -20,7 +20,7 @@
 
 ## Dead config
 
-- [ ] `extensions.yml` hooks implemented, or the file removed from the scaffold
+- [x] `extensions.yml` hooks implemented, or the file removed from the scaffold — removed (T040)
 - [ ] `tags.yaml applies_to` enforced, or removed from the model
 - [ ] CI fails on a registry key with no reader
 

@@ -288,7 +288,7 @@ def run_upgrade(
     """
     from dkify import __version__
     from dkify.scaffold import manifest as mf
-    from dkify.scaffold.artifacts import build_core_plan, build_pack_plan
+    from dkify.scaffold.artifacts import RETIRED_SEEDED, build_core_plan, build_pack_plan
     from dkify.scaffold.refresh import Orphan, reconcile_dropped, Mode, Status, apply
 
     # Two flag pairs that cannot both be honoured. Rejected rather than silently resolved,
@@ -566,6 +566,7 @@ def run_upgrade(
         manifest_obj,
         project_root,
         prefixes=command_prefixes,
+        retired=RETIRED_SEEDED,
         mode=Mode.CHECK if check_only else Mode.UPGRADE,
     )
 

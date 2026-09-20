@@ -377,11 +377,6 @@ REGISTRY: tuple[ConfigFile, ...] = (
              "why it is still not rendered",
     ),
     ConfigFile(".dk/distributor.yaml", "dkify.distributor", seeded=True),
-    ConfigFile(
-        ".dk/extensions.yml", "dkify.check", seeded=True,
-        note="documents `hooks.after_<phase>` and has no parser; D111 decides "
-             "implement-or-delete in Phase 4 (T040)",
-    ),
     ConfigFile(".dk/plane-bindings.yaml", "dkify.packs.plane", seeded=True),
     ConfigFile(".dk/integrations/plane/map.yaml", "dkify.packs.plane"),
     ConfigFile(".dk/debug-e2e-config.json", "dkify.check", seeded=True),

@@ -39,8 +39,11 @@ def test_init_creates_dk_directory(tmp_path, monkeypatch):
     assert (dk_dir / "memory" / "tags.md").is_file()
     assert (dk_dir / "memory" / "decisions.md").is_file()
     assert (dk_dir / "memory" / "stack.md").is_file()
-    assert (dk_dir / "extensions.yml").is_file()
     assert (dk_dir / "debug-e2e-config.template.json").is_file()
+    # Deleted in 009 (T040/FR-009), and asserted absent rather than simply dropped
+    # from the list above: a seeded file that quietly comes back is exactly how it
+    # survived three releases documenting a hook runner nothing ever wrote.
+    assert not (dk_dir / "extensions.yml").exists()
 
 
 def test_init_creates_config(tmp_path, monkeypatch):

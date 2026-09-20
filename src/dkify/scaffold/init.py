@@ -950,7 +950,7 @@ def init_command(
                 shutil.copy2(script, dest)
                 dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
 
-    # Step 3: Copy scaffold files (templates, extensions.yml, debug config template)
+    # Step 3: Copy scaffold files (templates, debug config template)
     console.print("[dim]Installing scaffold files...[/dim]")
     scaffold_src = templates_dir / "scaffold"
 
