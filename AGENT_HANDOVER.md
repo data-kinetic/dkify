@@ -24,12 +24,42 @@ the tool               work happens there                            control pla
 
 ## 2. State as of handover
 
-- `main` is current; the installed CLI was reinstalled from it and stamped (`dkify --version`
-  → 2.5.1, `_build.json` sha matches `main`).
-- **PR #182 is merged** (`3e169ae` on `main`), closing #181. The tree is clean.
+- **The CLI is reinstalled, stamped and live as of 2026-09-20 00:06.** `_build.json` carries
+  `c47a4408a3ff1ddd7762e5cd239d937882a5bdc7`, which is `origin/main` exactly; `dkify namespace`
+  and DK050–053 all answer. Until 2026-09-19 the stamp read `5c5a498` (#180, four merges behind)
+  and the whole scheme was inert — §2 asserted the stamp matched `main`, and it had not since
+  #180.
+- **The install is a shared artifact with no lease, and it was clobbered mid-verification.**
+  One session stamped a clean detached `origin/main` tree, installed from it and verified the
+  stamp. Four minutes later a *different* session reinstalled over it at 00:03:07, and a check
+  at that moment found no `_build.json` at all. Both readings were true, four minutes apart.
+  `~/.local/share/uv/tools/dkify` is one binary for nine sessions, `uv tool install --force`
+  overwrites it silently, and a plain source install carries **no** stamp, because `_build.json`
+  is generated and gitignored rather than committed. So any session reinstalling without running
+  `scripts/stamp-build.py` first downgrades provenance for everyone, with no warning — and an
+  absent stamp is worse than a stale one: `installed_identity()` falls through to
+  `provenance: "unknown"`, `sha: None`, and `release_baseline.compare()` can never match once
+  the sha is `None`. A stale stamp is a wrong answer you can catch; no stamp is no answer.
+- **PR #182 is merged** (`3e169ae`), closing #181. `main` has since taken #184 (this document
+  and the naming plan), #185 (the naming scheme and `~/.dk/namespace.yaml`) and #186
+  (`c47a440`, merged 2026-09-20). The tree is clean.
 - `.dk/plans/2026-09-19-agent-naming-and-namespace-registry.md` is the roster-review session's
   work, not mine. Part 4 was approved 2026-09-19, and the file is now committed verbatim — see
   PR #184, which also carries this handover. It is the mandate for the session named in §7 below.
+
+### First real run of DK050–053 (2026-09-20, post-reinstall)
+
+The naming checks had never executed against a live fleet before the reinstall. First run:
+
+| check | finding |
+|---|---|
+| DK051 | **6** live session names the registry does not recognise — most are pre-scheme names, but one is a session carrying a *valid* name set by `/rename`, which no surface can see (see OQ1) |
+| DK052 | three shared trees: `~/Code/carbon` (2), `~/Code/dkify` (2), `~/hydrogen` (**3**) |
+| DK053 | 1 session reported done and still on the roster |
+
+`~/hydrogen` with three sessions in one tree is the largest collision on the machine and nobody
+has claimed it. `dkify namespace roster` also prints a *name* in the ref column when it has no
+ref for a session, which is open question 4 showing up in dkify's own output.
 
 ### Merged this session
 
@@ -46,10 +76,28 @@ the tool               work happens there                            control pla
 
 ## 3. Open work
 
-**PR #182 — merge this first.** Green, mergeable, closes #181. Defines `schemas/dk.run.v2.json`
+**PR #182 — merged as `3e169ae`; nothing to do.** #186 has since merged too (`c47a440`),
+splitting `done` from `close` in the session ledger, degrouping the duplicate `claude agents
+--json` rows that let DK052 report a session as colliding with itself, and correcting the hook
+that told every un-upgraded project to fix a registry that was never the problem. **No dkify PR
+is open.** The original note follows, for the record. Closes #181, defines `schemas/dk.run.v2.json`
 (transcribed from four already-agreeing inline copies) and makes `project_sync_run` / `envelope`
 version-aware, removing the `worker.py:586` patch that dotted a command, validated against v1,
 then re-dashed and relabelled it.
+
+**Proposed check, not this mandate's to build:** `dkify doctor` could compare
+`installed_identity().sha` against `origin/main` and report an unstamped or drifted install,
+rather than leaving provenance to whoever happens to look. It is the DK052 problem one level up
+— a shared artifact with no lease — but the artifact is the installed binary, not a working
+tree, and nothing about it is naming. Under 6.3 that makes it independent work: it belongs to
+`release-hardening` or to a new mandate, not to `agent-namespace`.
+
+**The registry has gaps that block naming.** `~/.dk/namespace.yaml` lists only `~/Code/dkify`
+and `~/Code/dkify-namespace` under `dkify-cli`. Three live worktrees — `~/Code/dkify-plugreg`,
+`~/Code/dkify-spec013`, and any `~/Code/dkify-release` — resolve to `None`, so a session started
+in one cannot derive a name. This is deliberate refusal, not a bug: `entry_snippet()` offers YAML
+for a human to paste rather than writing the file, "a tool that edits it silently on a cache miss
+would let a typo become a project." The rows need a human.
 
 **Issues, in the order I would take them:**
 

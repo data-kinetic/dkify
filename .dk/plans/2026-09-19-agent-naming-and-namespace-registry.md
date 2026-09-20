@@ -416,8 +416,107 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
 1. Does `ListAgents` render and address a `/`-containing name cleanly in every surface (terminal
    roster, `SendMessage` `to` field, FleetView)? The `to` field accepts any non-newline string up
    to 300 chars, so this is expected to work, but it has not been verified end to end.
+
+   **Answered 2026-09-20** (`agent-namespace`, with the dk-os coordination session). The split
+   is not interactive vs background — it is **launch vs rename**:
+
+   - `SendMessage`'s `to` field carries a `/`-containing name end to end, both directions,
+     verified between three sessions.
+   - A name set at launch with `claude -n "<name>"` (`-n, --name <name>`, "Set a display name
+     for this session") reaches the roster in full, **including for background sessions**:
+     `dk/dkos/dkify-cli/release-hardening` displayed complete within a minute of a `--bg` launch.
+   - A name set *after* start with `/rename` does not reach the roster. This session has been
+     `dk/dkos/dkify-cli/agent-namespace` since its first turn and still lists as its job ref, so
+     peers address it by ref and cannot read its mandate.
+
+   **Therefore §7's "apply at session start, do not retrofit" is not only a provenance rule —
+   it is a mechanical requirement.** A retrofitted name is invisible to the surface the scheme
+   exists to serve. §5 should say `claude -n` explicitly wherever it tells a human to start a
+   session. FleetView remains unverified.
+
+4. **Raised 2026-09-20 by `agent-namespace`: the roster ref and the ledger ref are different
+   identifiers, which rule 8 assumes they are not.** "Address by name, reconcile by ref" only
+   works if one ref reconciles. Observed: the registry session is `1fd3c74d` in
+   `~/.dk/sessions.jsonl` and `[26601e]` in `ListAgents`; the release-hardening session was
+   spawned as `bd279f4d` and lists as `[d1cc21]`. Neither is wrong on its own, but a ledger row
+   cannot currently be matched to a roster row without a third mapping that nothing writes. Two
+   candidate fixes, neither costed: have the SessionStart hook record the roster ref alongside
+   its own, or have `namespace roster` reconcile on `sessionId` the way #186's degrouping already
+   does for `claude agents --json`.
 2. Should the registry be generated from, or validated against, `.dk/config.yaml` in each project,
    rather than maintained by hand?
+
+   **Proposed: validated, never generated — and not against `name:`.** Worked 2026-09-19 by
+   `agent-namespace`; not yet accepted. Four findings, the first two fatal to generation:
+
+   - **A registered repo need not have a `.dk/` at all.** `~/Code/stryker-vision-lab` does not,
+     and it is the *first* repo of its own project. Generation cannot see it.
+   - **`~/hydrogen` has a `.dk/` but is not a git repository.** The registry matches it by
+     absolute path. Generation would have to scan arbitrary paths to find what the registry
+     already states.
+   - **`.dk/config.yaml` carries only `name:`** — one bare segment, no org, no program. It could
+     supply at most a third of a coordinate.
+   - **`name:` and the project slug are different vocabularies, and disagree across most of the
+     fleet.** `dkify` vs `dkify-cli`, `carbon` vs `carbon-stack` — two of the three scaffolded
+     projects. Only `hydrogen` matches, and by coincidence rather than by rule. A naive equality
+     check would fire on the majority of the fleet, which kills equality-checking as well as
+     generation.
+
+   The deeper objection is authority. `name:` is project-local and mutable by anyone with commit
+   access, so deriving coordinates from it lets a project rename itself into another org's
+   namespace. The registry is authoritative *because* it sits outside the projects — the same
+   reason `entry_snippet()` offers YAML to a human rather than writing it.
+
+   So: an **optional** `namespace: dk/dkos/dkify-cli` key in `.dk/config.yaml`, which a new
+   doctor check (**DK054**, the next free id) cross-checks against the registry. Absent key,
+   no check — absence is legitimate, not drift. The registry stays the authority; the key only
+   makes disagreement visible.
+
+   Cost of being wrong: low. The key is additive, and a check that only reports costs nothing
+   to withdraw.
 3. Does `blai` need a `programs` layer in future, and does adding one later constitute a breaking
    rename of every `blai/*` session name? (Rule 5 says `org`/`project` are immutable — inserting a
    program segment between them needs an explicit migration story.)
+
+   **Proposed: not a breaking rename, under three conditions.** Worked 2026-09-19 by
+   `agent-namespace`; not yet accepted. §3.2 already carries the answer — names are parsed by
+   anchoring the ends, "the first segment is always `org`, the last is always `focus`, everything
+   between is the path to the project." Inserting a program lengthens the middle. It does not
+   touch `org`, `focus`, or the project *slug*; `vertex` stays `vertex` and gains a parent. What
+   rule 5 makes immutable is the identity, not the depth of the path to it.
+
+   **Correction, same day, from `agent-namespace-registry`, verified in the resolver: the parse
+   argument above is correct and insufficient.** It is not a breaking *rename*; it is a breaking
+   *reconciliation*, which for an index whose whole job is reconciling is nearly the same
+   complaint. `Registry.knows()` compares a whole `Coordinates`, and `programs` is a field of it:
+
+       return coords in set(self.repos.values())
+
+   So the moment the registry gains a program layer, `knows(blai/vertex/…)` goes False, and
+   `doctor.py` reaches it through `elif not reg.knows(parsed.coordinates)` — **DK051 fires on
+   every session named before the insertion, mid-flight, with nobody having touched a name.**
+   "No retrofit" protects new sessions and does nothing for live ones, and live ones are exactly
+   what §7 protects. The provenance noise arrives through `doctor` instead of through a rename.
+
+   The conditions, corrected:
+
+   1. **The slug itself never changes** — only the path above it. A slug rename is a new project,
+      as rule 5 already says.
+   2. **No retrofit.** §7 governs: live `blai/vertex/*` sessions retire under the names they
+      have, and only sessions starting after the change get `blai/<program>/vertex/*`.
+   3. **Both mitigations, not either** — they cover different halves:
+      - a `previously: blai/vertex` key beside `repos:`, so the registry *records* the insertion.
+        Explicit, bounded, and it expires when the last pre-insertion session retires.
+      - DK051 distinguishing the case: when `org` and `project` match and only `programs` differs,
+        report info — "this name predates a program-layer insertion" — not an unregistered name.
+        It is still drift; it is just not the operator's mistake.
+   4. **Bump `version:`, but sequence the reinstall first.** Necessary, not sufficient:
+      `Registry.load` refuses on `version != VERSION` rather than degrading — not merely a higher
+      number, *any* mismatch — so a registry at 2 fails closed on every older dkify on the
+      machine. With the installed CLI still stamped `5c5a498`, that is not hypothetical: the bump
+      would lock out the tooling meant to read it.
+
+   Lineage survives regardless, because the ledger reconciles by `ref`, not by name. The residual
+   risk beyond the above is ambiguity: two projects sharing a slug under different programs.
+   Resolution is by repo path, so it does not arise there; `namespace check` validates a *name*,
+   and must walk the full path rather than matching the slug alone.
