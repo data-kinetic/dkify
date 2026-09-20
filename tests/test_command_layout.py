@@ -180,3 +180,53 @@ def test_a_bundle_is_reachable_from_its_spine():
 
 def test_a_command_with_no_bundle_reports_an_empty_one():
     assert load_reference(TEMPLATES / "commands", "dk-plan") == ()
+
+
+# ---------- T125: a per-command size budget, with an overflow that already exists ----------
+
+#: Bytes of command BODY (frontmatter excluded) before a command must move detail into
+#: `.dk/commands/reference/<name>/`.
+#:
+#: 10 KiB, chosen against the measured distribution rather than picked round: the largest
+#: body today is `dk-conductor` at 7,997 B, the median is 3,783 B. That leaves ~2.2 KiB —
+#: about 25% growth — before the budget bites, which is the point. A budget set at today's
+#: maximum fails on the next typo and gets raised or disabled within a week; one set where
+#: a command has to genuinely sprawl to reach it is a budget that survives to do its job.
+#:
+#: This is NOT a guess at what a model can read. It is a duplication brake: every byte here
+#: is re-rendered into six per-agent surfaces (measured 2026-09-20 at 6.7x the canonical
+#: set), so a command body is the one place in this repo where a paragraph costs seven.
+COMMAND_BODY_BUDGET = 10 * 1024
+
+
+@pytest.mark.parametrize("path", COMMANDS, ids=lambda p: p.stem)
+def test_a_command_body_stays_within_its_budget(path):
+    """Overflow goes to the reference bundle, which four commands already use.
+
+    `dk-debug` is the worked example and the reason this is a budget rather than a ban:
+    it has the second-SMALLEST body in the catalogue and seven reference files. The detail
+    did not disappear, it moved to the one place that is agent-neutral and rendered once.
+    """
+    size = len(_body(path).encode())
+    assert size <= COMMAND_BODY_BUDGET, (
+        f"{path.stem} body is {size} B, over the {COMMAND_BODY_BUDGET} B budget. "
+        f"Move the detail its spine can point at into "
+        f"templates/commands/reference/{path.stem}/ — see dk-debug, which carries seven "
+        f"such files and one of the smallest bodies here."
+    )
+
+
+def test_the_budget_has_headroom_but_not_a_licence():
+    """The budget must sit ABOVE today's largest and BELOW twice it.
+
+    Above, or it is a failing build rather than a brake. Below twice, or it stops being a
+    brake at all — a limit nothing can plausibly reach constrains nothing, and would let
+    every body double before anyone noticed. This test is what makes raising the budget a
+    deliberate act with a number to justify rather than a quiet edit.
+    """
+    largest = max(len(_body(p).encode()) for p in COMMANDS)
+    assert largest <= COMMAND_BODY_BUDGET
+    assert COMMAND_BODY_BUDGET < largest * 2, (
+        f"budget {COMMAND_BODY_BUDGET} is more than twice the largest body ({largest}); "
+        f"it no longer constrains anything"
+    )

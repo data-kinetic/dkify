@@ -120,3 +120,78 @@ a guarantee.
 One difference between the copies is intended: an agent's own file names that agent's
 discipline (whether plan-before-edit is enforced for it, how it receives the session
 brief), while `AGENTS.md` carries the union — it is addressed to whoever turns up.
+
+## The rendered surface, measured
+
+*Measured 2026-09-20 against a `--profile full` scaffold carrying all six per-command
+agent surfaces (212 files). Reproduce with `dkify init <name> --ai
+claude,codex,gemini,goose,opencode,qwen --profile full`.*
+
+| surface | files | bytes | vs canonical |
+|---|---:|---:|---:|
+| canonical `.dk/commands/` | 23 | 101,399 | 1.00x |
+| claude `.claude/skills/<n>/SKILL.md` | 23 | 100,665 | 0.99x |
+| codex `.codex/skills/<n>/SKILL.md` | 23 | 100,657 | 0.99x |
+| gemini `.gemini/commands/<n>.toml` | 23 | 102,846 | 1.01x |
+| qwen `.qwen/commands/<n>.toml` | 23 | 102,830 | 1.01x |
+| goose `.goose/recipes/<n>.yaml` | 23 | 172,721 | 1.70x |
+| opencode `.opencode/commands/<n>.md` | 23 | 100,142 | 0.99x |
+| **per-agent total** | **138** | **679,861** | **6.71x** |
+
+Every per-agent render carries the canonical body **verbatim** — verified by probing for a
+body line inside each rendered file, not by comparing sizes. goose is 1.70x because the
+recipe wraps the same text in YAML.
+
+### What this means for the sandbox question
+
+US-3 asks for "a project surface small enough to hand a sandbox". The measurement says
+that question is almost entirely about one directory:
+
+| | bytes | |
+|---|---:|---|
+| per-agent command duplication | 679,861 | 0.65 MB |
+| `.dk/.venv` | 80,260,578 | 76.5 MB |
+
+**The venv is ~118x everything the pointer work could remove.** So FR-109 — the `DK_VENV`
+seam, which keeps the venv out of a headless run entirely — is where this feature's value
+is, and `pipeline/gates.py preflight()` is where it is load-bearing: it runs *before* any
+agent dispatch, so a preflight insisting on a project-local `.dk/.venv` refuses every
+headless run before a token is spent. `tests/test_gates_dk_venv.py` pins that, and was
+verified red against a `preflight` that ignores `DK_VENV`.
+
+The 0.65 MB of duplication is still real duplication, and it is why command bodies carry a
+size budget (`COMMAND_BODY_BUDGET`, `tests/test_command_layout.py`): a paragraph added to a
+command body is re-rendered into six surfaces, so it costs seven.
+
+### Pointer renders: what is still unmeasured, and why
+
+D207 says a per-agent render stays a full copy **only** where the agent CLI genuinely
+cannot resolve a pointer, and to measure per agent rather than blanket-change. That
+measurement has **not** been made, and this section exists so the next person does not
+mistake the claim below for it.
+
+What *is* verified, in `agents/runtime.py`, is that **`/dk-plan` slash syntax** does not
+resolve in most agents' headless mode — codex, gemini, qwen, cursor and opencode take a
+prompt and nothing else. That is a different question from the one T120 asks. A pointer
+render would not use slash syntax; it would be a body whose text says *read
+`.dk/commands/dk-plan.md` and follow it*. Whether that works turns on whether the agent has
+**file-read tooling in print mode**, which the slash-resolution finding says nothing about.
+
+To settle it, run each agent's print mode against a pointer body and record whether the
+command's declared `writes` artifacts appear:
+
+```bash
+# per agent, in a scaffolded project, with that agent's CLI installed
+printf 'Read .dk/commands/dk-specify.md and follow it exactly.\n' > /tmp/pointer.txt
+claude   -p "$(cat /tmp/pointer.txt)"
+codex    exec "$(cat /tmp/pointer.txt)"
+gemini   -p "$(cat /tmp/pointer.txt)"
+qwen     -p "$(cat /tmp/pointer.txt)"
+opencode run "$(cat /tmp/pointer.txt)"      # tier C; may have no headless mode at all
+goose    run --recipe .goose/recipes/dk-specify.yaml
+```
+
+Only `claude` is installed in the container this was measured in, so one data point out of
+seven proves nothing about the other six — and a blanket change on one agent's behaviour is
+exactly what D207 forbids. **T122 stays open until all seven are measured on a machine that
+has them.**
