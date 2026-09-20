@@ -213,6 +213,50 @@ def check_command(
     console.print(f"[green]{parsed}[/green] — registered and within budget.")
 
 
+@namespace_app.command("owns")
+def owns_command(
+    path: Path = typer.Argument(..., help="The path about to be written."),
+    origin: Path = typer.Option(
+        None, "--from", help="The session's own repo. Defaults to the cwd."
+    ),
+    quiet: bool = typer.Option(False, "--quiet", "-q", help="Say nothing; exit code only."),
+):
+    """Does `path` belong to the same project as this session? Exit 0 yes, 1 no, 2 unknown.
+
+    The primitive behind plan 6.2's first hard trigger — *about to edit a path outside the
+    current project's repos list*. This is the `Dkify upgrade` case exactly, one name across
+    three repos, and it is the trigger that fires on the first cross-repo write rather than
+    after the fact.
+
+    EXIT 2 IS NOT EXIT 1. An unregistered origin, a missing registry, or a path nobody claims
+    means the question cannot be answered — and a hook that blocks an edit because it could
+    not answer a question would make every unregistered machine unusable. The caller treats
+    2 as 'carry on'.
+    """
+    try:
+        registry = Registry.load()
+    except RegistryError:
+        raise typer.Exit(2) from None
+    if not registry.exists:
+        raise typer.Exit(2)
+
+    mine = registry.resolve(landing_repo(origin))
+    if mine is None:
+        raise typer.Exit(2)
+
+    target = registry.resolve(path)
+    if target == mine:
+        raise typer.Exit(0)
+
+    if not quiet:
+        where = target.prefix if target else "no registered project"
+        console.print(
+            f"[yellow]{path}[/yellow] belongs to [bold]{where}[/bold]; "
+            f"this session's project is [bold]{mine.prefix}[/bold]."
+        )
+    raise typer.Exit(1)
+
+
 @namespace_app.command("ledger")
 def ledger_command(
     ref: str = typer.Option(None, "--ref", help="Show one session's history instead of all."),

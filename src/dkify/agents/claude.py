@@ -149,6 +149,92 @@ fi
 exit 0
 """
 
+SESSION_NAME_HOOK = """\
+#!/usr/bin/env bash
+# session-name.sh — SessionStart. Two jobs, and it is careful to do only what it can.
+#
+# 1. WRITE THE LINEAGE LEDGER. `~/.dk/sessions.jsonl` is append-only and is written HERE,
+#    by the hook, never by an agent narrating what it thinks happened. Asking a session what
+#    it used to be called returns that session's own account of itself, which is the
+#    unverifiable answer a roster surfaces as `says it was X until Nm ago`. A record written
+#    mechanically reconstructs lineage without trusting any self-report, and survives a
+#    session that dies abruptly.
+#
+# 2. TELL THE AGENT WHAT ITS NAME SHOULD BE. It cannot set it: the session name lives in the
+#    agent harness, and on Claude Code the only writable surface is the session's own job
+#    state, which is protected against being written from inside the session. So this
+#    derives org/program/project from the landing repo and prints it, leaving `focus` — the
+#    one segment a machine cannot know — to the human.
+#
+# It never blocks. A SessionStart hook that can fail a session start over a naming
+# convention is a worse problem than an unnamed session.
+set -uo pipefail
+
+payload=$(cat)
+command -v dkify >/dev/null 2>&1 || exit 0
+
+session_id=$(printf '%s' "$payload" | python3 -c \\
+  'import json,sys; print((json.load(sys.stdin) or {}).get("session_id",""))' 2>/dev/null) || exit 0
+[ -n "$session_id" ] || exit 0
+
+prefix=$(dkify namespace resolve 2>/dev/null) || prefix=""
+
+if [ -n "$prefix" ]; then
+  dkify namespace record spawn --ref "$session_id" --name "$prefix" >/dev/null 2>&1 || true
+  echo "session naming: this repo is ${prefix}. Your session name should be"
+  echo "  ${prefix}/<focus>   — focus is your standing mandate, not the task in front of you."
+  echo "Run 'dkify namespace name --focus <mandate>' to compose and validate it."
+else
+  echo "session naming: this repo is not in ~/.dk/namespace.yaml, so no name can be derived."
+  echo "Run 'dkify namespace resolve' for the entry to add. Do not guess a project."
+fi
+exit 0
+"""
+
+CROSS_REPO_EDIT_HOOK = """\
+#!/usr/bin/env bash
+# cross-repo-edit.sh — PreToolUse on Edit|Write.
+#
+# Plan 6.2, hard trigger 1: about to edit a path OUTSIDE the current project's repos list.
+# This is the `Dkify upgrade` failure exactly — one session name spanning dkify, carbon and
+# hydrogen — and it is the only one of the three hard triggers that a machine can catch at
+# the moment it happens rather than in the post-mortem.
+#
+# It WARNS, it does not block. `org`/`project` are immutable for the life of a session, so
+# the correct response is usually a new session — but that is a judgment about whether the
+# work is instrumental or independent (plan 6.3), and a hook cannot make it. Blocking would
+# also break the legitimate case the plan names: a project whose repos list is simply
+# incomplete. Sharing the PreToolUse position with plan-before-edit.sh, which DOES block,
+# keeps the distinction visible: that one enforces a rule, this one raises a question.
+set -uo pipefail
+
+payload=$(cat)
+command -v dkify >/dev/null 2>&1 || exit 0
+
+target=$(printf '%s' "$payload" | python3 -c \\
+  'import json,sys; d=json.load(sys.stdin) or {}; print((d.get("tool_input") or {}).get("file_path",""))' \\
+  2>/dev/null) || exit 0
+[ -n "$target" ] || exit 0
+
+dkify namespace owns "$target" --quiet >/dev/null 2>&1
+case $? in
+  0|2) exit 0 ;;   # same project, or unanswerable — carry on
+esac
+
+{
+  echo "CROSS-REPO WRITE: $target is outside this session's project."
+  echo ""
+  echo "org, program and project are immutable for the life of a session, so work that"
+  echo "lands in another project is a NEW session, not a rename. Before continuing, decide:"
+  echo "  instrumental — a prerequisite of this mandate?  Carry on and note the excursion."
+  echo "  independent  — a different deliverable?         Propose a spawn, offering both"
+  echo "                                                  background and interactive."
+  echo ""
+  echo "Run 'dkify namespace resolve $target' to see which project owns it."
+} >&2
+exit 0
+"""
+
 CLAUDE_SETTINGS = {
     "hooks": {
         "PreToolUse": [
@@ -158,6 +244,24 @@ CLAUDE_SETTINGS = {
                     {
                         "type": "command",
                         "command": "bash .claude/hooks/plan-before-edit.sh",
+                    },
+                    # Same position, different job: plan-before-edit BLOCKS an unplanned
+                    # edit; this one WARNS that the edit leaves the session's project. The
+                    # spawn-or-continue call is a judgment (plan 6.3) a hook cannot make.
+                    {
+                        "type": "command",
+                        "command": "bash .claude/hooks/cross-repo-edit.sh",
+                    },
+                ],
+            }
+        ],
+        "SessionStart": [
+            {
+                "matcher": ".*",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "bash .claude/hooks/session-name.sh",
                     }
                 ],
             }
@@ -272,6 +376,8 @@ description: {json.dumps(description)}
         for name, body in (
             ("plan-before-edit.sh", PLAN_BEFORE_EDIT_HOOK),
             ("tag-check.sh", TAG_CHECK_HOOK),
+            ("session-name.sh", SESSION_NAME_HOOK),
+            ("cross-repo-edit.sh", CROSS_REPO_EDIT_HOOK),
         ):
             hook_path = project_root / ".claude" / "hooks" / name
             hook_path.parent.mkdir(parents=True, exist_ok=True)
