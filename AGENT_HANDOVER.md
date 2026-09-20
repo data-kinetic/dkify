@@ -78,6 +78,11 @@ then re-dashed and relabelled it.
 8. **Permission postures differ between sessions and must not be flattened by an agent.**
    Credential retrieval is permitted here and denied there. Neither of us worked around it.
 
+Carbon `main` is `19857f9` as of this handover, with #223 (mine), #230, #231 and #232 merged and
+nothing open from either session. Note that **no PR in carbon has had a human review** — every
+approval reads as self-approval because both sessions push under one GitHub account, and Nick
+instructed the other session to merge anyway. Treat carbon `main` as tested but unreviewed.
+
 ## 5. Gotchas that each cost 30+ minutes
 
 - **`NO_COLOR=1 TERM=dumb pytest`.** A bare `pytest` reports ~40 phantom `JSONDecodeError`s that
@@ -88,9 +93,23 @@ then re-dashed and relabelled it.
 - **The project venv goes stale after a pull.** `VIRTUAL_ENV=.dk/.venv uv pip install -e ".[dev]"`.
   DK048 now reports this; before #175 `doctor` said "0 to fix" while 62 test modules failed to
   collect.
-- **`??` vs empty string.** `prisma.config.ts` and Carbon's `backend.ts:25` both fall back with
-  `??`, which only catches null/undefined. A set-but-blank env var wins and produces a baffling
-  failure. Bit us twice.
+- **`${VAR:-}` in a compose env map is not "absent" — it is "present and empty."** Three
+  outages in this stack, each with a different downstream check, because the shape defeats
+  *every* absence test rather than any one of them:
+
+  | where | check | what the blank did |
+  |---|---|---|
+  | `prisma.config.ts` | `??` | "Connection url is empty" |
+  | Carbon `backend.ts:25` | `??` | silent 401s on every request |
+  | Carbon `keys.ts:21` (`CLERK_JWT_KEY`) | `.min(1).optional()` | **whole app 500** — `optional()` admits undefined, not `""` |
+
+  The third was found by `carbon-dev-pikachu` on 2026-09-19 and fixed by *not declaring the
+  key at all*, which is the only way compose's map form expresses absence. Treat `${VAR:-}`
+  as a defect on sight; the default is never the fallback you think you are getting.
+- **A passing container healthcheck proves liveness, not function.** `carbon-dev-app` reported
+  Up with a green healthcheck while `GET /` returned 500 on every authenticated route — the
+  failure was at first render of `app/(authenticated)/layout.tsx`, after boot. Verify a stack by
+  fetching a real authenticated route and asserting the redirect, not by reading `docker ps`.
 - **`api.clerk.com` 403 "error code: 1010" is Cloudflare, not Clerk.** Tell: `text/plain` +
   `CF-RAY` + bare body. A real Clerk rejection is JSON with an `errors` array. Use `curl`, not
   `urllib` — the Python UA is blocked. This nearly caused a pointless secret rotation.
