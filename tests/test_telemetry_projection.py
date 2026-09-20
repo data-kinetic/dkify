@@ -347,8 +347,13 @@ def test_repo_remote_read_is_read_only(tmp_path):
     repo = _git_repo(tmp_path / "repo", origin=url)
     config_before = (repo / ".git" / "config").read_bytes()
 
+    # `git config --get`, not `git remote get-url`: this line is a PRECONDITION
+    # ("the fixture held what we set"), and `get-url` answers a different question —
+    # it applies the reader's `insteadOf` rewrites, so under one it reports a URL the
+    # repository does not contain and this assertion fails over the environment
+    # rather than over the fixture.
     probe = subprocess.run(
-        ["git", "-C", str(repo), "remote", "get-url", "origin"],
+        ["git", "-C", str(repo), "config", "--get", "remote.origin.url"],
         capture_output=True, text=True, check=False,
     )
     assert probe.stdout.strip() == url  # the fixture held what we set
@@ -369,3 +374,36 @@ def test_repo_remote_without_origin_is_none(tmp_path):
 
 def test_repo_remote_missing_path_is_none(tmp_path):
     assert repo_remote(tmp_path / "does-not-exist") is None
+
+
+def test_the_remote_identity_ignores_the_readers_url_rewrites(tmp_path, monkeypatch):
+    """A repo's identity is a property of the repo, not of who is reading it.
+
+    `git remote get-url` applies `url.<base>.insteadOf`, which is a local preference:
+    a corporate mirror, or a proxy rewriting `git@github.com:` to `https://github.com/`
+    so a credential helper works. `repo_remote` used it, so under such a rule two
+    people on the SAME repository reported DIFFERENT `remote_hash` values — the only
+    repository identity that egresses — and telemetry for one repo split in two with
+    nothing to say why.
+
+    Driven through git's own `GIT_CONFIG_*` env vars, which is exactly how the
+    container this was found in injects its rewrite.
+    """
+    url = "git@github.com:data-kinetic/dkify.git"
+    repo = _git_repo(tmp_path / "repo", origin=url)
+
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "url.https://github.com/.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "git@github.com:")
+
+    # The rewrite is real and active: this is what `get-url` would have returned.
+    rewritten = subprocess.run(
+        ["git", "-C", str(repo), "remote", "get-url", "origin"],
+        capture_output=True, text=True, check=False,
+    ).stdout.strip()
+    assert rewritten == "https://github.com/data-kinetic/dkify.git", (
+        "precondition: the rewrite applies to `git remote get-url`"
+    )
+
+    assert repo_remote(repo) == url, "identity must not follow the reader's config"
+    assert remote_hash(repo_remote(repo)) == remote_hash(url)
