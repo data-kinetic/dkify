@@ -340,6 +340,11 @@ class Orphan:
     action: Literal["removed", "kept"]
 
 
+#: Marks a manifest entry as written by an integration's `scaffold_extras` rather
+#: than rendered from the plan. `upgrade` sets `source` to `"<agent>:scaffold_extras"`.
+EXTRAS_SOURCE_SUFFIX = ":scaffold_extras"
+
+
 def reconcile_dropped(
     plan: Iterable[Artifact],
     m: mf.Manifest,
@@ -375,6 +380,14 @@ def reconcile_dropped(
     for rel, entry in sorted(m.entries.items()):
         is_retired = rel in retired
         if rel in planned or entry.owner not in planned_owners:
+            continue
+        # A `scaffold_extras` output is regenerated every upgrade by a different
+        # mechanism and is NEVER in the plan, so a plan-driven orphan sweep would
+        # delete it and watch it reappear on the same run — churn that also reports
+        # it as `added` forever. Prunable orphans are plan artifacts: a recipe left
+        # behind when its COMMAND leaves the profile still has a template source and
+        # is still reconciled here.
+        if entry.source.endswith(EXTRAS_SOURCE_SUFFIX):
             continue
         if entry.cls != "generated" and not is_retired:
             continue
