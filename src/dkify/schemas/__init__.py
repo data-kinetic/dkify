@@ -298,6 +298,73 @@ def pack_schema() -> dict:
     }
 
 
+# --- dk.plugin.registration.v1 -----------------------------------------------
+
+def registration_schema() -> dict:
+    """Built from dkify.plugins' constants, so the two cannot disagree.
+
+    This record has two stores — dkify's filesystem registry and Carbon's
+    `/orgs/:orgId/plugins` — and therefore two validators. Carbon loads the projected
+    file rather than transcribing the shape, and asserts on its own side that the file
+    still equals what its code builds. That pair of checks is what makes the two stores
+    one contract instead of two that happen to agree today.
+    """
+    from dkify import plugins as p
+
+    trust_enum = {"enum": list(p.TRUST)}
+    return {
+        "$schema": DIALECT,
+        "$id": f"{BASE_URI}/{p.SCHEMA}.json",
+        "title": p.SCHEMA,
+        "description": (
+            "Plugin registration: visibility, store, trust, runtime policy. "
+            "Package format remains Agent Plugins 1.0.0."
+        ),
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(p.REQUIRED),
+        "properties": {
+            "schema": {"const": p.SCHEMA},
+            "plugin_id": {"type": "string", "minLength": 1},
+            "slug": {"type": "string"},
+            # Deliberately unpatterned. The community form is enforced by the register
+            # path per visibility; a shared record's qualified_slug is the bare "ci".
+            "qualified_slug": {"type": "string"},
+            "visibility": {"enum": list(p.VISIBILITY)},
+            "store": {"enum": list(p.STORES)},
+            "mirrors": {"type": "array", "items": {"enum": list(p.STORES)}},
+            "origin": {"enum": list(p.ORIGINS)},
+            "publisher": {
+                "type": "object",
+                "properties": {
+                    "kind": dict(trust_enum),
+                    "id": {"type": "string"},
+                    "display": {"type": "string"},
+                },
+            },
+            "trust": dict(trust_enum),
+            "runtime_policy": {"enum": list(p.RUNTIME_POLICY)},
+            "enabled": {"type": "boolean"},
+            "pack": {"type": "object"},
+            "package": {
+                "type": "object",
+                "required": ["format", "sha256"],
+                "properties": {
+                    "format": {"const": p.PACKAGE_FORMAT},
+                    "sha256": {"type": "string", "pattern": p.SHA256_RE.pattern},
+                    "byte_length": {"type": "integer", "minimum": 0},
+                    # Names only, never values — a missing secret is a prompt to the
+                    # operator, not a place to carry one.
+                    "missing_secrets": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+            "created_at": {"type": "string"},
+            "created_by": {"type": "string"},
+            "promoted_from": {"type": ["string", "null"]},
+        },
+    }
+
+
 def reviewer_schema() -> dict:
     from dkify.pipeline.reviewer import VERDICT_SCHEMA
     return {"$schema": DIALECT, "$id": f"{BASE_URI}/dk.reviewer.v1.json",
@@ -326,6 +393,7 @@ EXPORTS = {
     "dk.reviewer.v1": reviewer_schema,
     "dk.triage.v1": triage_schema,
     "dk.pack.v1": pack_schema,
+    "dk.plugin.registration.v1": registration_schema,
     "dk.run.v1": run_schema,
     "dk.mesh.v1": mesh_schema,
     **{
