@@ -123,14 +123,20 @@ And it does not overwrite either side
 ### Config layer
 
 - **FR-001** A schema registry declares, for every `.dk` config file: its path,
-  its owner module, its schema, and the type of every field.
+  its **scope** (`project` for `.dk/…`, `machine` for `~/.dk/…`), its owner
+  module, its schema, and the type of every field.
 - **FR-002** Field types include at minimum `command-id`, `path`, `agent-id`,
   `model-alias`, `duration`, `bool`, `enum`. `command-id` resolves against the
   installed command catalog.
 - **FR-003** `additionalProperties: false` on every schema. An unknown key is an
   error, not silence. This matches the existing manifest posture.
 - **FR-004** One resolver with declared precedence:
-  packaged default < `.dk/<file>` < `DK_*` environment < CLI flag.
+  packaged default < `~/.dk/<file>` < `.dk/<file>` < `DK_*` environment < CLI flag.
+  **Project scope beats machine scope** where the same key is declared in both.
+  A machine file is shared by every repo on the box, so it is the right place
+  for "how this machine is set up" and the wrong place to win an argument about
+  one project. No keys overlap today; the rule exists so the first overlap is
+  decided here rather than by whoever writes that loader.
 - **FR-005** `dkify config get|set|validate|explain`. `explain` names the
   winning layer, file and line.
 - **FR-006** Loading a `command-id` applies `normalize_command()` and warns on a

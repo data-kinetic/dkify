@@ -9,9 +9,18 @@ One declaration per `.dk` config file. Nothing is inferred.
 class ConfigFile:
     rel: str                  # ".dk/pipelines/auto.yaml"
     owner: str                # "dkify.pipeline.auto" — the module that reads it
-    schema: Schema            # additionalProperties: false (D104)
+    scope: Scope              # "project" (.dk/…) | "machine" (~/.dk/…)
+    schema: Schema | None     # additionalProperties: false (D104).
+                              # None = registered, not yet typed; the loader
+                              # migration that owns it types it (Phase 2)
     seeded: bool              # scaffold writes it; user may edit
     generated: bool           # dkify owns it; user edits are overwritten
+    path_env: str | None      # DK_NAMESPACE etc. — relocates the whole file
+    version_key: str | None   # versioned files degrade in one direction only
+    version: int | None
+    migrations: tuple[Migration, ...]
+    record: str | None        # append-only record type; D-A decides its
+                              # authority in Phase 5, not here
 ```
 
 ### Field types (FR-002)
@@ -51,8 +60,11 @@ class Resolved:
 ### Precedence (D103)
 
 ```
-packaged default  <  .dk/<file>  <  DK_<PATH>  <  --flag
+packaged default  <  ~/.dk/<file>  <  .dk/<file>  <  DK_<PATH>  <  --flag
 ```
+
+Project scope beats machine scope where a key is declared in both, and
+`explain` names the scope as well as the file. Nothing overlaps today.
 
 `DK_` env names are derived from the dotted key path, uppercased, `.` -> `_`
 (`distributor.gates_path` -> `DK_DISTRIBUTOR_GATES_PATH`). Declared, not
