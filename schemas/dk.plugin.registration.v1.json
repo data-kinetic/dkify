@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.plugin.registration.v1.json",
+  "title": "dk.plugin.registration.v1",
+  "description": "Plugin registration: visibility, store, trust, runtime policy. Package format remains Agent Plugins 1.0.0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "plugin_id",
+    "slug",
+    "qualified_slug",
+    "visibility",
+    "store",
+    "origin",
+    "trust",
+    "runtime_policy",
+    "enabled",
+    "package"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dk.plugin.registration.v1"
+    },
+    "plugin_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "slug": {
+      "type": "string"
+    },
+    "qualified_slug": {
+      "type": "string"
+    },
+    "visibility": {
+      "enum": [
+        "shared",
+        "private",
+        "community"
+      ]
+    },
+    "store": {
+      "enum": [
+        "dkify",
+        "api"
+      ]
+    },
+    "mirrors": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "dkify",
+          "api"
+        ]
+      }
+    },
+    "origin": {
+      "enum": [
+        "template",
+        "project",
+        "overlay",
+        "upload",
+        "url",
+        "pull"
+      ]
+    },
+    "publisher": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "first_party",
+            "org",
+            "community"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "display": {
+          "type": "string"
+        }
+      }
+    },
+    "trust": {
+      "enum": [
+        "first_party",
+        "org",
+        "community"
+      ]
+    },
+    "runtime_policy": {
+      "enum": [
+        "execute",
+        "skills_only",
+        "deny"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "pack": {
+      "type": "object"
+    },
+    "package": {
+      "type": "object",
+      "required": [
+        "format",
+        "sha256"
+      ],
+      "properties": {
+        "format": {
+          "const": "agent.plugin.1.0.0"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing_secrets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "promoted_from": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}
