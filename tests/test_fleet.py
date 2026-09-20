@@ -299,3 +299,119 @@ def test_porcelain_keeps_the_leading_column_that_encodes_state():
 def test_porcelain_skips_the_ignored_prefixes_and_blank_lines():
     output = "?? .cursor/state.json\n\n M .dk/specs/soak.md"
     assert fleet.porcelain_paths(output) == (".dk/specs/soak.md",)
+
+
+# ---------- branch_is_merged: every strategy, and the one that was broken ----------
+#
+# `git cherry` compares per-commit patch-ids. A squash merge replaces N commits with
+# one whose patch-id matches none of them, so a fully merged branch came back as
+# unmerged and the stale-branch finding never fired. This repo squash-merges, so the
+# detector was effectively dead in the place it was written for.
+
+import subprocess as _sp
+
+
+def _repo(tmp_path):
+    root = tmp_path / "r"
+    root.mkdir()
+    def git(*args):
+        return _sp.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+    _sp.run(["git", "init", "-qb", "main", str(root)], capture_output=True)
+    git("config", "user.email", "t@e.com")
+    git("config", "user.name", "T")
+    (root / "f.txt").write_text("base\n")
+    git("add", "-A"); git("commit", "-qm", "base")
+    return root, git
+
+
+def test_a_squash_merged_branch_is_recognised(tmp_path):
+    """The defect. Both commits come back `+` from a bare `git cherry`."""
+    root, git = _repo(tmp_path)
+    git("checkout", "-qb", "feature")
+    (root / "f.txt").write_text("base\nwork\n")
+    git("commit", "-qam", "work 1")
+    (root / "f.txt").write_text("base\nwork\nmore\n")
+    git("commit", "-qam", "work 2")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--squash", "feature")
+    git("commit", "-qm", "squashed feature")
+
+    bare = git("cherry", "main", "feature").stdout.splitlines()
+    assert all(line.startswith("+") for line in bare if line.strip()), (
+        "precondition: a bare `git cherry` calls this unmerged"
+    )
+    assert fleet.branch_is_merged(root, "main", "feature")
+
+
+def test_a_squash_merged_branch_is_still_recognised_after_main_moves_on(tmp_path):
+    """The realistic shape: other work lands after the squash.
+
+    A tree comparison would fail here — main's tree no longer equals the branch's —
+    which is why the check rebuilds the squash against the MERGE BASE instead.
+    """
+    root, git = _repo(tmp_path)
+    git("checkout", "-qb", "feature")
+    (root / "f.txt").write_text("base\nwork\n")
+    git("commit", "-qam", "work")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--squash", "feature")
+    git("commit", "-qm", "squashed")
+    (root / "later.txt").write_text("unrelated\n")
+    git("add", "-A"); git("commit", "-qm", "later work")
+
+    assert fleet.branch_is_merged(root, "main", "feature")
+
+
+def test_a_genuinely_unmerged_branch_is_not_recognised(tmp_path):
+    """The dangerous direction. A false positive advises deleting unmerged work."""
+    root, git = _repo(tmp_path)
+    git("checkout", "-qb", "wip")
+    (root / "novel.txt").write_text("never merged anywhere\n")
+    git("add", "-A"); git("commit", "-qm", "novel")
+    git("checkout", "-q", "main")
+
+    assert not fleet.branch_is_merged(root, "main", "wip")
+
+
+def test_a_fast_forward_merge_is_recognised_without_the_squash_probe(tmp_path):
+    """The cheap exact path: an ancestor needs no synthetic commit at all."""
+    root, git = _repo(tmp_path)
+    git("checkout", "-qb", "ff")
+    (root / "f.txt").write_text("base\nff\n")
+    git("commit", "-qam", "ff work")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--ff-only", "ff")
+
+    assert fleet.branch_is_merged(root, "main", "ff")
+
+
+def test_a_true_merge_commit_is_recognised(tmp_path):
+    root, git = _repo(tmp_path)
+    git("checkout", "-qb", "topic")
+    (root / "t.txt").write_text("topic\n")
+    git("add", "-A"); git("commit", "-qm", "topic work")
+    git("checkout", "-q", "main")
+    (root / "m.txt").write_text("main\n")
+    git("add", "-A"); git("commit", "-qm", "main work")
+    git("merge", "-q", "--no-ff", "-m", "merge topic", "topic")
+
+    assert fleet.branch_is_merged(root, "main", "topic")
+
+
+def test_an_unmerged_branch_is_not_recorded_as_a_repo_error(tmp_path):
+    """`merge-base --is-ancestor` answers "no" with exit 1.
+
+    Routed through the caller's `probe`, every unmerged branch would append a bogus
+    `git merge-base failed` to the repo's error list — a health report full of
+    entries that are just the normal answer to a normal question.
+    """
+    root, git = _repo(tmp_path)
+    git("checkout", "-qb", "wip")
+    (root / "n.txt").write_text("x\n")
+    git("add", "-A"); git("commit", "-qm", "n")
+    git("checkout", "-q", "main")
+
+    state = fleet.gather_repo("r", root, fetch=False)
+
+    assert not any("merge-base" in e for e in state.errors), state.errors
+    assert "wip" not in state.merged_branches

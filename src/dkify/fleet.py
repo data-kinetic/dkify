@@ -519,6 +519,56 @@ def git_probe(repo: Path, *args: str, timeout: int = 15) -> Probe:
         return Probe("", False, now, f"git {args[0]} unavailable or timed out")
 
 
+def branch_is_merged(path: Path, upstream: str, candidate: str) -> bool:
+    """Is `candidate` fully contained in `upstream`, INCLUDING by squash?
+
+    `git cherry upstream candidate` alone cannot answer this, and that is what this
+    function exists to correct. `cherry` compares per-commit patch-ids; a squash
+    merge replaces N commits with one whose patch-id matches none of them, so every
+    commit comes back `+` and a fully-merged branch reads as unmerged. This repo
+    squash-merges, so the stale-branch finding was effectively dead here — it could
+    only ever fire for branches merged some other way.
+
+    A FALSE NEGATIVE IS A STALE BRANCH NOBODY IS TOLD ABOUT. A false POSITIVE is
+    advice to delete unmerged work, so both checks below are exact rather than
+    heuristic — no "looks close enough" on a question whose wrong answer loses code.
+
+    Two paths:
+
+    * `merge-base --is-ancestor` settles a fast-forward or a true merge outright,
+      and costs nothing. Its exit code 1 means "no", not "failed", which is why it
+      goes through `git_probe` rather than the caller's `probe` — the latter records
+      every non-zero exit as a repo error, and an unmerged branch is not an error.
+    * otherwise, rebuild what the squash WOULD have been: a synthetic commit holding
+      the branch's tree on top of the merge base. Its patch-id is the branch's whole
+      diff as one commit, which is exactly what a squash produces — so `cherry` can
+      match it against upstream and answer `-` for merged.
+
+    `commit-tree` writes one unreferenced object per unmerged branch examined. That
+    is the cost of an exact answer; the objects are dangling and `git gc` collects
+    them. Nothing referenced changes, and no branch, index or worktree is touched.
+    """
+    if git_probe(path, "merge-base", "--is-ancestor", candidate, upstream).ok:
+        return True
+
+    base = git_probe(path, "merge-base", upstream, candidate)
+    tree = git_probe(path, "rev-parse", f"{candidate}^{{tree}}")
+    if not (base.ok and tree.ok):
+        return False
+
+    synthetic = git_probe(path, "commit-tree", tree.stdout.strip(),
+                          "-p", base.stdout.strip(), "-m", "squash-probe")
+    if not synthetic.ok:
+        return False
+
+    cherry = git_probe(path, "cherry", upstream, synthetic.stdout.strip())
+    lines = [line for line in cherry.stdout.splitlines() if line.strip()]
+    # AT LEAST ONE LINE, all of them `-`. The original read "no line starts with +",
+    # which is also true of empty output — so a `cherry` that returned nothing at all
+    # counted as merged. An answer nobody gave is not a yes.
+    return cherry.ok and bool(lines) and not any(line.startswith("+") for line in lines)
+
+
 def gather_repo(name: str, path: Path, slug: str = "", *, fetch: bool = True) -> RepoState:
     errors = []
     def probe(*args):
@@ -549,8 +599,7 @@ def gather_repo(name: str, path: Path, slug: str = "", *, fetch: bool = True) ->
                 continue
             if probe("rev-parse", candidate).stdout == tip.stdout:
                 continue
-            cherry = probe("cherry", upstream, candidate)
-            if cherry.ok and not any(line.startswith("+") for line in cherry.stdout.splitlines()):
+            if branch_is_merged(path, upstream, candidate):
                 merged.append(candidate)
     mode, tag, read_only = read_mesh_config(path)
     return RepoState(name=name, path=path, slug=slug, branch=branch, dirty=dirty,
