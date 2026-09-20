@@ -64,6 +64,100 @@ def render_mark(line: str, done: bool) -> str:
     return line[:start] + ("x" if done else " ") + line[end:]
 
 
+def record_transition(
+    project_root: Path,
+    feature: str,
+    task_id: str,
+    *,
+    done: bool,
+    actor: str,
+    source: str = "run",
+    run_id: str | None = None,
+    outcome: str | None = None,
+    error: str | None = None,
+) -> bool:
+    """Re-render one checkbox AND write the row that explains it. Returns changed.
+
+    THE POINT OF PHASE 5 IN ONE FUNCTION. Before this, `tasks.md` and `work_items`
+    were written by different code at different times — the checkbox by
+    `pipeline/implement.py` on the transition, the row by `dkify store ingest` when
+    somebody remembered — so `implement status` could be stale and nothing said so.
+    Here the two happen in one call, which is what makes them able to disagree only
+    by accident rather than by design.
+
+    ORDER, AND WHAT IT BUYS. The SQLite write opens a transaction, the file is
+    written inside it, and the commit lands last. A file write that raises therefore
+    rolls the row back, so the common failure — no disk, no permission — cannot leave
+    a row claiming a tick that is not in the file. The reverse gap (file written,
+    commit fails) is narrow and NOT closed here, because closing it needs a journal;
+    it is what `dkify store status` (T057) exists to report. Saying which way the
+    remaining risk points is worth more than implying there is none.
+
+    `source` is `run` | `manual` | `reconcile`, and `actor` is never guessed — a
+    caller that does not know who it is has no business writing a row that claims to.
+    """
+    path = Path(project_root) / _FEATURE_DIR / feature / "tasks.md"
+    if not path.is_file():
+        return False
+
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    index = None
+    for i, line in enumerate(lines):
+        match = _TASK_LINE.match(line.lstrip())
+        if match and match.group("id") == task_id:
+            index = i
+            break
+    if index is None:
+        return False
+
+    rendered = render_mark(lines[index], done)
+    changed = rendered != lines[index]
+    lines[index] = rendered
+    new_text = "".join(lines)
+
+    with open_store(project_root) as con:
+        now = utc_now_iso()
+        con.execute(
+            """
+            INSERT INTO work_items (
+                feature, task_id, stage, tick, last_outcome, last_run_id, last_error,
+                updated_at, actor, source, line_sha
+            ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(feature, task_id) DO UPDATE SET
+                tick = excluded.tick,
+                last_outcome = COALESCE(excluded.last_outcome, work_items.last_outcome),
+                last_run_id = COALESCE(excluded.last_run_id, work_items.last_run_id),
+                last_error = excluded.last_error,
+                updated_at = excluded.updated_at,
+                actor = excluded.actor,
+                source = excluded.source,
+                line_sha = excluded.line_sha
+            """,
+            (feature, task_id, 1 if done else 0, outcome, run_id, error, now,
+             actor, source, line_sha(rendered)),
+        )
+        # `stage` is left alone on conflict: `ingest_work` derives it from
+        # stage-status.md and a transition knows nothing about staging. Overwriting it
+        # with NULL here would make every write-through erase what the repair tool had
+        # correctly worked out.
+        con.execute(
+            """
+            INSERT INTO task_files (feature, path, tasks_sha, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(feature) DO UPDATE SET
+                path = excluded.path, tasks_sha = excluded.tasks_sha,
+                updated_at = excluded.updated_at
+            """,
+            (feature, str(path.relative_to(project_root)), file_sha(new_text), now),
+        )
+        # INSIDE the transaction, deliberately — see the docstring.
+        if changed:
+            path.write_text(new_text, encoding="utf-8")
+
+    return changed
+
+
 def ingest_work(project_root: Path) -> int:
     """Rebuild work_items from markdown + latest run outcomes. Returns row count."""
     root = Path(project_root)

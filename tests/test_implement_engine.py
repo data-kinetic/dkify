@@ -20,7 +20,7 @@ from dkify.cli import app
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gitops
 from dkify.pipeline.gates import GateSpec, load_gates, passed, run_all
-from dkify.pipeline.implement import implement_feature, mark_done, pending_tasks
+from dkify.pipeline.implement import implement_feature, mark_done, mark_pending, pending_tasks
 from dkify.pipeline.stage import read_stage_status
 from dkify.pipeline.swarm import plan_waves
 
@@ -1453,3 +1453,104 @@ def test_gate_failure_preserves_tracked_blocker_evidence_but_restores_pack_sourc
     assert pack.read_text() == 'original source\n'
     assert not (project / 'src/a.txt').exists()
     assert '- [ ] T001' in (project / '.dk/specs/001-x/tasks.md').read_text()
+
+
+# ---------- write-through: the state authority gate (T053/T054/T059/T060) ----------
+
+def _work_row(root, feature, task_id):
+    from dkify.store.db import open_store
+
+    with open_store(root) as con:
+        return con.execute(
+            "SELECT * FROM work_items WHERE feature = ? AND task_id = ?",
+            (feature, task_id),
+        ).fetchone()
+
+
+def test_marking_a_task_done_writes_the_row_without_an_ingest(project):
+    """T059, and the reason Phase 5 exists.
+
+    `work_items` used to be populated only by `dkify store ingest`, so between a run
+    and the next ingest the store said nothing had happened. The transition writes
+    both sides now, and this asserts it with NO ingest anywhere in the test.
+    """
+    assert mark_done(project, "001-x", "T001", run_id="r1", outcome="done")
+
+    row = _work_row(project, "001-x", "T001")
+    assert row is not None, "the row exists without `store ingest` ever running"
+    assert row["tick"] == 1
+    assert row["last_run_id"] == "r1"
+    assert row["actor"] == "dkify"
+    assert row["source"] == "run"
+
+
+def test_the_file_and_the_row_move_together(project):
+    """A hand tick and a ledger run never disagree silently (T060), starting with
+    the half this change owns: the tool itself cannot produce a disagreement."""
+    mark_done(project, "001-x", "T001")
+
+    text = (project / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+    assert "- [x] T001" in text
+    assert _work_row(project, "001-x", "T001")["tick"] == 1
+
+    from dkify.store.work import file_sha, line_sha
+    from dkify.store.db import open_store
+
+    with open_store(project) as con:
+        recorded = con.execute(
+            "SELECT tasks_sha FROM task_files WHERE feature = ?", ("001-x",)
+        ).fetchone()["tasks_sha"]
+    assert recorded == file_sha(text), "task_files tracks the file as it now stands"
+
+    line = next(ln for ln in text.splitlines(keepends=True) if "T001" in ln)
+    assert _work_row(project, "001-x", "T001")["line_sha"] == line_sha(line)
+
+
+def test_a_rollback_moves_both_sides_back(project):
+    """#57.5 said the tick must not outlive the failure. Now neither must the row."""
+    mark_done(project, "001-x", "T001")
+    assert mark_pending(project, "001-x", "T001", outcome="failed", error="gate")
+
+    assert "- [ ] T001" in (project / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+    row = _work_row(project, "001-x", "T001")
+    assert row["tick"] == 0
+    assert row["last_error"] == "gate"
+
+
+def test_an_uppercase_tick_can_now_be_rolled_back(project):
+    """A latent bug this rewiring removes.
+
+    `mark_pending` matched `mark == "x"` while `_TASK_LINE` accepts `[ xX]`, so a task
+    somebody had ticked by hand as `[X]` survived every rollback — visually done, with
+    the ledger saying otherwise, which is the exact inversion #57.5 set out to stop.
+    """
+    path = project / ".dk" / "specs" / "001-x" / "tasks.md"
+    path.write_text(path.read_text().replace("- [ ] T001", "- [X] T001"))
+
+    assert mark_pending(project, "001-x", "T001"), "an uppercase tick must roll back"
+    assert "- [ ] T001" in path.read_text()
+
+
+def test_a_manual_verdict_is_distinguishable_from_a_run(project):
+    """`source` exists so "who moved this" has an answer other than "something did"."""
+    mark_done(project, "001-x", "T001", actor="nick", source="manual")
+
+    row = _work_row(project, "001-x", "T001")
+    assert row["actor"] == "nick"
+    assert row["source"] == "manual"
+
+
+def test_the_write_through_preserves_bytes_in_a_ragged_file(project):
+    """The render helper's guarantee, asserted through the real call path."""
+    path = project / ".dk" / "specs" / "001-x" / "tasks.md"
+    path.write_text("-   [ ]  T001   ragged   \n- [ ] T002 x\n")
+
+    mark_done(project, "001-x", "T001")
+
+    assert path.read_text() == "-   [x]  T001   ragged   \n- [ ] T002 x\n"
+
+
+def test_a_transition_for_an_unknown_task_writes_nothing(project):
+    """A row claiming a task the file does not have is worse than no row."""
+    assert not mark_done(project, "001-x", "T999")
+    assert _work_row(project, "001-x", "T999") is None
