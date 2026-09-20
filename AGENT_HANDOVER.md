@@ -64,7 +64,37 @@ then re-dashed and relabelled it.
 
 ## 4. The other agent
 
-`carbon-dev-pikachu` works in `~/Code/carbon`. Agreed protocol, which held all session:
+`carbon-dev-pikachu` **retired 2026-09-19**, tree clean, no branch held. The protocol below
+held all session and is recorded because the next carbon session should adopt it, not because
+anyone is currently on the other end. Do not wait for a reply from that address.
+
+Carbon at retirement: `main` `19857f9`, 1074 passed / 7 skipped, typecheck and lint 24/24,
+`contracts:check` clean, stack verified from that commit (app 307 → `/sign-in`, api `/health`
+and `/health/rls` 200, dkify loop 9/9). #222–#232 merged; **#193 and #194 remain open**, older
+codex work neither session touched.
+
+Three scripts they left, worth pointing a successor at rather than rewriting:
+
+- `scripts/verify-dkify-loop.sh` — staged, credential-free through stage 3, diagnoses a 401
+  instead of guessing at it
+- `scripts/clerk-diag.mjs` — asks Clerk *why*, across each `acceptsToken` set; prints reason and
+  token type, never the token
+- `scripts/rotate-local-dev-key.sh` — mints, stores masked, proves, *then* lists old keys to
+  revoke. That order is the fix for the outage I caused by revoking before I could store a
+  replacement.
+
+Carbon's `.dk/memory/lessons.md` has six entries from that day, including the Cloudflare
+response-shape tell and the `${VAR:-}` shape in §5 here.
+
+**Left deliberately undone in carbon:** two inline `dk.run.v2` copies still need deduping
+against a canonical file. Per B003 in hydrogen's `001-pack-harness-catalog` blockers, that file
+belongs in **this** repo's `src/dkify/schemas/` as a Python definition behind
+`python -m dkify.schemas --check`, not as a transcription in carbon — same reasoning as the
+plugin registration schema. Give it a ledger-vs-projection header. The `m2m_token` gap (#183)
+stays shut on purpose: `backend.test.ts:77` locks the omission, and it is a product decision
+about metering and expiry, not a missing default.
+
+The protocol, for the next carbon session:
 
 1. **One worktree per agent.** Their checkout is theirs — do not change its HEAD.
    `git worktree add ~/Code/carbon-<you> -b <branch> origin/main`.
