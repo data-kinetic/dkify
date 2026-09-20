@@ -453,8 +453,7 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
     agents could not reach it.
     """
     from dkify.agents.claude import (
-        TAG_CHECK_HOOK,
-        PLAN_BEFORE_EDIT_HOOK,
+        CLAUDE_HOOK_SCRIPTS,
         _build_claude_settings,
     )
     from dkify.scaffold.upgrade import _merge_settings_json
@@ -470,23 +469,20 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
         merged, _ = _merge_settings_json(existing, target)
         return (json.dumps(merged, indent=2) + "\n").encode()
 
+    # One entry per CLAUDE_HOOK_SCRIPTS row, so a hook added there reaches an existing
+    # project without anyone remembering this list exists. `body=body` binds the loop value:
+    # without it every lambda closes over the last row and all five files render identically.
     return [
         Artifact(
-            rel=".claude/hooks/plan-before-edit.sh",
+            rel=f".claude/hooks/{name}",
             kind="generated",
-            render=lambda: PLAN_BEFORE_EDIT_HOOK.encode(),
-            source="agents.claude:PLAN_BEFORE_EDIT_HOOK",
+            render=lambda body=body: body.encode(),
+            source=f"agents.claude:{const}",
             agent="claude",
             executable=True,
-        ),
-        Artifact(
-            rel=".claude/hooks/tag-check.sh",
-            kind="generated",
-            render=lambda: TAG_CHECK_HOOK.encode(),
-            source="agents.claude:TAG_CHECK_HOOK",
-            agent="claude",
-            executable=True,
-        ),
+        )
+        for name, const, body in CLAUDE_HOOK_SCRIPTS
+    ] + [
         Artifact(
             rel=".claude/settings.json",
             kind="merge",

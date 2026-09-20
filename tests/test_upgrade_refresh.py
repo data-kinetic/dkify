@@ -75,6 +75,49 @@ def test_an_improved_template_reaches_an_existing_project(project, templates):
     assert marker in (project / PLAN_SKILL).read_text()
 
 
+SESSION_HOOKS = (
+    ".claude/hooks/session-name.sh",
+    ".claude/hooks/session-end.sh",
+    ".claude/hooks/cross-repo-edit.sh",
+)
+
+
+def test_the_session_hooks_reach_a_project_that_predates_them(project):
+    """THE NAMING SCHEME'S ENFORCEMENT HALF, WHICH REACHED NO EXISTING PROJECT.
+
+    These three shipped with the naming scheme but were written only by
+    `scaffold_extras()`, and `upgrade` skips that for Claude so settings.json keeps its
+    merge handling. So `init` wrote them, every project that already existed did not get
+    them, and nothing said so. A project scaffolded before they existed is exactly a
+    project with the files absent.
+    """
+    for rel in SESSION_HOOKS:
+        (project / rel).unlink()
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+
+    for rel in SESSION_HOOKS:
+        hook = project / rel
+        assert hook.is_file(), f"{rel} was not installed"
+        assert hook.stat().st_mode & 0o111, f"{rel} is not executable"
+
+
+def test_check_reports_the_missing_session_hooks_rather_than_up_to_date(project):
+    """`upgrade --check` answered 'Up to date' while the hooks it reports on were absent.
+
+    Worse than the missing files: a check that cannot see a gap is a check that certifies
+    it. `--check` promises a non-zero exit when anything is pending.
+    """
+    for rel in SESSION_HOOKS:
+        (project / rel).unlink()
+
+    result = runner.invoke(app, ["upgrade", "--check", "--verbose"])
+    assert result.exit_code != 0, result.output
+    for rel in SESSION_HOOKS:
+        assert Path(rel).name in result.output, f"{rel} not reported as pending\n{result.output}"
+
+
 def test_the_refresh_is_reported_as_updated_not_added(project, templates):
     _move_template(templates)
     result = runner.invoke(app, ["upgrade"])

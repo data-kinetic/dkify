@@ -284,3 +284,54 @@ class TestSessionEndHook:
         result = run_hook(world, "session-end.sh", {"session_id": "abc"}, world["repo_a"])
         assert result.returncode == 0
         assert not world["ledger"].exists()
+
+
+# ---------- the plan and the settings must name the same scripts ----------
+
+
+def test_upgrade_installs_every_hook_settings_json_refers_to(tmp_path):
+    """THE ASSERTION THAT WOULD HAVE CAUGHT THE #185/#186 REGRESSION.
+
+    `settings.json` is generated from one list and the hook scripts from another. When the
+    naming scheme's three hooks were added to the second only, a project's settings named
+    five scripts while two existed — and every reference was to a file the harness would
+    try to run. Neither list is wrong on its own; the defect only exists between them, so
+    the test has to look at both.
+    """
+    from dkify.agents.claude import _build_claude_settings
+    from dkify.scaffold.artifacts import _claude_artifacts
+
+    settings = _build_claude_settings(tmp_path)
+    referenced = set()
+    for entries in settings.get("hooks", {}).values():
+        for entry in entries:
+            for hook in entry.get("hooks", []):
+                command = hook.get("command", "")
+                for token in command.split():
+                    if token.startswith(".claude/hooks/"):
+                        referenced.add(token)
+
+    planned = {a.rel for a in _claude_artifacts(tmp_path)}
+    missing = referenced - planned
+    assert not missing, f"settings.json names scripts the upgrade plan never writes: {missing}"
+
+
+def test_each_generated_hook_has_its_own_body(tmp_path):
+    """Five Artifacts built in a comprehension, five different scripts.
+
+    `render=lambda: body.encode()` in a loop closes over the last value, so every file
+    renders the last hook's body — five plausible-looking scripts, all wrong, and nothing
+    about the file list looks off.
+    """
+    from dkify.scaffold.artifacts import _claude_artifacts
+
+    bodies = {}
+    for artifact in _claude_artifacts(tmp_path):
+        if not artifact.rel.startswith(".claude/hooks/"):
+            continue
+        body = artifact.render()
+        assert body.startswith(b"#!"), f"{artifact.rel} is not a script"
+        bodies[artifact.rel] = body
+
+    assert len(bodies) >= 5
+    assert len(set(bodies.values())) == len(bodies), "two hooks rendered identical bodies"
