@@ -63,10 +63,10 @@ Paths are dkify repo paths.
 
 ## Phase 6 — Migration and docs
 
-- [ ] T070 `dkify upgrade` normalizes dotted `command-id` fields in project-owned config and reports each rewrite
-- [ ] T071 [P] `docs/tech/config.md` — registry, precedence, field types
-- [ ] T072 [P] `docs/unified-runtime.md` — correct the authority statement to D106
-- [ ] T073 Upgrade test: a 2.4-era fixture project has its `auto.yaml` rewritten, and says so
+- [x] T070 `dkify upgrade` normalizes dotted `command-id` fields in project-owned config and reports each rewrite — `config/migrate.py`, editing the line rather than rewriting the file
+- [x] T071 [P] `docs/tech/config.md` — registry, precedence, field types, both reading modes, what the build enforces
+- [x] T072 [P] `docs/unified-runtime.md` — D106 split by kind, plus D026 per-record-type store
+- [x] T073 Upgrade test: a 2.4-era fixture project has its `auto.yaml` rewritten, and says so
 
 ## Fix-forward (found during research, small, independent)
 

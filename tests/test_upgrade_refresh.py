@@ -755,3 +755,104 @@ def test_a_stripped_config_then_validates(project):
 
     result = runner.invoke(app, ["config", "validate", ".dk/config.yaml"])
     assert result.exit_code == 0, result.output
+
+
+# ---------- T070/T073: the migration the 2.5.1 rename omitted ----------
+
+#: What a 2.4-era project's pipeline looks like, comments and all. The formatting is
+#: part of the fixture: this migration edits a file somebody wrote by hand.
+LEGACY_AUTO = """\
+# Our pipeline. Do not reorder without asking Priya.
+version: 1
+phases:
+  - command: dk.specify      # the brief lands here
+    on_fail: abort
+  - command: dk-plan
+  - command: "dk.tasks"
+"""
+
+
+def _legacy_pipeline(root: Path) -> Path:
+    path = root / ".dk" / "pipelines" / "auto.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(LEGACY_AUTO)
+    return path
+
+
+def test_upgrading_a_2_4_era_project_rewrites_auto_yaml_and_says_so(project):
+    """The Phase 6 gate.
+
+    `CommandId` has always accepted `dk.specify`, normalized it and reported a
+    deprecation — which is precisely why this went unfixed for so long: nothing broke,
+    so every project kept a file saying something the tool no longer says, and the
+    warning became one people scroll past.
+    """
+    path = _legacy_pipeline(project)
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+
+    body = path.read_text()
+    assert "dk-specify" in body and "dk.specify" not in body
+    assert "dk-tasks" in body and "dk.tasks" not in body
+
+    assert "rewrote" in result.output
+    assert "dk.specify" in result.output, "each rewrite is named, not just counted"
+    assert "phases[0].command" in result.output
+
+
+def test_the_migration_leaves_the_rest_of_the_file_alone(project):
+    """A yaml round-trip would fix one word and reformat the whole file.
+
+    Comments gone, quoting changed, keys reordered — a far bigger diff than the
+    migration itself, on a file somebody wrote by hand. Same rule `render_mark`
+    follows for a checkbox.
+    """
+    path = _legacy_pipeline(project)
+
+    runner.invoke(app, ["upgrade"])
+
+    body = path.read_text()
+    assert "# Our pipeline. Do not reorder without asking Priya." in body
+    assert "# the brief lands here" in body, "the inline comment survives"
+    assert '"dk-tasks"' in body, "the quoting style is the project's, not ours"
+    assert "  - command: dk-plan\n" in body, "an already-correct value is untouched"
+    assert body.splitlines()[1] == "version: 1", "keys are not reordered"
+
+
+def test_check_reports_the_rewrite_without_making_it(project):
+    """`upgrade --check` stays CI-usable: it may not edit the thing it reports."""
+    path = _legacy_pipeline(project)
+
+    result = runner.invoke(app, ["upgrade", "--check"])
+
+    assert "would rewrite" in result.output
+    assert path.read_text() == LEGACY_AUTO, "--check writes nothing"
+
+
+def test_a_project_already_on_the_new_spelling_reports_nothing(project):
+    """A no-op upgrade must stay quiet, or the report stops meaning anything."""
+    path = project / ".dk" / "pipelines" / "auto.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("version: 1\nphases:\n  - command: dk-specify\n")
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert "rewrote" not in result.output
+    assert "retired command id" not in result.output
+
+
+def test_an_unknown_command_is_reported_elsewhere_not_silently_rewritten(project):
+    """`dk.speciffy` is a typo, not a retired spelling.
+
+    Rewriting it to the nearest real command would be this migration guessing at
+    intent. `dkify config validate` and DK006 both report it with a did-you-mean,
+    which is the right place for a judgement call somebody has to make.
+    """
+    path = project / ".dk" / "pipelines" / "auto.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("version: 1\nphases:\n  - command: dk.speciffy\n")
+
+    runner.invoke(app, ["upgrade"])
+
+    assert "dk.speciffy" in path.read_text(), "left for the check that explains it"

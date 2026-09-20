@@ -2,7 +2,26 @@
 
 SQLite (`.dk/dkify.sqlite`, or the configured store path) is the local run authority.
 A failed database write does not acknowledge completion or export telemetry. JSON run
-files are compatible archives, never an automatic fallback. `dkify store recover`
+files are compatible archives, never an automatic fallback.
+
+**Authority is split by kind, not by store (D106).** `tasks.md` owns what a task
+*is* — its id, description, dependencies, `[model:alias]` marker and stage
+membership — and those live in the committed file because they are the project's
+to edit. SQLite owns what *happened* to it: the tick, the outcome, the run, and who
+decided. The checkbox stays in `tasks.md` because a human reading a diff needs it,
+but it is rendered from `work_items`, not read as truth.
+
+A hand tick is therefore an input event rather than a state change. `dkify store
+status` reports both sides of any disagreement and exits non-zero; `dkify store
+reconcile` records the verdict with an actor and a required reason. Neither side is
+silently adopted and neither is silently overwritten, which is the failure this
+replaced: `work_items` used to be rebuilt from the markdown on every status call, so
+the store always agreed with the file and a disagreement could not be seen.
+
+Which store holds each append-only record is declared per record type (D026), not
+globally: runs are SQLite, while `~/.dk/sessions.jsonl` and the telemetry journal are
+JSONL because they are appended by a hook that must not block a session start and must
+survive a session dying abruptly. `dkify store recover`
 reports missing, conflicting and invalid archive records. `--apply` imports only
 missing valid rows; disagreements leave the SQLite record and archive untouched and
 return a nonzero status. `--json` emits the full recovery report.

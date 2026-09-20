@@ -43,6 +43,14 @@ WHAT THIS CANNOT SEE, so nobody mistakes a pass for a proof:
   * **Untyped files.** No schema, no declared keys, nothing to check. The count
     of those is `UNTYPED` in `test_config_registry.py`.
 
+NESTED KEYS *ARE* COVERED, since Phase 6 — `phases[].command`, every tag and budget
+field, every gate and secret row. They were not when this gate shipped, and nothing
+here said so: `_declared_keys` stopped at each `Sequence`, so the gate checked the
+top level of every file and looked green over everything underneath. Declared keys
+went from 41 to 79 when that was fixed. The limits above are the ones this gate
+knows it has; that one it did not, which is why `test_declared_keys_sees_inside_a_sequence`
+now pins it.
+
 Green means "no key that is provably unread", never "every key is used".
 """
 
@@ -187,3 +195,30 @@ def test_every_allowed_entry_names_a_key_that_still_exists():
 
 def test_every_allowed_entry_gives_a_reason():
     assert all(reason.strip() for reason in ALLOWED.values())
+
+
+def test_declared_keys_sees_inside_a_sequence():
+    """The blind spot that made this gate narrower than its own docstring claimed.
+
+    `_declared_keys` stopped at every `Sequence`, so `auto.yaml` reported two declared
+    keys when it declares nine, and every field of every tag, budget, gate and secret
+    row was invisible. The gate passed over them without ever looking.
+    """
+    from dkify.config.registry import AUTO_SCHEMA
+    from dkify.config.resolve import _declared_keys
+
+    keys = _declared_keys(AUTO_SCHEMA)
+    assert "phases[].command" in keys, "a field inside a list of mappings is declared"
+    assert "phases" not in keys, "the list itself is not a leaf once its shape is known"
+
+
+def test_the_gate_covers_more_keys_than_the_top_level_of_each_file():
+    """A floor, so a regression that reintroduces the blind spot fails here.
+
+    Pinned as a lower bound rather than an exact count: adding a declared field should
+    not have to edit this test, but halving the total should not pass it.
+    """
+    declared = sum(
+        len(_declared_keys(e.schema)) for e in REGISTRY if e.schema is not None
+    )
+    assert declared >= 70, f"only {declared} declared keys; the sequence recursion is gone"
