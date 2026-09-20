@@ -3,7 +3,7 @@
 Dependency-ordered. `[P]` = safe in parallel with siblings.
 **All tasks are dkify.** No Carbon task exists — see NG-103.
 
-**Prerequisite:** [009](../009-config-state-authority/) Phase 5 merged.
+**Prerequisite:** [009](../009-config-state-authority/) Phase 5 merged — **met** 2026-09-20, [#209](https://github.com/data-kinetic/dkify/pull/209).
 
 ## Phase 1 — Invert the canonical form
 
