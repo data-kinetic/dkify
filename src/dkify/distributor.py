@@ -54,6 +54,8 @@ import yaml
 from rich.console import Console
 from rich.table import Table
 
+from dkify.output import emit_json
+
 console = Console()
 
 distributor_app = typer.Typer(help="Multi-model task dispatcher (routing, gates, telemetry).")
@@ -1196,7 +1198,7 @@ def cmd_drift(
 
     drifts = compare(configured, catalogue, prices)
     if json_out:
-        console.print_json(_json.dumps([d.__dict__ for d in drifts]))
+        emit_json(_json.dumps([d.__dict__ for d in drifts]))
     elif not drifts:
         console.print(f"[green]{len(configured)} model(s) match the catalogue[/green]")
     else:

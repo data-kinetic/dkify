@@ -41,6 +41,7 @@ from rich.console import Console
 from dkify import auth
 from dkify.config import update_config
 from dkify.ledger import Ledger
+from dkify.output import emit_json
 from dkify.telemetry import consent, journal
 from dkify.telemetry.flush import flush as flush_outbox
 from dkify.telemetry.outbox import Outbox
@@ -94,7 +95,7 @@ def preview(
         console.print(f"[red]This run does not project to a valid outbound payload: {exc}[/red]")
         raise typer.Exit(1)
 
-    console.print_json(data=payload)
+    emit_json(data=payload)
 
 
 @telemetry_app.command("enable")
@@ -181,7 +182,7 @@ def enable(
         f"Telemetry payload for run [cyan]{selected}[/cyan] "
         f"(would attribute to org [cyan]{org_id}[/cyan]):"
     )
-    console.print_json(data=payload)
+    emit_json(data=payload)
 
     # 4. Typed confirmation: the org id must be typed back exactly (FR-011).
     typed = typer.prompt(
@@ -404,7 +405,7 @@ def audit(
             f"sha {str(entry.get('payload_sha256', ''))[:12]}…"
         )
     console.print("Re-render (exactly what was sent):")
-    console.print_json(data=verdict.payload)
+    emit_json(data=verdict.payload)
 
     if not verdict.matches:
         raise typer.Exit(1)
@@ -414,7 +415,7 @@ def verify_live_cmd() -> None:
     """Run a new local integrity check and verify its dry-run record in Carbon."""
     from dkify.telemetry.verify_live import verify_live
     result = verify_live(Path.cwd())
-    console.print_json(data=result.to_dict())
+    emit_json(data=result.to_dict())
     if not result.verified:
         raise typer.Exit(1)
 

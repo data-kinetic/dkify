@@ -7,6 +7,7 @@ from rich.console import Console
 
 from dkify import auth, credential_broker as broker
 from dkify.credential_store import CredentialStoreError
+from dkify.output import emit_json
 
 github_app = typer.Typer(help="Short-lived GitHub installation grants from Carbon.", no_args_is_help=True)
 console = Console()
@@ -35,7 +36,7 @@ def issue(
         permissions["pull_requests"] = pull_requests
     result = _run(lambda: broker.issue(repository_id=repository, permissions=permissions,
                                       org_id=org, profile=profile, api_base=api_base))
-    console.print_json(data=result)
+    emit_json(data=result)
 
 
 @github_app.command("status")
@@ -43,7 +44,7 @@ def status(grant_id: str, org: str = typer.Option(..., "--org"),
            profile: str = typer.Option("default", "--profile"),
            api_base: str = typer.Option(auth.DEFAULT_API_BASE, "--api-base")):
     """Read the broker audit and expiry; does not claim live provider access."""
-    console.print_json(data=_run(lambda: broker.inspect(grant_id, org_id=org, profile=profile, api_base=api_base)))
+    emit_json(data=_run(lambda: broker.inspect(grant_id, org_id=org, profile=profile, api_base=api_base)))
 
 
 @github_app.command("token")
@@ -60,4 +61,4 @@ def revoke(grant_id: str, org: str = typer.Option(..., "--org"),
            profile: str = typer.Option("default", "--profile"),
            api_base: str = typer.Option(auth.DEFAULT_API_BASE, "--api-base")):
     """Revoke using the saved token; retain it if acknowledgement is lost."""
-    console.print_json(data=_run(lambda: broker.revoke(grant_id, org_id=org, profile=profile, api_base=api_base)))
+    emit_json(data=_run(lambda: broker.revoke(grant_id, org_id=org, profile=profile, api_base=api_base)))
