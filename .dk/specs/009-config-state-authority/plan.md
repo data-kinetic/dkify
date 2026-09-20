@@ -153,8 +153,13 @@ alone does not fail `doctor`; it must not be silent either.
 
 ### Phase 5 — State authority (3-4 days)
 
-- `work_items` gains `actor`, `source` (`run` | `manual` | `reconcile`), and a
-  per-feature `tasks_sha` row.
+- `work_items` gains `actor`, `source` (`run` | `manual` | `reconcile`) and
+  `line_sha`; a new `task_files` table carries the per-feature `tasks_sha`.
+  NOTE, corrected at the start of Phase 5: this bullet used to put a "per-feature
+  `tasks_sha` row" on `work_items`, which disagrees with T050 and with T055's
+  "file sha vs `task_files.tasks_sha`, located by `line_sha`". A per-FEATURE fact
+  does not belong on a per-ITEM row; tasks.md has the coherent shape and is what
+  is built.
 - Write-through in `pipeline/implement.py` and `pipeline/swarm.py`: the
   transition that completes, blocks or rolls back a task writes `work_items`
   and re-renders the checkbox together.

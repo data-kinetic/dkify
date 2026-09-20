@@ -96,7 +96,11 @@ def cmd_status() -> None:
         console.print(table)
         console.print("[dim]run `dkify store init`[/dim]")
         raise typer.Exit(1)
-    ingest_work(root)
+    # NO `ingest_work` HERE ANY MORE (T057/T058). It used to run on every status
+    # call, rebuilding work_items from `tasks.md` — which forced the store to agree
+    # with the file and made the drift this command now reports impossible to see.
+    # The command whose job is to report a disagreement was destroying the evidence
+    # before looking at it.
     with open_store(root) as con:
         n_runs = con.execute("SELECT COUNT(*) AS n FROM runs").fetchone()["n"]
         n_work = con.execute("SELECT COUNT(*) AS n FROM work_items WHERE tick = 0").fetchone()["n"]
@@ -108,6 +112,60 @@ def cmd_status() -> None:
     table.add_row("Remaining", str(n_work))
     table.add_row("Events", str(n_err))
     console.print(table)
+
+    drifted = _report_drift(root)
+    if drifted:
+        raise typer.Exit(1)
+
+
+def _report_drift(root: Path) -> int:
+    """Both sides of every disagreement, and what to do about it (T057).
+
+    BOTH SIDES, always. "T004 is out of sync" tells an operator nothing they can act
+    on; "tasks.md says done, the store says pending" tells them which one to believe
+    before they decide. The remedy is printed with the drift rather than left to be
+    looked up, because the moment somebody is reading this they are already confused.
+    """
+    from dkify.store.work import detect_drift
+
+    specs = root / ".dk" / "specs"
+    if not specs.is_dir():
+        return 0
+
+    findings: list[tuple[str, object]] = []
+    for feature_dir in sorted(p for p in specs.iterdir() if p.is_dir()):
+        if not (feature_dir / "tasks.md").is_file():
+            continue
+        drift = detect_drift(root, feature_dir.name)
+        findings += [(feature_dir.name, d) for d in drift.tasks]
+
+    if not findings:
+        console.print("[green]tasks.md and the store agree[/green]")
+        return 0
+
+    table = Table(title="Drift between tasks.md and work_items")
+    table.add_column("feature")
+    table.add_column("task")
+    table.add_column("tasks.md")
+    table.add_column("store")
+    table.add_column("finding")
+    for feature, d in findings:
+        table.add_row(
+            feature,
+            d.task_id,
+            "—" if d.file_tick is None else ("done" if d.file_tick else "pending"),
+            "—" if d.store_tick is None else ("done" if d.store_tick else "pending"),
+            d.kind,
+        )
+    console.print(table)
+    console.print(
+        "\n[bold]To resolve[/bold], record a verdict with a reason:\n"
+        "  [cyan]dkify store reconcile <feature> <task> --done|--pending "
+        "--actor <you> --reason '<why>'[/cyan]\n"
+        "[dim]Or `dkify store ingest --overwrite` to declare tasks.md the truth for "
+        "every row, which records no reason and names no actor.[/dim]"
+    )
+    return len(findings)
 
 
 @store_app.command("query")
@@ -272,3 +330,52 @@ def cmd_scorecard() -> None:
             f"{r['mean_cost_usd']:.4f}" if r.get("mean_cost_usd") is not None else "",
         )
     console.print(table)
+
+
+@store_app.command("reconcile")
+def cmd_reconcile(
+    feature: str = typer.Argument(..., help="Feature directory under .dk/specs/."),
+    task_id: str = typer.Argument(..., help="Task id, e.g. T004."),
+    done: bool = typer.Option(..., "--done/--pending", help="The verdict."),
+    actor: str = typer.Option(..., "--actor", help="Who is deciding. Recorded."),
+    reason: str = typer.Option(..., "--reason", help="Why. Recorded, and required."),
+) -> None:
+    """Record an operator verdict for one task (T056).
+
+    `--actor` and `--reason` are REQUIRED options rather than defaulted ones. A
+    verdict whose author and justification are optional is a verdict that stops being
+    written down, and an unexplained state change six months old is indistinguishable
+    from the drift it was resolving.
+    """
+    from dkify.store.work import reconcile_task
+
+    root = _root()
+    try:
+        reconcile_task(root, feature, task_id, done=done, actor=actor, reason=reason)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from None
+    console.print(
+        f"[green]recorded[/green] {feature} {task_id} -> "
+        f"{'done' if done else 'pending'}  [dim]({actor})[/dim]"
+    )
+
+
+@store_app.command("ingest")
+def cmd_ingest(
+    overwrite: bool = typer.Option(
+        False, "--overwrite",
+        help="Re-derive every row from tasks.md, discarding recorded provenance.",
+    ),
+) -> None:
+    """Backfill work_items from tasks.md and the ledger. A REPAIR TOOL (T058).
+
+    Since Phase 5 the transition writes both sides, so this is for recovering a store
+    that has lost rows or seeding one for a project adopting the write-through. By
+    default it fills gaps and leaves recorded provenance alone; `--overwrite` declares
+    tasks.md the truth for every row, which is destructive and therefore typed.
+    """
+    from dkify.store.work import ingest_work as _ingest
+
+    count = _ingest(_root(), overwrite=overwrite)
+    console.print(f"[green]{count}[/green] row(s) {'rebuilt' if overwrite else 'backfilled'}")

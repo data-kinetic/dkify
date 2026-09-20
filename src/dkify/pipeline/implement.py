@@ -135,50 +135,66 @@ def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
     return [(task_id, row) for task_id, done, row in task_rows(path.read_text()) if not done]
 
 
-def mark_done(project_root: Path, feature: str, task_id: str) -> bool:
-    """Tick the row. The HUMAN view — the ledger is the record.
+def mark_done(
+    project_root: Path,
+    feature: str,
+    task_id: str,
+    *,
+    actor: str = "dkify",
+    source: str = "run",
+    run_id: str | None = None,
+    outcome: str | None = None,
+) -> bool:
+    """Tick the row AND write the work_items row that explains it (T053).
+
+    `actor` defaults to `dkify` because that is the truthful answer for every
+    pipeline path — the harness ticked it. A human verdict (T056) passes its own,
+    with `source="manual"`, so the two can be told apart afterwards rather than
+    both reading as "something happened".
+
+    The HUMAN view — the ledger is the record.
 
     Matched on the parsed id rather than on a commit-message prefix, so `T7` and `T007`
     both work. The old convention assumed zero-padding the template never enforced.
     """
-    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
-    if not path.exists():
-        return False
-    lines = path.read_text().splitlines(keepends=True)
-    changed = False
-    for i, line in enumerate(lines):
-        m = _TASK_LINE.match(line.strip())
-        if m and m.group("id") == task_id and m.group("mark") == " ":
-            lines[i] = line.replace(f"[{m.group('mark')}]", "[x]", 1)
-            changed = True
-            break
-    if changed:
-        path.write_text("".join(lines))
-    return changed
+    from dkify.store.work import record_transition
+
+    return record_transition(
+        Path(project_root), feature, task_id,
+        done=True, actor=actor, source=source, run_id=run_id, outcome=outcome,
+    )
 
 
-def mark_pending(project_root: Path, feature: str, task_id: str) -> bool:
+def mark_pending(
+    project_root: Path,
+    feature: str,
+    task_id: str,
+    *,
+    actor: str = "dkify",
+    source: str = "run",
+    run_id: str | None = None,
+    outcome: str | None = None,
+    error: str | None = None,
+) -> bool:
     """Un-tick the row — the exact inverse of `mark_done`.
+
+    Now also un-ticks an UPPERCASE `[X]`, which it never could: it matched
+    `mark == "x"` while `_TASK_LINE` accepts `[ xX]`, so a task somebody had
+    ticked by hand in uppercase survived every rollback. `render_mark` reads the
+    mark case-insensitively, which is where that goes away.
 
     #57.5. The commit that carries the tick can fail (missing identity, disk, hook). When
     it does, the tick must not outlive the failure: the ledger is the record, and a task
     that is visually ticked with no ledger row and no commit is the exact inversion #56
     set out to prevent. Idempotent — un-ticking an already-unchecked row is a no-op.
     """
-    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
-    if not path.exists():
-        return False
-    lines = path.read_text().splitlines(keepends=True)
-    changed = False
-    for i, line in enumerate(lines):
-        m = _TASK_LINE.match(line.strip())
-        if m and m.group("id") == task_id and m.group("mark") == "x":
-            lines[i] = line.replace("[x]", "[ ]", 1)
-            changed = True
-            break
-    if changed:
-        path.write_text("".join(lines))
-    return changed
+    from dkify.store.work import record_transition
+
+    return record_transition(
+        Path(project_root), feature, task_id,
+        done=False, actor=actor, source=source, run_id=run_id, outcome=outcome,
+        error=error,
+    )
 
 
 #: The per-row `[docs]` marker: this row is documentation-only, so a pipeline-only diff is

@@ -49,17 +49,17 @@ Paths are dkify repo paths.
 
 ## Phase 5 — State authority
 
-- [ ] T050 Migration: `work_items` += `actor`, `source`, `line_sha`; new `task_files` table — `src/dkify/store/schema.sql`
-- [ ] T051 `store/work.py` — render helper reusing `_TASK_LINE` capture groups, byte-preserving outside `mark`
-- [ ] T052 [P] Byte-preservation test on a fixture with irregular spacing — `tests/test_tasks_render.py`
-- [ ] T053 Write-through in `pipeline/implement.py`: transition writes `work_items` + re-renders + updates `task_files` in one operation
-- [ ] T054 Write-through in `pipeline/swarm.py`, per worktree merge
-- [ ] T055 Hand-edit detection: file sha vs `task_files.tasks_sha`, located by `line_sha`
-- [ ] T056 Operator verdict path, following `pipeline/auto.py:55 reconcile_phase` (actor, timestamp, mandatory reason)
-- [ ] T057 `dkify store status` — drift report, both sides, remedy, non-zero exit
-- [ ] T058 `ingest_work()` documented and re-scoped as a repair tool
-- [ ] T059 Test: after an implement run, `implement status` is correct with no intervening `store ingest`
-- [ ] T060 Test: hand tick + ledger run never disagree silently
+- [x] T050 Migration: `work_items` += `actor`, `source`, `line_sha`; new `task_files` table — `src/dkify/store/schema.sql` (and the additive-column mechanism `migrate()` lacked)
+- [x] T051 `store/work.py` — `render_mark`, spliced by span rather than reassembled from `_TASK_LINE`'s groups; plus `line_sha`/`file_sha` for T055
+- [x] T052 [P] Byte-preservation test on a fixture with irregular spacing — `tests/test_tasks_render.py`
+- [x] T053 Write-through in `pipeline/implement.py`: `store/work.py:record_transition`, reached through `mark_done`/`mark_pending`
+- [x] T054 Write-through in `pipeline/swarm.py` — already routed, because its merge calls `mark_done`
+- [x] T055 Hand-edit detection: `store/work.py:detect_drift` — file sha for "did anything move", per-task comparison for "which"
+- [x] T056 Operator verdict path: `reconcile_task`, following `reconcile_phase` — named actor, timestamp, mandatory reason, `source=reconcile`
+- [x] T057 `dkify store status` — drift report, both sides, remedy, non-zero exit; plus `dkify store reconcile`
+- [x] T058 `ingest_work()` re-scoped: non-destructive by default, `--overwrite` for the real repair, and removed from `status`
+- [x] T059 Test: after an implement run, `implement status` is correct with no intervening `store ingest`
+- [x] T060 Test: hand tick + ledger run never disagree silently
 
 ## Phase 6 — Migration and docs
 

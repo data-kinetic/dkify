@@ -227,3 +227,91 @@ def test_tailscale_missing_cli_is_an_error(monkeypatch):
         raise AssertionError("expected TailscaleError")
     except TailscaleError as exc:
         assert "not found" in str(exc)
+
+
+# ---------- schema v2: the upgrade path, which had never been exercised ----------
+
+V1_WORK_ITEMS = """
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+CREATE TABLE work_items (
+    feature TEXT NOT NULL, task_id TEXT NOT NULL, stage TEXT,
+    tick INTEGER NOT NULL DEFAULT 0, last_outcome TEXT, last_run_id TEXT,
+    last_error TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (feature, task_id));
+INSERT INTO schema_migrations VALUES (1, '2026-01-01T00:00:00Z');
+INSERT INTO work_items VALUES ('009', 'T001', NULL, 1, 'done', 'r1', NULL, '2026-01-01T00:00:00Z');
+"""
+
+
+def _v1_database(tmp_path):
+    """A store as a project that predates 009 Phase 5 actually has it."""
+    from dkify.store.db import connect
+
+    path = tmp_path / "v1.db"
+    con = connect(path)
+    con.executescript(V1_WORK_ITEMS)
+    con.commit()
+    return con
+
+
+def test_an_existing_database_gains_the_new_columns(tmp_path):
+    """`CREATE TABLE IF NOT EXISTS` is a NO-OP on a table that already exists.
+
+    Adding a column to `schema.sql` therefore reaches new databases and no existing
+    one — `migrate()` would report success, the version would advance, and the first
+    write-through would fail with `no such column: actor` on exactly the projects
+    with history worth keeping. Verified failing before `_ADDED_COLUMNS` existed.
+    """
+    from dkify.store.db import migrate
+
+    con = _v1_database(tmp_path)
+    migrate(con)
+
+    columns = {row[1] for row in con.execute("PRAGMA table_info(work_items)")}
+    assert {"actor", "source", "line_sha"} <= columns
+
+
+def test_the_upgrade_keeps_the_rows_that_were_already_there(tmp_path):
+    """An additive migration that loses data is not additive."""
+    from dkify.store.db import migrate
+
+    con = _v1_database(tmp_path)
+    migrate(con)
+
+    row = con.execute("SELECT * FROM work_items WHERE task_id = 'T001'").fetchone()
+    assert row["feature"] == "009"
+    assert row["last_outcome"] == "done"
+    assert row["actor"] is None, "a pre-existing row has no actor, and that is honest"
+
+
+def test_migrate_is_idempotent_on_both_paths(tmp_path):
+    """Run twice on an upgraded database and twice on a fresh one.
+
+    `ALTER TABLE ... ADD COLUMN` fails with `duplicate column name` if it runs
+    again, so the guard is load-bearing rather than defensive.
+    """
+    from dkify.store.db import migrate
+
+    con = _v1_database(tmp_path)
+    assert migrate(con) == SCHEMA_VERSION
+    assert migrate(con) == SCHEMA_VERSION
+
+    with open_store(tmp_path / "fresh") as fresh:
+        from dkify.store.db import migrate as m
+
+        assert m(fresh) == SCHEMA_VERSION
+
+
+def test_a_fresh_database_has_the_task_files_table(tmp_path):
+    with open_store(tmp_path / "proj") as con:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "task_files" in tables
+
+
+def test_the_recorded_version_advances_past_one(tmp_path):
+    """The store sat at SCHEMA_VERSION 1 from the beginning; this is the first move."""
+    con = _v1_database(tmp_path)
+    from dkify.store.db import current_version as cv, migrate
+
+    assert cv(con) == 1
+    migrate(con)
+    assert cv(con) == SCHEMA_VERSION == 2

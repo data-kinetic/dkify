@@ -20,7 +20,7 @@ from dkify.cli import app
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gitops
 from dkify.pipeline.gates import GateSpec, load_gates, passed, run_all
-from dkify.pipeline.implement import implement_feature, mark_done, pending_tasks
+from dkify.pipeline.implement import implement_feature, mark_done, mark_pending, pending_tasks
 from dkify.pipeline.stage import read_stage_status
 from dkify.pipeline.swarm import plan_waves
 
@@ -1453,3 +1453,339 @@ def test_gate_failure_preserves_tracked_blocker_evidence_but_restores_pack_sourc
     assert pack.read_text() == 'original source\n'
     assert not (project / 'src/a.txt').exists()
     assert '- [ ] T001' in (project / '.dk/specs/001-x/tasks.md').read_text()
+
+
+# ---------- write-through: the state authority gate (T053/T054/T059/T060) ----------
+
+def _work_row(root, feature, task_id):
+    from dkify.store.db import open_store
+
+    with open_store(root) as con:
+        return con.execute(
+            "SELECT * FROM work_items WHERE feature = ? AND task_id = ?",
+            (feature, task_id),
+        ).fetchone()
+
+
+def test_marking_a_task_done_writes_the_row_without_an_ingest(project):
+    """T059, and the reason Phase 5 exists.
+
+    `work_items` used to be populated only by `dkify store ingest`, so between a run
+    and the next ingest the store said nothing had happened. The transition writes
+    both sides now, and this asserts it with NO ingest anywhere in the test.
+    """
+    assert mark_done(project, "001-x", "T001", run_id="r1", outcome="done")
+
+    row = _work_row(project, "001-x", "T001")
+    assert row is not None, "the row exists without `store ingest` ever running"
+    assert row["tick"] == 1
+    assert row["last_run_id"] == "r1"
+    assert row["actor"] == "dkify"
+    assert row["source"] == "run"
+
+
+def test_the_file_and_the_row_move_together(project):
+    """A hand tick and a ledger run never disagree silently (T060), starting with
+    the half this change owns: the tool itself cannot produce a disagreement."""
+    mark_done(project, "001-x", "T001")
+
+    text = (project / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+    assert "- [x] T001" in text
+    assert _work_row(project, "001-x", "T001")["tick"] == 1
+
+    from dkify.store.work import file_sha, line_sha
+    from dkify.store.db import open_store
+
+    with open_store(project) as con:
+        recorded = con.execute(
+            "SELECT tasks_sha FROM task_files WHERE feature = ?", ("001-x",)
+        ).fetchone()["tasks_sha"]
+    assert recorded == file_sha(text), "task_files tracks the file as it now stands"
+
+    line = next(ln for ln in text.splitlines(keepends=True) if "T001" in ln)
+    assert _work_row(project, "001-x", "T001")["line_sha"] == line_sha(line)
+
+
+def test_a_rollback_moves_both_sides_back(project):
+    """#57.5 said the tick must not outlive the failure. Now neither must the row."""
+    mark_done(project, "001-x", "T001")
+    assert mark_pending(project, "001-x", "T001", outcome="failed", error="gate")
+
+    assert "- [ ] T001" in (project / ".dk" / "specs" / "001-x" / "tasks.md").read_text()
+    row = _work_row(project, "001-x", "T001")
+    assert row["tick"] == 0
+    assert row["last_error"] == "gate"
+
+
+def test_an_uppercase_tick_can_now_be_rolled_back(project):
+    """A latent bug this rewiring removes.
+
+    `mark_pending` matched `mark == "x"` while `_TASK_LINE` accepts `[ xX]`, so a task
+    somebody had ticked by hand as `[X]` survived every rollback — visually done, with
+    the ledger saying otherwise, which is the exact inversion #57.5 set out to stop.
+    """
+    path = project / ".dk" / "specs" / "001-x" / "tasks.md"
+    path.write_text(path.read_text().replace("- [ ] T001", "- [X] T001"))
+
+    assert mark_pending(project, "001-x", "T001"), "an uppercase tick must roll back"
+    assert "- [ ] T001" in path.read_text()
+
+
+def test_a_manual_verdict_is_distinguishable_from_a_run(project):
+    """`source` exists so "who moved this" has an answer other than "something did"."""
+    mark_done(project, "001-x", "T001", actor="nick", source="manual")
+
+    row = _work_row(project, "001-x", "T001")
+    assert row["actor"] == "nick"
+    assert row["source"] == "manual"
+
+
+def test_the_write_through_preserves_bytes_in_a_ragged_file(project):
+    """The render helper's guarantee, asserted through the real call path."""
+    path = project / ".dk" / "specs" / "001-x" / "tasks.md"
+    path.write_text("-   [ ]  T001   ragged   \n- [ ] T002 x\n")
+
+    mark_done(project, "001-x", "T001")
+
+    assert path.read_text() == "-   [x]  T001   ragged   \n- [ ] T002 x\n"
+
+
+def test_a_transition_for_an_unknown_task_writes_nothing(project):
+    """A row claiming a task the file does not have is worse than no row."""
+    assert not mark_done(project, "001-x", "T999")
+    assert _work_row(project, "001-x", "T999") is None
+
+
+# ---------- drift detection and the operator verdict (T055/T056/T060) ----------
+
+def _tasks(project):
+    return project / ".dk" / "specs" / "001-x" / "tasks.md"
+
+
+def test_a_transitioned_task_does_not_itself_drift(project):
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    drift = detect_drift(project, "001-x")
+    assert "T001" not in [d.task_id for d in drift.tasks]
+
+
+def test_an_untouched_pending_task_is_not_drift(project):
+    """Most tasks on a real feature have never been transitioned.
+
+    Reporting every one of them the moment a single task runs is how a drift report
+    becomes noise nobody reads. T002 is pending with no row: one source with nothing
+    to say, not two sources disagreeing.
+    """
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    assert "T002" not in [d.task_id for d in detect_drift(project, "001-x").tasks]
+
+
+def test_a_ticked_task_with_no_row_is_drift(project):
+    """Different in kind: the store cannot corroborate a completion claim.
+
+    The fixture ships `- [x] T003 Already done`, which is exactly the shape a project
+    adopting Phase 5 has — and exactly what `ingest_work` used to paper over.
+    """
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    drifted = {d.task_id: d for d in detect_drift(project, "001-x").tasks}
+    assert drifted["T003"].kind == "missing_row"
+    assert drifted["T003"].file_tick is True
+
+
+def test_a_hand_tick_is_detected_and_named(project):
+    """T060. The hand tick and the ledger must never disagree SILENTLY.
+
+    They are allowed to disagree — a person is entitled to tick a box — but the
+    disagreement has to be visible and attributable, which is what this reports.
+    """
+    from dkify.store.work import detect_drift
+
+    # A row that says PENDING is what makes this a hand EDIT rather than a ticked
+    # task the store has never heard of — the two are different findings and the
+    # report has to tell them apart.
+    mark_done(project, "001-x", "T002")
+    mark_pending(project, "001-x", "T002", outcome="failed")
+
+    path = _tasks(project)
+    path.write_text(path.read_text().replace("- [ ] T002", "- [x] T002"))
+
+    drift = detect_drift(project, "001-x")
+    found = {d.task_id: d for d in drift.tasks}
+
+    assert not drift.clean
+    assert found["T002"].kind == "hand_edit"
+    assert found["T002"].file_tick is True
+    assert found["T002"].store_tick is False
+    assert "tasks.md says done" in found["T002"].describe()
+    assert "the store says pending" in found["T002"].describe()
+
+
+def test_a_moved_file_is_not_by_itself_drift(project):
+    """A retitle moves the hash and disagrees with nothing.
+
+    Reporting it as drift would train people to run the remedy reflexively, and a
+    remedy run without reading is how a real disagreement gets overwritten.
+    """
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    path = _tasks(project)
+    path.write_text(path.read_text().replace("First thing", "First thing, renamed"))
+
+    drift = detect_drift(project, "001-x")
+
+    assert drift.file_moved, "the file did change, and that is reported"
+    assert "T001" not in [d.task_id for d in drift.tasks], (
+        "a retitle disagrees with nothing"
+    )
+
+
+def test_a_project_that_has_never_run_reports_only_its_ticked_tasks(project):
+    """Day one has no rows at all, and most tasks are pending.
+
+    The accurate statement is not "clean" — the fixture's `- [x] T003` is a
+    completion the store cannot corroborate, and saying so is the point. What must
+    NOT happen is every pending task reporting too, which is what a rule keyed on
+    "no row" rather than "ticked with no row" would have done.
+    """
+    from dkify.store.work import detect_drift
+
+    drift = detect_drift(project, "001-x")
+
+    assert [d.task_id for d in drift.tasks] == ["T003"]
+    assert drift.recorded_sha is None, "nothing has ever been written for this feature"
+
+
+def test_a_deleted_task_line_is_reported_rather_than_forgotten(project):
+    from dkify.store.work import detect_drift
+
+    mark_done(project, "001-x", "T001")
+    path = _tasks(project)
+    path.write_text("".join(l for l in path.read_text().splitlines(keepends=True)
+                            if "T001" not in l))
+
+    drift = detect_drift(project, "001-x")
+    assert ("T001", "missing_line") in [(d.task_id, d.kind) for d in drift.tasks]
+
+
+def test_a_verdict_resolves_the_drift_and_says_who(project):
+    from dkify.store.work import detect_drift, reconcile_task
+
+    mark_done(project, "001-x", "T001")
+    path = _tasks(project)
+    path.write_text(path.read_text().replace("- [ ] T002", "- [x] T002"))
+    assert not detect_drift(project, "001-x").clean
+
+    reconcile_task(project, "001-x", "T002", done=True, actor="nick",
+                   reason="finished it by hand during the incident")
+
+    assert "T002" not in [d.task_id for d in detect_drift(project, "001-x").tasks]
+    row = _work_row(project, "001-x", "T002")
+    assert row["actor"] == "nick"
+    assert row["source"] == "reconcile"
+
+
+def test_a_verdict_without_a_reason_is_refused(project):
+    """The reason is the part most likely to be argued away, and the part that makes
+    the record worth having six months later."""
+    import pytest as _pytest
+
+    from dkify.store.work import reconcile_task
+
+    for reason in ("", "   ", "\n"):
+        with _pytest.raises(ValueError, match="non-empty reason"):
+            reconcile_task(project, "001-x", "T001", done=True, actor="nick", reason=reason)
+
+
+def test_a_verdict_is_auditable_afterwards(project):
+    from dkify.store.db import open_store
+    from dkify.store.work import reconcile_task
+
+    reconcile_task(project, "001-x", "T001", done=True, actor="nick",
+                   reason="verified against the deploy log")
+
+    with open_store(project) as con:
+        row = con.execute(
+            "SELECT * FROM events WHERE kind = 'reconcile' AND task_id = 'T001'"
+        ).fetchone()
+    assert row is not None
+    assert "nick" in row["detail"]
+    assert "verified against the deploy log" in row["detail"]
+
+
+# ---------- `dkify store status` and the re-scoped repair tool (T057/T058) ----------
+
+def test_store_status_reports_drift_and_exits_non_zero(project):
+    """T057. Both sides, the remedy, and an exit code CI can act on."""
+    mark_done(project, "001-x", "T002")
+    mark_pending(project, "001-x", "T002")
+    path = _tasks(project)
+    path.write_text(path.read_text().replace("- [ ] T002", "- [x] T002"))
+
+    result = runner.invoke(app, ["store", "status"])
+
+    assert result.exit_code == 1
+    assert "T002" in result.output
+    assert "hand_edit" in result.output
+    assert "dkify store reconcile" in result.output, "the remedy travels with the drift"
+
+
+def test_store_status_no_longer_destroys_the_evidence(project):
+    """T058, and the defect that made T057 impossible until it was found.
+
+    `cmd_status` called `ingest_work`, which DELETEd every row and rebuilt from
+    tasks.md — forcing the store to agree with the file and making drift undetectable
+    by construction. The command whose job is to report a disagreement was destroying
+    the evidence before looking at it.
+    """
+    mark_done(project, "001-x", "T001", actor="nick", source="manual")
+
+    runner.invoke(app, ["store", "status"])
+
+    row = _work_row(project, "001-x", "T001")
+    assert row["actor"] == "nick", "status must not rewrite recorded provenance"
+    assert row["source"] == "manual"
+
+
+def test_ingest_backfills_without_overwriting_what_the_run_recorded(project):
+    """The default is a gap-filler, which is what makes it safe to call."""
+    from dkify.store.work import ingest_work
+
+    mark_done(project, "001-x", "T001", actor="nick", source="manual")
+    ingest_work(project)
+
+    row = _work_row(project, "001-x", "T001")
+    assert row["tick"] == 1
+    assert row["actor"] == "nick"
+    assert row["source"] == "manual"
+
+
+def test_ingest_overwrite_declares_the_file_to_be_the_truth(project):
+    """The real repair, and destructive — so it is a flag somebody types."""
+    from dkify.store.work import ingest_work
+
+    mark_done(project, "001-x", "T001", actor="nick", source="manual")
+    ingest_work(project, overwrite=True)
+
+    row = _work_row(project, "001-x", "T001")
+    assert row["actor"] == "ingest"
+    assert row["source"] == "reconcile"
+
+
+def test_the_reconcile_command_requires_an_actor_and_a_reason(project):
+    """Optional provenance is provenance that stops being written."""
+    assert runner.invoke(
+        app, ["store", "reconcile", "001-x", "T001", "--done"]
+    ).exit_code != 0
+
+    ok = runner.invoke(app, [
+        "store", "reconcile", "001-x", "T001", "--done",
+        "--actor", "nick", "--reason", "verified by hand",
+    ])
+    assert ok.exit_code == 0, ok.output
+    assert _work_row(project, "001-x", "T001")["source"] == "reconcile"
