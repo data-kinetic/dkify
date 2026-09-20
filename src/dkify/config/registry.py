@@ -1,0 +1,356 @@
+"""One declaration per config file. Nothing is inferred.
+
+WHAT IS DECLARED, AND WHY EACH PART EARNS ITS PLACE (FR-001):
+
+    rel      where the file lives, relative to its scope's root
+    owner    the module that reads it — so "who cares about this key?" is a
+             lookup rather than a grep, and FR-011's orphan check has a side
+             to check against
+    scope    project (`.dk/…`) or machine (`~/.dk/…`)
+    schema   the type of every field, `additionalProperties: false` (D104)
+    seeded   `dkify init` writes it and the user may edit it
+    generated  dkify owns it; `upgrade` overwrites user edits
+
+SCOPE IS NOT COSMETIC (009 sequencing plan, Phase 1 addition). 009 as written
+addresses `.dk/` — project-local config. But three of the four live instances of
+this disease are machine-global: `~/.dk/namespace.yaml`, `~/.dk/sessions.jsonl`,
+`~/.dk/credentials.json`. Those are strictly worse than the project files,
+because a bad value is not contained to one repo — it is wrong for every project
+on the machine at once. They are declared here as a tier rather than left to grow
+a second scheme beside this one.
+
+    THE GUARD ON THAT ADDITION, stated so a later reader can hold this code to
+    it: the machine tier is a `scope` field and a migration rule. It does not get
+    its own registry file and it does not get its own CLI. If it starts growing
+    either, it has stopped being two additions to 009's Phase 1 and become a
+    separate feature, and it should be split out rather than absorbed.
+
+PRECEDENCE ACROSS SCOPES (FR-004, extending D103). The declared order is
+
+    packaged default  <  ~/.dk/<file>  <  .dk/<file>  <  DK_<PATH>  <  --flag
+
+Project beats machine where the same key is declared in both, and `explain`
+names the scope as well as the file. The reason is containment: a machine file
+is shared by every repo on the box, so it is the right place for "how this
+machine is set up" and the wrong place to win an argument about one project.
+Today exactly zero keys overlap — the scopes hold disjoint files — so this rule
+costs nothing now and exists so that the first overlap is decided by a written
+rule rather than by whoever writes the loader.
+
+VERSIONED FILES DEGRADE IN ONE DIRECTION. An entry carrying `version` gets
+`versioning.gate()`: a lower version is migrated forward through its declared
+chain, a higher one refuses. See `versioning.py` for why those are not the same
+mistake. `namespace.yaml` is the first instance.
+
+---
+
+UNTYPED DEBT IS VISIBLE, NOT IMPLIED. An entry with `schema=None` is registered
+but not yet typed — a known path whose shape is pinned by the loader migration
+that owns it (Phase 2, T020-T027), where the per-loader question "what did a
+missing key mean before, and what does it mean now?" actually belongs. Typing
+all sixteen here, in the phase that is forbidden from touching loaders, would be
+guessing at sixteen sets of defaults with nothing to check the guess against.
+`tests/test_config_registry.py` pins the untyped list, so the debt shrinks
+deliberately and cannot quietly grow.
+
+---
+
+D-A IS NOT DECIDED HERE, AND MUST NOT BE DECIDED BY ACCIDENT.
+
+D-A is "SQLite or JSONL for machine-global append-only records", and it belongs
+to Phase 5, not to this module. It is named here because Phase 1 is where record
+*shape* gets declared, and a registry that quietly assumed one store would
+foreclose the decision without anybody voting on it.
+
+The record types that will need the declaration, marked below with `record=`:
+
+    ~/.dk/sessions.jsonl        session lineage — spawn / rename / done / close
+    .dk/telemetry/sent.jsonl    telemetry journal
+    .dk/runs/                   the run ledger
+
+The asymmetry that decides it: JSONL survives a partial write and can be
+appended by a shell hook with no dependency, which is exactly what a SessionStart
+hook needs; SQLite gives transactions and joins, which is what a reconciliation
+query needs. A defensible outcome is **both with a declared direction** — hooks
+append JSONL, a reprojection owns the SQLite side, and this registry names which
+is authoritative per record type. What must not happen is two authorities and no
+declaration, which is the state today.
+
+`ConfigFile.record` therefore carries the record type's name and *no* authority.
+When D-A is recorded, the authority goes here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field as _field
+from pathlib import Path
+from typing import Literal
+
+from dkify.config.types import (
+    AgentId,
+    Bool,
+    CommandId,
+    Duration,
+    Enum,
+    Field,
+    Int,
+    Mapping,
+    ModelAlias,
+    Opaque,
+    PathField,
+    Sequence,
+    Str,
+)
+from dkify.config.versioning import Migration
+
+Scope = Literal["project", "machine"]
+
+#: FR-004 / D103, extended for scope. Lowest precedence first.
+PRECEDENCE: tuple[str, ...] = ("default", "machine", "file", "env", "flag")
+
+
+@dataclass(frozen=True)
+class ConfigFile:
+    rel: str
+    owner: str
+    scope: Scope = "project"
+    schema: Mapping | None = None
+    seeded: bool = False
+    generated: bool = False
+    #: The env var that relocates the whole file, where one already exists
+    #: (`DK_NAMESPACE`, `DK_CREDENTIALS`, `DK_SESSIONS_LEDGER`). Distinct from
+    #: the per-key `DK_*` overrides `resolve.py` derives: this moves the file,
+    #: those change a value inside it.
+    path_env: str | None = None
+    version_key: str | None = None
+    version: int | None = None
+    migrations: tuple[Migration, ...] = ()
+    #: Append-only record type this path holds. Set means "D-A applies"; the
+    #: authority is deliberately absent until Phase 5 records the decision.
+    record: str | None = None
+    note: str = ""
+
+    @property
+    def typed(self) -> bool:
+        return self.schema is not None
+
+    def path(self, project_root: Path | None = None, env: dict[str, str] | None = None) -> Path:
+        """Where this file actually is on this machine.
+
+        `path_env` wins, then the scope's root. A machine-scoped entry ignores
+        `project_root` entirely — that is what machine-scoped means.
+        """
+        import os
+
+        env = os.environ if env is None else env
+        if self.path_env:
+            override = env.get(self.path_env)
+            if override:
+                return Path(override)
+        if self.scope == "machine":
+            return Path.home() / self.rel
+        root = Path(project_root) if project_root is not None else Path.cwd()
+        return root / self.rel
+
+
+# ---------- schemas ----------
+
+#: `.dk/pipelines/auto.yaml`. Typed in full because it is the file the
+#: 2026-09-19 break happened in, and `command` is the field this whole feature
+#: exists to give a type to (D102).
+_PHASE = Mapping({
+    "command": Field(CommandId(), required=True, doc="the dk command this phase runs"),
+    "on_fail": Field(
+        Enum(("abort", "continue", "retry")), default="abort",
+        doc="abort stops the run, continue records and goes on, retry re-runs",
+    ),
+    "max_retries": Field(Int(), default=0),
+    "guard": Field(Enum(("feature_absent",)), default=None,
+                   doc="skip this phase when the guard is already satisfied"),
+    "idempotent": Field(Bool(), default=True),
+    "arguments": Field(Str(), default=""),
+    "loop_until": Field(Str(), default=None),
+    "max_loops": Field(Int(), default=1),
+})
+
+AUTO_SCHEMA = Mapping({
+    "version": Field(Int(), default=1),
+    "phases": Field(Sequence(_PHASE, min_length=1), required=True),
+})
+
+#: `.dk/config.yaml`. Every key here is one `scaffold/init.py` writes or
+#: `config.py` reads. `distributor.gates_path` is the field spec US-2 uses as
+#: its worked example of `dkify config explain`.
+_MESH = Mapping({
+    "mode": Field(Enum(("off", "on-http", "on-fs", "on")), default="off"),
+    "tag": Field(Str(), default=None),
+    "remote": Field(Str(), default=None),
+    "default_remote": Field(Str(), default=None),
+    "read_only": Field(Bool(), default=False),
+    "stale_days": Field(Int(), default=7),
+    "handoff_expiry_days": Field(Int(), default=7),
+    "session_start_hook": Field(Bool(), default=False),
+})
+
+_DISTRIBUTOR = Mapping({
+    "mode": Field(Enum(("on", "off")), default="off"),
+    "session_start_hook": Field(Bool(), default=False),
+    "config_path": Field(PathField(), default=".dk/distributor.yaml"),
+    "prices_path": Field(PathField(), default=".dk/prices.yaml"),
+    "gates_path": Field(PathField(), default=".dk/gates.yaml"),
+    "telemetry_dir": Field(PathField(), default=".dk/telemetry"),
+    "venv_path": Field(PathField(), default=".dk/distributor/.venv"),
+    "last_bootstrapped": Field(Str(), default=None),
+})
+
+CONFIG_SCHEMA = Mapping({
+    "name": Field(Str(), required=True),
+    "ai": Field(Sequence(AgentId()), default=["claude"]),
+    "version": Field(Str(), default=None, doc="the dkify version that built this scaffold"),
+    "branch_numbering": Field(Bool(), default=True),
+    "profile": Field(Str(), default=None),
+    "profile_overrides": Field(Mapping({
+        "add": Field(Sequence(CommandId()), default=[]),
+        "remove": Field(Sequence(CommandId()), default=[]),
+    }), default=None),
+    "packs": Field(Sequence(Str()), default=[]),
+    "mesh": Field(_MESH, default=None),
+    "distributor": Field(_DISTRIBUTOR, default=None),
+    # `plane`, `telemetry` and `store` are built by their owner modules'
+    # `default_*_block()` helpers and round-tripped by `upgrade`. Typing them
+    # belongs with the loader that owns each (T027), not here.
+    "plane": Field(Opaque(), default=None),
+    "telemetry": Field(Opaque(), default=None),
+    "store": Field(Opaque(), default=None),
+})
+
+#: `~/.dk/namespace.yaml` — the machine-scoped exemplar, and the file whose
+#: version gate this phase fixes. `orgs` is keyed by org name and `projects` by
+#: project name, so the *keys* are the data: `additional`/`values` rather than a
+#: declared key set, justified here as the declaration site requires.
+_REPOS = Sequence(PathField())
+_PROJECT = Mapping({"repos": Field(_REPOS, default=[])})
+_PROJECTS = Mapping({}, values=_PROJECT)
+_PROGRAM = Mapping({"projects": Field(_PROJECTS, default=None)})
+_ORG = Mapping({
+    "projects": Field(_PROJECTS, default=None),
+    "programs": Field(Mapping({}, values=_PROGRAM), default=None),
+})
+
+NAMESPACE_SCHEMA = Mapping({
+    "version": Field(Int(), default=1),
+    "orgs": Field(Mapping({}, values=_ORG), default=None),
+})
+
+
+# ---------- the registry ----------
+
+REGISTRY: tuple[ConfigFile, ...] = (
+    # --- project scope, typed ---
+    ConfigFile(
+        rel=".dk/config.yaml",
+        owner="dkify.config",
+        schema=CONFIG_SCHEMA,
+        seeded=True,
+        note="the project's own identity, profile and feature switches",
+    ),
+    ConfigFile(
+        rel=".dk/pipelines/auto.yaml",
+        owner="dkify.pipeline.auto",
+        schema=AUTO_SCHEMA,
+        seeded=True,
+        note="the 2026-09-19 break happened here; `command` is a command-id",
+    ),
+    # --- project scope, registered but not yet typed (Phase 2 owns these) ---
+    ConfigFile(".dk/gates.yaml", "dkify.pipeline.gates", seeded=True),
+    ConfigFile(".dk/models.yaml", "dkify.agents.models", seeded=True),
+    ConfigFile(".dk/tags.yaml", "dkify.tags.model", seeded=True),
+    ConfigFile(".dk/routing.yaml", "dkify.routing"),
+    ConfigFile(".dk/prices.yaml", "dkify.distributor", seeded=True),
+    ConfigFile(".dk/secrets.yaml", "dkify.secrets"),
+    ConfigFile(".dk/distributor.yaml", "dkify.distributor", seeded=True),
+    ConfigFile(
+        ".dk/extensions.yml", "dkify.check", seeded=True,
+        note="documents `hooks.after_<phase>` and has no parser; D111 decides "
+             "implement-or-delete in Phase 4 (T040)",
+    ),
+    ConfigFile(".dk/plane-bindings.yaml", "dkify.packs.plane", seeded=True),
+    ConfigFile(".dk/integrations/plane/map.yaml", "dkify.packs.plane"),
+    ConfigFile(".dk/debug-e2e-config.json", "dkify.check", seeded=True),
+    ConfigFile(".dk/debug-sweep-config.json", "dkify.check", seeded=True),
+    ConfigFile(
+        ".dk/manifest.json", "dkify.scaffold.manifest", generated=True,
+        note="already fails closed on its own; registered so the orphan-key "
+             "check (FR-011) can see it",
+    ),
+    ConfigFile(
+        ".dk/runs", "dkify.ledger.store", record="dk.run.v1",
+        note="D-A: append-only run records; authority undeclared until Phase 5",
+    ),
+    ConfigFile(
+        ".dk/telemetry/sent.jsonl", "dkify.telemetry.journal", record="dk.telemetry.sent.v1",
+        note="D-A: append-only; authority undeclared until Phase 5",
+    ),
+    # --- machine scope ---
+    ConfigFile(
+        rel=".dk/namespace.yaml",
+        owner="dkify.namespace",
+        scope="machine",
+        schema=NAMESPACE_SCHEMA,
+        path_env="DK_NAMESPACE",
+        version_key="version",
+        version=1,
+        migrations=(),
+        note="the closed vocabulary behind agent session names; first instance "
+             "of the one-directional version gate",
+    ),
+    ConfigFile(
+        rel=".dk/sessions.jsonl",
+        owner="dkify.sessions",
+        scope="machine",
+        path_env="DK_SESSIONS_LEDGER",
+        record="dk.session.v1",
+        note="D-A: appended by a SessionStart shell hook, which is the strongest "
+             "argument for JSONL; authority undeclared until Phase 5",
+    ),
+    ConfigFile(
+        rel=".dk/credentials.json",
+        owner="dkify.auth",
+        scope="machine",
+        path_env="DK_CREDENTIALS",
+        note="[NOLOG] secrets, mode 0600. Registered so precedence and provenance "
+             "are declared; never rendered by `config explain`",
+    ),
+)
+
+#: Entries whose values must never be printed by `config get`/`explain`, whatever
+#: a schema would allow. [NOLOG].
+SECRET_RELS: frozenset[str] = frozenset({".dk/credentials.json", ".dk/secrets.yaml"})
+
+_BY_REL = {entry.rel: entry for entry in REGISTRY}
+
+
+class UnknownConfigFile(KeyError):
+    """A path nothing in the registry declares."""
+
+
+def entry_for(rel: str) -> ConfigFile:
+    try:
+        return _BY_REL[rel]
+    except KeyError:
+        raise UnknownConfigFile(
+            f"{rel!r} is not a declared config file; add it to dkify.config.registry"
+        ) from None
+
+
+def entries(scope: Scope | None = None, *, typed: bool | None = None) -> tuple[ConfigFile, ...]:
+    out = REGISTRY
+    if scope is not None:
+        out = tuple(e for e in out if e.scope == scope)
+    if typed is not None:
+        out = tuple(e for e in out if e.typed is typed)
+    return out
+
+
+def is_registered(rel: str) -> bool:
+    return rel in _BY_REL

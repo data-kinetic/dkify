@@ -11,14 +11,14 @@ Paths are dkify repo paths.
 
 ## Phase 1 — Registry and resolver
 
-- [ ] T010 `src/dkify/config/types.py` — field types per data-model Part A
-- [ ] T011 `src/dkify/config/registry.py` — one `ConfigFile` per `.dk` config file
-- [ ] T012 `src/dkify/config/resolve.py` — four-layer precedence + `Resolved` provenance
-- [ ] T013 `command-id` resolver: `normalize_command()`, dotted-legacy warning, closest-match error
-- [ ] T014 Keep `read_config()` as a compatibility shim over the registry
-- [ ] T015 [P] Unit tests for each field type — `tests/test_config_types.py`
-- [ ] T016 [P] Precedence tests incl. `DK_*` env derivation — `tests/test_config_resolve.py`
-- [ ] T017 T002 goes green
+- [x] T010 `src/dkify/config/types.py` — field types per data-model Part A
+- [x] T011 `src/dkify/config/registry.py` — one `ConfigFile` per `.dk` config file
+- [x] T012 `src/dkify/config/resolve.py` — four-layer precedence + `Resolved` provenance
+- [x] T013 `command-id` resolver: `normalize_command()`, dotted-legacy warning, closest-match error
+- [x] T014 Keep `read_config()` as a compatibility shim over the registry
+- [x] T015 [P] Unit tests for each field type — `tests/test_config_types.py`
+- [x] T016 [P] Precedence tests incl. `DK_*` env derivation — `tests/test_config_resolve.py`
+- [x] T017 T002 goes green
 
 ## Phase 2 — Migrate ad-hoc loaders
 

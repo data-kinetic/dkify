@@ -5,6 +5,29 @@ carried its own idea of what a missing key meant. That is survivable while the f
 three keys and fatal once it has a profile in it, because "no profile recorded" and
 "profile: dev" have to mean the same thing on an upgraded project or every upgrade
 rewrites the command set.
+
+THAT DIAGNOSIS WAS RIGHT AND STOPPED ONE FILE SHORT. It is equally true of the
+other fifteen `.dk` config files, none of which had a reader — which is how a
+command rename broke `/dk-auto` on 2026-09-19 while `dkify check` and `dkify
+doctor` both passed clean. This module is now the package that fixes that:
+
+    registry.py    one declaration per config file: path, owner, scope, schema
+    types.py       what a value *is* — `command-id`, `path`, `agent-id`, ...
+    resolve.py     the declared precedence, and provenance for `config explain`
+    versioning.py  a version gate that degrades in one direction only
+
+THE FUNCTIONS BELOW ARE THE COMPATIBILITY SHIM (T014, plan Phase 1). Twenty-two
+modules import `read_config` and friends from `dkify.config`, and they keep
+working unchanged: `config.py` became `config/__init__.py` and every name it
+exported is still exported from here. The shim is deliberate and it is
+temporary — Phase 2 (T020-T027) migrates the ad-hoc loaders onto the registry,
+and Phase 2's gate is a tree-wide test that no registered `.dk` path is read by
+a bare `yaml.safe_load` outside this package. The shim exists so that migration
+can happen in tranches with the suite green between each, which is the risk the
+plan actually names; it is not a place for the migration to quietly stop.
+
+`read_config()` keeps its forgiving contract on purpose — see its docstring. The
+registry path (`resolve.load`) is the strict one.
 """
 
 from __future__ import annotations
@@ -103,3 +126,69 @@ def resolve_profile(config: dict) -> tuple[str, dict]:
     if "profile" not in config:
         return ("full" if config else DEFAULT_PROFILE), (config.get("profile_overrides") or {})
     return str(config["profile"]), (config.get("profile_overrides") or {})
+
+
+# ---------- the registry (FR-001..FR-006) ----------
+#
+# Re-exported here so `dkify.config` is one import for both the legacy readers
+# above and the typed layer, rather than callers having to know which submodule
+# a name lives in.
+
+from dkify.config.registry import (  # noqa: E402
+    PRECEDENCE,
+    REGISTRY,
+    SECRET_RELS,
+    ConfigFile,
+    UnknownConfigFile,
+    entries,
+    entry_for,
+    is_registered,
+)
+from dkify.config.resolve import (  # noqa: E402
+    Document,
+    Resolved,
+    env_name,
+    load,
+    resolve,
+)
+from dkify.config.types import (  # noqa: E402
+    ConfigError,
+    Context,
+    Deprecation,
+    FieldError,
+    Where,
+)
+from dkify.config.versioning import VersionError, gate  # noqa: E402
+
+__all__ = [
+    # legacy surface, unchanged
+    "CONFIG_REL",
+    "config_path",
+    "read_config",
+    "write_config",
+    "update_config",
+    "default_telemetry_block",
+    "default_store_block",
+    "resolve_profile",
+    # the typed layer
+    "PRECEDENCE",
+    "REGISTRY",
+    "SECRET_RELS",
+    "ConfigFile",
+    "ConfigError",
+    "Context",
+    "Deprecation",
+    "Document",
+    "FieldError",
+    "Resolved",
+    "UnknownConfigFile",
+    "VersionError",
+    "Where",
+    "entries",
+    "entry_for",
+    "env_name",
+    "gate",
+    "is_registered",
+    "load",
+    "resolve",
+]
