@@ -224,6 +224,39 @@ CONFIG_SCHEMA = Mapping({
     "store": Field(Opaque(), default=None),
 })
 
+#: `.dk/gates.yaml`. Two modules read this file and neither knew about the
+#: other: `pipeline/gates.py` parses `gates:`, `pipeline/reviewer.py` parses
+#: `reviewer:`, each with its own `yaml.safe_load` and its own idea of what a
+#: missing key means. That is the disease in miniature, so the schema covers
+#: both keys rather than whichever one the migrating tranche happened to touch.
+_GATE = Mapping({
+    "name": Field(Str(), required=True),
+    "command": Field(Str(), required=True),
+    "must_exit": Field(Int(), default=0),
+    # Positive by declaration. `load_gates` enforced this by hand afterwards.
+    "timeout_s": Field(Int(minimum=1), default=120),
+    "min_tests": Field(Int(minimum=0), default=None),
+    "max_skips": Field(Int(minimum=0), default=None),
+    "forbid_output": Field(Sequence(Str()), default=()),
+})
+
+_REVIEWER = Mapping({
+    # Not an `enum`: this is a consent marker compared against one exact
+    # schema id, and a project pinning an older one must read as "not
+    # consented" rather than as a validation error.
+    "schema": Field(Str(), default=None),
+    "enabled": Field(Bool(), default=False),
+    "allow_self_review": Field(Bool(), default=False),
+    # The 1..1800 range lived in `pipeline/reviewer.py` and nowhere else.
+    "timeout_s": Field(Int(minimum=1, maximum=1800), default=300),
+    "agent": Field(AgentId(), default=None),
+})
+
+GATES_SCHEMA = Mapping({
+    "gates": Field(Sequence(_GATE), default=[]),
+    "reviewer": Field(_REVIEWER, default=None),
+})
+
 #: `~/.dk/namespace.yaml` — the machine-scoped exemplar, and the file whose
 #: version gate this phase fixes. `orgs` is keyed by org name and `projects` by
 #: project name, so the *keys* are the data: `additional`/`values` rather than a
@@ -261,8 +294,15 @@ REGISTRY: tuple[ConfigFile, ...] = (
         seeded=True,
         note="the 2026-09-19 break happened here; `command` is a command-id",
     ),
+    ConfigFile(
+        rel=".dk/gates.yaml",
+        owner="dkify.pipeline.gates",
+        schema=GATES_SCHEMA,
+        seeded=True,
+        note="read by two modules — pipeline/gates.py for `gates:`, "
+             "pipeline/reviewer.py for `reviewer:`",
+    ),
     # --- project scope, registered but not yet typed (Phase 2 owns these) ---
-    ConfigFile(".dk/gates.yaml", "dkify.pipeline.gates", seeded=True),
     ConfigFile(".dk/models.yaml", "dkify.agents.models", seeded=True),
     ConfigFile(".dk/tags.yaml", "dkify.tags.model", seeded=True),
     ConfigFile(".dk/routing.yaml", "dkify.routing"),

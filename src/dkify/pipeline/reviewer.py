@@ -13,10 +13,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
 
 from dkify.agents import INTEGRATIONS
-from dkify.config import read_config
+from dkify.config import ConfigError, load as config_load, read_config
+from dkify.pipeline.gates import GATES_REL
 from dkify.ledger import Ledger
 
 REVIEWER_SCHEMA = "dk.reviewer.v1"
@@ -64,16 +64,20 @@ def select_reviewer(
 ) -> ReviewConfig:
     if no_review:
         return ReviewConfig()
-    path = root / ".dk/gates.yaml"
+    # T021: the second reader of `.dk/gates.yaml`. It used to parse the file
+    # itself, so the two readers could disagree about a malformed one — this
+    # module refused while `load_gates` had already dispatched, or the reverse.
+    # One schema, one parse, one verdict.
+    #
+    # WHAT CHANGED FOR A CALLER: `reviewer.timeout_s` is validated whenever it
+    # is present, not only when consent is on. It used to be read as 300
+    # without inspection in the non-consenting case, so a project could carry
+    # `timeout_s: 9999` unnoticed until the day it enabled the reviewer and the
+    # refusal arrived with the feature. D104 says a typo is louder than silence.
     try:
-        data = yaml.safe_load(path.read_text()) if path.exists() else {}
-    except yaml.YAMLError as exc:
-        raise ReviewerConfigError(
-            "Cannot read reviewer settings in .dk/gates.yaml"
-        ) from exc
-    block = (data or {}).get("reviewer") or {}
-    if not isinstance(block, dict):
-        raise ReviewerConfigError("reviewer must be a mapping in .dk/gates.yaml")
+        block = config_load(GATES_REL, root).data["reviewer"] or {}
+    except ConfigError as exc:
+        raise ReviewerConfigError(str(exc)) from exc
     consent = block.get("schema") == REVIEWER_SCHEMA and block.get("enabled") is True
     if reviewer is None and not consent:
         return ReviewConfig()
@@ -83,10 +87,6 @@ def select_reviewer(
         consent and block.get("allow_self_review") is True
     )
     timeout = block.get("timeout_s", 300) if consent else 300
-    if type(timeout) is not int or not 1 <= timeout <= 1800:
-        raise ReviewerConfigError(
-            "reviewer.timeout_s must be an integer from 1 to 1800"
-        )
     if choice and choice not in configured:
         raise ReviewerConfigError(
             f"Reviewer '{choice}' is not in this project's configured ai list"
