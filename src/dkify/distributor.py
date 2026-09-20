@@ -80,11 +80,14 @@ DEFAULT_DISTRIBUTOR_BLOCK = {
     "session_start_hook": False,
     "config_path": ".dk/distributor.yaml",
     "prices_path": ".dk/prices.yaml",
-    "gates_path": ".dk/gates.yaml",
     "telemetry_dir": ".dk/telemetry",
     "venv_path": ".dk/distributor/.venv",
-    "last_bootstrapped": None,
 }
+
+#: Keys this block used to carry and no longer does (T042). `upgrade` strips them from
+#: an existing config, because leaving them would make every project that ever ran
+#: `init` fail `dkify config validate` under D104 the moment they stopped being declared.
+VESTIGIAL_DISTRIBUTOR_KEYS: tuple[str, ...] = ("gates_path", "last_bootstrapped")
 
 PROVIDER_ENV_VARS = {
     "nvidia": "NVIDIA_API_KEY",

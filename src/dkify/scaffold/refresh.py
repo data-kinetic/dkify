@@ -346,6 +346,7 @@ def reconcile_dropped(
     project_root: Path,
     *,
     prefixes: tuple[str, ...],
+    retired: tuple[str, ...] = (),
     mode: Mode = Mode.UPGRADE,
 ) -> list[Orphan]:
     """Remove files under `prefixes` that dkify wrote and the plan no longer contains.
@@ -354,6 +355,13 @@ def reconcile_dropped(
     `.dk/commands/`. A general "anything tracked but unplanned" sweep would also catch a
     file that dropped out because a pack was uninstalled or a template was renamed, and
     those have their own handling. Widening this is a decision, not a default.
+
+    `retired` names SEEDED files dkify has stopped shipping (`RETIRED_SEEDED`), by exact
+    rel rather than by prefix. They are the one documented exception to the `generated`
+    rule above: a seeded file is normally the project's to keep, but one that is still
+    byte for byte what dkify wrote has not been adopted by anybody, and leaving it
+    installed keeps a project documenting a capability that was deleted. The hash check
+    below is what makes that safe — an edited copy reports as `kept`, like any other.
 
     `Mode.CHECK` reports and writes nothing, so `upgrade --check` stays CI-usable.
     """
@@ -365,9 +373,15 @@ def reconcile_dropped(
     orphans: list[Orphan] = []
 
     for rel, entry in sorted(m.entries.items()):
-        if rel in planned or entry.cls != "generated" or entry.owner not in planned_owners:
+        is_retired = rel in retired
+        if rel in planned or entry.owner not in planned_owners:
             continue
-        if not rel.startswith(prefixes):
+        if entry.cls != "generated" and not is_retired:
+            continue
+        # A retired file is named outright, so it does not have to sit under one of the
+        # command prefixes to be reconciled — that scoping exists to stop a general
+        # sweep, and an explicit list is not a sweep.
+        if not is_retired and not rel.startswith(prefixes):
             continue
 
         path = project_root / rel

@@ -911,10 +911,8 @@ def init_command(
             "session_start_hook": distributor_on and distributor_session_start_hook,
             "config_path": ".dk/distributor.yaml",
             "prices_path": ".dk/prices.yaml",
-            "gates_path": ".dk/gates.yaml",
             "telemetry_dir": ".dk/telemetry",
             "venv_path": ".dk/distributor/.venv",
-            "last_bootstrapped": None,
         },
         "plane": default_plane_block(enabled=plane, agent=plane_agent, model=plane_model),
         "telemetry": default_telemetry_block(),
@@ -950,7 +948,7 @@ def init_command(
                 shutil.copy2(script, dest)
                 dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
 
-    # Step 3: Copy scaffold files (templates, extensions.yml, debug config template)
+    # Step 3: Copy scaffold files (templates, debug config template)
     console.print("[dim]Installing scaffold files...[/dim]")
     scaffold_src = templates_dir / "scaffold"
 

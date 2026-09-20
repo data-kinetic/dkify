@@ -179,8 +179,9 @@ AUTO_SCHEMA = Mapping({
 })
 
 #: `.dk/config.yaml`. Every key here is one `scaffold/init.py` writes or
-#: `config.py` reads. `distributor.gates_path` is the field spec US-2 uses as
-#: its worked example of `dkify config explain`.
+#: `config.py` reads. US-2's worked example of `dkify config explain` is written
+#: against `distributor.gates_path` in the spec; T042 deleted that key as unread, so
+#: the example is `distributor.venv_path` now — a sibling the distributor resolves.
 _MESH = Mapping({
     "mode": Field(Enum(("off", "on-http", "on-fs", "on")), default="off"),
     "tag": Field(Str(), default=None),
@@ -197,11 +198,17 @@ _DISTRIBUTOR = Mapping({
     "session_start_hook": Field(Bool(), default=False),
     "config_path": Field(PathField(), default=".dk/distributor.yaml"),
     "prices_path": Field(PathField(), default=".dk/prices.yaml"),
-    "gates_path": Field(PathField(), default=".dk/gates.yaml"),
     "telemetry_dir": Field(PathField(), default=".dk/telemetry"),
     "venv_path": Field(PathField(), default=".dk/distributor/.venv"),
-    "last_bootstrapped": Field(Str(), default=None),
 })
+# `gates_path` and `last_bootstrapped` were declared here until T042's gate found
+# them unread. Their four siblings are all live — `distributor_config(root)["venv_path"]`
+# and friends are how the distributor locates each file — which is what made these two
+# worth deleting rather than wiring: `gates_path` is a vestige of the era when
+# `gates.yaml` was a distributor-only file, and it stopped being one when `dkify
+# implement` began reading it on every project (see SEEDED_DK_ROOT). Two authorities
+# for where one registered file lives is the defect this whole feature exists to end.
+# `last_bootstrapped` was written as None and never set by anything.
 
 CONFIG_SCHEMA = Mapping({
     "name": Field(Str(), required=True),
@@ -377,11 +384,6 @@ REGISTRY: tuple[ConfigFile, ...] = (
              "why it is still not rendered",
     ),
     ConfigFile(".dk/distributor.yaml", "dkify.distributor", seeded=True),
-    ConfigFile(
-        ".dk/extensions.yml", "dkify.check", seeded=True,
-        note="documents `hooks.after_<phase>` and has no parser; D111 decides "
-             "implement-or-delete in Phase 4 (T040)",
-    ),
     ConfigFile(".dk/plane-bindings.yaml", "dkify.packs.plane", seeded=True),
     ConfigFile(".dk/integrations/plane/map.yaml", "dkify.packs.plane"),
     ConfigFile(".dk/debug-e2e-config.json", "dkify.check", seeded=True),

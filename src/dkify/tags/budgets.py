@@ -87,6 +87,7 @@ def check_spend(
     *,
     estimate_usd: float = 0.0,
     feature: str | None = None,
+    command: str | None = None,
 ) -> None:
     """Report a spend that breaks a ceiling. WARNING-only.
 
@@ -96,7 +97,7 @@ def check_spend(
     delegated). So we measure spend, surface the number and the breach to
     stderr, and let the caller proceed. The leaderboard/cost columns carry the
     real figure regardless."""
-    budget = tagfile.budget("SPEND")
+    budget = tagfile.budget("SPEND", command=command)
     if budget is None or not budget.active or budget.enforcement != "hard":
         return
     limits = budget.limits or {}
@@ -133,14 +134,15 @@ def warn_spend(message: str) -> None:
     print(f"DKIFY BUDGET WARNING: {message}", file=sys.stderr)
 
 
-def clamp_model(tagfile: TagFile, kind: str, alias: str, tier: str | None) -> str:
+def clamp_model(tagfile: TagFile, kind: str, alias: str, tier: str | None,
+                *, command: str | None = None) -> str:
     """Refuse an alias whose tier breaks the floor or ceiling for this task kind. HARD.
 
     A `[model:x]` marker that breaks the ceiling is an ERROR, not a silent override. The
     marker exists so a human can make a deliberate choice; letting it quietly exceed a
     stated ceiling makes the ceiling meaningless.
     """
-    budget = tagfile.budget("MDLFL")
+    budget = tagfile.budget("MDLFL", command=command)
     if budget is None or not budget.active or tier is None:
         return alias
     rule = (budget.routing or {}).get(kind)
@@ -164,13 +166,13 @@ def clamp_model(tagfile: TagFile, kind: str, alias: str, tier: str | None) -> st
     return alias
 
 
-def max_workers(tagfile: TagFile, requested: int) -> int:
+def max_workers(tagfile: TagFile, requested: int, *, command: str | None = None) -> int:
     """The parallelism ceiling. HARD.
 
     `dk-swarm` used to carry "Max 2 workers per wave" as a sentence inside a prompt —
     unreadable by anything, unchangeable without editing the command body.
     """
-    budget = tagfile.budget("PARLL")
+    budget = tagfile.budget("PARLL", command=command)
     if budget is None or not budget.active:
         return requested
     cap = (budget.limits or {}).get("max_workers")
@@ -195,6 +197,12 @@ def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencySc
     Post-hoc, and honestly so. The transcript already records every tool call, so this
     costs nothing extra — and the numbers become leaderboard columns rather than a claim
     that the model was prevented from doing it.
+
+    Scoped by `applies_to` (FR-010). This is the function the shipped `tags.yaml` was
+    written for: CTXBG carries `applies_to: [dk-implement, dk-auto, dk-swarm]`, which
+    is a statement about which commands have "tasks" for a per-task file budget to mean
+    anything at all. Scoring a `dk-specify` run against it counted files nobody claimed
+    a budget over.
     """
     import json
 
@@ -207,10 +215,18 @@ def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencySc
         return score
 
     seen_reads: dict[str, int] = {}
+    command: str | None = None
     for line in path.read_text().splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
+            continue
+        if event.get("type") == "run_start":
+            # Which command this run WAS, so `applies_to` can be honoured (FR-010).
+            # Taken from the transcript rather than added to this function's signature
+            # because the transcript is already open and already authoritative — asking
+            # the caller would let the scoring disagree with the record it is scoring.
+            command = str((event.get("data") or {}).get("command") or "") or None
             continue
         if event.get("type") != "tool_call":
             continue
@@ -224,12 +240,12 @@ def score_run(project_root: Path, run_id: str, tagfile: TagFile) -> EfficiencySc
 
     score.duplicate_reads = sum(n - 1 for n in seen_reads.values() if n > 1)
 
-    reread = tagfile.budget("REREAD")
+    reread = tagfile.budget("REREAD", command=command)
     if reread and reread.active and score.duplicate_reads:
         score.notes.append(
             f"[REREAD] {score.duplicate_reads} file(s) read more than once"
         )
-    ctxbg = tagfile.budget("CTXBG")
+    ctxbg = tagfile.budget("CTXBG", command=command)
     if ctxbg and ctxbg.active:
         cap = (ctxbg.limits or {}).get("max_files_read_per_task")
         if cap and score.files_read > int(cap):
