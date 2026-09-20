@@ -127,7 +127,9 @@ def test_an_unknown_on_fail_is_refused(project):
 def test_a_phase_without_a_command_is_refused(project):
     path = project / ".dk" / "pipelines" / "auto.yaml"
     path.write_text(yaml.dump({"phases": [{"on_fail": "abort"}]}))
-    with pytest.raises(PipelineError, match="no command"):
+    # The registry names the key path rather than the phase index alone, so
+    # this asserts more than the old "phases[0] has no command" did (T020).
+    with pytest.raises(PipelineError, match=r"phases\[0\]\.command"):
         load_pipeline(project)
 
 
