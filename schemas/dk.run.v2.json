@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.run.v2.json",
+  "title": "dk.run.v2",
+  "description": "A run record on the v2 wire: the SCRUBBED PROJECTION of a ledger run, not the ledger run itself. It is `run_projection_schema()` with two fields changed \u2014 `command` is the canonical dashed form (`^dk-...`) rather than v1's dotted (`^dk\\\\....`), and `schema` is `dk.run.v2`. Everything else is byte-identical. It is NOT dk.run.v1 renamed: against that ledger schema it drops blockers, budget_usd, error, escalation_attempt, files_touched, result, session_token, superseded_by and worktree \u2014 the fields that can carry source, prompts or credentials \u2014 and adds files_touched_count and remote_hash in their place. Extracted verbatim from the `run` sub-schema already embedded in dk.run.sync.v2.json and dk.execution.result.v2.json here, and in Carbon's apps/api/src/contracts/dk.run.sync.v2.json and packages/sandbox/contracts/dk.execution.result.v2.json. All four agree by deep equality; this file is the one they should all have been referencing. It exists because both of those schemas name `dk.run.v2` as a const while nothing defined it, so the v2 payload execution/worker.py emits was never validated against anything. See issue #181.",
+  "type": "object",
+  "required": [
+    "schema",
+    "run_id",
+    "command",
+    "kind",
+    "outcome",
+    "dry_run",
+    "revision",
+    "attempt",
+    "files_touched_count",
+    "gates"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "parent_run_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repository_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "feature": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "task_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "workspace_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "agent_session_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source_revision": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "agent": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "model_alias": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "model_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "result_channel": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "commit_sha": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "const": "dk.run.v2"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "command": {
+      "type": "string",
+      "pattern": "^dk-[a-z][a-z0-9-]*$"
+    },
+    "kind": {
+      "enum": [
+        "command",
+        "phase",
+        "task",
+        "wave",
+        "worker"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "done",
+        "failed",
+        "blocked",
+        "deferred",
+        "interrupted",
+        "rejected",
+        "gate_failed",
+        "gate_unavailable",
+        "reviewer_rejected",
+        "reviewer_unavailable",
+        "budget_halt",
+        "turn_halt",
+        "timeout",
+        "model_error",
+        "sandbox_violation",
+        "conflict",
+        "stuck_loop",
+        "no_result",
+        "cancelled"
+      ]
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "started_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "ended_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "remote_hash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "turns": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "files_touched_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cost_estimate_usd": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "cost_actual_usd": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "cost_is_stale": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "completion": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "thinking": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "command",
+          "exit_code",
+          "elapsed_ms",
+          "passed"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

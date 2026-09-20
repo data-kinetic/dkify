@@ -579,12 +579,17 @@ def execute(request: dict, root: Path, emit=lambda *_: None) -> dict:
     final_run = retained_run(final_record)
     final_run.ended_at = utc_now()
     ledger.save(final_run)
+    # Build the projection FOR the wire version this request arrived on, so it is
+    # validated against the schema it will actually be sent under. This used to build
+    # v1, let project_sync_run validate it against the v1 schema, and then overwrite
+    # `schema` and re-dash `command` — so the command round-tripped dashed -> dotted ->
+    # dashed and the object that left was never validated at all, `dk.run.v2` having
+    # been referenced by two schemas and defined by none. See issue #181.
     result["run"] = project_sync_run(
-        ledger.load(request["runId"]), remote_hash=remote_hash(repo_remote(root) or "")
+        ledger.load(request["runId"]),
+        remote_hash=remote_hash(repo_remote(root) or ""),
+        version=2 if request["schema"] == "dk.execution.v2" else 1,
     )
-    if request["schema"] == "dk.execution.v2":
-        result["run"]["schema"] = "dk.run.v2"
-        result["run"]["command"] = canonical_name(result["run"]["command"])
     emit("verdict", {"outcome": result["outcome"]})
     return result
 
