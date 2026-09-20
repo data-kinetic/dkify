@@ -436,9 +436,11 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
      already states.
    - **`.dk/config.yaml` carries only `name:`** — one bare segment, no org, no program. It could
      supply at most a third of a coordinate.
-   - **`name:` and the project slug are different vocabularies, and already disagree.** This
-     repo's config says `name: dkify`; its registry project is `dkify-cli`. A naive equality
-     check would fire on the one repo that is correct.
+   - **`name:` and the project slug are different vocabularies, and disagree across most of the
+     fleet.** `dkify` vs `dkify-cli`, `carbon` vs `carbon-stack` — two of the three scaffolded
+     projects. Only `hydrogen` matches, and by coincidence rather than by rule. A naive equality
+     check would fire on the majority of the fleet, which kills equality-checking as well as
+     generation.
 
    The deeper objection is authority. `name:` is project-local and mutable by anyone with commit
    access, so deriving coordinates from it lets a project rename itself into another org's
@@ -463,17 +465,38 @@ its own column. Rule 7 applies: the name is an index key, not a manifest. Do not
    touch `org`, `focus`, or the project *slug*; `vertex` stays `vertex` and gains a parent. What
    rule 5 makes immutable is the identity, not the depth of the path to it.
 
-   The three conditions:
+   **Correction, same day, from `agent-namespace-registry`, verified in the resolver: the parse
+   argument above is correct and insufficient.** It is not a breaking *rename*; it is a breaking
+   *reconciliation*, which for an index whose whole job is reconciling is nearly the same
+   complaint. `Registry.knows()` compares a whole `Coordinates`, and `programs` is a field of it:
+
+       return coords in set(self.repos.values())
+
+   So the moment the registry gains a program layer, `knows(blai/vertex/…)` goes False, and
+   `doctor.py` reaches it through `elif not reg.knows(parsed.coordinates)` — **DK051 fires on
+   every session named before the insertion, mid-flight, with nobody having touched a name.**
+   "No retrofit" protects new sessions and does nothing for live ones, and live ones are exactly
+   what §7 protects. The provenance noise arrives through `doctor` instead of through a rename.
+
+   The conditions, corrected:
 
    1. **The slug itself never changes** — only the path above it. A slug rename is a new project,
       as rule 5 already says.
    2. **No retrofit.** §7 governs: live `blai/vertex/*` sessions retire under the names they
-      have, and only sessions starting after the change get `blai/<program>/vertex/*`. The
-      migration boundary is session start, which is where every other name decision already sits.
-   3. **Bump `version:` in the registry**, so a resolver can tell which shape it is reading.
+      have, and only sessions starting after the change get `blai/<program>/vertex/*`.
+   3. **Both mitigations, not either** — they cover different halves:
+      - a `previously: blai/vertex` key beside `repos:`, so the registry *records* the insertion.
+        Explicit, bounded, and it expires when the last pre-insertion session retires.
+      - DK051 distinguishing the case: when `org` and `project` match and only `programs` differs,
+        report info — "this name predates a program-layer insertion" — not an unregistered name.
+        It is still drift; it is just not the operator's mistake.
+   4. **Bump `version:`, but sequence the reinstall first.** Necessary, not sufficient:
+      `Registry.load` refuses on `version != VERSION` rather than degrading — not merely a higher
+      number, *any* mismatch — so a registry at 2 fails closed on every older dkify on the
+      machine. With the installed CLI still stamped `5c5a498`, that is not hypothetical: the bump
+      would lock out the tooling meant to read it.
 
-   Lineage survives because the ledger reconciles by `ref`, not by name — the same property that
-   lets a session be renamed at all. The residual risk is not renaming but ambiguity: two projects
-   sharing a slug under different programs. Resolution is by repo path, so it does not arise
-   there; `namespace check` validates a *name*, and must walk the full path rather than matching
-   the slug alone.
+   Lineage survives regardless, because the ledger reconciles by `ref`, not by name. The residual
+   risk beyond the above is ambiguity: two projects sharing a slug under different programs.
+   Resolution is by repo path, so it does not arise there; `namespace check` validates a *name*,
+   and must walk the full path rather than matching the slug alone.
