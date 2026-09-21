@@ -381,3 +381,54 @@ def cmd_verify(
         console.print(f"  {outcome.detail}")
     if outcome.status != "done":
         raise typer.Exit(1)
+
+
+@implement_app.command("advise")
+def cmd_advise(
+    feature: str = typer.Option(None, "--feature", "-f"),
+    stage: bool = typer.Option(True, "--stage/--all", help="Current stage only (default)."),
+    max_workers: int = typer.Option(DEFAULT_MAX_WORKERS, "--max-workers"),
+    unattended: bool = typer.Option(False, "--unattended",
+        help="No session to occupy — never recommend interactive."),
+) -> None:
+    """Which executor should run each wave: swarm, implement, or interactive.
+
+    Deterministic rules, each stating its reason, calibrated from THIS project's observed
+    task durations rather than a hardcoded constant. Nothing here calls a model.
+    """
+    from dkify.config import execution_mode
+    from dkify.pipeline.advise import advise_waves, observed_rates
+
+    root = _root()
+    name = _feature(root, feature)
+    try:
+        waves = plan_waves(root, feature=name, max_workers=max_workers, stage_scoped=stage)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    if not waves:
+        console.print("[dim]No pending waves.[/dim]")
+        return
+
+    rates = observed_rates(root)
+    mode = execution_mode(root)
+    advice = advise_waves(waves, rates=rates, mode=mode,
+                          max_workers=max_workers, unattended=unattended)
+
+    table = Table(show_header=True, header_style="bold")
+    table.add_column("wave", justify="right")
+    table.add_column("n", justify="right")
+    table.add_column("run with")
+    table.add_column("est")
+    table.add_column("because")
+    colour = {"swarm": "cyan", "interactive": "green", "implement": "yellow"}
+    for a in advice:
+        table.add_row(str(a.wave), str(len(a.tasks)),
+                      f"[{colour[a.executor]}]{a.executor}[/{colour[a.executor]}]",
+                      f"{a.est_seconds / 60:.0f}m" if a.est_seconds else "—",
+                      a.reason)
+    console.print(table)
+    total = sum(a.est_seconds or 0 for a in advice)
+    console.print(f"  mode: [bold]{mode}[/bold] · rates: {rates.source()}")
+    console.print(f"  estimated total: [bold]{total / 60:.0f} min[/bold] across {len(advice)} wave(s)")
+    console.print(f"\n  Next: [bold]{advice[0].command}[/bold]")

@@ -45,6 +45,15 @@ from typing import Any
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gitops
 
+def _parse_stamp(value: str):
+    """isoformat back to a datetime; the ledger stores datetimes, the snapshot stores text."""
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return utc_now()
+
+
 def _stamp(value) -> str:
     """Ledger timestamps are datetimes; the snapshot is JSON. Normalise on the way out."""
     return value.isoformat() if hasattr(value, "isoformat") else str(value)
@@ -205,10 +214,15 @@ def verify_task(project_root: Path, *, run_id: str,
         # and the transport belongs in `result` where it is descriptive rather than in the
         # field that decides.
         payload = {"note": note} if note else {}
+        # started_at is when `begin` OPENED the task, not when `verify` reached here. Stamping
+        # both ends at verify time recorded every interactive task as taking 0 seconds, which
+        # is not merely untidy: `dkify execute advise` reads these durations to decide between
+        # swarm and implement, and a transport that always reports instant would win every
+        # comparison it should sometimes lose.
         run = Run(
             run_id=child_id, command=command, kind="task",
             parent_run_id=kwargs.get("parent_run_id"), agent=agent,
-            started_at=utc_now(), ended_at=utc_now(), outcome="done",
+            started_at=_parse_stamp(state["opened_at"]), ended_at=utc_now(), outcome="done",
             result={"transport": "interactive", "note": summary,
                     "artifacts": list(artifacts or []), "payload": payload},
         )

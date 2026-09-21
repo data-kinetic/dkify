@@ -2006,3 +2006,79 @@ def test_interactive_verify_intent_needs_evidence(project):
     outcome = verify_task(project, run_id=opened.run_id,
                           artifacts=["notes/finding.md"], note="established the fact")
     assert outcome.status == "done", outcome.detail
+
+
+# ---------- executor advice ----------
+
+def test_advice_refuses_swarm_for_a_one_task_wave():
+    """A worktree, a branch and a merge commit to run one task is overhead with no upside."""
+    from dkify.pipeline.advise import advise_waves
+    a = advise_waves([["T045"]])[0]
+    assert a.executor == "implement"
+    assert "one task" in a.reason
+
+
+def test_advice_picks_swarm_for_a_wide_independent_wave():
+    from dkify.pipeline.advise import advise_waves, Rates
+    a = advise_waves([["T014", "T016", "T017", "T032"]], rates=Rates())[0]
+    assert a.executor == "swarm"
+    assert "4 independent tasks" in a.reason
+
+
+def test_advice_prefers_interactive_when_the_measured_rates_say_so():
+    """The crossover is measured, not asserted: 4 x 60s serial beats one 420s swarm round."""
+    from dkify.pipeline.advise import advise_waves, Rates
+    rates = Rates(headless_s=420, interactive_s=60, headless_n=5, interactive_n=5)
+    a = advise_waves([["T1", "T2", "T3", "T4"]], rates=rates, mode="interactive")[0]
+    assert a.executor == "interactive"
+    # ...and flips back when the tasks are heavy enough that parallelism wins
+    rates.interactive_s = 200
+    b = advise_waves([["T1", "T2", "T3", "T4"]], rates=rates, mode="interactive")[0]
+    assert b.executor == "swarm"
+
+
+def test_advice_never_picks_interactive_when_unattended():
+    """Interactive occupies the calling session; an unattended run cannot use it at all."""
+    from dkify.pipeline.advise import advise_waves, Rates
+    rates = Rates(headless_s=420, interactive_s=10, headless_n=5, interactive_n=5)
+    a = advise_waves([["T1", "T2"]], rates=rates, mode="interactive", unattended=True)[0]
+    assert a.executor == "swarm"
+    assert "unattended" in a.reason
+
+
+def test_advice_costs_a_wave_by_its_slowest_member_not_the_sum():
+    """Integration waits for the whole wave, so 4 tasks in 4 lanes cost ONE round, not four."""
+    from dkify.pipeline.advise import advise_waves, Rates
+    rates = Rates(headless_s=100, interactive_n=0, headless_n=5)
+    one_round = advise_waves([["A", "B", "C", "D"]], rates=rates, max_workers=4)[0]
+    two_rounds = advise_waves([["A", "B", "C", "D", "E"]], rates=rates, max_workers=4)[0]
+    assert one_round.est_seconds == 100
+    assert two_rounds.est_seconds == 200
+
+
+def test_measured_rates_ignore_zero_length_spans(project):
+    """A zero span is a clock artefact. Counting it drags a median toward instant and makes
+    that transport win every comparison it should sometimes lose — which is exactly what a
+    bug in the interactive ledger stamp did before it was caught."""
+    from dkify.ledger import Ledger, Run, make_run_id, utc_now
+    from dkify.pipeline.advise import observed_rates
+    ledger = Ledger(project)
+    now = utc_now()
+    for _ in range(4):
+        rid = make_run_id("dk-implement", "claude")
+        ledger.save(Run(run_id=rid, command="dk-implement", kind="task", feature="001-x",
+                        started_at=now, ended_at=now, outcome="done",
+                        result={"transport": "interactive"}))
+    rates = observed_rates(project)
+    assert rates.interactive_n == 0, "zero-length spans were counted"
+
+
+def test_advice_does_not_call_a_default_measured():
+    """Borrowed authority stops people checking. A default must say it is assumed."""
+    from dkify.pipeline.advise import advise_waves, Rates
+    a = advise_waves([["T1", "T2"]], rates=Rates(), mode="interactive")[0]
+    assert "measured" not in a.reason, a.reason
+    assert "assumed" in a.reason
+    b = advise_waves([["T1", "T2"]], mode="interactive",
+                     rates=Rates(interactive_s=30, interactive_n=9, headless_n=9))[0]
+    assert "measured 30s" in b.reason
