@@ -116,10 +116,25 @@ The only transport that works in an ARC pod, for a non-Claude agent, or unattend
 subprocess is the thing being removed, not the verification. Per task:
 
 ```bash
-dkify implement begin --task T012        # snapshot + open the ledger run; prints <run_id>
+dkify implement next        # opens the next pending task in the current stage
 #   ... write the code yourself, HERE, and leave it UNCOMMITTED ...
-dkify implement verify --run <run_id>    # gates -> commit-on-green | rollback-on-red
+dkify implement verify      # gates -> commit-on-green | rollback-on-red
 ```
+
+Neither needs an id: `next` picks the task, `verify` resolves the one open run. Name them
+explicitly with `--task` / `--run` only when you mean a specific one.
+
+`next` refuses to open a second task while one is open — two open snapshots mean two
+pre-states and no way to tell which one a rollback should restore. If a run will never be
+verified (you changed your mind, the session died, `begin` was called twice and the first id
+was lost), close it with:
+
+```bash
+dkify implement abandon     # leaves the working tree ALONE — inspect or discard it yourself
+```
+
+`implement run` is the HEADLESS transport and refuses in interactive mode, naming these
+instead. `--headless` forces it, for an unattended batch or a non-Claude agent.
 
 For a wave the graph proved independent, open each task, dispatch your own parallel
 subagents to do the work, then verify each one. The worktree isolation `/dk-swarm` provides
