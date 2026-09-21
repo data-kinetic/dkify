@@ -32,6 +32,7 @@ from pathlib import Path
 DEFAULT_HEADLESS_S = 420.0
 DEFAULT_INTERACTIVE_S = 90.0
 MIN_SAMPLES = 3
+RECENT_RUNS = 50
 
 
 @dataclass
@@ -80,21 +81,37 @@ def observed_rates(project_root: Path) -> Rates:
 
     buckets: dict[str, list[float]] = {"headless": [], "interactive": []}
     try:
-        rows = Ledger(Path(project_root)).index()
+        ledger = Ledger(Path(project_root))
+        index = ledger.index()
     except Exception:
         # Advice must never be the thing that breaks a run. No ledger, no measurement.
         return Rates()
-    for row in rows:
-        if row.get("command") not in ("dk-implement", "dk.implement"):
+
+    # `index()` returns a SUMMARY row — run_id, command, outcome, ts — and no timestamps or
+    # payload. Reading durations off it skipped every row for a missing `started_at` and
+    # reported "no ledger history yet" while sitting on a dozen usable runs. The full record
+    # needs `load()`, so take the most recent candidates and load those.
+    #
+    # Bounded on purpose: a long-lived project has thousands of runs and advice is not worth a
+    # full-table walk. Recent runs are also the better estimator — task size drifts as a
+    # feature moves from fixtures to services, and a six-month-old median describes work that
+    # is no longer representative.
+    candidates = [r for r in index
+                  if r.get("command") in ("dk-implement", "dk.implement")
+                  and r.get("outcome") == "done"][-RECENT_RUNS:]
+    for summary in candidates:
+        try:
+            row = ledger.load(summary["run_id"]) or {}
+        except Exception:
             continue
-        if row.get("outcome") != "done" or not row.get("started_at") or not row.get("ended_at"):
+        if not row.get("started_at") or not row.get("ended_at"):
             continue
         seconds = _span(row["started_at"], row["ended_at"])
         # A zero-length span is a clock artefact, not a task that took no time. Counting it
         # would drag a median toward instant and make that transport always look cheapest.
         if seconds is None or seconds <= 0:
             continue
-        transport = ((row.get("payload") or {}).get("result") or {}).get("transport")
+        transport = ((row.get("result") or {}) or {}).get("transport")
         buckets["interactive" if transport == "interactive" else "headless"].append(seconds)
 
     rates = Rates()

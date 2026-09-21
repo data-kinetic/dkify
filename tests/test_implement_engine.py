@@ -2082,3 +2082,20 @@ def test_advice_does_not_call_a_default_measured():
     b = advise_waves([["T1", "T2"]], mode="interactive",
                      rates=Rates(interactive_s=30, interactive_n=9, headless_n=9))[0]
     assert "measured 30s" in b.reason
+
+
+def test_observed_rates_reads_full_records_not_the_index_summary(project):
+    """`index()` carries no timestamps. Reading durations off it silently measures nothing."""
+    from dkify.ledger import Ledger, Run, make_run_id, utc_now
+    from dkify.pipeline.advise import observed_rates
+    from datetime import timedelta
+    ledger = Ledger(project)
+    start = utc_now()
+    for i in range(4):
+        ledger.save(Run(run_id=make_run_id("dk-implement", "claude"), command="dk-implement",
+                        kind="task", feature="001-x", outcome="done",
+                        started_at=start, ended_at=start + timedelta(seconds=30),
+                        result={"transport": "interactive"}))
+    rates = observed_rates(project)
+    assert rates.interactive_n == 4, "full records were not loaded"
+    assert rates.interactive_s == 30
