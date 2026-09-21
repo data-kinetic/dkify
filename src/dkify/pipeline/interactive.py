@@ -312,3 +312,35 @@ def next_pending(project_root: Path, feature: str, *, stage_scoped: bool = True)
             if scoped:
                 return scoped[0]
     return pending[0]
+
+
+def abandon_task(project_root: Path, run_id: str, *, reason: str | None = None) -> dict:
+    """Close an open interactive run WITHOUT gating it, and discard its snapshot.
+
+    `begin` opens a run; only `verify` closes one. So a begin that is never followed by a
+    verify — the caller changed their mind, the session died, or `begin` was simply called
+    twice and the first id lost — leaves a run `running` forever. `next` then refuses to open
+    anything, and there is no verb that can clear it. That is a deadlock reachable by a typo.
+
+    This does NOT touch the working tree. Whatever the caller wrote stays exactly where it is:
+    deciding it is rubbish is a separate judgement from deciding the run is over, and this
+    command is not entitled to make it.
+    """
+    from dkify.ledger import Ledger
+
+    root = Path(project_root)
+    state = load_snapshot(root, run_id)
+    ledger = Ledger(root)
+    record = ledger.load(run_id) or {}
+    ledger.save(Run(
+        run_id=run_id, command="dk-implement", kind="task",
+        agent=state.get("agent") or "claude", feature=state.get("feature"),
+        task_id=state.get("task_id"), parent_run_id=state.get("parent_run_id"),
+        started_at=_parse_stamp(state["opened_at"]), ended_at=utc_now(),
+        outcome="abandoned",
+        error=reason or "abandoned by the operator; the working tree was left untouched",
+        result={**(record.get("result") or {}), "transport": "interactive",
+                "abandoned": True},
+    ))
+    snapshot_path(root, run_id).unlink(missing_ok=True)
+    return state

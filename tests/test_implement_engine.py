@@ -2145,3 +2145,41 @@ def test_next_refuses_to_open_a_second_task_while_one_is_open(project):
     result = runner.invoke(app, ["implement", "next"], terminal_width=160)
     assert result.exit_code == 1
     assert "already open" in result.stdout
+
+
+def test_abandon_closes_a_run_that_will_never_be_verified(project):
+    """`begin` opens; only `verify` closes. A begin called twice — or a session that died —
+    otherwise leaves a run `running` forever and `next` refuses to open anything. That is a
+    deadlock reachable by a typo, and it happened on a real feature."""
+    from dkify.pipeline.interactive import begin_task, open_runs, abandon_task
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src/a.txt").write_text("half-finished")
+    assert len(open_runs(project)) == 1
+
+    abandon_task(project, opened.run_id, reason="changed my mind")
+    assert open_runs(project) == []
+    assert Ledger(project).load(opened.run_id)["outcome"] == "abandoned"
+    # the tree is NOT touched: deciding the run is over is a different judgement from
+    # deciding the work is rubbish
+    assert (project / "src/a.txt").read_text() == "half-finished"
+    # ...and `next` works again
+    assert runner.invoke(app, ["implement", "next"], terminal_width=160).exit_code == 0
+
+
+def test_verify_on_a_completed_task_explains_itself(project):
+    """It used to raise an unhandled RefinementRequired traceback, which said nothing about
+    what to do next."""
+    from dkify.pipeline.interactive import begin_task
+    _gates_committed(project, "true")
+    stale = begin_task(project, feature="001-x", task_id="T001")
+    # complete T001 through a different run, as an abandoned begin leaves behind
+    second = begin_task(project, feature="001-x", task_id="T001")
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src/a.txt").write_text("work")
+    runner.invoke(app, ["implement", "verify", "--run", second.run_id], terminal_width=160)
+
+    result = runner.invoke(app, ["implement", "verify", "--run", stale.run_id], terminal_width=160)
+    assert result.exit_code == 1
+    assert "Traceback" not in result.stdout
+    assert "abandon" in result.stdout

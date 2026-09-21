@@ -384,6 +384,7 @@ def cmd_verify(
     same commit trailer, same ledger row, same tasks.md tick.
     """
     from dkify.pipeline.interactive import verify_task, InteractiveError
+    from dkify.pipeline.refinement import RefinementRequired
 
     root = _root()
     if not run:
@@ -407,6 +408,13 @@ def cmd_verify(
                               allow_self_review=allow_self_review, no_review=no_review)
     except InteractiveError as exc:
         console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    except RefinementRequired as exc:
+        # Reached when the task is no longer a pending row — usually because it already
+        # completed under a different run, which is exactly the shape an abandoned `begin`
+        # leaves behind. A traceback here told the operator nothing and offered no way out.
+        console.print(f"[red]{exc}[/red]")
+        console.print(f"  If this run was abandoned: [bold]dkify implement abandon --run {run}[/bold]")
         raise typer.Exit(1)
     colour = {"done": "green", "deferred": "yellow"}.get(outcome.status, "red")
     console.print(f"[{colour}]{outcome.status}[/{colour}] {outcome.task_id}"
@@ -508,3 +516,37 @@ def cmd_next(
     console.print(f"  {opened.description}")
     console.print("\n  Do the work now, in this session, and leave it UNCOMMITTED.")
     console.print("  Then: [bold]dkify implement verify[/bold]")
+
+
+@implement_app.command("abandon")
+def cmd_abandon(
+    run: str = typer.Option(None, "--run", help="Run id. Omit to abandon the one open run."),
+    reason: str = typer.Option(None, "--reason"),
+) -> None:
+    """Close an open interactive run without gating it. Leaves the working tree alone.
+
+    For a `begin` that will never be verified — the caller changed their mind, the session
+    died, or begin was called twice and the first id was lost. Without this, that run stays
+    `running` forever and `implement next` refuses to open anything.
+    """
+    from dkify.pipeline.interactive import abandon_task, open_runs, InteractiveError
+
+    root = _root()
+    if not run:
+        candidates = open_runs(root)
+        if not candidates:
+            console.print("[dim]No open interactive run.[/dim]")
+            return
+        if len(candidates) > 1:
+            console.print("[red]more than one open run; name it with --run:[/red]")
+            for state in candidates:
+                console.print(f"  {state['task_id']}  {state['run_id']}")
+            raise typer.Exit(1)
+        run = candidates[0]["run_id"]
+    try:
+        state = abandon_task(root, run, reason=reason)
+    except InteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[yellow]abandoned[/yellow] {state['task_id']}  ({run})")
+    console.print("  The working tree was not touched — inspect or discard it yourself.")
