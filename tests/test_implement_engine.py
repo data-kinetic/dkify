@@ -9,6 +9,7 @@ Meanwhile the distributor had exactly the right cycle — pre-sha, gates, commit
 rollback on red — and it was off by default and reachable only from another command.
 """
 
+import json
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -1869,3 +1870,107 @@ def test_swarm_runs_an_independent_wave_in_parallel(project):
         f"wave ran serially (peak in-flight = {probe.peak}); the graph proved these four "
         "tasks independent and --max-workers was 4"
     )
+
+
+# ---------- interactive execution mode ----------
+
+def _open_and_work(project, task_id, writes: dict[str, str]):
+    """begin -> caller writes -> verify, the two-phase interactive contract."""
+    from dkify.pipeline.interactive import begin_task, verify_task
+    opened = begin_task(project, feature="001-x", task_id=task_id)
+    for rel, content in writes.items():
+        p = project / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content)
+    return opened, verify_task(project, run_id=opened.run_id)
+
+
+def test_interactive_green_commits_ticks_and_records(project):
+    """From the snapshot onwards this IS the headless path, so it must land identically."""
+    _gates_committed(project, "true")
+    opened, outcome = _open_and_work(project, "T001", {"src/a.txt": "work"})
+    assert outcome.status == "done"
+    assert outcome.commit_sha
+    assert (project / "src/a.txt").read_text() == "work"
+    tasks = (project / ".dk/specs/001-x/tasks.md").read_text()
+    assert "- [x] T001" in tasks
+    record = Ledger(project).load(opened.run_id)
+    assert record["outcome"] == "done"
+    assert record["result"]["transport"] == "interactive"
+
+
+def test_interactive_red_rolls_the_work_back(project):
+    """THE test for the two-phase design.
+
+    A null invoker that let the caller write first, then captured pre-state, would classify
+    the task's own output as pre-existing — protected from the scoped rollback — and leave a
+    failed gate reporting red with the work still on disk. `begin` takes the snapshot before
+    the caller writes, so the rollback can see the difference.
+    """
+    _gates_committed(project, "false")
+    opened, outcome = _open_and_work(project, "T001", {"src/a.txt": "should not survive"})
+    assert outcome.status != "done"
+    assert not (project / "src/a.txt").exists(), "failed gate left the work in the tree"
+    tasks = (project / ".dk/specs/001-x/tasks.md").read_text()
+    assert "- [x] T001" not in tasks, "a failed task must not be ticked"
+
+
+def test_interactive_rollback_spares_preexisting_untracked(project):
+    """The 8.6GB-corpus guard, still intact through the injected snapshot."""
+    junk = project / "unrelated" / "big.bin"
+    junk.parent.mkdir(parents=True, exist_ok=True)
+    junk.write_text("a year of sitting there")
+    _gates_committed(project, "false")
+    _open_and_work(project, "T001", {"src/a.txt": "no"})
+    assert junk.exists(), "rollback deleted a file that predated the task"
+    assert junk.read_text() == "a year of sitting there"
+
+
+def test_interactive_refuses_a_task_outside_the_verified_sequence(project):
+    from dkify.pipeline.interactive import begin_task, InteractiveError
+    with pytest.raises(InteractiveError, match="not a pending row"):
+        begin_task(project, feature="001-x", task_id="T999")
+
+
+def test_verify_without_begin_says_so(project):
+    from dkify.pipeline.interactive import verify_task, InteractiveError
+    with pytest.raises(InteractiveError, match="no interactive snapshot"):
+        verify_task(project, run_id="dk-implement-never-opened")
+
+
+def test_interactive_writes_a_readable_run_log_beside_the_spec(project):
+    """sqlite stays authoritative; the jsonl is what a human and a PR can actually read."""
+    from dkify.pipeline.interactive import runs_log
+    _gates_committed(project, "true")
+    opened, outcome = _open_and_work(project, "T001", {"src/a.txt": "work"})
+    log = runs_log(project, "001-x")
+    assert log.is_file(), "no runs.jsonl beside the spec"
+    lines = [json.loads(l) for l in log.read_text().splitlines() if l.strip()]
+    assert len(lines) == 1
+    rec = lines[0]
+    assert rec["task_id"] == "T001"
+    assert rec["outcome"] == "done"
+    assert rec["transport"] == "interactive"
+    assert rec["commit"] == outcome.commit_sha
+    assert rec["run_id"] == opened.run_id
+
+
+def test_interactive_run_log_is_append_only(project):
+    """A second task appends; it does not rewrite what the first one recorded."""
+    from dkify.pipeline.interactive import runs_log
+    _gates_committed(project, "true")
+    _open_and_work(project, "T001", {"src/a.txt": "one"})
+    _open_and_work(project, "T002", {"src/b.txt": "two"})
+    lines = [json.loads(l) for l in runs_log(project, "001-x").read_text().splitlines() if l.strip()]
+    assert [r["task_id"] for r in lines] == ["T001", "T002"]
+
+
+def test_interactive_run_log_records_a_failure_too(project):
+    """A rolled-back task must leave a trace; a log that only shows successes is a lie."""
+    from dkify.pipeline.interactive import runs_log
+    _gates_committed(project, "false")
+    _open_and_work(project, "T001", {"src/a.txt": "no"})
+    lines = [json.loads(l) for l in runs_log(project, "001-x").read_text().splitlines() if l.strip()]
+    assert len(lines) == 1
+    assert lines[0]["outcome"] != "done"
+    assert lines[0]["commit"] is None

@@ -94,6 +94,49 @@ dkify implement status                   # what is pending, and recent attempts
 Gates come from `.dk/gates.yaml`. A project with no gates is told so — tasks will be
 committed unverified, which is worth knowing before it happens rather than after.
 
+## Interactive mode
+
+`.dk/config.yaml`:
+
+```yaml
+execution:
+  mode: interactive        # headless (default) | interactive
+```
+
+Check it before you dispatch anything:
+
+```bash
+dkify config get execution.mode
+```
+
+**`headless`** — unchanged. `dkify implement run` spawns the configured agent CLI per task.
+The only transport that works in an ARC pod, for a non-Claude agent, or unattended.
+
+**`interactive`** — YOU do the work, in this session, and dkify gates and records it. The
+subprocess is the thing being removed, not the verification. Per task:
+
+```bash
+dkify implement begin --task T012        # snapshot + open the ledger run; prints <run_id>
+#   ... write the code yourself, HERE, and leave it UNCOMMITTED ...
+dkify implement verify --run <run_id>    # gates -> commit-on-green | rollback-on-red
+```
+
+For a wave the graph proved independent, open each task, dispatch your own parallel
+subagents to do the work, then verify each one. The worktree isolation `/dk-swarm` provides
+is still required whenever two tasks touch one file — the graph says which.
+
+**`begin` must come first, and the reason is not ceremony.** It snapshots the tree *before
+you write anything*. `implement_task` protects pre-existing untracked files from the scoped
+rollback, because after the fact nothing distinguishes a file a task wrote from one that had
+sat there for a year. Work you did before calling dkify looks exactly like that — so a failed
+gate would report red and leave your work in the tree. Snapshot first, and rollback can tell
+the difference.
+
+Every guarantee is the headless one: same gates, same rollback limits, same commit trailer,
+same tasks.md tick, same ledger row. Interactive additionally appends one JSON line per
+finished task to `.dk/specs/<feature>/runs.jsonl`, so the record of what ran sits beside the
+spec, in git, where it diffs and shows up in a PR — rather than only inside sqlite.
+
 ## Rules
 
 - **One task per run.** The gates, the commit and the ledger record are all scoped to it.

@@ -147,6 +147,37 @@ def resolve_profile(config: dict) -> tuple[str, dict]:
     return str(config["profile"]), (config.get("profile_overrides") or {})
 
 
+def execution_mode(project_root_or_config) -> str:
+    """Which transport a phase runs on. `headless` unless the project opts in.
+
+    `headless` spawns the configured agent CLI per phase or per task — the only transport
+    that works in an ARC pod, for a non-Claude agent, or unattended, where a process that
+    outlives the caller is the point.
+
+    `interactive` runs the phase body in the CALLING agent's own session. It exists because
+    a subprocess starts cold: it re-reads artifacts the caller already holds, cannot share
+    the caller's prompt cache, and has no lifecycle the caller can observe. Measured on a
+    96-task feature, `/dk-stage` — the one phase that was already a pure in-session skill —
+    cost seconds where comparable phases spawning `claude -p` cost 17 minutes.
+
+    Defaulting to `headless` is deliberate and is not a hedge: it is the only value that is
+    correct everywhere. A project that never sets the key behaves exactly as it does today.
+
+    Reads through the lenient `read_config`, not the strict `load`: this runs on every
+    dispatch, and a typo in one key should not make the project unrunnable. The typed
+    declaration in `registry.CONFIG_SCHEMA` is what makes `dkify config validate` and
+    `doctor` REPORT the typo; this function only declines to die on it.
+    """
+    from dkify.config.registry import EXECUTION_MODES
+
+    config = (project_root_or_config if isinstance(project_root_or_config, dict)
+              else read_config(project_root_or_config))
+    block = config.get("execution")
+    mode = (block or {}).get("mode") if isinstance(block, dict) else None
+    mode = str(mode or "headless").strip().lower()
+    return mode if mode in EXECUTION_MODES else "headless"
+
+
 # ---------- the registry (FR-001..FR-006) ----------
 #
 # Re-exported here so `dkify.config` is one import for both the legacy readers
@@ -191,6 +222,7 @@ __all__ = [
     "default_telemetry_block",
     "default_store_block",
     "resolve_profile",
+    "execution_mode",
     # the typed layer
     "PRECEDENCE",
     "REGISTRY",

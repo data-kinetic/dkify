@@ -317,3 +317,63 @@ def cmd_swarm(
         console.print("[yellow]Some tasks did not merge; retained worktrees are listed above.[/yellow]")
         raise typer.Exit(1)
     console.print()
+
+
+@implement_app.command("begin")
+def cmd_begin(
+    task: str = typer.Option(..., "--task", "-t", help="The task id to open."),
+    feature: str = typer.Option(None, "--feature", "-f"),
+    agent: str = typer.Option("claude", "--agent"),
+    parent_run_id: str = typer.Option(None, "--parent-run-id"),
+) -> None:
+    """Open a task for INTERACTIVE execution: snapshot the tree, then hand it to the caller.
+
+    Call this BEFORE writing anything. The snapshot is what makes a failed gate able to roll
+    the work back — see `dkify.pipeline.interactive` for why doing it afterwards cannot work.
+    """
+    from dkify.pipeline.interactive import begin_task, InteractiveError
+
+    root = _root()
+    feature = _feature(root, feature)
+    try:
+        opened = begin_task(root, feature=feature, task_id=task, agent=agent,
+                            parent_run_id=parent_run_id)
+    except InteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]opened[/green] {opened.task_id}  run [cyan]{opened.run_id}[/cyan]")
+    console.print(f"  {opened.description}")
+    console.print(
+        f"\n  Do the work now, in this session, and leave it UNCOMMITTED.\n"
+        f"  Then: [bold]dkify implement verify --run {opened.run_id}[/bold]"
+    )
+
+
+@implement_app.command("verify")
+def cmd_verify(
+    run: str = typer.Option(..., "--run", help="The run id `implement begin` printed."),
+    reviewer: str = typer.Option(None, "--reviewer"),
+    allow_self_review: bool = typer.Option(False, "--allow-self-review"),
+    no_review: bool = typer.Option(False, "--no-review"),
+) -> None:
+    """Gate the work the caller just did, then commit it or roll it back.
+
+    This is the headless path from the snapshot onwards: same gates, same rollback limits,
+    same commit trailer, same ledger row, same tasks.md tick.
+    """
+    from dkify.pipeline.interactive import verify_task, InteractiveError
+
+    root = _root()
+    try:
+        outcome = verify_task(root, run_id=run, reviewer=reviewer,
+                              allow_self_review=allow_self_review, no_review=no_review)
+    except InteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    colour = {"done": "green", "deferred": "yellow"}.get(outcome.status, "red")
+    console.print(f"[{colour}]{outcome.status}[/{colour}] {outcome.task_id}"
+                  + (f"  {outcome.commit_sha[:9]}" if outcome.commit_sha else ""))
+    if outcome.detail:
+        console.print(f"  {outcome.detail}")
+    if outcome.status != "done":
+        raise typer.Exit(1)
