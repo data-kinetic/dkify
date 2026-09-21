@@ -161,11 +161,20 @@ def append_run_record(project_root: Path, feature: str, record: dict) -> Path:
     return path
 
 
-def verify_task(project_root: Path, *, run_id: str, **overrides):
+def verify_task(project_root: Path, *, run_id: str,
+                artifacts: list[str] | None = None,
+                note: str | None = None, **overrides):
     """Gate, commit or roll back, tick, finalise — against the snapshot `begin` took.
 
     Returns the same `TaskOutcome` the headless path returns, because it IS the headless
     path from the snapshot onwards.
+
+    `artifacts` / `note` carry the caller's evidence. A task marked `[intent:verify]` produces
+    a FINDING rather than a change, so `implement_task` requires `result.artifacts` or
+    `result.payload` to be non-empty and rejects the task otherwise — a verify task that wrote
+    nothing it can point at has not verified anything. Headless gets this from the agent's own
+    result envelope; interactive has to be handed it, or every verify-intent task is rejected
+    no matter what the caller actually established.
     """
     from dkify.pipeline.implement import implement_task
 
@@ -180,7 +189,7 @@ def verify_task(project_root: Path, *, run_id: str, **overrides):
         expects instead of invoking anything.
         """
         from dkify.runtime.invoke import Completed  # local: keeps the import graph honest
-        from dkify.runtime.result import Result
+        from dkify.runtime.result import Artifact, Result
 
         # The SAME run id `begin` opened, not a fresh one. In headless mode the agent's run
         # IS the task's ledger row, so a new id here would finalise a second row and leave
@@ -188,12 +197,20 @@ def verify_task(project_root: Path, *, run_id: str, **overrides):
         # flight long after it committed. One interactive task, one row: opened `running`,
         # finalised `done`.
         child_id = state["run_id"]
+        summary = note or "work produced in the calling agent's session"
+        # EMPTY unless the caller supplied something. `implement_task` tests a verify task
+        # with `bool(artifacts) or bool(payload)`, so seeding this with a constant like
+        # {"transport": "interactive"} would make every [intent:verify] task pass while
+        # having established nothing — the caller's evidence never consulted. Vacuous-green,
+        # and the transport belongs in `result` where it is descriptive rather than in the
+        # field that decides.
+        payload = {"note": note} if note else {}
         run = Run(
             run_id=child_id, command=command, kind="task",
             parent_run_id=kwargs.get("parent_run_id"), agent=agent,
             started_at=utc_now(), ended_at=utc_now(), outcome="done",
-            result={"transport": "interactive",
-                    "note": "work produced in the calling agent's session"},
+            result={"transport": "interactive", "note": summary,
+                    "artifacts": list(artifacts or []), "payload": payload},
         )
         Ledger(Path(project_root)).save(run)
         # `argv` is empty and says so: nothing was executed. A fabricated command line here
@@ -201,7 +218,9 @@ def verify_task(project_root: Path, *, run_id: str, **overrides):
         return Completed(
             run=run,
             result=Result(run_id=child_id, command=command, ok=True, outcome="done",
-                          summary="work produced in the calling agent's session"),
+                          summary=summary,
+                          artifacts=[Artifact(path=a) for a in (artifacts or [])],
+                          payload=payload),
             argv=[],
         )
 

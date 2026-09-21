@@ -1974,3 +1974,35 @@ def test_interactive_run_log_records_a_failure_too(project):
     assert len(lines) == 1
     assert lines[0]["outcome"] != "done"
     assert lines[0]["commit"] is None
+
+
+VERIFY_TASKS = """## Phase 1 — Setup
+
+- [ ] T001 [intent:verify] Establish a fact — `notes/finding.md`
+"""
+
+
+def test_interactive_verify_intent_needs_evidence(project):
+    """A verify task produces a FINDING, not a change, so the engine demands evidence.
+
+    Headless reads it from the agent's result envelope. Interactive has to be handed it —
+    without this, every `[intent:verify]` task is rejected no matter what the caller
+    actually established, which is what happened on the first real one (T011).
+    """
+    from dkify.pipeline.interactive import begin_task, verify_task
+    (project / ".dk/specs/001-x/tasks.md").write_text(VERIFY_TASKS)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    _gates_committed(project, "true")
+
+    # no evidence -> rejected
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    (project / "notes").mkdir(parents=True, exist_ok=True)
+    (project / "notes/finding.md").write_text("what I found")
+    assert verify_task(project, run_id=opened.run_id).status == "rejected"
+
+    # same work, evidence supplied -> done
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    outcome = verify_task(project, run_id=opened.run_id,
+                          artifacts=["notes/finding.md"], note="established the fact")
+    assert outcome.status == "done", outcome.detail

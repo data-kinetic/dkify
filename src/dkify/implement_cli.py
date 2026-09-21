@@ -352,6 +352,9 @@ def cmd_begin(
 @implement_app.command("verify")
 def cmd_verify(
     run: str = typer.Option(..., "--run", help="The run id `implement begin` printed."),
+    artifact: list[str] = typer.Option(None, "--artifact", "-a",
+        help="Evidence path. Repeatable. REQUIRED for an [intent:verify] task."),
+    note: str = typer.Option(None, "--note", help="One line: what this task established."),
     reviewer: str = typer.Option(None, "--reviewer"),
     allow_self_review: bool = typer.Option(False, "--allow-self-review"),
     no_review: bool = typer.Option(False, "--no-review"),
@@ -365,7 +368,8 @@ def cmd_verify(
 
     root = _root()
     try:
-        outcome = verify_task(root, run_id=run, reviewer=reviewer,
+        outcome = verify_task(root, run_id=run,
+                              artifacts=list(artifact or []), note=note, reviewer=reviewer,
                               allow_self_review=allow_self_review, no_review=no_review)
     except InteractiveError as exc:
         console.print(f"[red]{exc}[/red]")
