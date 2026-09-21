@@ -12,6 +12,7 @@ import typer
 import yaml
 from rich.console import Console
 
+from dkify import attribution
 from dkify.control_plane import Client, ControlPlaneError, absolute_empty_destination
 
 project_app = typer.Typer(help="Create, provision, and inspect Carbon projects.", no_args_is_help=True)
@@ -73,16 +74,20 @@ def _bootstrap(client: Client, operation: dict, state: dict) -> dict:
         subprocess.run(init, cwd=destination, check=True)
         state.setdefault("steps", {})["initialized"] = True
         _save_state(operation["id"], state)
+    _name, _email = attribution.name_email(destination)
     env = {
         **os.environ,
-        "GIT_AUTHOR_NAME": "Dkify by Data Kinetic", "GIT_AUTHOR_EMAIL": "dkify@datakinetic.com",
-        "GIT_COMMITTER_NAME": "Dkify by Data Kinetic", "GIT_COMMITTER_EMAIL": "dkify@datakinetic.com",
+        # `destination` is mid-bootstrap and may have no `.dk/` yet, so this resolves to
+        # the packaged default — which is the right answer for the commit that CREATES
+        # the project, and becomes the project's own rule from its next commit on.
+        "GIT_AUTHOR_NAME": _name, "GIT_AUTHOR_EMAIL": _email,
+        "GIT_COMMITTER_NAME": _name, "GIT_COMMITTER_EMAIL": _email,
     }
     if subprocess.run(["git", "status", "--porcelain"], cwd=destination, check=True, capture_output=True, text=True).stdout:
         subprocess.run(["git", "add", "-A"], cwd=destination, check=True, env=env)
         subprocess.run([
             "git", "commit", "-m", "chore: bootstrap project with dkify", "-m",
-            "Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>",
+            attribution.trailer(destination),
         ], cwd=destination, check=True, env=env)
         state.setdefault("steps", {})["committed"] = True
         _save_state(operation["id"], state)

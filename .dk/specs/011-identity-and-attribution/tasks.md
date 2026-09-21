@@ -9,14 +9,14 @@
 
 ## Phase 2 — Collapse the literals
 
-- [ ] T210 `pipeline/implement.py:36,778,836`
-- [ ] T211 `pipeline/auto.py:217,234`
-- [ ] T212 `pipeline/swarm.py:126` — stop repeating the constant
-- [ ] T213 [P] `mesh/backends/git.py:28`, `mesh/backends/local.py:52`
-- [ ] T214 [P] `execution/worker.py:96,97,167,172`
-- [ ] T215 [P] `local_worker.py:160,161`
-- [ ] T216 [P] `project_cli.py:78,79,85`
-- [ ] T217 Test: no `"Dkify by Data Kinetic"` literal outside the packaged default
+- [x] T210 `pipeline/implement.py:36,778,836`
+- [x] T211 `pipeline/auto.py:217,234`
+- [x] T212 `pipeline/swarm.py:126` — stop repeating the constant
+- [x] T213 [P] `mesh/backends/git.py:28`, `mesh/backends/local.py:52`
+- [x] T214 [P] `execution/worker.py:96,97,167,172`
+- [x] T215 [P] `local_worker.py:160,161`
+- [x] T216 [P] `project_cli.py:78,79,85`
+- [x] T217 Test: no `"Dkify by Data Kinetic"` literal outside the packaged default
 
 ## Phase 3 — Reach every agent
 

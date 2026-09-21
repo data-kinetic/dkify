@@ -29,6 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from dkify import attribution
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gates as gates_mod
 from dkify.pipeline import gitops
@@ -123,7 +124,7 @@ def _tick_merged(root: Path, feature: str, task_id: str) -> None:
     gitops.commit(
         root,
         f"{task_id}: tick merged\n",
-        author="Dkify by Data Kinetic <dkify@datakinetic.com>",
+        author=attribution.identity(root),
         paths=[str(path)],
     )
 

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Callable, Literal
 
 
+from dkify import attribution
 from dkify.config import ConfigError, load as config_load
 from dkify.config.types import Context as ConfigContext
 from dkify.ledger import Ledger, Run, TokenUsage, make_run_id, utc_now
@@ -253,9 +254,6 @@ _PIPELINE_ARTIFACT_DIRS = (
     ".dk/packs/",
 )
 
-_ARTIFACT_COMMIT_AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
-
-
 def _commit_pipeline_artifacts(project_root: Path) -> None:
     """Commit untracked/changed pipeline artifacts after a phase completes.
 
@@ -269,9 +267,8 @@ def _commit_pipeline_artifacts(project_root: Path) -> None:
         gitops.commit(
             project_root,
             "dk-auto: checkpoint pipeline artifacts after phase\n\n"
-            "BUY THE TICKET. TAKE THE RIDE.\n\n"
-            f"Co-Authored-By: Dkify <dkify@datakinetic.com>",
-            author=_ARTIFACT_COMMIT_AUTHOR,
+            + attribution.trailer(project_root),
+            author=attribution.identity(project_root),
             paths=list(_PIPELINE_ARTIFACT_DIRS),
         )
     except Exception:

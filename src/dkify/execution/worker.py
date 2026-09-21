@@ -19,6 +19,7 @@ from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 
+from dkify import attribution
 from dkify.commands import canonical_name
 from dkify.execution.contract import identity, validate
 from dkify.ledger import Ledger, Run, utc_now
@@ -93,8 +94,10 @@ def prepare(request: dict, root: Path) -> None:
     finally:
         helper.unlink(missing_ok=True)
     git(root, "checkout", "--detach", request["sourceRevision"])
-    git(root, "config", "user.name", "Dkify by Data Kinetic")
-    git(root, "config", "user.email", "dkify@datakinetic.com")
+    # D302: a detached checkout needs its own committer identity, read from the source.
+    _name, _email = attribution.name_email(root)
+    git(root, "config", "user.name", _name)
+    git(root, "config", "user.email", _email)
 
 
 def publish_refinement(root: Path, request: dict, run: Run) -> None:
@@ -164,12 +167,15 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
     # --only excludes unrelated files the agent may have staged. Never sweep git add .
     git(root, "add", "--", *allowed)
     if git(root, "diff", "--cached", "--name-only", "--", *allowed):
-        message = f"{request['command']}: refine {feature}\n\nRun-Id: {request['runId']}\n\nBuy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>"
+        message = (
+            f"{request['command']}: refine {feature}\n\n"
+            f"Run-Id: {request['runId']}\n\n" + attribution.trailer(root)
+        )
         git(
             root,
             "commit",
             "--only",
-            "--author=Dkify by Data Kinetic <dkify@datakinetic.com>",
+            f"--author={attribution.identity(root)}",
             "-m",
             message,
             "--",

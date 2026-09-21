@@ -144,6 +144,23 @@ def trailer(project_root: Path | str = ".") -> str:
     return load(project_root).trailer
 
 
+def name_email(project_root: Path | str = ".") -> tuple[str, str]:
+    """`identity()` split for the two places git wants the halves separately.
+
+    `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL` and `git config user.name`/`user.email` take a
+    name and an address, not an RFC-5322 string. Splitting here rather than at each call
+    site means the parse exists once and every caller agrees about what `<>` means.
+
+    A value with no angle brackets is returned as a name with an empty address rather than
+    being rejected: `identity()` comes from a file a human edits, and a half-written
+    identity should degrade to something git can still be handed, not raise in the middle
+    of a commit.
+    """
+    value = identity(project_root)
+    match = re.fullmatch(r"\s*(?P<name>.*?)\s*<(?P<email>[^>]*)>\s*", value)
+    return (match.group("name"), match.group("email")) if match else (value.strip(), "")
+
+
 def banned_phrases(project_root: Path | str = ".") -> tuple[re.Pattern[str], ...]:
     """Compiled matchers, not strings — see `_compile` for why the case matters."""
     return tuple(_compile(p) for p in load(project_root).banned)
