@@ -27,6 +27,7 @@ from pathlib import Path
 
 import yaml
 
+from dkify import attribution
 from dkify.mesh.backends.base import (
     MeshConflict,
     MeshNotFound,
@@ -49,7 +50,13 @@ from dkify.mesh.records import (
     utc_now,
 )
 
-TRAILER = "Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>"
+#: The PACKAGED default, deliberately, not the project's override. A mesh record is a
+#: CROSS-PROJECT artifact: the directory is shared, other projects read it, and
+#: `_split` strips this trailer by text when a record round-trips. A per-project
+#: override would leak one project's attribution into a shared directory and would
+#: stop older records round-tripping. It carries the tool's identity, not a
+#: project's — and it is still the single source (011 D303), just the stable end.
+TRAILER = attribution.DEFAULT_TRAILER
 
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\s*\n", re.S)
 #: The legacy shape. Read, never written.

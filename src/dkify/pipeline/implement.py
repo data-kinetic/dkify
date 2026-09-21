@@ -28,12 +28,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from dkify import attribution
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gates as gates_mod
 from dkify.pipeline import gitops
 
-#: Attribution, per `.dk/memory/principles.md` rule 6.
-COMMIT_AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
 
 #: Pipeline state that MUST survive a task's rollback. These dirs hold untracked artifacts
 #: a prior pipeline phase wrote and did not commit (specs, graph, memory, plans, bugs); a
@@ -513,7 +512,7 @@ def implement_task(
                 sha = gitops.commit(
                     root,
                     f"{task_id}: {subject} (deferred)\n\nRun-Id: {run.run_id}\n",
-                    author=COMMIT_AUTHOR,
+                    author=attribution.identity(root),
                     paths=real,
                 )
             except gitops.GitError as exc:
@@ -664,7 +663,7 @@ def implement_task(
             sha = gitops.commit(
                 root,
                 f"{task_id}: {subject}\n\nRun-Id: {run.run_id}\n",
-                author=COMMIT_AUTHOR,
+                author=attribution.identity(root),
                 paths=[r for r in gitops.changed_files(root, pre_sha) if r not in excluded],
             )
         except gitops.GitError as exc:
@@ -790,9 +789,8 @@ def implement_feature(
         gitops.commit(
             root,
             f"dkify: checkpoint {feature} before implementation\n\n"
-            f"Run-Id: {parent_id}\n\nBuy the ticket. Take the ride.\n\n"
-            "Co-Authored-By: Dkify <dkify@datakinetic.com>",
-            author=COMMIT_AUTHOR,
+            f"Run-Id: {parent_id}\n\n" + attribution.trailer(root),
+            author=attribution.identity(root),
             paths=dirty,
         )
 
@@ -848,9 +846,8 @@ def implement_feature(
                         gitops.commit(
                             root,
                             f"dkify: record {feature}/{task_id} {outcome.status}\n\n"
-                            f"Run-Id: {outcome.run_id}\n\nBuy the ticket. Take the ride.\n\n"
-                            "Co-Authored-By: Dkify <dkify@datakinetic.com>",
-                            author=COMMIT_AUTHOR,
+                            f"Run-Id: {outcome.run_id}\n\n" + attribution.trailer(root),
+                            author=attribution.identity(root),
                             paths=[memory_path],
                         )
             if outcome.status == "done" and outcome.commit_sha:

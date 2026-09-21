@@ -22,10 +22,12 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from dkify import attribution
 from dkify.mesh.backends.base import MeshConflict, MeshUnavailable, SyncReport
 from dkify.mesh.backends.local import LocalBackend
 
-AUTHOR = "Dkify by Data Kinetic <dkify@datakinetic.com>"
+#: Packaged default, for the same reason `local.TRAILER` is — the mesh repo is shared.
+AUTHOR = attribution.DEFAULT_IDENTITY
 
 #: Never let git open a credential prompt. A sync in a SessionStart hook that blocks on
 #: a password prompt hangs the agent's startup with no visible cause.

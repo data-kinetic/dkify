@@ -98,18 +98,35 @@ def test_an_unreadable_file_is_not_a_crash(tmp_path):
 # ---------- T202: the default reproduces what it replaces ----------
 
 
-def test_the_packaged_default_matches_the_literals_it_replaces():
-    """Byte-for-byte, checked against the source that still carries them.
+def test_the_packaged_default_matches_what_shipped_before_the_collapse():
+    """Byte-for-byte against GIT HISTORY, not against itself.
 
-    Phase 2 deletes these literals. Until then this is a real cross-check rather than the
-    default agreeing with itself: if the default drifts, every project without an
-    `attribution.md` silently re-attributes on upgrade.
+    Phase 1 checked the default against the literals still in the tree. Phase 2 deleted
+    them, so that check would now pass vacuously — the default would only be agreeing
+    with itself, which is exactly the shape of test that lets a constant drift.
+
+    `df08de4` is the last commit before the collapse. Reading the literal out of it keeps
+    the comparison honest for good: if the default ever changes, every project without an
+    `attribution.md` silently re-attributes on upgrade, and this is what says so.
     """
-    implement = (REPO / "src" / "dkify" / "pipeline" / "implement.py").read_text()
-    local = (REPO / "src" / "dkify" / "mesh" / "backends" / "local.py").read_text()
+    import subprocess
 
-    assert f'COMMIT_AUTHOR = "{DEFAULT_IDENTITY}"' in implement
-    assert DEFAULT_TRAILER.replace("\n", "\\n") in local
+    before = subprocess.run(
+        ["git", "show", "df08de4:src/dkify/pipeline/implement.py"],
+        cwd=REPO, capture_output=True, text=True,
+    )
+    if before.returncode != 0:
+        pytest.skip("shallow clone: the pre-collapse commit is not present")
+
+    assert f'COMMIT_AUTHOR = "{DEFAULT_IDENTITY}"' in before.stdout, (
+        "the packaged identity no longer matches what shipped before 011 Phase 2"
+    )
+
+    local_before = subprocess.run(
+        ["git", "show", "df08de4:src/dkify/mesh/backends/local.py"],
+        cwd=REPO, capture_output=True, text=True, check=True,
+    ).stdout
+    assert DEFAULT_TRAILER.replace("\n", "\\n") in local_before
 
 
 def test_this_repos_own_file_parses_to_the_default():
@@ -169,3 +186,82 @@ def test_a_placeholder_does_not_leak_into_a_wildcard(tmp_path):
     pats = banned_phrases(tmp_path)
     assert any(p.search("exactly.this(thing)") for p in pats)
     assert not any(p.search("exactlyXthis thing") for p in pats)
+
+
+# ---------- T217: the literals stay collapsed ----------
+
+
+def test_no_attribution_literal_survives_outside_the_packaged_default():
+    """Seventeen copies, eight modules, three git mechanisms — collapsed to one resolver.
+
+    A grep test rather than a behavioural one because the failure it guards is a NEW copy
+    being added, which no behavioural test would notice: the new literal would agree with
+    the default on the day it was written and drift silently afterwards. That already
+    happened once — `pipeline/auto.py` wrote `BUY THE TICKET. TAKE THE RIDE.` in caps
+    while the other five copies used sentence case, and nothing said so for as long as it
+    took someone to grep.
+    """
+    offenders: list[str] = []
+    for path in (REPO / "src" / "dkify").rglob("*.py"):
+        if path.name == "attribution.py":
+            continue
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if "Dkify by Data Kinetic" in line or "Co-Authored-By: Dkify" in line:
+                offenders.append(f"{path.relative_to(REPO)}:{n}")
+            if "uy the ticket" in line.lower():
+                offenders.append(f"{path.relative_to(REPO)}:{n}")
+    assert not offenders, (
+        f"attribution literals outside the packaged default: {offenders}. "
+        f"Use dkify.attribution.identity()/trailer() — see 011 D303."
+    )
+
+
+def test_the_three_git_mechanisms_all_read_the_same_source():
+    """D302. `--author=`, `GIT_AUTHOR_*` and `git config user.*` cannot disagree.
+
+    They did: three mechanisms, each with its own copy of the string. The env and config
+    forms survive only where a detached checkout needs a committer identity, and this
+    asserts they take their value from `attribution`, not from a literal.
+    """
+    import inspect
+
+    import dkify.execution.worker
+    from dkify import local_worker, project_cli
+
+    for module, needle in (
+        (project_cli, "attribution.name_email"),
+        (local_worker, "attribution.name_email"),
+        (dkify.execution.worker, "attribution.name_email"),
+    ):
+        assert needle in inspect.getsource(module), f"{module.__name__} kept its own copy"
+
+
+def test_editing_the_file_reaches_a_real_commit(tmp_path, monkeypatch):
+    """US-1 end to end: the payoff Phase 2 exists for.
+
+    Phase 1 made the file readable; this proves the reading reaches the thing that
+    actually commits. `gitops.commit` is the shared path for the pipeline's four call
+    sites, so driving it with a project whose `attribution.md` names someone else is the
+    honest check — not asserting that a constant was replaced.
+    """
+    import subprocess
+
+    from dkify.pipeline import gitops
+
+    root = tmp_path / "proj"
+    (root / ".dk" / "memory").mkdir(parents=True)
+    (root / ".dk" / "memory" / "attribution.md").write_text(RULE)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.email", "t@t.test"], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.name", "T"], check=True)
+    (root / "f.txt").write_text("x\n")
+
+    from dkify import attribution as attr
+
+    gitops.commit(root, "test: a commit\n", author=attr.identity(root), paths=["f.txt"])
+
+    got = subprocess.run(
+        ["git", "-C", str(root), "log", "-1", "--format=%an <%ae>"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert got == "Acme Bot <bot@acme.test>", got

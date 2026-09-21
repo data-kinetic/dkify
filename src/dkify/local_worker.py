@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from dkify import attribution
 from dkify.execution.contract import identity, validate
 from dkify.release_baseline import installed_identity
 from dkify.run_sync import content_hash
@@ -157,8 +158,11 @@ class LocalWorker:
         except WorkerError:
             _git(checkout, 'fetch', '--no-tags', 'origin', request['sourceRevision'])
         _git(checkout, 'checkout', '--detach', request['sourceRevision'])
-        _git(checkout, 'config', 'user.name', 'Dkify by Data Kinetic')
-        _git(checkout, 'config', 'user.email', 'dkify@datakinetic.com')
+        # D302 keeps `git config` HERE and only here: a detached checkout needs a
+        # committer identity of its own. It reads the same source as everything else.
+        _name, _email = attribution.name_email(checkout)
+        _git(checkout, 'config', 'user.name', _name)
+        _git(checkout, 'config', 'user.email', _email)
         return checkout
 
     def recover(self, lease):
