@@ -33,6 +33,12 @@ DEFAULT_HEADLESS_S = 420.0
 DEFAULT_INTERACTIVE_S = 90.0
 MIN_SAMPLES = 3
 RECENT_RUNS = 50
+# A gated task runs at least one gate subprocess and a git commit. Anything faster than this
+# is the CLOCK, not the work — and `> 0` was not enough of a filter: six runs recorded before
+# the interactive stamp was fixed came through at sub-millisecond, passed the zero check, and
+# dragged the median to nil. A transport that appears to take no time wins every comparison
+# it should sometimes lose.
+MIN_PLAUSIBLE_S = 1.0
 
 
 @dataclass
@@ -107,9 +113,8 @@ def observed_rates(project_root: Path) -> Rates:
         if not row.get("started_at") or not row.get("ended_at"):
             continue
         seconds = _span(row["started_at"], row["ended_at"])
-        # A zero-length span is a clock artefact, not a task that took no time. Counting it
-        # would drag a median toward instant and make that transport always look cheapest.
-        if seconds is None or seconds <= 0:
+        # A near-zero span is a clock artefact, not a task that took no time.
+        if seconds is None or seconds < MIN_PLAUSIBLE_S:
             continue
         transport = ((row.get("result") or {}) or {}).get("transport")
         buckets["interactive" if transport == "interactive" else "headless"].append(seconds)

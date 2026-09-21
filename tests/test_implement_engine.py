@@ -2072,6 +2072,15 @@ def test_measured_rates_ignore_zero_length_spans(project):
     rates = observed_rates(project)
     assert rates.interactive_n == 0, "zero-length spans were counted"
 
+    # ...and sub-second spans are the same artefact wearing a decimal point.
+    from datetime import timedelta
+    for _ in range(4):
+        ledger.save(Run(run_id=make_run_id("dk-implement", "claude"), command="dk-implement",
+                        kind="task", feature="001-x", outcome="done",
+                        started_at=now, ended_at=now + timedelta(milliseconds=3),
+                        result={"transport": "interactive"}))
+    assert observed_rates(project).interactive_n == 0, "sub-second spans were counted"
+
 
 def test_advice_does_not_call_a_default_measured():
     """Borrowed authority stops people checking. A default must say it is assumed."""
