@@ -111,8 +111,10 @@ description: {description}
             "alwaysApply: true\n"
             "---\n\n"
             "This project is managed by dkify. Read `AGENTS.md` for the command catalog,\n"
-            "the layout, and the active principle tags, and `.dk/memory/principles.md`\n"
-            "before starting any task.\n\n"
+            "the layout, the active principle tags, and the authorship rule, and\n"
+            "`.dk/memory/principles.md` before starting any task.\n\n"
+            "Commits and PR bodies follow `.dk/memory/attribution.md` — author, trailer,\n"
+            "and a list of phrases that must never appear. AGENTS.md carries a copy.\n\n"
             "Commands live in `.cursor/commands/` and are also available agent-neutrally\n"
             "in `.dk/commands/`.\n"
         )

@@ -265,3 +265,93 @@ def test_editing_the_file_reaches_a_real_commit(tmp_path, monkeypatch):
         capture_output=True, text=True, check=True,
     ).stdout.strip()
     assert got == "Acme Bot <bot@acme.test>", got
+
+
+# ---------- Phase 3: the rule reaches every agent (D304, T220-T222) ----------
+
+
+def test_the_generated_context_block_carries_the_authorship_rule():
+    """T221. The block every agent receives names the identity, the trailer and the ban.
+
+    Inline rather than a pointer, for the reason `active_tags` gives about tags: this is a
+    constraint applied while writing each commit, not background to look up. A pointer is
+    what it had, and a pointer is what failed.
+    """
+    from dkify.scaffold.context import _attribution_lines
+
+    block = "\n".join(_attribution_lines(REPO))
+    assert "## Attribution" in block
+    assert DEFAULT_IDENTITY in block, "the identity must be shown, not just referenced"
+    for line in DEFAULT_TRAILER.splitlines():
+        if line:
+            assert line in block, f"trailer line missing: {line}"
+    assert "Co-Authored-By: Claude ..." in block, "the ban list must be shown"
+    assert ".dk/memory/attribution.md" in block, "and the authoritative file named"
+
+
+def test_the_block_says_it_is_a_copy_and_which_side_wins():
+    """`attribution.md` is read at COMMIT time; the block is generated at refresh time.
+
+    So an un-refreshed context can lag what dkify actually does. That is tolerable only
+    because the block says which one is authoritative — otherwise a stale copy reads
+    exactly like the rule.
+    """
+    from dkify.scaffold.context import _attribution_lines
+
+    block = "\n".join(_attribution_lines(REPO)).lower()
+    assert "the file wins" in block and "read at commit time" in block
+
+
+def test_a_malformed_rule_is_visible_in_the_block_not_silently_defaulted(tmp_path):
+    """FR-208 reaches the agent too, not only `doctor`."""
+    from dkify.scaffold.context import _attribution_lines
+
+    write(tmp_path, "# Attribution\n\nnothing parseable\n")
+    block = "\n".join(_attribution_lines(tmp_path))
+    assert DEFAULT_IDENTITY in block, "the default is still shown"
+    assert "could not be parsed" in block, "and the agent is told it is a fallback"
+
+
+def test_the_block_follows_the_project_not_the_package(tmp_path):
+    """An agent in a project with its own rule is told THAT rule."""
+    from dkify.scaffold.context import _attribution_lines
+
+    write(tmp_path, RULE)
+    block = "\n".join(_attribution_lines(tmp_path))
+    assert "Acme Bot <bot@acme.test>" in block
+    assert DEFAULT_IDENTITY not in block, "the packaged default leaked into a project block"
+
+
+def test_every_agent_adapter_surfaces_the_rule():
+    """T220/D304. Not just `opencode`.
+
+    Two adapters carry an explicit "read these files" surface of their own — opencode's
+    `instructions` list and cursor's rules file — and both must name it. Everyone else
+    receives it through the generated block, which is asserted above; this test fails if a
+    new adapter adds such a surface and forgets.
+    """
+    agents = REPO / "src" / "dkify" / "agents"
+    for name in ("opencode.py", "cursor.py"):
+        text = (agents / name).read_text()
+        assert "attribution.md" in text, f"{name} does not name the authorship rule"
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex", "gemini", "qwen", "goose", "opencode", "cursor"])
+def test_the_rule_is_in_the_one_block_every_agent_file_is_rendered_from(agent, tmp_path):
+    """T222/US-2, at the seam that actually feeds the files.
+
+    `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md` and `.goosehints` are all written by
+    `render_generated_block` — "dkify context refresh rewrites all of them from one
+    function, so they cannot drift". Asserting here covers all five without scaffolding
+    seven projects, and a verified scaffold of `claude,codex,gemini,goose,opencode,qwen`
+    confirmed the rendered files carry it.
+    """
+    from dkify.scaffold.context import render_generated_block
+
+    write(tmp_path, RULE)
+    block = render_generated_block(
+        "demo", [agent], (), config={"profile": "dev"}, project_root=tmp_path
+    )
+    assert "## Attribution" in block, f"{agent} block has no authorship rule"
+    assert "Acme Bot <bot@acme.test>" in block, f"{agent} block ignored the project's rule"
+    assert "Co-Authored-By: Claude ..." in block, f"{agent} block omits the ban list"
