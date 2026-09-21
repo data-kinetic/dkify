@@ -111,7 +111,10 @@ def test_observed_comparison_rejects_regression_and_unknown_stays_unknown():
 def test_fidelity_inventory_never_infers_a_pass():
     from dkify.fidelity import inventory
     data = inventory(Path(__file__).parents[1] / "templates")
-    assert len(data["commands"]) == 23 and len(data["packs"]) == 8
+    # 24 since dk-nudge (2026-09-21). Deliberately a literal and not len(catalog): the
+    # point of the number is that growing the command surface has to be acknowledged by a
+    # person. Deriving it would make this assertion agree with whatever it is handed.
+    assert len(data["commands"]) == 24 and len(data["packs"]) == 8
     assert all(c["status"] == "not_exercised" for c in data["commands"])
     with pytest.raises(ValueError):
         inventory(Path(__file__).parents[1] / "templates", {"dk-plan": {"status": "verified"}})

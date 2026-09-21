@@ -41,7 +41,7 @@ GROUPS = {
         "side_effects": ["Authorized remote mutations and local durable coordination state; no credential logging"],
         "recovery": ["Idempotent retries, queued/unconfirmed state and reconciliation after lost acknowledgements"]},
     "quality-and-operations": {
-        "commands": "dk-debug dk-sweep dk-tag",
+        "commands": "dk-debug dk-nudge dk-sweep dk-tag",
         "inputs": ["Declared checks, target environment, active principles and actual observations"],
         "outputs": ["Reproducible findings, check results and verified fixes when authorized"],
         "side_effects": ["Documented probes and authorized fixes/issue records; previews remain observational"],
