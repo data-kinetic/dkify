@@ -2108,3 +2108,40 @@ def test_observed_rates_reads_full_records_not_the_index_summary(project):
     rates = observed_rates(project)
     assert rates.interactive_n == 4, "full records were not loaded"
     assert rates.interactive_s == 30
+
+
+def test_implement_run_refuses_the_slow_path_in_interactive_mode(project):
+    """`run` is headless. In an interactive project that is the wrong verb, and doing it
+    silently makes the cost look like "dkify is slow" rather than a mis-chosen transport."""
+    import yaml
+    cfg = project / ".dk" / "config.yaml"
+    body = yaml.safe_load(cfg.read_text()) or {}
+    body["execution"] = {"mode": "interactive"}
+    cfg.write_text(yaml.safe_dump(body))
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude"], terminal_width=160)
+    assert result.exit_code == 2
+    assert "dkify implement next" in result.stdout
+    # ...and --headless is the documented way through
+    forced = runner.invoke(app, ["implement", "run", "--agent", "claude", "--headless"],
+                           terminal_width=160)
+    assert "implement next" not in forced.stdout
+
+
+def test_verify_resolves_the_single_open_run_without_an_id(project):
+    from dkify.pipeline.interactive import begin_task
+    _gates_committed(project, "true")
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src/a.txt").write_text("work")
+    result = runner.invoke(app, ["implement", "verify"], terminal_width=160)
+    assert result.exit_code == 0, result.stdout
+    assert "T001" in result.stdout
+    assert Ledger(project).load(opened.run_id)["outcome"] == "done"
+
+
+def test_next_refuses_to_open_a_second_task_while_one_is_open(project):
+    from dkify.pipeline.interactive import begin_task
+    begin_task(project, feature="001-x", task_id="T001")
+    result = runner.invoke(app, ["implement", "next"], terminal_width=160)
+    assert result.exit_code == 1
+    assert "already open" in result.stdout

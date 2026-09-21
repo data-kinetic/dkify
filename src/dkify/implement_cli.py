@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from dkify.config import execution_mode
 from dkify.ledger import Ledger
 from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
@@ -82,6 +83,8 @@ def cmd_implement(
     no_review: bool = typer.Option(False, "--no-review", help="Disable the optional reviewer for this run."),
     keep_going: bool = typer.Option(False, "--keep-going", help="Do not stop at the first failure."),
     stage: bool = typer.Option(False, "--stage", help="Only the current stage's tasks, per stage-status.md."),
+    force_headless: bool = typer.Option(False, "--headless",
+        help="Spawn an agent per task even when execution.mode is interactive."),
 ) -> None:
     """Run each pending task through: pre-sha → agent → gates → commit, or roll back.
 
@@ -91,6 +94,21 @@ def cmd_implement(
     """
     root = _root()
     name = _feature(root, feature)
+
+    # `run` is the HEADLESS transport: it spawns the configured agent CLI per task. In a
+    # project set to interactive that is almost never what was wanted — measured on a real
+    # feature, headless was 419s/task against 76s interactive — and the old behaviour was to
+    # do it silently, so the cost showed up as "dkify is slow" rather than as a wrong verb.
+    # Refuse, name the alternative, and leave an explicit override for the case where headless
+    # really is the point (an unattended batch, a non-Claude agent).
+    if execution_mode(root) == "interactive" and not force_headless:
+        console.print("[yellow]execution.mode is `interactive`.[/yellow] "
+                      "`implement run` spawns an agent per task, which is the slow path here.")
+        console.print("  Interactive loop:  [bold]dkify implement next[/bold] -> do the work -> "
+                      "[bold]dkify implement verify[/bold]")
+        console.print("  Parallel, unattended: [bold]dkify swarm run --stage[/bold]")
+        console.print("  Force this anyway:  [bold]--headless[/bold]")
+        raise typer.Exit(2)
     _warn_if_ungated(root)
 
     remaining = pending_tasks(root, name)
@@ -351,7 +369,8 @@ def cmd_begin(
 
 @implement_app.command("verify")
 def cmd_verify(
-    run: str = typer.Option(..., "--run", help="The run id `implement begin` printed."),
+    run: str = typer.Option(None, "--run",
+        help="Run id. Omit to resolve the one open interactive run."),
     artifact: list[str] = typer.Option(None, "--artifact", "-a",
         help="Evidence path. Repeatable. REQUIRED for an [intent:verify] task."),
     note: str = typer.Option(None, "--note", help="One line: what this task established."),
@@ -367,6 +386,21 @@ def cmd_verify(
     from dkify.pipeline.interactive import verify_task, InteractiveError
 
     root = _root()
+    if not run:
+        # Resolve rather than demand. An id copied between two commands is a step that exists
+        # only because the tool would not look, and the common case is exactly one open run.
+        from dkify.pipeline.interactive import open_runs
+
+        candidates = open_runs(root)
+        if not candidates:
+            console.print("[red]no open interactive run — `dkify implement next` first[/red]")
+            raise typer.Exit(1)
+        if len(candidates) > 1:
+            console.print("[red]more than one open run; name it with --run:[/red]")
+            for state in candidates:
+                console.print(f"  {state['task_id']}  {state['run_id']}")
+            raise typer.Exit(1)
+        run = candidates[0]["run_id"]
     try:
         outcome = verify_task(root, run_id=run,
                               artifacts=list(artifact or []), note=note, reviewer=reviewer,
@@ -432,3 +466,45 @@ def cmd_advise(
     console.print(f"  mode: [bold]{mode}[/bold] · rates: {rates.source()}")
     console.print(f"  estimated total: [bold]{total / 60:.0f} min[/bold] across {len(advice)} wave(s)")
     console.print(f"\n  Next: [bold]{advice[0].command}[/bold]")
+
+
+@implement_app.command("next")
+def cmd_next(
+    feature: str = typer.Option(None, "--feature", "-f"),
+    stage: bool = typer.Option(True, "--stage/--all"),
+    agent: str = typer.Option("claude", "--agent"),
+) -> None:
+    """Open the NEXT pending task for interactive execution. No ids to look up.
+
+    `implement run` strings tasks together headlessly, spawning an agent per task. Interactive
+    cannot do that in one process — the caller IS the agent, and a CLI cannot hand control back
+    mid-loop. So the loop is: `next`, do the work, `verify`, repeat. This exists so neither
+    half needs an id copied out of the previous command's output.
+    """
+    from dkify.pipeline.interactive import begin_task, next_pending, open_runs, InteractiveError
+
+    root = _root()
+    name = _feature(root, feature)
+
+    already = open_runs(root, name)
+    if already:
+        state = already[0]
+        console.print(f"[yellow]{state['task_id']} is already open[/yellow] "
+                      f"(run [cyan]{state['run_id']}[/cyan]).")
+        console.print(f"  Finish it: [bold]dkify implement verify[/bold]")
+        raise typer.Exit(1)
+
+    task = next_pending(root, name, stage_scoped=stage)
+    if task is None:
+        console.print(f"[dim]No pending tasks in {name}"
+                      f"{' for the current stage' if stage else ''}.[/dim]")
+        return
+    try:
+        opened = begin_task(root, feature=name, task_id=task, agent=agent)
+    except InteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]opened[/green] {opened.task_id}  run [cyan]{opened.run_id}[/cyan]")
+    console.print(f"  {opened.description}")
+    console.print("\n  Do the work now, in this session, and leave it UNCOMMITTED.")
+    console.print("  Then: [bold]dkify implement verify[/bold]")

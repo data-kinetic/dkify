@@ -259,3 +259,56 @@ def verify_task(project_root: Path, *, run_id: str,
         "detail": outcome.detail or None,
     })
     return outcome
+
+
+def open_runs(project_root: Path, feature: str | None = None) -> list[dict]:
+    """Interactive runs that `begin` opened and `verify` has not closed.
+
+    A run counts as open when the ledger still says `running` AND its snapshot is on disk.
+    Both halves matter: the ledger alone would resurrect a run whose snapshot was cleaned up,
+    and the snapshot alone would keep offering a task that already committed.
+    """
+    from dkify.ledger import Ledger
+
+    root = Path(project_root)
+    ledger = Ledger(root)
+    out: list[dict] = []
+    for row in ledger.index():
+        if row.get("command") not in ("dk-implement", "dk.implement"):
+            continue
+        if row.get("outcome") != "running":
+            continue
+        if feature and row.get("feature") not in (None, feature):
+            continue
+        if not snapshot_path(root, row["run_id"]).is_file():
+            continue
+        try:
+            out.append(load_snapshot(root, row["run_id"]))
+        except InteractiveError:
+            continue
+    return out
+
+
+def next_pending(project_root: Path, feature: str, *, stage_scoped: bool = True) -> str | None:
+    """The task id `begin` should open next: first pending row, in the current stage.
+
+    Stage order, not graph order. The graph answers "what MAY run now"; the stage plan answers
+    "what are we shipping in this PR", and executing outside the current stage silently widens
+    a PR that was sized deliberately.
+    """
+    from dkify.pipeline.implement import pending_tasks
+
+    root = Path(project_root)
+    pending = [t for t, _ in pending_tasks(root, feature)]
+    if not pending:
+        return None
+    if stage_scoped:
+        from dkify.pipeline.stage import read_stage_status
+
+        status = read_stage_status(root / ".dk" / "specs" / feature)
+        if status.exists:
+            in_stage = set(status.tasks_for(status.current_stage))
+            scoped = [t for t in pending if t in in_stage] if in_stage else []
+            if scoped:
+                return scoped[0]
+    return pending[0]
