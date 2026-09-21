@@ -338,6 +338,67 @@ def active_tags(project_root: Path | None) -> list[str]:
     return body[1:] if len(body) > 1 and "Tag" in body[0] and "Principle" in body[0] else body
 
 
+
+def _attribution_lines(project_root) -> list[str]:
+    """The authorship rule, INLINE, in the block every agent receives (D304, 011 T221).
+
+    WHY INLINE RATHER THAN A POINTER, which is the same argument `active_tags` makes: this
+    is a constraint applied while writing each commit, not background to look up. It is
+    also short — an identity, a trailer and a ban list — so the objection that a copy goes
+    stale weighs less than the certainty that a pointer is not read.
+
+    AND IT IS NOT HYPOTHETICAL. On 2026-09-20 an agent worked in the dkify repository for
+    a full session with `CLAUDE.md` loaded, produced six commits and six PR bodies, and
+    violated all three of `attribution.md`'s rules every time — banned trailer present,
+    required trailer absent, author identity unset. The rule reached exactly one adapter
+    (`opencode`), and that agent was not opencode. US-2 was failing in production and
+    nothing reported it, because prose in a file nobody reads cannot fail loudly.
+
+    The block SAYS it is a copy and names the file as authoritative. `attribution.md` is
+    parsed at commit time now, so an un-refreshed context can lag what dkify actually does
+    — and when the two disagree, the file wins. Saying so costs one line and stops a stale
+    copy being mistaken for the rule.
+    """
+    if project_root is None:
+        return []
+
+    from dkify import attribution
+
+    record = attribution.load(project_root)
+    name, _ = attribution.name_email(project_root)
+    lines = [
+        "",
+        "## Attribution",
+        "",
+        "Authorship for commits and PRs this project produces. "
+        "`.dk/memory/attribution.md` is the rule and is read at commit time; "
+        "the copy below is generated from it, so if they ever disagree, the file wins.",
+        "",
+        f"- **Author** — `{record.identity}`",
+        "- **Trailer** — end every commit message and PR body with exactly:",
+        "",
+        "  ```",
+    ]
+    lines += [f"  {line}" if line else "" for line in record.trailer.splitlines()]
+    lines += ["  ```", ""]
+
+    if record.banned:
+        lines.append(
+            f"Never write these into a commit or PR body — if a harness appends one "
+            f"automatically, remove it before finalizing. {name} is the identity this "
+            f"project publishes under, whichever agent did the work:"
+        )
+        lines.append("")
+        lines += [f"- `{phrase}`" for phrase in record.banned]
+
+    if record.error:
+        lines += [
+            "",
+            f"> `attribution.md` could not be parsed ({record.error}); the packaged "
+            f"default is shown above. `dkify doctor` reports this.",
+        ]
+    return lines
+
 def render_generated_block(
     project_name: str,
     agents: Iterable[str],
@@ -500,6 +561,8 @@ def render_generated_block(
         out.append("| Tag | Principle | Enforcement |")
         out.append("|-----|-----------|-------------|")
         out.extend(tags)
+
+    out.extend(_attribution_lines(project_root))
 
     out.append("")
     out.append("## Discipline")

@@ -20,9 +20,9 @@
 
 ## Phase 3 — Reach every agent
 
-- [ ] T220 Every adapter surfaces `.dk/memory/attribution.md` (today: `agents/opencode.py:96` only)
-- [ ] T221 The generated context block names the authorship rule
-- [ ] T222 [P] Test: each agent's generated context references the rule file
+- [x] T220 Every adapter surfaces `.dk/memory/attribution.md` (today: `agents/opencode.py:96` only)
+- [x] T221 The generated context block names the authorship rule
+- [x] T222 [P] Test: each agent's generated context references the rule file
 
 ## Phase 4 — Enforce
 
