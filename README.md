@@ -17,18 +17,23 @@ ledger, and a dependency graph that knows which tasks can safely run at once.
 
 ## Install
 
+dkify is in development and installs from `main`. The repository is internal, so the
+one-liner authenticates through `gh` (run `gh auth login` once):
+
 ```bash
-# Pilot: explicitly download and checksum-verify the named release wheel.
-gh release download v2.2.0rc1 --repo data-kinetic/dkify
-sha256sum --check SHA256SUMS
-uv tool install ./dkify-2.2.0rc1-py3-none-any.whl
+gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
 ```
 
-For accepted stable installation, set `DKIFY_MANIFEST=/path/to/accepted.json`
-and run the reviewed `install.sh`. Installation verifies immutable artifacts;
-it never falls back to moving GitHub main. A pilot is not a certified stable release.
-See [installation](docs/user-guide/install.md), [connected/local worker modes](docs/user-guide/local-worker.md),
-and [2.2 release evidence](docs/releases-2.2.md).
+It needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and git. It clones
+the ref, stamps the build with its commit so `dkify --version` can name it, and runs
+`uv tool install --force`. Set `DKIFY_REF=<branch>` to try a branch, or
+`DKIFY_SOURCE=/path/to/checkout` to build from a local clone's committed HEAD.
+
+**Stable, when releases resume:** set `DKIFY_MANIFEST=/path/to/accepted.json` and the same
+script installs only that certified, immutable release. It verifies every artifact and
+never falls back to a moving branch. See [installation](docs/user-guide/install.md),
+[connected/local worker modes](docs/user-guide/local-worker.md), and
+[2.2 release evidence](docs/releases-2.2.md).
 
 ## Quickstart
 

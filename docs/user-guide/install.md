@@ -3,6 +3,28 @@
 The package includes command templates and schemas. Installed harnesses do not
 need a source checkout or Carbon authentication for standalone execution.
 
+## Development channel (default)
+
+While dkify is in development, `install.sh` builds from a branch. With no
+`DKIFY_MANIFEST` set, it:
+
+1. clones `data-kinetic/dkify` at `DKIFY_REF` (default `main`). It uses `gh` when
+   `gh auth status` passes, and otherwise plain `git` with your credential helper.
+2. stamps the clone with `scripts/stamp-build.py --sha <commit>`.
+3. runs `uv tool install --force --python 3.12` on it.
+
+```bash
+gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
+DKIFY_REF=my-branch bash install.sh            # a branch, from a checkout
+DKIFY_SOURCE=~/Code/dkify bash install.sh      # a local clone's committed HEAD
+```
+
+The stamp is the reason to use the script instead of a bare `uv tool install`.
+`_build.json` is generated and gitignored, so a source install without it reports
+`provenance: unknown`. There is one installed binary per machine, and every session on
+the machine shares it. The installer always works from a fresh clone, so it never
+writes into or refuses your working tree, and what it installs is always a commit.
+
 ## Pilot installation
 
 Download the named pilot, verify its checksums, then install its wheel explicitly:
@@ -16,7 +38,7 @@ dkify --version
 
 Pilot availability depends on the release verification workflow completing. A
 pilot is not an accepted stable fleet baseline and is never selected by automatic
-stable updates. Do not substitute a moving branch when a release is unavailable.
+stable updates. When no pilot is available, use the development channel above. Never relabel a branch build as a pilot.
 
 ## Accepted stable installation
 
@@ -37,16 +59,14 @@ credentials are not inserted in command-line URLs.
 Use `dkify fleet upgrade --manifest /path/to/accepted.json` for subsequent stable
 updates and `dkify fleet rollback` to restore the previous installation. Repository
 scaffold changes remain separate proposals (`dkify upgrades scan` then explicit
-`dkify upgrade`). Scheduling is opt-in. Neither installation nor update falls back
-to GitHub main.
+`dkify upgrade`). Scheduling is opt-in. On the certified path, neither installation nor update falls back
+to a moving branch; the development channel above is the explicit exception.
 
 ## Development
 
-Source development is deliberately explicit and is not a certified distribution:
-
-```bash
-uv tool install --from /path/to/dkify dkify
-```
+Source development is not a certified distribution. Prefer `DKIFY_SOURCE=/path/to/dkify
+bash install.sh`, which stamps the build. A bare `uv tool install --from /path/to/dkify dkify`
+works, but it installs unstamped.
 
 Inside the dkify repository, use its `.dk/.venv` for development and test commands.
 Voice integration is deferred from2.2; no microphone setup is required.
