@@ -28,10 +28,8 @@ distributor:
   session_start_hook: false
   config_path: .dk/distributor.yaml
   prices_path: .dk/prices.yaml
-  gates_path: .dk/gates.yaml
   telemetry_dir: .dk/telemetry
   venv_path: .dk/distributor/.venv
-  last_bootstrapped: null
 plane:
   enabled: false
   orchestrator: _dk-orchestrate
