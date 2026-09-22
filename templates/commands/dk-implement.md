@@ -94,6 +94,23 @@ dkify implement status                   # what is pending, and recent attempts
 Gates come from `.dk/gates.yaml`. A project with no gates is told so — tasks will be
 committed unverified, which is worth knowing before it happens rather than after.
 
+## Transports
+
+`headless` (default) spawns the configured agent CLI per task. `interactive` runs the task in
+the CALLING agent's session — no subprocess, no re-read of artifacts the caller already holds.
+Set it in `.dk/config.yaml` under `execution.mode`, and read it with
+`dkify config get execution.mode`.
+
+```bash
+dkify implement advise          # per wave: swarm | implement | interactive, with the reason
+dkify implement next            # interactive: open the next task, no ids to look up
+dkify implement verify          # gate it, commit on green, roll back on red
+dkify implement abandon         # close a run that will never be verified
+```
+
+**Read `.dk/commands/reference/dk-implement/transports.md`** before choosing one — it carries
+the rules, the measured crossover, and why `begin` must precede the work rather than follow it.
+
 ## Rules
 
 - **One task per run.** The gates, the commit and the ledger record are all scoped to it.

@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from dkify.config import execution_mode
 from dkify.ledger import Ledger
 from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
@@ -82,6 +83,8 @@ def cmd_implement(
     no_review: bool = typer.Option(False, "--no-review", help="Disable the optional reviewer for this run."),
     keep_going: bool = typer.Option(False, "--keep-going", help="Do not stop at the first failure."),
     stage: bool = typer.Option(False, "--stage", help="Only the current stage's tasks, per stage-status.md."),
+    force_headless: bool = typer.Option(False, "--headless",
+        help="Spawn an agent per task even when execution.mode is interactive."),
 ) -> None:
     """Run each pending task through: pre-sha → agent → gates → commit, or roll back.
 
@@ -91,6 +94,21 @@ def cmd_implement(
     """
     root = _root()
     name = _feature(root, feature)
+
+    # `run` is the HEADLESS transport: it spawns the configured agent CLI per task. In a
+    # project set to interactive that is almost never what was wanted — measured on a real
+    # feature, headless was 419s/task against 76s interactive — and the old behaviour was to
+    # do it silently, so the cost showed up as "dkify is slow" rather than as a wrong verb.
+    # Refuse, name the alternative, and leave an explicit override for the case where headless
+    # really is the point (an unattended batch, a non-Claude agent).
+    if execution_mode(root) == "interactive" and not force_headless:
+        console.print("[yellow]execution.mode is `interactive`.[/yellow] "
+                      "`implement run` spawns an agent per task, which is the slow path here.")
+        console.print("  Interactive loop:  [bold]dkify implement next[/bold] -> do the work -> "
+                      "[bold]dkify implement verify[/bold]")
+        console.print("  Parallel, unattended: [bold]dkify swarm run --stage[/bold]")
+        console.print("  Force this anyway:  [bold]--headless[/bold]")
+        raise typer.Exit(2)
     _warn_if_ungated(root)
 
     remaining = pending_tasks(root, name)
@@ -317,3 +335,218 @@ def cmd_swarm(
         console.print("[yellow]Some tasks did not merge; retained worktrees are listed above.[/yellow]")
         raise typer.Exit(1)
     console.print()
+
+
+@implement_app.command("begin")
+def cmd_begin(
+    task: str = typer.Option(..., "--task", "-t", help="The task id to open."),
+    feature: str = typer.Option(None, "--feature", "-f"),
+    agent: str = typer.Option("claude", "--agent"),
+    parent_run_id: str = typer.Option(None, "--parent-run-id"),
+) -> None:
+    """Open a task for INTERACTIVE execution: snapshot the tree, then hand it to the caller.
+
+    Call this BEFORE writing anything. The snapshot is what makes a failed gate able to roll
+    the work back — see `dkify.pipeline.interactive` for why doing it afterwards cannot work.
+    """
+    from dkify.pipeline.interactive import begin_task, InteractiveError
+
+    root = _root()
+    feature = _feature(root, feature)
+    try:
+        opened = begin_task(root, feature=feature, task_id=task, agent=agent,
+                            parent_run_id=parent_run_id)
+    except InteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]opened[/green] {opened.task_id}  run [cyan]{opened.run_id}[/cyan]")
+    console.print(f"  {opened.description}")
+    console.print(
+        f"\n  Do the work now, in this session, and leave it UNCOMMITTED.\n"
+        f"  Then: [bold]dkify implement verify --run {opened.run_id}[/bold]"
+    )
+
+
+@implement_app.command("verify")
+def cmd_verify(
+    run: str = typer.Option(None, "--run",
+        help="Run id. Omit to resolve the one open interactive run."),
+    artifact: list[str] = typer.Option(None, "--artifact", "-a",
+        help="Evidence path. Repeatable. REQUIRED for an [intent:verify] task."),
+    note: str = typer.Option(None, "--note", help="One line: what this task established."),
+    reviewer: str = typer.Option(None, "--reviewer"),
+    allow_self_review: bool = typer.Option(False, "--allow-self-review"),
+    no_review: bool = typer.Option(False, "--no-review"),
+) -> None:
+    """Gate the work the caller just did, then commit it or roll it back.
+
+    This is the headless path from the snapshot onwards: same gates, same rollback limits,
+    same commit trailer, same ledger row, same tasks.md tick.
+    """
+    from dkify.pipeline.interactive import verify_task, InteractiveError
+    from dkify.pipeline.refinement import RefinementRequired
+
+    root = _root()
+    if not run:
+        # Resolve rather than demand. An id copied between two commands is a step that exists
+        # only because the tool would not look, and the common case is exactly one open run.
+        from dkify.pipeline.interactive import open_runs
+
+        candidates = open_runs(root)
+        if not candidates:
+            console.print("[red]no open interactive run — `dkify implement next` first[/red]")
+            raise typer.Exit(1)
+        if len(candidates) > 1:
+            console.print("[red]more than one open run; name it with --run:[/red]")
+            for state in candidates:
+                console.print(f"  {state['task_id']}  {state['run_id']}")
+            raise typer.Exit(1)
+        run = candidates[0]["run_id"]
+    try:
+        outcome = verify_task(root, run_id=run,
+                              artifacts=list(artifact or []), note=note, reviewer=reviewer,
+                              allow_self_review=allow_self_review, no_review=no_review)
+    except InteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    except RefinementRequired as exc:
+        # Reached when the task is no longer a pending row — usually because it already
+        # completed under a different run, which is exactly the shape an abandoned `begin`
+        # leaves behind. A traceback here told the operator nothing and offered no way out.
+        console.print(f"[red]{exc}[/red]")
+        console.print(f"  If this run was abandoned: [bold]dkify implement abandon --run {run}[/bold]")
+        raise typer.Exit(1)
+    colour = {"done": "green", "deferred": "yellow"}.get(outcome.status, "red")
+    console.print(f"[{colour}]{outcome.status}[/{colour}] {outcome.task_id}"
+                  + (f"  {outcome.commit_sha[:9]}" if outcome.commit_sha else ""))
+    if outcome.detail:
+        console.print(f"  {outcome.detail}")
+    if outcome.status != "done":
+        raise typer.Exit(1)
+
+
+@implement_app.command("advise")
+def cmd_advise(
+    feature: str = typer.Option(None, "--feature", "-f"),
+    stage: bool = typer.Option(True, "--stage/--all", help="Current stage only (default)."),
+    max_workers: int = typer.Option(DEFAULT_MAX_WORKERS, "--max-workers"),
+    unattended: bool = typer.Option(False, "--unattended",
+        help="No session to occupy — never recommend interactive."),
+) -> None:
+    """Which executor should run each wave: swarm, implement, or interactive.
+
+    Deterministic rules, each stating its reason, calibrated from THIS project's observed
+    task durations rather than a hardcoded constant. Nothing here calls a model.
+    """
+    from dkify.config import execution_mode
+    from dkify.pipeline.advise import advise_waves, observed_rates
+
+    root = _root()
+    name = _feature(root, feature)
+    try:
+        waves = plan_waves(root, feature=name, max_workers=max_workers, stage_scoped=stage)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    if not waves:
+        console.print("[dim]No pending waves.[/dim]")
+        return
+
+    rates = observed_rates(root)
+    mode = execution_mode(root)
+    advice = advise_waves(waves, rates=rates, mode=mode,
+                          max_workers=max_workers, unattended=unattended)
+
+    table = Table(show_header=True, header_style="bold")
+    table.add_column("wave", justify="right")
+    table.add_column("n", justify="right")
+    table.add_column("run with")
+    table.add_column("est")
+    table.add_column("because")
+    colour = {"swarm": "cyan", "interactive": "green", "implement": "yellow"}
+    for a in advice:
+        table.add_row(str(a.wave), str(len(a.tasks)),
+                      f"[{colour[a.executor]}]{a.executor}[/{colour[a.executor]}]",
+                      f"{a.est_seconds / 60:.0f}m" if a.est_seconds else "—",
+                      a.reason)
+    console.print(table)
+    total = sum(a.est_seconds or 0 for a in advice)
+    console.print(f"  mode: [bold]{mode}[/bold] · rates: {rates.source()}")
+    console.print(f"  estimated total: [bold]{total / 60:.0f} min[/bold] across {len(advice)} wave(s)")
+    console.print(f"\n  Next: [bold]{advice[0].command}[/bold]")
+
+
+@implement_app.command("next")
+def cmd_next(
+    feature: str = typer.Option(None, "--feature", "-f"),
+    stage: bool = typer.Option(True, "--stage/--all"),
+    agent: str = typer.Option("claude", "--agent"),
+) -> None:
+    """Open the NEXT pending task for interactive execution. No ids to look up.
+
+    `implement run` strings tasks together headlessly, spawning an agent per task. Interactive
+    cannot do that in one process — the caller IS the agent, and a CLI cannot hand control back
+    mid-loop. So the loop is: `next`, do the work, `verify`, repeat. This exists so neither
+    half needs an id copied out of the previous command's output.
+    """
+    from dkify.pipeline.interactive import begin_task, next_pending, open_runs, InteractiveError
+
+    root = _root()
+    name = _feature(root, feature)
+
+    already = open_runs(root, name)
+    if already:
+        state = already[0]
+        console.print(f"[yellow]{state['task_id']} is already open[/yellow] "
+                      f"(run [cyan]{state['run_id']}[/cyan]).")
+        console.print(f"  Finish it: [bold]dkify implement verify[/bold]")
+        raise typer.Exit(1)
+
+    task = next_pending(root, name, stage_scoped=stage)
+    if task is None:
+        console.print(f"[dim]No pending tasks in {name}"
+                      f"{' for the current stage' if stage else ''}.[/dim]")
+        return
+    try:
+        opened = begin_task(root, feature=name, task_id=task, agent=agent)
+    except InteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]opened[/green] {opened.task_id}  run [cyan]{opened.run_id}[/cyan]")
+    console.print(f"  {opened.description}")
+    console.print("\n  Do the work now, in this session, and leave it UNCOMMITTED.")
+    console.print("  Then: [bold]dkify implement verify[/bold]")
+
+
+@implement_app.command("abandon")
+def cmd_abandon(
+    run: str = typer.Option(None, "--run", help="Run id. Omit to abandon the one open run."),
+    reason: str = typer.Option(None, "--reason"),
+) -> None:
+    """Close an open interactive run without gating it. Leaves the working tree alone.
+
+    For a `begin` that will never be verified — the caller changed their mind, the session
+    died, or begin was called twice and the first id was lost. Without this, that run stays
+    `running` forever and `implement next` refuses to open anything.
+    """
+    from dkify.pipeline.interactive import abandon_task, open_runs, InteractiveError
+
+    root = _root()
+    if not run:
+        candidates = open_runs(root)
+        if not candidates:
+            console.print("[dim]No open interactive run.[/dim]")
+            return
+        if len(candidates) > 1:
+            console.print("[red]more than one open run; name it with --run:[/red]")
+            for state in candidates:
+                console.print(f"  {state['task_id']}  {state['run_id']}")
+            raise typer.Exit(1)
+        run = candidates[0]["run_id"]
+    try:
+        state = abandon_task(root, run, reason=reason)
+    except InteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[yellow]abandoned[/yellow] {state['task_id']}  ({run})")
+    console.print("  The working tree was not touched — inspect or discard it yourself.")

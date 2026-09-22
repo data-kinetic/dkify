@@ -327,6 +327,17 @@ MODELS_SCHEMA = Mapping({
     "models": Field(Mapping({}, values=_MODEL_ROW), default={}),
 })
 
+#: `execution.mode` — which transport a phase runs on. Read by
+#: `dkify.config.execution_mode`, which falls back to `headless` on anything it does
+#: not recognise; declaring it here is what makes that fallback REPORTED rather
+#: than silent.
+EXECUTION_MODES = ("headless", "interactive")
+
+_EXECUTION = Mapping({
+    "mode": Field(Enum(EXECUTION_MODES), default="headless",
+                  doc="headless spawns the agent CLI; interactive runs in the caller's session"),
+})
+
 CONFIG_SCHEMA = Mapping({
     "name": Field(Str(), required=True),
     "ai": Field(Sequence(AgentId()), default=["claude"]),
@@ -347,6 +358,7 @@ CONFIG_SCHEMA = Mapping({
     "packs": Field(Sequence(Str()), default=[]),
     "mesh": Field(_MESH, default=None),
     "distributor": Field(_DISTRIBUTOR, default=None),
+    "execution": Field(_EXECUTION, default=None),
     # `plane`, `telemetry` and `store` are built by their owner modules'
     # `default_*_block()` helpers and round-tripped by `upgrade`. Typing them
     # belongs with the loader that owns each (T027), not here.

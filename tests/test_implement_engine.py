@@ -9,6 +9,7 @@ Meanwhile the distributor had exactly the right cycle — pre-sha, gates, commit
 rollback on red — and it was off by default and reachable only from another command.
 """
 
+import json
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -1869,3 +1870,316 @@ def test_swarm_runs_an_independent_wave_in_parallel(project):
         f"wave ran serially (peak in-flight = {probe.peak}); the graph proved these four "
         "tasks independent and --max-workers was 4"
     )
+
+
+# ---------- interactive execution mode ----------
+
+def _open_and_work(project, task_id, writes: dict[str, str]):
+    """begin -> caller writes -> verify, the two-phase interactive contract."""
+    from dkify.pipeline.interactive import begin_task, verify_task
+    opened = begin_task(project, feature="001-x", task_id=task_id)
+    for rel, content in writes.items():
+        p = project / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content)
+    return opened, verify_task(project, run_id=opened.run_id)
+
+
+def test_interactive_green_commits_ticks_and_records(project):
+    """From the snapshot onwards this IS the headless path, so it must land identically."""
+    _gates_committed(project, "true")
+    opened, outcome = _open_and_work(project, "T001", {"src/a.txt": "work"})
+    assert outcome.status == "done"
+    assert outcome.commit_sha
+    assert (project / "src/a.txt").read_text() == "work"
+    tasks = (project / ".dk/specs/001-x/tasks.md").read_text()
+    assert "- [x] T001" in tasks
+    record = Ledger(project).load(opened.run_id)
+    assert record["outcome"] == "done"
+    assert record["result"]["transport"] == "interactive"
+
+
+def test_interactive_red_rolls_the_work_back(project):
+    """THE test for the two-phase design.
+
+    A null invoker that let the caller write first, then captured pre-state, would classify
+    the task's own output as pre-existing — protected from the scoped rollback — and leave a
+    failed gate reporting red with the work still on disk. `begin` takes the snapshot before
+    the caller writes, so the rollback can see the difference.
+    """
+    _gates_committed(project, "false")
+    opened, outcome = _open_and_work(project, "T001", {"src/a.txt": "should not survive"})
+    assert outcome.status != "done"
+    assert not (project / "src/a.txt").exists(), "failed gate left the work in the tree"
+    tasks = (project / ".dk/specs/001-x/tasks.md").read_text()
+    assert "- [x] T001" not in tasks, "a failed task must not be ticked"
+
+
+def test_interactive_rollback_spares_preexisting_untracked(project):
+    """The 8.6GB-corpus guard, still intact through the injected snapshot."""
+    junk = project / "unrelated" / "big.bin"
+    junk.parent.mkdir(parents=True, exist_ok=True)
+    junk.write_text("a year of sitting there")
+    _gates_committed(project, "false")
+    _open_and_work(project, "T001", {"src/a.txt": "no"})
+    assert junk.exists(), "rollback deleted a file that predated the task"
+    assert junk.read_text() == "a year of sitting there"
+
+
+def test_interactive_refuses_a_task_outside_the_verified_sequence(project):
+    from dkify.pipeline.interactive import begin_task, InteractiveError
+    with pytest.raises(InteractiveError, match="not a pending row"):
+        begin_task(project, feature="001-x", task_id="T999")
+
+
+def test_verify_without_begin_says_so(project):
+    from dkify.pipeline.interactive import verify_task, InteractiveError
+    with pytest.raises(InteractiveError, match="no interactive snapshot"):
+        verify_task(project, run_id="dk-implement-never-opened")
+
+
+def test_interactive_writes_a_readable_run_log_beside_the_spec(project):
+    """sqlite stays authoritative; the jsonl is what a human and a PR can actually read."""
+    from dkify.pipeline.interactive import runs_log
+    _gates_committed(project, "true")
+    opened, outcome = _open_and_work(project, "T001", {"src/a.txt": "work"})
+    log = runs_log(project, "001-x")
+    assert log.is_file(), "no runs.jsonl beside the spec"
+    lines = [json.loads(l) for l in log.read_text().splitlines() if l.strip()]
+    assert len(lines) == 1
+    rec = lines[0]
+    assert rec["task_id"] == "T001"
+    assert rec["outcome"] == "done"
+    assert rec["transport"] == "interactive"
+    assert rec["commit"] == outcome.commit_sha
+    assert rec["run_id"] == opened.run_id
+
+
+def test_interactive_run_log_is_append_only(project):
+    """A second task appends; it does not rewrite what the first one recorded."""
+    from dkify.pipeline.interactive import runs_log
+    _gates_committed(project, "true")
+    _open_and_work(project, "T001", {"src/a.txt": "one"})
+    _open_and_work(project, "T002", {"src/b.txt": "two"})
+    lines = [json.loads(l) for l in runs_log(project, "001-x").read_text().splitlines() if l.strip()]
+    assert [r["task_id"] for r in lines] == ["T001", "T002"]
+
+
+def test_interactive_run_log_records_a_failure_too(project):
+    """A rolled-back task must leave a trace; a log that only shows successes is a lie."""
+    from dkify.pipeline.interactive import runs_log
+    _gates_committed(project, "false")
+    _open_and_work(project, "T001", {"src/a.txt": "no"})
+    lines = [json.loads(l) for l in runs_log(project, "001-x").read_text().splitlines() if l.strip()]
+    assert len(lines) == 1
+    assert lines[0]["outcome"] != "done"
+    assert lines[0]["commit"] is None
+
+
+VERIFY_TASKS = """## Phase 1 — Setup
+
+- [ ] T001 [intent:verify] Establish a fact — `notes/finding.md`
+"""
+
+
+def test_interactive_verify_intent_needs_evidence(project):
+    """A verify task produces a FINDING, not a change, so the engine demands evidence.
+
+    Headless reads it from the agent's result envelope. Interactive has to be handed it —
+    without this, every `[intent:verify]` task is rejected no matter what the caller
+    actually established, which is what happened on the first real one (T011).
+    """
+    from dkify.pipeline.interactive import begin_task, verify_task
+    (project / ".dk/specs/001-x/tasks.md").write_text(VERIFY_TASKS)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    _gates_committed(project, "true")
+
+    # no evidence -> rejected
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    (project / "notes").mkdir(parents=True, exist_ok=True)
+    (project / "notes/finding.md").write_text("what I found")
+    assert verify_task(project, run_id=opened.run_id).status == "rejected"
+
+    # same work, evidence supplied -> done
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    outcome = verify_task(project, run_id=opened.run_id,
+                          artifacts=["notes/finding.md"], note="established the fact")
+    assert outcome.status == "done", outcome.detail
+
+
+# ---------- executor advice ----------
+
+def test_advice_refuses_swarm_for_a_one_task_wave():
+    """A worktree, a branch and a merge commit to run one task is overhead with no upside."""
+    from dkify.pipeline.advise import advise_waves
+    a = advise_waves([["T045"]])[0]
+    assert a.executor == "implement"
+    assert "one task" in a.reason
+
+
+def test_advice_picks_swarm_for_a_wide_independent_wave():
+    from dkify.pipeline.advise import advise_waves, Rates
+    a = advise_waves([["T014", "T016", "T017", "T032"]], rates=Rates())[0]
+    assert a.executor == "swarm"
+    assert "4 independent tasks" in a.reason
+
+
+def test_advice_prefers_interactive_when_the_measured_rates_say_so():
+    """The crossover is measured, not asserted: 4 x 60s serial beats one 420s swarm round."""
+    from dkify.pipeline.advise import advise_waves, Rates
+    rates = Rates(headless_s=420, interactive_s=60, headless_n=5, interactive_n=5)
+    a = advise_waves([["T1", "T2", "T3", "T4"]], rates=rates, mode="interactive")[0]
+    assert a.executor == "interactive"
+    # ...and flips back when the tasks are heavy enough that parallelism wins
+    rates.interactive_s = 200
+    b = advise_waves([["T1", "T2", "T3", "T4"]], rates=rates, mode="interactive")[0]
+    assert b.executor == "swarm"
+
+
+def test_advice_never_picks_interactive_when_unattended():
+    """Interactive occupies the calling session; an unattended run cannot use it at all."""
+    from dkify.pipeline.advise import advise_waves, Rates
+    rates = Rates(headless_s=420, interactive_s=10, headless_n=5, interactive_n=5)
+    a = advise_waves([["T1", "T2"]], rates=rates, mode="interactive", unattended=True)[0]
+    assert a.executor == "swarm"
+    assert "unattended" in a.reason
+
+
+def test_advice_costs_a_wave_by_its_slowest_member_not_the_sum():
+    """Integration waits for the whole wave, so 4 tasks in 4 lanes cost ONE round, not four."""
+    from dkify.pipeline.advise import advise_waves, Rates
+    rates = Rates(headless_s=100, interactive_n=0, headless_n=5)
+    one_round = advise_waves([["A", "B", "C", "D"]], rates=rates, max_workers=4)[0]
+    two_rounds = advise_waves([["A", "B", "C", "D", "E"]], rates=rates, max_workers=4)[0]
+    assert one_round.est_seconds == 100
+    assert two_rounds.est_seconds == 200
+
+
+def test_measured_rates_ignore_zero_length_spans(project):
+    """A zero span is a clock artefact. Counting it drags a median toward instant and makes
+    that transport win every comparison it should sometimes lose — which is exactly what a
+    bug in the interactive ledger stamp did before it was caught."""
+    from dkify.ledger import Ledger, Run, make_run_id, utc_now
+    from dkify.pipeline.advise import observed_rates
+    ledger = Ledger(project)
+    now = utc_now()
+    for _ in range(4):
+        rid = make_run_id("dk-implement", "claude")
+        ledger.save(Run(run_id=rid, command="dk-implement", kind="task", feature="001-x",
+                        started_at=now, ended_at=now, outcome="done",
+                        result={"transport": "interactive"}))
+    rates = observed_rates(project)
+    assert rates.interactive_n == 0, "zero-length spans were counted"
+
+    # ...and sub-second spans are the same artefact wearing a decimal point.
+    from datetime import timedelta
+    for _ in range(4):
+        ledger.save(Run(run_id=make_run_id("dk-implement", "claude"), command="dk-implement",
+                        kind="task", feature="001-x", outcome="done",
+                        started_at=now, ended_at=now + timedelta(milliseconds=3),
+                        result={"transport": "interactive"}))
+    assert observed_rates(project).interactive_n == 0, "sub-second spans were counted"
+
+
+def test_advice_does_not_call_a_default_measured():
+    """Borrowed authority stops people checking. A default must say it is assumed."""
+    from dkify.pipeline.advise import advise_waves, Rates
+    a = advise_waves([["T1", "T2"]], rates=Rates(), mode="interactive")[0]
+    assert "measured" not in a.reason, a.reason
+    assert "assumed" in a.reason
+    b = advise_waves([["T1", "T2"]], mode="interactive",
+                     rates=Rates(interactive_s=30, interactive_n=9, headless_n=9))[0]
+    assert "measured 30s" in b.reason
+
+
+def test_observed_rates_reads_full_records_not_the_index_summary(project):
+    """`index()` carries no timestamps. Reading durations off it silently measures nothing."""
+    from dkify.ledger import Ledger, Run, make_run_id, utc_now
+    from dkify.pipeline.advise import observed_rates
+    from datetime import timedelta
+    ledger = Ledger(project)
+    start = utc_now()
+    for i in range(4):
+        ledger.save(Run(run_id=make_run_id("dk-implement", "claude"), command="dk-implement",
+                        kind="task", feature="001-x", outcome="done",
+                        started_at=start, ended_at=start + timedelta(seconds=30),
+                        result={"transport": "interactive"}))
+    rates = observed_rates(project)
+    assert rates.interactive_n == 4, "full records were not loaded"
+    assert rates.interactive_s == 30
+
+
+def test_implement_run_refuses_the_slow_path_in_interactive_mode(project):
+    """`run` is headless. In an interactive project that is the wrong verb, and doing it
+    silently makes the cost look like "dkify is slow" rather than a mis-chosen transport."""
+    import yaml
+    cfg = project / ".dk" / "config.yaml"
+    body = yaml.safe_load(cfg.read_text()) or {}
+    body["execution"] = {"mode": "interactive"}
+    cfg.write_text(yaml.safe_dump(body))
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude"], terminal_width=160)
+    assert result.exit_code == 2
+    assert "dkify implement next" in result.stdout
+    # ...and --headless is the documented way through
+    forced = runner.invoke(app, ["implement", "run", "--agent", "claude", "--headless"],
+                           terminal_width=160)
+    assert "implement next" not in forced.stdout
+
+
+def test_verify_resolves_the_single_open_run_without_an_id(project):
+    from dkify.pipeline.interactive import begin_task
+    _gates_committed(project, "true")
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src/a.txt").write_text("work")
+    result = runner.invoke(app, ["implement", "verify"], terminal_width=160)
+    assert result.exit_code == 0, result.stdout
+    assert "T001" in result.stdout
+    assert Ledger(project).load(opened.run_id)["outcome"] == "done"
+
+
+def test_next_refuses_to_open_a_second_task_while_one_is_open(project):
+    from dkify.pipeline.interactive import begin_task
+    begin_task(project, feature="001-x", task_id="T001")
+    result = runner.invoke(app, ["implement", "next"], terminal_width=160)
+    assert result.exit_code == 1
+    assert "already open" in result.stdout
+
+
+def test_abandon_closes_a_run_that_will_never_be_verified(project):
+    """`begin` opens; only `verify` closes. A begin called twice — or a session that died —
+    otherwise leaves a run `running` forever and `next` refuses to open anything. That is a
+    deadlock reachable by a typo, and it happened on a real feature."""
+    from dkify.pipeline.interactive import begin_task, open_runs, abandon_task
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src/a.txt").write_text("half-finished")
+    assert len(open_runs(project)) == 1
+
+    abandon_task(project, opened.run_id, reason="changed my mind")
+    assert open_runs(project) == []
+    assert Ledger(project).load(opened.run_id)["outcome"] == "abandoned"
+    # the tree is NOT touched: deciding the run is over is a different judgement from
+    # deciding the work is rubbish
+    assert (project / "src/a.txt").read_text() == "half-finished"
+    # ...and `next` works again
+    assert runner.invoke(app, ["implement", "next"], terminal_width=160).exit_code == 0
+
+
+def test_verify_on_a_completed_task_explains_itself(project):
+    """It used to raise an unhandled RefinementRequired traceback, which said nothing about
+    what to do next."""
+    from dkify.pipeline.interactive import begin_task
+    _gates_committed(project, "true")
+    stale = begin_task(project, feature="001-x", task_id="T001")
+    # complete T001 through a different run, as an abandoned begin leaves behind
+    second = begin_task(project, feature="001-x", task_id="T001")
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src/a.txt").write_text("work")
+    runner.invoke(app, ["implement", "verify", "--run", second.run_id], terminal_width=160)
+
+    result = runner.invoke(app, ["implement", "verify", "--run", stale.run_id], terminal_width=160)
+    assert result.exit_code == 1
+    assert "Traceback" not in result.stdout
+    assert "abandon" in result.stdout

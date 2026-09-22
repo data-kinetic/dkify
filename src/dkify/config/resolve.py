@@ -376,6 +376,12 @@ def load(
             resolved[key] = Resolved(
                 key, _coerce_env(env[name], spec, at, ctx), "env", entry.scope, name
             )
+        elif "[]" not in key and spec.has_default and spec.default is not None:
+            # A leaf under an ABSENT optional block still has its declared default.
+            # Without this, `config get mesh.mode` on a project that never wrote a
+            # `mesh:` block said the file "declares no key 'mesh.mode'" — false, and
+            # the opposite of the docstring above: absence resolves to the defaults.
+            resolved[key] = Resolved(key, spec.default, "default", entry.scope)
 
     return Document(entry, path, exists, data, resolved, list(ctx.deprecations), problems)
 

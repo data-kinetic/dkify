@@ -219,3 +219,61 @@ def test_set_refuses_a_machine_scoped_file(project):
     )
     assert result.exit_code == 2
     assert "machine-scoped" in result.output
+
+
+# ---------- execution.mode: declared, so a typo is reported rather than ignored ----------
+
+def test_execution_mode_is_declared_and_round_trips(project):
+    """The interactive transport's switch. Undeclared, D104 would reject the block."""
+    result = runner.invoke(app, ["config", "set", "execution.mode", "interactive"])
+    assert result.exit_code == 0, result.output
+
+    got = runner.invoke(app, ["config", "get", "execution.mode"])
+    assert got.exit_code == 0, got.output
+    assert got.output.strip() == "interactive"
+
+
+def test_execution_mode_refuses_a_transport_that_does_not_exist(project):
+    before = (project / ".dk" / "config.yaml").read_text()
+    result = runner.invoke(app, ["config", "set", "execution.mode", "detached"])
+    assert result.exit_code == 1
+    assert "headless" in result.output            # the members, not just a refusal
+    assert (project / ".dk" / "config.yaml").read_text() == before
+
+
+def test_the_dispatch_reader_falls_back_where_validate_reports(project):
+    """Two readers, two jobs: dispatch must not die on a typo, validate must name it."""
+    from dkify.config import execution_mode
+
+    config = project / ".dk" / "config.yaml"
+    assert execution_mode(project) == "headless", "unset means headless"
+
+    data = yaml.safe_load(config.read_text())
+    data["execution"] = {"mode": "bogus"}
+    config.write_text(yaml.safe_dump(data))
+
+    assert execution_mode(project) == "headless"
+    result = runner.invoke(app, ["config", "validate"])
+    assert result.exit_code != 0
+    assert "execution" in result.output
+
+
+def test_a_leaf_under_an_absent_block_resolves_to_its_default(project):
+    """Absence resolves to the declared defaults — including one level down.
+
+    `config get mesh.mode` on a project with no `mesh:` block used to say the file
+    "declares no key", which is false and sent `/dk-implement` down the error path
+    for the normal case of a project that never opted into `execution:`.
+    """
+    config = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(config.read_text())
+    data.pop("execution", None)
+    config.write_text(yaml.safe_dump(data))
+
+    got = runner.invoke(app, ["config", "get", "execution.mode"])
+    assert got.exit_code == 0, got.output
+    assert got.output.strip() == "headless"
+
+    explained = runner.invoke(app, ["config", "explain", "execution.mode"])
+    assert explained.exit_code == 0, explained.output
+    assert "default" in explained.output

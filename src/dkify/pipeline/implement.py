@@ -309,6 +309,7 @@ def implement_task(
     allow_self_review: bool = False,
     no_review: bool = False,
     review_config=None,
+    pre_state: dict | None = None,
 ) -> TaskOutcome:
     """One task, gated.
 
@@ -330,13 +331,25 @@ def implement_task(
     description = canonical[task_id]
     ledger = Ledger(root)
 
-    pre_sha = gitops.head_sha(root)
     # #55: the "before" half of every scoped rollback. Taken here, beside the pre-sha and
     # BEFORE the agent runs, because after the fact nothing can tell a file the task wrote
     # from one that had been sitting untracked in the tree for a year — which is how an
     # unrelated failing task deleted an 8.6GB corpus and a whole `.claude/` tree.
-    pre_untracked = gitops.untracked_files(root)
-    pre_tracked = gitops.dirty_tracked_snapshot(root)
+    #
+    # INTERACTIVE MODE injects this instead of capturing it, and that is the entire reason
+    # the mode is two-phase. There, the calling agent has ALREADY written the work by the
+    # time dkify is reached, so capturing here would classify the task's own output as
+    # pre-existing, protect it from the scoped rollback, and leave a failed gate reporting
+    # red with the work still in the tree. `dkify implement begin` takes this snapshot at
+    # the correct instant — before the agent writes anything — and `verify` hands it back.
+    if pre_state is not None:
+        pre_sha = pre_state.get("pre_sha")
+        pre_untracked = set(pre_state.get("pre_untracked") or [])
+        pre_tracked = {k: tuple(v) for k, v in (pre_state.get("pre_tracked") or {}).items()}
+    else:
+        pre_sha = gitops.head_sha(root)
+        pre_untracked = gitops.untracked_files(root)
+        pre_tracked = gitops.dirty_tracked_snapshot(root)
     excluded = pre_untracked | set(pre_tracked)
     limits = rollback_limits(root)
     keep_paths = PIPELINE_PATHS | limits["protected_paths"]
