@@ -26,6 +26,7 @@ WHAT THIS REPLACES, point by point.
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -205,6 +206,25 @@ def run_swarm(
                 on_event("wave", f"{index}/{len(waves)}: {', '.join(wave)}")
             outcome = WaveOutcome(index=index)
 
+            # A wave is, by construction, a set of tasks the graph proved independent: no two
+            # write the same file. That proof is the whole reason to compute waves — and it
+            # bought nothing while this loop ran them one at a time. `--max-workers` capped the
+            # SIZE of a wave and then the wave executed serially, so 96 tasks in 33 waves cost
+            # the same as 96 sequential tasks, plus worktree and merge-commit overhead. `swarm`
+            # was strictly worse than `implement`.
+            #
+            # Three phases, and the split is load-bearing:
+            #
+            #   1. worktrees, SERIALLY — `git worktree add` writes shared metadata under
+            #      .git/worktrees and takes repository locks; concurrent adds race.
+            #   2. the agents, IN PARALLEL — the only slow part, and the only part already
+            #      isolated, since each works inside its own checkout.
+            #   3. integration, SERIALLY and in wave order — ledger upserts, `git merge` into
+            #      the root, tasks.md ticks and worktree removal all touch shared state. Two
+            #      concurrent merges into one branch is the corruption this file refuses to
+            #      resolve when it happens between tasks; it must not be introduced between
+            #      threads. Wave order, not completion order, so a run is reproducible.
+            prepared: list[tuple[str, str, Path]] = []
             for task_id in wave:
                 branch = f"dkify/wt/{parent_id}-{task_id}"
                 wt_path = root / ".dk" / "runs" / parent_id / "worktrees" / task_id
@@ -215,17 +235,50 @@ def run_swarm(
                         WorkerOutcome(task_id, None, "failed", detail=str(exc))
                     )
                     continue
+                prepared.append((task_id, branch, wt_path))
 
-                # One engine owns task outcomes, gates, review, scoped rollback and commits.
-                # Failed workers remain addressable: infrastructure failure never removes
-                # an uncommitted checkout, and blocked work never merges as success.
-                result = implement_task(
-                    wt_path, agent=agent, feature=feature, task_id=task_id,
-                    description=descriptions.get(task_id, ""), model=model,
-                    budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
-                    gate_root=root, reviewer=reviewer,
-                    allow_self_review=allow_self_review, no_review=no_review,
-                )
+            def _work(task_id: str, wt_path: Path):
+                """One engine owns task outcomes, gates, review, scoped rollback and commits.
+
+                Failed workers remain addressable: infrastructure failure never removes an
+                uncommitted checkout, and blocked work never merges as success. An exception
+                is returned rather than raised so one worker cannot take down the wave.
+                """
+                try:
+                    return implement_task(
+                        wt_path, agent=agent, feature=feature, task_id=task_id,
+                        description=descriptions.get(task_id, ""), model=model,
+                        budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
+                        gate_root=root, reviewer=reviewer,
+                        allow_self_review=allow_self_review, no_review=no_review,
+                    ), None
+                except Exception as exc:  # noqa: BLE001 — surfaced per task, never swallowed
+                    return None, exc
+
+            results: dict[str, tuple] = {}
+            lanes = max(1, min(max_workers, len(prepared)))
+            if lanes == 1 or len(prepared) == 1:
+                # No pool for a single task: one worker in a ThreadPoolExecutor buys nothing
+                # and makes a stack trace harder to read.
+                for task_id, _branch, wt_path in prepared:
+                    results[task_id] = _work(task_id, wt_path)
+            else:
+                if on_event:
+                    on_event("dispatch", f"{len(prepared)} task(s) across {lanes} lane(s)")
+                with ThreadPoolExecutor(max_workers=lanes,
+                                        thread_name_prefix=f"dkify-w{index}") as pool:
+                    futures = {pool.submit(_work, t, w): t for t, _b, w in prepared}
+                    for future in as_completed(futures):
+                        results[futures[future]] = future.result()
+
+            for task_id, branch, wt_path in prepared:
+                result, failure = results[task_id]
+                if failure is not None:
+                    outcome.workers.append(WorkerOutcome(
+                        task_id, None, "failed",
+                        detail=f"{type(failure).__name__}: {failure}; worktree retained: {wt_path}"
+                    ))
+                    continue
                 record = Ledger(wt_path).load(result.run_id) if result.run_id else None
                 if record is not None:
                     from dkify.store.runs import upsert_payload

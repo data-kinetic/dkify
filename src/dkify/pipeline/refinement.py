@@ -89,11 +89,40 @@ def certify_refinement(
                 "Refinement certificate requires a parent pipeline run"
             )
         rows = [r for r in ledger.index() if r.get("parent_run_id") == parent_run_id]
+        # A boundary a later phase explicitly CLOSED is not an open failure. `dk-specify`
+        # routinely reports `blocked` while writing a perfectly good spec.md, and on resume the
+        # `feature_absent` guard skips it without writing a new row (auto.py records
+        # `PhaseOutcome(phase, None, "skipped", ...)` — the None means no ledger row). So its
+        # only row under this parent stays `blocked` forever and certification could never pass:
+        # the documented resume workflow was structurally uncertifiable, failing with "no
+        # ordered successful ... evidence" while naming artifacts sitting on disk.
+        #
+        # Counting such a phase demands the SAME explicit evidence `clarification.unresolved()`
+        # requires to clear a boundary — a later run recording questions_resolved > 0 with this
+        # run_id in payload.resolved_blockers. An unclosed boundary still fails certification.
+        resolved: set[str] = set()
+        for row in rows:
+            payload = ((ledger.load(row["run_id"]) or row).get("result") or {}).get("payload") or {}
+            if (
+                isinstance(payload.get("resolved_blockers"), list)
+                and type(payload.get("questions_resolved")) is int
+                and payload["questions_resolved"] > 0
+            ):
+                resolved.update(str(r) for r in payload["resolved_blockers"])
         successful = []
         for row in rows:
             if (
                 row.get("command") in PHASES
-                and row.get("outcome") == "done"
+                # `done_with_findings` IS a successful phase — `auto.py` commits its
+                # artifacts, closes its boundary, and rolls it into a successful parent
+                # (see its `outcome=` computation). Counting only `done` here meant one
+                # phase reporting findings made the whole pipeline fail certification at
+                # dk-tasks with "no ordered successful specify -> clarify -> plan -> tasks
+                # evidence" — a blocked run whose message names artifacts that all exist.
+                and (
+                    row.get("outcome") in ("done", "done_with_findings")
+                    or (row.get("outcome") == "blocked" and str(row.get("run_id")) in resolved)
+                )
                 and row["command"] not in successful
             ):
                 successful.append(row["command"])

@@ -509,7 +509,13 @@ def run_pipeline(
 
         memory_paths = project_memory(project_root, feature, parent_id, phase.command, run.run_id,
                        outcome.status, detail(unresolved(ledger, parent_id)) if phase.command == "dk-clarify" and outcome.status == "blocked" else outcome.detail,
-                       pending["run_id"] if pending and outcome.status == "done" else None)
+                       # `done_with_findings` is a success everywhere else in this file — it
+                       # commits artifacts (line above), pops the retained answer (below), and
+                       # counts toward certification. Spelling only `done` here made it the one
+                       # status that resolved a boundary in the ledger while leaving
+                       # `memory/blockers.md` and `spec.md` claiming it was still pending, so the
+                       # markdown contradicted the run record and no command could clear it.
+                       pending["run_id"] if pending and outcome.status in ("done", "done_with_findings") else None)
         run.files_touched = list(dict.fromkeys([*run.files_touched, *memory_paths]))
         run.result["artifacts"] = list(dict.fromkeys([*(run.result.get("artifacts") or []), *memory_paths]))
         ledger.save(run)
