@@ -49,17 +49,39 @@ def _looks_like_path(text: str) -> bool:
     return "/" in text or "." in text.strip(".")
 
 
+#: The separator that introduces a row's declaration clause, per the task-row grammar:
+#: `- [ ] [ID] [P?] [Story?] [needs:?] [intent:?] Description — `file/path.ext``
+#: Anchored on a following backtick so that an em-dash *inside* a description — like this
+#: one — is not mistaken for the declaration. Both dash characters the templates emit are
+#: accepted; the ASCII forms appear in older, hand-written task files.
+_DECLARATION_RE = re.compile(r"\s+(?:—|–|--)\s+(?=`)")
+
+
 def declared_paths(text: str) -> list[str]:
-    """The backtick spans in a task row that are file paths, in row order.
+    """The file paths a task row DECLARES as its outputs, in row order.
 
     Shared with `pipeline.implement` (G3/FR-006): a task's declared output paths — the
     `` `path` `` clauses at the end of its row — are the same grammar the graph reads to
     build file nodes. One function so the graph's ordering signal and the engine's
     "did the task touch what it said it would" check cannot drift apart.
+
+    Only the **declaration clause** is read — everything after the last ` — ` that
+    introduces a backtick span. A description legitimately quotes paths, symbols and
+    identifiers that the task does not write: `robots.txt` in a task about respecting it,
+    `data-model.md` in a task that implements it, `Citation.id` naming a field. Scanning
+    the whole row turned each of those into a file the task must create, which rejected
+    valid work with "declared output(s) not touched" and invented file conflicts between
+    tasks that merely mentioned the same noun. A row with no declaration clause declares
+    nothing, which is the correct reading of `[intent:verify]` rows that inspect without
+    writing.
     """
+    match = None
+    for match in _DECLARATION_RE.finditer(text):
+        pass  # the LAST separator wins; earlier ones belong to the prose
+    clause = text[match.end():] if match else ""
     return [
         raw.strip()
-        for raw in _PATH_RE.findall(text)
+        for raw in _PATH_RE.findall(clause)
         if _looks_like_path(raw.strip())
     ]
 
