@@ -1,7 +1,9 @@
 # Agent handover — dkify
 
-**Written:** 2026-09-19, end of a long session. **Repo:** `data-kinetic/dkify`.
+**Written:** 2026-09-22, end of a merge-train session. **Repo:** `data-kinetic/dkify`.
 **Read `CLAUDE.md` first** — it says what this repo is and why it is not the others.
+Supersedes the 2026-09-19 handover; §4 is carried forward unchanged, since nobody has been on
+the carbon side since.
 
 ---
 
@@ -10,105 +12,93 @@
 **This repo is the tool.** `dkify init` writes `.dk/` into *other* repositories and renders a
 command surface per agent. The `.dk/` here is dogfooding. A change to `templates/commands/*.md`
 or `src/dkify/scaffold/` changes what every downstream project receives; a change to this repo's
-`.dk/specs/` is just this repo's spec work.
-
-Three repos, three jobs:
+`.dk/specs/` is just this repo's spec work. `~/Code/dkify` is the canonical checkout.
 
 ```
-dkify  ──scaffolds──▶  a project (hydrogen, carbon)  ──reports to──▶  carbon
-the tool               work happens there                            control plane
+dkify  ──scaffolds──▶  a project (hydrogen, carbon, …)  ──reports to──▶  carbon
+the tool               work happens there                                control plane
 ```
 
-`~/hydrogen` is a scaffolded project (note: **not** `~/Code/hydrogen`, which does not exist).
-`~/Code/carbon` is the control plane **and** itself a dkify project.
+`~/hydrogen` is a scaffolded project (not `~/Code/hydrogen`). `~/Code/carbon` is the control
+plane **and** itself a dkify project.
 
 ## 2. State as of handover
 
-- **The CLI is reinstalled, stamped and live as of 2026-09-20 00:06.** `_build.json` carries
-  `c47a4408a3ff1ddd7762e5cd239d937882a5bdc7`, which is `origin/main` exactly; `dkify namespace`
-  and DK050–053 all answer. Until 2026-09-19 the stamp read `5c5a498` (#180, four merges behind)
-  and the whole scheme was inert — §2 asserted the stamp matched `main`, and it had not since
-  #180.
-- **The install is a shared artifact with no lease, and it was clobbered mid-verification.**
-  One session stamped a clean detached `origin/main` tree, installed from it and verified the
-  stamp. Four minutes later a *different* session reinstalled over it at 00:03:07, and a check
-  at that moment found no `_build.json` at all. Both readings were true, four minutes apart.
-  `~/.local/share/uv/tools/dkify` is one binary for nine sessions, `uv tool install --force`
-  overwrites it silently, and a plain source install carries **no** stamp, because `_build.json`
-  is generated and gitignored rather than committed. So any session reinstalling without running
-  `scripts/stamp-build.py` first downgrades provenance for everyone, with no warning — and an
-  absent stamp is worse than a stale one: `installed_identity()` falls through to
-  `provenance: "unknown"`, `sha: None`, and `release_baseline.compare()` can never match once
-  the sha is `None`. A stale stamp is a wrong answer you can catch; no stamp is no answer.
-- **PR #182 is merged** (`3e169ae`), closing #181. `main` has since taken #184 (this document
-  and the naming plan), #185 (the naming scheme and `~/.dk/namespace.yaml`) and #186
-  (`c47a440`, merged 2026-09-20). The tree is clean.
-- `.dk/plans/2026-09-19-agent-naming-and-namespace-registry.md` is the roster-review session's
-  work, not mine. Part 4 was approved 2026-09-19, and the file is now committed verbatim — see
-  PR #184, which also carries this handover. It is the mandate for the session named in §7 below.
+- **`origin/main` was `08a9b46` (#226) when this was written, and no PR from this work is open.** Every local-only commit that
+  existed at session start is on `main` or intentionally retired (§3).
+- **Installing is now one line** (#232). The repo is internal, so it goes through `gh`:
 
-### First real run of DK050–053 (2026-09-20, post-reinstall)
+  ```bash
+  gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
+  ```
 
-The naming checks had never executed against a live fleet before the reinstall. First run:
+  With no `DKIFY_MANIFEST`, `install.sh` clones `DKIFY_REF` (default `main`), **stamps it with
+  its commit**, and runs `uv tool install --force`. `DKIFY_SOURCE=<checkout>` builds a local
+  clone's committed HEAD. Setting `DKIFY_MANIFEST` selects the certified-release path, which is
+  unchanged. This closes the 2026-09-19 hazard where a reinstall silently dropped `_build.json`
+  and left every session on the machine with `provenance: unknown` — **for the installer path
+  only.** A hand-typed `uv tool install --from <dir>` is still unstamped; use
+  `DKIFY_SOURCE=<dir> bash install.sh` instead.
+- **The install is still one shared binary with no lease.** Reinstalling replaces it for every
+  session on the machine. That is intended, but say so before doing it.
 
-| check | finding |
+### Specs
+
+| spec | state |
 |---|---|
-| DK051 | **6** live session names the registry does not recognise — most are pre-scheme names, but one is a session carrying a *valid* name set by `/rename`, which no surface can see (see OQ1) |
-| DK052 | three shared trees: `~/Code/carbon` (2), `~/Code/dkify` (2), `~/hydrogen` (**3**) |
-| DK053 | 1 session reported done and still on the roster |
+| 009 config/state authority | **done** — 47/47 tasks, Phases 0–6 (#199–#212) |
+| 010 runtime split | Phases 1, 3, 4 merged (#217–#219); **3 open**: T120/T122/T126 (Phase 2 — does each agent CLI resolve a pointer to `.dk/commands/<name>.md` in print mode; render a pointer where it does) |
+| 011 identity/attribution | Phases 1–3 merged (#220–#222) — the rule reaches every agent; **9 open**: Phase 4 (strip banned trailers at commit/PR construction, T230–T233) and Phase 5 (`doctor` credential checks, T240–T244) |
+| 012 one routing decision | research kit only (`README.md` + `memory/`), no tasks yet. 009 no longer blocks it |
 
-`~/hydrogen` with three sessions in one tree is the largest collision on the machine and nobody
-has claimed it. `dkify namespace roster` also prints a *name* in the ref column when it has no
-ref for a session, which is open question 4 showing up in dkify's own output.
-
-### Merged this session
+### Merged this session (2026-09-22)
 
 | PR | What |
 |---|---|
-| #166 | specs 009 (config/state authority), 010 (runtime split), 011 (identity/attribution) |
-| #167 | `bulk` tier; goose → OpenRouter/DeepSeek; cursor → Grok |
-| #173 | test suite runnable on macOS; `install.sh` honours its own Python floor via uv |
-| #174 | tool caches are not build inputs |
-| #175 | stamp-build interpreter guard; DK048 doctor check |
-| #177 | spec 012 (one routing decision); pinned the duplicated `_MODEL_RE` |
-| #178 | routing: classify a command the same in either spelling |
-| #180 | agent orientation in the generated context block |
+| #227 | `--json` gets a writer that cannot be styled — **closes #179**. Written 2026-09-20, never pushed until now |
+| #228 | pipeline: every success status is success, closed boundaries are closed; swarm actually runs a wave in parallel |
+| #229 | interactive execution mode (`dkify implement next/begin/verify/abandon`) and `implement advise`, **ported onto 009's config registry**: `execution.mode` is a declared enum; a resolver fix makes a leaf under an absent block resolve to its default (`config get mesh.mode` used to claim the key did not exist) |
+| #232 | `install.sh` dev channel, above |
+| #226 | declared outputs read from the declaration clause only; directories as outputs; `/dk-nudge`; the layout cap measures reachable instructions; dogfood `dkify upgrade` (166/166 `dkify check`) |
+
+**How they got here, because it will happen again.** #226 was opened as a one-function fix but
+carried 16 commits. The whole interactive-mode stack sat on a local `main` that was 15 commits
+ahead of `origin/main`, built on a base from before 009. Three conflicts, one of them a
+modify/delete against the `config.py` that 009 turned into a package. It was split into #228,
+#229 and a narrowed #226, each rebased onto `main` and merged in order. Nothing was stacked:
+`lessons.md` 2026-09-20 records a squash-merge losing a stacked PR's work. **Check
+`git rev-list --count origin/main..main` at session start.** A non-zero count is unpushed work
+that no PR shows.
 
 ## 3. Open work
 
-**PR #182 — merged as `3e169ae`; nothing to do.** #186 has since merged too (`c47a440`),
-splitting `done` from `close` in the session ledger, degrouping the duplicate `claude agents
---json` rows that let DK052 report a session as colliding with itself, and correcting the hook
-that told every un-upgraded project to fix a registry that was never the problem. **No dkify PR
-is open.** The original note follows, for the record. Closes #181, defines `schemas/dk.run.v2.json`
-(transcribed from four already-agreeing inline copies) and makes `project_sync_run` / `envelope`
-version-aware, removing the `worker.py:586` patch that dotted a command, validated against v1,
-then re-dashed and relabelled it.
+In the order I would take it:
 
-**Proposed check, not this mandate's to build:** `dkify doctor` could compare
-`installed_identity().sha` against `origin/main` and report an unstamped or drifted install,
-rather than leaving provenance to whoever happens to look. It is the DK052 problem one level up
-— a shared artifact with no lease — but the artifact is the installed binary, not a working
-tree, and nothing about it is naming. Under 6.3 that makes it independent work: it belongs to
-`release-hardening` or to a new mandate, not to `agent-namespace`.
+1. **#230** — interactive `verify` refuses `runs.jsonl`, which `begin` itself wrote, as
+   pre-existing tracked work. It hit every one of 44 tasks in a real run. The preferred fix is
+   to take the snapshot *after* `begin`'s own write. **Do not** reuse `is_pipeline_path`
+   wholesale: it covers all of `.dk/specs/`, so it would hide a human's uncommitted `spec.md`
+   edit. Unowned.
+2. **#231** — a spec edit made during implementation stales the refinement certificate, and the
+   only remedy is `graph adopt`, which the docs warn against. Split the error message first.
+   Also in there: `upgrade --adopt`'s help says "writing no files" and it wrote 168. Unowned.
+3. **#233 — agent parity.** dkify is tuned for Claude: blocking hooks, session brief, naming,
+   SessionEnd, budget cap, live roster. The other six agents get prose. The issue has the
+   capability matrix and nine ranked items. First on the list: **interactive runs are logged as
+   Claude** — `--agent` defaults to `claude` in `implement begin/next`.
+4. **010 Phase 2** (T120/T122/T126), then **011 Phases 4–5**.
+5. **#224/#225** (tagcheck), **#183** (docs only; read the body — do **not** add prefix
+   validation).
 
-**The registry has gaps that block naming.** `~/.dk/namespace.yaml` lists only `~/Code/dkify`
-and `~/Code/dkify-namespace` under `dkify-cli`. Three live worktrees — `~/Code/dkify-plugreg`,
-`~/Code/dkify-spec013`, and any `~/Code/dkify-release` — resolve to `None`, so a session started
-in one cannot derive a name. This is deliberate refusal, not a bug: `entry_snippet()` offers YAML
-for a human to paste rather than writing the file, "a tool that edits it silently on a cache miss
-would let a typo become a project." The rows need a human.
+**Branches that need an owner's decision, not a merge:**
 
-**Issues, in the order I would take them:**
-
-- **#179** — `--json` emits ANSI under `FORCE_COLOR`, so output is unparseable. Affects any
-  tooling, not just tests. Small, self-contained, high value.
-- **#183** — `DK_API_TOKEN` is an opaque passthrough; Carbon accepts three of four token types.
-  **Documentation only.** Read the body before acting: an earlier version said Carbon could
-  close it from their end. It cannot — `backend.test.ts:77` locks the omission deliberately.
-  Do **not** add prefix validation.
-- **Specs 009–012 are unimplemented.** 009 blocks 010 and 012. 009 is the foundation: one typed
-  config layer, and one authority for task state. Nothing in them has been built.
+- `feature/002-telemetry-flip-on` — 34 commits, 173 behind, 7.9k lines, last touched
+  2026-09-07. Later telemetry work superseded most of it. There is also a parked stash for it
+  (`stash@{0}`, "local mesh on-http + telemetry enabled").
+- `feat/004-fleet-watcher` — 2 unmerged commits (`.dk/scripts/bash/fleet-watch.sh`) after #79.
+- `backup/local-main-2026-09-22` (on origin) — the pre-split local `main`. Delete it once you
+  are satisfied nothing on it is missing from `main`: `git cherry origin/main <branch>` will
+  show `+` for every commit, because they were squashed, so compare by file, not by sha.
 
 ## 4. The other agent
 
@@ -168,8 +158,18 @@ instructed the other session to merge anyway. Treat carbon `main` as tested but 
 
 ## 5. Gotchas that each cost 30+ minutes
 
-- **`NO_COLOR=1 TERM=dumb pytest`.** A bare `pytest` reports ~40 phantom `JSONDecodeError`s that
-  do not exist in CI. Cause is `FORCE_COLOR`, injected by the agent harness (issue #179).
+- **~~`NO_COLOR=1 TERM=dumb pytest`~~ — fixed by #227 (closes #179).** A bare `pytest` used to
+  report ~40 phantom `JSONDecodeError`s under the agent harness's `FORCE_COLOR`. `--json` now has
+  its own unstyled writer (`dkify.output.emit_json`). If phantom JSON errors come back, look for
+  a new `console.print_json` call site first.
+- **Testing a worktree through the main checkout's venv lies.** `.dk/.venv` is an editable
+  install of `~/Code/dkify/src`. `PYTHONPATH=src` fixes imports in-process, but tests that spawn
+  `python -m dkify` or build an isolated venv then run the *other* tree, and they fail in ways that
+  look real (3 phantom failures on 2026-09-22). Give each worktree its own venv:
+  `uv venv .wt-venv && VIRTUAL_ENV=.wt-venv uv pip install -e ".[dev]"`.
+- **`test_direct_runtime.py::test_parent_observes_budget_halt_from_real_direct_child` fails
+  locally, and not because of your change.** It needs `openai`, from the `runtime` extra, which
+  the dev venv does not install. CI is green on it.
 - **`scripts/stamp-build.py` refuses if any tool cache is in the tree** — and `git status` stays
   clean, because ruff/pytest write a `*` `.gitignore` inside their own cache. Fixed in #174, but
   if a stamp refuses, that is the family.
@@ -200,48 +200,31 @@ instructed the other session to merge anyway. Treat carbon `main` as tested but 
 ## 6. Attribution
 
 `.dk/memory/attribution.md` governs commits and PRs here: author
-`Dkify by Data Kinetic <dkify@datakinetic.com>`, the two-line trailer, and **no**
-`Co-Authored-By: Claude` or `🤖 Generated with`. It is banned there by name. Note the rule
-currently reaches only the opencode adapter (spec 011) — a pointer lives outside the
-`dk:generated` markers in `CLAUDE.md` so upgrades preserve it.
+`Dkify by Data Kinetic <dkify@datakinetic.com>`, the `Buy the ticket. Take the ride.` +
+`Co-Authored-By: Dkify` trailer, and **no** `Co-Authored-By: Claude` or `🤖 Generated with`.
+Since 011 Phase 3 (#222) the rule is rendered into every agent's generated context block, not
+just opencode's. A harness that injects its own trailer is overridden by this file. Enforcement
+at commit construction is 011 Phase 4, still open, so for now it is on you.
+
+Squash merges on GitHub record the merging account as author. The `Co-Authored-By: Dkify`
+trailer is what survives (T244).
 
 ## 7. The next session
 
-The naming plan (§2) supplies the grammar, so this handover names its own successor rather
-than leaving the choice to whoever opens the terminal.
-
 ```
-proposed name:  dk/dkos/dkify-cli/agent-namespace
-kind:           interactive (recommended)
-                run: cd ~/Code/dkify && claude "implement .dk/plans/2026-09-19-agent-naming-and-namespace-registry.md"
-why that name:  org/program/project come from the plan's own registry (4.2), which already
-                lists dkify-cli: { repos: [~/Code/dkify] }. Rule 2 puts `project` where the
-                change lands, and every enforcement surface in Part 3 is dkify's — the
-                SessionStart hook, a doctor check beside DK048, and the context block that
-                `dkify context refresh` renders. hydrogen only receives the result through
-                `dkify upgrade`, so dkify-cli gates.
-                `agent-namespace` is the mandate, not the task (Rule 1): handling this
-                handover finishes in an hour, the scheme does not. 33 chars, focus segment
-                15 — inside the 3.6 budget, which `agent-namespace-registry` (24) is not.
-                No `-with-carbon-stack`: 3.4 reserves the suffix for jointly owned mandates,
-                and carbon is adjacency here at most.
-why interactive: 6.10's rule is that background needs complete exit criteria. Section 8 has
-                three open questions — including whether the registry is generated from each
-                project's `.dk/config.yaml` (OQ2) and whether `blai` gaining a `programs`
-                layer breaks Rule 5 immutability (OQ3) — so the schema is not settled. The
-                work also writes `~/.dk/namespace.yaml`, beside `credentials.json`, and will
-                push and merge: approvals an agent should not self-grant.
-inherits:       ~/Code/dkify on `main`; the plan file; this document; issues #179 and #183.
-seed the registry from §1 and §4 here — the three repo paths and the observed session names
-                in the plan's own migration table (7) are the first rows of namespace.yaml.
-stays behind:   the release-hardening remainder — #179, #183, specs 009–012. Under 6.3's
-                instrumental-vs-independent test these are a different mandate, not a
-                prerequisite of the naming scheme. They belong to a second session,
-                `dk/dkos/dkify-cli/release-hardening`, which is also the corrected name for
-                the session that wrote this file (see the plan's migration table).
-                6.4 caps one session per *working tree*, not per project, so the two may run
-                together only if the second takes `.claude/worktrees/`. Sequencing is simpler.
+proposed name:  dk/dkos/dkify-cli/agent-parity
+kind:           interactive
+                run: cd ~/Code/dkify && claude "work issue #233, starting with the --agent default"
+why that name:  the mandate is #233 — the six non-Claude agents reaching the Claude surface.
+                It outlives any one item on the list, which is Rule 1's test. `project` is
+                dkify-cli because every adapter and hook it touches is rendered here, and
+                downstream projects receive it through `dkify upgrade`.
+why interactive: item 2 needs each agent CLI's current hook API checked against the real
+                binaries, and the answers change the design. That is a human-in-the-loop
+                question, not complete exit criteria.
+inherits:       ~/Code/dkify on main; this document; #233, #230, #231.
+stays behind:   010 Phase 2 and 011 Phases 4–5. They belong to `release-hardening` (this
+                session's mandate) and can run in parallel in their own worktree.
 ```
 
-Per 7 of the plan — *apply at session start, do not retrofit* — the session that wrote this
-document is not being renamed. It retires under the name it had.
+Use one worktree per session, and a venv per worktree (§5).
