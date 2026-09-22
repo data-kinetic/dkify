@@ -2183,3 +2183,61 @@ def test_verify_on_a_completed_task_explains_itself(project):
     assert result.exit_code == 1
     assert "Traceback" not in result.stdout
     assert "abandon" in result.stdout
+
+
+# ---------- #230: the runs log is dkify's, not the caller's ----------
+
+def _track_runs_log_dirty(project):
+    """The state a real project reaches: the log committed once, then appended to by the
+    previous task's `verify` after its commit — so it is dirty when the next `begin` runs."""
+    log = project / ".dk/specs/001-x/runs.jsonl"
+    log.write_text("")
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "track the runs log"], cwd=project, capture_output=True)
+    log.write_text('{"run_id": "previous"}\n')
+    return log
+
+
+def test_a_retried_verify_is_not_blocked_by_dkifys_own_runs_log(project):
+    """#230. A rejected verify appends to runs.jsonl; the retry used to see that append as
+    pre-existing user work and refuse with a tracked-work conflict naming dkify's own file."""
+    from dkify.pipeline.interactive import begin_task, verify_task
+
+    _gates_committed(project, "true")
+    log = _track_runs_log_dirty(project)
+    opened = begin_task(project, feature="001-x", task_id="T001")
+
+    first = verify_task(project, run_id=opened.run_id)     # nothing written yet
+    assert first.status == "rejected"
+
+    (project / "src").mkdir(exist_ok=True)
+    (project / "src/a.txt").write_text("work")
+    second = verify_task(project, run_id=opened.run_id)
+
+    assert second.status == "done", second.detail
+    assert "conflict" not in (second.detail or "")
+    assert log.read_text().count("\n") >= 3, "every attempt is still recorded"
+
+
+def test_a_users_dirty_file_is_still_protected_across_a_retry(project):
+    """The fix drops ONE path. A caller's own uncommitted edit, dirty at `begin` and changed
+    before `verify`, must still be refused rather than swept into the task's commit."""
+    from dkify.pipeline.interactive import begin_task, verify_task
+
+    _gates_committed(project, "true")
+    _track_runs_log_dirty(project)
+    notes = project / "NOTES.md"
+    notes.write_text("committed\n")
+    subprocess.run(["git", "add", "NOTES.md"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "notes"], cwd=project, capture_output=True)
+    notes.write_text("a human's uncommitted edit\n")
+
+    opened = begin_task(project, feature="001-x", task_id="T001")
+    (project / "src").mkdir(exist_ok=True)
+    (project / "src/a.txt").write_text("work")
+    notes.write_text("edited again mid-task\n")
+    outcome = verify_task(project, run_id=opened.run_id)
+
+    assert outcome.status == "failed"
+    assert "NOTES.md" in outcome.detail
+    assert ".dk/specs/001-x/runs.jsonl" not in outcome.detail

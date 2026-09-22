@@ -190,6 +190,20 @@ def verify_task(project_root: Path, *, run_id: str,
     root = Path(project_root)
     state = load_snapshot(root, run_id)
 
+    # #230. The runs log is dkify's OWN append-only record, not the caller's work. `verify`
+    # appends to it after every attempt — including a rejected one — so the previous task
+    # leaves it dirty at `begin`, and a retried `verify` finds it changed since the snapshot.
+    # Left in `pre_tracked`, that reads as "the user edited a file dkify was protecting" and
+    # fails with a pre-existing-work conflict on a file nobody but dkify touched. It hit every
+    # retry of a 44-task run. Only this one path is dropped: every other file dirty at
+    # `begin` is still the user's, still excluded from the commit, still a conflict if it
+    # moves. The log lives under PIPELINE_PATHS, so no scoped rollback ever erases it, and
+    # the next green commit carries it — which is where its docstring says it belongs.
+    own_log = f".dk/specs/{state['feature']}/{RUNS_REL}"
+    pre_state = {**state, "pre_tracked": {
+        rel: v for rel, v in (state.get("pre_tracked") or {}).items() if rel != own_log
+    }}
+
     def _already_done(agent, command, *, project_root, **kwargs):
         """The work is in the tree; report it rather than producing it.
 
@@ -246,7 +260,7 @@ def verify_task(project_root: Path, *, run_id: str,
         parent_run_id=state.get("parent_run_id"),
         run_id=run_id,
         invoke=_already_done,
-        pre_state=state,
+        pre_state=pre_state,
         **overrides,
     )
     append_run_record(root, state["feature"], {
