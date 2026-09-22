@@ -568,7 +568,7 @@ def implement_task(
     touched = [r for r in gitops.changed_files(root, pre_sha) if r not in excluded]
     real = [rel for rel in touched if not is_pipeline_path(rel)]
     declared = declared_paths(description or "") if not is_docs else []
-    missing = [p for p in declared if p not in touched] if intent == "change" else []
+    missing = [p for p in declared if not _declared_satisfied(p, touched)] if intent == "change" else []
     evidence = bool((run.result or {}).get("artifacts")) or bool((run.result or {}).get("payload"))
     unsafe_untracking = gitops.unignored_cached_deletions(root)
     if unsafe_untracking:
@@ -700,6 +700,25 @@ def implement_task(
 
     return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)
 
+
+
+
+def _declared_satisfied(declared: str, touched: list[str]) -> bool:
+    """Did the run touch what the row said it would?
+
+    A declared path is usually a file and compares exactly. It may also be a DIRECTORY — rows
+    legitimately say `` `src/components/ui/` `` when the output is a set of files whose names
+    the row has no business enumerating — and a directory can never equal a file path, so an
+    exact-match check rejected every such task forever, no matter what it wrote. Found in
+    stryker-apac: three consecutive component tasks (T047/T048/T049) were unverifiable.
+
+    A trailing slash therefore means "any file beneath this", which is what the row meant.
+    """
+    if declared.endswith("/"):
+        return any(rel.startswith(declared) for rel in touched)
+    # A row may also name a directory without the slash. Accept a child only when nothing
+    # matched exactly, so a file path never silently swallows a same-named sibling.
+    return declared in touched or any(rel.startswith(declared + "/") for rel in touched)
 
 def implement_feature(
     project_root: Path,

@@ -4,6 +4,7 @@ summary: "Generate a feature specification from a brief or description."
 profiles: [minimal, dev, full]
 stage: specify
 writes: ["spec.md", "checklists/requirements.md", "memory/context.md"]
+headless: true
 ---
 
 ## Principles

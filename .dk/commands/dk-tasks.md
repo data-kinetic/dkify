@@ -4,6 +4,7 @@ summary: "Generate a dependency-ordered task breakdown from a plan."
 profiles: [minimal, dev, full]
 stage: tasks
 writes: ["tasks.md"]
+headless: true
 ---
 
 ## Principles

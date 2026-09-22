@@ -137,12 +137,54 @@ _REFERENCE_LINK = re.compile(r"\.dk/commands/reference/(?P<cmd>[^/\s`]+)/(?P<fil
 
 @pytest.mark.parametrize("path", COMMANDS, ids=lambda p: p.stem)
 def test_a_spine_stays_small(path):
-    """Not a hard cap on every command — most are already 3-5KB and splitting those is
-    churn. This catches the ones that grow back."""
+    """Not a hard cap on every command — the median is ~3.8KB and splitting those is churn.
+    This catches the ones that grow back.
+
+    RAISED FROM 8000 to 16000, and the old number was doing harm. 8000 bytes is ~2000 tokens
+    against a context window measured in hundreds of thousands, so it was never a budget
+    constraint — and it pushed in the wrong direction on the two costs that are real:
+
+      PREFIX CACHING. Every command body ends with a comment explaining that `## User Input`
+      sits last precisely because the cache is a prefix cache. A cached spine costs almost
+      nothing on repeat; a `reference/` read is an UNCACHED tool round-trip, every time the
+      command runs. Splitting to satisfy the cap made the common path slower.
+
+      ATTENTION. Real, but driven by TOTAL instructions and conflicting ones, not by one 8KB
+      block — which is what the companion test below now measures.
+
+    It was also about to misfire for a reason unrelated to quality: dk-conductor sat at 7998
+    bytes, two bytes of headroom, so the next clarifying word would have failed the build.
+    """
     size = len(_body(path).encode())
-    assert size < 8000, (
+    assert size < 16000, (
         f"{path.stem} is {size} bytes. Move the detail into "
         f"templates/commands/{REFERENCE_DIR}/{path.stem}/ and point at it."
+    )
+
+
+@pytest.mark.parametrize("path", COMMANDS, ids=lambda p: p.stem)
+def test_total_reachable_instructions_stay_small(path):
+    """The spine cap measures the first file. This measures what the model actually READS.
+
+    A spine can satisfy an 8KB cap while pointing at 17KB of reference — dk-debug does
+    exactly that: a 2808-byte spine and 20KB of reachable instructions, passing cleanly,
+    while a self-contained 8.1KB command failed. The old rule could be satisfied by moving
+    text sideways without reducing anything anyone reads, which is not a constraint.
+
+    Reachable means NAMED BY THE SPINE, not everything in the directory: a reference file
+    nothing points at is dead weight the model never loads, and `test_every_reference_path_a_
+    spine_names_exists` already covers the opposite rot.
+    """
+    total = len(_body(path).encode())
+    named = set(_REFERENCE_LINK.findall(_body(path)))
+    for command, filename in named:
+        src = TEMPLATES / "commands" / REFERENCE_DIR / command / filename
+        if src.is_file():
+            total += src.stat().st_size
+    assert total < 32000, (
+        f"{path.stem} reaches {total} bytes of instructions "
+        f"({len(named)} reference file(s)). Cut the procedure down, do not move it again — "
+        f"the spine cap is satisfied by relocation, this one is not."
     )
 
 
