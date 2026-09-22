@@ -12,6 +12,7 @@ import typer
 from rich.console import Console
 
 from dkify import auth
+from dkify.output import emit_json
 
 auth_app = typer.Typer(help="Credentials for Carbon mesh/CI and Data Kinetic MCP. Local execution needs no login.", no_args_is_help=True)
 console = Console()
@@ -464,7 +465,7 @@ def cmd_migrate(
     except CredentialStoreError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
-    console.print_json(data=report)
+    emit_json(data=report)
     console.print("Legacy platform tokens remain bound to their original API. Use dkify auth login for a Carbon profile.")
 
 

@@ -372,3 +372,24 @@ being green: a suite whose reproductions are `xfail` is green precisely when the
 fix is the part that went missing. Recovered as #202.
 
 Tags: git, review, verification
+
+## 2026-09-20 — A serialization flag must not share a writer with prose [NOLOG]
+
+`--json` went through rich's `Console`, which honours `FORCE_COLOR` whether or not
+stdout is a TTY. Correct for prose, fatal for a payload: `json.loads` got ANSI
+escapes and raised `Expecting value: line 1 column 1`, which reads like empty output
+and points nowhere near the cause. Machine output gets its own writer that cannot be
+styled, not a flag on a shared one. The same console also ate `[["T001"]]` as markup,
+so two different symptoms had one root.
+
+Rich decides colour ONCE — `no_color` in `Console.__init__`, `is_terminal` memoised
+on first access — and every CLI module builds its console at import. A monkeypatched
+env fixture lands too late to change anything; prove colour behaviour in a real
+subprocess, or pin the environment before the first import.
+
+A suite whose verdict depends on the caller's `FORCE_COLOR` is not a suite. CI was
+green while a local bare `pytest` showed 42 failures, and 29 of them were prose
+assertions with nothing wrong. Normalise colour in `conftest.py` so the suite tests
+the code, and assert the product property separately where it actually lives.
+
+Tags: CLI, contracts, output, testing, NOLOG

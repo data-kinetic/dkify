@@ -21,6 +21,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from dkify.output import emit_json
 from dkify.scaffold.init import _find_templates_dir
 from dkify.config import read_config
 
@@ -126,7 +127,7 @@ def cmd_scan(
         source = {"accepted": False, "status": "unconfirmed", "error": "Accepted stable baseline could not be validated; no proposal was generated"}
     if "error" in source:
         if json_output:
-            console.print_json(data={"schema": "dk.upgrade-proposals.v1", "source": source, "repositories": []})
+            emit_json(data={"schema": "dk.upgrade-proposals.v1", "source": source, "repositories": []})
         else:
             console.print(source["error"], markup=False)
         raise typer.Exit(2)
@@ -142,7 +143,7 @@ def cmd_scan(
         rows.append((repo, _scan_one(repo, packs=packs)))
 
     if json_output:
-        console.print_json(data={"schema": "dk.upgrade-proposals.v1", "source": source, "repositories": [{"path": str(p), **r} for p, r in rows]})
+        emit_json(data={"schema": "dk.upgrade-proposals.v1", "source": source, "repositories": [{"path": str(p), **r} for p, r in rows]})
         raise typer.Exit(2 if any("error" in r for _, r in rows) else 1 if any(r["pending"] for _, r in rows) else 0)
 
     console.print("Proposal source: " + source["status"], markup=False)

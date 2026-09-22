@@ -7,6 +7,7 @@ from rich.console import Console
 
 from dkify import auth, task_sync
 from dkify.credential_store import CredentialStoreError
+from dkify.output import emit_json
 
 feature_app = typer.Typer(help="Publish certified feature task sequences.", no_args_is_help=True)
 console = Console()
@@ -28,11 +29,11 @@ def publish(feature: str, repository: str = typer.Option(None, "--repository"),
             raise ValueError("Enroll with a project or supply --repository and --project")
         payload = task_sync.build_payload(Path.cwd(), feature=feature, repository_id=repository, project_id=project)
         if dry_run:
-            console.print_json(data=payload)
+            emit_json(data=payload)
             return
         queued = task_sync.prepare(Path.cwd(), payload, profile=profile, org_id=org, api_base=api_base)
         report = task_sync.sync(Path.cwd(), profile=profile, org_id=org, api_base=api_base)
-        console.print_json(data={"publication_id": queued["id"], **report})
+        emit_json(data={"publication_id": queued["id"], **report})
         if report["conflicted"]:
             console.print("Review the current remote publication and commit a new source revision before publishing again.")
             raise typer.Exit(1)
@@ -53,6 +54,6 @@ def sync(org: str = typer.Option(None, "--org"), api_base: str = typer.Option(No
     except (CredentialStoreError, ValueError) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
-    console.print_json(data=report)
+    emit_json(data=report)
     if report["conflicted"]:
         raise typer.Exit(1)
