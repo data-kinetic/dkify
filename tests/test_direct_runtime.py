@@ -57,7 +57,7 @@ def test_direct_invocation_payload_preserves_root_budget_scope(tmp_path):
     path.mkdir(parents=True)
     (path/'python').symlink_to(sys.executable)
     spec=InvocationSpec(command='dk-plan',body='Plan this',run_id='child',
-        result_path=tmp_path/'.dk/runs/child/result.json',cwd=tmp_path,model='deepseek-flash',
+        result_path=tmp_path/'.dk/runs/child/result.json',cwd=tmp_path,model='flash',
         budget_usd=1, budget_scope='root-run',timeout_s=22)
     argv=DirectIntegration().headless_invoke(spec)
     data=json.loads(argv.stdin)
@@ -71,7 +71,7 @@ def test_direct_child_phase_keeps_command_report_and_budget_scope(tmp_path,comma
     direct_project(tmp_path)
     result_path=tmp_path/'.dk/runs/child/result.json'
     payload={'command':command,'body':'Make a plan','arguments':'001-x','run_id':'child',
-             'result_path':str(result_path),'model':'deepseek-flash','budget_usd':1,
+             'result_path':str(result_path),'model':'flash','budget_usd':1,
              'budget_scope':'root-run','timeout_s':17,'result_schema':None}
     # Launch a real child using the actual adapter/main. Only provider generation is
     # replaced; the result codec, phase dispatch, budget object and filesystem are real.
@@ -116,7 +116,7 @@ def test_direct_runtime_rejects_foreign_python_abi(tmp_path):
     (venv/'bin/python').symlink_to(sys.executable)
     (venv/'pyvenv.cfg').write_text('version = 2.7.18\n')
     spec=InvocationSpec(command='dk-plan',body='plan',run_id='child',result_path=tmp_path/'result.json',
-                        cwd=tmp_path,model='deepseek-flash')
+                        cwd=tmp_path,model='flash')
     with pytest.raises(UnsupportedInvocation,match='ABI|Python|python|version'):
         DirectIntegration().headless_invoke(spec)
 
@@ -148,7 +148,7 @@ def test_parent_observes_budget_halt_from_real_direct_child(tmp_path,monkeypatch
     (tmp_path/'dkify.py').write_text('raise RuntimeError("wrong engine")')
     # No price table: the capped metered call must refuse before contacting a provider.
     completed=run_headless('dkd','dk-plan',project_root=tmp_path,body='Prepare a plan',
-                           model='deepseek-flash',budget_usd=1,timeout_s=20,finalize_export=False)
+                           model='flash',budget_usd=1,timeout_s=20,finalize_export=False)
     assert completed.run.outcome=='budget_halt',completed.stderr
     assert completed.result.outcome=='budget_halt'
     assert completed.run.result['budget']['enforcement']=='metered-reservations'

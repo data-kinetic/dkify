@@ -22,7 +22,7 @@
 > | `[NOPSH]` | Dispatcher source MUST NOT call `git push` | tests/test_safety.py::test_no_git_push_in_source |
 > | `[NOMDL]` | Commit subject/body MUST NOT contain LLM model names | tests/test_commit.py::test_no_model_names_leak |
 > | `[FAMLY]` | Reviewer's family:* MUST differ from implementer's | tests/test_reviewer.py::test_family_separation_enforced |
-> | `[CHEAP]` | routes.default + by_task_kind.code resolve to a `cheap`-tagged alias | tests/test_default_routes_are_cost_first.py |
+> | `[CHEAP]` | setup/test routes start on a `cheap`-tagged alias; every escalation chain only climbs in price and stays on one provider | tests/test_default_routes_are_cost_first.py |
 > | `[ATTRB]` | Commits use Dkify identity + canonical trailer | tests/test_commit.py::test_author_and_trailer_pinned |
 > ```
 

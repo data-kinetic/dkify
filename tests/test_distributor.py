@@ -260,13 +260,12 @@ def test_init_with_distributor_off_records_in_config(tmp_path, monkeypatch):
 # ---------- distributor.yaml schema ----------
 
 
-def test_distributor_yaml_has_three_providers(tmp_path, monkeypatch):
+def test_distributor_yaml_ships_openrouter_only(tmp_path, monkeypatch):
+    """DK-OS decision 1: OpenRouter is the only provider a fresh project depends on."""
     _init_with_distributor_on(tmp_path, monkeypatch)
     data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
     providers = data["providers"]
-    assert "nvidia" in providers
-    assert "openai" in providers
-    assert "openrouter" in providers
+    assert set(providers) == {"openrouter"}
     assert providers["openrouter"]["api_key_env"] == "OPENROUTER_API_KEY"
     assert providers["openrouter"]["base_url"] == "https://openrouter.ai/api/v1"
     assert "default_headers" in providers["openrouter"]
@@ -288,15 +287,13 @@ def test_distributor_yaml_every_alias_has_family_tag(tmp_path, monkeypatch):
         assert len(family_tags) == 1, f"{alias} must have exactly one family:* tag, got {family_tags!r}"
 
 
-def test_distributor_yaml_default_route_is_cheap(tmp_path, monkeypatch):
-    """[CHEAP] — routes.default and by_task_kind.code resolve to a cheap-tagged alias."""
+def test_distributor_yaml_bulk_kinds_route_to_a_cheap_alias(tmp_path, monkeypatch):
+    """[CHEAP] — setup and test, the bulk kinds, start on a cheap-tagged alias."""
     _init_with_distributor_on(tmp_path, monkeypatch)
     data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
-    default_alias = data["routes"]["default"]
-    code_alias = data["routes"]["by_task_kind"]["code"]
-    for alias in (default_alias, code_alias):
-        tags = data["models"][alias]["tags"]
-        assert "cheap" in tags, f"{alias} (route default) must carry the 'cheap' tag"
+    for kind in ("setup", "test"):
+        alias = data["routes"]["by_task_kind"][kind]
+        assert "cheap" in data["models"][alias]["tags"], f"by_task_kind.{kind}={alias!r}"
 
 
 def test_prices_yaml_covers_all_aliases(tmp_path, monkeypatch):
@@ -335,10 +332,8 @@ def test_missing_env_vars_lists_unset(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
-    missing = missing_env_vars(tmp_path)
-    assert "NVIDIA_API_KEY" in missing
-    assert "OPENAI_API_KEY" in missing
-    assert "OPENROUTER_API_KEY" in missing
+    # Only the provider the roster uses is required; the opt-ins are not in this list.
+    assert missing_env_vars(tmp_path) == ["OPENROUTER_API_KEY"]
 
 
 def test_missing_env_vars_empty_when_all_set(tmp_path, monkeypatch):
@@ -355,11 +350,8 @@ def test_configured_providers_and_aliases(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     providers = configured_providers(tmp_path)
     aliases = configured_aliases(tmp_path)
-    assert set(providers) == {"nvidia", "openai", "openrouter"}
-    # Spot-check a few expected aliases
-    assert "deepseek-flash" in aliases
-    assert "claude-opus-reviewer" in aliases
-    assert "qwen-coder-or" in aliases
+    assert providers == ["openrouter"]
+    assert aliases == ["docs", "flash", "judge", "opus", "sonnet"]
 
 
 # ---------- distributor sub-app ----------
@@ -747,7 +739,7 @@ _TASKS_MD = """# Tasks — demo
 
 ## Phase 2 — Core
 - [ ] T003 Add the loader module
-- [ ] T004 [model:qwen-coder-or] Add the parser module
+- [ ] T004 [model:opus] Add the parser module
 """
 
 
@@ -768,12 +760,8 @@ def test_estimate_prices_undone_rows_through_the_real_router_and_skips_done_ones
 
     assert [r.task_id for r in est.rows] == ["T002", "T003", "T004"]
     assert est.skipped_done == 1
-    # Route table: setup + code both land on the cheap default; T004 carries a marker.
-    assert [r.impl_alias for r in est.rows] == [
-        "deepseek-flash",
-        "deepseek-flash",
-        "qwen-coder-or",
-    ]
+    # Route table: setup -> flash, code -> sonnet; T004 carries a marker.
+    assert [r.impl_alias for r in est.rows] == ["flash", "sonnet", "opus"]
     assert est.total_usd > 0
     assert est.unpriced_aliases == (), "every routed alias must have a price row"
 
@@ -785,7 +773,7 @@ def test_estimate_honours_an_explicit_model_marker_over_the_route_table(tmp_path
     est = estimate_run(tmp_path, feature="001-demo")
     marked = [r for r in est.rows if r.task_id == "T004"][0]
 
-    assert marked.impl_alias == "qwen-coder-or"
+    assert marked.impl_alias == "opus"
     assert marked.predicate == "marker"
 
 
@@ -867,13 +855,13 @@ def test_estimate_flags_a_same_family_reviewer_instead_of_pricing_a_review_that_
     _with_tasks(
         tmp_path,
         "## Phase 1 — Core\n"
-        "- [ ] T010 [model:claude-sonnet-impl] [reviewer:claude-opus-reviewer] Add the loader\n",
+        "- [ ] T010 [model:sonnet] [reviewer:opus] Add the loader\n",
     )
 
     est = estimate_run(tmp_path, feature="001-demo")
     row = est.rows[0]
 
-    assert row.impl_alias == "claude-sonnet-impl"
+    assert row.impl_alias == "sonnet"
     assert row.reviewer_alias is None
     assert row.reviewer_usd is None
     assert "FAMLY" in (row.error or "")
@@ -977,7 +965,7 @@ def test_no_shipped_route_target_shares_a_family_with_the_shipped_reviewer(tmp_p
     reviewer = routes["by_task_kind"]["review"]
     implementers = {
         *(v for k, v in routes["by_task_kind"].items() if k != "review"),
-        *routes["by_phase_label"].values(),
+        *(routes.get("by_phase_label") or {}).values(),
         routes["default"],
     }
     for alias in implementers:
