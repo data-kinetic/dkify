@@ -120,6 +120,16 @@ def test_every_result_channel_validates_both_ways():
         jsonschema.validate(payload, SCHEMA)
 
 
+def test_config_error_and_auth_error_outcomes_validate_both_ways():
+    """Minor 8 (DK-OS PR 3): `config_error`/`auth_error` are ledger outcomes
+    (`dkify.ledger.schema.Outcome`) the exported `dk.run.v1` schema must list, and the
+    hand-rolled guard (derived from the same `Outcome`) must accept."""
+    for outcome in ("config_error", "auth_error"):
+        payload = _scrubbed(outcome=outcome)
+        assert validate_payload(payload) == []
+        jsonschema.validate(payload, SCHEMA)
+
+
 def test_missing_required_key_fails_both():
     payload = _scrubbed()
     del payload["run_id"]

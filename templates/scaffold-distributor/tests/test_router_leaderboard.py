@@ -227,6 +227,7 @@ def _resolve_with(pref: str) -> str:
         raw.setdefault("models", {})[alias] = {
             "provider": "nvidia",
             "id": f"vendor/{alias}",
+            "ctx": 131072,
             "tags": ["code", f"family:{alias}"],
         }
     cfg = DistributorConfig.from_dict(raw)

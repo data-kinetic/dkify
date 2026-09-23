@@ -1312,19 +1312,24 @@ def collect(project_root: Path) -> list[Finding]:
                             )
                         )
 
-                # DK033 — resolved against `.env.local` as well as the process environment,
-                # because that is where the keys actually live and because `doctor` and `check`
-                # disagreeing about whether a variable is set is a bug report about the tools.
-                unset = [v for v in missing_env_vars(project_root) if not env_set(v, env_local)]
+                # DK033 — `missing_env_vars` already resolves against `.env.local` as well as
+                # the process environment, in dkd's own precedence (`_dkd_sees`): the process
+                # environment always wins, even when it holds an EMPTY value. Do not additionally
+                # filter with `env_set` here — `env_set` is OR-semantics (process env OR
+                # .env.local) and so silently cleared exactly the case dkd cannot see: a key
+                # exported empty in this shell but set in `.env.local`. `check` warns on that
+                # case (it calls `missing_env_vars` directly); `doctor` used to say nothing,
+                # which is a bug report about the tools, not about the project.
+                unset = missing_env_vars(project_root)
                 if unset:
                     findings.append(
                         Finding(
                             "warn",
                             "DK033",
                             f"distributor: {len(unset)} provider key(s) unset",
-                            f"{', '.join(unset)} — set in neither this shell nor .env.local. "
-                            "Routing and estimates work without them; the moment a task is "
-                            "dispatched to that provider it fails on authentication.",
+                            f"{', '.join(unset)} — not visible to dkd: unset, or exported empty "
+                            "in this shell. Routing and estimates work without them; the moment "
+                            "a task is dispatched to that provider it fails on authentication.",
                             "cp .env.example .env.local   # then fill in the provider keys",
                         )
                     )

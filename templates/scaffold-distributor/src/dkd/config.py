@@ -38,6 +38,18 @@ class CommitIdentity:
     trailer_lines: tuple[str, ...]
 
 
+#: Kinds `dkd.retry.classify_error` can return; the only values `policy.retry.on` should
+#: name. An unknown kind is silently never retried (classify_error can't produce it), so
+#: the loader warns rather than failing the whole config over a typo.
+RETRY_KINDS: tuple[str, ...] = ("rate_limit", "network", "empty_response")
+#: Values `policy.retry.backoff` supports. Anything else behaves like "exponential" (see
+#: `dkd.retry.delay_for`), so an unrecognized value is a warning, not a load failure.
+RETRY_BACKOFFS: tuple[str, ...] = ("exponential", "constant")
+#: `policy.retry.max_attempts` is clamped to this range: 0 would never call the provider,
+#: and an unbounded value can turn one transient blip into a multi-minute stall.
+RETRY_MAX_ATTEMPTS_RANGE = (1, 10)
+
+
 @dataclass(frozen=True)
 class RetryPolicy:
     on: tuple[str, ...]
@@ -161,11 +173,33 @@ class DistributorConfig:
         retry = None
         if "retry" in policy_raw:
             r = policy_raw["retry"]
-            retry = RetryPolicy(
-                on=tuple(r.get("on") or ()),
-                max_attempts=int(r.get("max_attempts", 3)),
-                backoff=str(r.get("backoff", "exponential")),
-            )
+            # YAML 1.1, which PyYAML follows, reads the bare key `on:` as the boolean
+            # True, so `r.get("on")` was always None and every retry kind was silently
+            # dropped. Accept both spellings.
+            on_raw = r.get("on", r.get(True))
+            on_kinds = tuple(str(kind) for kind in on_raw or ())
+            unknown_kinds = [k for k in on_kinds if k not in RETRY_KINDS]
+            if unknown_kinds:
+                warnings.append(
+                    f"policy.retry.on names unknown kind(s) {unknown_kinds}; "
+                    f"classify_error only ever returns one of {list(RETRY_KINDS)}, so these "
+                    "are never retried. Remove them or fix the spelling."
+                )
+            backoff = str(r.get("backoff", "exponential"))
+            if backoff not in RETRY_BACKOFFS:
+                warnings.append(
+                    f"policy.retry.backoff={backoff!r} is not one of {list(RETRY_BACKOFFS)}; "
+                    "treated as exponential."
+                )
+            lo, hi = RETRY_MAX_ATTEMPTS_RANGE
+            max_attempts_raw = int(r.get("max_attempts", 3))
+            max_attempts = min(hi, max(lo, max_attempts_raw))
+            if max_attempts != max_attempts_raw:
+                warnings.append(
+                    f"policy.retry.max_attempts={max_attempts_raw} is outside the supported "
+                    f"{lo}..{hi} range; clamped to {max_attempts}."
+                )
+            retry = RetryPolicy(on=on_kinds, max_attempts=max_attempts, backoff=backoff)
         policy = Policy(
             max_parallel=int(policy_raw["max_parallel"]),
             per_task_timeout_s=int(policy_raw["per_task_timeout_s"]),

@@ -62,6 +62,19 @@ def test_either_spelling_normalises_to_the_version_it_is_built_for():
         assert project_sync_run(_run(command=given), version=2)["command"] == "dk-plan"
 
 
+@pytest.mark.parametrize("outcome", ["config_error", "auth_error"])
+def test_config_and_auth_error_project_onto_failed_on_the_wire(outcome):
+    """Minor 8 (DK-OS PR 3): `config_error`/`auth_error` are new LOCAL outcomes, not
+    additions to the frozen wire enum (`WIRE_OUTCOMES`). They project onto "failed" the
+    same way `done_with_findings` projects onto "done" — see the comment in
+    `project_sync_run`."""
+    from dkify.run_sync import WIRE_OUTCOMES, project_sync_run
+
+    assert outcome not in WIRE_OUTCOMES
+    projected = project_sync_run(_run(outcome=outcome))
+    assert projected["outcome"] == "failed"
+
+
 def test_the_v2_schema_itself_refuses_a_dotted_command():
     """Normalisation is a convenience; the pattern is the guarantee. If anything ever
     hands the validator a dotted command under v2, it must not pass — that is what was

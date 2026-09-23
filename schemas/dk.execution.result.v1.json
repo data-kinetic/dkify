@@ -286,9 +286,11 @@
     },
     "outcome": {
       "enum": [
+        "auth_error",
         "blocked",
         "budget_halt",
         "cancelled",
+        "config_error",
         "conflict",
         "deferred",
         "done",

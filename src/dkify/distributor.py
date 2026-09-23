@@ -191,20 +191,43 @@ def _providers_in_use(yaml_data: dict) -> set[str]:
     }
 
 
+def _dkd_sees(var: str, env_local: dict[str, str]) -> bool:
+    """Would the vendored `dkd` see `var` bound to a non-empty value?
+
+    Mirrors `dkd.dotenv.load_env_local(repo_root / ".env.local")`, which runs before every
+    dkd command and never overrides a key the process already has, EVEN AN EMPTY ONE. So a
+    key present in the process environment is decided by the process; `.env.local` only
+    fills keys the process lacks. `dkify.scaffold.env.env_set` is looser (either source)
+    and would report a key dkd cannot see as set.
+    """
+    if var in os.environ:
+        return bool(os.environ[var])
+    return bool(env_local.get(var))
+
+
 def missing_env_vars(project_root: Optional[Path] = None) -> list[str]:
     """Unset keys for providers that at least one model alias uses.
 
+    Resolved from the process environment and the project's `.env.local`, in dkd's order
+    (`_dkd_sees`) — the same precedence the vendored `dkd` CLI applies before every command,
+    so `status`/`check` never disagree with what a `dkd run` would actually see.
+
     A declared provider no model names is not a dependency: nothing can be dispatched to it,
     so its key being absent is not a warning. See `optional_env_vars` for those.
+    Returns names only: a value is never read into the result, so no caller can print one.
     """
+    from dkify.scaffold.env import read_env_local
+
+    root = project_root or Path.cwd()
+    env_local = read_env_local(root)
     missing: list[str] = []
-    yaml_data = _read_distributor_yaml(project_root)
+    yaml_data = _read_distributor_yaml(root)
     in_use = _providers_in_use(yaml_data)
     for provider_name, body in (yaml_data.get("providers") or {}).items():
         if not isinstance(body, dict) or provider_name not in in_use:
             continue
         env_var = body.get("api_key_env") or PROVIDER_ENV_VARS.get(provider_name)
-        if env_var and not os.environ.get(env_var):
+        if env_var and not _dkd_sees(env_var, env_local):
             missing.append(env_var)
     return missing
 
@@ -212,10 +235,16 @@ def missing_env_vars(project_root: Optional[Path] = None) -> list[str]:
 def optional_env_vars(project_root: Optional[Path] = None) -> list[str]:
     """Unset keys for providers nothing routes to: known opt-ins and declared-but-unused.
 
-    Reported as "optional, not configured", never as a warning. The shipped scaffold is
-    OpenRouter-only, so NVIDIA_API_KEY and OPENAI_API_KEY land here on every fresh project.
+    Reported as "optional, not configured", never as a warning. Resolved the same way as
+    `missing_env_vars` (`_dkd_sees`), so a key set only in `.env.local` doesn't land here
+    either. The shipped scaffold is OpenRouter-only, so NVIDIA_API_KEY and OPENAI_API_KEY
+    land here on every fresh project.
     """
-    yaml_data = _read_distributor_yaml(project_root)
+    from dkify.scaffold.env import read_env_local
+
+    root = project_root or Path.cwd()
+    env_local = read_env_local(root)
+    yaml_data = _read_distributor_yaml(root)
     in_use = _providers_in_use(yaml_data)
     declared = yaml_data.get("providers") or {}
     out: list[str] = []
@@ -224,7 +253,7 @@ def optional_env_vars(project_root: Optional[Path] = None) -> list[str]:
             continue
         body = declared.get(name)
         env_var = (body.get("api_key_env") if isinstance(body, dict) else None) or PROVIDER_ENV_VARS.get(name)
-        if env_var and not os.environ.get(env_var) and env_var not in out:
+        if env_var and not _dkd_sees(env_var, env_local) and env_var not in out:
             out.append(env_var)
     return out
 

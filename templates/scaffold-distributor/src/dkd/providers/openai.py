@@ -7,13 +7,14 @@ from typing import Any
 
 from openai import OpenAI
 
+from dkd.errors import MissingCredentialError
 from dkd.registry import ProviderConfig
 
 
 def make_client(provider: ProviderConfig) -> OpenAI:
     api_key = os.environ.get(provider.api_key_env)
     if not api_key:
-        raise RuntimeError(
+        raise MissingCredentialError(
             f"missing env var {provider.api_key_env} for provider {provider.name!r}"
         )
     kwargs: dict[str, Any] = {"api_key": api_key}

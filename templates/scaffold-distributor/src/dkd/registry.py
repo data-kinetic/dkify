@@ -11,6 +11,9 @@ from dkd.providers.preferences import DEFAULT_OPENROUTER_PREFERENCES, validate_p
 #: The provider name the executor builds an OpenRouter client for.
 OPENROUTER = "openrouter"
 
+#: Valid values for a model's `reasoning_effort:`; passed straight to `kwargs_for`.
+REASONING_EFFORTS = frozenset({"low", "medium", "high"})
+
 
 def _is_openrouter(name: str, base_url: object) -> bool:
     """By name, or by endpoint: a block named `or` pointing at openrouter.ai still talks
@@ -29,6 +32,10 @@ class ModelAlias:
     #: OpenRouter `provider` routing object sent with every request for this alias.
     #: Excluded from eq/hash: it is a dict, and identity is the alias.
     provider_preferences: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
+    #: `low` | `medium` | `high`, passed to `kwargs_for`'s `effort=` kwarg. Validated at
+    #: load (see `REASONING_EFFORTS`); a typo raises `RegistryError` rather than being
+    #: silently sent to OpenRouter.
+    reasoning_effort: str = "medium"
 
     @property
     def family(self) -> str:
@@ -144,14 +151,28 @@ class Registry:
                         f"model {alias!r}: provider_preferences is OpenRouter-only"
                     )
                 prefs.update(_prefs(f"models.{alias}", body["provider_preferences"]))
+            ctx = body.get("ctx")
+            if type(ctx) is not int or ctx <= 0:
+                raise RegistryError(
+                    f"model {alias!r}: ctx must be a positive integer (the context window in "
+                    f'tokens), got {ctx!r} — add "ctx: <tokens>" under models.{alias} in '
+                    f".dk/distributor.yaml"
+                )
+            reasoning_effort = str(body.get("reasoning_effort", "medium"))
+            if reasoning_effort not in REASONING_EFFORTS:
+                raise RegistryError(
+                    f"model {alias!r}: reasoning_effort must be one of "
+                    f"{', '.join(sorted(REASONING_EFFORTS))}, got {reasoning_effort!r}"
+                )
             models[alias] = ModelAlias(
                 alias=alias,
                 provider=provider_name,
                 id=str(body["id"]),
                 thinking=bool(body.get("thinking", False)),
-                ctx=int(body.get("ctx", 0)),
+                ctx=ctx,
                 tags=tags,
                 provider_preferences=prefs,
+                reasoning_effort=reasoning_effort,
             )
         return cls(providers=providers, models=models)
 

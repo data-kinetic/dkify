@@ -74,6 +74,30 @@ def test_errors_and_remaining_from_tasks_and_runs(tmp_path):
     assert any(e["kind"] == "gate_failed" for e in errors)
 
 
+def test_config_and_auth_error_outcomes_are_recorded_as_errors(tmp_path):
+    """Minor 8 (DK-OS PR 3): a missing-key/401/402/403 run must show up in
+    `error_rows` under its own outcome, not fall through to the generic
+    "exception" bucket `_ERROR_OUTCOMES` reserves for outcomes it doesn't know."""
+    for outcome in ("config_error", "auth_error"):
+        run = Run(
+            run_id=f"r-{outcome}",
+            command="dk-implement",
+            kind="task",
+            feature="feat",
+            task_id="T001",
+            outcome=outcome,
+            error="boom",
+            started_at=datetime.now(tz=UTC),
+            ended_at=datetime.now(tz=UTC),
+        )
+        Ledger(tmp_path).save(run, export=False)
+    errors = error_rows(tmp_path)
+    kinds = {e["kind"] for e in errors}
+    assert "config_error" in kinds
+    assert "auth_error" in kinds
+    assert "exception" not in kinds
+
+
 def test_sqlite_mesh_backend_parity(tmp_path):
     backend = SqliteBackend(tmp_path)
     backend.ensure()

@@ -71,7 +71,15 @@ def test_projection_keeps_outcomes_lineage_dry_run_and_unknown_metrics():
         source.outcome = outcome
         projected = project_sync_run(source)
         jsonschema.validate(envelope(projected), sync_schema())
-        expected = "done" if outcome == "done_with_findings" else outcome
+        # config_error/auth_error (Minor 8, DK-OS PR 3) are new local outcomes that are
+        # NOT in the frozen wire enum (WIRE_OUTCOMES) — they project onto "failed" the
+        # same way done_with_findings projects onto "done".
+        if outcome == "done_with_findings":
+            expected = "done"
+        elif outcome in ("config_error", "auth_error"):
+            expected = "failed"
+        else:
+            expected = outcome
         assert projected["dry_run"] is True and projected["outcome"] == expected
         assert projected["attempt"] == 2 and projected["workspace_id"] == "workspace-1"
         assert projected["tokens"]["prompt"] is None and projected["turns"] is None

@@ -76,7 +76,8 @@ def test_stream_usage_settles_and_context_refuses_before_provider():
     assert budget.reserved == 0
     assert calls[0]['stream_options']['include_usage'] is True
     with pytest.raises(LoopHalt):
-        client.chat.completions.create(messages=[{'role':'user','content':'x'*100_000}],max_tokens=30)
+        # ctx is 100k TOKENS: 400k ASCII chars is ~133k estimated tokens, over the window.
+        client.chat.completions.create(messages=[{'role':'user','content':'x'*400_000}],max_tokens=30)
     assert len(calls)==1
 
 

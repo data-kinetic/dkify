@@ -161,6 +161,25 @@ def test_check_with_only_openrouter_set_gives_no_provider_warn(project, monkeypa
         assert any(var in line and "optional, not configured" in line for line in lines), result.output
 
 
+def test_check_with_openrouter_only_in_env_local_gives_no_provider_warn(project, monkeypatch):
+    """Item 14 acceptance: `dkify check` must see `.env.local` the way `dkd` does. With
+    OPENROUTER_API_KEY present only in .env.local (never exported), there is no provider WARN
+    and the opt-in keys still read as optional. The secret itself must never be printed."""
+    for var in ("OPENROUTER_API_KEY", "NVIDIA_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    secret = "sk-or-v1-0123456789abcdefSECRET"
+    (project / ".env.local").write_text(f'OPENROUTER_API_KEY="{secret}"\n')
+
+    result = runner.invoke(app, ["check"])
+
+    lines = _provider_lines(result.output)
+    assert not [line for line in lines if "WARN" in line], result.output
+    for var in ("NVIDIA_API_KEY", "OPENAI_API_KEY"):
+        assert any(var in line and "optional, not configured" in line for line in lines), result.output
+    assert secret not in result.output
+    assert "0123456789abcdef" not in result.output
+
+
 def test_check_still_warns_when_openrouter_is_missing(project, monkeypatch):
     for var in ("OPENROUTER_API_KEY", "NVIDIA_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(var, raising=False)

@@ -200,9 +200,11 @@ def write_leaderboard(
     out_path: Path,
     *,
     prices_path: Path | None = None,
+    prices: dict[str, PriceRow] | None = None,
     known_aliases: set[str] | None = None,
     since: datetime | None = None,
 ) -> Path:
+    """`prices` (already loaded) wins over `prices_path`; with neither, no cost cells."""
     runs = load_runs(runs_dir)
     if since is not None:
         runs = [
@@ -210,7 +212,8 @@ def write_leaderboard(
             for r in runs
             if r.get("ended_at") and datetime.fromisoformat(r["ended_at"]) >= since
         ]
-    prices = load_prices(prices_path) if prices_path else {}
+    if prices is None:
+        prices = load_prices(prices_path) if prices_path else {}
     aggs = aggregate(runs, prices=prices, known_aliases=known_aliases)
 
     starts: list[str] = [str(r["started_at"]) for r in runs if r.get("started_at")]

@@ -89,6 +89,31 @@ it on. Keys: `order`, `only`, `ignore`, `quantizations`, `sort`
 non-negative per-unit ceiling). An unknown key, a non-empty-list-shaped value in the wrong
 shape, or an empty `quantizations: []` (omit the key instead, for no filter) fails at load.
 
+### Reasoning effort
+
+Every alias with `thinking: true` sends OpenRouter a `reasoning` object on each request
+(`extra_body: {reasoning: {effort: "medium"}}` by default — see `kwargs_for` in
+`dkd/agent/thinking.py`). Set an optional per-alias `reasoning_effort:` to change it:
+
+```yaml
+models:
+  opus:
+    thinking: true
+    reasoning_effort: high   # low | medium | high — default: medium
+```
+
+OpenRouter maps `effort` to each upstream's own knob (Anthropic/Gemini thinking-token
+budgets, OpenAI's own `reasoning_effort`). Only `low`, `medium` and `high` are accepted; any
+other value fails at load with a `RegistryError` naming the alias, rather than being sent to
+OpenRouter unchecked. A model with `thinking: false` ignores `reasoning_effort` entirely (no
+reasoning kwarg is sent at all).
+
+`temperature` is omitted from the request whenever a model actually sends a reasoning kwarg —
+Anthropic via OpenRouter rejects `temperature` alongside `reasoning`. `max_tokens` is also
+raised from 8192 to 16384 in that case: at effort `medium`, OpenRouter gives thinking about
+half of `max_tokens`, and 8192 would leave only ~4k for the visible output and tool-call
+arguments.
+
 ## Configuration files
 
 - `.dk/distributor.yaml` — providers, models, routes, policy, gates, escalation

@@ -5,10 +5,13 @@ This adapter never commits, rolls back, ticks tasks, or runs gates.
 import json
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 
 from dkd.agent.loop import LoopConfig, LoopHalt, assemble_user_prompt, run_loop
 from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import ToolContext
+from dkd.errors import classify_outcome, describe_error
+from dkd.retry import with_retry
 from dkd.telemetry.recorder import open_recorder
 from dkd.verify.reviewer import review
 
@@ -37,8 +40,23 @@ class ProviderInvocation:
         result_path = root / '.dk/runs' / rid / 'result.json'
         result_path.parent.mkdir(parents=True, exist_ok=True)
         client = None
+        # A retry happens before `open_recorder` below is entered (client creation and
+        # its retries both precede the recorder for the review path, which has none at
+        # all). This box lets `_on_retry` find whichever recorder is live when a retry
+        # actually fires, without forcing recorder-open earlier than it is today.
+        recorder_box = SimpleNamespace(recorder=None)
+
+        def _on_retry(kind: str, attempt: int, error_text: str) -> None:
+            if recorder_box.recorder is not None:
+                recorder_box.recorder.event("retry", kind=kind, attempt=attempt, error=error_text)
+
         try:
-            client = self.budget.client(_client_for(self.config, model.provider), model)
+            # Retry sits INSIDE the budget wrapper: one logical call, one reservation,
+            # however many transient failures it took to get an answer.
+            client = self.budget.client(
+                with_retry(_client_for(self.config, model.provider), self.config.policy.retry,
+                           on_retry=_on_retry),
+                model)
             if is_review:
                 body = kwargs.get('body', '')
                 context = json.loads(body.split('\n\nTask context:\n', 1)[1])
@@ -55,6 +73,7 @@ class ProviderInvocation:
                            'outcome="done" or "blocked", summary string, blockers string array. '
                            'Report blocked work honestly; never infer success from partial work.')
                 with open_recorder(root / '.dk/telemetry/runs', rid) as recorder:
+                    recorder_box.recorder = recorder
                     lr = run_loop(client=client, model=model,
                         system_prompt=system_prompt(self.task, principles_path=root/'.dk/memory/principles.md'),
                         user_prompt=prompt, tool_ctx=ToolContext(repo_root=root, sandbox=self.config.sandbox),
@@ -72,9 +91,15 @@ class ProviderInvocation:
             result = Result(run_id=rid, command=command, ok=False, outcome=exc.outcome,
                             summary=f"Provider execution stopped: {exc.outcome}", channel="file")
         except Exception as exc:
-            run.outcome, run.error = 'model_error', type(exc).__name__
-            result = Result(run_id=rid, command=command, ok=False, outcome='model_error',
-                            summary='Provider execution failed', channel='file')
+            detail = describe_error(exc)
+            # Minor 8: a missing credential or a 401/402/403 is a config/auth problem, not
+            # the model's — `classify_outcome` keeps those out of `model_error` so escalation
+            # (which retries `model_error` on a pricier model) doesn't burn the whole chain
+            # on a bad key no model swap fixes. `describe_error`'s text is unaffected.
+            outcome = classify_outcome(exc)
+            run.outcome, run.error = outcome, detail
+            result = Result(run_id=rid, command=command, ok=False, outcome=outcome,
+                            summary=f'Provider execution failed: {detail}', channel='file')
         if client is not None:
             run.cost_actual_usd = client.accounting.cost_usd if client.accounting.complete else None
             run.cost_estimate_usd = client.accounting.cost_usd if not client.accounting.complete else None

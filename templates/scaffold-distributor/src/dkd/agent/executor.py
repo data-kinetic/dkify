@@ -28,6 +28,19 @@ from dkd.telemetry.schema import (
 )
 
 
+#: Engine `failed` causes that are the MODEL's failure, so the escalation chain should
+#: try the next model. Mirrors `escalation._RETRYABLE_OUTCOMES` minus gate/review outcomes,
+#: which the engine already reports under their own status.
+#:
+#: Minor 8: `config_error` (missing credential) and `auth_error` (401/402/403) are
+#: DELIBERATELY excluded — `dkd.errors.classify_outcome` puts a bad/absent key in one of
+#: those, not `model_error`, and no model on the chain authenticates any better than the
+#: one that just failed. A cause not in this set leaves `status` as the engine's generic
+#: "failed", which `escalation._RETRYABLE_OUTCOMES` also excludes, so the run fails once
+#: instead of burning the whole chain on a problem no model swap fixes.
+_ESCALATING_CAUSES = frozenset({"model_error", "timeout", "stuck_loop"})
+
+
 @dataclass(frozen=True)
 class ExecuteResult:
     run_id: str
@@ -110,6 +123,9 @@ def execute_task(
         gate_specs=[SharedGate(g.name, g.command, g.must_exit, g.timeout_s) for g in config.gates],
         review_config=ReviewConfig(enabled=True, agent="dkd-review"))
     saved = Ledger(repo_root).load(outcome.run_id) or {}
+    status = outcome.status
+    if status == "failed" and getattr(outcome, "cause", None) in _ESCALATING_CAUSES:
+        status = outcome.cause
     if impl.agent == "dkd":
         model = config.registry.get(impl.alias)
         model_ref = ModelRef(alias=model.alias, id=model.id, provider=model.provider)
@@ -119,6 +135,14 @@ def execute_task(
     now = utc_now()
     executed = adapter.last_run
     tokens = executed.tokens if executed else None
+    # The adapter's ledger Run (dkify.ledger.schema.Run) is where the actual cost was
+    # computed — `cost_actual_usd` when the accounting is complete (every settled call
+    # reported usable usage), else `cost_estimate_usd` (the reserved worst-case bound).
+    # This telemetry Run never read either, so `.dk/telemetry/runs/<id>.json` always
+    # showed `cost_estimate_usd: null` no matter what the run actually cost.
+    cost = None
+    if executed is not None:
+        cost = executed.cost_actual_usd if executed.cost_actual_usd is not None else executed.cost_estimate_usd
     record = Run(run_id=outcome.run_id, task_id=task.task_id, feature=feature,
         model=model_ref,
         started_at=executed.started_at if executed else now, ended_at=now,
@@ -127,10 +151,12 @@ def execute_task(
                           completion=(tokens.completion or 0) if tokens else 0,
                           thinking=(tokens.thinking or 0) if tokens else 0),
         files_touched=saved.get("files_touched", []),
-        gates=[GateResult(**{k:v for k,v in row.items() if k in GateResult.__dataclass_fields__}) for row in saved.get("gates", [])], outcome=outcome.status,
+        gates=[GateResult(**{k:v for k,v in row.items() if k in GateResult.__dataclass_fields__}) for row in saved.get("gates", [])], outcome=status,
+        cost_estimate_usd=cost,
         reviewer=adapter.verdict, commit_sha=saved.get("commit_sha"),
-        escalation_attempt=escalation_attempt - 1, task_kind=task.kind)
+        escalation_attempt=escalation_attempt - 1, task_kind=task.kind,
+        error=saved.get("error") or (executed.error if executed else None))
     with open_recorder(runs_dir, outcome.run_id) as recorder:
         recorder.write_summary(record)
-    return ExecuteResult(outcome.run_id, record, outcome.status, record.commit_sha,
+    return ExecuteResult(outcome.run_id, record, status, record.commit_sha,
                          impl, reviewer_decision)

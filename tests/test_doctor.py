@@ -591,6 +591,27 @@ def test_a_provider_key_in_env_local_counts_as_set(tmp_path, monkeypatch):
     assert "DK033" not in _codes(proj)
 
 
+def test_it_flags_a_key_exported_empty_even_when_env_local_sets_it(tmp_path, monkeypatch):
+    """A key EXPORTED EMPTY in the shell beats `.env.local`, exactly the way dkd's own
+    `load_env_local` behaves: the process environment always wins, even when the value it
+    holds is empty. `missing_env_vars` (via `_dkd_sees`) already gets this right — dkd cannot
+    see this key — so `check` warns. `doctor` used to additionally filter with `env_set`,
+    which is OR-semantics (process env OR .env.local) and so silently swallowed exactly this
+    case: dkd can't see the key, but `env_set` called it set because `.env.local` has it.
+    That made `doctor` claim health `check` denies."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / ".env.local").write_text("OPENROUTER_API_KEY=r\n")
+
+    finding = _finding(proj, "DK033")
+    assert finding.level == "warn"
+    assert "OPENROUTER_API_KEY" in finding.detail
+    assert "not visible to dkd" in finding.detail
+
+
 def test_it_flags_an_unbootstrapped_dkd_venv(tmp_path, monkeypatch):
     """The single most common state of a fresh clone: the venv is machine-local and never
     travels with the repository, so every distributor command stops at 'dkd binary not found'."""

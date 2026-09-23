@@ -41,6 +41,11 @@ Outcome = Literal[
     "stuck_loop",
     "no_result",
     "cancelled",
+    "config_error",       # Minor 8 (DK-OS PR 3): missing/unset API key — no model on the
+                           # chain will authenticate any better. Not in run_sync.WIRE_OUTCOMES
+                           # (frozen); project_sync_run projects it onto "failed" instead.
+    "auth_error",          # HTTP 401/402/403 — the credential itself was rejected. Same
+                           # wire projection as config_error; see project_sync_run.
 ]
 
 

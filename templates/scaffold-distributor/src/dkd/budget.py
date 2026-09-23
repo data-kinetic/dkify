@@ -14,6 +14,43 @@ from types import SimpleNamespace
 
 from dkd.agent.loop import LoopHalt
 
+#: Characters of ASCII text per token. No tokenizer is used: `tiktoken` is a dependency
+#: but downloads its vocabulary on first use (a network call), and its vocabulary is
+#: OpenAI's, not the Anthropic/DeepSeek/Gemini one the call will actually be billed on.
+#:
+#: Measured against a real tokenizer (o200k_base), this alone over-counts prose, code,
+#: CJK and tool-call schemas (safe: an over-count only refuses a call that would have
+#: fitted) but UNDER-counts dense, low-entropy content — emoji, short-key JSON, numeric
+#: arrays, digit CSV, hex hashes, base64 — by up to ~2x. That is exactly the shape of
+#: tool output a coding agent reads, so `estimate_tokens` below does not rely on this
+#: constant alone; see its docstring for the floor that covers that gap.
+CHARS_PER_TOKEN = 3.0
+#: Per-request overhead the JSON dump does not show: role markers, tool-call framing.
+FRAMING_TOKENS = 256
+
+
+def estimate_tokens(text: str) -> int:
+    """A conservative token count for `text`, the larger of two independent estimates:
+
+    - the character heuristic: ASCII at CHARS_PER_TOKEN, anything else at one token
+      per character (CJK and emoji tokenize at >= 1 token per char, so dividing them
+      by CHARS_PER_TOKEN would under-count them).
+    - a byte floor: ceil(UTF-8 bytes / 2), which raises the estimate for dense,
+      low-entropy content (hex, base64, digit-heavy JSON/CSV, emoji) that the character
+      heuristic alone under-counts by up to ~2x against a real tokenizer. Because UTF-8
+      bytes equal character count for any ASCII text, this floor applies uniformly to
+      ALL ASCII content, prose and code included, not only to dense payloads — length
+      alone cannot tell "dense" from "prose" apart. That only ever pushes the estimate
+      up, never down, so it stays a safe (over-counting) bound.
+
+    Neither term is an exact token count for any specific tokenizer; this is a
+    deliberately conservative bound, not a prediction."""
+    ascii_chars = sum(1 for ch in text if ord(ch) < 128)
+    other = len(text) - ascii_chars
+    char_heuristic = math.ceil(ascii_chars / CHARS_PER_TOKEN) + other
+    byte_floor = math.ceil(len(text.encode("utf-8")) / 2)
+    return max(char_heuristic, byte_floor)
+
 
 class Budget:
     def __init__(self, limit=None, prices=None, state_path=None):
@@ -112,17 +149,27 @@ class Budget:
             kwargs['max_tokens'] = output
             if kwargs.get('stream'):
                 kwargs['stream_options'] = {**kwargs.get('stream_options', {}), 'include_usage': True}
-            # UTF-8 byte count plus framing is a conservative token upper bound;
-            # include schemas/tool definitions, not only prose.
-            payload = kwargs
-            prompt = len(json.dumps(payload, ensure_ascii=False).encode()) + 256
+            # Tokens, not bytes: ctx is a token count. The whole payload is measured, so
+            # tool schemas and extra_body count, not only the prose.
+            prompt = estimate_tokens(json.dumps(kwargs, ensure_ascii=False)) + FRAMING_TOKENS
             if prompt + output > model.ctx:
-                raise LoopHalt('model_error', f'Context budget exceeded for {model.alias}')
+                raise LoopHalt('model_error',
+                               f'Context budget exceeded for {model.alias}: ~{prompt} prompt '
+                               f'tokens + {output} max_tokens > ctx {model.ctx} tokens')
             reservation = self.reserve(model.alias, prompt, output)
             try:
                 response = client.chat.completions.create(**kwargs)
-            except BaseException:
-                settle(reservation, None)
+            except BaseException as exc:
+                # An integer HTTP `status_code` means the provider rejected the request
+                # before generating anything — a 429, a 400, an auth failure — so no
+                # tokens were ever billed and the reservation settles at 0. Anything
+                # else (a dropped connection, a timeout, no response at all) is not
+                # evidence the call was free; keep the conservative full charge.
+                status = getattr(exc, "status_code", None)
+                if type(status) is int:
+                    settle(reservation, SimpleNamespace(prompt_tokens=0, completion_tokens=0))
+                else:
+                    settle(reservation, None)
                 raise
             if not kwargs.get('stream'):
                 settle(reservation, getattr(response, 'usage', None))
