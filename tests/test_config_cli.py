@@ -277,3 +277,23 @@ def test_a_leaf_under_an_absent_block_resolves_to_its_default(project):
     explained = runner.invoke(app, ["config", "explain", "execution.mode"])
     assert explained.exit_code == 0, explained.output
     assert "default" in explained.output
+
+
+def test_keys_dkify_itself_writes_do_not_break_the_file(project):
+    """`dkify mesh on-http --api-base/--org` writes mesh.api_base and mesh.org_id, and older
+    scaffolds wrote a `goose:` block. Undeclared, D104 rejected the whole file, so
+    `config get` failed for every key in it — found upgrading carbon, whose config has all
+    three."""
+    config = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(config.read_text())
+    data.setdefault("mesh", {}).update({"mode": "on-http", "api_base": "https://api.example",
+                                         "org_id": "org_1"})
+    data["goose"] = {"provider": None, "model": None, "temperature": None,
+                     "max_turns": None, "subrecipes": False}
+    config.write_text(yaml.safe_dump(data))
+
+    assert runner.invoke(app, ["config", "validate"]).exit_code == 0
+    got = runner.invoke(app, ["config", "get", "execution.mode"])
+    assert got.exit_code == 0, got.output
+    assert got.output.strip() == "headless"
+    assert runner.invoke(app, ["config", "get", "mesh.org_id"]).output.strip() == "org_1"

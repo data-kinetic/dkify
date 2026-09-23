@@ -206,6 +206,13 @@ _MESH = Mapping({
     "stale_days": Field(Int(), default=7),
     "handoff_expiry_days": Field(Int(), default=7),
     "session_start_hook": Field(Bool(), default=False),
+    # Written by `dkify mesh on-http --api-base/--org` (mesh/cli.py) and read by the hosted
+    # backend (mesh/backends/__init__.py), which falls back to the credential when absent.
+    # Left undeclared, D104 rejected the file dkify had just written, and `config get` failed
+    # for EVERY key in it — including the `execution.mode` read `/dk-implement` tells agents
+    # to run. Found by upgrading a real project, not by a test.
+    "api_base": Field(Str(), default=None),
+    "org_id": Field(Str(), default=None),
 })
 
 _DISTRIBUTOR = Mapping({
@@ -365,6 +372,10 @@ CONFIG_SCHEMA = Mapping({
     "plane": Field(Opaque(), default=None),
     "telemetry": Field(Opaque(), default=None),
     "store": Field(Opaque(), default=None),
+    # Read by `agents/goose.py` (provider/model), which validates the shape itself. Older
+    # scaffolds also wrote temperature/max_turns/subrecipes here; typing belongs with the
+    # loader that owns the block, as for the three above, not in a guess made here.
+    "goose": Field(Opaque(), default=None),
 })
 
 #: `.dk/gates.yaml`. Two modules read this file and neither knew about the
