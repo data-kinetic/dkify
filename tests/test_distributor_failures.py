@@ -98,3 +98,57 @@ def test_a_missing_api_key_is_recorded_by_name_not_value(tmp_path, monkeypatch):
                           runs_dir=tmp_path / ".dk/telemetry/runs", feature="001-x")
     error = Ledger(tmp_path).load(result.run_id)["error"]
     assert "RuntimeError: missing env var OPENROUTER_API_KEY" in error
+
+
+def _write_done(kwargs):
+    """What a successful worker leaves behind: the file, and a done result."""
+    import re
+
+    root = kwargs["tool_ctx"].repo_root
+    (root / "src").mkdir(exist_ok=True)
+    (root / "src/helper.py").write_text("def answer():\n    return 42\n")
+    path = Path(re.search(r"write (.+?/result.json) as JSON", kwargs["user_prompt"])[1])
+    path.write_text(json.dumps({"schema": "dk.result.v1", "ok": True, "outcome": "done",
+                                "summary": "helper implemented", "blockers": []}))
+
+
+def _approve(*args, **kwargs):
+    from dkd.telemetry.schema import ReviewerVerdict
+
+    return ReviewerVerdict(model="review", score=5, approved=True, blockers=[], nits=[])
+
+
+def test_rate_limited_call_is_retried_on_the_same_model(tmp_path, monkeypatch):
+    from dkd.agent.executor import execute_task
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    models = []
+
+    def create(**kwargs):
+        models.append(kwargs["model"])
+        if len(models) < 3:
+            raise _StatusError(429, "slow down")
+        return SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
+
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: fake)
+    monkeypatch.setattr("dkd.retry.time.sleep", lambda s: None)
+
+    def loop(**kwargs):
+        kwargs["client"].chat.completions.create(
+            model=kwargs["model"].id, messages=[{"role": "user", "content": "hi"}], max_tokens=10)
+        _write_done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", _approve)
+    result = execute_task(task=task, config=cfg, repo_root=tmp_path,
+                          runs_dir=tmp_path / ".dk/telemetry/runs", feature="001-x",
+                          budget=Budget(None, {}))
+    assert result.outcome == "done"
+    assert len(models) == 3
+    assert len(set(models)) == 1

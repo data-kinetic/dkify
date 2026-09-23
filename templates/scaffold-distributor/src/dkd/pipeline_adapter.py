@@ -10,6 +10,7 @@ from dkd.agent.loop import LoopConfig, LoopHalt, assemble_user_prompt, run_loop
 from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import ToolContext
 from dkd.errors import describe_error
+from dkd.retry import with_retry
 from dkd.telemetry.recorder import open_recorder
 from dkd.verify.reviewer import review
 
@@ -39,7 +40,11 @@ class ProviderInvocation:
         result_path.parent.mkdir(parents=True, exist_ok=True)
         client = None
         try:
-            client = self.budget.client(_client_for(self.config, model.provider), model)
+            # Retry sits INSIDE the budget wrapper: one logical call, one reservation,
+            # however many transient failures it took to get an answer.
+            client = self.budget.client(
+                with_retry(_client_for(self.config, model.provider), self.config.policy.retry),
+                model)
             if is_review:
                 body = kwargs.get('body', '')
                 context = json.loads(body.split('\n\nTask context:\n', 1)[1])

@@ -23,7 +23,9 @@ _SECRET_PATTERNS = [
     re.compile(r"\b(nvapi-[A-Za-z0-9_\-]{16,})\b"),
     re.compile(r"\b(sk-[A-Za-z0-9_\-]{20,})\b"),
     re.compile(r"\b(sk-ant-[A-Za-z0-9_\-]{20,})\b"),
-    re.compile(r"(?i)(authorization:\s*bearer\s+)([A-Za-z0-9_\-\.]{8,})"),
+    # Matches "Authorization: Bearer <token>" too: the label is not part of the match,
+    # so it survives untouched while the token after "Bearer" is redacted either way.
+    re.compile(r"(?i)(bearer\s+)([A-Za-z0-9_\-\.]{8,})"),
 ]
 
 

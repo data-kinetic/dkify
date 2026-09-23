@@ -161,8 +161,12 @@ class DistributorConfig:
         retry = None
         if "retry" in policy_raw:
             r = policy_raw["retry"]
+            # YAML 1.1, which PyYAML follows, reads the bare key `on:` as the boolean
+            # True, so `r.get("on")` was always None and every retry kind was silently
+            # dropped. Accept both spellings.
+            on_raw = r.get("on", r.get(True))
             retry = RetryPolicy(
-                on=tuple(r.get("on") or ()),
+                on=tuple(str(kind) for kind in on_raw or ()),
                 max_attempts=int(r.get("max_attempts", 3)),
                 backoff=str(r.get("backoff", "exponential")),
             )
