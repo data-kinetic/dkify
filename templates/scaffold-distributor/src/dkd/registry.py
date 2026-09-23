@@ -144,12 +144,18 @@ class Registry:
                         f"model {alias!r}: provider_preferences is OpenRouter-only"
                     )
                 prefs.update(_prefs(f"models.{alias}", body["provider_preferences"]))
+            ctx = body.get("ctx")
+            if type(ctx) is not int or ctx <= 0:
+                raise RegistryError(
+                    f"model {alias!r}: ctx must be a positive integer (the context window in "
+                    f"tokens), got {ctx!r}"
+                )
             models[alias] = ModelAlias(
                 alias=alias,
                 provider=provider_name,
                 id=str(body["id"]),
                 thinking=bool(body.get("thinking", False)),
-                ctx=int(body.get("ctx", 0)),
+                ctx=ctx,
                 tags=tags,
                 provider_preferences=prefs,
             )

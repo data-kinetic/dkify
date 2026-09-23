@@ -14,6 +14,25 @@ from types import SimpleNamespace
 
 from dkd.agent.loop import LoopHalt
 
+#: Characters of ASCII text per token, deliberately LOW. English prose runs ~4 and code
+#: ~3.5 on the tokenizers dkd routes to, so 3.0 over-counts by 15-30%. That margin is the
+#: point: an over-count refuses a call that would have fitted, an under-count lets the
+#: provider reject it after the reservation is made. No tokenizer is used: `tiktoken` is a
+#: dependency but downloads its vocabulary on first use (a network call), and its vocabulary
+#: is OpenAI's, not the Anthropic/DeepSeek/Gemini one the call will actually be billed on.
+CHARS_PER_TOKEN = 3.0
+#: Per-request overhead the JSON dump does not show: role markers, tool-call framing.
+FRAMING_TOKENS = 256
+
+
+def estimate_tokens(text: str) -> int:
+    """A conservative token count for `text`: ASCII at CHARS_PER_TOKEN, anything else at one
+    token per character (CJK and emoji tokenize at >= 1 token per char, so dividing them by
+    3 would under-count exactly the prompts most likely to overflow)."""
+    ascii_chars = sum(1 for ch in text if ord(ch) < 128)
+    other = len(text) - ascii_chars
+    return math.ceil(ascii_chars / CHARS_PER_TOKEN) + other
+
 
 class Budget:
     def __init__(self, limit=None, prices=None, state_path=None):
@@ -112,12 +131,13 @@ class Budget:
             kwargs['max_tokens'] = output
             if kwargs.get('stream'):
                 kwargs['stream_options'] = {**kwargs.get('stream_options', {}), 'include_usage': True}
-            # UTF-8 byte count plus framing is a conservative token upper bound;
-            # include schemas/tool definitions, not only prose.
-            payload = kwargs
-            prompt = len(json.dumps(payload, ensure_ascii=False).encode()) + 256
+            # Tokens, not bytes: ctx is a token count. The whole payload is measured, so
+            # tool schemas and extra_body count, not only the prose.
+            prompt = estimate_tokens(json.dumps(kwargs, ensure_ascii=False)) + FRAMING_TOKENS
             if prompt + output > model.ctx:
-                raise LoopHalt('model_error', f'Context budget exceeded for {model.alias}')
+                raise LoopHalt('model_error',
+                               f'Context budget exceeded for {model.alias}: ~{prompt} prompt '
+                               f'tokens + {output} max_tokens > ctx {model.ctx} tokens')
             reservation = self.reserve(model.alias, prompt, output)
             try:
                 response = client.chat.completions.create(**kwargs)
