@@ -891,6 +891,70 @@ def test_estimate_records_an_unknown_marker_as_a_row_error_instead_of_dying(tmp_
     assert "no-such-model" in (est.rows[1].error or "")
 
 
+# ---------- M6: --estimate with --parallel / --model ----------
+
+
+def test_estimate_with_parallel_notes_it_is_ignored_and_still_prices(tmp_path, monkeypatch):
+    """`--parallel` cannot change what a run costs; it must not be silently dropped either —
+    an operator who typed it should be told it did nothing, not left to wonder."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--estimate", "--parallel", "4"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "--parallel does not affect the estimate" in result.output
+    assert "budget_usd_per_run" in result.output  # the estimate still ran
+
+
+def test_estimate_with_model_forces_every_row_onto_that_alias(tmp_path, monkeypatch):
+    """dkd's own `run --model` overrides every task's routed/marked alias by replacing its
+    `model_marker` before resolution (`_replace_marker`). The estimate path can do exactly
+    the same thing before calling the router, so `--model` prices the forced plan rather
+    than being dropped."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+
+    est = estimate_run(tmp_path, feature="001-demo", model="docs")
+
+    assert [r.task_id for r in est.rows] == ["T002", "T003", "T004"]
+    # T004 carried an explicit [model:opus] marker; --model overrides it too, same as `dkd run`.
+    assert [r.impl_alias for r in est.rows] == ["docs", "docs", "docs"]
+    assert est.unpriced_aliases == ()
+
+
+def test_estimate_with_model_forwards_through_the_cli(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--estimate", "--model", "docs"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "docs" in result.output
+
+
+def test_estimate_with_an_unknown_model_alias_fails_instead_of_pricing_the_wrong_plan(
+    tmp_path, monkeypatch
+):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app,
+        ["distributor", "run", "--feature", "001-demo", "--estimate", "--model", "no-such-model"],
+    )
+
+    assert result.exit_code != 0
+    assert "no-such-model" in result.output
+
+
 def test_estimate_compares_the_total_against_the_configured_budget(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
     _with_tasks(tmp_path)
