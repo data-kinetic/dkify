@@ -315,8 +315,12 @@ def gate_environment(
     """
     env = dict(os.environ if base is None else base)
     venv = gates_mod.gate_venv_dir(gate_root or root, env)
-    if venv.is_dir():
+    # A user's DK_VENV is exported resolved even when it does not exist: left relative, the
+    # gate's own `${DK_VENV:-...}` would resolve it against its cwd — the worktree — and a
+    # same-named directory there would silently stand in for the missing venv.
+    if venv.is_dir() or env.get("DK_VENV"):
         env["DK_VENV"] = str(venv)
+    if venv.is_dir():
         env["PATH"] = f"{venv / 'bin'}:{env.get('PATH', '')}"
     if gate_root is not None and Path(gate_root).resolve() != Path(root).resolve():
         here = Path(root).resolve()

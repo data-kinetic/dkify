@@ -80,6 +80,20 @@ def test_gate_environment_resolves_a_relative_user_dk_venv_against_the_gate_root
     assert env["DK_VENV"] == str(main / "custom-venv")
 
 
+def test_a_missing_relative_user_dk_venv_is_exported_resolved_not_left_for_the_worktree(tmp_path):
+    """Left relative, the gate's `${DK_VENV:-...}` resolves it against its cwd — the worktree —
+    so a same-named directory there would silently stand in for the venv the user named."""
+    main = tmp_path / "main"
+    main.mkdir()
+    wt = tmp_path / "wt"
+    (wt / "custom-venv" / "bin").mkdir(parents=True)
+
+    env = gate_environment(wt, main, base={"DK_VENV": "custom-venv", "PATH": "/usr/bin"})
+
+    assert env["DK_VENV"] == str(main / "custom-venv")
+    assert env["PATH"] == "/usr/bin"  # nothing to put on PATH: the venv does not exist
+
+
 def test_gate_environment_unset_dk_venv_still_defaults_to_gate_root_dk_venv(tmp_path):
     main = tmp_path / "main"
     (main / ".dk" / ".venv" / "bin").mkdir(parents=True)
