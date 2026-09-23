@@ -38,6 +38,7 @@ from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
 
 # Reused fixtures/helpers from the existing suite (tests/ is a package).
+from tests.conftest import make_fake_venv
 from tests.test_packs import _make_templates_with_pack, _use_templates
 from tests.test_runtime_base import RUNTIME_BASE, _make_pack
 
@@ -87,10 +88,11 @@ def test_agent_scaffolds_and_checks(agent, tmp_path, monkeypatch):
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert agent in (config.get("ai") or []), config.get("ai")
 
-    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
-    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
-    # stays a test of the per-agent harness, not of the unrelated venv finding.
-    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so this stays a test of the per-agent harness, not of the unrelated
+    # venv finding.
+    make_fake_venv(tmp_path)
     check = runner.invoke(app, ["check"])
     assert check.exit_code == 0, check.output
 
@@ -123,10 +125,11 @@ def test_agent_pack_and_shared_services(agent, tmp_path, monkeypatch):
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert "demo" in (config.get("packs") or [])
 
-    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
-    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
-    # stays a test of pack provisioning, not of the unrelated venv finding.
-    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so this stays a test of pack provisioning, not of the unrelated venv
+    # finding.
+    make_fake_venv(tmp_path)
 
     # Before provisioning: check warns the pack DB isn't provisioned.
     before = runner.invoke(app, ["check"])

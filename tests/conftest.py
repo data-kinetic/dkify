@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -28,6 +29,27 @@ os.environ["TERM"] = "dumb"
 #: tests run `init`, in-process and as subprocesses, and none of them should touch the network,
 #: so the default is off for the whole suite. `tests/test_init_runtime.py` clears it per test.
 os.environ["DKIFY_SKIP_RUNTIME_SETUP"] = "1"
+
+
+def make_fake_venv(root: Path, tools: tuple[str, ...] = ("ruff", "mypy", "pytest")) -> Path:
+    """Stand in for a built `.dk/.venv` — the shared replacement for what used to be 15
+    copy-pasted `(root / ".dk" / ".venv").mkdir(...)` calls across the suite.
+
+    DK-OS-v3 fix round 1: `dkify check` FAILs a venv-bound gate (one that references
+    `.dk/.venv`/`DK_VENV`, or runs through `gate-changed.sh`) whose tool is not an
+    EXECUTABLE FILE at `$venv/bin/<tool>` — there is no PATH fallback for these gates
+    (`pipeline.gates.venv_findings`). A bare `mkdir` only clears the "venv absent" finding;
+    an otherwise-empty venv still fails as "missing tool". Every test that stands in for a
+    real `setup-runtime.sh` build — because it's testing something else and just needs
+    `dkify check` to stay quiet about gates — should use this, not a bare `mkdir`.
+    """
+    venv_bin = root / ".dk" / ".venv" / "bin"
+    venv_bin.mkdir(parents=True, exist_ok=True)
+    for tool in tools:
+        binary = venv_bin / tool
+        binary.write_text("#!/bin/sh\nexit 0\n")
+        binary.chmod(0o755)
+    return venv_bin.parent
 
 
 def _delegated_execution_supported() -> bool:

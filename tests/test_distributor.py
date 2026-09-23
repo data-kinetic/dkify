@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify import distributor as dist
+from tests.conftest import make_fake_venv
 from dkify.distributor import (
     DEFAULT_DISTRIBUTOR_BLOCK,
     PRICES_STALE_AFTER_DAYS,
@@ -452,10 +453,11 @@ def test_check_warns_when_distributor_on_but_yaml_missing(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
     # Delete distributor.yaml to simulate corruption
     (tmp_path / ".dk" / "distributor.yaml").unlink()
-    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
-    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
-    # stays a test of the distributor section, not of the unrelated venv finding.
-    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so this stays a test of the distributor section, not of the unrelated
+    # venv finding.
+    make_fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0  # non-fatal
     assert "distributor.yaml missing" in result.output or "WARN" in result.output
@@ -464,7 +466,7 @@ def test_check_warns_when_distributor_on_but_yaml_missing(tmp_path, monkeypatch)
 def test_check_quiet_when_distributor_off(tmp_path, monkeypatch):
     _init_with_distributor_off(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+    make_fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0
     # No distributor warnings should appear
@@ -1105,10 +1107,11 @@ def test_a_key_the_process_holds_empty_is_missing_even_if_env_local_has_it(tmp_p
 
 def test_status_and_check_count_env_local_and_never_print_the_value(tmp_path, monkeypatch):
     _only_openrouter_in_env_local(tmp_path, monkeypatch)
-    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
-    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so
-    # `project_check` below stays 0 and this test stays about env-var handling.
-    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so `project_check` below stays 0 and this test stays about env-var
+    # handling.
+    make_fake_venv(tmp_path)
     status = runner.invoke(app, ["distributor", "status"])
     brief = runner.invoke(app, ["distributor", "status", "--brief"])
     check = runner.invoke(app, ["distributor", "check"])

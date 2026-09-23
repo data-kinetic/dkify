@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from tests.catalog import ALL_COMMANDS as COMMANDS
+from tests.conftest import make_fake_venv
 from dkify.agents import INTEGRATIONS
 from dkify.agents.goose import GooseIntegration, _escaped_parameter
 
@@ -171,10 +172,11 @@ def test_init_multi_agent_claude_and_goose(tmp_path, monkeypatch):
 def test_check_passes_on_goose_project(tmp_path, monkeypatch):
     _init_with_goose(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
-    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
-    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
-    # stays a test of the goose wiring, not of the unrelated venv finding.
-    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so this stays a test of the goose wiring, not of the unrelated venv
+    # finding.
+    make_fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
 

@@ -1,10 +1,12 @@
 """Tests for dkify check command."""
 
+import os
 import subprocess
 
 from typer.testing import CliRunner
 
 from dkify.cli import app
+from tests.conftest import make_fake_venv
 
 runner = CliRunner()
 
@@ -14,16 +16,18 @@ def _git_init(path):
 
 
 def _fake_venv(project_root):
-    """Stand in for `.dk/.venv` on a project `init` did not (offline in this suite) build.
+    """Stand in for a fully built `.dk/.venv` on a project `init` did not (offline in this
+    suite) build.
 
-    DK-OS-v3: `dkify check` FAILs when a shipped gate resolves its tool through `.dk/.venv`
-    and the directory is absent (`dkify.pipeline.gates.preflight`, filtered to venv-caused
-    findings — see `test_check_fails_when_a_gate_needs_the_missing_venv` and its neighbours
-    below). The default scaffold's `pytest` gate is exactly such a gate, so every test here
-    that checks an otherwise-clean scaffold stands up an empty `.dk/.venv/` first — present
-    is all `preflight` asks for the venv-absence finding; it does not need a real interpreter.
+    DK-OS-v3, fix round 1: `dkify check` FAILs a venv-bound gate (one that references
+    `.dk/.venv`/`DK_VENV`, or runs through `gate-changed.sh`) whose tool is not an
+    executable file at `$venv/bin/<tool>` — no PATH fallback. The default scaffold's
+    ruff/mypy/pytest gates are exactly this shape, so every test here that checks an
+    otherwise-clean scaffold stands up a venv WITH those three tools first — see
+    `test_check_fails_when_a_gate_needs_the_missing_venv` and its neighbours below for the
+    cases that exercise the FAIL path itself.
     """
-    (project_root / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+    make_fake_venv(project_root)
 
 
 def test_check_no_dk_dir(tmp_path, monkeypatch):
@@ -292,11 +296,30 @@ def test_check_is_quiet_when_no_gate_needs_the_venv(tmp_path, monkeypatch):
 
     assert "FAIL" not in result.output
     assert "setup-runtime.sh" not in result.output
+    assert result.exit_code == 0, result.output
 
 
-def test_check_is_quiet_when_the_venv_is_present(tmp_path, monkeypatch):
-    """The default gates, with `.dk/.venv` actually there — no FAIL, whether or not the
-    tools happen to be installed inside it (that is a different, non-fatal finding)."""
+def test_check_fails_on_an_empty_venv(tmp_path, monkeypatch):
+    """Fix round 1's core bug: `.dk/.venv` existing as a bare, empty directory used to print
+    "OK gates resolve" — the code fell through to a PATH-based `shutil.which` check instead
+    of asking whether the gate's OWN tool was actually there. An empty venv is not a built
+    one; `check` must FAIL and exit non-zero."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
+    (tmp_path / ".dk" / ".venv").mkdir(parents=True)
+    assert not any((tmp_path / ".dk" / ".venv").iterdir()), "the fixture must be genuinely empty"
+
+    result = runner.invoke(app, ["check"])
+
+    assert result.exit_code != 0, result.output
+    assert "FAIL" in result.output
+    assert "OK" not in result.output or "gates resolve" not in result.output
+
+
+def test_check_is_quiet_when_the_venv_has_the_gate_tools(tmp_path, monkeypatch):
+    """The default gates, with `.dk/.venv` actually built (ruff, mypy and pytest present as
+    executables) — no FAIL, exit 0."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
@@ -306,3 +329,40 @@ def test_check_is_quiet_when_the_venv_is_present(tmp_path, monkeypatch):
 
     assert "FAIL" not in result.output
     assert "setup-runtime.sh" not in result.output
+    assert result.exit_code == 0, result.output
+    assert "gates resolve" in result.output
+
+
+def test_check_fails_ruff_and_mypy_gates_even_when_the_tool_is_on_path(tmp_path, monkeypatch):
+    """`gate-changed.sh` (the ruff/mypy shape) has NO fallback to PATH — it hard-codes
+    `${DK_VENV:-.dk/.venv}/bin`. A `ruff` found elsewhere on the tester's own PATH must not
+    rescue a gate whose venv is entirely missing; that was the second half of the bug round 1
+    fixed (preflight's own venv-bound classification missed `gate-changed.sh` commands)."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
+    assert not (tmp_path / ".dk" / ".venv").exists()
+
+    (tmp_path / ".dk" / "gates.yaml").write_text(
+        "gates:\n"
+        "  - name: ruff\n"
+        '    command: "bash .dk/scripts/bash/gate-changed.sh ruff check"\n'
+        "    must_exit: 0\n"
+        "    timeout_s: 60\n"
+        "  - name: mypy\n"
+        '    command: "bash .dk/scripts/bash/gate-changed.sh mypy --strict"\n'
+        "    must_exit: 0\n"
+        "    timeout_s: 60\n"
+    )
+    fake_path_dir = tmp_path / "fakebin"
+    fake_path_dir.mkdir()
+    ruff_on_path = fake_path_dir / "ruff"
+    ruff_on_path.write_text("#!/bin/sh\nexit 0\n")
+    ruff_on_path.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_path_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    result = runner.invoke(app, ["check"])
+
+    assert result.exit_code != 0, result.output
+    assert "FAIL" in result.output
+    assert "ruff" in result.output and "mypy" in result.output

@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from dkify.agents import INTEGRATIONS
 from dkify.cli import app
+from tests.conftest import make_fake_venv
 from dkify.commands import (
     CatalogError,
     DEFAULT_PROFILE,
@@ -198,10 +199,11 @@ def test_check_does_not_report_a_dev_install_as_missing_commands(tmp_path, monke
     one people learn to skip.
     """
     _project(tmp_path, monkeypatch, "--profile", "dev")
-    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
-    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
-    # stays a test of the profile/command comparison, not of the unrelated venv finding.
-    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so this stays a test of the profile/command comparison, not of the
+    # unrelated venv finding.
+    make_fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
     assert "dk-plane" not in result.output
