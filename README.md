@@ -26,7 +26,7 @@ gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents
 
 It needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and git. It clones
 the ref, stamps the build with its commit so `dkify --version` can name it, and runs
-`uv tool install --force`. Set `DKIFY_REF=<branch>` to try a branch, or
+`uv tool install --force`. Set `DKIFY_REF=<branch>` to try a branch (or a full commit sha), or
 `DKIFY_SOURCE=/path/to/checkout` to build from a local clone's committed HEAD.
 
 **Stable, when releases resume:** set `DKIFY_MANIFEST=/path/to/accepted.json` and the same

@@ -112,6 +112,102 @@ def test_dev_channel_installs_nothing_when_the_ref_does_not_exist(tmp_path):
     assert not log.exists() or 'tool install' not in log.read_text()
 
 
+def _commit(repo, message):
+    subprocess.run(['git', '-C', str(repo), 'commit', '-q', '--allow-empty', '-m', message],
+                   check=True, env={**os.environ, **GIT_ENV})
+    return subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_dev_channel_installs_a_commit_named_by_its_full_sha(tmp_path):
+    """`git clone --branch` takes only names; a pinned commit must still install, and not the tip."""
+    repo = _source_repo(tmp_path)
+    pinned = _commit(repo, 'pinned')
+    _commit(repo, 'tip')
+    bin_dir, log = _stub_uv(tmp_path)
+
+    result = subprocess.run(['bash', str(SCRIPT)], cwd=tmp_path, text=True, capture_output=True,
+                            env=_dev_env(tmp_path, bin_dir, DKIFY_SOURCE=str(repo),
+                                         DKIFY_REF=pinned))
+
+    assert result.returncode == 0, result.stderr
+    stamp = next(c for c in log.read_text().splitlines() if 'scripts/stamp-build.py' in c)
+    assert f'--sha {pinned}' in stamp
+    assert f'at {pinned}' in result.stdout
+
+
+def test_dev_channel_explains_an_abbreviated_sha(tmp_path):
+    repo = _source_repo(tmp_path)
+    short = _commit(repo, 'pinned')[:12]
+    bin_dir, log = _stub_uv(tmp_path)
+
+    result = subprocess.run(['bash', str(SCRIPT)], cwd=tmp_path, text=True, capture_output=True,
+                            env=_dev_env(tmp_path, bin_dir, DKIFY_SOURCE=str(repo),
+                                         DKIFY_REF=short))
+
+    assert result.returncode == 1
+    assert 'full 40-character sha' in result.stderr
+    assert not log.exists() or 'tool install' not in log.read_text()
+
+
+def _path_without_dkify():
+    """The host PATH minus any directory holding a real `dkify`, so these tests do not
+    depend on whether the machine running them has dkify installed."""
+    return [d for d in os.environ['PATH'].split(os.pathsep)
+            if d and not os.access(Path(d) / 'dkify', os.X_OK)]
+
+
+def _fake_dkify(directory):
+    directory.mkdir(exist_ok=True)
+    dkify = directory / 'dkify'
+    dkify.write_text('#!/usr/bin/env bash\n')
+    dkify.chmod(0o755)
+    return dkify
+
+
+def _install_with_path(tmp_path, bin_dir, *front):
+    repo = _source_repo(tmp_path)
+    path = os.pathsep.join([*map(str, front), str(bin_dir), *_path_without_dkify()])
+    env = {**_dev_env(tmp_path, bin_dir, DKIFY_SOURCE=str(repo)), 'PATH': path}
+    return subprocess.run(['bash', str(SCRIPT)], cwd=tmp_path, text=True, capture_output=True,
+                          env=env)
+
+
+def test_dev_channel_says_when_the_tool_bin_is_not_on_path(tmp_path):
+    bin_dir, _ = _stub_uv(tmp_path)  # the stub reports bin_dir as uv's tool bin, holding no dkify
+
+    result = _install_with_path(tmp_path, bin_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert 'is not on PATH' in result.stderr
+    assert 'uv tool update-shell' in result.stderr
+    assert 'Run: dkify --version' not in result.stdout
+
+
+def test_dev_channel_names_a_dkify_that_shadows_the_new_install(tmp_path):
+    """One binary per machine: an older dkify ahead on PATH means nothing changed for any session."""
+    bin_dir, _ = _stub_uv(tmp_path)
+    _fake_dkify(bin_dir)
+    stale = _fake_dkify(tmp_path / 'stale')
+
+    result = _install_with_path(tmp_path, bin_dir, stale.parent)
+
+    assert result.returncode == 0, result.stderr
+    assert f"'dkify' on PATH is {stale}" in result.stderr
+    assert 'Run: dkify --version' not in result.stdout
+
+
+def test_dev_channel_is_quiet_when_path_resolves_to_the_new_install(tmp_path):
+    bin_dir, _ = _stub_uv(tmp_path)
+    _fake_dkify(bin_dir)
+
+    result = _install_with_path(tmp_path, bin_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert 'Run: dkify --version' in result.stdout
+    assert 'PATH' not in result.stderr
+
+
 def test_dev_channel_without_uv_says_how_to_get_it(tmp_path):
     if any((Path(d) / 'uv').exists() for d in ('/usr/bin', '/bin')):
         pytest.skip('uv is installed system-wide on this host')
@@ -131,6 +227,7 @@ def test_candidate_refused_before_wheel_or_installer(tmp_path):
             env={**os.environ,'DKIFY_MANIFEST':str(manifest),'TMPDIR':str(tmp_path)},text=True,capture_output=True)
     assert result.returncode==1
     assert 'Existing installation retained' in result.stderr
+    assert 'candidates are not stable updates' in result.stderr, 'the refusal names its reason'
     assert list(tmp_path.iterdir())==[manifest]
 
 
@@ -144,6 +241,7 @@ def test_installer_refuses_wrong_wheel_digest_before_execution(tmp_path):
         env={**os.environ,'DKIFY_MANIFEST':str(manifest),'TMPDIR':str(tmp_path)},text=True,capture_output=True)
     assert result.returncode==1
     assert 'Existing installation retained' in result.stderr
+    assert 'Wheel checksum mismatch' in result.stderr, 'the refusal names its reason'
     assert len(list(tmp_path.iterdir()))==2
 
 
