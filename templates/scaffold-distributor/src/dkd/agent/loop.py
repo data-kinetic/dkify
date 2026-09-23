@@ -155,7 +155,9 @@ def run_loop(
     # leaving ~4k of the 8192 default for output and tool arguments. Tokens are billed on
     # use, not on the budget, and every roster window is ~1M, so doubling the ceiling when
     # reasoning is enabled is cheap insurance against truncated tool calls.
-    max_tokens = 16384 if reasoning_enabled else cfg.max_tokens
+    # Fix round 2: max(), not an unconditional 16384 — a caller-set `cfg.max_tokens`
+    # above 16384 must be kept, not silently lowered.
+    max_tokens = max(16384, cfg.max_tokens) if reasoning_enabled else cfg.max_tokens
     accum = _LoopAccumulator()
     last_resp: DrainedResponse = DrainedResponse()
     # 003: streak detector for stuck-loop early exit. Disabled when threshold == 0.

@@ -193,6 +193,91 @@ def test_reasoning_details_deltas_are_accumulated_in_order() -> None:
     assert resp.reasoning_details == [*first, *second]
 
 
+# --- Fix round 2 -----------------------------------------------------------
+# Re-review finding 1 NOT ADDRESSED: OpenRouter streams one reasoning block across
+# several deltas sharing the same `index` (text in pieces, `signature` on the last
+# piece); blind `.extend()` echoed each fragment back as its own item instead of one
+# assembled block per index, which an upstream rebuilding Anthropic thinking blocks
+# would likely reject.
+
+
+def test_reasoning_details_fragments_with_the_same_index_are_merged_into_one_item() -> None:
+    """The reviewer's exact four-fragment case for one index-0 `reasoning.text` block:
+    three unsigned text pieces plus a signature-only piece must become ONE item."""
+    fragments = [
+        [{"type": "reasoning.text", "index": 0, "text": "Let me"}],
+        [{"type": "reasoning.text", "index": 0, "text": " read the"}],
+        [{"type": "reasoning.text", "index": 0, "text": " file."}],
+        [{"type": "reasoning.text", "index": 0, "text": "", "signature": "SIG"}],
+    ]
+    resp = drain_stream(
+        [_reasoning_details_chunk(f) for f in fragments] + [text_chunk("done", finish="stop")]
+    )
+    assert resp.reasoning_details == [
+        {"type": "reasoning.text", "index": 0, "text": "Let me read the file.", "signature": "SIG"}
+    ]
+
+
+def test_reasoning_details_two_interleaved_indices_give_two_merged_items_in_order() -> None:
+    fragments = [
+        [{"type": "reasoning.text", "index": 0, "text": "a"}],
+        [{"type": "reasoning.text", "index": 1, "text": "x"}],
+        [{"type": "reasoning.text", "index": 0, "text": "b", "signature": "S0"}],
+        [{"type": "reasoning.text", "index": 1, "text": "y", "signature": "S1"}],
+    ]
+    resp = drain_stream(
+        [_reasoning_details_chunk(f) for f in fragments] + [text_chunk("done", finish="stop")]
+    )
+    assert resp.reasoning_details == [
+        {"type": "reasoning.text", "index": 0, "text": "ab", "signature": "S0"},
+        {"type": "reasoning.text", "index": 1, "text": "xy", "signature": "S1"},
+    ]
+
+
+def test_reasoning_details_encrypted_block_data_field_is_concatenated() -> None:
+    fragments = [
+        [{"type": "reasoning.encrypted", "index": 0, "data": "abc"}],
+        [{"type": "reasoning.encrypted", "index": 0, "data": "def"}],
+    ]
+    resp = drain_stream(
+        [_reasoning_details_chunk(f) for f in fragments] + [text_chunk("done", finish="stop")]
+    )
+    assert resp.reasoning_details == [{"type": "reasoning.encrypted", "index": 0, "data": "abcdef"}]
+
+
+def test_reasoning_details_merge_keeps_first_identity_fields_and_last_signature() -> None:
+    """type/format/id: first non-null value wins. signature: LAST non-null value wins
+    (it lands on the final fragment). Any other key: copied across only if unset."""
+    fragments = [
+        [{"type": "reasoning.text", "index": 0, "id": "rs_1", "format": "anthropic-claude-v1",
+          "text": "a"}],
+        [{"type": "reasoning.text", "index": 0, "id": "rs_should_not_win", "text": "b",
+          "signature": "SIG-1"}],
+        [{"index": 0, "text": "c", "signature": "SIG-2"}],
+    ]
+    resp = drain_stream(
+        [_reasoning_details_chunk(f) for f in fragments] + [text_chunk("done", finish="stop")]
+    )
+    assert resp.reasoning_details == [{
+        "type": "reasoning.text", "index": 0, "id": "rs_1", "format": "anthropic-claude-v1",
+        "text": "abc", "signature": "SIG-2",
+    }]
+
+
+def test_reasoning_details_fragment_without_an_index_is_always_its_own_item() -> None:
+    fragments = [
+        [{"type": "reasoning.text", "text": "no index one"}],
+        [{"type": "reasoning.text", "text": "no index two"}],
+    ]
+    resp = drain_stream(
+        [_reasoning_details_chunk(f) for f in fragments] + [text_chunk("done", finish="stop")]
+    )
+    assert resp.reasoning_details == [
+        {"type": "reasoning.text", "text": "no index one"},
+        {"type": "reasoning.text", "text": "no index two"},
+    ]
+
+
 def test_drain_stream_reads_reasoning_details_from_a_non_streaming_message() -> None:
     """OpenRouter's non-streaming shape has no `delta`; the complete list sits on
     `choices[0].message` instead of arriving incrementally."""
@@ -202,6 +287,22 @@ def test_drain_stream_reads_reasoning_details_from_a_non_streaming_message() -> 
     choice = SimpleNamespace(finish_reason="stop", message=message)
     resp = drain_stream([SimpleNamespace(usage=None, choices=[choice])])
     assert resp.reasoning_details == [{"type": "reasoning.text", "text": "plan", "id": "rs_1"}]
+
+
+def test_non_streaming_reasoning_details_pass_through_without_merging() -> None:
+    """The non-streaming shape is already whole (one element per block), so it is NOT
+    run through the fragment-merge logic — even two entries sharing an index pass
+    through exactly as OpenRouter sent them."""
+    message = SimpleNamespace(reasoning_details=[
+        {"type": "reasoning.text", "index": 0, "text": "whole block"},
+        {"type": "reasoning.text", "index": 0, "text": "a second, distinct block"},
+    ])
+    choice = SimpleNamespace(finish_reason="stop", message=message)
+    resp = drain_stream([SimpleNamespace(usage=None, choices=[choice])])
+    assert resp.reasoning_details == [
+        {"type": "reasoning.text", "index": 0, "text": "whole block"},
+        {"type": "reasoning.text", "index": 0, "text": "a second, distinct block"},
+    ]
 
 
 def test_drain_stream_reasoning_details_default_to_empty() -> None:
@@ -303,6 +404,22 @@ def test_max_tokens_stays_at_the_configured_default_when_reasoning_is_disabled(
             recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10),
         )
     assert client.completions_obj.calls[0]["max_tokens"] == 8192
+
+
+def test_max_tokens_keeps_a_higher_caller_override_when_reasoning_is_enabled(
+    tmp_path: Path,
+) -> None:
+    """Fix round 2: forcing 16384 unconditionally would silently LOWER a caller's own
+    higher ceiling; `max(16384, cfg.max_tokens)` keeps it instead."""
+    client = MockClient([[text_chunk("Done. <<DKD_COMPLETE>>", finish="stop"),
+                          usage_chunk(10, 5)]])
+    with open_recorder(tmp_path / "runs", "mt-3") as recorder:
+        run_loop(
+            client=client, model=_model("openrouter"), system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10, max_tokens=32000),
+        )
+    assert client.completions_obj.calls[0]["max_tokens"] == 32000
 
 
 def _registry_base() -> dict:
