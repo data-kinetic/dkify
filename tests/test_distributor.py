@@ -1124,3 +1124,103 @@ def test_no_env_local_falls_back_to_the_process_environment(tmp_path, monkeypatc
     # `missing_env_vars` ever checks here.
     monkeypatch.delenv("OPENROUTER_API_KEY")
     assert missing_env_vars(tmp_path) == ["OPENROUTER_API_KEY"]
+
+
+# ---------- run: every dkd flag reaches dkd ----------
+#
+# `dkify distributor run` is a wrapper, and until DK-OS PR 4 it forwarded four of dkd's nine
+# run options. `--parallel` was one of the five it dropped, so every feature walk ran one task
+# at a time however wide its waves were, and nothing said so.
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--parallel", "2"],
+        ["--model", "sonnet"],
+        ["--no-commit"],
+        ["--allow-dirty"],
+        ["--allow-self-review"],
+    ],
+)
+def test_run_forwards_each_dkd_run_flag(tmp_path, monkeypatch, flags):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", *flags, "--bootstrap"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert fake.calls[-1][1:] == ["run", "--feature", "001-demo", *flags]
+
+
+def test_run_forwards_every_flag_together_in_one_stable_order(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(
+        app,
+        [
+            "distributor", "run", "--task", "T001", "--feature", "001-demo",
+            "--allow-self-review", "--allow-dirty", "--no-commit", "--model", "sonnet",
+            "--parallel", "3", "--plan-first", "--dry-run", "--bootstrap",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert fake.calls[-1][1:] == [
+        "run", "T001", "--feature", "001-demo", "--dry-run", "--plan-first",
+        "--parallel", "3", "--model", "sonnet", "--no-commit", "--allow-dirty",
+        "--allow-self-review",
+    ]
+
+
+def test_run_without_parallel_leaves_dkd_on_its_own_default(tmp_path, monkeypatch):
+    """No `--parallel` means dkd decides, not a wrapper-side `--parallel 1` pinned in."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--bootstrap"])
+
+    assert result.exit_code == 0, result.output
+    assert fake.calls[-1][1:] == ["run", "--feature", "001-demo"]
+
+
+def test_parallel_below_one_is_refused_before_dkd_is_called(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--parallel", "0", "--bootstrap"]
+    )
+
+    assert result.exit_code == 2
+    assert fake.calls == []
+
+
+def test_the_wrapper_declares_every_option_dkd_run_declares(monkeypatch):
+    """The drift guard. A flag added to `dkd run` and not to the wrapper fails here, by name,
+    instead of being dropped silently the way `--parallel` was."""
+    import typer.main
+
+    pytest.importorskip(
+        "openai", reason='requires `pip install -e "templates/scaffold-distributor[dev]"`'
+    )
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "templates" / "scaffold-distributor" / "src")
+    )
+    from dkd.cli import app as dkd_app
+
+    def options(command) -> set[str]:
+        return {o for p in command.params if p.param_type_name == "option" for o in p.opts}
+
+    dkd_run = typer.main.get_command(dkd_app).commands["run"]
+    wrapper_run = typer.main.get_command(dist.distributor_app).commands["run"]
+
+    missing = options(dkd_run) - options(wrapper_run)
+    assert not missing, f"`dkify distributor run` does not accept {sorted(missing)}"

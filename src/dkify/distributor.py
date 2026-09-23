@@ -1128,6 +1128,26 @@ def cmd_run(
     plan_first: bool = typer.Option(
         False, "--plan-first", help="Premium planner assigns [model:] then workers run."
     ),
+    parallel: Optional[int] = typer.Option(
+        None,
+        "--parallel",
+        min=1,
+        help="Max tasks in flight per wave with --feature (capped by policy.max_parallel).",
+    ),
+    model: Optional[str] = typer.Option(
+        None, "--model", help="Run with this model alias instead of the routed one."
+    ),
+    no_commit: bool = typer.Option(
+        False, "--no-commit", help="Leave green work uncommitted in the tree."
+    ),
+    allow_dirty: bool = typer.Option(
+        False, "--allow-dirty", help="Run even when the working tree has uncommitted changes."
+    ),
+    allow_self_review: bool = typer.Option(
+        False,
+        "--allow-self-review",
+        help="Let a reviewer share the implementer's model family.",
+    ),
     bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
 ):
     """Dispatch a task or feature through the router."""
@@ -1168,6 +1188,16 @@ def cmd_run(
         args.append("--dry-run")
     if plan_first:
         args.append("--plan-first")
+    if parallel is not None:
+        args.extend(["--parallel", str(parallel)])
+    if model:
+        args.extend(["--model", model])
+    if no_commit:
+        args.append("--no-commit")
+    if allow_dirty:
+        args.append("--allow-dirty")
+    if allow_self_review:
+        args.append("--allow-self-review")
     raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
 
 

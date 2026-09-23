@@ -1,0 +1,155 @@
+"""DK-OS PR 4: what `dkify distributor run` hands dkd is what dkd actually does. [NOLOG]
+
+The wrapper's argv is asserted in test_distributor.py. That alone does not prove the
+acceptance check DK-OS-v3 runs — `dkify distributor run --feature f --parallel 2` runs a wide
+wave in parallel — because an argv can be right and still be ignored. These tests run the real
+dkd CLI in-process on the argv the wrapper built, against a real graph, and observe two tasks
+in flight at once. Only the model call, the worktrees and the merge are stubbed.
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from typer.testing import CliRunner
+
+SRC = Path(__file__).resolve().parents[1] / "templates" / "scaffold-distributor" / "src"
+sys.path.insert(0, str(SRC))
+
+pytest.importorskip(
+    "openai",
+    reason='requires `pip install -e "templates/scaffold-distributor[dev]"`',
+)
+
+from dkify import distributor as dist  # noqa: E402
+from dkify.cli import app  # noqa: E402
+
+runner = CliRunner()
+
+_TASKS = (
+    "# Tasks: demo\n\n"
+    "- [ ] T001 [P] Create the schema — `src/schema.py`\n"
+    "- [ ] T002 [P] Add the client — `src/client.py`\n"
+)
+
+
+def _git(root: Path, *args: str) -> None:
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def _project(tmp_path: Path, monkeypatch) -> Path:
+    """A distributor-on project with two independent tasks, a certified refinement and a
+    fresh graph, committed so dkd's clean-tree check passes without `--allow-dirty`."""
+    from dkify.pipeline.refinement import certify_refinement
+
+    monkeypatch.chdir(tmp_path)
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    result = runner.invoke(app, [
+        "init", "p", "--ai", "claude", "--no-git", "--no-interactive", "--distributor", "on",
+    ])
+    assert result.exit_code == 0, result.output
+    feature = tmp_path / ".dk" / "specs" / "001-demo"
+    feature.mkdir(parents=True)
+    (feature / "spec.md").write_text("# Spec\n## Clarifications\nAccepted.\n")
+    (feature / "plan.md").write_text("# Plan\nTwo files.\n")
+    (feature / "tasks.md").write_text(_TASKS)
+    certify_refinement(tmp_path, "001-demo", adopted=True)
+    built = runner.invoke(app, ["graph", "build"])
+    assert built.exit_code == 0, built.output
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "base")
+    return tmp_path
+
+
+def _dkd_in_process(monkeypatch) -> list[list[str]]:
+    """Replace the wrapper's subprocess with the real dkd CLI, run in this process."""
+    from dkd.cli import app as dkd_app
+
+    seen: list[list[str]] = []
+    real_run = subprocess.run  # `dist.subprocess` IS the subprocess module; git must stay real
+
+    def run(cmd, **kwargs):
+        argv = [str(c) for c in cmd]
+        if Path(argv[0]).name != "dkd":
+            return real_run(cmd, **kwargs)
+        seen.append(argv)
+        result = CliRunner().invoke(dkd_app, argv[1:])
+        if result.exception and not isinstance(result.exception, SystemExit):
+            raise result.exception
+        return subprocess.CompletedProcess(argv, result.exit_code)
+
+    monkeypatch.setattr(dist.subprocess, "run", run)
+    binary = Path.cwd() / ".dk" / "distributor" / ".venv" / "bin" / "dkd"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o755)
+    return seen
+
+
+def _stub_the_model_and_the_worktrees(monkeypatch, root: Path) -> dict:
+    """Every task waits at a two-party barrier. Two tasks in flight at once both pass it;
+    run one at a time, the first waits out the timeout and the barrier breaks."""
+    import dkd.cli as dkd_cli
+    import dkd.escalation as escalation
+
+    barrier = threading.Barrier(2, timeout=3)
+    state = {"met": [], "tasks": [], "markers": {}}
+
+    def run_with_escalation(*, task, **kwargs):
+        state["tasks"].append(task.task_id)
+        state["markers"][task.task_id] = task.model_marker
+        try:
+            barrier.wait()
+            state["met"].append(task.task_id)
+        except threading.BrokenBarrierError:
+            pass
+        final = SimpleNamespace(
+            outcome="done", commit_sha="0" * 40, run_id=f"run-{task.task_id}",
+            run=SimpleNamespace(task_id=task.task_id),
+        )
+        return SimpleNamespace(final=final, attempts=[final], exhausted=False)
+
+    monkeypatch.setattr(escalation, "run_with_escalation", run_with_escalation)
+    monkeypatch.setattr(dkd_cli, "create_worktree", lambda repo, run_id: SimpleNamespace(path=root))
+    monkeypatch.setattr(dkd_cli, "merge_back", lambda repo, wt: None)
+    monkeypatch.setattr(dkd_cli, "remove_worktree", lambda repo, wt, force=False: None)
+    monkeypatch.setattr(dkd_cli, "preserve_rejected", lambda repo, wt, run_id: None)
+    return state
+
+
+def test_parallel_2_through_the_wrapper_runs_a_wide_wave_concurrently(tmp_path, monkeypatch):
+    """The DK-OS-v3 acceptance check, end to end through the wrapper."""
+    root = _project(tmp_path, monkeypatch)
+    seen = _dkd_in_process(monkeypatch)
+    state = _stub_the_model_and_the_worktrees(monkeypatch, root)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--parallel", "2"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert seen[-1][1:] == ["run", "--feature", "001-demo", "--parallel", "2"]
+    assert sorted(state["tasks"]) == ["T001", "T002"]
+    assert sorted(state["met"]) == ["T001", "T002"], (
+        "the two [P] tasks never ran at the same time — the wave was serialised"
+    )
+
+
+def test_without_parallel_the_same_wave_runs_one_task_at_a_time(tmp_path, monkeypatch):
+    """The control: the barrier really does detect a serial walk, so the test above can fail."""
+    root = _project(tmp_path, monkeypatch)
+    _dkd_in_process(monkeypatch)
+    state = _stub_the_model_and_the_worktrees(monkeypatch, root)
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo"])
+
+    assert result.exit_code == 0, result.output
+    assert sorted(state["tasks"]) == ["T001", "T002"]
+    assert state["met"] == []

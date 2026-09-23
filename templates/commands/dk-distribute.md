@@ -40,7 +40,7 @@ You are a **dispatcher driver**. Your job is to invoke `dkd` so individual `task
 
 4. Dispatch:
    - **Single task**: `dkify distributor run --task <task_id>` — auto-commits on green gate + approved review.
-   - **Whole feature**: `dkify distributor run --feature <name>` — walks tasks.md, fans `[P]` waves out into ephemeral worktrees, fast-forward-merges back under a serialization lock, halts cleanly on first failure.
+   - **Whole feature**: `dkify distributor run --feature <name> --parallel <n>` — walks tasks.md, fans each wave of up to `<n>` tasks (capped by `policy.max_parallel`) out into ephemeral worktrees, fast-forward-merges back under a serialization lock, halts cleanly on first failure. Without `--parallel` every task runs one at a time.
    - Add `--dry-run` to preview routing without API calls or file writes.
 
 5. Aggregate telemetry into a leaderboard:
