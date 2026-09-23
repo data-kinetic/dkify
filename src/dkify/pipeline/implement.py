@@ -310,17 +310,23 @@ def implement_task(
     no_review: bool = False,
     review_config=None,
     pre_state: dict | None = None,
+    review_invoke: Callable | None = None,
 ) -> TaskOutcome:
     """One task, gated.
 
     The envelope is the same one `dkd` uses, and the ordering matters: the pre-sha is
     taken BEFORE the agent runs, so a rollback returns the tree to a state that was
     green, not to whatever the previous task happened to leave behind.
+
+    `review_invoke` runs the independent reviewer and defaults to `invoke`. Interactive
+    mode must not share its task invoker with the reviewer: that invoker reports work
+    already in the tree and runs nothing, so a review through it is no review.
     """
     from dkify.graph.build import declared_paths, task_intent
     from dkify.runtime.invoke import apply_run_context, run_headless
 
     invoke = invoke or run_headless
+    review_invoke = review_invoke or invoke
     root = Path(project_root)
     from dkify.pipeline.refinement import require_refinement
     require_refinement(root, feature, evidence_root=gate_root)
@@ -636,7 +642,8 @@ def implement_task(
     if review_config.enabled:
         reviewed = review_task(root, review_config, feature=feature, task_id=task_id,
                                description=description, pre_sha=pre_sha, files=touched,
-                               parent_run_id=run.run_id, invoke=invoke, budget_usd=budget_usd)
+                               parent_run_id=run.run_id, invoke=review_invoke,
+                               budget_usd=budget_usd)
         run.result = {**(run.result or {}), "reviewer": {
             "run_id": reviewed.run_id, "agent": reviewed.agent,
             "outcome": reviewed.status, "verdict": reviewed.verdict,
