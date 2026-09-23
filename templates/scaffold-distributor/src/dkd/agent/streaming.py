@@ -27,6 +27,31 @@ class DrainedResponse:
     sentinel_seen: bool = False
 
 
+def _usage_from(usage: Any) -> TokenUsage:
+    """Normalise provider usage into DISJOINT buckets: completion excludes thinking.
+
+    OpenAI and OpenRouter report reasoning at `completion_tokens_details.reasoning_tokens`,
+    and it is INCLUDED in `completion_tokens`, so it is subtracted out. A top-level
+    `reasoning_tokens` (older NVIDIA shape, and the test mock) is already separate.
+    """
+    prompt = getattr(usage, "prompt_tokens", 0) or 0
+    completion = getattr(usage, "completion_tokens", 0) or 0
+    details = getattr(usage, "completion_tokens_details", None)
+    nested = getattr(details, "reasoning_tokens", None) if details is not None else None
+    if isinstance(nested, int) and nested > 0:
+        thinking = nested
+        completion = max(0, completion - nested)
+    else:
+        thinking = getattr(usage, "reasoning_tokens", 0) or 0
+    total = getattr(usage, "total_tokens", 0) or 0
+    return TokenUsage(
+        prompt=prompt,
+        completion=completion,
+        thinking=thinking,
+        total=total or prompt + completion + thinking,
+    )
+
+
 def drain_stream(
     chunks: Iterable[Any],
     *,
@@ -47,14 +72,7 @@ def drain_stream(
         # Usage chunk arrives at the end when include_usage is set.
         usage = getattr(chunk, "usage", None)
         if usage is not None:
-            acc.usage = TokenUsage(
-                prompt=getattr(usage, "prompt_tokens", 0) or 0,
-                completion=getattr(usage, "completion_tokens", 0) or 0,
-                thinking=getattr(usage, "reasoning_tokens", 0) or 0,
-                total=getattr(usage, "total_tokens", 0) or 0,
-            )
-            if acc.usage.total == 0:
-                acc.usage.total = acc.usage.prompt + acc.usage.completion + acc.usage.thinking
+            acc.usage = _usage_from(usage)
 
         choices = getattr(chunk, "choices", None) or []
         if not choices:
@@ -69,8 +87,11 @@ def drain_stream(
             continue
 
         # Reasoning/thinking content (provider-specific).
-        thinking = getattr(delta, "reasoning_content", None) or getattr(
-            delta, "thinking", None
+        # OpenRouter streams `reasoning`; NVIDIA/DeepSeek stream `reasoning_content`.
+        thinking = (
+            getattr(delta, "reasoning", None)
+            or getattr(delta, "reasoning_content", None)
+            or getattr(delta, "thinking", None)
         )
         if thinking and on_thinking is not None:
             on_thinking(thinking)

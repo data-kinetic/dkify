@@ -140,7 +140,12 @@ def run_loop(
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
-    extra = with_provider_preferences(kwargs_for(model), model)
+    thinking_kwargs = kwargs_for(model)
+    extra = with_provider_preferences(thinking_kwargs, model)
+    # Controller ruling (DK-OS PR 3, item 9): Anthropic via OpenRouter rejects
+    # `temperature` alongside `reasoning`. `thinking_kwargs` is non-empty exactly when
+    # this model's reasoning/thinking kwarg is actually being sent, so that's the gate.
+    reasoning_enabled = bool(thinking_kwargs)
     accum = _LoopAccumulator()
     last_resp: DrainedResponse = DrainedResponse()
     # 003: streak detector for stuck-loop early exit. Disabled when threshold == 0.
@@ -167,17 +172,19 @@ def run_loop(
 
         recorder.event("turn_start", turn=accum.turns)
 
-        stream = client.chat.completions.create(
-            model=model.id,
-            messages=messages,
-            tools=TOOL_SCHEMAS,
-            tool_choice="auto",
-            temperature=cfg.temperature,
-            max_tokens=cfg.max_tokens,
-            stream=True,
-            stream_options={"include_usage": True},
+        create_kwargs: dict[str, Any] = {
+            "model": model.id,
+            "messages": messages,
+            "tools": TOOL_SCHEMAS,
+            "tool_choice": "auto",
+            "max_tokens": cfg.max_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
             **extra,
-        )
+        }
+        if not reasoning_enabled:
+            create_kwargs["temperature"] = cfg.temperature
+        stream = client.chat.completions.create(**create_kwargs)
 
         def _on_delta(text: str) -> None:
             recorder.event("assistant_delta", text=text)
