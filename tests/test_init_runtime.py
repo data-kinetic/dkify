@@ -198,3 +198,47 @@ def test_a_timeout_kills_the_whole_process_tree(tmp_path):
         time.sleep(0.1)
     else:
         pytest.fail(f"grandchild pid {grandchild_pid} is still alive")
+
+
+def _runtime_row(output: str) -> str:
+    return next(line for line in output.splitlines() if "Runtime" in line and "│" in line)
+
+
+def test_exit_3_reports_the_project_install_not_a_missing_venv(tmp_path, monkeypatch, recorder):
+    """Final-review I1/M7. Exit 3 means the gate tools ARE installed and only the project's
+    own `pip install -e .` failed; re-running setup-runtime.sh alone just exits 3 again, so
+    "venv not built … run setup-runtime.sh" was wrong on both counts."""
+    monkeypatch.setattr(runtime_setup, "_run", _Recorder(returncode=3))
+
+    result = _init(tmp_path, monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    assert "gate tools installed; project install failed" in _runtime_row(result.output)
+    flat = " ".join(result.output.split())
+    assert "Runtime venv not built" not in flat
+    assert (
+        "the gate tools are installed, but this project's own `pip install -e .` failed — "
+        "fix the install (see the error above) or set DK_SKIP_PROJECT_INSTALL=1, then re-run "
+        "`bash .dk/scripts/bash/setup-runtime.sh`."
+    ) in flat
+
+
+def test_exit_1_keeps_the_not_built_wording(tmp_path, monkeypatch, recorder):
+    monkeypatch.setattr(runtime_setup, "_run", _Recorder(returncode=1))
+
+    result = _init(tmp_path, monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    assert "not built (see below)" in _runtime_row(result.output)
+    assert "Runtime venv not built" in result.output
+    assert "DK_SKIP_PROJECT_INSTALL" not in result.output
+
+
+def test_build_runtime_maps_exit_3_to_partial(tmp_path, monkeypatch):
+    script = tmp_path / runtime_setup.SETUP_RUNTIME_REL
+    script.parent.mkdir(parents=True)
+    script.write_text("exit 3\n")
+    monkeypatch.setattr(runtime_setup, "_run", _Recorder(returncode=3))
+    assert runtime_setup.build_runtime(tmp_path).status == "partial"
+    monkeypatch.setattr(runtime_setup, "_run", _Recorder(returncode=1))
+    assert runtime_setup.build_runtime(tmp_path).status == "failed"

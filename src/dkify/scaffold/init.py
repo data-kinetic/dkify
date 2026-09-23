@@ -1278,8 +1278,7 @@ def init_command(
     table.add_row("Distributor", distributor)
     table.add_row("Plane", "on" if plane else "off (dormant)")
     table.add_row("Packs", ", ".join(selected_packs) if selected_packs else "(none)")
-    table.add_row("Runtime", {"built": ".dk/.venv", "skipped": "not built (skipped)",
-                              "failed": "not built (see below)"}[runtime_result.status])
+    table.add_row("Runtime", runtime_setup.RUNTIME_ROW[runtime_result.status])
     console.print(table)
     runtime_setup.report(runtime_result, console)
 

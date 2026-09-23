@@ -31,6 +31,17 @@ SKIP_ENV = "DKIFY_SKIP_RUNTIME_SETUP"
 #: a hung resolver does not hang init forever.
 DEFAULT_TIMEOUT_S = 900
 
+#: setup-runtime.sh's exit code for "gate tools installed, project install failed".
+PROJECT_INSTALL_FAILED = 3
+
+#: The init summary's Runtime row, per status.
+RUNTIME_ROW = {
+    "built": ".dk/.venv",
+    "partial": "gate tools installed; project install failed",
+    "skipped": "not built (skipped)",
+    "failed": "not built (see below)",
+}
+
 
 def _kill_process_group(proc: subprocess.Popen) -> None:
     """`os.killpg` on the child's own group — see `_run_with_process_group` for why."""
@@ -78,7 +89,7 @@ _which = shutil.which
 
 @dataclass(frozen=True)
 class RuntimeSetup:
-    status: Literal["built", "skipped", "failed"]
+    status: Literal["built", "partial", "skipped", "failed"]
     detail: str
 
 
@@ -112,6 +123,10 @@ def build_runtime(project_root: Path, *, timeout_s: int = DEFAULT_TIMEOUT_S) -> 
         return RuntimeSetup("failed", f"setup-runtime.sh did not finish within {timeout_s}s")
     except OSError as exc:
         return RuntimeSetup("failed", f"could not start setup-runtime.sh ({exc})")
+    if proc.returncode == PROJECT_INSTALL_FAILED:
+        # The gate tools ARE in the venv; only the project's own editable install failed.
+        # Re-running the script as-is exits 3 again, so this is not "venv not built".
+        return RuntimeSetup("partial", "this project's own `pip install -e .` failed")
     if proc.returncode != 0:
         return RuntimeSetup("failed", f"setup-runtime.sh exited {proc.returncode}")
     return RuntimeSetup("built", ".dk/.venv")
@@ -126,6 +141,15 @@ def report(result: RuntimeSetup, console) -> None:
         console.print(
             f"\n[dim]Runtime venv not built ({result.detail}). Gates that resolve through "
             f".dk/.venv need it:[/dim]\n  [cyan]{SETUP_RUNTIME_COMMAND}[/cyan]"
+        )
+        return
+    if result.status == "partial":
+        console.print(
+            "\n[yellow]Runtime venv partly built:[/yellow] the gate tools are installed, but "
+            "this project's own `pip install -e .` failed — fix the install (see the error "
+            "above) or set DK_SKIP_PROJECT_INSTALL=1, then re-run "
+            f"`{SETUP_RUNTIME_COMMAND}`.",
+            highlight=False,
         )
         return
     console.print(
