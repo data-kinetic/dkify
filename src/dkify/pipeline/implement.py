@@ -600,6 +600,10 @@ def implement_task(
         return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
 
     # Gates were resolved by the #63 preflight above; the agent has run, so run them.
+    # They get the task context too, so a gate can check one task (a semantic check, a
+    # linter scoped to the task's diff) without reconstructing which task from git state.
+    gate_env = {**gate_env, "DK_TASK_ID": task_id, "DK_FEATURE": feature,
+                "DK_PRE_SHA": pre_sha or "", "DK_RUN_ID": run.run_id}
     results = gates_mod.run_all(specs, root, env=gate_env) if specs else []
     run.gates = results
     conflict = conflict_outcome()

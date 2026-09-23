@@ -3,6 +3,11 @@
 # Gates fail the run if the command exits non-zero. Failure triggers retry up
 # the escalation_chain (see distributor.yaml). All commands run from repo_root.
 #
+# Under `dkify implement` / `swarm`, every gate command also sees the task it is checking:
+#   DK_TASK_ID   the task id (T001)        DK_FEATURE  the feature directory name
+#   DK_PRE_SHA   the revision the task started from, so `git diff "$DK_PRE_SHA"` is its change
+#   DK_RUN_ID    the task's ledger run id  DK_VENV     .dk/.venv, when it exists
+#
 # Both dkify implement/swarm and dkd consult gates. Interactive review is opt-in:
 # set reviewer.schema: dk.reviewer.v1 and enabled: true, or pass --reviewer <agent>.
 # Legacy enabled: true without the schema marker does not activate this new pass.
