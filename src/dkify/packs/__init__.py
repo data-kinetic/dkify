@@ -17,6 +17,7 @@ This module owns pack discovery + the reusable `scaffold_pack()` used by both
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 from pathlib import Path
 from typing import Optional
@@ -251,8 +252,13 @@ class RuntimeBaseDivergence(VendoredTreeDivergence):
 _VENDOR_IGNORE = ("__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".venv")
 
 
-def _orphans(src: Path, dst: Path) -> list[str]:
-    """Files under `dst` with no counterpart under `src` — what a vendor would destroy."""
+def _orphans(src: Path, dst: Path, retired: frozenset[str] = frozenset()) -> list[str]:
+    """Files under `dst` with no counterpart under `src` — what a vendor would destroy.
+
+    `retired` are paths (relative to `dst`) already established as dkify's own, untouched
+    retired files — see `RETIRED_VENDORED_FILES`. They are removed by the vendor, but they are
+    not the user's work, so they are not orphans.
+    """
     def rel(root: Path) -> set:
         return {
             p.relative_to(root)
@@ -261,7 +267,7 @@ def _orphans(src: Path, dst: Path) -> list[str]:
             and not any(part in _VENDOR_IGNORE for part in p.relative_to(root).parts)
         }
 
-    return sorted(str(p) for p in (rel(dst) - rel(src)))
+    return sorted(str(p) for p in (rel(dst) - rel(src)) if p.as_posix() not in retired)
 
 
 def _tree_differs(src: Path, dst: Path) -> bool:
@@ -297,6 +303,57 @@ VENDORED_TREES = {
     "plane": ("scaffold-orchestrate", ".dk/plane"),
 }
 
+#: Files dkify itself shipped in a vendored tree and has since deleted from the template:
+#: tree key (as in `VENDORED_TREES`) → path relative to the tree → sha256 of EVERY version
+#: dkify ever shipped at that path.
+#:
+#: WHY. The orphan guard cannot tell a file dkify retired from one a user added — both are
+#: "under dst, not under src". So retiring a single file from a template blocked the whole
+#: tree refresh in every existing project, permanently: DK-OS PR 4 task 3 deleted the two
+#: below, and `.dk/distributor/` stopped refreshing everywhere, DK-OS-v3 included, so no
+#: project received any later `dkd` change. A retired file whose on-disk bytes are one of the
+#: hashes here is dkify's own, untouched: not an orphan, and deleted by the refresh. Any other
+#: bytes mean the user edited it — it stays an orphan and the refresh stays Blocked.
+#:
+#: Vendoring is a byte-for-byte `copytree`, so the hashes are of the committed template file.
+#: Derived with, per path:
+#:     for c in $(git log --all --format=%H -- templates/<template>/<path>); do
+#:       git cat-file -e $c:templates/<template>/<path> 2>/dev/null &&
+#:         git show $c:templates/<template>/<path> | shasum -a 256
+#:     done
+#: (the deleting commit has no blob and is skipped). Both files below had exactly one
+#: committed version, added in 187e144 and deleted in 6997e27.
+#:
+#: Retiring another file: add it here with every hash that command prints. Re-adding a file
+#: to its template: remove its entry (`test_every_retired_file_is_absent_from_the_current_
+#: template` enforces this).
+RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
+    "distributor": {
+        "src/dkd/verify/gates.py": frozenset({
+            "377041248af9971e27cd24c2abfbb54de8db658a28cd109677cbfe526ac0148b",
+        }),
+        "tests/test_gates.py": frozenset({
+            "ef1eeab710101434790d4b634382756414f22b5e3999bd9522d0a0e8d7f0acdf",
+        }),
+    },
+}
+
+
+def _retired_untouched(tree: str, src: Path, dst: Path) -> list[str]:
+    """Retired files present under `dst` with bytes dkify shipped — safe for the vendor to delete.
+
+    A path the template carries again is skipped: it is not an orphan anyway, and the copy
+    overwrites it.
+    """
+    found = []
+    for rel, shipped in RETIRED_VENDORED_FILES.get(tree, {}).items():
+        target = dst / rel
+        if (src / rel).exists() or not target.is_file() or target.is_symlink():
+            continue
+        if hashlib.sha256(target.read_bytes()).hexdigest() in shipped:
+            found.append(rel)
+    return sorted(found)
+
 
 def vendored_paths(
     tree: str, project_root: Path, templates_dir: Optional[Path] = None
@@ -322,7 +379,33 @@ def vendored_orphans(
     src, dst, _ = vendored_paths(tree, project_root, templates_dir)
     if not src.is_dir() or not dst.exists():
         return []
-    return _orphans(src, dst)
+    return _orphans(src, dst, frozenset(_retired_untouched(tree, src, dst)))
+
+
+def vendored_retired(
+    tree: str, project_root: Path, templates_dir: Optional[Path] = None
+) -> list[str]:
+    """Retired, untouched dkify files a vendor of `tree` would remove. Read-only.
+
+    For `--check`: removing them is a change to report even when every carried file is current.
+    """
+    src, dst, _ = vendored_paths(tree, project_root, templates_dir)
+    if not src.is_dir() or not dst.exists():
+        return []
+    return _retired_untouched(tree, src, dst)
+
+
+def _remove_retired(src: Path, dst: Path, retired: list[str]) -> None:
+    """Delete dkify's retired files, then any directory that leaves empty and the template lacks."""
+    for rel in retired:
+        (dst / rel).unlink()
+        parent = (dst / rel).parent
+        while parent != dst and not (src / parent.relative_to(dst)).is_dir():
+            try:
+                parent.rmdir()  # only succeeds on an empty directory
+            except OSError:
+                break
+            parent = parent.parent
 
 
 def vendored_divergence_message(tree: str, project_root: Path, orphans: list[str]) -> str:
@@ -351,7 +434,8 @@ def vendor_tree(
     happened rather than one that was attempted.
 
     Raises `VendoredTreeDivergence` when the project's copy holds files this template does not,
-    rather than deleting them. `force=True` proceeds anyway — deleting local work is a
+    rather than deleting them — except dkify's own retired files, unmodified
+    (`RETIRED_VENDORED_FILES`), which are deleted as part of the refresh. `force=True` proceeds anyway — deleting local work is a
     legitimate thing to want; it just has to be a decision someone made rather than a side
     effect of running an upgrade.
 
@@ -381,6 +465,11 @@ def vendor_tree(
         if force:
             shutil.rmtree(dst)
             changed = True
+        else:
+            retired = _retired_untouched(tree, src, dst)
+            if retired:
+                _remove_retired(src, dst, retired)
+                changed = True
     shutil.copytree(
         src,
         dst,

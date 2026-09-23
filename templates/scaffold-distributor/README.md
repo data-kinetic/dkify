@@ -38,7 +38,7 @@ runs (no `--parallel`, or a `[P]`-free wave). This matches swarm.
 
 ## Configuration and accounting
 
-`.dk/distributor.yaml` contains providers, aliases, routes, gate and execution policy.
+`.dk/distributor.yaml` contains providers, aliases, routes and execution policy.
 `.dk/prices.yaml` supplies per-alias prices, with the older distributor-local table
 accepted as a fallback. `.dk/routing.yaml` enables shared quality/cost selection;
 shadow mode is the default for opted-in routing.
