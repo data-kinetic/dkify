@@ -116,9 +116,9 @@ arguments.
 
 ## Configuration files
 
-- `.dk/distributor.yaml` — providers, models, routes, policy, gates, escalation
+- `.dk/distributor.yaml` — providers, models, routes, policy, escalation
 - `.dk/prices.yaml` — per-alias unit costs for telemetry
-- `.dk/gates.yaml` — gate command overrides (per-project)
+- `.dk/gates.yaml` — the verification gates, the same file `dkify implement` and swarm run
 - `.dk/distributor/` — vendored Python runtime (`dkd` CLI)
 - `.dk/telemetry/leaderboard.md` — per-(alias, kind) success rate
 - `.dk/telemetry/runs/*.json` — detailed run logs

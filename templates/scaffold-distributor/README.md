@@ -32,6 +32,10 @@ annotations remain readable. `--force` refreshes recommendations and preserves p
 Feature execution requires an up-to-date dependency graph; build it with
 `dkify graph build`. Routing recommendations do not modify certified task content.
 
+`--parallel` runs each task in its own git worktree, so it reads that worktree's
+COMMITTED `.dk/gates.yaml` — an uncommitted edit to gates.yaml applies only to sequential
+runs (no `--parallel`, or a `[P]`-free wave). This matches swarm.
+
 ## Configuration and accounting
 
 `.dk/distributor.yaml` contains providers, aliases, routes, gate and execution policy.

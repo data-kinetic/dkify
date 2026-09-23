@@ -217,7 +217,13 @@ def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
     # whose hash was never captured), so it must never claim "edited" outright.
     assert "kept your .dk/distributor.yaml; dkify ships an updated one" in result.output
     assert "kept your edited" not in result.output
-    assert "delete" not in result.output.lower()
+    # Scoped to the "kept your..." reporting section, not the whole command output: the
+    # 2.5.1 fixture's distributor.yaml still carries the pre-DK-OS-PR-4 `gates:` block, so
+    # `upgrade` ALSO prints its own, unrelated "Deprecated: ... delete the block" warning
+    # further down (DK-OS PR 4 task 4) — a real, separate message about a retired config
+    # block, not the seed-reporting regression this guard is about.
+    kept_seed_report = result.output.split("Upgrade summary", 1)[0]
+    assert "delete" not in kept_seed_report.lower()
     # Points at the INSTALLED template path (resolved via the templates dir this run used),
     # not a repo-relative guess that would be wrong for a wheel install.
     assert "compare with" in result.output

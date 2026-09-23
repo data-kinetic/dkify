@@ -1008,6 +1008,14 @@ def run_upgrade(
     for reason in blocked:
         console.print(f"\n[yellow]Blocked:[/yellow] {reason}")
 
+    # DK-OS PR 4: `.dk/gates.yaml` is the one gate definition. distributor.yaml is the
+    # project's own file (SEEDED), so a leftover `gates:` block is reported, never rewritten,
+    # on --check as well — and does not change --check's exit code: it is inert, not drift.
+    from dkify.distributor import LEGACY_GATES_WARNING, has_legacy_gates
+
+    if has_legacy_gates(project_root):
+        console.print(f"\n[yellow]Deprecated:[/yellow] {LEGACY_GATES_WARNING}", highlight=False)
+
     if backup_dir is not None and backup_dir.exists():
         console.print(f"\n[dim]Overwritten files backed up to {backup_dir.relative_to(project_root)}/[/dim]")
 

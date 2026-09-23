@@ -174,6 +174,29 @@ def _read_distributor_yaml(project_root: Optional[Path] = None) -> dict:
     return yaml.safe_load(path.read_text()) or {}
 
 
+#: DK-OS PR 4 retired distributor.yaml `gates:`. dkd prints the same sentence
+#: (`dkd.config.DEPRECATED_KEYS["gates"]`) whenever it loads a config that still has one.
+LEGACY_GATES_WARNING = (
+    ".dk/distributor.yaml `gates:` is deprecated and ignored — dkd runs the gates in "
+    ".dk/gates.yaml. Move any gate you still need there, then delete the block."
+)
+
+
+def has_legacy_gates(project_root: Optional[Path] = None) -> bool:
+    """Does this project's distributor.yaml still carry the retired `gates:` block?
+
+    False for a missing or unparseable file: this only decides whether to print a warning,
+    and a broken distributor.yaml is `dkify distributor check`'s finding, not this one's.
+    Truthiness, not membership — an empty `gates: []` (like a fresh scaffold under
+    `dkd`'s own config loader) stays silent rather than warning about nothing.
+    """
+    try:
+        data = _read_distributor_yaml(project_root)
+    except (OSError, yaml.YAMLError):
+        return False
+    return bool(isinstance(data, dict) and data.get("gates"))
+
+
 def configured_providers(project_root: Optional[Path] = None) -> list[str]:
     return sorted((_read_distributor_yaml(project_root).get("providers") or {}).keys())
 

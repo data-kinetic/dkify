@@ -1224,3 +1224,97 @@ def test_the_wrapper_declares_every_option_dkd_run_declares(monkeypatch):
 
     missing = options(dkd_run) - options(wrapper_run)
     assert not missing, f"`dkify distributor run` does not accept {sorted(missing)}"
+
+
+# ---------- one gate definition: distributor.yaml `gates:` is retired ----------
+
+#: The block every distributor.yaml scaffolded before DK-OS PR 4 carried, verbatim.
+_LEGACY_GATES_BLOCK = """
+
+gates:
+  # Gates run from repo_root. Override per project as needed.
+  - name: ruff
+    command: "ruff check ."
+    must_exit: 0
+    timeout_s: 60
+  - name: mypy
+    command: "mypy --strict src/"
+    must_exit: 0
+    timeout_s: 120
+  - name: pytest
+    command: "pytest -x -q"
+    must_exit: 0
+    timeout_s: 180
+"""
+
+
+def test_the_scaffolded_distributor_yaml_carries_no_gates_block(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+    assert "gates" not in data, "gates live in .dk/gates.yaml; distributor.yaml must not define a second list"
+    assert (tmp_path / ".dk" / "gates.yaml").is_file()
+
+
+def test_upgrading_a_pre_change_project_warns_its_distributor_gates_are_ignored(tmp_path, monkeypatch):
+    """A project scaffolded before the change still has the old block. Upgrade says so, and
+    leaves both files alone — distributor.yaml and gates.yaml are the project's own (SEEDED)."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text(dist_yaml.read_text() + _LEGACY_GATES_BLOCK)
+    before_dist = dist_yaml.read_text()
+    before_gates = (tmp_path / ".dk" / "gates.yaml").read_text()
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    for fragment in ("Deprecated", "distributor.yaml", "gates:", "ignored", ".dk/gates.yaml"):
+        assert fragment in result.output, fragment
+    assert dist_yaml.read_text() == before_dist
+    assert (tmp_path / ".dk" / "gates.yaml").read_text() == before_gates
+
+
+def test_upgrade_check_reports_legacy_distributor_gates_without_writing(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text(dist_yaml.read_text() + _LEGACY_GATES_BLOCK)
+    before = dist_yaml.read_text()
+
+    result = runner.invoke(app, ["upgrade", "--check"])
+
+    assert "Deprecated" in result.output and "ignored" in result.output
+    assert dist_yaml.read_text() == before
+
+
+def test_upgrade_says_nothing_about_gates_on_a_current_project(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    assert "Deprecated" not in result.output
+
+
+def test_legacy_gates_detection_tolerates_a_missing_or_unparseable_distributor_yaml(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text("gates: [unclosed\n")
+    assert dist.has_legacy_gates(tmp_path) is False
+    dist_yaml.unlink()
+    assert dist.has_legacy_gates(tmp_path) is False
+
+
+def test_legacy_gates_detection_is_silent_on_an_empty_gates_list(tmp_path, monkeypatch):
+    """Controller ruling (Task 3 review, folded into Task 4): truthiness, not membership —
+    `gates: []` must stay silent, matching dkd's own `DEPRECATED_KEYS["gates"]` check, which
+    only fires on a *populated* block. `"gates" in data` would warn on an empty list too."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text(dist_yaml.read_text() + "\ngates: []\n")
+    assert dist.has_legacy_gates(tmp_path) is False
+
+
+def test_legacy_gates_detection_fires_on_a_populated_gates_block(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text(dist_yaml.read_text() + _LEGACY_GATES_BLOCK)
+    assert dist.has_legacy_gates(tmp_path) is True

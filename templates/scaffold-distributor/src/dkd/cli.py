@@ -436,19 +436,25 @@ def cmd_run(
         return
 
     runs_dir = repo_root / ".dk" / "telemetry" / "runs"
+    from dkify.pipeline.gates import GateConfigError
+
     from dkd.escalation import run_with_escalation
 
-    esc = run_with_escalation(
-        task=task,
-        config=config,
-        repo_root=repo_root,
-        runs_dir=runs_dir,
-        feature=resolved_feature,
-        allow_self_review=allow_self_review,
-        do_commit=not no_commit,
-        principles_path=repo_root / ".dk" / "memory" / "principles.md",
-        budget=budget,
-    )
+    try:
+        esc = run_with_escalation(
+            task=task,
+            config=config,
+            repo_root=repo_root,
+            runs_dir=runs_dir,
+            feature=resolved_feature,
+            allow_self_review=allow_self_review,
+            do_commit=not no_commit,
+            principles_path=repo_root / ".dk" / "memory" / "principles.md",
+            budget=budget,
+        )
+    except GateConfigError as exc:
+        console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+        raise typer.Exit(2) from exc
     n_attempts = len(esc.attempts)
     if esc.final.outcome == "done":
         suffix = f" (after {n_attempts} attempts)" if n_attempts > 1 else ""
@@ -571,17 +577,30 @@ def _run_one_inplace(
     budget=None,
 ) -> ExecuteResult:
     from dkd.escalation import run_with_escalation
-    esc = run_with_escalation(
-        task=task,
-        config=config,
-        repo_root=repo_root,
-        runs_dir=runs_dir,
-        feature=feature,
-        allow_self_review=allow_self_review,
-        do_commit=not no_commit,
-        principles_path=principles,
-        budget=budget,
-    )
+    # Lazy AND import-error-tolerant: `run_with_escalation` is `dkd.escalation`'s own
+    # module attribute, easily monkeypatched in a test that never touches dkify (see
+    # test_escalation_moves_up.py) — this must not turn "dkify isn't installed" into a
+    # hard failure for a caller who was never going to need it either.
+    try:
+        from dkify.pipeline.gates import GateConfigError
+    except ImportError:
+        GateConfigError = ()  # type: ignore[assignment]  # matches nothing; see above
+
+    try:
+        esc = run_with_escalation(
+            task=task,
+            config=config,
+            repo_root=repo_root,
+            runs_dir=runs_dir,
+            feature=feature,
+            allow_self_review=allow_self_review,
+            do_commit=not no_commit,
+            principles_path=principles,
+            budget=budget,
+        )
+    except GateConfigError as exc:
+        console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+        raise typer.Exit(2) from exc
     res = esc.final
     sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
     console.print(f"  {sigil} {task.task_id} {res.outcome}  {res.commit_sha or ''}")
@@ -651,11 +670,24 @@ def _run_wave_parallel(
             preserve_rejected(repo_root, wt, run_id)
             raise
 
+    # Same import-error tolerance as `_run_one_inplace`: `_per_task` calls
+    # `dkd.escalation.run_with_escalation`, which a test can monkeypatch away from dkify
+    # entirely (see test_escalation_moves_up.py) — importing dkify here unconditionally
+    # would demand it of a caller who was never going to reach real execution.
+    try:
+        from dkify.pipeline.gates import GateConfigError
+    except ImportError:
+        GateConfigError = ()  # type: ignore[assignment]  # matches nothing; see above
+
     results: list[ExecuteResult] = []
     with ThreadPoolExecutor(max_workers=len(wave.tasks)) as ex:
         futs = {ex.submit(_per_task, t): t for t in wave.tasks}
         for fut in as_completed(futs):
-            res = fut.result()
+            try:
+                res = fut.result()
+            except GateConfigError as exc:
+                console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+                raise typer.Exit(2) from exc
             sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
             console.print(
                 f"  {sigil} {res.run.task_id} {res.outcome} (worktree)  "

@@ -130,18 +130,18 @@ def test_the_shipped_config_loads_in_the_vendored_runtime(project):
 
     sys.path.insert(0, str(project / ".dk" / "distributor" / "src"))
     try:
-        from dkd.config import DEPRECATED_KEYS, DistributorConfig
+        from dkd.config import DistributorConfig
 
         cfg = DistributorConfig.load(project / ".dk" / "distributor.yaml")
     finally:
         sys.path.pop(0)
     assert cfg.routes.planner is None
     assert not hasattr(cfg.routes, "by_phase_label")
-    # DK-OS PR 4 task 3: distributor.yaml `gates:` is deprecated (dkd now runs
-    # .dk/gates.yaml through the engine). The shipped template still carries the block —
-    # removing it is task 4 — so the shipped config loads with exactly that one warning
-    # until then.
-    assert cfg.load_warnings == (DEPRECATED_KEYS["gates"],)
+    # DK-OS PR 4 task 4: the shipped template no longer carries a `gates:` block
+    # (.dk/gates.yaml is the one gate definition, run by dkd through the engine), so a
+    # fresh scaffold's config loads with no warnings at all. Pins that "no warning on a
+    # fresh scaffold" stays true.
+    assert cfg.load_warnings == ()
 
 
 # ---------- dkify check ----------

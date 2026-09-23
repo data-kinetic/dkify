@@ -119,6 +119,9 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             "c25b55df0527e32f472b16c854dd79eba1c1d4ce14a6f25f3b9828bd86168290",
             # DK-OS PR1 (this PR) — the OpenRouter-only five-alias roster.
             "19096d310df3038deb0ebc58dbbed0887005acb5f5160d987c2c9891255c2f36",
+            # DK-OS PR4 task 4 — drops the repo-wide `gates:` block; `.dk/gates.yaml` is
+            # the one gate definition now.
+            "042800fe68186f270cb2ee22dc27280d70205546d635853f18037737bfbffa52",
         }
     ),
     ".dk/prices.yaml": frozenset(
