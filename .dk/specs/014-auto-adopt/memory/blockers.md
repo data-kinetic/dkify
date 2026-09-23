@@ -1,0 +1,1 @@
+- B001 — .dk/.venv/bin/pytest absent in this worktree; ran tests via `uv run --python 3.12 --extra dev pytest` as plan.md specifies (Resolved)
