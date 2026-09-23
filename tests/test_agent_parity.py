@@ -75,6 +75,17 @@ def test_a_missing_agent_cli_does_not_dent_the_check_ratio(tmp_path, monkeypatch
     wrong with it, and a ratio that drops for a non-failure teaches people to ignore the ratio.
     """
     _init(tmp_path, monkeypatch, "gemini")
+    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
+    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP). A bare `mkdir` is not
+    # enough here: the test below replaces `shutil.which` process-wide (a single-arg stub),
+    # and the gate preflight's *other* branch — "is the tool installed" — calls
+    # `shutil.which(tool, path=...)`, which would hit that stub and raise TypeError. Standing
+    # up the venv's `bin/` with the gate tools in it keeps preflight from calling `which` at
+    # all, so this stays a test of the CLI-probe ratio, not of that unrelated interaction.
+    venv_bin = tmp_path / ".dk" / ".venv" / "bin"
+    venv_bin.mkdir(parents=True, exist_ok=True)
+    for tool in ("ruff", "mypy", "pytest"):
+        (venv_bin / tool).touch()
     monkeypatch.setattr(shutil, "which", lambda _n: None)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
@@ -147,6 +158,10 @@ def test_a_registered_agent_is_wired_everywhere(agent, tmp_path, monkeypatch):
     assert integration.cli_binary
     integration.scaffold_extras(tmp_path)  # must not raise on a scaffolded project
 
+    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
+    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
+    # stays a test of per-agent wiring, not of the unrelated venv finding.
+    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
     assert f"{integration.cli_binary} CLI" in result.output

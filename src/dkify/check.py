@@ -6,6 +6,7 @@ from pathlib import Path
 import typer
 import yaml
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from dkify.agents import INTEGRATIONS
@@ -525,6 +526,32 @@ def check_command(
                     )
             if not missing_env:
                 console.print(f"  [green]OK[/green]    pack '{slug}' installed")
+
+    # Gate preflight — DK-OS PR 4 Task 6, the DK-OS-v3 ruling. `dkify init` now builds
+    # `.dk/.venv` by default, but a project can still be missing it: `--no-runtime`,
+    # `DKIFY_SKIP_RUNTIME_SETUP`, or a build that failed offline. Every shipped gate that
+    # resolves its tool through `.dk/.venv` would report `gate_unavailable` on the very
+    # first task — that is a FAIL here, not a WARN, because it blocks every dispatch until
+    # fixed. Scoped narrowly to the venv-caused findings: a bare-PATH tool (`ruff`, on a
+    # project that customised its gate to not use the venv) that merely is not installed is
+    # a different, non-fatal problem — whether it happens to be on THIS machine's PATH says
+    # nothing about whether the scaffold itself is broken, so it stays out of `issues`.
+    console.print()
+    try:
+        from dkify.pipeline.gates import GateConfigError, load_gates, preflight
+
+        gates = load_gates(project_root)
+        venv_findings = [
+            f for f in preflight(gates, project_root)
+            if "resolves its tool through .dk/.venv" in f
+        ]
+        for finding in venv_findings:
+            issues.append(f"gate {finding}")
+            console.print(f"  [red]FAIL[/red]   gate {escape(finding)}")
+        if gates and not venv_findings:
+            console.print("  [green]OK[/green]    gates resolve")
+    except GateConfigError as exc:
+        console.print(f"  [yellow]WARN[/yellow]  .dk/gates.yaml: {escape(str(exc))}")
 
     # Updates report (offline): what's behind the current dkify templates, and how many.
     if updates:

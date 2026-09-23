@@ -171,6 +171,10 @@ def test_init_multi_agent_claude_and_goose(tmp_path, monkeypatch):
 def test_check_passes_on_goose_project(tmp_path, monkeypatch):
     _init_with_goose(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
+    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
+    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
+    # stays a test of the goose wiring, not of the unrelated venv finding.
+    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
 

@@ -87,6 +87,10 @@ def test_agent_scaffolds_and_checks(agent, tmp_path, monkeypatch):
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert agent in (config.get("ai") or []), config.get("ai")
 
+    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
+    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
+    # stays a test of the per-agent harness, not of the unrelated venv finding.
+    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
     check = runner.invoke(app, ["check"])
     assert check.exit_code == 0, check.output
 
@@ -118,6 +122,11 @@ def test_agent_pack_and_shared_services(agent, tmp_path, monkeypatch):
     assert integration.command_path(tmp_path, "demo.setup").is_file(), agent
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert "demo" in (config.get("packs") or [])
+
+    # DK-OS-v3: `check` FAILs a gate that resolves through the missing `.dk/.venv` (this
+    # suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP); stand one in so this
+    # stays a test of pack provisioning, not of the unrelated venv finding.
+    (tmp_path / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
 
     # Before provisioning: check warns the pack DB isn't provisioned.
     before = runner.invoke(app, ["check"])

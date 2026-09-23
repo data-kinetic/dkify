@@ -157,11 +157,13 @@ jobs:
 
       # Every pack, every agent. The combination is the point: the bugs this job exists to catch
       # were in packs nobody scaffolded with agents nobody configured.
+      # --no-runtime: the next step builds .dk/.venv itself (and asserts the build works), so
+      # init building it too would just pip-install everything twice.
       - name: Scaffold a project with every pack and all six agents
         run: |
           mkdir -p /tmp/e2e && cd /tmp/e2e && git init -q .
           dkify init e2e --ai claude,codex,gemini,goose,opencode,qwen \
-                         --no-git --distributor on --packs all
+                         --no-git --distributor on --packs all --no-runtime
 
       - name: Build the one interpreter, then run every registered suite
         working-directory: /tmp/e2e
@@ -226,11 +228,13 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
 
+      # --no-runtime: this job never touches .dk/.venv (no gate runs here), so building it
+      # would only cost a pip install for nothing this job checks.
       - name: Scaffold
         run: |
           mkdir -p /tmp/runtime && cd /tmp/runtime && git init -q .
           git config user.email ci@example.com && git config user.name ci
-          dkify init runtime --ai claude,codex,goose --no-git --profile dev
+          dkify init runtime --ai claude,codex,goose --no-git --profile dev --no-runtime
 
       - name: The pipeline resolves, and a dry run spends nothing
         working-directory: /tmp/runtime

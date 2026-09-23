@@ -13,6 +13,19 @@ def _git_init(path):
     subprocess.run(["git", "init", str(path)], capture_output=True)
 
 
+def _fake_venv(project_root):
+    """Stand in for `.dk/.venv` on a project `init` did not (offline in this suite) build.
+
+    DK-OS-v3: `dkify check` FAILs when a shipped gate resolves its tool through `.dk/.venv`
+    and the directory is absent (`dkify.pipeline.gates.preflight`, filtered to venv-caused
+    findings — see `test_check_fails_when_a_gate_needs_the_missing_venv` and its neighbours
+    below). The default scaffold's `pytest` gate is exactly such a gate, so every test here
+    that checks an otherwise-clean scaffold stands up an empty `.dk/.venv/` first — present
+    is all `preflight` asks for the venv-absence finding; it does not need a real interpreter.
+    """
+    (project_root / ".dk" / ".venv").mkdir(parents=True, exist_ok=True)
+
+
 def test_check_no_dk_dir(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["check"])
@@ -25,6 +38,7 @@ def test_check_after_init(tmp_path, monkeypatch):
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    _fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0
     assert "checks passed" in result.output
@@ -35,6 +49,7 @@ def test_check_verbose(tmp_path, monkeypatch):
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    _fake_venv(tmp_path)
     result = runner.invoke(app, ["check", "--verbose"])
     assert result.exit_code == 0
     assert "OK" in result.output
@@ -148,6 +163,7 @@ def test_check_reports_a_pack_in_both_layouts_without_crashing(tmp_path, monkeyp
     legacy = tmp_path / ".dk-cf"
     legacy.mkdir(parents=True, exist_ok=True)
     (legacy / "config.yaml").write_text("name: cf\n")
+    _fake_venv(tmp_path)
 
     result = runner.invoke(app, ["check"])
     assert result.exception is None, f"check raised: {result.exception!r}"
@@ -159,6 +175,7 @@ def test_check_updates_reports_up_to_date_after_init(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    _fake_venv(tmp_path)
     result = runner.invoke(app, ["check", "--updates"])
     assert result.exit_code == 0
     assert "Updates available" in result.output
@@ -183,6 +200,7 @@ def test_check_updates_detects_a_newer_template(tmp_path, monkeypatch):
     monkeypatch.chdir(proj)
     _git_init(proj)
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    _fake_venv(proj)
 
     # ship a NEWER create-new-feature.sh in the (copied) templates tree
     script = trees / "scripts" / "create-new-feature.sh"
@@ -227,6 +245,64 @@ def test_check_does_not_flag_a_fresh_rendered_command(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    _fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
     assert "STALE" not in result.output
+
+
+# ---------- DK-OS-v3: check FAILs a gate that cannot resolve because .dk/.venv is missing ----------
+
+
+def test_check_fails_when_a_gate_needs_the_missing_venv(tmp_path, monkeypatch):
+    """The default scaffold's `pytest` gate resolves through `${DK_VENV:-.dk/.venv}`. A fresh
+    project built with `--no-runtime` (or offline, as this whole suite is) has no venv, so
+    every gate that resolves through it is unusable — `dkify implement`/`swarm`/dkd would
+    report `gate_unavailable` on the first task. `check` must FAIL loudly rather than let
+    that surprise happen later, and must name the fix (`setup-runtime.sh`)."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
+    assert not (tmp_path / ".dk" / ".venv").exists()
+
+    result = runner.invoke(app, ["check"])
+
+    assert result.exit_code != 0, result.output
+    assert "FAIL" in result.output
+    assert "setup-runtime.sh" in result.output
+
+
+def test_check_is_quiet_when_no_gate_needs_the_venv(tmp_path, monkeypatch):
+    """A project whose gates never mention `.dk/.venv` (e.g. every gate is a go/npm command)
+    must not be told to build a Python venv it does not need."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
+    assert not (tmp_path / ".dk" / ".venv").exists()
+
+    (tmp_path / ".dk" / "gates.yaml").write_text(
+        "gates:\n"
+        "  - name: govet\n"
+        '    command: "go vet ./..."\n'
+        "    must_exit: 0\n"
+        "    timeout_s: 60\n"
+    )
+
+    result = runner.invoke(app, ["check"])
+
+    assert "FAIL" not in result.output
+    assert "setup-runtime.sh" not in result.output
+
+
+def test_check_is_quiet_when_the_venv_is_present(tmp_path, monkeypatch):
+    """The default gates, with `.dk/.venv` actually there — no FAIL, whether or not the
+    tools happen to be installed inside it (that is a different, non-fatal finding)."""
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
+    _fake_venv(tmp_path)
+
+    result = runner.invoke(app, ["check"])
+
+    assert "FAIL" not in result.output
+    assert "setup-runtime.sh" not in result.output

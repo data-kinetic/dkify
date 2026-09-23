@@ -24,6 +24,11 @@ os.environ.pop("FORCE_COLOR", None)
 os.environ["NO_COLOR"] = "1"
 os.environ["TERM"] = "dumb"
 
+#: `dkify init` builds `.dk/.venv` by default (DK-OS PR 4) — a real `pip install`. Hundreds of
+#: tests run `init`, in-process and as subprocesses, and none of them should touch the network,
+#: so the default is off for the whole suite. `tests/test_init_runtime.py` clears it per test.
+os.environ["DKIFY_SKIP_RUNTIME_SETUP"] = "1"
+
 
 def _delegated_execution_supported() -> bool:
     from dkify.execution.process_guard import supported

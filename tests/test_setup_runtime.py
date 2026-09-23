@@ -80,7 +80,10 @@ def test_gate_tools_that_cannot_install_fail_with_a_sentence_naming_them(tmp_pat
     root = _project(tmp_path)
     proc, _ = _run(tmp_path, root, FAKE_PIP_FAIL="ruff mypy pytest")
 
-    assert proc.returncode != 0
+    # Pinned to exactly 1 (not merely non-zero): `dkify init`'s runtime_setup maps this
+    # script's exit codes to a message, per the header's documented interface, and a test
+    # that only asserted != 0 would not notice the mapping slip to the wrong code.
+    assert proc.returncode == 1
     assert "gate tools" in proc.stderr
     assert "setup-runtime.sh" in proc.stderr
 
@@ -123,7 +126,8 @@ def test_a_project_that_will_not_install_says_so_and_keeps_the_gate_tools(tmp_pa
     root = _project(tmp_path, _WITH_DEV)
     proc, installs = _run(tmp_path, root, FAKE_PIP_FAIL=f"-e {root}")
 
-    assert proc.returncode != 0
+    # Pinned to exactly 3 — see the note above test_gate_tools_that_cannot_install_...
+    assert proc.returncode == 3
     assert "could not install this project" in proc.stderr
     assert "DK_SKIP_PROJECT_INSTALL" in proc.stderr
     assert any("ruff mypy pytest" in line for line in installs)
