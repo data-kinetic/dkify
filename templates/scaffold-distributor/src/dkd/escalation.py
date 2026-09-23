@@ -74,6 +74,12 @@ def escalation_targets(
     to restart at the chain head, so a task that started on opus (a marker, or an allocate
     recommendation) retried on the cheaper sonnet. An alias that is not on the chain has
     no known position, so nothing on the chain is known to be above it: no escalation.
+
+    `chain.index` finds the FIRST occurrence of `used_alias`, so a chain with a
+    duplicate later — e.g. `[flash, sonnet, flash, opus]` — also excludes anything
+    at or before that first position from the retry set, even a repeat past the tail
+    slice. Otherwise a duplicate earlier in the chain re-enters the queue and looks
+    like a step down.
     """
     if not chain:
         return [], f"no escalation_chain.{kind} is configured"
@@ -82,7 +88,8 @@ def escalation_targets(
             f"{used_alias!r} is not in escalation_chain.{kind}; escalation only moves "
             "up a chain the task started on"
         )
-    rest = list(dict.fromkeys(chain[chain.index(used_alias) + 1:]))
+    i = chain.index(used_alias)
+    rest = [a for a in dict.fromkeys(chain[i + 1:]) if a not in chain[: i + 1]]
     if not rest:
         return [], f"{used_alias!r} is already the top of escalation_chain.{kind}"
     return rest, None
@@ -180,6 +187,14 @@ def run_with_escalation(
                 continue
         queue.append(cand)
 
+    if targets and not queue and stopped_reason is None:
+        # Every candidate above `used_alias` shares the reviewer's family, so [FAMLY]
+        # emptied the queue rather than `escalation_targets` finding nothing above it.
+        stopped_reason = (
+            f"every higher entry in escalation_chain.{task.kind} shares the "
+            "reviewer's family"
+        )
+
     for next_alias in queue:
         prior = attempts[-1]
         next_task = _replace_marker(task, next_alias)
@@ -198,8 +213,8 @@ def run_with_escalation(
             allow_self_review=allow_self_review,
             do_commit=do_commit,
             principles_path=principles_path,
-        budget=budget,
-        gate_root=gate_root,
+            budget=budget,
+            gate_root=gate_root,
             escalation_attempt=attempt_num,
             total_attempts=attempt_num,
             prior_attempts=prior_attempts,

@@ -241,6 +241,8 @@ class DistributorConfig:
         for kind, alias_list in chains_raw.items():
             kind_s = str(kind)
             chain_aliases = tuple(str(a) for a in alias_list or ())
+            seen_aliases: set[str] = set()
+            warned_dupes: set[str] = set()
             for a in chain_aliases:
                 model = registry.get(a)  # validate alias exists
                 # Implementer-only validation per FR-013, D010
@@ -250,6 +252,16 @@ class DistributorConfig:
                         "implementer chains MUST NOT contain reviewer-eligible aliases. "
                         "(Reviewer escalation is reserved for v2 reviewer_chain.)"
                     )
+                # A repeated alias re-enters the retry queue after itself, which looks
+                # like escalation stepping down. Warn once per duplicated alias.
+                if a in seen_aliases and a not in warned_dupes:
+                    warnings.append(
+                        f"escalation_chain.{kind_s} lists {a!r} more than once; a "
+                        "repeated alias can make escalation appear to step down. Remove "
+                        "the duplicate."
+                    )
+                    warned_dupes.add(a)
+                seen_aliases.add(a)
             escalation_chain[kind_s] = chain_aliases
 
         for kind, alias in routes.by_task_kind.items():

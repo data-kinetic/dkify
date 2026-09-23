@@ -562,7 +562,7 @@ def _run_one_inplace(
     budget=None,
 ) -> ExecuteResult:
     from dkd.escalation import run_with_escalation
-    res = run_with_escalation(
+    esc = run_with_escalation(
         task=task,
         config=config,
         repo_root=repo_root,
@@ -573,9 +573,11 @@ def _run_one_inplace(
         principles_path=principles,
         budget=budget,
     )
-    res = res.final
+    res = esc.final
     sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
     console.print(f"  {sigil} {task.task_id} {res.outcome}  {res.commit_sha or ''}")
+    if esc.exhausted and esc.stopped_reason:
+        console.print(f"    {_escape_markup(esc.stopped_reason)}")
     return res
 
 
@@ -599,7 +601,7 @@ def _run_wave_parallel(
         wt = create_worktree(repo_root, run_id=run_id)
         try:
             from dkd.escalation import run_with_escalation
-            res = run_with_escalation(
+            esc = run_with_escalation(
                 task=task,
                 config=config,
                 repo_root=wt.path,
@@ -611,7 +613,9 @@ def _run_wave_parallel(
                 budget=budget,
                 gate_root=repo_root,
             )
-            res = res.final
+            res = esc.final
+            if esc.exhausted and esc.stopped_reason:
+                console.print(f"    {task.task_id} {_escape_markup(esc.stopped_reason)}")
             if res.outcome == "done" and res.commit_sha:
                 # Serialize merges so commits land in completion order.
                 with _MERGE_LOCK:
