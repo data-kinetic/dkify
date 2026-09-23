@@ -99,6 +99,10 @@ class Artifact:
     #: `render` returns dkify's contribution for a co-owned file; `merge` folds it into what
     #: is already there. Only meaningful when kind == "merge".
     merge: Callable[[bytes | None], bytes] | None = None
+    #: SEEDED only. When the file on disk is still byte for byte what dkify recorded writing,
+    #: nobody has adopted it, so a newer template may replace it. An edited copy is never
+    #: touched. See `artifacts.REFRESH_UNTOUCHED_SEEDS` for which seeds opt in.
+    refresh_untouched: bool = False
 
 
 @dataclass
@@ -182,8 +186,15 @@ def classify(
     if not path.exists():
         return Status.ADD, art.render()
 
-    # SEEDED: written once, then the user's. Present means done, forever.
+    # SEEDED: written once, then the user's. Present means done, forever — unless the seed
+    # opted into refresh AND the bytes on disk are still exactly what dkify recorded.
     if art.kind == "seeded":
+        if art.refresh_untouched and entry is not None and entry.sha256 is not None:
+            on_disk = path.read_bytes()
+            if mf.sha256_bytes(on_disk) == entry.sha256:
+                proposed = art.render()
+                if proposed != on_disk:
+                    return Status.UPDATE, proposed
         return Status.SEEDED_PRESENT, None
 
     # Volatile: the bytes are a function of where the repo happens to live, so "did it change?"

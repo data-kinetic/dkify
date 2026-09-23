@@ -20,6 +20,7 @@ CLASSIFYING A NEW FILE. Ask what should happen on the second run, not the first:
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Iterable
 
@@ -64,6 +65,12 @@ RETIRED_SEEDED: tuple[str, ...] = (".dk/extensions.yml",)
 #: because their presence is what `dkify check` reads as "the distributor is configured" — a
 #: `distributor.yaml` sitting in a project that opted out is a config nothing honours.
 SEEDED_DISTRIBUTOR_ROOT = ("distributor.yaml", "prices.yaml")
+
+#: Seeds whose shipped defaults are worth delivering to existing projects: the model roster,
+#: its prices and the agent alias map. Refreshed by `upgrade` ONLY while the file is still
+#: byte for byte what dkify recorded writing (`refresh.classify`); the first edit makes it
+#: the project's for good, exactly like every other seed.
+REFRESH_UNTOUCHED_SEEDS = (".dk/distributor.yaml", ".dk/prices.yaml", ".dk/models.yaml")
 
 
 def _source_label(src: Path, templates_dir: Path) -> str:
@@ -176,7 +183,10 @@ def build_core_plan(
     for fname in root_files:
         src = scaffold / fname
         if src.exists():
-            plan.append(_file_artifact(f".dk/{fname}", src, "seeded", templates_dir=templates_dir))
+            art = _file_artifact(f".dk/{fname}", src, "seeded", templates_dir=templates_dir)
+            if art.rel in REFRESH_UNTOUCHED_SEEDS:
+                art = replace(art, refresh_untouched=True)
+            plan.append(art)
 
     # 5. Debug config templates (the `.template.json` pair, not the live `.json`).
     for fname in ("debug-e2e-config.template.json", "debug-sweep-config.template.json"):
@@ -253,6 +263,7 @@ def build_core_plan(
             kind="seeded",
             render=lambda: render_models_yaml().encode(),
             source="dkify.agents.models:DEFAULT_MODELS",
+            refresh_untouched=MODELS_REL in REFRESH_UNTOUCHED_SEEDS,
         )
     )
 
