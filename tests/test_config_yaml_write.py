@@ -45,7 +45,8 @@ def test_changing_a_scalar_in_the_scaffold_gates_file_changes_one_line():
 
     written = render_yaml(data, original)
 
-    assert _comments(written) == _comments(original) == 53
+    assert _comments(original) > 40, "the scaffold gates.yaml should carry its comments"
+    assert _comments(written) == _comments(original)
     assert _changed_lines(original, written) == [("  enabled: false", "  enabled: true")]
 
 
@@ -57,7 +58,7 @@ def test_a_new_nested_key_is_added_under_its_parent_and_nothing_else_moves():
     written = render_yaml(data, original)
 
     assert yaml.safe_load(written) == data
-    assert _comments(written) == 53
+    assert _comments(written) == _comments(original)
     lines = written.splitlines()
     assert lines[:-1] == original.splitlines()  # every original line, in order
     assert lines[-1] == "  agent: codex"
@@ -80,7 +81,7 @@ def test_an_item_inside_a_list_is_edited_in_place_keeping_comments_around_it():
 
     written = render_yaml(data, original)
 
-    assert _comments(written) == 53
+    assert _comments(written) == _comments(original)
     assert _changed_lines(original, written) == [("    timeout_s: 60", "    timeout_s: 90")]
 
 

@@ -309,7 +309,8 @@ def test_set_on_the_init_gates_file_keeps_every_comment_and_every_other_line(pro
     """The #242 reproduction, run for real: `init`, then `config set`, then count."""
     gates = project / ".dk" / "gates.yaml"
     before = gates.read_text()
-    assert _comment_lines(before) == 53
+    # Compared with the file's own count, not a constant: the scaffold's comments change.
+    assert _comment_lines(before) > 40, "the scaffold gates.yaml should carry its comments"
 
     result = runner.invoke(
         app, ["config", "set", "reviewer.enabled", "true", "-f", ".dk/gates.yaml"]
@@ -317,7 +318,7 @@ def test_set_on_the_init_gates_file_keeps_every_comment_and_every_other_line(pro
     assert result.exit_code == 0, result.output
 
     after = gates.read_text()
-    assert _comment_lines(after) == 53
+    assert _comment_lines(after) == _comment_lines(before)
     old_lines, new_lines = before.splitlines(), after.splitlines()
     assert len(new_lines) == len(old_lines)
     changed = [(a, b) for a, b in zip(old_lines, new_lines) if a != b]
@@ -334,7 +335,7 @@ def test_set_a_nested_key_the_file_does_not_have_yet_keeps_the_comments(project)
     assert result.exit_code == 0, result.output
 
     after = gates.read_text()
-    assert _comment_lines(after) == 53
+    assert _comment_lines(after) == _comment_lines(before)
     assert after.splitlines()[:-1] == before.splitlines()
     assert after.splitlines()[-1] == "  agent: codex"
     assert yaml.safe_load(after)["reviewer"]["agent"] == "codex"
