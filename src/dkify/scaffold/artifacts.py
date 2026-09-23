@@ -98,6 +98,15 @@ SEEDED_DISTRIBUTOR_ROOT = ("distributor.yaml", "prices.yaml")
 #: in isolation the way the 2.5.1 fixture was captured is not reliable). Omitting them is the
 #: safe gap, not an unsafe one: a pre-2.5.1 project's `models.yaml` simply never auto-refreshes
 #: and instead keeps whatever it has — exactly what happens to an edited file.
+#:
+#: MAINTENANCE RULE: append the new hash whenever the template (or `DEFAULT_MODELS`) changes;
+#: never remove old ones. A hash left out here is a hash that will never again authorize a
+#: refresh for any project sitting on it — `test_the_current_shipped_seeds_are_in_the_
+#: refresh_allow_list` in `tests/test_upgrade_roster_seeds.py` fails CI until the CURRENT
+#: shipped bytes/render are represented, which is what makes this rule enforced rather than
+#: aspirational. This PR (DK-OS `feat/dkos-openrouter-roster`, the OpenRouter-only five-alias
+#: roster) added the hashes below, computed via `shasum -a 256` on the files it ships and on
+#: `render_models_yaml()`'s output as of this PR's tip.
 REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
     ".dk/distributor.yaml": frozenset(
         {
@@ -108,6 +117,8 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             # fda4fff4 / 1ecfa64 (#176) — the 2.5.1 shape; matches
             # tests/fixtures/scaffold-2.5.1/distributor.yaml.
             "c25b55df0527e32f472b16c854dd79eba1c1d4ce14a6f25f3b9828bd86168290",
+            # DK-OS PR1 (this PR) — the OpenRouter-only five-alias roster.
+            "19096d310df3038deb0ebc58dbbed0887005acb5f5160d987c2c9891255c2f36",
         }
     ),
     ".dk/prices.yaml": frozenset(
@@ -119,12 +130,16 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             # fda4fff4 / 1ecfa64 (#176) — the 2.5.1 shape; matches
             # tests/fixtures/scaffold-2.5.1/prices.yaml.
             "e3dec4672eb036a9505eaf75f70e1bc1fae6b01322704ba34105be04c092c775",
+            # DK-OS PR1 (this PR) — the five-row OpenRouter roster's prices.
+            "f080aca1c1f1680478be77a3d9d6afaf8c9ee0c526f2a934ea24564a31e15aa7",
         }
     ),
     ".dk/models.yaml": frozenset(
         {
             # The 2.5.1 render; matches tests/fixtures/scaffold-2.5.1/models.yaml.
             "c7d0b19f930749f7627fc121915ac9e8a70c0bf220718d71cf428f1a90d170fc",
+            # DK-OS PR1 (this PR) — render_models_yaml() for the five-alias roster.
+            "d1f9ada116b4e0f7f281ea0573fed9d1f980af3c290580303187ab02b4122f09",
         }
     ),
 }

@@ -6,7 +6,7 @@ profiles: [dev, full]
 
 ## Principles
 
-Read `.dk/memory/principles.md` before acting. Honor `simple, complete, senior`. Allocator output must obey `[CHEAP]` (cost-first defaults) and `[FAMLY]` (reviewer-different-family) downstream.
+Read `.dk/memory/principles.md` before acting. Honor `simple, complete, senior`. Allocator output must obey `[CHEAP]` (bulk kinds start cheap; escalation only climbs) and `[FAMLY]` (reviewer-different-family) downstream.
 
 ## Overview
 

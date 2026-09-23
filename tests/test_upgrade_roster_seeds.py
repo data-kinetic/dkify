@@ -213,8 +213,15 @@ def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
     result = runner.invoke(app, ["upgrade"])
 
     assert result.exit_code == 0, result.output
-    assert "kept your edited .dk/distributor.yaml" in result.output
+    # Neutral wording: this line also fires for seeds nobody edited (a pre-2.5.1 render
+    # whose hash was never captured), so it must never claim "edited" outright.
+    assert "kept your .dk/distributor.yaml; dkify ships an updated one" in result.output
+    assert "kept your edited" not in result.output
     assert "delete" not in result.output.lower()
+    # Points at the INSTALLED template path (resolved via the templates dir this run used),
+    # not a repo-relative guess that would be wrong for a wheel install.
+    assert "compare with" in result.output
+    assert "scaffold/distributor.yaml" in result.output
 
 
 def test_upgrade_says_nothing_extra_for_a_seed_it_just_refreshed(old_project):
@@ -222,7 +229,7 @@ def test_upgrade_says_nothing_extra_for_a_seed_it_just_refreshed(old_project):
 
     assert result.exit_code == 0, result.output
     for rel in SEEDS:
-        assert f"kept your edited {rel}" not in result.output
+        assert f"kept your {rel}" not in result.output
 
 
 def test_upgrade_says_nothing_extra_once_the_seed_already_matches_the_template(old_project):
@@ -232,4 +239,57 @@ def test_upgrade_says_nothing_extra_once_the_seed_already_matches_the_template(o
 
     assert result.exit_code == 0, result.output
     for rel in SEEDS:
-        assert f"kept your edited {rel}" not in result.output
+        assert f"kept your {rel}" not in result.output
+
+
+def test_upgrade_names_a_pristine_seed_without_calling_it_edited(old_project):
+    """The note fires whenever an opted-in seed differs from the current render AND wasn't
+    authorized to refresh — not only when a human actually edited it. A seed carrying an
+    OLDER shipped shape nobody ever touched (its hash was simply never captured for the
+    allow-list — e.g. a pre-1ecfa64 render) hits this exact path, so the wording must not
+    claim "edited" for it.
+    """
+    prices = old_project / ".dk/prices.yaml"
+    pristine_old = "flash:\n  completion_per_mtok: 999.0\n  last_verified: 2020-01-01\n"
+    prices.write_text(pristine_old)
+    m = mf.load(old_project)
+    m.entries[".dk/prices.yaml"].sha256 = mf.sha256_bytes(pristine_old.encode())
+    mf.save(old_project, m, dkify_version="0.9.0")
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    assert prices.read_text() == pristine_old  # left alone — not authorized, correctly
+    assert "kept your .dk/prices.yaml; dkify ships an updated one" in result.output
+    assert "kept your edited" not in result.output
+
+
+# ---- The allow-list must include what THIS PR ships, not only history up to 2.5.1 --------
+
+
+def test_the_current_shipped_seeds_are_in_the_refresh_allow_list():
+    """`REFRESH_UNTOUCHED_SEEDS` is an allow-list of hashes dkify is independently known to
+    have shipped. Every template/render change must append ITS hash or every project that
+    already refreshed onto it stops receiving future refreshes silently — see the module
+    comment above `REFRESH_UNTOUCHED_SEEDS` in `artifacts.py`: append the new hash whenever
+    the template changes, never remove old ones. This guards that this PR did.
+    """
+    from dkify.agents.models import render_models_yaml
+    from dkify.scaffold.artifacts import REFRESH_UNTOUCHED_SEEDS
+
+    dist_hash = mf.sha256_bytes((TEMPLATES / "scaffold" / "distributor.yaml").read_bytes())
+    prices_hash = mf.sha256_bytes((TEMPLATES / "scaffold" / "prices.yaml").read_bytes())
+    models_hash = mf.sha256_bytes(render_models_yaml().encode())
+
+    assert dist_hash in REFRESH_UNTOUCHED_SEEDS[".dk/distributor.yaml"], (
+        "templates/scaffold/distributor.yaml changed since REFRESH_UNTOUCHED_SEEDS was last "
+        "updated — append the new hash, never remove the old ones"
+    )
+    assert prices_hash in REFRESH_UNTOUCHED_SEEDS[".dk/prices.yaml"], (
+        "templates/scaffold/prices.yaml changed since REFRESH_UNTOUCHED_SEEDS was last "
+        "updated — append the new hash, never remove the old ones"
+    )
+    assert models_hash in REFRESH_UNTOUCHED_SEEDS[".dk/models.yaml"], (
+        "render_models_yaml() changed since REFRESH_UNTOUCHED_SEEDS was last updated — "
+        "append the new hash, never remove the old ones"
+    )

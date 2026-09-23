@@ -66,6 +66,9 @@ LLM loop ──▶ gates (ruff/mypy/pytest) ──▶ reviewer (LLM-as-judge, di
 | `[CHEAP]` | setup/test start on a `cheap` alias; escalation chains only climb in price and stay on one provider |
 | `[ATTRB]` | Commits use Dkify identity + canonical trailer |
 
+`[CHEAP]`'s price/provider invariant describes dkify's shipped default roster, not every
+possible registry — a project's own `.dk/distributor.yaml` is free to retune it.
+
 See `.dk/memory/tags.md` for the full enforcement table.
 
 ## Disabling

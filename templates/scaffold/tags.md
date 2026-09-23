@@ -25,6 +25,10 @@
 > | `[CHEAP]` | setup/test routes start on a `cheap`-tagged alias; every escalation chain only climbs in price and stays on one provider | tests/test_default_routes_are_cost_first.py |
 > | `[ATTRB]` | Commits use Dkify identity + canonical trailer | tests/test_commit.py::test_author_and_trailer_pinned |
 > ```
+>
+> `[CHEAP]`'s price/provider invariant describes dkify's *shipped default* roster; a project
+> that retunes its own `.dk/distributor.yaml` is not held to it, and the referenced test
+> skips outside dkify's own source tree.
 
 ## Available Tags
 

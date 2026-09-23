@@ -8,9 +8,10 @@ interpret the file.
 
 ## Distributor sandbox denylist
 
-When the distributor is enabled, dispatched agents (NVIDIA / OpenAI /
-OpenRouter sub-agents) run inside a sandbox that refuses these command
-patterns. Update `sandbox.denylist_patterns` in `.dk/distributor.yaml`
+When the distributor is enabled, dispatched agents (OpenRouter sub-agents by
+default; NVIDIA / OpenAI sub-agents if those opt-in provider blocks are
+enabled) run inside a sandbox that refuses these command patterns. Update
+`sandbox.denylist_patterns` in `.dk/distributor.yaml`
 to extend the set per project — never weaken it without a written
 justification in `.dk/memory/decisions.md`.
 
