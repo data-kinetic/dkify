@@ -1,0 +1,205 @@
+"""`dkify.config.yaml_write` — a write keeps what a person wrote in the file (#242).
+
+The property under test is narrow and byte-level: after a write, every line the
+edit did not need to change is the same line it was before, comments included.
+Each test compares text, not parsed data, because parsed data is exactly the view
+in which the old writer looked correct.
+"""
+
+from pathlib import Path
+
+import yaml
+
+from dkify.config.yaml_write import render_yaml, write_yaml
+
+GATES_TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "scaffold" / "gates.yaml"
+
+
+def _comments(text: str) -> int:
+    return sum(1 for line in text.splitlines() if line.lstrip().startswith("#"))
+
+
+def _changed_lines(before: str, after: str) -> list[tuple[str, str]]:
+    """Pairs of (old, new) for lines that differ, for files of equal length."""
+    a, b = before.splitlines(), after.splitlines()
+    assert len(a) == len(b), f"line count changed: {len(a)} -> {len(b)}"
+    return [(x, y) for x, y in zip(a, b) if x != y]
+
+
+def test_changing_a_scalar_in_the_scaffold_gates_file_changes_one_line():
+    original = GATES_TEMPLATE.read_text()
+    data = yaml.safe_load(original)
+    data["reviewer"]["enabled"] = True
+
+    written = render_yaml(data, original)
+
+    assert _comments(written) == _comments(original) == 53
+    assert _changed_lines(original, written) == [("  enabled: false", "  enabled: true")]
+
+
+def test_a_new_nested_key_is_added_under_its_parent_and_nothing_else_moves():
+    original = GATES_TEMPLATE.read_text()
+    data = yaml.safe_load(original)
+    data["reviewer"]["agent"] = "codex"
+
+    written = render_yaml(data, original)
+
+    assert yaml.safe_load(written) == data
+    assert _comments(written) == 53
+    lines = written.splitlines()
+    assert lines[:-1] == original.splitlines()  # every original line, in order
+    assert lines[-1] == "  agent: codex"
+
+
+def test_a_new_top_level_block_is_appended_in_block_style():
+    original = "# keep me\nname: demo\nmesh:\n  stale_days: 7  # a week\n"
+    data = yaml.safe_load(original)
+    data["execution"] = {"mode": "interactive"}
+
+    written = render_yaml(data, original)
+
+    assert written == original + "execution:\n  mode: interactive\n"
+
+
+def test_an_item_inside_a_list_is_edited_in_place_keeping_comments_around_it():
+    original = GATES_TEMPLATE.read_text()
+    data = yaml.safe_load(original)
+    data["gates"][0]["timeout_s"] = 90
+
+    written = render_yaml(data, original)
+
+    assert _comments(written) == 53
+    assert _changed_lines(original, written) == [("    timeout_s: 60", "    timeout_s: 90")]
+
+
+def test_pyyaml_style_sequences_keep_their_indentation():
+    """`config.yaml` is written by PyYAML: `ai:\\n- claude`, the dash at the key's column."""
+    original = "name: demo\nai:\n- claude\nmesh:\n  stale_days: 7\n"
+    data = yaml.safe_load(original)
+    data["mesh"]["stale_days"] = 14
+
+    assert render_yaml(data, original) == "name: demo\nai:\n- claude\nmesh:\n  stale_days: 14\n"
+
+
+def test_aligned_values_elsewhere_in_the_file_are_left_alone():
+    """ruamel cannot reproduce `docs:    {…}` alignment; the splice keeps the original line."""
+    original = "version: 1\nrouting:\n  docs:    {max_tier: cheap}\n  code:    {min_tier: mid}\n"
+    data = yaml.safe_load(original)
+    data["version"] = 2
+
+    assert render_yaml(data, original) == original.replace("version: 1", "version: 2")
+
+
+def test_quoting_and_inline_comments_on_untouched_lines_survive():
+    original = (
+        "a: 'single'\n"
+        'b: "double"\n'
+        "c: [x, y]  # flow list\n"
+        "d: 1\n"
+    )
+    data = yaml.safe_load(original)
+    data["d"] = 2
+
+    assert render_yaml(data, original) == original.replace("d: 1", "d: 2")
+
+
+def test_a_removed_key_takes_only_its_own_line():
+    original = "# head\na: 1\nb: 2  # goes\nc: 3\n"
+    data = yaml.safe_load(original)
+    del data["b"]
+
+    written = render_yaml(data, original)
+
+    assert yaml.safe_load(written) == {"a": 1, "c": 3}
+    assert "# head" in written and "a: 1" in written and "c: 3" in written
+
+
+def test_a_new_null_is_spelled_null_like_pyyaml_spells_it():
+    original = "mesh:\n  remote: null\n"
+    data = yaml.safe_load(original)
+    data["mesh"]["default_remote"] = None
+
+    assert render_yaml(data, original) == "mesh:\n  remote: null\n  default_remote: null\n"
+
+
+def test_a_string_that_pyyaml_would_read_as_a_bool_is_quoted():
+    """ruamel speaks YAML 1.2, PyYAML 1.1; `yes` is a bool to every dkify reader."""
+    original = "k: v\n"
+    data = {"k": "v", "s": "yes", "o": "on"}
+
+    written = render_yaml(data, original)
+
+    assert yaml.safe_load(written) == data
+
+
+def test_bool_and_int_are_different_values():
+    original = "flag: 1\n"
+    written = render_yaml({"flag": True}, original)
+    assert yaml.safe_load(written) == {"flag": True}
+
+
+def test_a_file_with_only_comments_keeps_them_and_gains_the_data():
+    original = "# nothing set yet\n# see docs\n"
+    written = render_yaml({"a": 1}, original)
+    assert written == "# nothing set yet\n# see docs\na: 1\n"
+
+
+def test_an_explicit_document_start_is_kept():
+    original = "---\n# head\na: 1\nb: 2\n"
+    data = yaml.safe_load(original)
+    data["b"] = 3
+    assert render_yaml(data, original) == "---\n# head\na: 1\nb: 3\n"
+
+
+def test_no_original_writes_exactly_what_the_old_writer_wrote():
+    data = {"name": "demo", "ai": ["claude"], "mesh": {"remote": None}}
+    expected = yaml.dump(data, default_flow_style=False, sort_keys=False)
+    assert render_yaml(data, None) == expected
+    assert render_yaml(data, "") == expected
+
+
+def test_an_original_that_does_not_parse_falls_back_to_the_old_writer():
+    data = {"a": 1}
+    assert render_yaml(data, "a: [unclosed\n") == yaml.dump(data, default_flow_style=False, sort_keys=False)
+
+
+def test_write_yaml_writes_the_rendered_text(tmp_path):
+    path = tmp_path / "gates.yaml"
+    original = GATES_TEMPLATE.read_text()
+    path.write_text(original)
+    data = yaml.safe_load(original)
+    data["reviewer"]["timeout_s"] = 600
+
+    assert write_yaml(path, data, original=original) == path
+    assert path.read_text() == original.replace("  timeout_s: 300", "  timeout_s: 600")
+
+
+def test_a_multi_line_flow_list_elsewhere_is_reflowed_but_comments_survive():
+    """Line counts differ, so there is no line-for-line splice; ruamel's dump is used whole."""
+    original = "# keep\nl: [a,\n    b]\nk: 1  # also keep\n"
+    data = yaml.safe_load(original)
+    data["k"] = 2
+
+    written = render_yaml(data, original)
+
+    assert yaml.safe_load(written) == data
+    assert "# keep" in written and "# also keep" in written
+
+
+def test_duplicate_keys_fall_back_to_a_plain_dump_that_reads_back_correctly():
+    """PyYAML takes the last duplicate; whatever is written must mean the same thing."""
+    original = "a: 1\na: 2\nb: 1\n"
+    data = yaml.safe_load(original)
+    data["b"] = 2
+
+    assert yaml.safe_load(render_yaml(data, original)) == {"a": 2, "b": 2}
+
+
+def test_reading_config_does_not_import_ruamel():
+    """ruamel is for writes only; every dkify command imports `dkify.config`."""
+    import subprocess
+    import sys
+
+    probe = "import sys, dkify.config, dkify.config.yaml_write; print('ruamel.yaml' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"
