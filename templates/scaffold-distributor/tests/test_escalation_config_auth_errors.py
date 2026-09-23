@@ -94,7 +94,7 @@ def _fake_implement_task_factory(rid_counter: list):
     "blocked", "deferred")` branch (see src/dkify/pipeline/implement.py)."""
 
     def fake_implement_task(repo_root, *, agent, feature, task_id, gate_root, model, invoke,
-                             budget_usd, commit_on_green, gate_specs, review_config):
+                             budget_usd, commit_on_green, review_config):
         rid_counter[0] += 1
         rid = f"r{rid_counter[0]}"
         completed = invoke(agent, "dk-implement", project_root=repo_root,

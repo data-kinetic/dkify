@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import replace
 from datetime import UTC
 from pathlib import Path
 from typing import Annotated
@@ -381,7 +382,6 @@ def cmd_run(
         )
     tasks = load_tasks_md(tasks_path, feature=resolved_feature)
     if classifications:
-        from dataclasses import replace
         recommendations = {c.task_id: c.proposed_alias for c in classifications}
         tasks = [replace(t, model_recommendation=recommendations.get(t.task_id, t.model_recommendation))
                  for t in tasks]
@@ -666,19 +666,10 @@ def _run_wave_parallel(
 
 
 def _replace_marker(task: Task, alias: str) -> Task:
-    return Task(
-        task_id=task.task_id,
-        feature=task.feature,
-        kind=task.kind,
-        phase_label=task.phase_label,
-        parallelizable=task.parallelizable,
-        description=task.description,
-        file_paths=task.file_paths,
-        story_label=task.story_label,
-        model_marker=alias,
-        reviewer_marker=task.reviewer_marker,
-        done=task.done,
-    )
+    """Return a copy of `task` with `model_marker=alias`. `replace`, not a hand-listed
+    `Task(...)` rebuild, so fields added to Task later (model_recommendation, kind_source)
+    survive the copy — see `dkd.escalation._replace_marker`, the same fix for the same bug."""
+    return replace(task, model_marker=alias)
 
 
 @app.command("allocate")

@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 SRC = Path(__file__).resolve().parents[1] / 'templates/scaffold-distributor/src'
 sys.path.insert(0, str(SRC))
@@ -134,8 +135,6 @@ def test_real_provider_adapter_uses_shared_gates_review_and_commit(tmp_path, mon
     import re
     from dkd.agent.executor import execute_task
     from dkify.pipeline.refinement import certify_refinement
-    from dkify.pipeline.gates import GateSpec
-    from dkd.config import GateSpec as DkdGate
     from dkify.ledger import Ledger
     from dkd.agent.loop import LoopResult
     from dkd.telemetry.schema import TokenUsage
@@ -152,9 +151,11 @@ def test_real_provider_adapter_uses_shared_gates_review_and_commit(tmp_path, mon
     (d/'spec.md').write_text('# Spec\n## Clarifications\nAccepted helper.\n')
     (d/'plan.md').write_text('# Plan\nImplement helper.\n')
     (d/'tasks.md').write_text('- [ ] T001 Implement `src/helper.py`\n')
+    # The gate lives where every other runner reads it: `.dk/gates.yaml`, not distributor.yaml.
+    (tmp_path/'.dk/gates.yaml').write_text(yaml.safe_dump({'gates':[{'name':'syntax','command':gate_cmd,'must_exit':0,'timeout_s':30}]}))
     certify_refinement(tmp_path,'001-x',adopted=True)
     git('add','-A');git('commit','-qm','base')
-    cfg=replace(config(),gates=(DkdGate('syntax',gate_cmd,0,30),))
+    cfg=config()
     (tmp_path/'personal-note.txt').write_text('private unrelated content')
     calls=[]
     monkeypatch.setattr('dkd.agent.executor._client_for',lambda *a:SimpleNamespace())
@@ -228,3 +229,89 @@ except LoopHalt:
     assert saved['reserved']==pytest.approx(.6)
     with pytest.raises(LoopHalt):
         Budget(100,{'x':PriceRow(1,1,1,date.today())},state_path=state).reserve('x',400000,200000)
+
+
+def _gated_task_project(tmp_path, monkeypatch, gates_yaml):
+    """A certified one-task feature whose `.dk/gates.yaml` is `gates_yaml`, with the model and
+    the reviewer stubbed. Returns the parsed task. [NOLOG]"""
+    import subprocess
+    import re
+    from dkify.pipeline.refinement import certify_refinement
+    from dkd.agent.loop import LoopResult
+    from dkd.telemetry.schema import ReviewerVerdict, TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    def git(*args):
+        result = subprocess.run(['git', *args], cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+    git('init', '-b', 'main'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.com')
+    d = tmp_path / '.dk/specs/001-x'; d.mkdir(parents=True)
+    (tmp_path / '.gitignore').write_text('.dk/runs/\n.dk/telemetry/\n.dk/dkify.sqlite*\n')
+    (tmp_path / '.dk/config.yaml').write_text('name: test\nai: []\n')
+    (tmp_path / '.dk/gates.yaml').write_text(yaml.safe_dump(gates_yaml))
+    (d / 'spec.md').write_text('# Spec\n## Clarifications\nAccepted helper.\n')
+    (d / 'plan.md').write_text('# Plan\nImplement helper.\n')
+    (d / 'tasks.md').write_text('- [ ] T001 Implement `src/helper.py`\n')
+    certify_refinement(tmp_path, '001-x', adopted=True)
+    git('add', '-A'); git('commit', '-qm', 'base')
+    monkeypatch.setattr('dkd.agent.executor._client_for', lambda *a: SimpleNamespace())
+
+    def loop(**kwargs):
+        root = kwargs['tool_ctx'].repo_root
+        (root / 'src').mkdir(exist_ok=True)
+        (root / 'src/helper.py').write_text('def answer():\n    return 42\n')
+        path = Path(re.search(r'write (.+?/result.json) as JSON', kwargs['user_prompt'])[1])
+        path.write_text(json.dumps({'schema': 'dk.result.v1', 'ok': True, 'outcome': 'done', 'summary': 'helper', 'blockers': []}))
+        return LoopResult(1, [], TokenUsage(), '', True)
+
+    monkeypatch.setattr(adapter, 'run_loop', loop)
+    monkeypatch.setattr(adapter, 'review', lambda *a, **k: ReviewerVerdict(model='review', score=5, approved=True, blockers=[], nits=[]))
+    return parse_tasks_md((d / 'tasks.md').read_text(), feature='001-x')[0]
+
+
+def _config_with_legacy_gates(command):
+    """The shipped distributor.yaml plus a pre-PR-4 `gates:` block, as an old project has."""
+    raw = yaml.safe_load((SRC.parents[1] / 'scaffold/distributor.yaml').read_text())
+    raw['gates'] = [{'name': 'legacy', 'command': command, 'must_exit': 0, 'timeout_s': 30}]
+    return DistributorConfig.from_dict(raw)
+
+
+_CONTEXT_GATE = (
+    'test "$DK_TASK_ID" = T001 && test "$DK_FEATURE" = 001-x '
+    '&& test -n "$DK_PRE_SHA" && test -n "$DK_RUN_ID"'
+)
+
+
+@pytest.mark.parametrize('gate,legacy,expected', [
+    # gates.yaml runs, with the task context #264 gives every gate; the legacy `false` does not.
+    ({'name': 'ctx', 'command': _CONTEXT_GATE}, 'false', 'done'),
+    # gates.yaml's policy keys are enforced; the legacy `true` would have waved it through.
+    ({'name': 'quiet', 'command': 'echo boom', 'forbid_output': ['boom']}, 'true', 'gate_failed'),
+    ({'name': 'count', 'command': "echo '0 passed'", 'min_tests': 1}, 'true', 'gate_failed'),
+    ({'name': 'skips', 'command': "echo '3 passed, 1 skipped'", 'max_skips': 0}, 'true', 'gate_failed'),
+])
+def test_dkd_gates_come_from_gates_yaml_with_the_engine_semantics(tmp_path, monkeypatch, gate, legacy, expected):
+    """One gate definition. dkd used to run distributor.yaml's bare `gates:` list — no policy
+    keys, no changed-file scoping — while every other runner read `.dk/gates.yaml`."""
+    from dkd.agent.executor import execute_task
+    from dkify.ledger import Ledger
+
+    task = _gated_task_project(tmp_path, monkeypatch, {'gates': [gate]})
+    result = execute_task(task=task, config=_config_with_legacy_gates(legacy), repo_root=tmp_path,
+                          runs_dir=tmp_path / '.dk/telemetry/runs', feature='001-x')
+
+    assert result.outcome == expected
+    assert [g['name'] for g in Ledger(tmp_path).load(result.run_id)['gates']] == [gate['name']]
+
+
+def test_dkd_with_no_gates_yaml_gates_run_nothing_rather_than_the_legacy_list(tmp_path, monkeypatch):
+    """An empty gates.yaml is a legitimate, reported state; it must not fall back to distributor.yaml."""
+    from dkd.agent.executor import execute_task
+    from dkify.ledger import Ledger
+
+    task = _gated_task_project(tmp_path, monkeypatch, {'gates': []})
+    result = execute_task(task=task, config=_config_with_legacy_gates('false'), repo_root=tmp_path,
+                          runs_dir=tmp_path / '.dk/telemetry/runs', feature='001-x')
+
+    assert result.outcome == 'done'
+    assert Ledger(tmp_path).load(result.run_id)['gates'] == []

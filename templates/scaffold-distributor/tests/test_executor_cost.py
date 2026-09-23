@@ -100,7 +100,7 @@ def test_executor_writes_cost_into_telemetry_run(tmp_path, monkeypatch):
     budget = Budget(limit=None, prices={"sonnet": price})
 
     def fake_implement_task(repo_root, *, agent, feature, task_id, gate_root, model, invoke,
-                             budget_usd, commit_on_green, gate_specs, review_config):
+                             budget_usd, commit_on_green, review_config):
         completed = invoke(
             agent, "dk-implement", project_root=repo_root,
             body="Implement the thing.", run_id=rid,

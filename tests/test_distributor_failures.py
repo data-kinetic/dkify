@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 SRC = Path(__file__).resolve().parents[1] / "templates/scaffold-distributor/src"
 sys.path.insert(0, str(SRC))
@@ -20,7 +21,7 @@ pytest.importorskip(
     reason='requires `pip install -e "templates/scaffold-distributor[dev]"`',
 )
 
-from dkd.config import DistributorConfig, GateSpec as DkdGate  # noqa: E402
+from dkd.config import DistributorConfig  # noqa: E402
 from dkd.tasks import parse_tasks_md  # noqa: E402
 
 
@@ -32,7 +33,11 @@ class _StatusError(Exception):
 
 
 def _project(tmp_path):
-    """A committed, certified one-task feature with a passing gate."""
+    """A committed, certified one-task feature with a passing gate.
+
+    The gate lives in `.dk/gates.yaml`, the one place the engine (and dkd, through it)
+    reads gates from — `distributor.yaml gates:` is retired.
+    """
     from dkify.pipeline.refinement import certify_refinement
 
     def git(*args):
@@ -46,6 +51,9 @@ def _project(tmp_path):
     d.mkdir(parents=True)
     (tmp_path / ".gitignore").write_text(".dk/runs/\n.dk/telemetry/\n.dk/dkify.sqlite*\n")
     (tmp_path / ".dk/config.yaml").write_text("name: test\nai: []\n")
+    (tmp_path / ".dk/gates.yaml").write_text(
+        yaml.safe_dump({"gates": [{"name": "ok", "command": "true", "must_exit": 0, "timeout_s": 30}]})
+    )
     (d / "spec.md").write_text("# Spec\n## Clarifications\nAccepted helper.\n")
     (d / "plan.md").write_text("# Plan\nImplement helper.\n")
     (d / "tasks.md").write_text("- [ ] T001 Implement `src/helper.py`\n")
@@ -53,7 +61,6 @@ def _project(tmp_path):
     git("add", "-A")
     git("commit", "-qm", "base")
     cfg = DistributorConfig.load(SRC.parents[1] / "scaffold/distributor.yaml")
-    cfg = replace(cfg, gates=(DkdGate("ok", "true", 0, 30),))
     task = parse_tasks_md((d / "tasks.md").read_text(), feature="001-x")[0]
     return cfg, task
 
