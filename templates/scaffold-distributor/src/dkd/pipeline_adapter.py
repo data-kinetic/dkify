@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from dkd.agent.loop import LoopConfig, LoopHalt, assemble_user_prompt, run_loop
 from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import ToolContext
-from dkd.errors import describe_error
+from dkd.errors import classify_outcome, describe_error
 from dkd.retry import with_retry
 from dkd.telemetry.recorder import open_recorder
 from dkd.verify.reviewer import review
@@ -92,8 +92,13 @@ class ProviderInvocation:
                             summary=f"Provider execution stopped: {exc.outcome}", channel="file")
         except Exception as exc:
             detail = describe_error(exc)
-            run.outcome, run.error = 'model_error', detail
-            result = Result(run_id=rid, command=command, ok=False, outcome='model_error',
+            # Minor 8: a missing credential or a 401/402/403 is a config/auth problem, not
+            # the model's — `classify_outcome` keeps those out of `model_error` so escalation
+            # (which retries `model_error` on a pricier model) doesn't burn the whole chain
+            # on a bad key no model swap fixes. `describe_error`'s text is unaffected.
+            outcome = classify_outcome(exc)
+            run.outcome, run.error = outcome, detail
+            result = Result(run_id=rid, command=command, ok=False, outcome=outcome,
                             summary=f'Provider execution failed: {detail}', channel='file')
         if client is not None:
             run.cost_actual_usd = client.accounting.cost_usd if client.accounting.complete else None

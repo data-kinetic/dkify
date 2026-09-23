@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import openai
 
-from dkd.errors import describe_error
+from dkd.errors import classify_outcome, describe_error
 
 
 class _StatusError(Exception):
@@ -43,3 +43,30 @@ def test_whitespace_is_collapsed_and_length_is_capped() -> None:
 
 def test_an_exception_with_no_message_is_its_class_name() -> None:
     assert describe_error(KeyError()) == "KeyError"
+
+
+# --- Minor 8: config/auth failures classify separately from a model failure. ---
+
+
+def test_a_missing_credential_classifies_as_config_error() -> None:
+    """A `RuntimeError` with no HTTP status is how the provider factories report a
+    missing/unset API key env var — a project problem, not the model's."""
+    assert classify_outcome(RuntimeError("missing env var OPENROUTER_API_KEY")) == "config_error"
+
+
+def test_401_402_403_classify_as_auth_error() -> None:
+    for status in (401, 402, 403):
+        assert classify_outcome(_StatusError(status, "nope")) == "auth_error"
+
+
+def test_a_500_still_classifies_as_model_error() -> None:
+    assert classify_outcome(_StatusError(500, "server exploded")) == "model_error"
+
+
+def test_a_429_still_classifies_as_model_error() -> None:
+    """Only 401/402/403 are auth failures; a rate limit is the model's own problem."""
+    assert classify_outcome(_StatusError(429, "slow down")) == "model_error"
+
+
+def test_an_exception_with_no_status_and_not_a_runtime_error_is_model_error() -> None:
+    assert classify_outcome(KeyError("boom")) == "model_error"

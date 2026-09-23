@@ -159,8 +159,17 @@ class Budget:
             reservation = self.reserve(model.alias, prompt, output)
             try:
                 response = client.chat.completions.create(**kwargs)
-            except BaseException:
-                settle(reservation, None)
+            except BaseException as exc:
+                # An integer HTTP `status_code` means the provider rejected the request
+                # before generating anything — a 429, a 400, an auth failure — so no
+                # tokens were ever billed and the reservation settles at 0. Anything
+                # else (a dropped connection, a timeout, no response at all) is not
+                # evidence the call was free; keep the conservative full charge.
+                status = getattr(exc, "status_code", None)
+                if type(status) is int:
+                    settle(reservation, SimpleNamespace(prompt_tokens=0, completion_tokens=0))
+                else:
+                    settle(reservation, None)
                 raise
             if not kwargs.get('stream'):
                 settle(reservation, getattr(response, 'usage', None))

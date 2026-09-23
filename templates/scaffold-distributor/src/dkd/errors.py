@@ -23,3 +23,33 @@ def describe_error(exc: BaseException) -> str:
     message = getattr(exc, "message", None) or str(exc)
     text = f"{head}: {message}" if message else head
     return redact(" ".join(text.split()))[:MAX_ERROR_CHARS]
+
+
+#: Minor 8 (DK-OS PR 3, silent failures). A missing/misconfigured API key and a 401/402/403
+#: used to become `model_error` like any other provider failure, and `model_error` escalates
+#: up the chain — trying a PRICIER model when the actual problem is a bad or absent
+#: credential, which a different model will hit identically. `config_error`/`auth_error` are
+#: deliberately NOT in `escalation._RETRYABLE_OUTCOMES` or `executor._ESCALATING_CAUSES`, so
+#: a task classified this way fails once and stops, instead of burning the whole chain on a
+#: problem no model swap fixes.
+def classify_outcome(exc: BaseException) -> str:
+    """`config_error`, `auth_error`, or `model_error` — the run outcome a provider call's
+    exception should record, for escalation to key off of.
+
+    `config_error`: a `RuntimeError` with no HTTP status — how the provider factories
+    (`dkd.providers.*.make_client`) report a missing/unset API key env var. The project is
+    misconfigured; no model on the chain will authenticate any better.
+
+    `auth_error`: HTTP 401 (bad/expired credential), 402 (payment required — the account,
+    not the request, is the problem) or 403 (forbidden). The provider rejected the
+    credential itself, not the request.
+
+    `model_error`: everything else — a 429, a 5xx, a malformed request, a connection drop —
+    the ordinary "try a different model or configuration" failure the chain exists for.
+    """
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and status in (401, 402, 403):
+        return "auth_error"
+    if status is None and isinstance(exc, RuntimeError):
+        return "config_error"
+    return "model_error"

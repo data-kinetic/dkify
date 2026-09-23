@@ -157,7 +157,21 @@ def run_loop(
     # reasoning is enabled is cheap insurance against truncated tool calls.
     # Fix round 2: max(), not an unconditional 16384 — a caller-set `cfg.max_tokens`
     # above 16384 must be kept, not silently lowered.
-    max_tokens = max(16384, cfg.max_tokens) if reasoning_enabled else cfg.max_tokens
+    # Fix round 3 (Minor 5): only raise when the context window can actually afford
+    # it — `16384 <= ctx // 4` mirrors the same headroom fix round 1 assumed (thinking
+    # taking roughly half of max_tokens, prompt/tools needing the rest of that quarter).
+    # Forcing 16384 unconditionally refused EVERY call on a reasoning alias with
+    # ctx <= ~18.6k (16384 alone left no room for the prompt) and silently starved a
+    # 32k-ctx model by reserving half its whole window for output before a single
+    # prompt token was counted.
+    if reasoning_enabled and 16384 <= model.ctx // 4:
+        max_tokens = max(16384, cfg.max_tokens)
+    else:
+        max_tokens = cfg.max_tokens
+    #: True exactly when the bump above actually raised max_tokens past what the
+    #: caller configured — used to annotate a context-budget LoopHalt so it reads as
+    #: this fix's own headroom bump eating the window, not the prompt being too big.
+    max_tokens_raised_for_reasoning = max_tokens > cfg.max_tokens
     accum = _LoopAccumulator()
     last_resp: DrainedResponse = DrainedResponse()
     # 003: streak detector for stuck-loop early exit. Disabled when threshold == 0.
@@ -196,7 +210,14 @@ def run_loop(
         }
         if not reasoning_enabled:
             create_kwargs["temperature"] = cfg.temperature
-        stream = client.chat.completions.create(**create_kwargs)
+        try:
+            stream = client.chat.completions.create(**create_kwargs)
+        except LoopHalt as halt:
+            if max_tokens_raised_for_reasoning and halt.outcome == "model_error":
+                raise LoopHalt(
+                    halt.outcome, f"{halt} (max_tokens raised to 16384 for reasoning)"
+                ) from halt
+            raise
 
         def _on_delta(text: str) -> None:
             recorder.event("assistant_delta", text=text)

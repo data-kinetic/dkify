@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dkd.agent.loop import LoopConfig, _serialize_assistant, run_loop
+from dkd.agent.loop import LoopConfig, LoopHalt, _serialize_assistant, run_loop
 from dkd.agent.streaming import DrainedResponse, drain_stream
 from dkd.agent.thinking import kwargs_for
 from dkd.agent.tools import ToolContext
@@ -420,6 +420,69 @@ def test_max_tokens_keeps_a_higher_caller_override_when_reasoning_is_enabled(
             recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10, max_tokens=32000),
         )
     assert client.completions_obj.calls[0]["max_tokens"] == 32000
+
+
+def test_max_tokens_is_raised_when_ctx_is_a_million(tmp_path: Path) -> None:
+    """Minor 5: `16384 <= ctx // 4` — a 1M-ctx reasoning model affords the bump."""
+    model = ModelAlias(alias="big", provider="openrouter", id="vendor/big", thinking=True,
+                       ctx=1_000_000, tags=("code", "family:x"))
+    client = MockClient([[text_chunk("Done. <<DKD_COMPLETE>>", finish="stop"),
+                          usage_chunk(10, 5)]])
+    with open_recorder(tmp_path / "runs", "mt-5") as recorder:
+        run_loop(
+            client=client, model=model, system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10),
+        )
+    assert client.completions_obj.calls[0]["max_tokens"] == 16384
+
+
+def test_max_tokens_is_not_raised_when_ctx_is_too_small_to_afford_it(tmp_path: Path) -> None:
+    """Minor 5: forcing max_tokens to 16384 refused every call on a reasoning alias
+    with ctx <= ~18.6k (16384 alone leaves no room for the prompt) and, on a 32k-ctx
+    model, silently reserved half its whole window for output before a single prompt
+    token was counted. `32768 // 4 == 8192 < 16384`, so `cfg.max_tokens` (8192) stays."""
+    model = ModelAlias(alias="small-reasoner", provider="openrouter", id="vendor/small",
+                       thinking=True, ctx=32768, tags=("code", "family:x"))
+    client = MockClient([[text_chunk("Done. <<DKD_COMPLETE>>", finish="stop"),
+                          usage_chunk(10, 5)]])
+    with open_recorder(tmp_path / "runs", "mt-6") as recorder:
+        run_loop(
+            client=client, model=model, system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10),
+        )
+    assert client.completions_obj.calls[0]["max_tokens"] == 8192
+
+
+def test_context_budget_error_notes_when_max_tokens_was_raised_for_reasoning(
+    tmp_path: Path,
+) -> None:
+    """When the raised max_tokens (not the caller's own cfg.max_tokens) is what tips a
+    call over the model's context window, the LoopHalt message must say so — otherwise
+    the error reads as the prompt being too big, when it is really this fix's own bump
+    eating the headroom."""
+    from datetime import date
+
+    from dkd.budget import Budget
+    from dkd.telemetry.report import PriceRow
+
+    # ctx=70_000: 70_000 // 4 == 17_500 >= 16384, so the bump fires (max_tokens=16384).
+    # A large system prompt then pushes prompt_tokens + 16384 over 70_000.
+    model = ModelAlias(alias="reasoner", provider="openrouter", id="vendor/reasoner",
+                       thinking=True, ctx=70_000, tags=("code", "family:x"))
+    budget = Budget(None, {"reasoner": PriceRow(1.0, 1.0, 1.0, date.today())})
+    raw_client = MockClient([[text_chunk("unused", finish="stop"), usage_chunk(10, 5)]])
+    client = budget.client(raw_client, model)
+    with open_recorder(tmp_path / "runs", "mt-7") as recorder:
+        with pytest.raises(LoopHalt) as exc:
+            run_loop(
+                client=client, model=model, system_prompt="x" * 300_000, user_prompt="usr",
+                tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+                recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10),
+            )
+    assert exc.value.outcome == "model_error"
+    assert "(max_tokens raised to 16384 for reasoning)" in str(exc.value)
 
 
 def _registry_base() -> dict:

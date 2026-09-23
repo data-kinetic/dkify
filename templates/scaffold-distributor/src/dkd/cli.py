@@ -820,8 +820,8 @@ def cmd_bench(
             cells.append(cell)
 
     md_path, json_path = write_matrix(bench_root, cells)
-    console.print(f"[green]wrote[/green] {md_path}")
-    console.print(f"[green]wrote[/green] {json_path}")
+    console.print(f"[green]wrote[/green] {_escape_markup(str(md_path))}")
+    console.print(f"[green]wrote[/green] {_escape_markup(str(json_path))}")
 
 
 @app.command("score")
@@ -959,7 +959,7 @@ def cmd_report(
         known_aliases=known,
         since=cutoff,
     )
-    console.print(f"[green]wrote[/green] {written}")
+    console.print(f"[green]wrote[/green] {_escape_markup(str(written))}")
 
 
 def main() -> None:
