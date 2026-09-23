@@ -59,7 +59,7 @@ DEFAULT_MODELS: dict[str, dict] = {
         "cursor": "grok-4.6",
         "gemini": "gemini-2.5-pro",
         "qwen": "qwen3-coder-plus",
-        "opencode": "anthropic/claude-opus-4-8",
+        "opencode": "anthropic/claude-opus-5-5",
         "goose": {"provider": "openrouter", "model": "deepseek/deepseek-v4-pro-0813"},
     },
     "impl-mid": {
@@ -69,7 +69,7 @@ DEFAULT_MODELS: dict[str, dict] = {
         "cursor": "grok-4.3",
         "gemini": "gemini-2.5-flash",
         "qwen": "qwen3-coder-plus",
-        "opencode": "anthropic/claude-sonnet-4-5",
+        "opencode": "anthropic/claude-sonnet-5",
         "goose": {"provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash"},
     },
     "docs-cheap": {
@@ -80,7 +80,7 @@ DEFAULT_MODELS: dict[str, dict] = {
         "gemini": "gemini-2.5-flash-lite",
         "qwen": "qwen3-coder-flash",
         "opencode": "anthropic/claude-haiku-4-5",
-        "goose": {"provider": "openrouter", "model": "deepseek/deepseek-v4-flash-0731:batch"},
+        "goose": {"provider": "openrouter", "model": "google/gemini-3.5-flash-lite"},
     },
     "bulk-mechanical": {
         "tier": "bulk",

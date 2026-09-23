@@ -201,3 +201,23 @@ def test_a_declared_provider_no_model_uses_is_optional(project, monkeypatch):
 
     assert missing_env_vars(project) == []
     assert "OPENAI_API_KEY" in optional_env_vars(project)
+
+
+# ---------- .dk/models.yaml ----------
+
+
+def test_models_yaml_names_no_retired_goose_id(project):
+    models = _yaml(project, ".dk/models.yaml")["models"]
+    goose_ids = {row["goose"]["model"] for row in models.values()}
+    assert "deepseek/deepseek-v4-flash-0731:batch" not in goose_ids
+    assert models["docs-cheap"]["goose"] == {
+        "provider": "openrouter", "model": "google/gemini-3.5-flash-lite",
+    }
+
+
+def test_models_yaml_opencode_rows_use_current_anthropic_ids(project):
+    models = _yaml(project, ".dk/models.yaml")["models"]
+    assert models["impl-premium"]["opencode"] == "anthropic/claude-opus-5-5"
+    assert models["impl-mid"]["opencode"] == "anthropic/claude-sonnet-5"
+    assert models["docs-cheap"]["opencode"] == "anthropic/claude-haiku-4-5"
+    assert models["bulk-mechanical"]["opencode"] == "anthropic/claude-haiku-4-5"
