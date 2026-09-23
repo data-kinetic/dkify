@@ -90,15 +90,17 @@ In the order I would take it:
 5. **#224/#225** (tagcheck), **#183** (docs only; read the body — do **not** add prefix
    validation).
 
-**Branches that need an owner's decision, not a merge:**
+**Stale branches — resolved 2026-09-22:**
 
-- `feature/002-telemetry-flip-on` — 34 commits, 173 behind, 7.9k lines, last touched
-  2026-09-07. Later telemetry work superseded most of it. There is also a parked stash for it
-  (`stash@{0}`, "local mesh on-http + telemetry enabled").
-- `feat/004-fleet-watcher` — 2 unmerged commits (`.dk/scripts/bash/fleet-watch.sh`) after #79.
-- `backup/local-main-2026-09-22` (on origin) — the pre-split local `main`. Delete it once you
-  are satisfied nothing on it is missing from `main`: `git cherry origin/main <branch>` will
-  show `+` for every commit, because they were squashed, so compare by file, not by sha.
+- `feature/002-telemetry-flip-on` is **parked**. Its plans are in
+  `.dk/plans/parked/002-telemetry-flip-on/`, with a banner explaining why. The code is kept
+  unchanged at `origin/parked/002-telemetry-flip-on` (`a3b96ac`), and it has moved too far to
+  rebase. There is also a local stash for it (`stash@{0}`, "local mesh on-http + telemetry
+  enabled").
+- `feat/004-fleet-watcher` was **already on main**. #79, #83 and then #86 landed it as
+  `dkify fleet watch`, and only squash hashes hid that. See `.dk/plans/parked/README.md`.
+- `backup/local-main-2026-09-22` was checked by file against `main` and deleted. The only
+  differences were the three conflicts ported in #229.
 
 ## 4. The other agent
 
