@@ -194,6 +194,23 @@ def test_an_agent_failure_also_rolls_back(project):
     assert not (project / "src" / "a.txt").exists()
 
 
+@pytest.mark.parametrize("cause", ["model_error", "timeout", "stuck_loop"])
+def test_a_failed_outcome_names_its_cause(project, cause):
+    """`failed` is what swarm and auto act on; `cause` is what an escalating caller needs.
+
+    dkd escalates model_error/timeout/stuck_loop up its chain, and it used to see only
+    `failed` — which its escalation table does not list, so nothing ever escalated.
+    """
+    _gates(project, "true")
+    agent = FakeAgent(writes={"src/a.txt": "half\n"}, outcome=cause)
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert outcomes[0].status == "failed"
+    assert outcomes[0].cause == cause
+    assert "scripted failure" in outcomes[0].detail
+
+
 def test_the_run_is_stopped_at_the_first_failure_by_default(project):
     _gates(project, "false")
     agent = FakeAgent(writes={"src/a.txt": "x\n"})

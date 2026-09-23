@@ -198,3 +198,82 @@ def test_retried_calls_record_a_telemetry_event_per_retry(tmp_path, monkeypatch)
     assert [e["kind"] for e in retry_events] == ["rate_limit", "rate_limit"]
     assert [e["attempt"] for e in retry_events] == [1, 2]
     assert all("HTTP 429" in e["error"] and "slow down" in e["error"] for e in retry_events)
+
+
+def _second_alias(cfg, task, tmp_path):
+    """An implementer alias other than the routed one, outside the reviewer's family."""
+    from dkd.router import resolve_for_project, resolve_reviewer
+
+    first = resolve_for_project(task, cfg, tmp_path)
+    reviewer = cfg.registry.get(resolve_reviewer(task, first, cfg).alias)
+    second = next(
+        a for a in cfg.registry.aliases()
+        if a != first.alias
+        and not cfg.registry.get(a).is_reviewer_eligible
+        and cfg.registry.get(a).family != reviewer.family
+    )
+    return first.alias, second
+
+
+@pytest.mark.parametrize(
+    ("failure", "cause"),
+    [
+        ("timeout", "timeout"),
+        ("stuck_loop", "stuck_loop"),
+        ("http_400", "model_error"),
+    ],
+)
+def test_model_error_timeout_and_stuck_loop_escalate(tmp_path, monkeypatch, failure, cause):
+    from dkd.agent.loop import LoopHalt, LoopResult
+    from dkd.budget import Budget
+    from dkd.escalation import run_with_escalation
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    first, second = _second_alias(cfg, task, tmp_path)
+    cfg = replace(cfg, escalation_chain={task.kind: (first, second)})
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+    used = []
+
+    def loop(**kwargs):
+        used.append(kwargs["model"].alias)
+        if len(used) == 1:
+            if failure == "http_400":
+                raise _StatusError(400, "tool schema rejected")
+            raise LoopHalt(failure, f"scripted {failure}")
+        _write_done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", _approve)
+    esc = run_with_escalation(task=task, config=cfg, repo_root=tmp_path,
+                              runs_dir=tmp_path / ".dk/telemetry/runs", feature="001-x",
+                              budget=Budget(None, {}))
+    assert used == [first, second]
+    assert [a.outcome for a in esc.attempts] == [cause, "done"]
+    assert esc.final.outcome == "done"
+
+
+def test_budget_halt_still_does_not_escalate(tmp_path, monkeypatch):
+    from dkd.agent.loop import LoopHalt
+    from dkd.budget import Budget
+    from dkd.escalation import run_with_escalation
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    first, second = _second_alias(cfg, task, tmp_path)
+    cfg = replace(cfg, escalation_chain={task.kind: (first, second)})
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+    used = []
+
+    def loop(**kwargs):
+        used.append(kwargs["model"].alias)
+        raise LoopHalt("budget_halt", "out of money")
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    esc = run_with_escalation(task=task, config=cfg, repo_root=tmp_path,
+                              runs_dir=tmp_path / ".dk/telemetry/runs", feature="001-x",
+                              budget=Budget(None, {}))
+    assert used == [first]
+    assert len(esc.attempts) == 1

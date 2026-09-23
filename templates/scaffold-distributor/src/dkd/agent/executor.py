@@ -28,6 +28,12 @@ from dkd.telemetry.schema import (
 )
 
 
+#: Engine `failed` causes that are the MODEL's failure, so the escalation chain should
+#: try the next model. Mirrors `escalation._RETRYABLE_OUTCOMES` minus gate/review outcomes,
+#: which the engine already reports under their own status.
+_ESCALATING_CAUSES = frozenset({"model_error", "timeout", "stuck_loop"})
+
+
 @dataclass(frozen=True)
 class ExecuteResult:
     run_id: str
@@ -110,6 +116,9 @@ def execute_task(
         gate_specs=[SharedGate(g.name, g.command, g.must_exit, g.timeout_s) for g in config.gates],
         review_config=ReviewConfig(enabled=True, agent="dkd-review"))
     saved = Ledger(repo_root).load(outcome.run_id) or {}
+    status = outcome.status
+    if status == "failed" and getattr(outcome, "cause", None) in _ESCALATING_CAUSES:
+        status = outcome.cause
     if impl.agent == "dkd":
         model = config.registry.get(impl.alias)
         model_ref = ModelRef(alias=model.alias, id=model.id, provider=model.provider)
@@ -127,11 +136,11 @@ def execute_task(
                           completion=(tokens.completion or 0) if tokens else 0,
                           thinking=(tokens.thinking or 0) if tokens else 0),
         files_touched=saved.get("files_touched", []),
-        gates=[GateResult(**{k:v for k,v in row.items() if k in GateResult.__dataclass_fields__}) for row in saved.get("gates", [])], outcome=outcome.status,
+        gates=[GateResult(**{k:v for k,v in row.items() if k in GateResult.__dataclass_fields__}) for row in saved.get("gates", [])], outcome=status,
         reviewer=adapter.verdict, commit_sha=saved.get("commit_sha"),
         escalation_attempt=escalation_attempt - 1, task_kind=task.kind,
         error=saved.get("error") or (executed.error if executed else None))
     with open_recorder(runs_dir, outcome.run_id) as recorder:
         recorder.write_summary(record)
-    return ExecuteResult(outcome.run_id, record, outcome.status, record.commit_sha,
+    return ExecuteResult(outcome.run_id, record, status, record.commit_sha,
                          impl, reviewer_decision)

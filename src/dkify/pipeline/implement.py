@@ -123,6 +123,10 @@ class TaskOutcome:
     commit_sha: str | None = None
     gates: list = field(default_factory=list)
     detail: str = ""
+    #: For status "failed" only: the agent run's own outcome (model_error, timeout,
+    #: stuck_loop, no_result, …). `status` stays "failed" for swarm/auto/conductor; an
+    #: escalating caller (dkd) reads this to tell a model failure from a task failure.
+    cause: str | None = None
 
 
 def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
@@ -509,7 +513,7 @@ def implement_task(
         refused = _rollback(run.error or run.outcome)
         run.error = (run.error or run.outcome) + refused
         ledger.save(run, export=finalize_export)
-        return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
+        return TaskOutcome(task_id, run.run_id, "failed", detail=run.error, cause=run.outcome)
 
     if run.outcome in ("blocked", "deferred"):
         mark_pending(root, feature, task_id)
