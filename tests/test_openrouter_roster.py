@@ -137,3 +137,67 @@ def test_the_shipped_config_loads_in_the_vendored_runtime(project):
         sys.path.pop(0)
     assert cfg.routes.planner is None
     assert cfg.routes.by_phase_label == {}
+
+
+# ---------- dkify check ----------
+
+
+def _provider_lines(output: str) -> list[str]:
+    return [line for line in output.splitlines() if "_API_KEY" in line]
+
+
+def test_check_with_only_openrouter_set_gives_no_provider_warn(project, monkeypatch):
+    """The acceptance check DK-OS-v3 runs after `dkify upgrade`."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-value")
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    result = runner.invoke(app, ["check"])
+
+    lines = _provider_lines(result.output)
+    assert not [line for line in lines if "WARN" in line], result.output
+    for var in ("NVIDIA_API_KEY", "OPENAI_API_KEY"):
+        assert any(var in line and "optional, not configured" in line for line in lines), result.output
+
+
+def test_check_still_warns_when_openrouter_is_missing(project, monkeypatch):
+    for var in ("OPENROUTER_API_KEY", "NVIDIA_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+
+    result = runner.invoke(app, ["check"])
+
+    warned = [line for line in _provider_lines(result.output) if "WARN" in line]
+    assert len(warned) == 1 and "OPENROUTER_API_KEY" in warned[0], result.output
+
+
+def test_a_provider_the_project_opts_into_is_required_again(project, monkeypatch):
+    """Opt-in means: uncomment the block AND route a model to it. Then its key is required."""
+    from dkify.distributor import missing_env_vars, optional_env_vars
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-value")
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    path = project / ".dk/distributor.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["providers"]["nvidia"] = {"base_url": "https://integrate.api.nvidia.com/v1",
+                                   "api_key_env": "NVIDIA_API_KEY"}
+    data["models"]["deepseek-pro"] = {"provider": "nvidia", "id": "deepseek-ai/deepseek-v4-pro",
+                                      "ctx": 131072, "tags": ["code", "family:deepseek"]}
+    path.write_text(yaml.dump(data, sort_keys=False))
+
+    assert missing_env_vars(project) == ["NVIDIA_API_KEY"]
+    assert "NVIDIA_API_KEY" not in optional_env_vars(project)
+
+
+def test_a_declared_provider_no_model_uses_is_optional(project, monkeypatch):
+    from dkify.distributor import missing_env_vars, optional_env_vars
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-value")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    path = project / ".dk/distributor.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["providers"]["openai"] = {"base_url": "https://api.openai.com/v1",
+                                   "api_key_env": "OPENAI_API_KEY"}
+    path.write_text(yaml.dump(data, sort_keys=False))
+
+    assert missing_env_vars(project) == []
+    assert "OPENAI_API_KEY" in optional_env_vars(project)

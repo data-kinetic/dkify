@@ -182,17 +182,51 @@ def configured_aliases(project_root: Optional[Path] = None) -> list[str]:
     return sorted((_read_distributor_yaml(project_root).get("models") or {}).keys())
 
 
+def _providers_in_use(yaml_data: dict) -> set[str]:
+    """Providers at least one model alias names. Only these need a key."""
+    return {
+        str(body["provider"])
+        for body in (yaml_data.get("models") or {}).values()
+        if isinstance(body, dict) and body.get("provider")
+    }
+
+
 def missing_env_vars(project_root: Optional[Path] = None) -> list[str]:
-    """Return the list of provider env vars that are configured but unset."""
+    """Unset keys for providers that at least one model alias uses.
+
+    A declared provider no model names is not a dependency: nothing can be dispatched to it,
+    so its key being absent is not a warning. See `optional_env_vars` for those.
+    """
     missing: list[str] = []
     yaml_data = _read_distributor_yaml(project_root)
+    in_use = _providers_in_use(yaml_data)
     for provider_name, body in (yaml_data.get("providers") or {}).items():
-        if not isinstance(body, dict):
+        if not isinstance(body, dict) or provider_name not in in_use:
             continue
         env_var = body.get("api_key_env") or PROVIDER_ENV_VARS.get(provider_name)
         if env_var and not os.environ.get(env_var):
             missing.append(env_var)
     return missing
+
+
+def optional_env_vars(project_root: Optional[Path] = None) -> list[str]:
+    """Unset keys for providers nothing routes to: known opt-ins and declared-but-unused.
+
+    Reported as "optional, not configured", never as a warning. The shipped scaffold is
+    OpenRouter-only, so NVIDIA_API_KEY and OPENAI_API_KEY land here on every fresh project.
+    """
+    yaml_data = _read_distributor_yaml(project_root)
+    in_use = _providers_in_use(yaml_data)
+    declared = yaml_data.get("providers") or {}
+    out: list[str] = []
+    for name in sorted(set(PROVIDER_ENV_VARS) | set(declared)):
+        if name in in_use:
+            continue
+        body = declared.get(name)
+        env_var = (body.get("api_key_env") if isinstance(body, dict) else None) or PROVIDER_ENV_VARS.get(name)
+        if env_var and not os.environ.get(env_var) and env_var not in out:
+            out.append(env_var)
+    return out
 
 
 # ---------- price-table freshness ----------

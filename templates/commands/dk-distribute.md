@@ -16,7 +16,9 @@ You are a **dispatcher driver**. Your job is to invoke `dkd` so individual `task
 
 - `.dk/distributor.yaml` must exist (run `dkify upgrade --distributor=on` if not).
 - The distributor venv must be bootstrapped: `bash .dk/scripts/bash/distributor-bootstrap.sh`.
-- Provider env vars must be set in `.env.local` (at minimum `NVIDIA_API_KEY` or `OPENROUTER_API_KEY`).
+- Provider env vars must be set in `.env.local`: `OPENROUTER_API_KEY` is required (every
+  default alias routes through it). `NVIDIA_API_KEY` / `OPENAI_API_KEY` only matter if
+  you enable those opt-in provider blocks in `.dk/distributor.yaml`.
 
 ## Process
 
