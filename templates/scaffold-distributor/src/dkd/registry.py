@@ -148,7 +148,8 @@ class Registry:
             if type(ctx) is not int or ctx <= 0:
                 raise RegistryError(
                     f"model {alias!r}: ctx must be a positive integer (the context window in "
-                    f"tokens), got {ctx!r}"
+                    f'tokens), got {ctx!r} — add "ctx: <tokens>" under models.{alias} in '
+                    f".dk/distributor.yaml"
                 )
             models[alias] = ModelAlias(
                 alias=alias,
