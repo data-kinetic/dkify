@@ -52,6 +52,7 @@ from dkify.config.types import (
     Where,
 )
 from dkify.config.versioning import gate
+from dkify.config.yaml_write import write_yaml
 
 Layer = Literal["default", "machine", "file", "env", "flag"]
 
@@ -287,7 +288,9 @@ def write_raw(rel: str | ConfigFile, project_root: Path | None, data: dict,
     if path.suffix == ".json":
         path.write_text(json.dumps(data, indent=2) + "\n")
     else:
-        path.write_text(yaml.dump(data, default_flow_style=False, sort_keys=False))
+        # Comments and layout survive (#242): only the keys that changed are rewritten.
+        original = path.read_text() if path.is_file() else None
+        write_yaml(path, data, original=original)
     return path
 
 

@@ -254,3 +254,30 @@ def test_an_unregistered_path_is_refused(project):
 
     with pytest.raises(UnknownConfigFile):
         load(".dk/not-declared.yaml", project, env={})
+
+
+# ---------- write_raw keeps comments; JSON is unchanged (#242) ----------
+
+def test_write_raw_keeps_the_comments_in_a_yaml_file(project):
+    from dkify.config import read_raw, write_raw
+
+    template = Path(__file__).resolve().parents[1] / "templates" / "scaffold" / "gates.yaml"
+    gates = project / ".dk" / "gates.yaml"
+    gates.write_text(template.read_text())
+    before = gates.read_text()
+    data = read_raw(".dk/gates.yaml", project)
+    data["reviewer"]["timeout_s"] = 600
+
+    write_raw(".dk/gates.yaml", project, data)
+
+    assert gates.read_text() == before.replace("  timeout_s: 300", "  timeout_s: 600")
+
+
+def test_write_raw_still_writes_json_as_indented_json(project):
+    import json
+
+    from dkify.config import write_raw
+
+    path = write_raw(".dk/debug-sweep-config.json", project, {"b": 1, "a": [1, 2]})
+
+    assert path.read_text() == json.dumps({"b": 1, "a": [1, 2]}, indent=2) + "\n"

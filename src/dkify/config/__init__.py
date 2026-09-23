@@ -80,10 +80,12 @@ def read_config(project_root: Path, *, strict: bool = False) -> dict:
 
 
 def write_config(project_root: Path, config: dict) -> Path:
+    from dkify.config.yaml_write import write_yaml
+
     p = config_path(project_root)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(yaml.dump(config, default_flow_style=False, sort_keys=False))
-    return p
+    # Comments a person added to config.yaml survive (#242).
+    return write_yaml(p, config, original=p.read_text() if p.is_file() else None)
 
 
 def update_config(project_root: Path, **updates) -> dict:

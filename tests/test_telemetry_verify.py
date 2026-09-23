@@ -243,7 +243,9 @@ def _project_dependencies() -> list[str]:
 def test_runtime_dependencies_match_certified_foundation():
     """Certified runtime dependencies include stable-release parsing; schemas stay dev-only."""
     deps = set(_project_dependencies())
-    assert deps == {"typer", "pyyaml", "tomli-w", "rich", "rfc8785", "keyring", "packaging"}
+    assert deps == {
+        "typer", "pyyaml", "ruamel.yaml", "tomli-w", "rich", "rfc8785", "keyring", "packaging",
+    }
     # No transport / serialization / tracing dep slipped into the runtime set.
     assert not deps & {
         "requests",

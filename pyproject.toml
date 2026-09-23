@@ -14,6 +14,9 @@ keywords = ["spec-driven-development", "agents", "claude-code", "codex", "goose"
 dependencies = [
     "typer>=0.12.0",
     "pyyaml>=6.0",
+    # Writes only: `dkify.config.yaml_write` keeps comments and layout (#242).
+    # Reads stay on PyYAML.
+    "ruamel.yaml>=0.18.6,<0.20",
     "tomli-w>=1.0",
     "rich>=13.0",
     "rfc8785>=0.1.4,<0.2",
