@@ -11,6 +11,7 @@ dkify auto run --dry-run            # show the phases, spend nothing
 dkify auto run --agent claude --model impl-mid --budget 10
 dkify auto status <run_id>          # what it did, phase by phase
 dkify auto resume <run_id>          # continue from the first incomplete phase
+dkify auto adopt <run_id> --feature .dk/specs/<dir> --reason '<why>'   # keep a feature an interrupted specify left
 dkify auto show                     # the declared pipeline
 ```
 
@@ -112,6 +113,22 @@ planning. This also applies to older attempts whose original boundary is unknown
 `--brief` does not override that protection. Preserve the existing branch, stub,
 transcript and result evidence for reconciliation. Do not fabricate a successful
 `result.json` to bypass the guard. Blocked runs exit nonzero.
+
+If that feature directory is the one you want, write or finish its `spec.md`, then
+adopt it:
+
+```bash
+dkify auto adopt <run_id> --feature .dk/specs/<dir> --reason 'specify was interrupted; spec written by hand'
+dkify auto resume <run_id> --agent <agent>
+```
+
+`adopt` checks that the directory is directly under `.dk/specs/`, is not a symlink,
+and contains `spec.md`. If any check fails, including a typo in the name, nothing is adopted. It records the feature on
+the run, then marks each phase whose artifact is already in the directory as done, in
+pipeline order. Each record carries your user name, the reason and the artifact's sha256.
+It stops at the first phase whose artifact is missing, and resume continues from there.
+`spec.md` counts for clarify only when it has a `## Clarifications` section and clarify
+has no open boundary. Graph is never adopted, because `graph.json` lives in `.dk/graph/`.
 
 Goose headless invocations supply a nonempty parameter when a command has no
 arguments. Installed recipes still provide tools and result-file reporting:
