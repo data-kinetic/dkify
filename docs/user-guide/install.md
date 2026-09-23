@@ -8,14 +8,16 @@ need a source checkout or Carbon authentication for standalone execution.
 While dkify is in development, `install.sh` builds from a branch. With no
 `DKIFY_MANIFEST` set, it:
 
-1. clones `data-kinetic/dkify` at `DKIFY_REF` (default `main`). It uses `gh` when
-   `gh auth status` passes, and otherwise plain `git` with your credential helper.
+1. clones `data-kinetic/dkify` at `DKIFY_REF` (default `main`): a branch, a tag, or a
+   full 40-character commit sha. It borrows `gh`'s token when `gh auth status` passes,
+   and otherwise uses plain `git` with your credential helper.
 2. stamps the clone with `scripts/stamp-build.py --sha <commit>`.
 3. runs `uv tool install --force --python 3.12` on it.
 
 ```bash
 gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
 DKIFY_REF=my-branch bash install.sh            # a branch, from a checkout
+DKIFY_REF=$(git rev-parse HEAD) bash install.sh   # an exact commit (full sha only)
 DKIFY_SOURCE=~/Code/dkify bash install.sh      # a local clone's committed HEAD
 ```
 
@@ -24,6 +26,10 @@ The stamp is the reason to use the script instead of a bare `uv tool install`.
 `provenance: unknown`. There is one installed binary per machine, and every session on
 the machine shares it. The installer always works from a fresh clone, so it never
 writes into or refuses your working tree, and what it installs is always a commit.
+
+After installing, it checks which `dkify` your `PATH` resolves to. If uv's tool bin is
+not on `PATH`, or an older `dkify` (a pip or venv install) comes ahead of it, the
+installer says so on stderr instead of printing `Run: dkify --version`.
 
 ## Pilot installation
 

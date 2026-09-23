@@ -57,17 +57,26 @@ install_dev() {
   # Always a fresh clone, even from a local DKIFY_SOURCE: stamp-build refuses a dirty
   # tree and writes into the checkout it stamps, and neither should happen to yours.
   # A clone also means what gets installed is a commit, which is what the stamp names.
+  local url hint="" gh_auth=""
   if [ -n "$source" ]; then
     [ -d "$source" ] || die "DKIFY_SOURCE is not a directory: $source"
-    git clone --quiet --depth 1 --branch "$ref" "file://$(cd "$source" && pwd)" "$checkout" \
-      || die "could not clone ref '$ref' from $source"
-  elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    gh repo clone "$DKIFY_REPO" "$checkout" -- --quiet --depth 1 --branch "$ref" \
-      || die "could not clone $DKIFY_REPO at '$ref' with gh"
+    url="file://$(cd "$source" && pwd)"
   else
-    git clone --quiet --depth 1 --branch "$ref" "https://github.com/$DKIFY_REPO.git" "$checkout" \
-      || die "could not clone $DKIFY_REPO at '$ref'. The repository is internal: run 'gh auth login' first."
+    url="https://github.com/$DKIFY_REPO.git"
+    if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+      gh_auth=1
+    else
+      hint=" The repository is internal: run 'gh auth login' first."
+    fi
   fi
+  # A 7-39 character hex ref is tried as a branch, since one could be named that way,
+  # but when it fails the likelier cause is an abbreviated commit, which cannot be
+  # fetched by name.
+  if [[ "$ref" =~ ^[0-9a-f]{7,39}$ ]]; then
+    hint="$hint A commit must be given as its full 40-character sha: git rev-parse $ref"
+  fi
+  fetch_ref "$url" "$ref" "$checkout" "$gh_auth" \
+    || die "could not fetch '$ref' from ${source:-$DKIFY_REPO}.$hint"
 
   sha="$(git -C "$checkout" rev-parse HEAD)"
   echo "dkify install: building $ref at ${sha:0:12}" >&2
@@ -78,7 +87,47 @@ install_dev() {
     || die "uv tool install failed; the previous installation, if any, is unchanged"
 
   echo "Installed dkify from $ref at $sha."
-  echo "Run: dkify --version   (uv's tool bin: $(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin"))"
+  report_path "$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
+}
+
+fetch_ref() {
+  # A branch or tag is a shallow clone. A full commit sha is a shallow fetch of that one
+  # commit, because `git clone --branch` accepts only names — and pinning an exact
+  # commit is what you want when re-testing a merge. GitHub serves any reachable
+  # commit by sha, as does a local repository over file://.
+  #
+  # With gh signed in, git borrows gh's token for this one command, so an internal
+  # repository needs no separately configured credential helper.
+  local url="$1" ref="$2" checkout="$3" gh_auth="$4"
+  local -a remote=(git)
+  if [ -n "$gh_auth" ]; then
+    remote=(git -c credential.helper= -c 'credential.helper=!gh auth git-credential')
+  fi
+  if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+    git -c init.defaultBranch=dkify-install init --quiet "$checkout" \
+      && "${remote[@]}" -C "$checkout" fetch --quiet --depth 1 "$url" "$ref" \
+      && git -C "$checkout" checkout --quiet --detach FETCH_HEAD
+  else
+    "${remote[@]}" clone --quiet --depth 1 --branch "$ref" "$url" "$checkout"
+  fi
+}
+
+report_path() {
+  # uv installs into one bin directory, but what runs is whatever `dkify` is first on
+  # PATH. A stale pip or venv install ahead of it keeps answering, so the new build
+  # looks installed while every session still runs the old one. Say so here rather
+  # than leaving `dkify --version` to reveal it later.
+  local bin="$1" found
+  found="$(command -v dkify 2>/dev/null || true)"
+  if [ -z "$found" ]; then
+    echo "dkify install: $bin is not on PATH, so 'dkify' will not be found." >&2
+    echo "  Run 'uv tool update-shell' and open a new shell, or call $bin/dkify directly." >&2
+  elif ! [ "$found" -ef "$bin/dkify" ]; then
+    echo "dkify install: 'dkify' on PATH is $found, not the one just installed at $bin/dkify." >&2
+    echo "  Remove $found, or put $bin earlier on PATH." >&2
+  else
+    echo "Run: dkify --version   (uv's tool bin: $bin)"
+  fi
 }
 
 install_certified() {
@@ -100,9 +149,13 @@ env -u PYTHONPATH -u PYTHONHOME uv run --python 3.12 --no-project python -P - <<
 import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, urllib.request, urllib.parse, zipfile
 
 def run(argv):
-    result = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # Keep the tail of the child's stderr: "gh release download exited 1" alone does not
+    # say whether it was auth, a missing asset, or a network failure.
+    result = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace')
     if result.returncode:
-        raise ValueError('Installation verification failed; existing installation retained')
+        command = ' '.join([pathlib.Path(argv[0]).name, *map(str, argv[1:3])])
+        detail = ''.join('\n    ' + line for line in result.stderr.strip().splitlines()[-5:])
+        raise ValueError(f'{command} exited {result.returncode}{detail}')
 
 def download(source, target):
     url = urllib.parse.urlsplit(source)
@@ -158,8 +211,11 @@ try:
         run([python,'-P','-c',
              'import json,sys; from dkify.updater import update; update(json.load(open(sys.argv[1])))',str(manifest_path)])
     print('Installed the accepted dkify release. Run ~/.local/bin/dkify --version.')
-except Exception:
-    print('Accepted release installation failed; verify manifest, artifact, credentials and acceptance evidence. Existing installation retained.', file=sys.stderr)
+except Exception as error:
+    # Name the check that refused. Nothing here carries a secret: download() rejects
+    # URLs with credentials, and urllib's errors carry a status or reason, not the URL.
+    print(f'Accepted release installation failed: {type(error).__name__}: {error}', file=sys.stderr)
+    print('Verify manifest, artifact, credentials and acceptance evidence. Existing installation retained.', file=sys.stderr)
     sys.exit(1)
 PY
 }
