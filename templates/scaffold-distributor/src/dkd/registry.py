@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from dkd.providers.preferences import DEFAULT_OPENROUTER_PREFERENCES, validate_preferences
+
+#: The provider name the executor builds an OpenRouter client for.
+OPENROUTER = "openrouter"
+
+
+def _is_openrouter(name: str, base_url: object) -> bool:
+    """By name, or by endpoint: a block named `or` pointing at openrouter.ai still talks
+    to OpenRouter, and silently skipping its preferences would re-admit the fp4 hosts."""
+    return name == OPENROUTER or "openrouter.ai" in str(base_url or "")
 
 
 @dataclass(frozen=True)
@@ -14,6 +25,9 @@ class ModelAlias:
     thinking: bool
     ctx: int
     tags: tuple[str, ...]
+    #: OpenRouter `provider` routing object sent with every request for this alias.
+    #: Excluded from eq/hash: it is a dict, and identity is the alias.
+    provider_preferences: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
 
     @property
     def family(self) -> str:
@@ -38,6 +52,14 @@ class ProviderConfig:
     api_key_env: str
     base_url: str | None = None
     default_headers: tuple[tuple[str, str], ...] = ()
+    provider_preferences: tuple[tuple[str, Any], ...] = ()
+
+
+def _prefs(where: str, raw: object) -> dict[str, Any]:
+    try:
+        return validate_preferences(where, raw)
+    except ValueError as e:
+        raise RegistryError(str(e)) from None
 
 
 class Registry:
@@ -65,6 +87,15 @@ class Registry:
                 raise RegistryError(
                     f"provider {name!r}: default_headers must be a mapping"
                 )
+            is_or = _is_openrouter(name, body.get("base_url"))
+            if "provider_preferences" in body:
+                if not is_or:
+                    raise RegistryError(
+                        f"provider {name!r}: provider_preferences is OpenRouter-only"
+                    )
+                prefs = _prefs(f"providers.{name}", body["provider_preferences"])
+            else:
+                prefs = dict(DEFAULT_OPENROUTER_PREFERENCES) if is_or else {}
             providers[name] = ProviderConfig(
                 name=name,
                 api_key_env=str(body["api_key_env"]),
@@ -72,6 +103,7 @@ class Registry:
                 default_headers=tuple(
                     (str(k), str(v)) for k, v in headers_raw.items()
                 ),
+                provider_preferences=tuple(prefs.items()),
             )
 
         models_raw = raw.get("models") or {}
@@ -96,6 +128,14 @@ class Registry:
                 raise RegistryError(
                     f"model {alias!r}: provider {provider_name!r} not declared in providers:"
                 )
+            prefs = dict(providers[provider_name].provider_preferences)
+            if "provider_preferences" in body:
+                provider = providers[provider_name]
+                if not _is_openrouter(provider_name, provider.base_url):
+                    raise RegistryError(
+                        f"model {alias!r}: provider_preferences is OpenRouter-only"
+                    )
+                prefs.update(_prefs(f"models.{alias}", body["provider_preferences"]))
             models[alias] = ModelAlias(
                 alias=alias,
                 provider=provider_name,
@@ -103,6 +143,7 @@ class Registry:
                 thinking=bool(body.get("thinking", False)),
                 ctx=int(body.get("ctx", 0)),
                 tags=tags,
+                provider_preferences=prefs,
             )
         return cls(providers=providers, models=models)
 

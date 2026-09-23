@@ -48,6 +48,27 @@ LLM loop ──▶ gates (ruff/mypy/pytest) ──▶ reviewer (LLM-as-judge, di
 | `nvidia` | `NVIDIA_API_KEY` | Optional. Commented out in `distributor.yaml`; uncomment and add a model to use it |
 | `openai` | `OPENAI_API_KEY` | Optional. Commented out in `distributor.yaml`; uncomment and add a model to use it |
 
+### OpenRouter host preferences
+
+One OpenRouter model id is served by many hosts, some at fp4. dkd sends OpenRouter's `provider`
+routing object on every implementer and reviewer request. Default, when you set nothing:
+
+```yaml
+providers:
+  openrouter:
+    provider_preferences:
+      quantizations: [fp8, fp16, bf16, fp32, unknown]   # no fp4/int4/int8/fp6
+      require_parameters: true                          # host must support tools
+      allow_fallbacks: true
+```
+
+`unknown` must stay in the list: OpenRouter reports every Anthropic, OpenAI and Google endpoint
+as `unknown`, and dropping it leaves those models with no host. Set the block to `{}` to send
+nothing. A model can override keys: `models.flash.provider_preferences: {order: [deepinfra], allow_fallbacks: false}`
+merges over the provider block. Keys: `order`, `only`, `ignore`, `quantizations`, `sort`
+(`price|throughput|latency`), `allow_fallbacks`, `require_parameters`, `data_collection`
+(`allow|deny`), `zdr`, `max_price`. An unknown key fails at load.
+
 ## Configuration files
 
 - `.dk/distributor.yaml` — providers, models, routes, policy, gates, escalation
