@@ -9,6 +9,7 @@ from pathlib import Path
 from dkd.agent.loop import LoopConfig, LoopHalt, assemble_user_prompt, run_loop
 from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import ToolContext
+from dkd.errors import describe_error
 from dkd.telemetry.recorder import open_recorder
 from dkd.verify.reviewer import review
 
@@ -72,9 +73,10 @@ class ProviderInvocation:
             result = Result(run_id=rid, command=command, ok=False, outcome=exc.outcome,
                             summary=f"Provider execution stopped: {exc.outcome}", channel="file")
         except Exception as exc:
-            run.outcome, run.error = 'model_error', type(exc).__name__
+            detail = describe_error(exc)
+            run.outcome, run.error = 'model_error', detail
             result = Result(run_id=rid, command=command, ok=False, outcome='model_error',
-                            summary='Provider execution failed', channel='file')
+                            summary=f'Provider execution failed: {detail}', channel='file')
         if client is not None:
             run.cost_actual_usd = client.accounting.cost_usd if client.accounting.complete else None
             run.cost_estimate_usd = client.accounting.cost_usd if not client.accounting.complete else None

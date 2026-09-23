@@ -93,6 +93,8 @@ class Run:
     escalation_attempt: int = 0  # 0 = first/only attempt; 1+ = retry
     superseded_by: str | None = None  # run_id of the next attempt, if any
     task_kind: str | None = None
+    # Why the run failed, as `dkd.errors.describe_error` renders it. None on success.
+    error: str | None = None
 
     def to_json_dict(self) -> dict[str, Any]:
         d = asdict(self)

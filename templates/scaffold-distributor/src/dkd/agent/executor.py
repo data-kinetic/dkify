@@ -129,7 +129,8 @@ def execute_task(
         files_touched=saved.get("files_touched", []),
         gates=[GateResult(**{k:v for k,v in row.items() if k in GateResult.__dataclass_fields__}) for row in saved.get("gates", [])], outcome=outcome.status,
         reviewer=adapter.verdict, commit_sha=saved.get("commit_sha"),
-        escalation_attempt=escalation_attempt - 1, task_kind=task.kind)
+        escalation_attempt=escalation_attempt - 1, task_kind=task.kind,
+        error=saved.get("error") or (executed.error if executed else None))
     with open_recorder(runs_dir, outcome.run_id) as recorder:
         recorder.write_summary(record)
     return ExecuteResult(outcome.run_id, record, outcome.status, record.commit_sha,
