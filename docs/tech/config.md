@@ -100,6 +100,17 @@ redaction — a command that sometimes prints `***` is one flag away from printi
 the value. `validate` still works on those files: whether a file is *correct* is a
 different question from what it holds.
 
+`set` rewrites only the lines it has to. Comments, key order, quoting and every
+other unrelated line are kept, so the commented gate examples `init` writes into
+`.dk/gates.yaml` survive `dkify config set -f .dk/gates.yaml reviewer.enabled
+true`. A key the file does not have yet is added at the end of its block; a list
+that changes is replaced as a whole, so comments on individual list items do not
+survive an edit to that list. If the file can't be edited safely this way — an
+edit ruamel and PyYAML would end up disagreeing about, say — dkify falls back to
+a plain rewrite (correct values, no comments) and says so on stderr rather than
+failing silently. Reads still go through PyYAML; `ruamel.yaml` is used only to
+write.
+
 ## What the build enforces
 
 - **One reader per file** — `tests/test_no_adhoc_config_reads.py`. A registered

@@ -92,8 +92,8 @@ could not be repaired at all.
 
 ## Implementation notes
 
-No MCP SDK dependency. The whole runtime dependency list is typer, pyyaml, tomli-w and
-rich, and the surface a stdio server needs is four methods over newline-delimited
+No MCP SDK dependency. The runtime dependencies are a short list in `pyproject.toml`,
+and the surface a stdio server needs is four methods over newline-delimited
 JSON-RPC — about a hundred lines against a transitive tree behind `pip install dkify`.
 
 Two rules that framing imposes, both easy to break by accident:

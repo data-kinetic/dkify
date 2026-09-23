@@ -341,3 +341,31 @@ def test_retained_arc_explicit_negative_review(ready, case):
     assert unrelated.read_text() == 'baseline\n'
     if case == 'valid':
         assert 'EXTERNAL-REVIEW-APPROVED' in (ready / '.dk/specs/001-x/memory/blockers.md').read_text()
+
+
+def test_interactive_verify_sends_the_review_to_a_real_reviewer(ready, monkeypatch):
+    """Interactive `verify` handed the reviewer its own `_already_done` invoker. That
+    invoker runs nothing and returns the TASK's run, so the "review" was the implement
+    note, `validate_verdict` refused it as "no complete verdict", and the task's own
+    ledger row was overwritten as reviewer_unavailable. No reviewer ever ran, for any
+    agent. The review must go through the real headless transport."""
+    from dkify.pipeline.interactive import begin_task, verify_task
+
+    enable(ready)
+    reviewer = ReviewingAgent()
+    monkeypatch.setattr("dkify.runtime.invoke.run_headless", reviewer)
+    opened = begin_task(ready, feature="001-x", task_id="T001")
+    (ready / "src").mkdir(exist_ok=True)
+    (ready / "src/a.txt").write_text("review me\n")
+
+    outcome = verify_task(ready, run_id=opened.run_id, note="wrote src/a.txt")
+
+    assert [(agent, kw["parent_run_id"]) for agent, kw in reviewer.reviews] == [
+        ("codex", opened.run_id)
+    ]
+    assert outcome.status == "done" and outcome.commit_sha, outcome.detail
+    record = Ledger(ready).load(opened.run_id)
+    assert record["command"] == "dk-implement" and record["outcome"] == "done"
+    review = record["result"]["reviewer"]
+    assert review["run_id"] != opened.run_id, "the review is its own run, not the task's"
+    assert review["verdict"]["approved"] is True
