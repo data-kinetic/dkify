@@ -252,6 +252,15 @@ class DistributorConfig:
                     )
             escalation_chain[kind_s] = chain_aliases
 
+        for kind, alias in routes.by_task_kind.items():
+            chain = escalation_chain.get(kind)
+            if chain and alias not in chain:
+                warnings.append(
+                    f"routes.by_task_kind[{kind!r}] = {alias} is not in "
+                    f"escalation_chain.{kind} {list(chain)}; a {kind} task that fails on "
+                    f"{alias} will not escalate. Put {alias} on the chain."
+                )
+
         return cls(
             registry=registry,
             routes=routes,

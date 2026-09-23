@@ -10,7 +10,7 @@ validated at config load.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from dkd.agent.executor import ExecuteResult, execute_task
@@ -60,24 +60,39 @@ class EscalationResult:
     attempts: tuple[ExecuteResult, ...] = field(default_factory=tuple)
     exhausted: bool = False
     skipped_aliases: tuple[str, ...] = ()  # chain entries skipped for [FAMLY]
+    #: Why escalation stopped short of trying another model, when it did.
+    stopped_reason: str | None = None
+
+
+def escalation_targets(
+    chain: tuple[str, ...] | list[str], used_alias: str, kind: str
+) -> tuple[list[str], str | None]:
+    """The aliases to retry on after `used_alias` failed, and why there are none.
+
+    Only the entries AFTER `used_alias` in the chain — the chain is ordered cheap to
+    premium, so everything after is more capable and everything before is not. This used
+    to restart at the chain head, so a task that started on opus (a marker, or an allocate
+    recommendation) retried on the cheaper sonnet. An alias that is not on the chain has
+    no known position, so nothing on the chain is known to be above it: no escalation.
+    """
+    if not chain:
+        return [], f"no escalation_chain.{kind} is configured"
+    if used_alias not in chain:
+        return [], (
+            f"{used_alias!r} is not in escalation_chain.{kind}; escalation only moves "
+            "up a chain the task started on"
+        )
+    rest = list(dict.fromkeys(chain[chain.index(used_alias) + 1:]))
+    if not rest:
+        return [], f"{used_alias!r} is already the top of escalation_chain.{kind}"
+    return rest, None
 
 
 def _replace_marker(task: Task, alias: str) -> Task:
     """Return a copy of `task` with `model_marker=alias`. Used to force the
-    next attempt to a specific chain alias without touching tasks.md."""
-    return Task(
-        task_id=task.task_id,
-        feature=task.feature,
-        kind=task.kind,
-        phase_label=task.phase_label,
-        parallelizable=task.parallelizable,
-        description=task.description,
-        file_paths=task.file_paths,
-        story_label=task.story_label,
-        model_marker=alias,
-        reviewer_marker=task.reviewer_marker,
-        done=task.done,
-    )
+    next attempt to a specific chain alias without touching tasks.md. `replace`, so
+    fields added to Task later (kind_source) survive the copy."""
+    return replace(task, model_marker=alias)
 
 
 def run_with_escalation(
@@ -145,12 +160,13 @@ def run_with_escalation(
     if first.outcome == "done" or first.outcome not in _RETRYABLE_OUTCOMES:
         return EscalationResult(final=first, attempts=tuple(attempts))
 
-    # Build the retry queue: chain entries that aren't the alias just used,
-    # honor [FAMLY], dedup.
+    # Build the retry queue: only the chain entries above the alias just used,
+    # honoring [FAMLY].
     used_alias = first.impl_decision.alias
+    targets, stopped_reason = escalation_targets(chain, used_alias, task.kind)
     seen.add(used_alias)
     queue: list[str] = []
-    for cand in chain:
+    for cand in targets:
         if cand in seen:
             continue
         seen.add(cand)
@@ -213,6 +229,7 @@ def run_with_escalation(
         attempts=tuple(attempts),
         exhausted=True,
         skipped_aliases=tuple(skipped),
+        stopped_reason=stopped_reason,
     )
 
 

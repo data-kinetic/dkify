@@ -453,6 +453,8 @@ def cmd_run(
                 f"[red]✗[/red] escalation exhausted after {n_attempts} attempts; "
                 f"final outcome={esc.final.outcome}"
             )
+            if esc.stopped_reason:
+                console.print(f"    {_escape_markup(esc.stopped_reason)}")
         else:
             console.print(f"[red]✗[/red] {esc.final.run_id} {esc.final.outcome}")
         raise typer.Exit(1)
