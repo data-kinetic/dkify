@@ -298,7 +298,13 @@ def gate_environment(
     """The environment a task's gates run in.
 
     The venv comes from `gate_root` when set: a task worktree borrows the main checkout's
-    `.dk/.venv` rather than building its own.
+    `.dk/.venv` rather than building its own — UNLESS the caller already has a `DK_VENV`
+    set, in which case that wins (M3b). `check`/`preflight`/`venv_findings` resolve the
+    venv through `gates.gate_venv_dir` — `$DK_VENV` if set (a relative value against the
+    project root), else `<root>/.dk/.venv` — and the engine uses the exact same rule here
+    (against `gate_root or root`) so a user's `DK_VENV` and `dkify check` never disagree
+    about which venv a gate resolves through. When `DK_VENV` is unset, behaviour is
+    unchanged: `<gate_root or root>/.dk/.venv` if it exists.
 
     That venv holds the project installed EDITABLE — pointing at the main checkout — so
     `import pkg` in a worktree gate would test the main copy, and a task that broke its
@@ -308,7 +314,7 @@ def gate_environment(
     kept after them. A gate run in its own root is left exactly as it was.
     """
     env = dict(os.environ if base is None else base)
-    venv = Path(gate_root or root) / ".dk" / ".venv"
+    venv = gates_mod.gate_venv_dir(gate_root or root, env)
     if venv.is_dir():
         env["DK_VENV"] = str(venv)
         env["PATH"] = f"{venv / 'bin'}:{env.get('PATH', '')}"

@@ -51,6 +51,44 @@ def test_gate_env_is_unchanged_when_gate_root_is_the_root(tmp_path):
     assert "MYPYPATH" not in gate_environment(tmp_path, None, base=base)
 
 
+# M3b: the engine must honour a user-set DK_VENV the same way `dkify check` does
+# (`gates.gate_venv_dir`) — not silently overwrite it with `<gate_root>/.dk/.venv`
+# whenever that directory happens to exist.
+
+
+def test_gate_environment_keeps_an_absolute_user_dk_venv(tmp_path):
+    main = tmp_path / "main"
+    (main / ".dk" / ".venv" / "bin").mkdir(parents=True)  # the default venv also exists
+    user_venv = tmp_path / "elsewhere" / "venv"
+    (user_venv / "bin").mkdir(parents=True)
+
+    env = gate_environment(main, main, base={"DK_VENV": str(user_venv)})
+
+    assert env["DK_VENV"] == str(user_venv)
+
+
+def test_gate_environment_resolves_a_relative_user_dk_venv_against_the_gate_root_not_the_cwd(tmp_path):
+    main = tmp_path / "main"
+    wt = tmp_path / "wt"
+    (main / "custom-venv" / "bin").mkdir(parents=True)
+    wrong = wt / "custom-venv"
+    wrong.mkdir(parents=True)
+    wt.mkdir(exist_ok=True)
+
+    env = gate_environment(wt, main, base={"DK_VENV": "custom-venv"})
+
+    assert env["DK_VENV"] == str(main / "custom-venv")
+
+
+def test_gate_environment_unset_dk_venv_still_defaults_to_gate_root_dk_venv(tmp_path):
+    main = tmp_path / "main"
+    (main / ".dk" / ".venv" / "bin").mkdir(parents=True)
+
+    env = gate_environment(tmp_path / "wt", main, base={})
+
+    assert env["DK_VENV"] == str(main / ".dk" / ".venv")
+
+
 def _venv_with_editable_main(project_dir: Path) -> None:
     """A real venv whose site-packages points `mypkg` at the MAIN checkout's src/ — what
     `pip install -e .` leaves for a src layout, without needing the network."""
