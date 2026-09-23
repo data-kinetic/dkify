@@ -1033,6 +1033,26 @@ def run_upgrade(
                 f"\n[yellow]Deprecated:[/yellow] {LEGACY_GATES_WARNING}", highlight=False
             )
 
+    # M4: gates need a venv that is absent — a one-line hint, printed on `--check` as well
+    # as a real upgrade (it only reads). Bookkeeping-style: never worth failing the upgrade
+    # over, so any exception here (including an invalid gates.yaml) is swallowed and the
+    # hint is simply not shown.
+    try:
+        import os
+
+        from dkify.pipeline import gates as gates_mod
+
+        gate_specs = gates_mod.load_gates(project_root)
+        if gates_mod.venv_findings(gate_specs, project_root):
+            venv_path = gates_mod.gate_venv_dir(project_root, os.environ) if os.environ.get("DK_VENV") else ".dk/.venv"
+            console.print(
+                f"\n[yellow]gates need {venv_path}, which is missing or incomplete[/yellow] — "
+                f"run `{gates_mod.SETUP_RUNTIME_REMEDY}`",
+                highlight=False,
+            )
+    except Exception:
+        pass
+
     if backup_dir is not None and backup_dir.exists():
         console.print(f"\n[dim]Overwritten files backed up to {backup_dir.relative_to(project_root)}/[/dim]")
 
