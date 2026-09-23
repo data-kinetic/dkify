@@ -623,6 +623,26 @@ def run_upgrade(
     for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
         skipped.append(o.artifact.rel)
 
+    # A seed that opted into refresh (`artifacts.REFRESH_UNTOUCHED_SEEDS`) but was left alone
+    # anyway — edited, or its recorded hash is not provably dkify's — used to be indistinguishable
+    # from every other untouched, unremarkable seed lumped into `skipped` above. That hid a real
+    # update from the one person who could act on it: told only "unchanged", never that dkify
+    # ships something newer. Reported here instead, and only when there is something to say — the
+    # newer render actually differs from what's on disk. An edited copy that already matches the
+    # current template gets no line, and neither does a seed that never opted in. Never suggests
+    # deleting the file: deleting a seed tombstones it, and that is not what "compare this" means.
+    for o in report.of(Status.SEEDED_PRESENT):
+        if not o.artifact.refresh_untouched:
+            continue
+        seed_path = project_root / o.artifact.rel
+        if not seed_path.exists():
+            continue
+        if o.artifact.render() != seed_path.read_bytes():
+            console.print(
+                f"  [dim]kept your edited {o.artifact.rel}; dkify ships an updated one — "
+                f"compare with {o.artifact.source}[/dim]"
+            )
+
     # Commands that dropped out of the plan because the profile changed. Same rule as every
     # other write here: removed only if the file still is what dkify wrote, reported and left
     # alone if it was edited. Scoped to the command surface — a broader sweep would also

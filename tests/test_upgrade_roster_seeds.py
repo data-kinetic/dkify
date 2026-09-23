@@ -1,8 +1,17 @@
 """`dkify upgrade` delivers the new roster to a 2.5.1 project, and only to untouched seeds.
 
 The fixtures in tests/fixtures/scaffold-2.5.1/ are byte-identical to what dkify 2.5.1
-seeded (the same sha256 DK-OS-v3's manifest records). A project is pre-change when its
-seed files hold those bytes AND its manifest records that hash for them.
+seeded — the same sha256 DK-OS-v3's manifest recorded for these files at the time. That
+match is a starting point, not proof of anything by itself: a manifest entry can be
+backfilled from whatever bytes happen to be on disk (a missing/corrupt manifest, or
+`init --force` keeping an edited `.dk/models.yaml`), so "recorded == on-disk" alone does
+not distinguish dkify's bytes from an edit that simply hasn't been recorded as one yet.
+The actual safety property (`refresh.classify`, gated by
+`artifacts.REFRESH_UNTOUCHED_SEEDS`) requires the on-disk bytes to ALSO be one of a small
+set of hashes dkify is independently known to have shipped for that path — see
+`test_a_missing_manifest_never_authorizes_two_upgrades_to_clobber_an_edit` and
+`test_init_force_keeping_an_edited_models_yaml_never_authorizes_a_later_upgrade_to_clobber_it`
+below for the failure modes this closes.
 """
 
 from __future__ import annotations
@@ -140,3 +149,87 @@ def test_a_seed_whose_bytes_moved_is_left_alone(old_project):
     runner.invoke(app, ["upgrade"])
 
     assert models.read_text() == moved
+
+
+# ---- Regressions: "recorded == on-disk" alone is not proof dkify wrote the bytes --------
+
+
+def test_a_missing_manifest_never_authorizes_two_upgrades_to_clobber_an_edit(old_project):
+    """Critical repro. `refresh.apply`'s SEEDED_PRESENT backfill (the "Backfill a row" branch)
+    records `sha256_file(path)` for any seeded file with no manifest entry — including an
+    edited one, since a missing/corrupt manifest looks exactly like a project that predates
+    manifests entirely. First upgrade: no entry, so the file is correctly left alone (and its
+    edited hash gets backfilled). Second upgrade: the backfilled hash now equals the on-disk
+    hash trivially, and without the allow-list check that used to be read as "untouched" —
+    clobbering the edit on the very next run.
+    """
+    prices = old_project / ".dk/prices.yaml"
+    mine = prices.read_text() + "\n# my custom price tweak\n"
+    prices.write_text(mine)
+    (old_project / ".dk" / "manifest.json").unlink()
+
+    first = runner.invoke(app, ["upgrade"])
+    assert first.exit_code == 0, first.output
+    assert prices.read_text() == mine
+
+    second = runner.invoke(app, ["upgrade"])
+    assert second.exit_code == 0, second.output
+    assert prices.read_text() == mine
+
+
+def test_init_force_keeping_an_edited_models_yaml_never_authorizes_a_later_upgrade_to_clobber_it(
+    old_project,
+):
+    """Critical repro. `init --force` only ever writes `.dk/models.yaml` when it is absent
+    (see `init._force_overwrite_surface`'s docstring), so an edited copy survives a re-init
+    untouched. `_record_initial_manifest` then hashes whatever IS on disk for every planned
+    file — the edit — and records it under `cls="seeded"` as if dkify had written it. Without
+    the allow-list check, a later `upgrade` sees recorded == on-disk and treats that as proof.
+    """
+    models = old_project / ".dk/models.yaml"
+    mine = models.read_text() + "\n  # my retuned alias\n"
+    models.write_text(mine)
+
+    reinit = runner.invoke(
+        app, ["init", "x", "--ai", "claude,goose", "--no-git", "--no-interactive", "--force"]
+    )
+    assert reinit.exit_code == 0, reinit.output
+    assert models.read_text() == mine  # init --force itself must not have touched it
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    assert models.read_text() == mine
+
+
+# ---- Regressions: an edited-and-skipped seed is reported, never suggested for deletion --
+
+
+def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
+    dist = old_project / ".dk/distributor.yaml"
+    mine = dist.read_text() + "\n# my routes\n"
+    dist.write_text(mine)
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    assert "kept your edited .dk/distributor.yaml" in result.output
+    assert "delete" not in result.output.lower()
+
+
+def test_upgrade_says_nothing_extra_for_a_seed_it_just_refreshed(old_project):
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    for rel in SEEDS:
+        assert f"kept your edited {rel}" not in result.output
+
+
+def test_upgrade_says_nothing_extra_once_the_seed_already_matches_the_template(old_project):
+    runner.invoke(app, ["upgrade"])  # refreshes everything once
+
+    result = runner.invoke(app, ["upgrade"])  # nothing left to say the second time
+
+    assert result.exit_code == 0, result.output
+    for rel in SEEDS:
+        assert f"kept your edited {rel}" not in result.output
