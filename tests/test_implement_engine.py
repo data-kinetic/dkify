@@ -2241,3 +2241,44 @@ def test_a_users_dirty_file_is_still_protected_across_a_retry(project):
     assert outcome.status == "failed"
     assert "NOTES.md" in outcome.detail
     assert ".dk/specs/001-x/runs.jsonl" not in outcome.detail
+
+
+# ---------- #233: which agent an interactive run is recorded against ----------
+
+def _set_agents(project, *agents):
+    import yaml
+    path = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["ai"] = list(agents)
+    path.write_text(yaml.safe_dump(data))
+
+
+def test_next_records_the_projects_only_agent_not_claude(project):
+    _set_agents(project, "codex")
+    result = runner.invoke(app, ["implement", "next", "--feature", "001-x"])
+    assert result.exit_code == 0, result.output
+    from dkify.pipeline.interactive import open_runs
+    assert open_runs(project, "001-x")[0]["agent"] == "codex"
+
+
+def test_next_refuses_to_guess_between_several_agents(project):
+    _set_agents(project, "claude", "codex")
+    result = runner.invoke(app, ["implement", "next", "--feature", "001-x"])
+    assert result.exit_code == 1
+    assert "Cannot tell which agent" in result.output
+    from dkify.pipeline.interactive import open_runs
+    assert open_runs(project, "001-x") == [], "nothing is opened on a refusal"
+
+
+def test_an_explicit_agent_wins_and_a_typo_is_refused(project):
+    _set_agents(project, "claude", "codex")
+    typo = runner.invoke(app, ["implement", "begin", "--task", "T001", "--feature", "001-x",
+                               "--agent", "codx"])
+    assert typo.exit_code == 1
+    assert "Unknown agent" in typo.output
+
+    ok = runner.invoke(app, ["implement", "begin", "--task", "T001", "--feature", "001-x",
+                             "--agent", "gemini"])
+    assert ok.exit_code == 0, ok.output
+    from dkify.pipeline.interactive import open_runs
+    assert open_runs(project, "001-x")[0]["agent"] == "gemini"

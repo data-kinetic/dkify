@@ -62,6 +62,38 @@ def _feature(root: Path, override: str | None) -> str:
     raise typer.Exit(1)
 
 
+def _interactive_agent(root: Path, override: str | None) -> str:
+    """Which agent an interactive run is recorded against (#233).
+
+    Interactive mode spawns nothing, so `--agent` is a LABEL — but the ledger, `advise` and
+    the leaderboard all read it. It used to default to `claude`, which recorded every codex,
+    cursor and gemini session as Claude. Resolved the way `_feature` is, and for the same
+    reason: an explicit value, then the one unambiguous answer, then a refusal — never a
+    silent guess. Each agent's rendered `/dk-implement` passes its own `--agent`, so the
+    refusal is reached only by a human typing the command, or by a surface rendered before
+    this change.
+    """
+    from dkify.agents import INTEGRATIONS
+    from dkify.config import read_config
+
+    if override:
+        if override not in INTEGRATIONS:
+            console.print(f"[red]Unknown agent {override!r}.[/red] "
+                          f"Known: {', '.join(sorted(INTEGRATIONS))}")
+            raise typer.Exit(1)
+        return override
+    configured = [a for a in (read_config(root).get("ai") or []) if a in INTEGRATIONS]
+    if len(configured) == 1:
+        return configured[0]
+    console.print(
+        "[red]Cannot tell which agent is running this task.[/red]\n"
+        f"  this project configures: {', '.join(configured) or 'none'}\n"
+        "  pass --agent <key>. If this came from /dk-implement, run `dkify upgrade` — the\n"
+        "  rendered command passes its own agent."
+    )
+    raise typer.Exit(1)
+
+
 def _warn_if_ungated(root: Path) -> None:
     if not load_gates(root):
         console.print(
@@ -341,7 +373,7 @@ def cmd_swarm(
 def cmd_begin(
     task: str = typer.Option(..., "--task", "-t", help="The task id to open."),
     feature: str = typer.Option(None, "--feature", "-f"),
-    agent: str = typer.Option("claude", "--agent"),
+    agent: str = typer.Option(None, "--agent", help="The agent doing the work. Defaults to the project's only configured agent."),
     parent_run_id: str = typer.Option(None, "--parent-run-id"),
 ) -> None:
     """Open a task for INTERACTIVE execution: snapshot the tree, then hand it to the caller.
@@ -353,6 +385,7 @@ def cmd_begin(
 
     root = _root()
     feature = _feature(root, feature)
+    agent = _interactive_agent(root, agent)
     try:
         opened = begin_task(root, feature=feature, task_id=task, agent=agent,
                             parent_run_id=parent_run_id)
@@ -480,7 +513,7 @@ def cmd_advise(
 def cmd_next(
     feature: str = typer.Option(None, "--feature", "-f"),
     stage: bool = typer.Option(True, "--stage/--all"),
-    agent: str = typer.Option("claude", "--agent"),
+    agent: str = typer.Option(None, "--agent", help="The agent doing the work. Defaults to the project's only configured agent."),
 ) -> None:
     """Open the NEXT pending task for interactive execution. No ids to look up.
 
@@ -493,6 +526,7 @@ def cmd_next(
 
     root = _root()
     name = _feature(root, feature)
+    agent = _interactive_agent(root, agent)
 
     already = open_runs(root, name)
     if already:

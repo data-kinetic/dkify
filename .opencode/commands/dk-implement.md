@@ -112,7 +112,7 @@ The only transport that works in an ARC pod, for a non-Claude agent, or unattend
 subprocess is the thing being removed, not the verification. Per task:
 
 ```bash
-dkify implement next        # opens the next pending task in the current stage
+dkify implement next --agent opencode        # opens the next pending task in the current stage
 #   ... write the code yourself, HERE, and leave it UNCOMMITTED ...
 dkify implement verify      # gates -> commit-on-green | rollback-on-red
 ```
