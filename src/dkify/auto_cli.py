@@ -208,15 +208,25 @@ def cmd_adopt(
     """Adopt the feature an interrupted specify left behind, so resume continues from it."""
     import getpass
     try:
-        adopted = adopt_feature(_root(), run_id, feature, reason=reason, actor=getpass.getuser())
+        result = adopt_feature(_root(), run_id, feature, reason=reason, actor=getpass.getuser())
     except PipelineError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
-    if not adopted:
+    if not result and not result.stopped_at:
         console.print("[dim]Nothing new to adopt; the run already records these phases.[/dim]")
         return
-    console.print(f"[green]adopted[/green] {', '.join(adopted)}")
-    console.print(f"  Next:  dkify auto resume {run_id} --agent <agent>", markup=False)
+    if result:
+        console.print(f"[green]adopted[/green] {', '.join(result)}")
+    if result.stopped_at:
+        # Never "nothing new" here: adoption stopped short of the end of the pipeline
+        # for a reason the operator needs to see, not because everything is recorded
+        # (#244 finding 2 and finding 5).
+        console.print(
+            f"stopped at {result.stopped_at}: {result.reason}; use dkify auto reconcile for that phase",
+            markup=False,
+        )
+    if result:
+        console.print(f"  Next:  dkify auto resume {run_id} --agent <agent>", markup=False)
 
 
 @auto_app.command("show")

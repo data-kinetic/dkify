@@ -26,7 +26,7 @@
 
 **Tech Stack:** Python ≥ 3.11, Typer + Rich CLI, SQLite-backed ledger (`dkify.store.runs`), pytest with `typer.testing.CliRunner`.
 
-**Spec:** `/private/tmp/claude-501/-Users-nicholas-Code/951a628d-f87b-43de-8809-64fe6175e391/scratchpad/2026-09-22-dkify-242-246-delivery-plan.md`, section "PR3 — #244 `dkify auto adopt`" and Risk 2; issue https://github.com/data-kinetic/dkify/issues/244, including its correction comment. The comment says resume already refuses to re-run specify (`auto.py:380-388`), so the only missing piece is a way to write the feature into the ledger.
+**Spec:** https://github.com/data-kinetic/dkify/issues/244, including its correction comment. The comment says resume already refuses to re-run specify (`auto.py:380-388`), so the only missing piece is a way to write the feature into the ledger.
 
 ## Global Constraints
 
