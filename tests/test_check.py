@@ -366,3 +366,60 @@ def test_check_fails_ruff_and_mypy_gates_even_when_the_tool_is_on_path(tmp_path,
     assert result.exit_code != 0, result.output
     assert "FAIL" in result.output
     assert "ruff" in result.output and "mypy" in result.output
+
+
+# ---------- final review D4 + M2: the gate-config branches ----------
+
+
+def _clean_project(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _git_init(tmp_path)
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
+    _fake_venv(tmp_path)
+
+
+def _summary_counts(output: str) -> tuple[int, int]:
+    line = next(l for l in output.splitlines() if "checks passed" in l)
+    passed, total = line.split()[0].split("/")
+    return int(passed), int(total)
+
+
+def test_check_fails_an_invalid_gates_yaml(tmp_path, monkeypatch):
+    """D4. Every dispatch refuses on an invalid `.dk/gates.yaml` (GateConfigError), so
+    `check` must not WARN and then say "all good": it is a FAIL, an issue, counted in the
+    total without a pass, and a non-zero exit."""
+    _clean_project(tmp_path, monkeypatch)
+    before = _summary_counts(runner.invoke(app, ["check"]).output)
+    (tmp_path / ".dk" / "gates.yaml").write_text(
+        "gates:\n  - {name: a, command: 'true'}\n  - {name: a, command: 'true'}\n"
+    )
+
+    result = runner.invoke(app, ["check"])
+
+    assert result.exit_code != 0, result.output
+    assert "FAIL" in result.output and "gates.yaml" in result.output
+    assert "all good" not in result.output
+    assert "Gate names must be unique" in result.output.split("Issues found:")[1]
+    passed, total = _summary_counts(result.output)
+    assert total == before[1]
+    assert passed == before[0] - 1
+
+
+def test_a_crashing_gate_preflight_fails_and_its_message_is_not_rich_markup(tmp_path, monkeypatch):
+    """M2. The `except Exception` branch: a broken `venv_findings` FAILs `check` (never
+    crashes it), and the exception text is printed literally, not parsed as Rich markup."""
+    _clean_project(tmp_path, monkeypatch)
+    import dkify.pipeline.gates as gates_mod
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("[bold]x[/bold] went wrong")
+
+    monkeypatch.setattr(gates_mod, "venv_findings", boom)
+
+    result = runner.invoke(app, ["check"])
+
+    assert result.exit_code != 0, result.output
+    assert "FAIL" in result.output
+    assert "gate preflight: [bold]x[/bold] went wrong" in result.output
+    issues = result.output.split("Issues found:")[1]
+    assert "[bold]x[/bold] went wrong" in issues

@@ -563,7 +563,10 @@ def check_command(
             if gates:
                 console.print("  [green]OK[/green]    gates resolve")
     except GateConfigError as exc:
-        console.print(f"  [yellow]WARN[/yellow]  .dk/gates.yaml: {escape(str(exc))}")
+        # FAIL, not WARN: every dispatch (implement, swarm, dkd) refuses on this file, so a
+        # `check` that warned and then said "all good" was reporting a project nothing can run.
+        issues.append(f".dk/gates.yaml invalid: {exc}")
+        console.print(f"  [red]FAIL[/red]   .dk/gates.yaml: {escape(str(exc))}")
     except Exception as exc:  # noqa: BLE001 — a broken preflight must FAIL loudly, never crash `check`
         issues.append(f"gate preflight: {exc}")
         console.print(f"  [red]FAIL[/red]   gate preflight: {escape(str(exc))}")
@@ -579,7 +582,8 @@ def check_command(
         console.print(f"[yellow]{checks_passed}/{checks_total} checks passed[/yellow]")
         console.print("\n[red]Issues found:[/red]")
         for issue in issues:
-            console.print(f"  - {issue}")
+            # Issues carry raw text (exception messages, paths); never let Rich parse it.
+            console.print(f"  - {escape(issue)}")
         console.print("\n[dim]Run 'dkify upgrade' to refresh generated files; "
                       "'dkify doctor' diagnoses the rest.[/dim]")
         raise typer.Exit(1)
