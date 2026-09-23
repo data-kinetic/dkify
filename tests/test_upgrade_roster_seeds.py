@@ -99,7 +99,7 @@ def test_an_edited_seed_is_never_clobbered(old_project):
 def test_upgrade_check_reports_the_pending_refresh_and_writes_nothing(old_project):
     before = {rel: (old_project / rel).read_bytes() for rel in SEEDS}
 
-    result = runner.invoke(app, ["upgrade", "--check"])
+    result = runner.invoke(app, ["upgrade", "--check", "-v"])
 
     assert result.exit_code != 0, result.output
     assert {rel: (old_project / rel).read_bytes() for rel in SEEDS} == before
@@ -205,6 +205,30 @@ def test_init_force_keeping_an_edited_models_yaml_never_authorizes_a_later_upgra
 # ---- Regressions: an edited-and-skipped seed is reported, never suggested for deletion --
 
 
+def _without_deprecated_paragraph(output: str) -> tuple[str, int]:
+    """(output minus every blank-line-separated paragraph opening `Deprecated:`, how many)."""
+    paragraphs = output.split("\n\n")
+    kept = [p for p in paragraphs if not p.lstrip().startswith("Deprecated:")]
+    return "\n\n".join(kept), len(paragraphs) - len(kept)
+
+
+def test_check_on_a_pristine_2_5_1_distributor_yaml_says_upgrade_replaces_it(old_project):
+    """The pristine 2.5.1 distributor.yaml still carries the retired `gates:` block, and it
+    is listed as `~` updated: a real upgrade replaces it with the template, block and all.
+    Telling the operator to move gates out and delete the block by hand is then wrong advice
+    for a file dkify is about to rewrite itself."""
+    dist = old_project / ".dk/distributor.yaml"
+    before = dist.read_bytes()
+
+    result = runner.invoke(app, ["upgrade", "--check", "-v"])
+
+    flat = " ".join(result.output.split())
+    assert "~ .dk/distributor.yaml" in flat, result.output
+    assert "delete the block" not in flat, result.output
+    assert "dkify upgrade will replace this file (dropping the block)" in flat.replace("`", "")
+    assert dist.read_bytes() == before
+
+
 def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
     dist = old_project / ".dk/distributor.yaml"
     mine = dist.read_text() + "\n# my routes\n"
@@ -217,7 +241,14 @@ def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
     # whose hash was never captured), so it must never claim "edited" outright.
     assert "kept your .dk/distributor.yaml; dkify ships an updated one" in result.output
     assert "kept your edited" not in result.output
-    assert "delete" not in result.output.lower()
+    # The whole output, minus exactly one paragraph: the 2.5.1 fixture's distributor.yaml
+    # still carries the pre-DK-OS-PR-4 `gates:` block, so `upgrade` ALSO prints its own,
+    # unrelated "Deprecated: ... delete the block" warning (DK-OS PR 4 task 4) — a real,
+    # separate message about a retired config block, not the seed-reporting regression this
+    # guard is about. Anything else suggesting a deletion is.
+    rest, deprecated = _without_deprecated_paragraph(result.output)
+    assert deprecated == 1, result.output
+    assert "delete" not in rest.lower(), rest
     # Points at the INSTALLED template path (resolved via the templates dir this run used),
     # not a repo-relative guess that would be wrong for a wheel install.
     assert "compare with" in result.output

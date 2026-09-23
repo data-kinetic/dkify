@@ -543,6 +543,7 @@ def run_upgrade(
             vendor_tree,
             vendored_divergence_message,
             vendored_orphans,
+            vendored_retired,
         )
 
         from dkify.packs import _tree_differs
@@ -562,7 +563,11 @@ def run_upgrade(
                     raise VendoredTreeDivergence(
                         vendored_divergence_message(tree, project_root, orphans)
                     )
-                changed = not existed or _tree_differs(src, dst)
+                changed = (
+                    not existed
+                    or _tree_differs(src, dst)
+                    or bool(vendored_retired(tree, project_root, templates_dir))
+                )
             else:
                 changed = vendor_tree(tree, project_root, templates_dir)
         except VendoredTreeDivergence as e:
@@ -1007,6 +1012,46 @@ def run_upgrade(
 
     for reason in blocked:
         console.print(f"\n[yellow]Blocked:[/yellow] {reason}")
+
+    # DK-OS PR 4: `.dk/gates.yaml` is the one gate definition. distributor.yaml is the
+    # project's own file (SEEDED), so a leftover `gates:` block is reported, never rewritten,
+    # on --check as well — and does not change --check's exit code: it is inert, not drift.
+    from dkify.distributor import LEGACY_GATES_WARNING, has_legacy_gates
+
+    if has_legacy_gates(project_root):
+        # Under --check a pristine distributor.yaml is listed as `~` updated: the real upgrade
+        # replaces it with the template, block and all. "Move any gate ... delete the block"
+        # would be wrong advice for a file dkify is about to rewrite itself.
+        if check_only and any(o.artifact.rel == ".dk/distributor.yaml" for o in updated):
+            console.print(
+                "\n[yellow]Deprecated:[/yellow] .dk/distributor.yaml `gates:` is deprecated "
+                "and ignored — `dkify upgrade` will replace this file (dropping the block).",
+                highlight=False,
+            )
+        else:
+            console.print(
+                f"\n[yellow]Deprecated:[/yellow] {LEGACY_GATES_WARNING}", highlight=False
+            )
+
+    # M4: gates need a venv that is absent — a one-line hint, printed on `--check` as well
+    # as a real upgrade (it only reads). Bookkeeping-style: never worth failing the upgrade
+    # over, so any exception here (including an invalid gates.yaml) is swallowed and the
+    # hint is simply not shown.
+    try:
+        import os
+
+        from dkify.pipeline import gates as gates_mod
+
+        gate_specs = gates_mod.load_gates(project_root)
+        if gates_mod.venv_findings(gate_specs, project_root):
+            venv_path = gates_mod.gate_venv_dir(project_root, os.environ) if os.environ.get("DK_VENV") else ".dk/.venv"
+            console.print(
+                f"\n[yellow]gates need {venv_path}, which is missing or incomplete[/yellow] — "
+                f"run `{gates_mod.SETUP_RUNTIME_REMEDY}`",
+                highlight=False,
+            )
+    except Exception:
+        pass
 
     if backup_dir is not None and backup_dir.exists():
         console.print(f"\n[dim]Overwritten files backed up to {backup_dir.relative_to(project_root)}/[/dim]")

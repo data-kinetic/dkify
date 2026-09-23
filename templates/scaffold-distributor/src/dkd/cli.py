@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import replace
 from datetime import UTC
 from pathlib import Path
 from typing import Annotated
@@ -355,6 +356,21 @@ def cmd_run(
     repo_root = _repo_root()
     config = _load_config_and_env(repo_root)
 
+    if model_override:
+        # Validated once, before anything runs — including the `--plan-first` planner, which
+        # is a premium call: an unknown alias is a usage error, not a failure to discover
+        # after the planner or the first task of a wave has already spent money.
+        try:
+            config.registry.get(model_override)
+        except RegistryError as exc:
+            console.print(f"[red]error:[/red] --model: {_escape_markup(str(exc))}")
+            raise typer.Exit(2) from exc
+        if plan_first:
+            console.print(
+                "[yellow]warning:[/yellow] --model overrides the planner's per-task model "
+                f"recommendations; every task runs on {_escape_markup(model_override)}."
+            )
+
     if not allow_dirty and not working_tree_clean(repo_root):
         console.print(
             "[red]error:[/red] working tree has uncommitted changes. "
@@ -381,10 +397,13 @@ def cmd_run(
         )
     tasks = load_tasks_md(tasks_path, feature=resolved_feature)
     if classifications:
-        from dataclasses import replace
         recommendations = {c.task_id: c.proposed_alias for c in classifications}
         tasks = [replace(t, model_recommendation=recommendations.get(t.task_id, t.model_recommendation))
                  for t in tasks]
+
+    if model_override:
+        # Every task, not only the single-task path: a feature walk used to drop it silently.
+        tasks = [_replace_marker(t, model_override) for t in tasks]
 
     if task_id is None:
         if not feature:
@@ -410,8 +429,6 @@ def cmd_run(
         console.print(f"[red]error:[/red] task {task_id!r} not found in {tasks_path}.")
         raise typer.Exit(2)
     task = matches[0]
-    if model_override:
-        task = _replace_marker(task, model_override)
 
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(
@@ -427,19 +444,25 @@ def cmd_run(
         return
 
     runs_dir = repo_root / ".dk" / "telemetry" / "runs"
+    from dkify.pipeline.gates import GateConfigError
+
     from dkd.escalation import run_with_escalation
 
-    esc = run_with_escalation(
-        task=task,
-        config=config,
-        repo_root=repo_root,
-        runs_dir=runs_dir,
-        feature=resolved_feature,
-        allow_self_review=allow_self_review,
-        do_commit=not no_commit,
-        principles_path=repo_root / ".dk" / "memory" / "principles.md",
-        budget=budget,
-    )
+    try:
+        esc = run_with_escalation(
+            task=task,
+            config=config,
+            repo_root=repo_root,
+            runs_dir=runs_dir,
+            feature=resolved_feature,
+            allow_self_review=allow_self_review,
+            do_commit=not no_commit,
+            principles_path=repo_root / ".dk" / "memory" / "principles.md",
+            budget=budget,
+        )
+    except GateConfigError as exc:
+        console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+        raise typer.Exit(2) from exc
     n_attempts = len(esc.attempts)
     if esc.final.outcome == "done":
         suffix = f" (after {n_attempts} attempts)" if n_attempts > 1 else ""
@@ -562,17 +585,30 @@ def _run_one_inplace(
     budget=None,
 ) -> ExecuteResult:
     from dkd.escalation import run_with_escalation
-    esc = run_with_escalation(
-        task=task,
-        config=config,
-        repo_root=repo_root,
-        runs_dir=runs_dir,
-        feature=feature,
-        allow_self_review=allow_self_review,
-        do_commit=not no_commit,
-        principles_path=principles,
-        budget=budget,
-    )
+    # Lazy AND import-error-tolerant: `run_with_escalation` is `dkd.escalation`'s own
+    # module attribute, easily monkeypatched in a test that never touches dkify (see
+    # test_escalation_moves_up.py) — this must not turn "dkify isn't installed" into a
+    # hard failure for a caller who was never going to need it either.
+    try:
+        from dkify.pipeline.gates import GateConfigError
+    except ImportError:
+        GateConfigError = ()  # type: ignore[assignment]  # matches nothing; see above
+
+    try:
+        esc = run_with_escalation(
+            task=task,
+            config=config,
+            repo_root=repo_root,
+            runs_dir=runs_dir,
+            feature=feature,
+            allow_self_review=allow_self_review,
+            do_commit=not no_commit,
+            principles_path=principles,
+            budget=budget,
+        )
+    except GateConfigError as exc:
+        console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+        raise typer.Exit(2) from exc
     res = esc.final
     sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
     console.print(f"  {sigil} {task.task_id} {res.outcome}  {res.commit_sha or ''}")
@@ -642,11 +678,24 @@ def _run_wave_parallel(
             preserve_rejected(repo_root, wt, run_id)
             raise
 
+    # Same import-error tolerance as `_run_one_inplace`: `_per_task` calls
+    # `dkd.escalation.run_with_escalation`, which a test can monkeypatch away from dkify
+    # entirely (see test_escalation_moves_up.py) — importing dkify here unconditionally
+    # would demand it of a caller who was never going to reach real execution.
+    try:
+        from dkify.pipeline.gates import GateConfigError
+    except ImportError:
+        GateConfigError = ()  # type: ignore[assignment]  # matches nothing; see above
+
     results: list[ExecuteResult] = []
     with ThreadPoolExecutor(max_workers=len(wave.tasks)) as ex:
         futs = {ex.submit(_per_task, t): t for t in wave.tasks}
         for fut in as_completed(futs):
-            res = fut.result()
+            try:
+                res = fut.result()
+            except GateConfigError as exc:
+                console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+                raise typer.Exit(2) from exc
             sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
             console.print(
                 f"  {sigil} {res.run.task_id} {res.outcome} (worktree)  "
@@ -657,19 +706,10 @@ def _run_wave_parallel(
 
 
 def _replace_marker(task: Task, alias: str) -> Task:
-    return Task(
-        task_id=task.task_id,
-        feature=task.feature,
-        kind=task.kind,
-        phase_label=task.phase_label,
-        parallelizable=task.parallelizable,
-        description=task.description,
-        file_paths=task.file_paths,
-        story_label=task.story_label,
-        model_marker=alias,
-        reviewer_marker=task.reviewer_marker,
-        done=task.done,
-    )
+    """Return a copy of `task` with `model_marker=alias`. `replace`, not a hand-listed
+    `Task(...)` rebuild, so fields added to Task later (model_recommendation, kind_source)
+    survive the copy — see `dkd.escalation._replace_marker`, the same fix for the same bug."""
+    return replace(task, model_marker=alias)
 
 
 @app.command("allocate")

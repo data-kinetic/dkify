@@ -69,7 +69,15 @@ def _bootstrap(client: Client, operation: dict, state: dict) -> dict:
     if actual_remote != remote:
         raise ControlPlaneError("Retained checkout remote differs from the provisioned repository")
     if not (destination / ".dk/config.yaml").exists():
-        init = [sys.executable, "-m", "dkify", "init", state["name"], "--profile", state["install_profile"], "--no-git"]
+        # --no-runtime: this is unattended control-plane provisioning — clone, init, commit,
+        # push — and `.dk/.venv` is gitignored, so building it here buys the pushed repo
+        # nothing while adding a pip install (network, minutes) to every provision. The
+        # operator builds it locally with `bash .dk/scripts/bash/setup-runtime.sh` (or
+        # `dkify check` will say so) once they actually work in the checkout.
+        init = [
+            sys.executable, "-m", "dkify", "init", state["name"],
+            "--profile", state["install_profile"], "--no-git", "--no-runtime",
+        ]
         if state["agents"]:
             init += ["--ai", ",".join(state["agents"])]
         subprocess.run(init, cwd=destination, check=True)

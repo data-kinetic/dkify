@@ -1,4 +1,4 @@
-# Distributor registry, routes, policy, and gates.
+# Distributor registry, routes, policy, and escalation.
 #
 # Conventions
 # -----------
@@ -106,20 +106,8 @@ policy:
     max_attempts: 3
     backoff: exponential
 
-gates:
-  # Gates run from repo_root. Override per project as needed.
-  - name: ruff
-    command: "ruff check ."
-    must_exit: 0
-    timeout_s: 60
-  - name: mypy
-    command: "mypy --strict src/"
-    must_exit: 0
-    timeout_s: 120
-  - name: pytest
-    command: "pytest -x -q"
-    must_exit: 0
-    timeout_s: 180
+# Gates are NOT configured here. `.dk/gates.yaml` is the one definition, run by dkd,
+# `dkify implement` and swarm alike. A `gates:` block in this file is ignored, with a warning.
 
 sandbox:
   denylist_patterns:

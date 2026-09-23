@@ -277,6 +277,9 @@ GITIGNORE_ENTRIES: list[str] = [
     "# .gitignore containing `*` inside it, but `virtualenv` and older Pythons do not, and",
     "# a few hundred MB of site-packages would then be staged by the next `git add -A`.",
     ".dk/.venv/",
+    "# setup-runtime.sh installs the project editable into that venv; setuptools then drops",
+    "# <pkg>.egg-info/ in the tree, and an untracked one makes `dkify implement` refuse to start.",
+    "*.egg-info/",
     ".dk/runtime-base/**/__pycache__/",
     ".dk/runtime-base/**/.venv/",
     "\n# DK - packs, nested layout (.dk/packs/<slug>/)",
@@ -651,6 +654,13 @@ def init_command(
         help="Install .github/workflows/ci.yml (runs `make test` + a secret scan). Default: on when the build system was installed and no workflow exists.",
     ),
     interactive: bool = typer.Option(None, "--interactive/--no-interactive", help="Prompt for mesh/distributor/pack settings (defaults to auto: TTY=yes, non-TTY=no)"),
+    runtime: bool = typer.Option(
+        None,
+        "--runtime/--no-runtime",
+        help="Build .dk/.venv, the interpreter the shipped gates resolve their tools through "
+             "(runs .dk/scripts/bash/setup-runtime.sh; needs the network). Default: on, "
+             "unless DKIFY_SKIP_RUNTIME_SETUP is set. A failed build is reported, never fatal.",
+    ),
     profile: str = typer.Option(
         commands.DEFAULT_PROFILE,
         "--profile",
@@ -1245,6 +1255,17 @@ def init_command(
     # withholding one from a git directory is a credential leak.
     ensure_gitignore(project_root)
 
+    # Step 6c: the gate interpreter. LAST, deliberately: setup-runtime.sh installs the pack
+    # runtimes and the vendored distributor written above, and `.dk/.venv/` must already be
+    # in .gitignore before it exists. Never fatal — see `runtime_setup`.
+    from dkify.scaffold import runtime_setup
+
+    if runtime_setup.runtime_wanted(runtime):
+        console.print("[dim]Building the runtime venv (.dk/.venv)...[/dim]")
+        runtime_result = runtime_setup.build_runtime(project_root)
+    else:
+        runtime_result = runtime_setup.RuntimeSetup("skipped", "--no-runtime")
+
     # Summary
     console.print()
     table = Table(title="DK Project Initialized", show_lines=False)
@@ -1260,7 +1281,9 @@ def init_command(
     table.add_row("Distributor", distributor)
     table.add_row("Plane", "on" if plane else "off (dormant)")
     table.add_row("Packs", ", ".join(selected_packs) if selected_packs else "(none)")
+    table.add_row("Runtime", runtime_setup.RUNTIME_ROW[runtime_result.status])
     console.print(table)
+    runtime_setup.report(runtime_result, console)
 
     # Only when a pack actually declares a service. The unconditional version told someone who
     # installed cf and pitch — neither of which touches Postgres — to start Docker and

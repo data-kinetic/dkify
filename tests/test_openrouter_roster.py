@@ -137,6 +137,10 @@ def test_the_shipped_config_loads_in_the_vendored_runtime(project):
         sys.path.pop(0)
     assert cfg.routes.planner is None
     assert not hasattr(cfg.routes, "by_phase_label")
+    # DK-OS PR 4 task 4: the shipped template no longer carries a `gates:` block
+    # (.dk/gates.yaml is the one gate definition, run by dkd through the engine), so a
+    # fresh scaffold's config loads with no warnings at all. Pins that "no warning on a
+    # fresh scaffold" stays true.
     assert cfg.load_warnings == ()
 
 

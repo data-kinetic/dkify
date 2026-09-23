@@ -43,7 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -172,6 +172,29 @@ def _read_distributor_yaml(project_root: Optional[Path] = None) -> dict:
     if not path.exists():
         return {}
     return yaml.safe_load(path.read_text()) or {}
+
+
+#: DK-OS PR 4 retired distributor.yaml `gates:`. dkd prints the same sentence
+#: (`dkd.config.DEPRECATED_KEYS["gates"]`) whenever it loads a config that still has one.
+LEGACY_GATES_WARNING = (
+    ".dk/distributor.yaml `gates:` is deprecated and ignored — dkd runs the gates in "
+    ".dk/gates.yaml. Move any gate you still need there, then delete the block."
+)
+
+
+def has_legacy_gates(project_root: Optional[Path] = None) -> bool:
+    """Does this project's distributor.yaml still carry the retired `gates:` block?
+
+    False for a missing or unparseable file: this only decides whether to print a warning,
+    and a broken distributor.yaml is `dkify distributor check`'s finding, not this one's.
+    Truthiness, not membership — an empty `gates: []` (like a fresh scaffold under
+    `dkd`'s own config loader) stays silent rather than warning about nothing.
+    """
+    try:
+        data = _read_distributor_yaml(project_root)
+    except (OSError, yaml.YAMLError):
+        return False
+    return bool(isinstance(data, dict) and data.get("gates"))
 
 
 def configured_providers(project_root: Optional[Path] = None) -> list[str]:
@@ -717,12 +740,20 @@ def estimate_run(
     feature: Optional[str] = None,
     tasks_file: Optional[Path] = None,
     assumption: Optional[TokenAssumption] = None,
+    model: Optional[str] = None,
 ) -> RunEstimate:
     """Price a `tasks.md` row by row through the real router and the real price table.
 
     Skips rows already marked done, exactly as `dkd.agent.scheduler.plan_waves` does — the
     estimate must describe the run you would actually get, not the one you would have got had
     you started from scratch.
+
+    `model`, when given, prices the FORCED plan `dkd run --model` would actually produce:
+    every task's alias is overridden, including one carrying an explicit `[model:...]`
+    marker — the same override `dkd.cli._replace_marker` applies before routing, done here
+    without importing `dkd.cli` (which pulls in typer/openai; `_vendored_dkd` is stdlib +
+    pyyaml only, deliberately, so `--estimate` needs no venv). An unknown alias is reported
+    the same way every other estimate-breaking config problem is, via `EstimateUnavailable`.
     """
     assumption = assumption or TokenAssumption()
     dkd = _vendored_dkd(project_root)
@@ -736,11 +767,19 @@ def estimate_run(
     except (dkd.registry.RegistryError, yaml.YAMLError) as e:
         raise EstimateUnavailable(f"{block['config_path']}: {e}") from e
 
+    if model:
+        try:
+            config.registry.get(model)
+        except dkd.registry.RegistryError as e:
+            raise EstimateUnavailable(f"--model: {e}") from e
+
     tasks_path, resolved_feature = _resolve_tasks_file(project_root, feature, tasks_file)
     try:
         tasks = dkd.tasks.load_tasks_md(tasks_path, feature=resolved_feature)
     except dkd.tasks.TasksParseError as e:
         raise EstimateUnavailable(f"{tasks_path}: {e}") from e
+    if model:
+        tasks = [replace(t, model_marker=model) for t in tasks]
 
     prices_file = prices_path(project_root)
     prices = dkd.report.load_prices(prices_file) if prices_file else {}
@@ -1128,6 +1167,26 @@ def cmd_run(
     plan_first: bool = typer.Option(
         False, "--plan-first", help="Premium planner assigns [model:] then workers run."
     ),
+    parallel: Optional[int] = typer.Option(
+        None,
+        "--parallel",
+        min=1,
+        help="Max tasks in flight per wave with --feature (capped by policy.max_parallel).",
+    ),
+    model: Optional[str] = typer.Option(
+        None, "--model", help="Run with this model alias instead of the routed one."
+    ),
+    no_commit: bool = typer.Option(
+        False, "--no-commit", help="Leave green work uncommitted in the tree."
+    ),
+    allow_dirty: bool = typer.Option(
+        False, "--allow-dirty", help="Run even when the working tree has uncommitted changes."
+    ),
+    allow_self_review: bool = typer.Option(
+        False,
+        "--allow-self-review",
+        help="Let a reviewer share the implementer's model family.",
+    ),
     bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
 ):
     """Dispatch a task or feature through the router."""
@@ -1136,11 +1195,20 @@ def cmd_run(
         # Handled entirely in-process: no venv, no network, no spend. `--task` is ignored on
         # purpose — pricing a single row is `route`'s job, and silently pricing the whole
         # feature when someone asked for one task would be the wrong number.
+        #
+        # M6: `--parallel` and `--model` used to be silently dropped here. `--parallel`
+        # cannot change what a run costs (it changes wall-clock, not spend), so it is
+        # accepted and noted rather than rejected. `--model` DOES change the price, and
+        # `estimate_run` can price the forced plan, so it is passed through rather than
+        # ignored or refused.
+        if parallel is not None:
+            console.print("[dim]--parallel does not affect the estimate[/dim]")
         try:
             result = estimate_run(
                 project_root,
                 feature=feature,
                 tasks_file=tasks_file,
+                model=model,
                 assumption=TokenAssumption(
                     prompt=prompt_tokens,
                     completion=completion_tokens,
@@ -1168,6 +1236,16 @@ def cmd_run(
         args.append("--dry-run")
     if plan_first:
         args.append("--plan-first")
+    if parallel is not None:
+        args.extend(["--parallel", str(parallel)])
+    if model:
+        args.extend(["--model", model])
+    if no_commit:
+        args.append("--no-commit")
+    if allow_dirty:
+        args.append("--allow-dirty")
+    if allow_self_review:
+        args.append("--allow-self-review")
     raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
 
 

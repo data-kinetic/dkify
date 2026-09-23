@@ -1,4 +1,8 @@
-"""Loader for `.dk/distributor.yaml` + commit-policy + gates + sandbox."""
+"""Loader for `.dk/distributor.yaml` + commit-policy + sandbox.
+
+Gates are NOT here. They live in `.dk/gates.yaml` and are loaded by the engine
+(`dkify.pipeline.gates.load_gates`) for every runner, dkd included.
+"""
 
 from __future__ import annotations
 
@@ -11,11 +15,11 @@ import yaml
 from dkd.registry import Registry, RegistryError
 
 __all__ = [
+    "DEPRECATED_KEYS",
     "Allocator",
     "AllocatorRule",
     "CommitIdentity",
     "DistributorConfig",
-    "GateSpec",
     "Policy",
     "RetryPolicy",
     "Routes",
@@ -23,13 +27,15 @@ __all__ = [
     "Sandbox",
 ]
 
-
-@dataclass(frozen=True)
-class GateSpec:
-    name: str
-    command: str
-    must_exit: int = 0
-    timeout_s: int = 120
+#: Top-level keys an older distributor.yaml may still carry. Never parsed; always reported
+#: as a `load_warnings` entry, so a project is told its block does nothing instead of
+#: believing it gates anything.
+DEPRECATED_KEYS: dict[str, str] = {
+    "gates": (
+        ".dk/distributor.yaml `gates:` is deprecated and ignored — dkd runs the gates in "
+        ".dk/gates.yaml. Move any gate you still need there, then delete the block."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -117,7 +123,6 @@ class DistributorConfig:
     registry: Registry
     routes: Routes
     policy: Policy
-    gates: tuple[GateSpec, ...]
     sandbox: Sandbox
     allocator: Allocator = Allocator()
     routing: Routing = Routing()
@@ -142,7 +147,9 @@ class DistributorConfig:
             raise RegistryError("routes.default is required")
         default_alias = str(routes_raw["default"])
         registry.get(default_alias)  # validate exists
-        warnings: list[str] = []
+        # `raw.get(key)`, not `key in raw`: an explicit empty block (`gates: []`) was already
+        # a no-op under the old parser, and warning about it would be noise, not signal.
+        warnings: list[str] = [msg for key, msg in DEPRECATED_KEYS.items() if raw.get(key)]
         routes = Routes(
             default=default_alias,
             by_task_kind={k: str(v) for k, v in (routes_raw.get("by_task_kind") or {}).items()},
@@ -214,17 +221,6 @@ class DistributorConfig:
             stuck_loop_streak_threshold=max(
                 1, int(policy_raw.get("stuck_loop_streak_threshold", 3))
             ),
-        )
-
-        gates_raw = raw.get("gates") or []
-        gates = tuple(
-            GateSpec(
-                name=str(g["name"]),
-                command=str(g["command"]),
-                must_exit=int(g.get("must_exit", 0)),
-                timeout_s=int(g.get("timeout_s", 120)),
-            )
-            for g in gates_raw
         )
 
         sandbox_raw = raw.get("sandbox") or {}
@@ -311,7 +307,6 @@ class DistributorConfig:
             registry=registry,
             routes=routes,
             policy=policy,
-            gates=gates,
             sandbox=sandbox,
             allocator=allocator,
             routing=routing,

@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify import distributor as dist
+from tests.conftest import make_fake_venv
 from dkify.distributor import (
     DEFAULT_DISTRIBUTOR_BLOCK,
     PRICES_STALE_AFTER_DAYS,
@@ -452,6 +453,11 @@ def test_check_warns_when_distributor_on_but_yaml_missing(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
     # Delete distributor.yaml to simulate corruption
     (tmp_path / ".dk" / "distributor.yaml").unlink()
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so this stays a test of the distributor section, not of the unrelated
+    # venv finding.
+    make_fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0  # non-fatal
     assert "distributor.yaml missing" in result.output or "WARN" in result.output
@@ -460,6 +466,7 @@ def test_check_warns_when_distributor_on_but_yaml_missing(tmp_path, monkeypatch)
 def test_check_quiet_when_distributor_off(tmp_path, monkeypatch):
     _init_with_distributor_off(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
+    make_fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0
     # No distributor warnings should appear
@@ -884,6 +891,70 @@ def test_estimate_records_an_unknown_marker_as_a_row_error_instead_of_dying(tmp_
     assert "no-such-model" in (est.rows[1].error or "")
 
 
+# ---------- M6: --estimate with --parallel / --model ----------
+
+
+def test_estimate_with_parallel_notes_it_is_ignored_and_still_prices(tmp_path, monkeypatch):
+    """`--parallel` cannot change what a run costs; it must not be silently dropped either —
+    an operator who typed it should be told it did nothing, not left to wonder."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--estimate", "--parallel", "4"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "--parallel does not affect the estimate" in result.output
+    assert "budget_usd_per_run" in result.output  # the estimate still ran
+
+
+def test_estimate_with_model_forces_every_row_onto_that_alias(tmp_path, monkeypatch):
+    """dkd's own `run --model` overrides every task's routed/marked alias by replacing its
+    `model_marker` before resolution (`_replace_marker`). The estimate path can do exactly
+    the same thing before calling the router, so `--model` prices the forced plan rather
+    than being dropped."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+
+    est = estimate_run(tmp_path, feature="001-demo", model="docs")
+
+    assert [r.task_id for r in est.rows] == ["T002", "T003", "T004"]
+    # T004 carried an explicit [model:opus] marker; --model overrides it too, same as `dkd run`.
+    assert [r.impl_alias for r in est.rows] == ["docs", "docs", "docs"]
+    assert est.unpriced_aliases == ()
+
+
+def test_estimate_with_model_forwards_through_the_cli(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--estimate", "--model", "docs"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "docs" in result.output
+
+
+def test_estimate_with_an_unknown_model_alias_fails_instead_of_pricing_the_wrong_plan(
+    tmp_path, monkeypatch
+):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        app,
+        ["distributor", "run", "--feature", "001-demo", "--estimate", "--model", "no-such-model"],
+    )
+
+    assert result.exit_code != 0
+    assert "no-such-model" in result.output
+
+
 def test_estimate_compares_the_total_against_the_configured_budget(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
     _with_tasks(tmp_path)
@@ -1100,6 +1171,11 @@ def test_a_key_the_process_holds_empty_is_missing_even_if_env_local_has_it(tmp_p
 
 def test_status_and_check_count_env_local_and_never_print_the_value(tmp_path, monkeypatch):
     _only_openrouter_in_env_local(tmp_path, monkeypatch)
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so `project_check` below stays 0 and this test stays about env-var
+    # handling.
+    make_fake_venv(tmp_path)
     status = runner.invoke(app, ["distributor", "status"])
     brief = runner.invoke(app, ["distributor", "status", "--brief"])
     check = runner.invoke(app, ["distributor", "check"])
@@ -1124,3 +1200,197 @@ def test_no_env_local_falls_back_to_the_process_environment(tmp_path, monkeypatc
     # `missing_env_vars` ever checks here.
     monkeypatch.delenv("OPENROUTER_API_KEY")
     assert missing_env_vars(tmp_path) == ["OPENROUTER_API_KEY"]
+
+
+# ---------- run: every dkd flag reaches dkd ----------
+#
+# `dkify distributor run` is a wrapper, and until DK-OS PR 4 it forwarded four of dkd's nine
+# run options. `--parallel` was one of the five it dropped, so every feature walk ran one task
+# at a time however wide its waves were, and nothing said so.
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--parallel", "2"],
+        ["--model", "sonnet"],
+        ["--no-commit"],
+        ["--allow-dirty"],
+        ["--allow-self-review"],
+    ],
+)
+def test_run_forwards_each_dkd_run_flag(tmp_path, monkeypatch, flags):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", *flags, "--bootstrap"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert fake.calls[-1][1:] == ["run", "--feature", "001-demo", *flags]
+
+
+def test_run_forwards_every_flag_together_in_one_stable_order(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(
+        app,
+        [
+            "distributor", "run", "--task", "T001", "--feature", "001-demo",
+            "--allow-self-review", "--allow-dirty", "--no-commit", "--model", "sonnet",
+            "--parallel", "3", "--plan-first", "--dry-run", "--bootstrap",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert fake.calls[-1][1:] == [
+        "run", "T001", "--feature", "001-demo", "--dry-run", "--plan-first",
+        "--parallel", "3", "--model", "sonnet", "--no-commit", "--allow-dirty",
+        "--allow-self-review",
+    ]
+
+
+def test_run_without_parallel_leaves_dkd_on_its_own_default(tmp_path, monkeypatch):
+    """No `--parallel` means dkd decides, not a wrapper-side `--parallel 1` pinned in."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--bootstrap"])
+
+    assert result.exit_code == 0, result.output
+    assert fake.calls[-1][1:] == ["run", "--feature", "001-demo"]
+
+
+def test_parallel_below_one_is_refused_before_dkd_is_called(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    fake = _fake_subprocess(monkeypatch)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--parallel", "0", "--bootstrap"]
+    )
+
+    assert result.exit_code == 2
+    assert fake.calls == []
+
+
+def test_the_wrapper_declares_every_option_dkd_run_declares(monkeypatch):
+    """The drift guard. A flag added to `dkd run` and not to the wrapper fails here, by name,
+    instead of being dropped silently the way `--parallel` was."""
+    import typer.main
+
+    pytest.importorskip(
+        "openai", reason='requires `pip install -e "templates/scaffold-distributor[dev]"`'
+    )
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "templates" / "scaffold-distributor" / "src")
+    )
+    from dkd.cli import app as dkd_app
+
+    def options(command) -> set[str]:
+        return {o for p in command.params if p.param_type_name == "option" for o in p.opts}
+
+    dkd_run = typer.main.get_command(dkd_app).commands["run"]
+    wrapper_run = typer.main.get_command(dist.distributor_app).commands["run"]
+
+    missing = options(dkd_run) - options(wrapper_run)
+    assert not missing, f"`dkify distributor run` does not accept {sorted(missing)}"
+
+
+# ---------- one gate definition: distributor.yaml `gates:` is retired ----------
+
+#: The block every distributor.yaml scaffolded before DK-OS PR 4 carried, verbatim.
+_LEGACY_GATES_BLOCK = """
+
+gates:
+  # Gates run from repo_root. Override per project as needed.
+  - name: ruff
+    command: "ruff check ."
+    must_exit: 0
+    timeout_s: 60
+  - name: mypy
+    command: "mypy --strict src/"
+    must_exit: 0
+    timeout_s: 120
+  - name: pytest
+    command: "pytest -x -q"
+    must_exit: 0
+    timeout_s: 180
+"""
+
+
+def test_the_scaffolded_distributor_yaml_carries_no_gates_block(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
+    assert "gates" not in data, "gates live in .dk/gates.yaml; distributor.yaml must not define a second list"
+    assert (tmp_path / ".dk" / "gates.yaml").is_file()
+
+
+def test_upgrading_a_pre_change_project_warns_its_distributor_gates_are_ignored(tmp_path, monkeypatch):
+    """A project scaffolded before the change still has the old block. Upgrade says so, and
+    leaves both files alone — distributor.yaml and gates.yaml are the project's own (SEEDED)."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text(dist_yaml.read_text() + _LEGACY_GATES_BLOCK)
+    before_dist = dist_yaml.read_text()
+    before_gates = (tmp_path / ".dk" / "gates.yaml").read_text()
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    for fragment in ("Deprecated", "distributor.yaml", "gates:", "ignored", ".dk/gates.yaml"):
+        assert fragment in result.output, fragment
+    assert dist_yaml.read_text() == before_dist
+    assert (tmp_path / ".dk" / "gates.yaml").read_text() == before_gates
+
+
+def test_upgrade_check_reports_legacy_distributor_gates_without_writing(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text(dist_yaml.read_text() + _LEGACY_GATES_BLOCK)
+    before = dist_yaml.read_text()
+
+    result = runner.invoke(app, ["upgrade", "--check"])
+
+    assert "Deprecated" in result.output and "ignored" in result.output
+    assert dist_yaml.read_text() == before
+
+
+def test_upgrade_says_nothing_about_gates_on_a_current_project(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+
+    result = runner.invoke(app, ["upgrade"])
+
+    assert result.exit_code == 0, result.output
+    assert "Deprecated" not in result.output
+
+
+def test_legacy_gates_detection_tolerates_a_missing_or_unparseable_distributor_yaml(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text("gates: [unclosed\n")
+    assert dist.has_legacy_gates(tmp_path) is False
+    dist_yaml.unlink()
+    assert dist.has_legacy_gates(tmp_path) is False
+
+
+def test_legacy_gates_detection_is_silent_on_an_empty_gates_list(tmp_path, monkeypatch):
+    """Controller ruling (Task 3 review, folded into Task 4): truthiness, not membership —
+    `gates: []` must stay silent, matching dkd's own `DEPRECATED_KEYS["gates"]` check, which
+    only fires on a *populated* block. `"gates" in data` would warn on an empty list too."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text(dist_yaml.read_text() + "\ngates: []\n")
+    assert dist.has_legacy_gates(tmp_path) is False
+
+
+def test_legacy_gates_detection_fires_on_a_populated_gates_block(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    dist_yaml = tmp_path / ".dk" / "distributor.yaml"
+    dist_yaml.write_text(dist_yaml.read_text() + _LEGACY_GATES_BLOCK)
+    assert dist.has_legacy_gates(tmp_path) is True

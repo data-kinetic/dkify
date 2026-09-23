@@ -208,3 +208,15 @@ def test_upgrade_backfills_rules_into_an_existing_project(tmp_path, monkeypatch)
     written = (tmp_path / ".gitignore").read_text()
     assert "*.log" in written                       # user content preserved
     assert ".dk/packs/*/secrets/" in written.split()  # and the rule backfilled
+
+
+def test_the_editable_install_metadata_is_covered(tmp_path, monkeypatch):
+    """THE LEAK: `init` builds `.dk/.venv` and pip-installs the project editable into it.
+
+    setuptools writes `src/<pkg>.egg-info/` into the working tree. Untracked, it is a
+    "pre-existing user change" to the first `dkify implement`, which then refuses to start.
+    """
+    monkeypatch.chdir(tmp_path)
+    _init(tmp_path)
+    written = (tmp_path / ".gitignore").read_text().split()
+    assert "*.egg-info/" in written

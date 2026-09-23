@@ -292,6 +292,46 @@ def task_state_summary(
     return "\n".join(f"{tid} {latest[tid]}" for tid in sorted(latest))
 
 
+def gate_environment(
+    root: Path, gate_root: Path | None = None, *, base: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """The environment a task's gates run in.
+
+    The venv comes from `gate_root` when set: a task worktree borrows the main checkout's
+    `.dk/.venv` rather than building its own — UNLESS the caller already has a `DK_VENV`
+    set, in which case that wins (M3b). `check`/`preflight`/`venv_findings` resolve the
+    venv through `gates.gate_venv_dir` — `$DK_VENV` if set (a relative value against the
+    project root), else `<root>/.dk/.venv` — and the engine uses the exact same rule here
+    (against `gate_root or root`) so a user's `DK_VENV` and `dkify check` never disagree
+    about which venv a gate resolves through. When `DK_VENV` is unset, behaviour is
+    unchanged: `<gate_root or root>/.dk/.venv` if it exists.
+
+    That venv holds the project installed EDITABLE — pointing at the main checkout — so
+    `import pkg` in a worktree gate would test the main copy, and a task that broke its
+    own module would pass green and merge (C1). When the gate venv belongs to another
+    root, the worktree's `src/` (if present) and root go first on PYTHONPATH, and on
+    MYPYPATH so the mypy gate type-checks the worktree's package. Any existing value is
+    kept after them. A gate run in its own root is left exactly as it was.
+    """
+    env = dict(os.environ if base is None else base)
+    venv = gates_mod.gate_venv_dir(gate_root or root, env)
+    # A user's DK_VENV is exported resolved even when it does not exist: left relative, the
+    # gate's own `${DK_VENV:-...}` would resolve it against its cwd — the worktree — and a
+    # same-named directory there would silently stand in for the missing venv.
+    if venv.is_dir() or env.get("DK_VENV"):
+        env["DK_VENV"] = str(venv)
+    if venv.is_dir():
+        env["PATH"] = f"{venv / 'bin'}:{env.get('PATH', '')}"
+    if gate_root is not None and Path(gate_root).resolve() != Path(root).resolve():
+        here = Path(root).resolve()
+        first = [str(here / "src")] if (here / "src").is_dir() else []
+        first.append(str(here))
+        for var in ("PYTHONPATH", "MYPYPATH"):
+            existing = env.get(var)
+            env[var] = os.pathsep.join(first + ([existing] if existing else []))
+    return env
+
+
 def implement_task(
     project_root: Path,
     *,
@@ -397,11 +437,7 @@ def implement_task(
     # committing to in #55/#58. The venv env is built here too; the "done" path below
     # reuses it instead of re-deriving it.
     specs = gates_mod.load_gates(root) if gate_specs is None else gate_specs
-    venv = (gate_root or root) / ".dk" / ".venv"
-    gate_env = dict(os.environ)
-    if venv.is_dir():
-        gate_env["DK_VENV"] = str(venv)
-        gate_env["PATH"] = f"{venv / 'bin'}:{gate_env.get('PATH', '')}"
+    gate_env = gate_environment(root, gate_root)
     if specs:
         unresolved = gates_mod.preflight(specs, root, env=gate_env)
         if unresolved:

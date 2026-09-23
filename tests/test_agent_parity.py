@@ -23,6 +23,7 @@ from typer.testing import CliRunner
 from dkify.cli import app
 from tests.catalog import ALL_COMMANDS as COMMANDS
 from dkify.agents import INTEGRATIONS
+from tests.conftest import make_fake_venv
 from dkify.agents.base import SHARED_SKILLS
 
 runner = CliRunner()
@@ -75,6 +76,14 @@ def test_a_missing_agent_cli_does_not_dent_the_check_ratio(tmp_path, monkeypatch
     wrong with it, and a ratio that drops for a non-failure teaches people to ignore the ratio.
     """
     _init(tmp_path, monkeypatch, "gemini")
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP).
+    # `make_fake_venv` (executable stubs, not just present files) also sidesteps an
+    # unrelated interaction: this test replaces `shutil.which` process-wide with a
+    # single-arg stub, and `gates.venv_findings` never calls `shutil.which` at all (unlike
+    # the old preflight-based check it replaced), so there's nothing left for that global
+    # patch to collide with.
+    make_fake_venv(tmp_path)
     monkeypatch.setattr(shutil, "which", lambda _n: None)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
@@ -147,6 +156,11 @@ def test_a_registered_agent_is_wired_everywhere(agent, tmp_path, monkeypatch):
     assert integration.cli_binary
     integration.scaffold_extras(tmp_path)  # must not raise on a scaffolded project
 
+    # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
+    # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP);
+    # stand one in so this stays a test of per-agent wiring, not of the unrelated venv
+    # finding.
+    make_fake_venv(tmp_path)
     result = runner.invoke(app, ["check"])
     assert result.exit_code == 0, result.output
     assert f"{integration.cli_binary} CLI" in result.output

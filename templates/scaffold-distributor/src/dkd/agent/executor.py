@@ -97,7 +97,6 @@ def execute_task(
     from dkify.ledger import Ledger
     from dkify.pipeline.implement import implement_task
     from dkify.pipeline.reviewer import ReviewConfig
-    from dkify.pipeline.gates import GateSpec as SharedGate
     from dkd.budget import Budget
     from dkd.score import load_default_prices
     from dkd.pipeline_adapter import ProviderInvocation
@@ -120,7 +119,9 @@ def execute_task(
     outcome = implement_task(repo_root, agent=impl.agent, feature=feature, task_id=task.task_id,
         gate_root=gate_root, model=impl.alias, invoke=invoke, budget_usd=config.policy.budget_usd_per_run,
         commit_on_green=config.policy.auto_commit and do_commit,
-        gate_specs=[SharedGate(g.name, g.command, g.must_exit, g.timeout_s) for g in config.gates],
+        # No gate_specs: the engine loads `.dk/gates.yaml` itself, exactly as it does for
+        # `dkify implement` and swarm — one definition, one loader, one runner, the same
+        # DK_TASK_ID/DK_FEATURE/DK_PRE_SHA/DK_RUN_ID/DK_VENV environment.
         review_config=ReviewConfig(enabled=True, agent="dkd-review"))
     saved = Ledger(repo_root).load(outcome.run_id) or {}
     status = outcome.status

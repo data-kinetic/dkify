@@ -18,8 +18,10 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from dkify.config import ConfigError, load as config_load
 from dkify.ledger.schema import GateResult
@@ -90,6 +92,39 @@ EXIT_NOT_FOUND = 127
 SETUP_RUNTIME_REMEDY = "bash .dk/scripts/bash/setup-runtime.sh"
 
 
+def _venv_bound(cmd: str) -> bool:
+    """True when this gate's tool resolves through `.dk/.venv` (or `$DK_VENV`) — directly
+    (`"${DK_VENV:-.dk/.venv}/bin/pytest"`) or via `gate-changed.sh`.
+
+    `gate-changed.sh` (`templates/scripts/gate-changed.sh`) has NO fallback of its own: it
+    resolves its tool at `${DK_VENV:-.dk/.venv}/bin/<tool>` only, full stop. A command that
+    runs through it is exactly as venv-bound as one that spells the path out — this used to
+    be missed (the substring test only looked for `DK_VENV`/`.dk/.venv` literally), which is
+    how the default `ruff`/`mypy` gates — both `gate-changed.sh` gates — fell through to a
+    PATH-based check they were never going to actually get resolved by.
+    """
+    return "DK_VENV" in cmd or ".dk/.venv" in cmd or "gate-changed.sh" in cmd
+
+
+def _tool_name(cmd: str) -> str | None:
+    m = re.search(r"bin/([\w.-]+)", cmd)
+    m2 = re.search(r"gate-changed\.sh\s+([\w.-]+)", cmd)
+    return (m.group(1) if m else None) or (m2.group(1) if m2 else None)
+
+
+def gate_venv_dir(root: Path, environment: Mapping[str, str]) -> Path:
+    """The venv the gates resolve through: `$DK_VENV` if set, else `<root>/.dk/.venv`.
+
+    A relative DK_VENV resolves against the project root, never the cwd — the same rule
+    `setup-runtime.sh` uses to decide where to BUILD it, so the two cannot disagree.
+    """
+    configured = environment.get("DK_VENV")
+    if not configured:
+        return Path(root) / ".dk" / ".venv"
+    path = Path(configured)
+    return path if path.is_absolute() else Path(root) / path
+
+
 def preflight(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None = None) -> list[str]:
     """Gates whose tools cannot resolve, one remedy string each — BEFORE any dispatch.
 
@@ -104,17 +139,19 @@ def preflight(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None =
         tool) must exist;
       * a bare tool name on PATH (`pytest`, `ruff` …) — resolvable via `shutil.which`.
 
-    Returns [] when every gate can run.
+    Returns [] when every gate can run. NOTE: unlike `venv_findings` (the stricter check
+    `dkify check` uses), this still allows a PATH fallback once the venv itself exists but
+    a specific tool inside it doesn't — this function runs before every dispatch (dkd,
+    swarm, implement) and a PATH-resolvable tool genuinely does let the gate command run,
+    whatever `check` separately has to say about whether that's the RIGHT tool.
     """
     environment = env if env is not None else os.environ
-    venv = Path(environment.get("DK_VENV") or root / ".dk" / ".venv")
+    venv = gate_venv_dir(root, environment)
     out: list[str] = []
     for gate in gates:
         cmd = gate.command
-        venv_resolved = "DK_VENV" in cmd or ".dk/.venv" in cmd
-        m = re.search(r"bin/([\w.-]+)", cmd)
-        m2 = re.search(r"gate-changed\.sh\s+([\w.-]+)", cmd)
-        tool = (m.group(1) if m else None) or (m2.group(1) if m2 else None)
+        venv_resolved = _venv_bound(cmd)
+        tool = _tool_name(cmd)
 
         if venv_resolved and not venv.is_dir():
             out.append(
@@ -129,6 +166,66 @@ def preflight(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None =
                     f"{gate.name}: tool '{tool}' is not installed — "
                     f"run `{SETUP_RUNTIME_REMEDY}`"
                 )
+    return out
+
+
+@dataclass(frozen=True)
+class VenvFinding:
+    """One venv-bound gate whose tool `dkify check` cannot confirm — no PATH fallback.
+
+    `reason` is `"absent"` (the venv directory itself doesn't exist) or `"missing tool"`
+    (the venv exists, but `$venv/bin/<tool>` is not there, or not executable).
+    """
+    gate: str
+    tool: str | None
+    reason: Literal["absent", "missing tool"]
+    venv: str
+    fix: str = SETUP_RUNTIME_REMEDY
+
+    @property
+    def message(self) -> str:
+        if self.reason == "absent":
+            # Unchanged wording (fix round 1 kept it): this is what `preflight` already
+            # said, and downstream tooling/tests grep for this exact sentence.
+            return (
+                f"{self.gate}: resolves its tool through .dk/.venv, which is absent — "
+                f"run `{self.fix}`"
+            )
+        return f"{self.gate}: {self.tool} is not installed in {self.venv} — run `{self.fix}`"
+
+
+def venv_findings(
+    gates: list[GateSpec], root: Path, *, env: dict[str, str] | None = None
+) -> list[VenvFinding]:
+    """Venv-bound gates (see `_venv_bound`) whose tool `dkify check` cannot confirm.
+
+    Deliberately stricter than `preflight`: NO PATH fallback, ever, for a venv-bound gate.
+    `gate-changed.sh` — the ruff/mypy shape — never consults PATH either (it hard-codes
+    `${DK_VENV:-.dk/.venv}/bin`), so a same-named tool found elsewhere on PATH is not the
+    tool the gate's own command will actually invoke; reporting the gate as fine because
+    *something* answers to that name somewhere is exactly the bug this replaces (`check`
+    printing "OK gates resolve" against an empty `.dk/.venv`).
+
+    The tool must be an executable FILE at `$venv/bin/<tool>` — present-but-not-executable
+    (e.g. a `pip install` interrupted mid-write) counts as missing, not installed.
+    """
+    environment = env if env is not None else os.environ
+    venv_label = environment.get("DK_VENV") or ".dk/.venv"
+    venv_dir = gate_venv_dir(root, environment)
+    out: list[VenvFinding] = []
+    for gate in gates:
+        cmd = gate.command
+        if not _venv_bound(cmd):
+            continue
+        tool = _tool_name(cmd)
+        if not venv_dir.is_dir():
+            out.append(VenvFinding(gate=gate.name, tool=tool, reason="absent", venv=venv_label))
+            continue
+        if tool is None:
+            continue
+        candidate = venv_dir / "bin" / tool
+        if not (candidate.is_file() and os.access(candidate, os.X_OK)):
+            out.append(VenvFinding(gate=gate.name, tool=tool, reason="missing tool", venv=venv_label))
     return out
 
 

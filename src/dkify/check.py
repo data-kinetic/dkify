@@ -6,6 +6,7 @@ from pathlib import Path
 import typer
 import yaml
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from dkify.agents import INTEGRATIONS
@@ -526,6 +527,50 @@ def check_command(
             if not missing_env:
                 console.print(f"  [green]OK[/green]    pack '{slug}' installed")
 
+    # Gate preflight — DK-OS PR 4 Task 6, the DK-OS-v3 ruling, tightened in fix round 1.
+    # `dkify init` now builds `.dk/.venv` by default, but a project can still be missing it:
+    # `--no-runtime`, `DKIFY_SKIP_RUNTIME_SETUP`, or a build that failed offline. Every
+    # shipped gate that is BOUND to `.dk/.venv` — references it directly, or runs through
+    # `gate-changed.sh` (which has no PATH fallback of its own: see
+    # `templates/scripts/gate-changed.sh`) — would report `gate_unavailable` on the very
+    # first task if its tool cannot be confirmed there. That is a FAIL here, not a WARN,
+    # because it blocks every dispatch until fixed.
+    #
+    # Uses `gates.venv_findings`, NOT `gates.preflight` — round 1 caught two bugs from
+    # matching preflight's PROSE instead of using a structured check: (1) preflight allows a
+    # PATH fallback once the venv dir exists but a tool inside it doesn't, so an empty
+    # `.dk/.venv` printed "OK gates resolve" here; (2) preflight's OWN venv-bound
+    # classification missed `gate-changed.sh` commands (the ruff/mypy shape), so those gates
+    # fell through to that PATH fallback even with no venv at all. `venv_findings` never
+    # falls back to PATH for a venv-bound gate — a same-named tool elsewhere on PATH is not
+    # the tool the gate's own command will actually invoke.
+    #
+    # Counted in checks_total/checks_passed (unlike the CLI-probe/distributor sections
+    # above, which are reported but not scored) specifically so "N/N checks passed" can
+    # never sit directly above a FAIL — that mismatch was itself part of the bug.
+    console.print()
+    checks_total += 1
+    try:
+        from dkify.pipeline.gates import GateConfigError, load_gates, venv_findings as gate_venv_findings
+
+        gates = load_gates(project_root)
+        findings = gate_venv_findings(gates, project_root)
+        for finding in findings:
+            issues.append(f"gate {finding.message}")
+            console.print(f"  [red]FAIL[/red]   gate {escape(finding.message)}")
+        if not findings:
+            checks_passed += 1
+            if gates:
+                console.print("  [green]OK[/green]    gates resolve")
+    except GateConfigError as exc:
+        # FAIL, not WARN: every dispatch (implement, swarm, dkd) refuses on this file, so a
+        # `check` that warned and then said "all good" was reporting a project nothing can run.
+        issues.append(f".dk/gates.yaml invalid: {exc}")
+        console.print(f"  [red]FAIL[/red]   .dk/gates.yaml: {escape(str(exc))}")
+    except Exception as exc:  # noqa: BLE001 — a broken preflight must FAIL loudly, never crash `check`
+        issues.append(f"gate preflight: {exc}")
+        console.print(f"  [red]FAIL[/red]   gate preflight: {escape(str(exc))}")
+
     # Updates report (offline): what's behind the current dkify templates, and how many.
     if updates:
         _print_updates_report(project_root)
@@ -537,7 +582,8 @@ def check_command(
         console.print(f"[yellow]{checks_passed}/{checks_total} checks passed[/yellow]")
         console.print("\n[red]Issues found:[/red]")
         for issue in issues:
-            console.print(f"  - {issue}")
+            # Issues carry raw text (exception messages, paths); never let Rich parse it.
+            console.print(f"  - {escape(issue)}")
         console.print("\n[dim]Run 'dkify upgrade' to refresh generated files; "
                       "'dkify doctor' diagnoses the rest.[/dim]")
         raise typer.Exit(1)
