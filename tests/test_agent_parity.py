@@ -173,3 +173,20 @@ def test_check_names_who_receives_the_session_brief(tmp_path, monkeypatch):
     out = runner.invoke(app, ["check"]).output
     assert "brief — goose (`/dk-status` recipe)" in out
     assert "brief — codex: no session-hook surface" in out
+
+
+# ---------- #233: an interactive run is recorded against the agent that ran it ----------
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_each_agents_dk_implement_names_itself_on_the_interactive_verbs(agent, tmp_path, monkeypatch):
+    """`implement next` used to default `--agent` to claude, so a codex or cursor session
+    running /dk-implement was logged as Claude. Each rendered body now passes its own key."""
+    _init(tmp_path, monkeypatch, agent)
+    integration = INTEGRATIONS[agent]()
+    body = integration.command_path(tmp_path, "dk-implement").read_text()
+
+    assert f"dkify implement next --agent {agent}" in body, agent
+    for other in AGENTS:
+        if other != agent:
+            assert f"--agent {other} " not in body, f"{agent}'s body names {other}"

@@ -218,6 +218,11 @@ class AgentIntegration(ABC):
             body = body.replace("dkify auto resume ", f"dkify auto resume --agent {self.key} ")
         if command_name == "dk-implement":
             body = body.replace("dkify implement run ", f"dkify implement run --agent {self.key} ")
+            # The interactive verbs spawn nothing, but `--agent` is still what the ledger
+            # records. Omitted, a codex session running /dk-implement was logged as Claude
+            # (#233). `verify` needs no flag: it reads the agent `begin` recorded.
+            body = body.replace("dkify implement next ", f"dkify implement next --agent {self.key} ")
+            body = body.replace("dkify implement begin ", f"dkify implement begin --agent {self.key} ")
         if command_name == "dk-swarm":
             body = body.replace("dkify swarm run ", f"dkify swarm run --agent {self.key} ")
         return self.render_command(command_name, description, body)
