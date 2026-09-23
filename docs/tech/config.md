@@ -100,6 +100,12 @@ redaction — a command that sometimes prints `***` is one flag away from printi
 the value. `validate` still works on those files: whether a file is *correct* is a
 different question from what it holds.
 
+`set` rewrites only the lines it has to. Comments, key order, quoting and every
+unrelated line stay byte-for-byte as they were, so the commented gate examples
+`init` writes into `.dk/gates.yaml` survive `dkify config set -f .dk/gates.yaml
+reviewer.enabled true`. A key the file does not have yet is added at the end of
+its block. Reads still go through PyYAML; `ruamel.yaml` is used only to write.
+
 ## What the build enforces
 
 - **One reader per file** — `tests/test_no_adhoc_config_reads.py`. A registered

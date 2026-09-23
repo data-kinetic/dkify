@@ -268,3 +268,44 @@ def test_reading_config_does_not_import_ruamel():
     probe = "import sys, dkify.config, dkify.config.yaml_write; print('ruamel.yaml' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+# ---------- the other writer: config.yaml through write_config / update_config ----------
+
+def test_write_config_keeps_comments_in_config_yaml(tmp_path):
+    """`dkify profile set` goes through write_config; a comment beside a key survives."""
+    from dkify.config import read_config, write_config
+
+    config = tmp_path / ".dk" / "config.yaml"
+    config.parent.mkdir()
+    config.write_text("# team note\nname: demo\nprofile: dev  # chosen on purpose\n")
+    data = read_config(tmp_path)
+    data["profile"] = "full"
+
+    write_config(tmp_path, data)
+
+    # ruamel keeps an inline comment at its column, so the longer value eats a space.
+    assert config.read_text() == "# team note\nname: demo\nprofile: full # chosen on purpose\n"
+
+
+def test_update_config_adds_a_block_without_touching_the_rest(tmp_path):
+    """`dkify telemetry enable` goes through update_config."""
+    from dkify.config import update_config
+
+    config = tmp_path / ".dk" / "config.yaml"
+    config.parent.mkdir()
+    original = "# team note\nname: demo\n"
+    config.write_text(original)
+
+    update_config(tmp_path, telemetry={"enabled": True, "org_id": None})
+
+    assert config.read_text() == original + "telemetry:\n  enabled: true\n  org_id: null\n"
+
+
+def test_write_config_on_a_fresh_project_writes_what_it_always_wrote(tmp_path):
+    from dkify.config import write_config
+
+    data = {"name": "demo", "ai": ["claude"]}
+    path = write_config(tmp_path, data)
+
+    assert path.read_text() == yaml.dump(data, default_flow_style=False, sort_keys=False)

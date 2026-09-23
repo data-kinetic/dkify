@@ -297,3 +297,67 @@ def test_keys_dkify_itself_writes_do_not_break_the_file(project):
     assert got.exit_code == 0, got.output
     assert got.output.strip() == "headless"
     assert runner.invoke(app, ["config", "get", "mesh.org_id"]).output.strip() == "org_1"
+
+
+# ---------- set keeps what a person wrote (#242) ----------
+
+def _comment_lines(text: str) -> int:
+    return sum(1 for line in text.splitlines() if line.lstrip().startswith("#"))
+
+
+def test_set_on_the_init_gates_file_keeps_every_comment_and_every_other_line(project):
+    """The #242 reproduction, run for real: `init`, then `config set`, then count."""
+    gates = project / ".dk" / "gates.yaml"
+    before = gates.read_text()
+    assert _comment_lines(before) == 53
+
+    result = runner.invoke(
+        app, ["config", "set", "reviewer.enabled", "true", "-f", ".dk/gates.yaml"]
+    )
+    assert result.exit_code == 0, result.output
+
+    after = gates.read_text()
+    assert _comment_lines(after) == 53
+    old_lines, new_lines = before.splitlines(), after.splitlines()
+    assert len(new_lines) == len(old_lines)
+    changed = [(a, b) for a, b in zip(old_lines, new_lines) if a != b]
+    assert changed == [("  enabled: false", "  enabled: true")]
+
+
+def test_set_a_nested_key_the_file_does_not_have_yet_keeps_the_comments(project):
+    gates = project / ".dk" / "gates.yaml"
+    before = gates.read_text()
+
+    result = runner.invoke(
+        app, ["config", "set", "reviewer.agent", "codex", "-f", ".dk/gates.yaml"]
+    )
+    assert result.exit_code == 0, result.output
+
+    after = gates.read_text()
+    assert _comment_lines(after) == 53
+    assert after.splitlines()[:-1] == before.splitlines()
+    assert after.splitlines()[-1] == "  agent: codex"
+    assert yaml.safe_load(after)["reviewer"]["agent"] == "codex"
+
+
+def test_set_a_new_block_in_config_yaml_keeps_a_comment_the_user_added(project):
+    config = project / ".dk" / "config.yaml"
+    config.write_text("# owned by the platform team\n" + config.read_text())
+    before = config.read_text()
+
+    result = runner.invoke(app, ["config", "set", "execution.mode", "interactive"])
+    assert result.exit_code == 0, result.output
+
+    after = config.read_text()
+    assert after == before + "execution:\n  mode: interactive\n"
+
+
+def test_set_into_a_file_that_does_not_exist_yet_creates_it(project):
+    gates = project / ".dk" / "gates.yaml"
+    gates.unlink()
+
+    result = runner.invoke(
+        app, ["config", "set", "reviewer.enabled", "true", "-f", ".dk/gates.yaml"]
+    )
+    assert result.exit_code == 0, result.output
+    assert yaml.safe_load(gates.read_text()) == {"reviewer": {"enabled": True}}
