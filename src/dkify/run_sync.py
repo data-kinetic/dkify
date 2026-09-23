@@ -180,6 +180,13 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
         result["command"] = legacy_name(result["command"]) if version == 1 else canonical_name(result["command"])
     if result.get("outcome") == "done_with_findings":
         result["outcome"] = "done"
+    # Minor 8 (DK-OS PR 3, silent failures): config_error/auth_error are new LOCAL
+    # outcomes (dkify.ledger.schema.Outcome) added after the wire contract froze. They
+    # are NOT added to WIRE_OUTCOMES — instead, like done_with_findings above, they are
+    # projected onto a wire value that already exists: "failed" is exactly what these
+    # were before Minor 8 introduced the finer-grained local distinction.
+    if result.get("outcome") in ("config_error", "auth_error"):
+        result["outcome"] = "failed"
     result.update(schema=_WIRE[version]["run"], dry_run=data.get("dry_run", False),
                   revision=data.get("revision", 1), attempt=data.get("attempt", 1),
                   files_touched_count=len(data.get("files_touched") or []))

@@ -26,6 +26,8 @@ _ERROR_OUTCOMES = frozenset({
     "reviewer_rejected",
     "budget_halt",
     "turn_halt",
+    "config_error",  # Minor 8 (DK-OS PR 3): see dkify.ledger.schema.Outcome.
+    "auth_error",
 })
 
 # Queryable state belongs in real SQLite columns. The JSON payload holds only detail,

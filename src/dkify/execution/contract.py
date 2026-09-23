@@ -27,6 +27,8 @@ OUTCOMES = {
     "no_result",
     "cancelled",
     "failed",
+    "config_error",  # Minor 8 (DK-OS PR 3): see dkify.ledger.schema.Outcome.
+    "auth_error",
 }
 #: The v1 wire enum, FROZEN. These are the five ids `dk.execution.v1` shipped with, and
 #: v1 is a published contract — widening it would not be a bigger v1, it would be a

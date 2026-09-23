@@ -36,6 +36,32 @@ def test_capture_without_telemetry_and_retry_exact_destination(tmp_path, monkeyp
     assert s.sync(tmp_path) == {'accepted': 0, 'pending': 0, 'conflicted': 0}
 
 
+def test_config_and_auth_error_outcomes_enqueue_successfully(tmp_path, monkeypatch):
+    """Minor 8 (DK-OS PR 3, silent failures): `config_error`/`auth_error` used to be
+    outside the wire's fixed outcome lists, so `project_sync_run` raised inside
+    `enqueue`, which the caller (`ledger.store.Ledger.save`) swallowed and reported as
+    "fleet: Operational export is pending" — a false claim, since nothing was queued."""
+    binding, run = setup(monkeypatch)
+    for outcome in ("config_error", "auth_error"):
+        run.run_id = f"run-{outcome}"
+        run.outcome = outcome
+        assert s.enqueue(tmp_path, run, detach=False)
+
+
+def test_config_error_outcome_ledger_save_does_not_report_pending(tmp_path, monkeypatch, capsys):
+    """`Ledger.save(run, export=True)` must not print the false "pending" message for a
+    `config_error` run — the enqueue now succeeds instead of raising."""
+    from dkify.ledger import Ledger
+
+    binding, run = setup(monkeypatch)
+    run.outcome = "config_error"
+    ledger = Ledger(tmp_path)
+    monkeypatch.setattr(ledger, "_export_telemetry", lambda run: None)
+    ledger.save(run)
+    captured = capsys.readouterr()
+    assert "Operational export is pending" not in captured.err
+
+
 def test_nonfinal_and_unbound_do_not_enqueue(tmp_path, monkeypatch):
     _, run = setup(monkeypatch)
     run.ended_at = None
