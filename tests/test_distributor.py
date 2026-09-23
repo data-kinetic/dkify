@@ -1043,3 +1043,84 @@ def test_tasks_flag_is_rejected_outside_estimate_rather_than_forwarded(tmp_path,
 
     assert result.exit_code == 2
     assert fake.calls == []
+
+
+# ---------- item 14: status/check resolve keys the way dkd does ----------
+
+_SECRET = "sk-or-v1-0123456789abcdefSECRET"
+
+
+def _add_nvidia_as_an_in_use_provider(tmp_path):
+    """Route a model to `nvidia` so its key becomes required, not merely optional (PR 1's
+    `_providers_in_use` filter). Mirrors
+    `test_openrouter_roster.test_a_provider_the_project_opts_into_is_required_again`."""
+    path = tmp_path / ".dk" / "distributor.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["providers"]["nvidia"] = {
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "api_key_env": "NVIDIA_API_KEY",
+    }
+    data["models"]["deepseek-pro"] = {
+        "provider": "nvidia",
+        "id": "deepseek-ai/deepseek-v4-pro",
+        "ctx": 131072,
+        "tags": ["code", "family:deepseek"],
+    }
+    path.write_text(yaml.dump(data, sort_keys=False))
+
+
+def _only_openrouter_in_env_local(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    _add_nvidia_as_an_in_use_provider(tmp_path)
+    for var in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    (tmp_path / ".env.local").write_text(
+        f"# provider keys\nexport OPENROUTER_API_KEY=\"{_SECRET}\"\nNVIDIA_API_KEY=\n"
+    )
+
+
+def test_missing_env_vars_reads_env_local_like_dkd(tmp_path, monkeypatch):
+    _only_openrouter_in_env_local(tmp_path, monkeypatch)
+    missing = missing_env_vars(tmp_path)
+    assert "OPENROUTER_API_KEY" not in missing
+    # An empty value in .env.local is not a key. NVIDIA is in use (see
+    # _add_nvidia_as_an_in_use_provider), so its key must be reported missing.
+    assert "NVIDIA_API_KEY" in missing
+    # OPENAI is not used by any model — PR 1 makes it optional, never "missing".
+    assert "OPENAI_API_KEY" not in missing
+
+
+def test_a_key_the_process_holds_empty_is_missing_even_if_env_local_has_it(tmp_path, monkeypatch):
+    """dkd's loader never overrides a key already in the process environment, even ''."""
+    _only_openrouter_in_env_local(tmp_path, monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    assert "OPENROUTER_API_KEY" in missing_env_vars(tmp_path)
+
+
+def test_status_and_check_count_env_local_and_never_print_the_value(tmp_path, monkeypatch):
+    _only_openrouter_in_env_local(tmp_path, monkeypatch)
+    status = runner.invoke(app, ["distributor", "status"])
+    brief = runner.invoke(app, ["distributor", "status", "--brief"])
+    check = runner.invoke(app, ["distributor", "check"])
+    project_check = runner.invoke(app, ["check"])
+    for result in (status, brief, check, project_check):
+        assert result.exit_code == 0, result.output
+        assert _SECRET not in result.output
+        assert "0123456789abcdef" not in result.output
+    assert "env var unset: OPENROUTER_API_KEY" not in check.output
+    assert "env var unset: OPENROUTER_API_KEY" not in project_check.output
+    assert "OPENROUTER_API_KEY" not in brief.output
+
+
+def test_no_env_local_falls_back_to_the_process_environment(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    assert not (tmp_path / ".env.local").exists()
+    for var in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.setenv(var, "x")
+    assert missing_env_vars(tmp_path) == []
+    # OPENROUTER is the only in-use provider in the default scaffold, so it is the only key
+    # `missing_env_vars` ever checks here.
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    assert missing_env_vars(tmp_path) == ["OPENROUTER_API_KEY"]

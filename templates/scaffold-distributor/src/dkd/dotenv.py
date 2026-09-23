@@ -12,8 +12,9 @@ def load_env_local(path: Path | None = None, *, override: bool = False) -> dict[
     Returns the dict of keys that were actually set (excludes keys already present
     when `override` is False).
 
-    Format: one `KEY=VALUE` per line. `#` starts a comment. Blank lines ignored.
-    Quotes around the value are stripped if matched. No interpolation, no exports.
+    Format: one `KEY=VALUE` per line, optionally prefixed `export ` (stripped, as
+    `dkify.scaffold.env.read_env_local` does). `#` starts a comment. Blank lines ignored.
+    Quotes around the value are stripped if matched. No interpolation.
     """
     target = path if path is not None else Path.cwd() / ".env.local"
     if not target.is_file():
@@ -23,6 +24,9 @@ def load_env_local(path: Path | None = None, *, override: bool = False) -> dict[
     with target.open(encoding="utf-8") as fh:
         for raw_line in fh:
             line = raw_line.strip()
+            if line.startswith("export "):
+                # `dkify distributor status/check` read this file too, and strip it.
+                line = line[len("export "):].lstrip()
             if not line or line.startswith("#"):
                 continue
             if "=" not in line:
