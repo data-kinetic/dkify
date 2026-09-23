@@ -252,6 +252,12 @@ def verify_task(project_root: Path, *, run_id: str,
             argv=[],
         )
 
+    # The reviewer is a separate agent and must actually run. `_already_done` would hand it
+    # this task's own run and note, which is never a verdict, and the reviewer's save of that
+    # run would overwrite this task's ledger row.
+    from dkify.runtime.invoke import run_headless
+    overrides.setdefault("review_invoke", run_headless)
+
     outcome = implement_task(
         root,
         agent=state.get("agent") or "claude",
