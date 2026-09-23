@@ -22,6 +22,8 @@ skips the phase that already happened.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 import json
 import warnings
@@ -241,6 +243,139 @@ def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
         # Later artifacts do not authorize skipping past an unresolved predecessor.
         out.difference_update({"dk-plan", "dk-tasks", "dk-graph", "dk-analyze"})
     return out
+
+
+#: The heading `/dk-clarify` maintains in spec.md (templates/commands/dk-clarify.md,
+#: step 5) and that `clarification._section` writes under. Its presence is the only
+#: on-disk evidence that clarify ran, because spec.md is ALSO specify's artifact.
+_CLARIFICATIONS = re.compile(r"(?m)^## Clarifications[ \t]*$")
+
+#: The phases `adopt_feature` may record, in the order it may record them. NOT derived
+#: from `_PHASE_ARTIFACT`: that maps graph to `graph.json`, which the graph phase writes
+#: to `.dk/graph/`. A graph.json sitting in a feature directory is a stray, not proof
+#: the phase ran, and adopting it would let resume skip the graph that does not exist.
+_ADOPTABLE = ("dk-specify", "dk-clarify", "dk-plan", "dk-tasks")
+
+
+def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
+                  reason: str, actor: str) -> list[str]:
+    """Record an existing feature directory as this run's feature (#244).
+
+    An interrupted `dk-specify` can leave `.dk/specs/<feature>/` behind with no
+    `payload.feature` and no `files_touched`, so `_feature_from` never finds it and
+    `resume` refuses to cut a second feature. This writes the feature into the run's
+    latest specify attempt (or an audited new one), then records each following phase
+    whose artifact already exists as done, in pipeline order, stopping at the first
+    one whose artifact is missing. Graph is never adopted. Returns the commands it
+    adopted, in order.
+
+    Every check runs before the first write, so a typo adopts nothing.
+    """
+    if not reason.strip():
+        raise PipelineError("adoption requires a non-empty reason")
+    project_root = Path(project_root)
+    ledger = Ledger(project_root)
+    parent = ledger.load(run_id)
+    if parent is None or parent.get("command") not in ("dk-auto", "dk.auto"):
+        raise PipelineError(f"no dk-auto pipeline run {run_id}")
+    feature = _adoptable_feature(project_root, feature_dir)
+    existing = _feature_from(ledger, run_id)
+    if existing and existing != feature:
+        raise PipelineError(f"run {run_id} already has feature {existing}; refusing to adopt {feature}")
+    phases = load_pipeline(project_root).phases
+    done = _completed(ledger, run_id)
+    stamp = utc_now().isoformat()
+    adopted: list[str] = []
+    for phase in phases:
+        if phase.command in done and existing == feature:
+            continue
+        artifact = _adoptable_artifact(project_root, ledger, run_id, feature, phase.command)
+        if artifact is None:
+            break
+        _record_adoption(project_root, ledger, run_id, phase.command, feature, artifact,
+                         reason=reason, actor=actor, stamp=stamp)
+        adopted.append(phase.command)
+    ledger.repair_projections(apply=True)
+    return adopted
+
+
+def _adoptable_feature(project_root: Path, feature_dir: str) -> str:
+    """The feature name, once `feature_dir` is proven to be a real directory
+    directly under `.dk/specs/` with a spec.md in it."""
+    specs = Path(os.path.normpath(project_root / ".dk" / "specs"))
+    raw = Path(feature_dir)
+    if raw.is_absolute():
+        candidate = raw
+    elif len(raw.parts) > 1:
+        candidate = project_root / raw
+    else:
+        candidate = specs / raw
+    candidate = Path(os.path.normpath(candidate))
+    if candidate.parent != specs:
+        raise PipelineError(f"{feature_dir} is not a feature directory directly under .dk/specs/")
+    name = candidate.name
+    # Same rules as the memory writer: a valid name, and no symlink anywhere between
+    # the file and the project root.
+    spec = feature_file(project_root, name, "spec.md")
+    if spec is None:
+        raise PipelineError(
+            f"{feature_dir} is a symlink or not a valid feature name; adopt a real directory under .dk/specs/")
+    if not spec.parent.is_dir():
+        raise PipelineError(f"no feature directory .dk/specs/{name}; check the name. Nothing was adopted.")
+    if not spec.is_file():
+        raise PipelineError(f".dk/specs/{name} has no spec.md; write it before adopting")
+    return name
+
+
+def _adoptable_artifact(project_root: Path, ledger: Ledger, run_id: str,
+                        feature: str, command: str) -> Path | None:
+    """The artifact that lets `command` count as done, or None to stop adopting."""
+    if command not in _ADOPTABLE:
+        return None
+    name = _PHASE_ARTIFACT[command.removeprefix("dk-")]
+    path = feature_file(project_root, feature, name)
+    if path is None or not path.is_file():
+        return None
+    if command == "dk-clarify":
+        # spec.md existing proves specify, not clarify. Require the section clarify
+        # maintains, and never paper over a boundary clarify left open.
+        if unresolved(ledger, run_id) or not _CLARIFICATIONS.search(
+                path.read_text(encoding="utf-8", errors="replace")):
+            return None
+    return path
+
+
+def _record_adoption(project_root: Path, ledger: Ledger, run_id: str, command: str,
+                     feature: str, artifact: Path, *, reason: str, actor: str, stamp: str) -> None:
+    """Mark the latest `command` attempt done, or create an audited adopted one.
+
+    Written the way `reconcile_phase` writes: `upsert_payload`, with the verdict
+    appended to `result.reconciliations`. The caller repairs projections once.
+    """
+    from dkify.commands import canonical_name
+    from dkify.store.runs import upsert_payload
+    attempts = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)
+                if canonical_name(str(row.get("command") or "")) == command and not row.get("dry_run")]
+    if attempts:
+        record = attempts[-1]
+    else:
+        record = Run(run_id=make_run_id(command), command=command, kind="phase",
+                     parent_run_id=run_id, started_at=utc_now(),
+                     result={"reported_outcome": "adopted",
+                             "summary": "Adopted by an operator; no agent process ran."}).to_dict()
+    rel = artifact.relative_to(project_root).as_posix()
+    result = dict(record.get("result") or {})
+    payload = result.get("payload")
+    result["payload"] = {**(payload if isinstance(payload, dict) else {}), "feature": feature}
+    result["artifacts"] = list(dict.fromkeys([*(result.get("artifacts") or []), rel]))
+    result["reconciliations"] = [*(result.get("reconciliations") or []), {
+        "actor": actor, "at": stamp, "reason": reason, "outcome": "done", "action": "adopt",
+        "artifact": rel, "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+    }]
+    record["result"] = result
+    record["outcome"] = "done"
+    record["ended_at"] = record.get("ended_at") or stamp
+    upsert_payload(project_root, record, source="adopt")
 
 
 #: SEV-1: pipeline state that a phase produces and that must be committed so a later

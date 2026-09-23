@@ -9,6 +9,7 @@ that shape, and these tests pin the fix for each:
   * the audit trail lived in memory until the last step -> written per phase
 """
 
+import hashlib
 import json
 import re
 import subprocess
@@ -22,7 +23,7 @@ from typer.testing import CliRunner
 from dkify.cli import app
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
-from dkify.pipeline.auto import reconcile_phase
+from dkify.pipeline.auto import adopt_feature, reconcile_phase
 from tests.fixtures import overlay
 
 runner = CliRunner()
@@ -781,3 +782,245 @@ def test_preflight_refusal_closes_parent_with_actionable_boundary(project):
     assert parent["outcome"] == "blocked"
     assert "goose.provider" in parent["blockers"][0]
     assert "no agent process started" in outcomes[-1].detail
+
+
+# ---------- adopt: a feature an interrupted specify left behind (#244) ----------
+
+def _interrupted_specify(project, feature="001-partial"):
+    """Specify dies after create-new-feature.sh made the directory, before any result:
+    the ledger holds a `no_result` attempt with no feature and no files."""
+    def partial(agent, command, **kwargs):
+        (project / ".dk/specs" / feature).mkdir(parents=True)
+        run = Run(run_id=make_run_id(command, agent), command=command,
+                  parent_run_id=kwargs["parent_run_id"], outcome="no_result")
+        Ledger(project).save(run)
+        return _Completed(run)
+    rid, _ = run_pipeline(project, agent="goose", brief="Original", invoke=partial)
+    return rid
+
+
+def _spec_attempts(project, rid):
+    ledger = Ledger(project)
+    return [ledger.load(r["run_id"]) for r in ledger.children(rid) if r["command"] == "dk-specify"]
+
+
+def test_adopt_then_resume_starts_at_clarify_and_creates_no_second_feature(project):
+    """The #244 dead end, end to end. Without adopt, resume refuses ("unacknowledged
+    prior work") and reconcile cannot see the hand-written spec."""
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Hand-written spec\n")
+
+    adopted = adopt_feature(project, rid, ".dk/specs/001-partial",
+                            reason="specify was interrupted; spec written by hand", actor="tester")
+
+    # spec.md proves specify, not clarify: a spec with no Clarifications section
+    # leaves clarify for resume to run.
+    assert adopted == ["dk-specify"]
+    resumed = FakeInvoker()
+    run_pipeline(project, agent="goose", resume_run_id=rid, invoke=resumed)
+    assert "dk-specify" not in _commands(resumed)
+    assert _commands(resumed)[0] == "dk-clarify"
+    assert dict(resumed.calls)["dk-clarify"] == "001-partial"
+    assert sorted(p.name for p in (project / ".dk/specs").iterdir()) == ["001-partial"]
+
+
+def test_adopt_writes_the_feature_into_the_interrupted_attempt_with_an_audit(project):
+    rid = _interrupted_specify(project)
+    spec = project / ".dk/specs/001-partial/spec.md"
+    spec.write_text("# Hand-written spec\n")
+
+    adopt_feature(project, rid, "001-partial", reason="hand-written", actor="tester")
+
+    [attempt] = _spec_attempts(project, rid)
+    assert attempt["outcome"] == "done"
+    assert attempt["result"]["payload"]["feature"] == "001-partial"
+    audit = attempt["result"]["reconciliations"][-1]
+    assert audit["actor"] == "tester"
+    assert audit["reason"] == "hand-written"
+    assert audit["outcome"] == "done"
+    assert audit["artifact"] == ".dk/specs/001-partial/spec.md"
+    assert audit["sha256"] == hashlib.sha256(spec.read_bytes()).hexdigest()
+    # The projection is repaired, as reconcile does.
+    assert json.loads(Ledger(project).run_path(attempt["run_id"]).read_text())["outcome"] == "done"
+
+
+def test_adopt_creates_an_audited_attempt_when_specify_never_started(project):
+    rid = make_run_id("dk-auto", "goose")
+    Ledger(project).save(Run(run_id=rid, command="dk-auto"))
+    feature = project / ".dk/specs/004-manual"
+    feature.mkdir(parents=True)
+    (feature / "spec.md").write_text("# Spec\n")
+
+    assert adopt_feature(project, rid, ".dk/specs/004-manual", reason="manual", actor="tester") == ["dk-specify"]
+
+    [attempt] = _spec_attempts(project, rid)
+    assert attempt["result"]["reported_outcome"] == "adopted"
+    assert attempt["result"]["payload"]["feature"] == "004-manual"
+    assert attempt["result"]["reconciliations"][-1]["actor"] == "tester"
+
+
+def test_adopt_stops_at_the_first_missing_artifact(project):
+    rid = _interrupted_specify(project)
+    feature = project / ".dk/specs/001-partial"
+    (feature / "spec.md").write_text("# Spec\n\n## Clarifications\n\nDecided.\n")
+    (feature / "tasks.md").write_text("- [ ] T001 Build\n")   # plan.md is missing
+
+    adopted = adopt_feature(project, rid, "001-partial", reason="hand-written", actor="tester")
+
+    assert adopted == ["dk-specify", "dk-clarify"]
+    resumed = FakeInvoker()
+    run_pipeline(project, agent="goose", resume_run_id=rid, invoke=resumed)
+    assert _commands(resumed)[0] == "dk-plan"
+
+
+def test_adopt_walks_every_present_artifact_and_leaves_graph_to_resume(project):
+    rid = _interrupted_specify(project)
+    feature = project / ".dk/specs/001-partial"
+    (feature / "spec.md").write_text("# Spec\n\n## Clarifications\n\nDecided.\n")
+    (feature / "plan.md").write_text("# Plan\n")
+    (feature / "tasks.md").write_text("- [ ] T001 Build the feature — `src/app.py`\n")
+
+    adopted = adopt_feature(project, rid, "001-partial", reason="all by hand", actor="tester")
+
+    # graph.json lives in .dk/graph/, never in the feature directory, so adoption
+    # always stops before dk-graph.
+    assert adopted == ["dk-specify", "dk-clarify", "dk-plan", "dk-tasks"]
+    resumed = FakeInvoker()
+    run_pipeline(project, agent="goose", resume_run_id=rid, invoke=resumed)
+    assert _commands(resumed)[0] == "dk-graph"
+
+
+def test_adopt_twice_records_nothing_new(project):
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Spec\n")
+    adopt_feature(project, rid, "001-partial", reason="first", actor="tester")
+
+    assert adopt_feature(project, rid, "001-partial", reason="again", actor="tester") == []
+    [attempt] = _spec_attempts(project, rid)
+    assert [a["reason"] for a in attempt["result"]["reconciliations"]] == ["first"]
+
+
+def test_adopt_refuses_a_different_feature_than_the_run_recorded(project):
+    inv = FakeInvoker(outcomes={"dk-plan": "model_error"},
+                      artifacts={"dk-specify": [".dk/specs/001-first/spec.md"]})
+    rid, _ = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    other = project / ".dk/specs/002-other"
+    other.mkdir(parents=True)
+    (other / "spec.md").write_text("# Other\n")
+
+    with pytest.raises(PipelineError, match="already has feature 001-first"):
+        adopt_feature(project, rid, "002-other", reason="wrong one", actor="tester")
+
+
+def test_adopt_does_not_close_an_unresolved_clarify_boundary(project):
+    rid = make_run_id("dk-auto", "goose")
+    ledger = Ledger(project)
+    ledger.save(Run(run_id=rid, command="dk-auto"))
+    ledger.save(Run(run_id=make_run_id("dk-specify", "goose"), command="dk-specify",
+                    parent_run_id=rid, outcome="done", ended_at=utc_now(),
+                    files_touched=[".dk/specs/003-open/spec.md"]))
+    ledger.save(Run(run_id=make_run_id("dk-clarify", "goose"), command="dk-clarify",
+                    parent_run_id=rid, outcome="blocked", ended_at=utc_now(),
+                    blockers=["Which reviewer?"]))
+    feature = project / ".dk/specs/003-open"
+    feature.mkdir(parents=True)
+    (feature / "spec.md").write_text("# Spec\n\n## Clarifications\n")
+    (feature / "plan.md").write_text("# Plan\n")
+
+    assert adopt_feature(project, rid, "003-open", reason="try to skip", actor="tester") == []
+
+
+@pytest.mark.parametrize("spelling", ["001-partial", ".dk/specs/001-partial", ".dk/specs/001-partial/", "absolute"])
+def test_adopt_accepts_a_name_a_relative_path_or_an_absolute_path(project, spelling):
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Spec\n")
+    feature_dir = str(project / ".dk/specs/001-partial") if spelling == "absolute" else spelling
+
+    assert adopt_feature(project, rid, feature_dir, reason="r", actor="tester") == ["dk-specify"]
+
+
+def test_adopt_refuses_a_symlinked_feature(project, tmp_path_factory):
+    rid = _interrupted_specify(project)
+    outside = tmp_path_factory.mktemp("elsewhere")
+    (outside / "spec.md").write_text("# Not ours\n")
+    (project / ".dk/specs/002-link").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(PipelineError, match="symlink"):
+        adopt_feature(project, rid, ".dk/specs/002-link", reason="r", actor="tester")
+    assert _spec_attempts(project, rid)[0]["outcome"] == "no_result"
+
+
+@pytest.mark.parametrize("where", ["outside", "dotdot", "nested"])
+def test_adopt_refuses_a_path_not_directly_under_specs(project, tmp_path_factory, where):
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Spec\n")
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "spec.md").write_text("# Not ours\n")
+    (project / ".dk/specs/001-partial/memory").mkdir()
+    (project / ".dk/specs/001-partial/memory/spec.md").write_text("# Nested\n")
+    feature_dir = {"outside": str(outside),
+                   "dotdot": ".dk/specs/../../elsewhere",
+                   "nested": ".dk/specs/001-partial/memory"}[where]
+
+    with pytest.raises(PipelineError, match="directly under .dk/specs/"):
+        adopt_feature(project, rid, feature_dir, reason="r", actor="tester")
+    assert _spec_attempts(project, rid)[0]["outcome"] == "no_result"
+
+
+def test_adopt_refuses_a_typo_and_creates_nothing(project):
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Spec\n")
+
+    with pytest.raises(PipelineError, match="no feature directory .dk/specs/001-partail"):
+        adopt_feature(project, rid, ".dk/specs/001-partail", reason="r", actor="tester")
+    assert not (project / ".dk/specs/001-partail").exists()
+    assert _spec_attempts(project, rid)[0]["outcome"] == "no_result"
+
+
+def test_adopt_refuses_a_feature_without_spec(project):
+    rid = _interrupted_specify(project)   # directory exists, spec.md was never written
+
+    with pytest.raises(PipelineError, match="has no spec.md"):
+        adopt_feature(project, rid, "001-partial", reason="r", actor="tester")
+
+
+@pytest.mark.parametrize("reason", ["", "   "])
+def test_adopt_requires_a_reason(project, reason):
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Spec\n")
+
+    with pytest.raises(PipelineError, match="non-empty reason"):
+        adopt_feature(project, rid, "001-partial", reason=reason, actor="tester")
+
+
+@pytest.mark.parametrize("kind", ["missing", "not-a-pipeline"])
+def test_adopt_refuses_an_unknown_run(project, kind):
+    rid = "nope"
+    if kind == "not-a-pipeline":
+        rid = make_run_id("dk-plan", "goose")
+        Ledger(project).save(Run(run_id=rid, command="dk-plan"))
+    feature = project / ".dk/specs/001-partial"
+    feature.mkdir(parents=True)
+    (feature / "spec.md").write_text("# Spec\n")
+
+    with pytest.raises(PipelineError, match=f"no dk-auto pipeline run {rid}"):
+        adopt_feature(project, rid, "001-partial", reason="r", actor="tester")
+
+
+def test_adopt_never_adopts_a_stray_graph_json_in_the_feature_directory(project):
+    """graph.json belongs in .dk/graph/. One left in the feature directory is not proof
+    the graph phase ran, and adopting it would let resume skip a graph that does not exist."""
+    rid = _interrupted_specify(project)
+    feature = project / ".dk/specs/001-partial"
+    (feature / "spec.md").write_text("# Spec\n\n## Clarifications\n\nDecided.\n")
+    (feature / "plan.md").write_text("# Plan\n")
+    (feature / "tasks.md").write_text("- [ ] T001 Build the feature — `src/app.py`\n")
+    (feature / "graph.json").write_text("{}\n")
+
+    adopted = adopt_feature(project, rid, "001-partial", reason="all by hand", actor="tester")
+
+    assert adopted == ["dk-specify", "dk-clarify", "dk-plan", "dk-tasks"]
+    assert not [r for r in Ledger(project).children(rid) if r["command"] == "dk-graph"]
+    resumed = FakeInvoker()
+    run_pipeline(project, agent="goose", resume_run_id=rid, invoke=resumed)
+    assert _commands(resumed)[0] == "dk-graph"
