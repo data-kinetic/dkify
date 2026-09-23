@@ -27,12 +27,6 @@
 
 gates:
   - name: pytest
-    # PILOT ARM B (#244) TEMPORARY — revert before the PR. The gate runs in each task's
-    # own git worktree: `uv run` builds that worktree's .venv so the suite tests ITS src
-    # (the shared .dk/.venv lacks dkify, and an editable install points at the parent
-    # tree). DK_VENV is unset because dkify exports it into the gate and
-    # tests/test_gate_changed.py reads it. The deselected test is the known unrelated
-    # failure on e694244. The suite takes ~430s, over the old 300s timeout.
-    command: "bash -c 'unset DK_VENV; uv run --quiet --python 3.12 --extra dev pytest -x -q -p no:cacheprovider --deselect tests/test_direct_runtime.py::test_parent_observes_budget_halt_from_real_direct_child'"
+    command: "bash -c '\"${DK_VENV:-.dk/.venv}/bin/pytest\" -x -q'"
     must_exit: 0
-    timeout_s: 1200
+    timeout_s: 300
