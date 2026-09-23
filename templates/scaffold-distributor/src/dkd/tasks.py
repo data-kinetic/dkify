@@ -9,6 +9,14 @@ from typing import Literal
 
 TaskKind = Literal["setup", "code", "refactor", "docs", "test", "review"]
 
+#: Where a task's kind came from, most explicit first. `dkd route --explain` prints it.
+KindSource = Literal["marker", "intent", "phase", "paths", "description", "fallback"]
+
+#: The kinds a task can be IMPLEMENTED as. `review` is not one: it names the reviewer
+#: route, and a task inferred as `review` was implemented by the judge, which then
+#: refused because the judge cannot review itself.
+IMPLEMENTER_KINDS: frozenset[str] = frozenset({"setup", "code", "refactor", "docs", "test"})
+
 _PHASE_RE = re.compile(r"^##\s+Phase\s+\d+", re.IGNORECASE)
 _TASK_RE = re.compile(
     r"^-\s+\[(?P<done>[ xX])\]\s+(?P<rest>.+)$",
@@ -21,6 +29,9 @@ _STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
 _MODEL_RE = re.compile(r"\[model:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _AUTO_RE = re.compile(r"\[model-auto:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _REVIEWER_RE = re.compile(r"\[reviewer:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
+_KIND_RE = re.compile(r"\[kind:(?P<kind>[a-zA-Z_-]+)\]")
+_DOCS_FLAG_RE = re.compile(r"\[docs\]")
+_INTENT_VERIFY_RE = re.compile(r"\[intent:verify\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
 
@@ -39,28 +50,75 @@ class Task:
     reviewer_marker: str | None = None
     done: bool = False
     model_recommendation: str | None = None
+    kind_source: KindSource = "fallback"
 
 
 class TasksParseError(ValueError):
     pass
 
 
-def _infer_kind(phase_label: str, description: str) -> TaskKind:
-    label_lower = phase_label.lower()
-    desc_lower = description.lower()
-    if "setup" in label_lower:
-        return "setup"
-    if "polish" in label_lower:
-        return "docs"
-    if "test" in desc_lower and ("write" in desc_lower or "implement" in desc_lower):
-        return "test"
-    if "refactor" in desc_lower:
-        return "refactor"
-    if "review" in desc_lower:
-        return "review"
-    if "doc" in desc_lower or "readme" in desc_lower:
-        return "docs"
-    return "code"
+_SETUP_PHASE_RE = re.compile(r"\bset\s?up\b", re.IGNORECASE)
+_SETUP_VERB_RE = re.compile(r"^(?:initiali[sz]e|scaffold|bootstrap)\b", re.IGNORECASE)
+_REFACTOR_RE = re.compile(
+    r"^(?:refactor|restructure|rename|reorgani[sz]e|consolidate)\b|\brefactor(?:s|ed|ing)?\b",
+    re.IGNORECASE,
+)
+_TEST_RE = re.compile(
+    r"^(?:test\b|(?:write|add|create|extend|expand|update)\b(?:\s+\w+){0,3}?\s+tests?\b)",
+    re.IGNORECASE,
+)
+_DOCS_RE = re.compile(
+    r"^(?:document\b|(?:write|update|add|create|expand|revise)\b(?:\s+\w+){0,3}?\s+"
+    r"(?:docs?|documentation|readme|changelog|guide|tutorial|adr)\b)",
+    re.IGNORECASE,
+)
+#: `[needs:T004]`, `[docs]`, `[intent:…]` — row markers the leading-verb test must skip.
+_LEADING_MARKERS_RE = re.compile(r"^(?:\s*\[[^\]]*\])+\s*")
+_DOC_PATH_RE = re.compile(r"(?:^|/)docs?/|\.(?:md|rst|adoc)$|(?:^|/)readme(?:\.\w+)?$", re.I)
+_TEST_PATH_RE = re.compile(
+    r"(?:^|/)tests?/|(?:^|/)test_[^/]+$|_test\.\w+$|\.(?:test|spec)\.\w+$", re.I
+)
+
+
+def infer_kind(
+    phase_label: str,
+    description: str,
+    file_paths: tuple[str, ...] = (),
+    *,
+    marker: str | None = None,
+    docs_flag: bool = False,
+    intent_verify: bool = False,
+) -> tuple[TaskKind, KindSource]:
+    """The kind a task is implemented as, and where that answer came from.
+
+    Explicit signals first — `[kind:x]`, the `[docs]` flag, `[intent:verify]` — then the
+    `Setup` phase heading, then the declared paths, then the description's LEADING verb
+    phrase with word boundaries. Substring matching anywhere in the row is what sent
+    "Add code review checklist" to the judge and "Update docker-compose" to the docs
+    model. Never returns `review`: that is the reviewer's route, not a way to implement.
+    """
+    if marker is not None:
+        return marker, "marker"  # type: ignore[return-value]
+    if docs_flag:
+        return "docs", "marker"
+    if intent_verify:
+        return "test", "intent"
+    if _SETUP_PHASE_RE.search(phase_label):
+        return "setup", "phase"
+    if file_paths and all(_DOC_PATH_RE.search(p) for p in file_paths):
+        return "docs", "paths"
+    if file_paths and all(_TEST_PATH_RE.search(p) for p in file_paths):
+        return "test", "paths"
+    prose = _LEADING_MARKERS_RE.sub("", _BACKTICK_RE.sub("", description)).strip()
+    for pattern, kind in (
+        (_SETUP_VERB_RE, "setup"),
+        (_REFACTOR_RE, "refactor"),
+        (_TEST_RE, "test"),
+        (_DOCS_RE, "docs"),
+    ):
+        if pattern.search(prose):
+            return kind, "description"  # type: ignore[return-value]
+    return "code", "fallback"
 
 
 def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
@@ -98,18 +156,35 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
             raise TasksParseError(f"{task_id}: ambiguous routing — multiple [model:...] markers")
         if len(reviewer_markers) > 1:
             raise TasksParseError(f"{task_id}: multiple [reviewer:...] markers")
+        kind_markers = [k.lower() for k in _KIND_RE.findall(outside_backticks)]
+        if len(kind_markers) > 1:
+            raise TasksParseError(f"{task_id}: multiple [kind:...] markers")
+        if kind_markers and kind_markers[0] not in IMPLEMENTER_KINDS:
+            raise TasksParseError(
+                f"{task_id}: [kind:{kind_markers[0]}] is not an implementer kind; use one of "
+                f"{', '.join(sorted(IMPLEMENTER_KINDS))} (the reviewer is chosen by "
+                "routes.by_task_kind.review or a [reviewer:alias] marker)"
+            )
 
         # Strip markers to get description.
         rest = _AUTO_RE.sub("", rest)
         cleaned = _MODEL_RE.sub("", rest)
         cleaned = _REVIEWER_RE.sub("", cleaned)
+        cleaned = _KIND_RE.sub("", cleaned)
         cleaned = _STORY_RE.sub("", cleaned)
         cleaned = _PARALLEL_RE.sub("", cleaned)
         cleaned = _ID_RE.sub("", cleaned, count=1)
         description = cleaned.strip(" -—")
 
         file_paths = tuple(_PATH_RE.findall(rest))
-        kind = _infer_kind(current_phase, description)
+        kind, kind_source = infer_kind(
+            current_phase,
+            description,
+            file_paths,
+            marker=kind_markers[0] if kind_markers else None,
+            docs_flag=bool(_DOCS_FLAG_RE.search(outside_backticks)),
+            intent_verify=bool(_INTENT_VERIFY_RE.search(outside_backticks)),
+        )
 
         tasks.append(
             Task(
@@ -125,6 +200,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 reviewer_marker=reviewer_markers[0] if reviewer_markers else None,
                 model_recommendation=auto_markers[0] if auto_markers else None,
                 done=m.group("done").lower() == "x",
+                kind_source=kind_source,
             )
         )
     return tasks

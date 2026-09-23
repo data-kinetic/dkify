@@ -7,7 +7,7 @@
 ## Task Format
 
 ```
-- [ ] [ID] [P?] [Story?] [needs:IDs?] [model:alias?] [intent:change|verify] Description — `file/path.ext`
+- [ ] [ID] [P?] [Story?] [needs:IDs?] [kind:?] [model:alias?] [intent:change|verify] Description — `file/path.ext`
 ```
 
 - `[ID]`: Sequential, zero-padded (T001, T002, ...). The padding is load-bearing: commit
@@ -22,6 +22,11 @@
   the other, and `dkify graph orphans` will say so.
 - `[Story]`: User story reference (US1, US2, ...)
 - `[model:alias]`: Optional explicit dispatch target (only when `.dk/distributor.yaml` exists). Without it, the router falls back to `routes.by_task_kind` for the task's inferred kind, then to `routes.default`. Run `/dk-allocate` to auto-fill markers across the file.
+- `[kind:setup|test|code|refactor|docs]`: Optional. The kind the distributor routes this row by
+  (`routes.by_task_kind`). Without it the kind is read from `[docs]`, `[intent:verify]` (test),
+  a `Setup` phase heading, the declared paths (all docs → docs, all tests → test), then the
+  description's leading verb ("Refactor …", "Write tests …", "Document …"); anything else is
+  `code`. `review` is never a task kind — the reviewer is chosen separately.
 - `[intent:change|verify]`: `change` (the default) must touch every declared output;
   `verify` may leave inspected files unchanged but must return durable evidence.
 - File paths in backticks for exact location
