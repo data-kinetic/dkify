@@ -19,13 +19,24 @@ dkify  ──scaffolds──▶  a project (hydrogen, carbon, …)  ──report
 the tool               work happens there                                control plane
 ```
 
-`~/hydrogen` is a scaffolded project (not `~/Code/hydrogen`). `~/Code/carbon` is the control
+`~/Code/hydrogen` is a scaffolded project. `~/hydrogen` does **not** exist (an earlier
+handover had these reversed; `~/.dk/namespace.yaml` still lists both). `~/Code/carbon` is the control
 plane **and** itself a dkify project.
 
 ## 2. State as of handover
 
-- **`origin/main` was `08a9b46` (#226) when this was written, and no PR from this work is open.** Every local-only commit that
-  existed at session start is on `main` or intentionally retired (§3).
+- **`origin/main` was `72219e3` (#240) when this was last updated (2026-09-23), and no PR is
+  open.** Every local-only commit that existed at session start is on `main` or intentionally
+  retired (§3).
+- **Rollout to downstream projects is cleared and handed out** as a prompt: one agent per
+  machine runs the installer, then each project runs `dkify upgrade` → `dkify check` →
+  `dkify config validate` on a branch and opens a PR. Before release, main was installed with
+  the one-liner into an isolated `UV_TOOL_DIR`, and clones of carbon and hydrogen were upgraded
+  with it: `check` 97/97 and 123/123, and `config get execution.mode` answers on both.
+  Carbon's one remaining `validate` failure is its own dead key,
+  `gates.yaml reviewer.prompt_template`, which nothing reads; carbon should delete it.
+  The stryker-portfolio-dashboard session deferred its reinstall to a stage boundary. It was
+  mid-way through a paid run.
 - **Installing is now one line** (#232). The repo is internal, so it goes through `gh`:
 
   ```bash
@@ -38,7 +49,9 @@ plane **and** itself a dkify project.
   unchanged. This closes the 2026-09-19 hazard where a reinstall silently dropped `_build.json`
   and left every session on the machine with `provenance: unknown` — **for the installer path
   only.** A hand-typed `uv tool install --from <dir>` is still unstamped; use
-  `DKIFY_SOURCE=<dir> bash install.sh` instead.
+  `DKIFY_SOURCE=<dir> bash install.sh` instead. Since #240, `DKIFY_REF` also takes a
+  **full 40-char sha**; pin one when a rollout must be reproducible. The installer now warns
+  when another `dkify` earlier on `PATH` shadows the one it just installed.
 - **The install is still one shared binary with no lease.** Reinstalling replaces it for every
   session on the machine. That is intended, but say so before doing it.
 
@@ -60,6 +73,11 @@ plane **and** itself a dkify project.
 | #229 | interactive execution mode (`dkify implement next/begin/verify/abandon`) and `implement advise`, **ported onto 009's config registry**: `execution.mode` is a declared enum; a resolver fix makes a leaf under an absent block resolve to its default (`config get mesh.mode` used to claim the key did not exist) |
 | #232 | `install.sh` dev channel, above |
 | #226 | declared outputs read from the declaration clause only; directories as outputs; `/dk-nudge`; the layout cap measures reachable instructions; dogfood `dkify upgrade` (166/166 `dkify check`) |
+| #236 | `002-telemetry-flip-on` parked under `.dk/plans/parked/`; `004-fleet-watcher` recorded as already landed |
+| #237 | **closes #230**: a retried `verify` is no longer blocked by dkify's own `runs.jsonl`. The trigger was the log dirty at `begin` *plus* a retry; `verify` writes it, not `begin` as reported |
+| #238 | first item of #233: each agent's `/dk-implement` passes its own `--agent`; the CLI no longer defaults to `claude` and refuses to guess between several configured agents |
+| #239 | `mesh.api_base`, `mesh.org_id` and `goose` declared. dkify writes or reads all three, and undeclared they made `config get` fail for **every** key in carbon's config. Found by the pre-rollout upgrade, not by a test |
+| #240 | (another session) `DKIFY_REF=<full sha>`, certified-path errors name the failing check, PATH-shadow warning. Merged with corrected attribution |
 
 **How they got here, because it will happen again.** #226 was opened as a one-function fix but
 carried 16 commits. The whole interactive-mode stack sat on a local `main` that was 15 commits
@@ -74,20 +92,21 @@ that no PR shows.
 
 In the order I would take it:
 
-1. **#230** — interactive `verify` refuses `runs.jsonl`, which `begin` itself wrote, as
-   pre-existing tracked work. It hit every one of 44 tasks in a real run. The preferred fix is
-   to take the snapshot *after* `begin`'s own write. **Do not** reuse `is_pipeline_path`
-   wholesale: it covers all of `.dk/specs/`, so it would hide a human's uncommitted `spec.md`
-   edit. Unowned.
-2. **#231** — a spec edit made during implementation stales the refinement certificate, and the
+1. **#231** — a spec edit made during implementation stales the refinement certificate, and the
    only remedy is `graph adopt`, which the docs warn against. Split the error message first.
    Also in there: `upgrade --adopt`'s help says "writing no files" and it wrote 168. Unowned.
-3. **#233 — agent parity.** dkify is tuned for Claude: blocking hooks, session brief, naming,
-   SessionEnd, budget cap, live roster. The other six agents get prose. The issue has the
-   capability matrix and nine ranked items. First on the list: **interactive runs are logged as
-   Claude** — `--agent` defaults to `claude` in `implement begin/next`.
-4. **010 Phase 2** (T120/T122/T126), then **011 Phases 4–5**.
-5. **#224/#225** (tagcheck), **#183** (docs only; read the body — do **not** add prefix
+2. **#235** — `verify` says "no changes outside pipeline files" for an EMPTY diff, which hides
+   that `begin` already captured the work (work done before `begin` is in its baseline). A
+   wording fix. The untracked-file half of the original report was withdrawn; don't chase it.
+3. **#233 — agent parity**, items 2–9. Item 1 is done (#238). Next: plan-before-edit for the
+   non-Claude CLIs, which starts by checking each one's current hook API against the real binary.
+4. **011 Phase 4** (T230–T233, strip banned trailers at commit/PR construction). Moved up:
+   #240 arrived with a personal author, `Co-Authored-By: Claude`, `Claude-Session:` and a 🤖
+   line, all banned, and nothing stopped it. Also a small follow-up from #240: `run()` in the
+   certified path now prints child stderr, so its `[NOLOG]` comment should cover that or strip
+   credential-shaped text.
+5. **010 Phase 2** (T120/T122/T126), then **011 Phase 5**.
+6. **#224/#225** (tagcheck), **#183** (docs only; read the body — do **not** add prefix
    validation).
 
 **Stale branches — resolved 2026-09-22:**
@@ -199,6 +218,15 @@ instructed the other session to merge anyway. Treat carbon `main` as tested but 
   `CF-RAY` + bare body. A real Clerk rejection is JSON with an `errors` array. Use `curl`, not
   `urllib` — the Python UA is blocked. This nearly caused a pointless secret rotation.
 
+- **A failed `cd` in a `;`-chained command runs the rest in the WRONG tree.** On 2026-09-22
+  a clone of a missing path failed, and the `dkify upgrade` that followed ran against
+  `~/Code/dkify` itself. Harmless that time (one manifest hash, reverted). When acting on a
+  path, use `( set -e; cd "$dir"; [ "$(pwd)" = "$dir" ]; … )`.
+- **`.dk/manifest.json` churns one hash per machine for `.goose/slash-commands.yaml`.** That
+  file is declared volatile (goose needs absolute recipe paths), so upgrade never compares it,
+  but it re-records its hash from wherever it runs. A one-line manifest diff after `upgrade` in
+  a new checkout is expected, not drift.
+
 ## 6. Attribution
 
 `.dk/memory/attribution.md` governs commits and PRs here: author
@@ -224,7 +252,7 @@ why that name:  the mandate is #233 — the six non-Claude agents reaching the C
 why interactive: item 2 needs each agent CLI's current hook API checked against the real
                 binaries, and the answers change the design. That is a human-in-the-loop
                 question, not complete exit criteria.
-inherits:       ~/Code/dkify on main; this document; #233, #230, #231.
+inherits:       ~/Code/dkify on main; this document; #233 (items 2–9), #231, #235.
 stays behind:   010 Phase 2 and 011 Phases 4–5. They belong to `release-hardening` (this
                 session's mandate) and can run in parallel in their own worktree.
 ```
