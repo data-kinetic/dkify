@@ -42,6 +42,13 @@ cd your-repo
 dkify init your-project --ai claude,codex --profile dev
 ```
 
+By default `init` also builds `.dk/.venv`, the environment the gates run in. This needs the
+network: it pip-installs the gate tools (ruff, mypy, pytest) and your project in editable mode,
+which runs your project's build backend. The build is capped at 15 minutes and never fails
+`init`. Pass `--no-runtime` to skip it, and build the venv later with
+`bash .dk/scripts/bash/setup-runtime.sh`. Set `DK_SKIP_PROJECT_INSTALL=1` to skip installing
+the project itself.
+
 Then, in your agent of choice:
 
 ```

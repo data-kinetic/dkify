@@ -148,7 +148,7 @@ See `.dk/memory/tags.md` for the full enforcement table.
 dkify distributor disable     # writes mode: off into config; preserves files
 ```
 
-To remove entirely, delete `.dk/distributor/`, `.dk/distributor.yaml`, `.dk/prices.yaml`, `.dk/gates.yaml`, and the `distributor:` block in `.dk/config.yaml`.
+To remove entirely, delete `.dk/distributor/`, `.dk/distributor.yaml`, `.dk/prices.yaml`, and the `distributor:` block in `.dk/config.yaml`. Keep `.dk/gates.yaml`: it is the gate file for the whole engine (`dkify implement`, the swarm and `dkd`), not the distributor's alone.
 
 ## More
 
