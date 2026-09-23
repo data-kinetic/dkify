@@ -8,12 +8,12 @@ from dkd.config import DistributorConfig
 from dkd.registry import RegistryError
 from dkd.router import resolve, resolve_reviewer
 from dkd.tasks import Task
-from tests._config import CONFIG_PATH
+from tests._config import FIXTURE_PATH
 
 
 @pytest.fixture
 def config() -> DistributorConfig:
-    return DistributorConfig.load(CONFIG_PATH)
+    return DistributorConfig.load(FIXTURE_PATH)
 
 
 def _task(**overrides: object) -> Task:

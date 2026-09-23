@@ -1,0 +1,234 @@
+# Distributor registry, routes, policy, and gates.
+#
+# Conventions
+# -----------
+# - `routes.by_task_kind` keys are EXACT match against the inferred Task.kind.
+# - `routes.by_phase_label` keys are SUBSTRING match against the verbatim phase
+#   heading line (e.g. key "User Story" matches "## Phase 3 — US-1 ... (P1)").
+# - Each model alias's `tags` MUST contain exactly one `family:<name>` tag.
+# - Reviewer aliases additionally carry `review` (or `judge`) in `tags`.
+# - Reviewer's `family:*` MUST differ from implementer's (FR-014, [FAMLY])
+#   unless `--allow-self-review` is passed.
+#
+# Provider env vars expected in your shell (or .env.local):
+#   NVIDIA_API_KEY        — https://build.nvidia.com
+#   OPENAI_API_KEY        — https://platform.openai.com
+#   OPENROUTER_API_KEY    — https://openrouter.ai
+
+providers:
+  nvidia:
+    base_url: https://integrate.api.nvidia.com/v1
+    api_key_env: NVIDIA_API_KEY
+  openai:
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+  openrouter:
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    default_headers:
+      HTTP-Referer: https://datakinetic.com
+      X-Title: dkify
+
+models:
+  # --- NVIDIA-hosted cost-floor pool (verified 2026-04-29) ---
+  deepseek-pro:
+    provider: nvidia
+    id: deepseek-ai/deepseek-v4-pro
+    thinking: true
+    ctx: 131072
+    tags: [reasoning, code, long, "family:deepseek"]
+  deepseek-flash:
+    provider: nvidia
+    id: deepseek-ai/deepseek-v4-flash
+    thinking: false
+    ctx: 131072
+    tags: [code, fast, cheap, "family:deepseek"]
+  qwen-coder-480b:
+    provider: nvidia
+    id: qwen/qwen3-coder-480b-a35b-instruct
+    thinking: false
+    ctx: 262144
+    tags: [code, long, "family:qwen"]
+  qwen-3.5-122b:
+    provider: nvidia
+    id: qwen/qwen3.5-122b-a10b
+    thinking: false
+    ctx: 131072
+    tags: [code, balanced, cheap, "family:qwen"]
+  glm-5.1:
+    provider: nvidia
+    id: z-ai/glm-5.1
+    thinking: true
+    ctx: 131072
+    tags: [reasoning, code, "family:glm"]
+
+  # --- OpenRouter SOTA pool (verified 2026-09-19 against openrouter.ai/api/v1/models) ---
+  # Three ids in the 2026-05-03 set had been retired by the provider and were no longer
+  # in the catalogue at all: anthropic/claude-4.6-sonnet-20260217,
+  # anthropic/claude-4.7-opus-20260416 and x-ai/grok-4.1-fast. A dispatch to any of them
+  # fails at the provider, not at validation — nothing here checks an id against the
+  # catalogue, which is what `dkify distributor sync-models` now does.
+  # Implementer tier (premium quality, escalation targets)
+  claude-sonnet-impl:
+    provider: openrouter
+    id: anthropic/claude-sonnet-5
+    thinking: true
+    ctx: 1000000
+    tags: [reasoning, code, long, "family:anthropic"]
+  claude-haiku-cheap:
+    provider: openrouter
+    id: anthropic/claude-haiku-4.5
+    thinking: true
+    ctx: 200000
+    tags: [code, fast, cheap, "family:anthropic"]
+  gemini-flash-impl:
+    provider: openrouter
+    id: google/gemini-3-flash-preview
+    thinking: true
+    ctx: 1000000
+    tags: [code, cheap, long, "family:google"]
+  gemini-flash-lite:
+    provider: openrouter
+    id: google/gemini-3.1-flash-lite-preview
+    thinking: true
+    ctx: 1000000
+    tags: [code, cheap, "family:google"]
+  grok-fast-impl:
+    provider: openrouter
+    id: x-ai/grok-4.3
+    thinking: true
+    ctx: 2000000
+    tags: [reasoning, code, cheap, long, "family:xai"]
+  qwen-coder-or:
+    provider: openrouter
+    id: qwen/qwen3-coder-next
+    thinking: true
+    ctx: 262144
+    tags: [code, cheap, "family:qwen"]
+
+  # --- Reviewer pool (different family from implementer per [FAMLY]) ---
+  claude-opus-reviewer:
+    provider: openrouter
+    id: anthropic/claude-opus-5
+    thinking: true
+    ctx: 1000000
+    tags: [review, judge, reasoning, long, "family:anthropic"]
+  gpt-codex-reviewer:
+    provider: openrouter
+    id: openai/gpt-5.3-codex
+    thinking: true
+    ctx: 400000
+    tags: [review, judge, code, "family:openai"]
+  gemini-pro-reviewer:
+    provider: openrouter
+    id: google/gemini-3.1-pro-preview
+    thinking: true
+    ctx: 1000000
+    tags: [review, judge, long, "family:google"]
+  glm-5.1-reviewer:
+    provider: nvidia
+    id: z-ai/glm-5.1
+    thinking: true
+    ctx: 131072
+    tags: [review, judge, "family:glm"]
+
+  # High-capacity OpenRouter planner — plans/reasons, then cheaper workers execute.
+  # Was anthropic/claude-opus-4.1, whose live rate is 15/75 per Mtok while prices.yaml
+  # claimed 5/25 — every plan estimate understated by 3x. claude-opus-5 is newer, has 5x
+  # the context, and actually costs the 5/25 that was already written down.
+  plan-premium:
+    provider: openrouter
+    id: anthropic/claude-opus-5
+    thinking: true
+    ctx: 1000000
+    tags: [reasoning, long, "family:anthropic"]
+
+routes:
+  # Cost-first defaults — cheap-by-default, escalation_chain below is the
+  # safety net that retries up the chain on failure. See the [CHEAP] tag.
+  default: deepseek-flash
+  planner: plan-premium
+  by_task_kind:
+    setup:    deepseek-flash
+    code:     deepseek-flash
+    refactor: claude-sonnet-impl     # premium reasoning for structural changes
+    docs:     gemini-flash-lite      # 1M ctx, cheap
+    test:     deepseek-flash
+    # The default judge must share a family with NO implementer route, or [FAMLY] refuses the
+    # task at dispatch. `claude-opus-reviewer` shipped here while `refactor` and the "User
+    # Story" phase both route to claude-sonnet-impl — anthropic on both sides, so every one of
+    # those tasks died on arrival unless someone passed --allow-self-review. Nothing in the
+    # implementer pool is `family:openai`, which is what makes this alias the safe default.
+    review:   gpt-codex-reviewer     # primary judge; claude-opus-reviewer is the fallback
+  by_phase_label:
+    "User Story": claude-sonnet-impl
+    "Polish":     gemini-flash-lite
+
+policy:
+  max_parallel: 4
+  per_task_timeout_s: 600
+  budget_usd_per_run: 5.00
+  auto_commit: true
+  stuck_loop_streak_threshold: 3
+  commit_identity:
+    author: "Dkify by Data Kinetic <dkify@datakinetic.com>"
+    trailer_lines:
+      - ""
+      - "Buy the ticket. Take the ride."
+      - ""
+      - "Co-Authored-By: Dkify <dkify@datakinetic.com>"
+  retry:
+    on: [rate_limit, network, empty_response]
+    max_attempts: 3
+    backoff: exponential
+
+gates:
+  # Gates run from repo_root. Override per project as needed.
+  - name: ruff
+    command: "ruff check ."
+    must_exit: 0
+    timeout_s: 60
+  - name: mypy
+    command: "mypy --strict src/"
+    must_exit: 0
+    timeout_s: 120
+  - name: pytest
+    command: "pytest -x -q"
+    must_exit: 0
+    timeout_s: 180
+
+sandbox:
+  denylist_patterns:
+    - '^\s*sudo\b'
+    - '^\s*rm\s+-rf?\s+/(\s|$)'
+    - '^\s*rm\s+-rf?\s+~/?(\s|$)'
+    - '^\s*rm\s+-rf?\s+\$HOME(\s|$)'
+    - '\bgit\s+push\b'
+    - '\bgit\s+remote\s+(add|set-url)\b'
+    - '\bcurl\s+http'
+    - '\bwget\s+http'
+    - '\bssh\b'
+    - '\bscp\b'
+    - '\bnc\s+-l\b'
+
+allocator:
+  min_description_chars: 8
+  fallback_chars: 20
+  rules: []
+
+routing:
+  mode: static                 # static | leaderboard | hybrid
+  pass_rate_floor: 0.80
+  cold_start_min_runs: 5
+  cost_preference: cheapest    # cheapest | fastest | balanced
+
+escalation_chain:
+  # Implementer-only, enforced by the loader: any alias tagged `review`/`judge` here makes
+  # DistributorConfig.load() raise, which takes out `route`, `run` and `allocate` with it —
+  # `refactor` used to escalate to claude-opus-reviewer and no shipped config would load at all.
+  # Reviewer escalation is a separate (unimplemented) reviewer_chain, per D010.
+  code:     [deepseek-flash, qwen-coder-or, claude-sonnet-impl]
+  refactor: [claude-sonnet-impl, deepseek-pro]
+  test:     [deepseek-flash, claude-haiku-cheap]
+  docs:     [gemini-flash-lite, qwen-3.5-122b]
+  setup:    [deepseek-flash, claude-haiku-cheap]
