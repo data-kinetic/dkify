@@ -9,10 +9,22 @@ in which the old writer looked correct.
 from pathlib import Path
 
 import yaml
+from typer.testing import CliRunner
 
+import dkify.config.yaml_write as yaml_write
 from dkify.config.yaml_write import render_yaml, write_yaml
 
 GATES_TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "scaffold" / "gates.yaml"
+
+#: the five files `dkify init` writes that a `config set`-style edit must never
+#: strip comments from, however the value being written is spelled.
+_INIT_FILES = (
+    ".dk/config.yaml",
+    ".dk/gates.yaml",
+    ".dk/models.yaml",
+    ".dk/tags.yaml",
+    ".dk/pipelines/auto.yaml",
+)
 
 
 def _comments(text: str) -> int:
@@ -123,13 +135,67 @@ def test_a_new_null_is_spelled_null_like_pyyaml_spells_it():
 
 
 def test_a_string_that_pyyaml_would_read_as_a_bool_is_quoted():
-    """ruamel speaks YAML 1.2, PyYAML 1.1; `yes` is a bool to every dkify reader."""
-    original = "k: v\n"
+    """ruamel speaks YAML 1.2, PyYAML 1.1; `yes` is a bool to every dkify reader.
+
+    Both new keys have no already-quoted value to inherit a style from, which is
+    exactly the case the plain-dump fallback used to swallow: `k`'s comment must
+    survive even though `s` and `o` need quoting that ruamel would not add on its
+    own.
+    """
+    original = "k: v  # keep me\n"
     data = {"k": "v", "s": "yes", "o": "on"}
 
     written = render_yaml(data, original)
 
     assert yaml.safe_load(written) == data
+    assert "# keep me" in written
+
+
+def test_pyyaml_ambiguous_strings_are_quoted_without_losing_the_fallback(monkeypatch):
+    """Every PyYAML 1.1 ambiguity ruamel's YAML 1.2 resolver would leave bare,
+    rendered through the comment-preserving path (never the plain-dump fallback).
+    """
+    calls = []
+    monkeypatch.setattr(yaml_write, "_plain_dump", lambda data: calls.append(data) or yaml.dump(data))
+
+    original = "k: v  # keep me\n"
+    for ambiguous in ("yes", "no", "on", "off", "Off", "NO", "12:30", "2026-01-01", "plain", "y"):
+        data = {"k": "v", "s": ambiguous}
+        written = render_yaml(data, original)
+        assert yaml.safe_load(written) == data, ambiguous
+        assert "# keep me" in written, ambiguous
+    assert calls == []
+
+
+def test_config_set_style_edits_on_init_files_never_fall_back_to_plain_dump(tmp_path, monkeypatch):
+    """The #242 regression, generalised: adding a `config set`-style value that
+    PyYAML would read back as a bool/int/timestamp must go through the
+    comment-preserving writer for every file `dkify init` produces, never the
+    plain-dump fallback that deletes comments.
+    """
+    from dkify.cli import app
+
+    runner = CliRunner()
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--profile", "full"])
+    assert result.exit_code == 0, result.output
+
+    calls = []
+    monkeypatch.setattr(yaml_write, "_plain_dump", lambda data: calls.append(data) or yaml.dump(data))
+
+    ambiguous_values = ["yes", "no", "on", "off", "12:30", "2026-01-01"]
+    for rel in _INIT_FILES:
+        path = tmp_path / rel
+        original = path.read_text()
+        data = yaml.safe_load(original)
+        assert isinstance(data, dict), rel
+        for i, value in enumerate(ambiguous_values):
+            data[f"_probe_{i}"] = value
+        written = render_yaml(data, original)
+        assert yaml.safe_load(written) == data, rel
+        assert _comments(written) == _comments(original), rel
+
+    assert calls == [], f"_plain_dump fired for: {calls}"
 
 
 def test_bool_and_int_are_different_values():
@@ -149,6 +215,79 @@ def test_an_explicit_document_start_is_kept():
     data = yaml.safe_load(original)
     data["b"] = 3
     assert render_yaml(data, original) == "---\n# head\na: 1\nb: 3\n"
+
+
+def test_comments_above_an_explicit_document_start_survive():
+    """A leading comment block before `---` used to vanish silently: the read-back
+    gate compares parsed DATA, and a license header carries none, so the old
+    plain-dump fallback (which also drops it) was never caught.
+    """
+    original = "# Copyright ACME\n# SPDX: MIT\n---\n# gates\na: 1\n"
+    data = yaml.safe_load(original)
+    data["a"] = 9
+
+    written = render_yaml(data, original)
+
+    assert written == "# Copyright ACME\n# SPDX: MIT\n---\n# gates\na: 9\n"
+
+
+def test_a_yaml_directive_above_an_explicit_document_start_survives():
+    original = "%YAML 1.2\n---\n# gates\na: 1\n"
+    data = yaml.safe_load(original)
+    data["a"] = 9
+
+    written = render_yaml(data, original)
+
+    assert written == "%YAML 1.2\n---\n# gates\na: 9\n"
+
+
+def test_a_file_with_no_document_start_is_unaffected_by_the_prefix_split():
+    original = "# gates\na: 1\n"
+    data = yaml.safe_load(original)
+    data["a"] = 9
+
+    assert render_yaml(data, original) == "# gates\na: 9\n"
+
+
+def test_a_forced_exception_in_the_ruamel_block_falls_back_and_warns_on_stderr(
+    monkeypatch, capsys
+):
+    """Only `RuamelError` used to be caught; any other exception in the comment
+    surgery must still fall back to the plain dump rather than crash `config set` —
+    and, because the original had comments, the fallback must not be silent.
+    """
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(yaml_write, "_apply", boom)
+
+    original = "# note\na: 1\n"
+    data = {"a": 2}
+
+    written = render_yaml(data, original)
+
+    assert yaml.safe_load(written) == data
+    err = capsys.readouterr().err
+    assert err.strip() != ""
+    assert "boom" in err or "comment" in err.lower()
+
+
+def test_a_forced_exception_does_not_warn_when_there_was_nothing_to_preserve(
+    monkeypatch, capsys
+):
+    """No comments in the original: the fallback is not a loss, so stay silent."""
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(yaml_write, "_apply", boom)
+
+    original = "a: 1\n"
+    data = {"a": 2}
+
+    written = render_yaml(data, original)
+
+    assert yaml.safe_load(written) == data
+    assert capsys.readouterr().err == ""
 
 
 def test_no_original_writes_exactly_what_the_old_writer_wrote():
