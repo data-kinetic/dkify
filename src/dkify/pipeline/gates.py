@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -111,6 +112,19 @@ def _tool_name(cmd: str) -> str | None:
     return (m.group(1) if m else None) or (m2.group(1) if m2 else None)
 
 
+def gate_venv_dir(root: Path, environment: Mapping[str, str]) -> Path:
+    """The venv the gates resolve through: `$DK_VENV` if set, else `<root>/.dk/.venv`.
+
+    A relative DK_VENV resolves against the project root, never the cwd — the same rule
+    `setup-runtime.sh` uses to decide where to BUILD it, so the two cannot disagree.
+    """
+    configured = environment.get("DK_VENV")
+    if not configured:
+        return Path(root) / ".dk" / ".venv"
+    path = Path(configured)
+    return path if path.is_absolute() else Path(root) / path
+
+
 def preflight(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None = None) -> list[str]:
     """Gates whose tools cannot resolve, one remedy string each — BEFORE any dispatch.
 
@@ -132,7 +146,7 @@ def preflight(gates: list[GateSpec], root: Path, *, env: dict[str, str] | None =
     whatever `check` separately has to say about whether that's the RIGHT tool.
     """
     environment = env if env is not None else os.environ
-    venv = Path(environment.get("DK_VENV") or root / ".dk" / ".venv")
+    venv = gate_venv_dir(root, environment)
     out: list[str] = []
     for gate in gates:
         cmd = gate.command
@@ -197,7 +211,7 @@ def venv_findings(
     """
     environment = env if env is not None else os.environ
     venv_label = environment.get("DK_VENV") or ".dk/.venv"
-    venv_dir = Path(environment.get("DK_VENV") or root / ".dk" / ".venv")
+    venv_dir = gate_venv_dir(root, environment)
     out: list[VenvFinding] = []
     for gate in gates:
         cmd = gate.command

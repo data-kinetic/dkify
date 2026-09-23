@@ -131,3 +131,17 @@ def test_venv_finding_is_a_plain_dataclass_with_the_documented_fields():
     assert f.tool == "pytest"
     assert f.reason == "absent"
     assert isinstance(f.message, str) and f.message
+
+
+def test_a_relative_dk_venv_resolves_against_the_project_root_not_cwd(tmp_path, monkeypatch):
+    """Final review M3: `DK_VENV=custom/venv` names the same directory to setup-runtime.sh
+    (which resolves it against the repo root) and to `check` — whatever the cwd is."""
+    project = tmp_path / "proj"
+    _executable(project / "custom" / "venv" / "bin", "pytest")
+    cwd = tmp_path / "somewhere-else"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+
+    gates = [GateSpec(name="pytest", command='"${DK_VENV:-.dk/.venv}/bin/pytest" -x -q')]
+
+    assert venv_findings(gates, project, env={"DK_VENV": "custom/venv"}) == []

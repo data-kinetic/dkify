@@ -27,7 +27,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # .dk/scripts/bash/ -> repo root
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-VENV="$REPO_ROOT/.dk/.venv"
+# DK_VENV, when set, is honoured here exactly as the gates, `make` and `dkify check` honour it
+# — building one venv while they look in another is a first-task gate_unavailable. A relative
+# DK_VENV resolves against the repo root, never the caller's cwd.
+VENV="${DK_VENV:-$REPO_ROOT/.dk/.venv}"
+[[ "$VENV" == /* ]] || VENV="$REPO_ROOT/$VENV"
 
 info() { printf "  %s\n" "$*"; }
 err()  { printf "\033[31m✗\033[0m %s\n" "$*" >&2; }
@@ -69,7 +73,7 @@ fi
 info "interpreter: $PYTHON_BIN ($("$PYTHON_BIN" --version 2>&1))"
 
 if [[ ! -d "$VENV" ]]; then
-  info "creating the shared venv at .dk/.venv"
+  info "creating the shared venv at $VENV"
   "$PYTHON_BIN" -m venv "$VENV"
 else
   info "shared venv already present"

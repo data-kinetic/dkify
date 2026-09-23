@@ -140,3 +140,38 @@ def test_an_unparseable_pyproject_is_reported_and_skipped(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "pyproject.toml" in proc.stderr
     assert not any(f"-e {root}" in line for line in installs)
+
+
+def test_dk_venv_selects_the_venv_and_a_relative_one_resolves_against_the_repo(tmp_path):
+    """Final review M3. The gates, `make` and `dkify check` all honour DK_VENV; the script
+    that BUILDS the venv ignored it and always built `.dk/.venv`, so an operator who set it
+    got a venv in one place and gates looking in another. A relative DK_VENV means the same
+    thing to every reader: relative to the repo root, whatever directory the script ran from."""
+    root = _project(tmp_path)
+    elsewhere = tmp_path / "cwd"
+    elsewhere.mkdir()
+    fake = tmp_path / "fake-python"
+    fake.write_text(_FAKE_PYTHON)
+    fake.chmod(0o755)
+    log = tmp_path / "py.log"
+    proc = subprocess.run(
+        ["bash", str(root / ".dk" / "scripts" / "bash" / "setup-runtime.sh")],
+        capture_output=True, text=True, cwd=elsewhere, timeout=60,
+        env={**os.environ, "PYTHON": str(fake), "REAL_PYTHON": sys.executable,
+             "FAKE_PY_LOG": str(log), "DK_VENV": "custom/venv"},
+    )
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (root / "custom" / "venv" / "bin" / "python").is_file()
+    assert not (root / ".dk" / ".venv").exists()
+    assert not (elsewhere / "custom").exists()
+
+
+def test_an_absolute_dk_venv_is_used_as_is(tmp_path):
+    root = _project(tmp_path)
+    target = tmp_path / "abs-venv"
+    proc, _ = _run(tmp_path, root, DK_VENV=str(target))
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (target / "bin" / "python").is_file()
+    assert not (root / ".dk" / ".venv").exists()

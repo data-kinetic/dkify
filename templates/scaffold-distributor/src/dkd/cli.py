@@ -356,6 +356,21 @@ def cmd_run(
     repo_root = _repo_root()
     config = _load_config_and_env(repo_root)
 
+    if model_override:
+        # Validated once, before anything runs — including the `--plan-first` planner, which
+        # is a premium call: an unknown alias is a usage error, not a failure to discover
+        # after the planner or the first task of a wave has already spent money.
+        try:
+            config.registry.get(model_override)
+        except RegistryError as exc:
+            console.print(f"[red]error:[/red] --model: {_escape_markup(str(exc))}")
+            raise typer.Exit(2) from exc
+        if plan_first:
+            console.print(
+                "[yellow]warning:[/yellow] --model overrides the planner's per-task model "
+                f"recommendations; every task runs on {_escape_markup(model_override)}."
+            )
+
     if not allow_dirty and not working_tree_clean(repo_root):
         console.print(
             "[red]error:[/red] working tree has uncommitted changes. "
@@ -387,13 +402,6 @@ def cmd_run(
                  for t in tasks]
 
     if model_override:
-        # Validated once, before anything runs: an unknown alias is a usage error, not a
-        # failure to discover on the first task of a wave that has already spent money.
-        try:
-            config.registry.get(model_override)
-        except RegistryError as exc:
-            console.print(f"[red]error:[/red] --model: {_escape_markup(str(exc))}")
-            raise typer.Exit(2) from exc
         # Every task, not only the single-task path: a feature walk used to drop it silently.
         tasks = [_replace_marker(t, model_override) for t in tasks]
 
