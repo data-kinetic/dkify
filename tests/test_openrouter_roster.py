@@ -136,7 +136,8 @@ def test_the_shipped_config_loads_in_the_vendored_runtime(project):
     finally:
         sys.path.pop(0)
     assert cfg.routes.planner is None
-    assert cfg.routes.by_phase_label == {}
+    assert not hasattr(cfg.routes, "by_phase_label")
+    assert cfg.load_warnings == ()
 
 
 # ---------- dkify check ----------

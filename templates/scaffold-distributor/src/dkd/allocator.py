@@ -132,7 +132,7 @@ def classify(
     config: DistributorConfig,
 ) -> Classification:
     """Decide which alias should handle `task`. Honors thresholds, rule table,
-    and the routes.default fallback."""
+    and the kind route (`_kind_route`) fallback."""
     existing = task.model_marker
     desc_len = len(task.description)
     allocator: Allocator = config.allocator

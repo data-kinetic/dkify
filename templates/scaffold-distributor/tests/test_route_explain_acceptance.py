@@ -69,3 +69,28 @@ def test_explain_says_where_the_kind_came_from(project: Path) -> None:
     result = CliRunner().invoke(app, ["route", "--feature", "sample", "--explain", "T008"])
     assert result.exit_code == 0, result.output
     assert "by_task_kind['docs'] = docs (kind from marker)" in " ".join(result.stdout.split())
+
+
+def test_explain_keeps_the_marker_bracket_literal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The human `--explain` line prints `[model:flash]` literally.
+
+    Rich reads a bare `[model:flash]` as console markup and swallows it, so the pin the
+    marker predicate is named for silently vanished from `--explain` output. Escaping the
+    explanation text before printing keeps it visible.
+    """
+    from dkd.cli import app
+
+    (tmp_path / ".dk" / "specs" / "sample").mkdir(parents=True)
+    shutil.copyfile(ROSTER_PATH, tmp_path / ".dk" / "distributor.yaml")
+    (tmp_path / ".dk" / "specs" / "sample" / "tasks.md").write_text(
+        "# Tasks: sample\n\n## Phase 1 — Setup\n\n"
+        "- [ ] T001 [model:flash] Do a thing — `src/a.py`\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(app, ["route", "--feature", "sample", "--explain", "T001"])
+
+    assert result.exit_code == 0, result.output
+    assert "[model:flash]" in result.stdout

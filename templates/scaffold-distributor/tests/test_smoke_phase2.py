@@ -49,8 +49,6 @@ def test_routes_targets_all_resolve(config: DistributorConfig) -> None:
     config.registry.get(config.routes.default)
     for alias in config.routes.by_task_kind.values():
         config.registry.get(alias)
-    for alias in config.routes.by_phase_label.values():
-        config.registry.get(alias)
 
 
 def test_unknown_alias_in_routes_rejected() -> None:
@@ -94,9 +92,10 @@ def test_router_priority() -> None:
     d10 = resolve(by_id["T010"], config)
     assert d10.predicate == "marker"
     assert d10.alias == "qwen-coder-480b"
-    # T011 has no marker; phase "User Story" matches the substring rule
+    # T011 has no marker and no recommendation; by_phase_label is gone, so it
+    # routes by kind (never a "phase" predicate — that value no longer exists).
     d11 = resolve(by_id["T011"], config)
-    assert d11.predicate in {"phase", "kind"}
+    assert d11.predicate == "kind"
 
 
 def test_router_default_when_nothing_matches(config: DistributorConfig) -> None:

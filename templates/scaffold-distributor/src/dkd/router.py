@@ -22,7 +22,7 @@ from dkd.config import DistributorConfig
 from dkd.registry import RegistryError
 from dkd.tasks import Task
 
-Predicate = Literal["marker", "recommendation", "kind", "phase", "default"]
+Predicate = Literal["marker", "recommendation", "kind", "default"]
 DecisionSource = Literal["static", "leaderboard", "escalation"]
 
 
@@ -31,7 +31,7 @@ class RouteDecision:
     task_id: str
     alias: str
     predicate: Predicate
-    matched_value: str | None  # the kind/phase substring/marker that won
+    matched_value: str | None  # the kind/marker/alias that won
     explanation: str
     chosen_alias_came_from: DecisionSource = "static"
     agent: str = "dkd"
@@ -66,7 +66,7 @@ class _ScoreLikeFixture:
 
 
 def _static_resolve(task: Task, config: DistributorConfig) -> RouteDecision:
-    """Original 001 logic: marker > by_task_kind > by_phase_label > default."""
+    """marker > recommendation > by_task_kind > default."""
     routes = config.routes
     if task.model_marker:
         config.registry.get(task.model_marker)
@@ -101,16 +101,6 @@ def _static_resolve(task: Task, config: DistributorConfig) -> RouteDecision:
             explanation=f"by_task_kind[{task.kind!r}] = {alias} (kind from {task.kind_source})",
             chosen_alias_came_from="static",
         )
-    for needle, alias in routes.by_phase_label.items():
-        if needle.lower() in task.phase_label.lower():
-            return RouteDecision(
-                task_id=task.task_id,
-                alias=alias,
-                predicate="phase",
-                matched_value=needle,
-                explanation=f"by_phase_label substring {needle!r} matched in {task.phase_label!r}",
-                chosen_alias_came_from="static",
-            )
     return RouteDecision(
         task_id=task.task_id,
         alias=routes.default,

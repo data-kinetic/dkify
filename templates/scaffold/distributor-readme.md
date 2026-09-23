@@ -21,10 +21,15 @@
 Resolution order on every dispatched task:
 
 1. **Marker** — `[model:<alias>]` on the task wins.
-2. **`routes.by_task_kind`** — exact match on the inferred kind (`code`, `refactor`, `docs`, `test`, `setup`, `review`).
-3. **`routes.default`** — fallback when no kind matches (`sonnet` by default).
+2. **Allocate recommendation** — what `/dk-allocate` wrote to `tasks.routing.json`. With no matching `allocator.rules`, allocate recommends the kind route, so allocating never routes a task lower than step 3 would.
+3. **`routes.by_task_kind`** — exact match on the task's kind: `[kind:<kind>]` on the row, else `[docs]` → docs, `[intent:verify]` → test, a `Setup` phase → setup, all-docs paths → docs, all-test paths → test, then the leading verb ("Refactor…", "Write tests…", "Document…"), else `code`. `review` is never a task kind; it names the reviewer.
+4. **`routes.default`** — fallback when the kind has no route.
+
+`routes.by_phase_label` was removed: kinds are total, so it was never reached. A config that still sets it loads, ignores it, and prints a warning.
 
 If `routing.mode` is `leaderboard` or `hybrid` and the alias has ≥`cold_start_min_runs` runs in `.dk/telemetry/leaderboard.md`, the leaderboard's top performer for the (alias, kind) tuple may override.
+
+`dkd route --feature <f> --explain <Tnnn>` prints which step won and where the kind came from.
 
 ## Verification loop
 

@@ -62,7 +62,6 @@ class Policy:
 class Routes:
     default: str
     by_task_kind: dict[str, str] = field(default_factory=dict)
-    by_phase_label: dict[str, str] = field(default_factory=dict)
     planner: str | None = None
 
 
@@ -111,6 +110,9 @@ class DistributorConfig:
     allocator: Allocator = Allocator()
     routing: Routing = Routing()
     escalation_chain: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Things the loader accepted but the operator should change. Printed to stderr by
+    #: every `dkd` command; never fatal, so an upgraded project keeps running.
+    load_warnings: tuple[str, ...] = ()
 
     @classmethod
     def load(cls, path: Path | str = ".dk/distributor.yaml") -> DistributorConfig:
@@ -128,21 +130,24 @@ class DistributorConfig:
             raise RegistryError("routes.default is required")
         default_alias = str(routes_raw["default"])
         registry.get(default_alias)  # validate exists
+        warnings: list[str] = []
         routes = Routes(
             default=default_alias,
             by_task_kind={k: str(v) for k, v in (routes_raw.get("by_task_kind") or {}).items()},
-            by_phase_label={
-                k: str(v) for k, v in (routes_raw.get("by_phase_label") or {}).items()
-            },
             planner=str(routes_raw["planner"]) if routes_raw.get("planner") else None,
         )
         if routes.planner:
             registry.get(routes.planner)
-        for tgt in (
-            *routes.by_task_kind.values(),
-            *routes.by_phase_label.values(),
-        ):
+        for tgt in routes.by_task_kind.values():
             registry.get(tgt)  # validate every target alias exists
+        if "by_phase_label" in routes_raw:
+            # Unreachable since kinds became total: every task has one of six kinds and
+            # each is a by_task_kind key, so the phase table was never consulted.
+            warnings.append(
+                "routes.by_phase_label is no longer supported and is ignored; routing uses "
+                "the task kind. Delete it from .dk/distributor.yaml, and pin a row with "
+                "[kind:<kind>] or [model:<alias>] instead."
+            )
 
         policy_raw = raw.get("policy") or {}
         for k in ("max_parallel", "per_task_timeout_s", "auto_commit", "commit_identity"):
@@ -256,4 +261,5 @@ class DistributorConfig:
             allocator=allocator,
             routing=routing,
             escalation_chain=escalation_chain,
+            load_warnings=tuple(warnings),
         )

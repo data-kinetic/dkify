@@ -13,6 +13,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape as _escape_markup
 from rich.table import Table
 
 from dkd import __version__
@@ -43,6 +44,7 @@ route_app = typer.Typer(no_args_is_help=True, help="Routing inspection (no API c
 app.add_typer(route_app, name="route")
 
 console = Console()
+err_console = Console(stderr=True)
 
 
 def _repo_root() -> Path:
@@ -72,7 +74,11 @@ def _find_tasks_file(repo_root: Path, feature: str | None) -> tuple[Path, str]:
 
 def _load_config_and_env(repo_root: Path) -> DistributorConfig:
     load_env_local(repo_root / ".env.local")
-    return DistributorConfig.load(repo_root / ".dk" / "distributor.yaml")
+    config = DistributorConfig.load(repo_root / ".dk" / "distributor.yaml")
+    for warning in config.load_warnings:
+        # stderr, so `--json` output on stdout stays parseable.
+        err_console.print(f"[yellow]warn:[/yellow] {warning}")
+    return config
 
 
 def _emit_json(payload: object) -> None:
@@ -215,7 +221,10 @@ def _cmd_route_task(
         f"{impl_alias.id} (provider: {impl_alias.provider})"
     )
     if explain:
-        console.print(f"    via {impl.explanation}")
+        # Explanations can contain `[model:alias]`-shaped text (e.g. the marker
+        # predicate's own explanation); escape it so Rich prints it literally
+        # instead of reading it as markup and swallowing it.
+        console.print(f"    via {_escape_markup(impl.explanation)}")
     if reviewer is not None:
         rev_alias = config.registry.get(reviewer.alias)
         console.print(
@@ -223,7 +232,7 @@ def _cmd_route_task(
             f"{rev_alias.id} (provider: {rev_alias.provider})"
         )
         if explain:
-            console.print(f"    via {reviewer.explanation}")
+            console.print(f"    via {_escape_markup(reviewer.explanation)}")
     elif reviewer_error:
         console.print(f"  [yellow]reviewer:[/yellow] (skipped — {reviewer_error})")
 
