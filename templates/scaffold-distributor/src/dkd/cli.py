@@ -923,13 +923,17 @@ def cmd_report(
     """Aggregate .dk/telemetry/runs/*.json into a markdown leaderboard."""
     from datetime import datetime
 
+    from dkd.score import load_default_prices
     from dkd.telemetry.report import write_leaderboard
 
     repo_root = _repo_root()
     config = _load_config_and_env(repo_root)
     runs_dir = repo_root / ".dk" / "telemetry" / "runs"
     out_path = out or (repo_root / ".dk" / "telemetry" / "leaderboard.md")
-    prices_path = repo_root / ".dk" / "distributor" / "prices.yaml"
+    # The same table the executor costs runs with: `.dk/prices.yaml`, falling back to the
+    # vendored `.dk/distributor/prices.yaml`, which ships as an empty stub. Reading only the
+    # stub left every `$ est` cell blank.
+    prices = load_default_prices(repo_root)
 
     cutoff = None
     if since:
@@ -951,7 +955,7 @@ def cmd_report(
     written = write_leaderboard(
         runs_dir,
         out_path,
-        prices_path=prices_path,
+        prices=prices,
         known_aliases=known,
         since=cutoff,
     )
