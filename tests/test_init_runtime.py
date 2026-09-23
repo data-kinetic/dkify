@@ -6,9 +6,11 @@ nothing; every test here clears it first, and replaces the script runner with a 
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -151,3 +153,48 @@ def test_the_real_script_failing_offline_leaves_init_green(tmp_path, monkeypatch
     assert result.exit_code == 0, result.output
     assert "Runtime venv not built" in result.output
     assert not (proj / ".dk" / ".venv" / "bin" / "ruff").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups (killpg) are POSIX-only")
+@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
+def test_a_timeout_kills_the_whole_process_tree(tmp_path):
+    """Fix round 1: `subprocess.run(timeout=...)`'s own timeout kill only ever signals the
+    immediate child. `setup-runtime.sh` forks `python -m venv`, then `pip`, then whatever
+    pip itself spawns — a hung resolver kept running as an orphan after `init` had already
+    reported the timeout and moved on. `build_runtime` must kill the whole process GROUP
+    (`start_new_session=True` + `os.killpg`), not just the script it started directly.
+
+    Real process, real kill — no recorder here. The fake script backgrounds a grandchild
+    that writes its own pid to a file and sleeps; a 1s timeout fires well before its 5s
+    sleep, and the grandchild (which shares the script's process group, since bash never
+    calls `setsid` on a plain `&` job) must be dead once `build_runtime` returns.
+    """
+    from dkify.scaffold import runtime_setup
+
+    scripts = tmp_path / ".dk" / "scripts" / "bash"
+    scripts.mkdir(parents=True)
+    pidfile = tmp_path / "grandchild.pid"
+    script = scripts / "setup-runtime.sh"
+    script.write_text(
+        "#!/usr/bin/env bash\n"
+        "sleep 5 &\n"
+        f'echo $! > "{pidfile}"\n'
+        "wait\n"
+    )
+    script.chmod(0o755)
+
+    result = runtime_setup.build_runtime(tmp_path, timeout_s=1)
+
+    assert result.status == "failed"
+    assert "did not finish" in result.detail
+
+    deadline = time.monotonic() + 2
+    grandchild_pid = int(pidfile.read_text().strip())
+    while time.monotonic() < deadline:
+        try:
+            os.kill(grandchild_pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail(f"grandchild pid {grandchild_pid} is still alive")

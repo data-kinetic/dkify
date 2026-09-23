@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,8 +31,48 @@ SKIP_ENV = "DKIFY_SKIP_RUNTIME_SETUP"
 #: a hung resolver does not hang init forever.
 DEFAULT_TIMEOUT_S = 900
 
-#: Seams, so tests replace these rather than the process-wide `subprocess.run`.
-_run = subprocess.run
+
+def _kill_process_group(proc: subprocess.Popen) -> None:
+    """`os.killpg` on the child's own group — see `_run_with_process_group` for why."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass  # already gone
+
+
+def _run_with_process_group(
+    cmd: list[str], *, cwd: Path, env: dict[str, str], timeout: float
+) -> subprocess.CompletedProcess:
+    """`subprocess.run`, except the child leads its OWN process group, so a timeout kills
+    the whole tree it spawned rather than just the process we started directly.
+
+    `setup-runtime.sh` forks `python -m venv`, then `pip`, then whatever pip itself spawns
+    (a build backend, a compiler...). Plain `subprocess.run(cmd, timeout=...)` signals only
+    the immediate child on timeout — a hung `pip` kept running as an orphan after `init`
+    had already reported the timeout and moved on. `start_new_session=True` makes the child
+    the leader of a brand-new process group (pgid == its own pid), so `os.killpg(proc.pid,
+    ...)` reaches everything it forked, in one signal.
+    """
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True)
+    try:
+        proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        proc.wait()
+        raise
+    except BaseException:
+        # KeyboardInterrupt (Ctrl-C mid-build) and anything else unexpected: never leave
+        # the tree running behind a `dkify init` that has already stopped.
+        _kill_process_group(proc)
+        proc.wait()
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode)
+
+
+#: Seams, so tests replace these rather than the process-wide `subprocess`/`shutil` calls.
+#: `_run` is bound to the process-group-aware runner (not bare `subprocess.run`) so a
+#: timeout kills the whole tree, not just the immediate child.
+_run = _run_with_process_group
 _which = shutil.which
 
 
@@ -66,7 +107,6 @@ def build_runtime(project_root: Path, *, timeout_s: int = DEFAULT_TIMEOUT_S) -> 
             cwd=project_root,
             env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1"},
             timeout=timeout_s,
-            check=False,
         )
     except subprocess.TimeoutExpired:
         return RuntimeSetup("failed", f"setup-runtime.sh did not finish within {timeout_s}s")
