@@ -153,3 +153,52 @@ def test_without_parallel_the_same_wave_runs_one_task_at_a_time(tmp_path, monkey
     assert result.exit_code == 0, result.output
     assert sorted(state["tasks"]) == ["T001", "T002"]
     assert state["met"] == []
+
+
+def test_model_applies_to_every_task_in_a_feature_walk(tmp_path, monkeypatch):
+    """`--model` used to reach only the single-task path; a feature walk dropped it silently."""
+    import yaml
+
+    root = _project(tmp_path, monkeypatch)
+    _dkd_in_process(monkeypatch)
+    state = _stub_the_model_and_the_worktrees(monkeypatch, root)
+    alias = yaml.safe_load((root / ".dk" / "distributor.yaml").read_text())["routes"]["default"]
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--parallel", "2", "--model", alias]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert state["markers"] == {"T001": alias, "T002": alias}
+
+
+def test_model_applies_to_every_task_in_a_sequential_walk(tmp_path, monkeypatch):
+    """The parallel test above exercises `_run_wave_parallel`; without --parallel the same
+    walk goes through `_run_one_inplace` instead, and the override must reach it too."""
+    import yaml
+
+    root = _project(tmp_path, monkeypatch)
+    _dkd_in_process(monkeypatch)
+    state = _stub_the_model_and_the_worktrees(monkeypatch, root)
+    alias = yaml.safe_load((root / ".dk" / "distributor.yaml").read_text())["routes"]["default"]
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--model", alias]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert state["markers"] == {"T001": alias, "T002": alias}
+    assert state["met"] == [], "this walk should stay sequential (no --parallel)"
+
+
+def test_an_unknown_model_alias_fails_the_walk_before_any_task_runs(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch)
+    _dkd_in_process(monkeypatch)
+    state = _stub_the_model_and_the_worktrees(monkeypatch, root)
+
+    result = runner.invoke(
+        app, ["distributor", "run", "--feature", "001-demo", "--model", "no-such-alias"]
+    )
+
+    assert result.exit_code != 0
+    assert state["tasks"] == []

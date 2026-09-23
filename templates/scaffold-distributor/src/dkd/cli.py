@@ -386,6 +386,17 @@ def cmd_run(
         tasks = [replace(t, model_recommendation=recommendations.get(t.task_id, t.model_recommendation))
                  for t in tasks]
 
+    if model_override:
+        # Validated once, before anything runs: an unknown alias is a usage error, not a
+        # failure to discover on the first task of a wave that has already spent money.
+        try:
+            config.registry.get(model_override)
+        except RegistryError as exc:
+            console.print(f"[red]error:[/red] --model: {_escape_markup(str(exc))}")
+            raise typer.Exit(2) from exc
+        # Every task, not only the single-task path: a feature walk used to drop it silently.
+        tasks = [_replace_marker(t, model_override) for t in tasks]
+
     if task_id is None:
         if not feature:
             console.print(
@@ -410,8 +421,6 @@ def cmd_run(
         console.print(f"[red]error:[/red] task {task_id!r} not found in {tasks_path}.")
         raise typer.Exit(2)
     task = matches[0]
-    if model_override:
-        task = _replace_marker(task, model_override)
 
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(
