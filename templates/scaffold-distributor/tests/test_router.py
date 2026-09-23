@@ -36,36 +36,10 @@ def test_marker_wins_over_kind(config: DistributorConfig) -> None:
     assert d.alias == "deepseek-flash"
 
 
-def test_kind_wins_over_phase(config: DistributorConfig) -> None:
-    """The RULE, read from the config under test — not one deployment's model list.
-
-    This asserted `d.alias == "qwen-3.5-122b"`, an alias dkify's shipped registry does not
-    contain, so it failed on every generated project while the precedence it names worked
-    perfectly. The property is "a task whose kind matches takes the kind route even when its
-    phase label also matches"; which model sits at the end of that route is a configuration
-    choice, and pinning it here turns a routing test into a assertion about somebody's
-    procurement.
-    """
-    kind, phase = "docs", "User Story"
-    by_kind = config.routes.by_task_kind
-    by_phase = config.routes.by_phase_label
-    if kind not in by_kind or phase not in by_phase:
-        pytest.skip(f"this config has no competing {kind!r} kind and {phase!r} phase route")
-    if by_kind[kind] == by_phase[phase]:
-        pytest.skip("both routes lead to the same alias here; precedence is unobservable")
-
-    t = _task(kind=kind, phase_label=f"Phase 3 — {phase} (P1)")
-    d = resolve(t, config)
-
-    assert d.predicate == "kind"
-    assert d.alias == by_kind[kind], "kind matched but routed somewhere the kind table does not"
-    assert d.alias != by_phase[phase], "the phase route won, so kind did not take precedence"
-
-
-def test_phase_wins_over_default_when_no_kind_match(config: DistributorConfig) -> None:
-    # The principle under test: by_task_kind takes priority over by_phase_label
-    # over routes.default. We assert on `predicate`, not the specific alias,
-    # because the alias for `code` changed in 002 (cost-first demotion).
+def test_kind_route_ignores_the_phase_heading(config: DistributorConfig) -> None:
+    # by_phase_label is gone: a Polish heading no longer changes a code task's route.
+    # We assert on `predicate`, not the specific alias, because the alias for `code`
+    # is a configuration choice.
     t = _task(kind="code", phase_label="Phase 10 — Polish & Cross-Cutting")
     d = resolve(t, config)
     assert d.predicate == "kind"
@@ -74,16 +48,9 @@ def test_phase_wins_over_default_when_no_kind_match(config: DistributorConfig) -
 
 
 def test_default_when_nothing_matches(config: DistributorConfig) -> None:
-    # Strip by_task_kind to force the phase or default branch.
-    raw_routes = {
-        "default": "deepseek-pro",
-        "by_task_kind": {},
-        "by_phase_label": {},
-    }
-    # Build a minimal config with empty routes maps to test default fall-through.
+    # Strip by_task_kind to force the default branch.
     base = config
-    object.__setattr__(base.routes, "by_task_kind", raw_routes["by_task_kind"])
-    object.__setattr__(base.routes, "by_phase_label", raw_routes["by_phase_label"])
+    object.__setattr__(base.routes, "by_task_kind", {})
     t = _task()
     d = resolve(t, base)
     assert d.predicate == "default"

@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any, Protocol
 
+from dkd.providers.preferences import with_provider_preferences
 from dkd.registry import ModelAlias
 from dkd.telemetry.schema import ReviewerVerdict
 
@@ -92,6 +93,7 @@ def review(
             model=reviewer_model.id,
             messages=boxed_messages,
             temperature=0.0,
+            **with_provider_preferences({}, reviewer_model),
         )
         raw_id = getattr(resp, "id", None)
         text = resp.choices[0].message.content or ""

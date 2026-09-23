@@ -17,6 +17,7 @@ from dkd.agent.streaming import (
 )
 from dkd.agent.thinking import kwargs_for
 from dkd.agent.tools import TOOL_SCHEMAS, ToolContext, dispatch
+from dkd.providers.preferences import with_provider_preferences
 from dkd.registry import ModelAlias
 from dkd.telemetry.recorder import TelemetryRecorder
 from dkd.telemetry.schema import TokenUsage, ToolCallRecord
@@ -139,7 +140,7 @@ def run_loop(
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
-    extra = kwargs_for(model)
+    extra = with_provider_preferences(kwargs_for(model), model)
     accum = _LoopAccumulator()
     last_resp: DrainedResponse = DrainedResponse()
     # 003: streak detector for stuck-loop early exit. Disabled when threshold == 0.

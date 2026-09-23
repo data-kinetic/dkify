@@ -64,6 +64,13 @@ class Classification:
     reason: str
     existing_marker: str | None
     would_modify: bool
+    #: True when `proposed_alias` came from an explicit `allocator.rules` match (or an
+    #: external planner). False when it is a bare fallback to the kind route — the same
+    #: alias `resolve()` would pick with no sidecar at all. `write_markers` persists only
+    #: `from_rule=True` rows: persisting the fallback would freeze that row's kind route
+    #: at allocate-time, so a later edit to `routes.by_task_kind` stopped applying to any
+    #: row `/dk-allocate` had already touched.
+    from_rule: bool = True
 
 
 def _classify_complexity(task: Task) -> Complexity:
@@ -113,12 +120,26 @@ def _rule_matches(
     return True
 
 
+def _kind_route(config: DistributorConfig, kind: str) -> tuple[str, str]:
+    """The alias routing would pick with no recommendation at all, and why.
+
+    Every allocator fallback proposes THIS, not `routes.default`. Proposing the default
+    is what made `/dk-allocate` a downgrade: with `allocator.rules: []` — every project
+    scaffolded before the rules shipped — each row was pinned to the default model, and
+    the router honours a recommendation before by_task_kind.
+    """
+    alias = config.routes.by_task_kind.get(kind)
+    if alias:
+        return alias, f"by_task_kind[{kind!r}]"
+    return config.routes.default, "routes.default"
+
+
 def classify(
     task: Task,
     config: DistributorConfig,
 ) -> Classification:
     """Decide which alias should handle `task`. Honors thresholds, rule table,
-    and the routes.default fallback."""
+    and the kind route (`_kind_route`) fallback."""
     existing = task.model_marker
     desc_len = len(task.description)
     allocator: Allocator = config.allocator
@@ -142,9 +163,9 @@ def classify(
     complexity = _classify_complexity(task)
     risk = _classify_risk(task)
 
-    # Description-too-generic fallback to routes.default (FR-001).
+    # Description-too-generic: fall back to the kind route (FR-001).
     if desc_len < allocator.fallback_chars and not _description_has_thinking_verb(task):
-        proposed = config.routes.default
+        proposed, source = _kind_route(config, task.kind)
         return Classification(
             task_id=task.task_id,
             kind=task.kind,
@@ -153,10 +174,11 @@ def classify(
             proposed_alias=proposed,
             reason=(
                 f"description below allocator.fallback_chars="
-                f"{allocator.fallback_chars} and no kind verb; using routes.default"
+                f"{allocator.fallback_chars} and no kind verb; using {source}"
             ),
             existing_marker=existing,
             would_modify=existing is None,
+            from_rule=False,
         )
 
     # First-matching rule wins (R2).
@@ -171,18 +193,21 @@ def classify(
                 reason=f"matched allocator.rules[{idx}] -> {rule.alias}",
                 existing_marker=existing,
                 would_modify=existing is None,
+                from_rule=True,
             )
 
-    # No rule matched -> routes.default.
+    # No rule matched -> the kind route, exactly what routing does without allocate.
+    proposed, source = _kind_route(config, task.kind)
     return Classification(
         task_id=task.task_id,
         kind=task.kind,
         complexity=complexity,
         risk=risk,
-        proposed_alias=config.routes.default,
-        reason="no allocator rule matched; using routes.default",
+        proposed_alias=proposed,
+        reason=f"no allocator rule matched; using {source}",
         existing_marker=existing,
         would_modify=existing is None,
+        from_rule=False,
     )
 
 
@@ -198,7 +223,7 @@ def write_markers(
     """Persist recommendations separately; explicit task pins remain untouched. [NOLOG]"""
     import hashlib
     import json
-    from dkd.tasks import recommendation_path
+    from dkd.tasks import RECOMMENDATIONS_SCHEMA, recommendation_path
     digest = hashlib.sha256(tasks_path.read_bytes()).hexdigest()
     path = recommendation_path(tasks_path)
     old = {}
@@ -209,10 +234,17 @@ def write_markers(
                 old = saved.get("recommendations", {})
         except (ValueError, OSError):
             pass
+    # Only persist proposals that came from an explicit allocator.rules match (or an
+    # external planner, which defaults from_rule=True). A bare kind-route fallback is
+    # NOT persisted: the router reaches the same alias dynamically via
+    # routes.by_task_kind, so a later edit to that map keeps applying to this row
+    # instead of being frozen out by a stale sidecar entry.
     recommendations = {c.task_id: c.proposed_alias for c in classifications
-                       if c.proposed_alias is not None and c.existing_marker is None}
+                       if c.proposed_alias is not None
+                       and c.existing_marker is None
+                       and c.from_rule}
     modified = sum(old.get(k) != v for k, v in recommendations.items())
-    payload = {"schema": "dk.routing.recommendations.v1", "tasks_sha256": digest,
+    payload = {"schema": RECOMMENDATIONS_SCHEMA, "tasks_sha256": digest,
                "recommendations": recommendations}
     encoded = json.dumps(payload, indent=2, sort_keys=True) + "\n"
     if not path.exists() or path.read_text() != encoded:

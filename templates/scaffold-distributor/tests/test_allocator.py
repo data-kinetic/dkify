@@ -72,12 +72,12 @@ def test_short_description_refused() -> None:
     assert "min_description_chars" in c.reason
 
 
-def test_fallback_to_default_for_generic_short_desc() -> None:
+def test_fallback_to_kind_route_for_generic_short_desc() -> None:
     cfg = _config_with_rules([])
     t = _task(description="add thing")  # >=8 chars but <20 and no thinking verb
     c = classify(t, cfg)
-    assert c.proposed_alias == cfg.routes.default
-    assert "routes.default" in c.reason
+    assert c.proposed_alias == cfg.routes.by_task_kind["code"]
+    assert "by_task_kind['code']" in c.reason
 
 
 def test_first_matching_rule_wins() -> None:

@@ -20,11 +20,18 @@
 
 Resolution order on every dispatched task:
 
-1. **Marker** — `[model:<alias>]` on the task wins.
-2. **`routes.by_task_kind`** — exact match on the inferred kind (`code`, `refactor`, `docs`, `test`, `setup`, `review`).
-3. **`routes.default`** — fallback when no kind matches (`sonnet` by default).
+1. **`[model:<alias>]` pin** — an explicit marker on the task row always wins.
+2. **Allocator-rule recommendation** — what `/dk-allocate` wrote to `tasks.routing.json`, but *only* when an `allocator.rules` entry actually matched that row. A row with no matching rule gets nothing written for it, so step 3 keeps deciding it (see below).
+3. **`routes.by_task_kind`** — exact match on the task's kind: `[kind:<kind>]` on the row, else `[docs]` → docs, `[intent:verify]` → test, a `Setup` phase → setup, all-docs paths → docs, all-test paths → test, then the leading verb ("Refactor…", "Write tests…", "Document…"), else `code`. `review` is never a task kind; it names the reviewer.
+4. **`routes.default`** — fallback when the kind has no route.
 
-If `routing.mode` is `leaderboard` or `hybrid` and the alias has ≥`cold_start_min_runs` runs in `.dk/telemetry/leaderboard.md`, the leaderboard's top performer for the (alias, kind) tuple may override.
+An allocator rule can route a task *above or below* its kind route — the rule table is arbitrary, and dkd doesn't compare the two. The rules dkd ships with only ever route up (e.g. bump to `opus` on high complexity/risk); nothing stops a project's own rules from routing a row cheaper than `routes.by_task_kind` would. Because an unmatched row is never persisted (step 2 above), editing `routes.by_task_kind` after `/dk-allocate` has already run still changes every row that no rule claimed.
+
+`routes.by_phase_label` was removed: kinds are total, so it was never reached. A config that still sets it loads, ignores it, and prints a warning.
+
+If `routing.mode` is `leaderboard` or `hybrid` and the alias has ≥`cold_start_min_runs` runs in `.dk/telemetry/leaderboard.md`, the leaderboard's top performer for the (alias, kind) tuple may override steps 2–4 (never an explicit `[model:]` pin). Hybrid mode falls back to the static order above until a cell clears `cold_start_min_runs`.
+
+`dkd route --feature <f> --explain <Tnnn>` prints which step won and where the kind came from.
 
 ## Verification loop
 
@@ -42,6 +49,45 @@ LLM loop ──▶ gates (ruff/mypy/pytest) ──▶ reviewer (LLM-as-judge, di
 | `openrouter` | `OPENROUTER_API_KEY` | **Required.** Every default alias (flash, sonnet, opus, docs, judge) routes through it |
 | `nvidia` | `NVIDIA_API_KEY` | Optional. Commented out in `distributor.yaml`; uncomment and add a model to use it |
 | `openai` | `OPENAI_API_KEY` | Optional. Commented out in `distributor.yaml`; uncomment and add a model to use it |
+
+### OpenRouter host preferences
+
+One OpenRouter model id is served by many hosts, some at fp4. dkd sends OpenRouter's `provider`
+routing object on every implementer and reviewer request. Default, when you set nothing:
+
+```yaml
+providers:
+  openrouter:
+    provider_preferences:
+      quantizations: [fp8, fp16, bf16, fp32, unknown]   # no fp4/int4/int8/fp6
+      require_parameters: false                         # see note below
+      allow_fallbacks: true
+```
+
+`unknown` must stay in the list: OpenRouter reports every Anthropic, OpenAI and Google endpoint
+as `unknown`, and dropping it leaves those models with no host.
+
+`require_parameters` defaults to `false`, not `true`. OpenRouter's public catalogue
+(`GET https://openrouter.ai/api/v1/models`, `supported_parameters`, checked 2026-09-23) shows
+that `anthropic/claude-sonnet-5` and `openai/gpt-6-sol` do not list `temperature`, and that
+*none* of the five shipped roster models list `stream_options` — both of which dkd always
+sends. With `require_parameters: true`, OpenRouter refuses to route to any host that doesn't
+support every parameter in the request, so live requests to the default roster would fail
+outright. Turn it on per-provider or per-model once you know your own parameter set clears it.
+
+Set the provider block to `{}` to send no preferences at all (a model under it still gets
+nothing unless the model sets its own block). A model's `provider_preferences` merges KEY BY
+KEY over the provider's: `models.flash.provider_preferences: {order: [deepinfra], allow_fallbacks: false}`
+keeps the provider's `quantizations` but replaces `allow_fallbacks` and adds `order`. A list
+value REPLACES the provider's list — it does not union with it, so a model that only wants to
+add one host to `order` must repeat the provider's `quantizations` (or any other list key) it
+still wants. A model can also turn an individual provider-level key back off, e.g.
+`models.opus.provider_preferences: {require_parameters: false}` when the provider block turned
+it on. Keys: `order`, `only`, `ignore`, `quantizations`, `sort`
+(`price|throughput|latency`), `allow_fallbacks`, `require_parameters`, `data_collection`
+(`allow|deny`), `zdr`, `max_price` (a mapping of `prompt`/`completion`/`request`/`image` to a
+non-negative per-unit ceiling). An unknown key, a non-empty-list-shaped value in the wrong
+shape, or an empty `quantizations: []` (omit the key instead, for no filter) fails at load.
 
 ## Configuration files
 

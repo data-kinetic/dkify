@@ -1,0 +1,75 @@
+# Routing fixture: the PR-1 roster (flash, sonnet, opus, docs, judge) with EMPTY
+# allocator rules, the shape an upgraded project keeps. Tests read this, not the shipped
+# scaffold, so routing tests do not move when the scaffold's model list does. [TESTE]
+providers:
+  openrouter:
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+
+models:
+  flash:
+    provider: openrouter
+    id: deepseek/deepseek-v4.1-flash
+    thinking: true
+    ctx: 1048576
+    tags: [code, cheap, "family:deepseek"]
+  sonnet:
+    provider: openrouter
+    id: anthropic/claude-sonnet-5
+    thinking: true
+    ctx: 1000000
+    tags: [code, reasoning, "family:anthropic"]
+  opus:
+    provider: openrouter
+    id: anthropic/claude-opus-5.5
+    thinking: true
+    ctx: 1000000
+    tags: [code, reasoning, long, "family:anthropic"]
+  docs:
+    provider: openrouter
+    id: google/gemini-3.5-flash-lite
+    thinking: true
+    ctx: 1048576
+    tags: [docs, cheap, "family:google"]
+  judge:
+    provider: openrouter
+    id: openai/gpt-6-sol
+    thinking: true
+    ctx: 1050000
+    tags: [review, judge, "family:openai"]
+
+routes:
+  default: sonnet
+  by_task_kind:
+    setup: flash
+    test: flash
+    code: sonnet
+    refactor: opus
+    docs: docs
+    review: judge
+
+policy:
+  max_parallel: 2
+  per_task_timeout_s: 600
+  budget_usd_per_run: 15.00
+  auto_commit: false
+  commit_identity:
+    author: "Dkify by Data Kinetic <dkify@datakinetic.com>"
+    trailer_lines: ["", "Buy the ticket. Take the ride.", "", "Co-Authored-By: Dkify <dkify@datakinetic.com>"]
+
+gates: []
+
+allocator:
+  min_description_chars: 8
+  fallback_chars: 20
+  rules: []
+
+routing:
+  mode: static
+
+escalation_chain:
+  setup: [flash, sonnet]
+  test: [flash, sonnet]
+  code: [sonnet, opus]
+  docs: [docs, sonnet]
+  refactor: [opus]

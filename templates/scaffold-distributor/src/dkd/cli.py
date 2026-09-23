@@ -13,6 +13,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape as _escape_markup
 from rich.table import Table
 
 from dkd import __version__
@@ -43,6 +44,7 @@ route_app = typer.Typer(no_args_is_help=True, help="Routing inspection (no API c
 app.add_typer(route_app, name="route")
 
 console = Console()
+err_console = Console(stderr=True)
 
 
 def _repo_root() -> Path:
@@ -72,7 +74,13 @@ def _find_tasks_file(repo_root: Path, feature: str | None) -> tuple[Path, str]:
 
 def _load_config_and_env(repo_root: Path) -> DistributorConfig:
     load_env_local(repo_root / ".env.local")
-    return DistributorConfig.load(repo_root / ".dk" / "distributor.yaml")
+    config = DistributorConfig.load(repo_root / ".dk" / "distributor.yaml")
+    for warning in config.load_warnings:
+        # stderr, so `--json` output on stdout stays parseable. The warning text itself
+        # can contain literal `[kind:<kind>]` / `[model:<alias>]` remediation examples;
+        # escape it so Rich prints those literally instead of reading them as markup.
+        err_console.print(f"[yellow]warn:[/yellow] {_escape_markup(warning)}")
+    return config
 
 
 def _emit_json(payload: object) -> None:
@@ -166,7 +174,9 @@ def _cmd_route_task(
     try:
         impl = resolve_for_project(task, config, repo_root)
     except RegistryError as e:
-        console.print(f"[red]routing error:[/red] {e}")
+        # RegistryError text can itself contain `[...]`-shaped markers (e.g. [FAMLY]);
+        # escape before printing so Rich shows it literally.
+        console.print(f"[red]routing error:[/red] {_escape_markup(str(e))}")
         raise typer.Exit(2) from e
 
     reviewer: RouteDecision | None = None
@@ -210,12 +220,15 @@ def _cmd_route_task(
         return
 
     console.print(
-        f"[bold]{task.task_id}[/bold]  ({task.phase_label})\n"
+        f"[bold]{task.task_id}[/bold]  ({_escape_markup(task.phase_label)})\n"
         f"  implementer: [cyan]{impl.alias}[/cyan] → "
         f"{impl_alias.id} (provider: {impl_alias.provider})"
     )
     if explain:
-        console.print(f"    via {impl.explanation}")
+        # Explanations can contain `[model:alias]`-shaped text (e.g. the marker
+        # predicate's own explanation); escape it so Rich prints it literally
+        # instead of reading it as markup and swallowing it.
+        console.print(f"    via {_escape_markup(impl.explanation)}")
     if reviewer is not None:
         rev_alias = config.registry.get(reviewer.alias)
         console.print(
@@ -223,9 +236,11 @@ def _cmd_route_task(
             f"{rev_alias.id} (provider: {rev_alias.provider})"
         )
         if explain:
-            console.print(f"    via {reviewer.explanation}")
+            console.print(f"    via {_escape_markup(reviewer.explanation)}")
     elif reviewer_error:
-        console.print(f"  [yellow]reviewer:[/yellow] (skipped — {reviewer_error})")
+        # Same class: `resolve_reviewer`'s own errors read "[reviewer:<alias>] marker" and
+        # `assert_cross_family`'s read "[FAMLY] reviewer ..." — escape before printing.
+        console.print(f"  [yellow]reviewer:[/yellow] (skipped — {_escape_markup(reviewer_error)})")
 
 
 def _cmd_list_models(config: DistributorConfig, *, json_out: bool) -> None:
@@ -438,6 +453,8 @@ def cmd_run(
                 f"[red]✗[/red] escalation exhausted after {n_attempts} attempts; "
                 f"final outcome={esc.final.outcome}"
             )
+            if esc.stopped_reason:
+                console.print(f"    {_escape_markup(esc.stopped_reason)}")
         else:
             console.print(f"[red]✗[/red] {esc.final.run_id} {esc.final.outcome}")
         raise typer.Exit(1)
@@ -482,7 +499,7 @@ def _walk_feature(
         for w in waves:
             kind = "PAR" if w.parallel else "SEQ"
             ids = ", ".join(t.task_id for t in w.tasks)
-            console.print(f"  {kind}  {w.phase_label}  → {ids}")
+            console.print(f"  {kind}  {_escape_markup(w.phase_label)}  → {ids}")
         return
 
     halted = False
@@ -545,7 +562,7 @@ def _run_one_inplace(
     budget=None,
 ) -> ExecuteResult:
     from dkd.escalation import run_with_escalation
-    res = run_with_escalation(
+    esc = run_with_escalation(
         task=task,
         config=config,
         repo_root=repo_root,
@@ -556,9 +573,11 @@ def _run_one_inplace(
         principles_path=principles,
         budget=budget,
     )
-    res = res.final
+    res = esc.final
     sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
     console.print(f"  {sigil} {task.task_id} {res.outcome}  {res.commit_sha or ''}")
+    if esc.exhausted and esc.stopped_reason:
+        console.print(f"    {_escape_markup(esc.stopped_reason)}")
     return res
 
 
@@ -582,7 +601,7 @@ def _run_wave_parallel(
         wt = create_worktree(repo_root, run_id=run_id)
         try:
             from dkd.escalation import run_with_escalation
-            res = run_with_escalation(
+            esc = run_with_escalation(
                 task=task,
                 config=config,
                 repo_root=wt.path,
@@ -594,7 +613,9 @@ def _run_wave_parallel(
                 budget=budget,
                 gate_root=repo_root,
             )
-            res = res.final
+            res = esc.final
+            if esc.exhausted and esc.stopped_reason:
+                console.print(f"    {task.task_id} {_escape_markup(esc.stopped_reason)}")
             if res.outcome == "done" and res.commit_sha:
                 # Serialize merges so commits land in completion order.
                 with _MERGE_LOCK:

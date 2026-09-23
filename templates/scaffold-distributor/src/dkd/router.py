@@ -1,4 +1,4 @@
-"""Route resolution: marker > by_task_kind > by_phase_label > default.
+"""Route resolution: marker > allocate recommendation > by_task_kind > default.
 
 002-allocator extends `resolve` to optionally accept a `score_table` and
 honor `routing.mode`:
@@ -22,7 +22,7 @@ from dkd.config import DistributorConfig
 from dkd.registry import RegistryError
 from dkd.tasks import Task
 
-Predicate = Literal["marker", "kind", "phase", "default"]
+Predicate = Literal["marker", "recommendation", "kind", "default"]
 DecisionSource = Literal["static", "leaderboard", "escalation"]
 
 
@@ -31,7 +31,7 @@ class RouteDecision:
     task_id: str
     alias: str
     predicate: Predicate
-    matched_value: str | None  # the kind/phase substring/marker that won
+    matched_value: str | None  # the kind/marker/alias that won
     explanation: str
     chosen_alias_came_from: DecisionSource = "static"
     agent: str = "dkd"
@@ -66,7 +66,7 @@ class _ScoreLikeFixture:
 
 
 def _static_resolve(task: Task, config: DistributorConfig) -> RouteDecision:
-    """Original 001 logic: marker > by_task_kind > by_phase_label > default."""
+    """marker > recommendation > by_task_kind > default."""
     routes = config.routes
     if task.model_marker:
         config.registry.get(task.model_marker)
@@ -80,8 +80,17 @@ def _static_resolve(task: Task, config: DistributorConfig) -> RouteDecision:
         )
     if task.model_recommendation:
         config.registry.get(task.model_recommendation)
-        return RouteDecision(task.task_id, task.model_recommendation, "default",
-                             task.model_recommendation, "automatic recommendation")
+        return RouteDecision(
+            task_id=task.task_id,
+            alias=task.model_recommendation,
+            predicate="recommendation",
+            matched_value=task.model_recommendation,
+            explanation=(
+                f"/dk-allocate recommendation {task.model_recommendation} "
+                f"(kind={task.kind!r} from {task.kind_source})"
+            ),
+            chosen_alias_came_from="static",
+        )
     if task.kind in routes.by_task_kind:
         alias = routes.by_task_kind[task.kind]
         return RouteDecision(
@@ -89,19 +98,9 @@ def _static_resolve(task: Task, config: DistributorConfig) -> RouteDecision:
             alias=alias,
             predicate="kind",
             matched_value=task.kind,
-            explanation=f"by_task_kind[{task.kind!r}] = {alias}",
+            explanation=f"by_task_kind[{task.kind!r}] = {alias} (kind from {task.kind_source})",
             chosen_alias_came_from="static",
         )
-    for needle, alias in routes.by_phase_label.items():
-        if needle.lower() in task.phase_label.lower():
-            return RouteDecision(
-                task_id=task.task_id,
-                alias=alias,
-                predicate="phase",
-                matched_value=needle,
-                explanation=f"by_phase_label substring {needle!r} matched in {task.phase_label!r}",
-                chosen_alias_came_from="static",
-            )
     return RouteDecision(
         task_id=task.task_id,
         alias=routes.default,
