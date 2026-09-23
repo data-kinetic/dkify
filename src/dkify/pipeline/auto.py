@@ -519,8 +519,10 @@ def run_pipeline(
             before = (saved or {}).get("before_specify")
             if uncertain and (before is None or before != snapshot):
                 raise PipelineError(
-                    "Specify has unacknowledged prior work. Preserve and reconcile its existing "
-                    "branch/feature and result before retrying; no new specify process was started."
+                    "Specify has unacknowledged prior work; no new specify process was started. "
+                    "To keep the feature it created, write its spec.md, then run "
+                    f"`dkify auto adopt {parent_id} --feature .dk/specs/<dir> --reason '<why>'` "
+                    "and resume. Otherwise preserve its branch, feature and result for reconciliation."
                 )
 
         if on_phase:
@@ -609,7 +611,10 @@ def run_pipeline(
                     != snapshot["features"]
                 ):
                     outcome.status = "blocked"
-                    outcome.detail = "Specify left unacknowledged branch/feature work; reconcile before retrying."
+                    outcome.detail = (
+                        "Specify left unacknowledged branch/feature work. To keep it: "
+                        f"dkify auto adopt {parent_id} --feature .dk/specs/<dir> --reason '<why>'"
+                    )
                     break
                 if attempt + 1 < attempts:
                     continue

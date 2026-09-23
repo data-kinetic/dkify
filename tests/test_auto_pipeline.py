@@ -1024,3 +1024,68 @@ def test_adopt_never_adopts_a_stray_graph_json_in_the_feature_directory(project)
     resumed = FakeInvoker()
     run_pipeline(project, agent="goose", resume_run_id=rid, invoke=resumed)
     assert _commands(resumed)[0] == "dk-graph"
+
+
+def test_resume_after_interrupted_specify_names_adopt_as_the_fix(project):
+    rid = _interrupted_specify(project)
+    def never(*args, **kwargs):
+        pytest.fail("Must not start another non-idempotent specify")
+    with pytest.raises(PipelineError, match=rf"dkify auto adopt {rid} --feature"):
+        run_pipeline(project, agent="goose", resume_run_id=rid, invoke=never)
+
+
+def test_interrupted_specify_outcome_names_adopt(project):
+    def partial(agent, command, **kwargs):
+        (project / ".dk/specs/001-partial").mkdir(parents=True)
+        run = Run(run_id=make_run_id(command, agent), command=command,
+                  parent_run_id=kwargs["parent_run_id"], outcome="no_result")
+        Ledger(project).save(run)
+        return _Completed(run)
+    rid, outcomes = run_pipeline(project, agent="goose", brief="Original", invoke=partial)
+    assert outcomes[0].status == "blocked"
+    assert f"dkify auto adopt {rid} --feature" in outcomes[0].detail
+
+
+def test_cli_adopt_records_the_invoking_user(project, monkeypatch):
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Spec\n")
+    monkeypatch.setattr("getpass.getuser", lambda: "operator")
+
+    result = runner.invoke(app, ["auto", "adopt", rid, "--feature", ".dk/specs/001-partial",
+                                 "--reason", "spec written by hand"])
+
+    out = " ".join(result.output.split())   # Rich wraps at the terminal width
+    assert result.exit_code == 0, result.output
+    assert "adopted dk-specify" in out
+    assert f"dkify auto resume {rid}" in out
+    [attempt] = _spec_attempts(project, rid)
+    assert attempt["result"]["reconciliations"][-1]["actor"] == "operator"
+
+
+def test_cli_adopt_says_when_there_is_nothing_new(project):
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Spec\n")
+    args = ["auto", "adopt", rid, "--feature", "001-partial", "--reason", "hand-written"]
+    assert runner.invoke(app, args).exit_code == 0
+
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == 0
+    assert "Nothing new to adopt" in " ".join(result.output.split())
+
+
+def test_cli_adopt_requires_reason(project):
+    rid = _interrupted_specify(project)
+    result = runner.invoke(app, ["auto", "adopt", rid, "--feature", ".dk/specs/001-partial"])
+    assert result.exit_code == 2
+    assert "Missing option '--reason'" in result.output
+
+
+def test_cli_adopt_reports_a_typo_and_exits_nonzero(project):
+    rid = _interrupted_specify(project)
+    (project / ".dk/specs/001-partial/spec.md").write_text("# Spec\n")
+    result = runner.invoke(app, ["auto", "adopt", rid, "--feature", ".dk/specs/001-partail",
+                                 "--reason", "r"])
+    assert result.exit_code == 1
+    assert "Nothing was adopted" in " ".join(result.output.split())
+    assert not (project / ".dk/specs/001-partail").exists()
