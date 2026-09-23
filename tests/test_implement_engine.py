@@ -2282,3 +2282,23 @@ def test_an_explicit_agent_wins_and_a_typo_is_refused(project):
     assert ok.exit_code == 0, ok.output
     from dkify.pipeline.interactive import open_runs
     assert open_runs(project, "001-x")[0]["agent"] == "gemini"
+
+
+def test_gates_receive_the_task_context(project, tmp_path_factory):
+    """A gate that checks one task (a semantic gate, a scoped linter) needs to know WHICH
+    task, which feature, and the revision the task started from. Gates got only PATH and
+    DK_VENV, so the only way to find the task was to parse git state."""
+    out = tmp_path_factory.mktemp("gate-env") / "env.txt"
+    _gates_committed(project, f"env | grep '^DK_' > '{out}'")
+    pre_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project,
+                             capture_output=True, text=True, check=True).stdout.strip()
+
+    _, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=FakeAgent({"src/a.txt": "work\n"}))
+
+    seen = dict(line.split("=", 1) for line in out.read_text().splitlines())
+    assert outcomes[0].status == "done"
+    assert seen["DK_TASK_ID"] == "T001"
+    assert seen["DK_FEATURE"] == "001-x"
+    assert seen["DK_PRE_SHA"] == pre_sha
+    assert seen["DK_RUN_ID"] == outcomes[0].run_id
