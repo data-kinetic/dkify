@@ -43,6 +43,9 @@ def _aliases(rows: dict[str, dict]) -> dict[str, str]:
 
 
 def test_every_row_routes_by_kind_before_and_after_allocate(project: Path) -> None:
+    """The roster fixture ships `allocator.rules: []`, so every row is a bare kind-route
+    fallback. Allocate must not freeze that into the sidecar (Important 1): after
+    allocate, unmatched rows still route via `by_task_kind`, not a stale recommendation."""
     from dkd.cli import app
 
     before = _route_all()
@@ -54,7 +57,34 @@ def test_every_row_routes_by_kind_before_and_after_allocate(project: Path) -> No
 
     after = _route_all()
     assert _aliases(after) == EXPECTED
-    assert {row["implementer"]["predicate"] for row in after.values()} == {"recommendation"}
+    assert {row["implementer"]["predicate"] for row in after.values()} == {"kind"}
+
+
+def test_editing_by_task_kind_after_allocate_changes_an_unmatched_rows_route(
+    project: Path,
+) -> None:
+    """Allocate, then change `routes.by_task_kind.code` — an unmatched code row must
+    pick up the new alias on the next `route --explain`, because nothing was persisted
+    for it in the sidecar."""
+    import yaml
+    from dkd.cli import app
+
+    result = CliRunner().invoke(app, ["allocate", "sample"])
+    assert result.exit_code == 0, result.output
+
+    config_path = project / ".dk" / "distributor.yaml"
+    raw = yaml.safe_load(config_path.read_text())
+    raw["routes"]["by_task_kind"]["code"] = "opus"
+    config_path.write_text(yaml.safe_dump(raw))
+
+    result = CliRunner().invoke(
+        app, ["route", "--feature", "sample", "--explain", "--json", "T002"]
+    )
+    assert result.exit_code == 0, result.output
+    row = json.loads(result.stdout)
+    assert row["kind"] == "code"
+    assert row["implementer"]["alias"] == "opus"
+    assert row["implementer"]["predicate"] == "kind"
 
 
 def test_add_code_review_checklist_goes_to_an_implementer(project: Path) -> None:
@@ -95,6 +125,29 @@ def test_explain_keeps_the_marker_bracket_literal(
 
     assert result.exit_code == 0, result.output
     assert "[model:flash]" in result.stdout
+
+
+def test_route_prints_a_bracketed_phase_label_literally(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`dkd route <task>` prints `({task.phase_label})` unescaped; a phase heading that
+    itself contains a bracket (e.g. "## Phase 1 — [setup wizard]") is otherwise read by
+    Rich as console markup and silently swallowed. Same bug class, same fix, as the
+    `--explain` marker-bracket tests above."""
+    from dkd.cli import app
+
+    (tmp_path / ".dk" / "specs" / "sample").mkdir(parents=True)
+    shutil.copyfile(ROSTER_PATH, tmp_path / ".dk" / "distributor.yaml")
+    (tmp_path / ".dk" / "specs" / "sample" / "tasks.md").write_text(
+        "# Tasks: sample\n\n## Phase 1 — [setup wizard]\n\n"
+        "- [ ] T001 Do a thing — `src/a.py`\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(app, ["route", "--feature", "sample", "T001"])
+
+    assert result.exit_code == 0, result.output
+    assert "[setup wizard]" in result.stdout
 
 
 def test_reviewer_skip_message_keeps_the_marker_bracket_literal(

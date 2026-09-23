@@ -64,6 +64,13 @@ class Classification:
     reason: str
     existing_marker: str | None
     would_modify: bool
+    #: True when `proposed_alias` came from an explicit `allocator.rules` match (or an
+    #: external planner). False when it is a bare fallback to the kind route — the same
+    #: alias `resolve()` would pick with no sidecar at all. `write_markers` persists only
+    #: `from_rule=True` rows: persisting the fallback would freeze that row's kind route
+    #: at allocate-time, so a later edit to `routes.by_task_kind` stopped applying to any
+    #: row `/dk-allocate` had already touched.
+    from_rule: bool = True
 
 
 def _classify_complexity(task: Task) -> Complexity:
@@ -171,6 +178,7 @@ def classify(
             ),
             existing_marker=existing,
             would_modify=existing is None,
+            from_rule=False,
         )
 
     # First-matching rule wins (R2).
@@ -185,6 +193,7 @@ def classify(
                 reason=f"matched allocator.rules[{idx}] -> {rule.alias}",
                 existing_marker=existing,
                 would_modify=existing is None,
+                from_rule=True,
             )
 
     # No rule matched -> the kind route, exactly what routing does without allocate.
@@ -198,6 +207,7 @@ def classify(
         reason=f"no allocator rule matched; using {source}",
         existing_marker=existing,
         would_modify=existing is None,
+        from_rule=False,
     )
 
 
@@ -224,8 +234,15 @@ def write_markers(
                 old = saved.get("recommendations", {})
         except (ValueError, OSError):
             pass
+    # Only persist proposals that came from an explicit allocator.rules match (or an
+    # external planner, which defaults from_rule=True). A bare kind-route fallback is
+    # NOT persisted: the router reaches the same alias dynamically via
+    # routes.by_task_kind, so a later edit to that map keeps applying to this row
+    # instead of being frozen out by a stale sidecar entry.
     recommendations = {c.task_id: c.proposed_alias for c in classifications
-                       if c.proposed_alias is not None and c.existing_marker is None}
+                       if c.proposed_alias is not None
+                       and c.existing_marker is None
+                       and c.from_rule}
     modified = sum(old.get(k) != v for k, v in recommendations.items())
     payload = {"schema": RECOMMENDATIONS_SCHEMA, "tasks_sha256": digest,
                "recommendations": recommendations}

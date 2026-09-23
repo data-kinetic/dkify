@@ -73,6 +73,47 @@ def test_a_rule_can_still_raise_a_task_above_its_kind_route(tmp_path: Path) -> N
     assert decision.predicate == "recommendation"
 
 
+def test_allocate_with_empty_rules_writes_no_recommendations(tmp_path: Path) -> None:
+    """Important 1: a bare kind-route fallback (no allocator.rules match) must not be
+    persisted to the sidecar — only a genuine rule match may be. Otherwise the sidecar
+    freezes `by_task_kind`'s answer at allocate-time and a later edit to it has no
+    effect on any row allocate already touched."""
+    cfg = roster()  # allocator.rules: []
+    path = _sample(tmp_path)
+    allocate_feature(path, cfg, feature="sample")
+    saved = json.loads(recommendation_path(path).read_text())
+    assert saved["recommendations"] == {}
+
+
+def test_allocate_with_mirror_rules_persists_every_matched_row(tmp_path: Path) -> None:
+    raw = roster_raw()
+    raw["allocator"]["rules"] = MIRROR_RULES
+    cfg = roster(raw)
+    path = _sample(tmp_path)
+    allocate_feature(path, cfg, feature="sample")
+    saved = json.loads(recommendation_path(path).read_text())
+    assert set(saved["recommendations"]) == set(SAMPLE_KINDS)
+
+
+def test_editing_kind_route_after_allocate_changes_an_unmatched_rows_resolution(
+    tmp_path: Path,
+) -> None:
+    """The controller's ruling, at the resolve() level: allocate (empty rules, so every
+    row is a fallback), then change `by_task_kind.code`; resolve() for an unmatched code
+    row must pick up the new alias, because allocate wrote nothing for it."""
+    raw = roster_raw()
+    cfg = roster(raw)
+    path = _sample(tmp_path)
+    allocate_feature(path, cfg, feature="sample")
+
+    raw["routes"]["by_task_kind"]["code"] = "opus"
+    cfg2 = roster(raw)
+    t002 = next(t for t in load_tasks_md(path, feature="sample") if t.task_id == "T002")
+    decision = resolve(t002, cfg2)
+    assert decision.alias == "opus"
+    assert decision.predicate == "kind"
+
+
 def test_a_v1_sidecar_from_the_old_allocator_is_ignored(tmp_path: Path) -> None:
     """Every v1 sidecar written with empty rules says `routes.default` for every row.
     Honouring it after the upgrade would keep the downgrade the fix removes."""

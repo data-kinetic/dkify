@@ -30,6 +30,11 @@ _MODEL_RE = re.compile(r"\[model:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _AUTO_RE = re.compile(r"\[model-auto:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _REVIEWER_RE = re.compile(r"\[reviewer:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _KIND_RE = re.compile(r"\[kind:(?P<kind>[a-zA-Z_-]+)\]")
+#: Loose enough to catch near-misses the strict form doesn't: a stray space
+#: (`[kind: code]`) or wrong case (`[Kind:code]`). Any bracket span this matches that
+#: `_KIND_RE` does NOT match is a marker the author meant but mistyped, silently ignored
+#: (and routed via the fallback chain instead) without this check.
+_KIND_NEAR_MISS_RE = re.compile(r"\[\s*kind\s*:[^\]]*\]", re.IGNORECASE)
 _DOCS_FLAG_RE = re.compile(r"\[docs\]")
 _INTENT_VERIFY_RE = re.compile(r"\[intent:verify\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
@@ -57,7 +62,11 @@ class TasksParseError(ValueError):
     pass
 
 
-_SETUP_PHASE_RE = re.compile(r"\bset\s?up\b", re.IGNORECASE)
+#: Matches only when the phase TITLE itself is Setup ("## Phase 1 — Setup"), not when
+#: "setup" merely appears somewhere in a longer title ("## Phase 3 — Account setup (P1)").
+#: `re.search(r"\bset\s?up\b")` matched the whole label, so any phase whose title
+#: mentioned "setup" anywhere sent every row in that phase to the setup (flash) route.
+_SETUP_PHASE_RE = re.compile(r"^Phase\s+\d+\s*[—:-]\s*Set\s?up\b", re.IGNORECASE)
 _SETUP_VERB_RE = re.compile(r"^(?:initiali[sz]e|scaffold|bootstrap|set\s?up)\b", re.IGNORECASE)
 _REFACTOR_RE = re.compile(
     r"^(?:refactor|restructure|rename|reorgani[sz]e|consolidate)\b",
@@ -103,7 +112,7 @@ def infer_kind(
         return "docs", "marker"
     if intent_verify:
         return "test", "intent"
-    if _SETUP_PHASE_RE.search(phase_label):
+    if _SETUP_PHASE_RE.match(phase_label):
         return "setup", "phase"
     if file_paths and all(_DOC_PATH_RE.search(p) for p in file_paths):
         return "docs", "paths"
@@ -159,6 +168,16 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         kind_markers = [k.lower() for k in _KIND_RE.findall(outside_backticks)]
         if len(kind_markers) > 1:
             raise TasksParseError(f"{task_id}: multiple [kind:...] markers")
+        near_misses = [
+            span
+            for span in _KIND_NEAR_MISS_RE.findall(outside_backticks)
+            if not _KIND_RE.fullmatch(span)
+        ]
+        if near_misses:
+            raise TasksParseError(
+                f"{task_id}: {near_misses[0]!r} looks like a kind marker but isn't; "
+                "use the exact form [kind:<kind>], e.g. [kind:code]"
+            )
         if kind_markers and kind_markers[0] not in IMPLEMENTER_KINDS:
             raise TasksParseError(
                 f"{task_id}: [kind:{kind_markers[0]}] is not an implementer kind; use one of "

@@ -220,7 +220,7 @@ def _cmd_route_task(
         return
 
     console.print(
-        f"[bold]{task.task_id}[/bold]  ({task.phase_label})\n"
+        f"[bold]{task.task_id}[/bold]  ({_escape_markup(task.phase_label)})\n"
         f"  implementer: [cyan]{impl.alias}[/cyan] → "
         f"{impl_alias.id} (provider: {impl_alias.provider})"
     )
@@ -499,7 +499,7 @@ def _walk_feature(
         for w in waves:
             kind = "PAR" if w.parallel else "SEQ"
             ids = ", ".join(t.task_id for t in w.tasks)
-            console.print(f"  {kind}  {w.phase_label}  → {ids}")
+            console.print(f"  {kind}  {_escape_markup(w.phase_label)}  → {ids}")
         return
 
     halted = False

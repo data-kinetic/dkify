@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -95,7 +96,11 @@ class Registry:
                     )
                 prefs = _prefs(f"providers.{name}", body["provider_preferences"])
             else:
-                prefs = dict(DEFAULT_OPENROUTER_PREFERENCES) if is_or else {}
+                # deepcopy: `dict(...)` only copies the top level, so every provider that
+                # takes the default would share the SAME `quantizations` list object as
+                # the module constant and every other such provider. Mutating one alias's
+                # list in place would silently mutate them all.
+                prefs = copy.deepcopy(DEFAULT_OPENROUTER_PREFERENCES) if is_or else {}
             providers[name] = ProviderConfig(
                 name=name,
                 api_key_env=str(body["api_key_env"]),
@@ -128,7 +133,10 @@ class Registry:
                 raise RegistryError(
                     f"model {alias!r}: provider {provider_name!r} not declared in providers:"
                 )
-            prefs = dict(providers[provider_name].provider_preferences)
+            # deepcopy: every model under a provider that doesn't override preferences
+            # would otherwise share list-valued entries with every other model under
+            # that same provider (and, via it, with the module default too).
+            prefs = copy.deepcopy(dict(providers[provider_name].provider_preferences))
             if "provider_preferences" in body:
                 provider = providers[provider_name]
                 if not _is_openrouter(provider_name, provider.base_url):

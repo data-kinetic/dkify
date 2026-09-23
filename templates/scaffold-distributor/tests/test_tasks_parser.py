@@ -82,3 +82,32 @@ def test_lines_without_task_id_ignored() -> None:
     )
     tasks = parse_tasks_md(text, feature="x")
     assert [t.task_id for t in tasks] == ["T001"]
+
+
+def test_phase_title_must_be_setup_not_merely_contain_it() -> None:
+    """`\\bset\\s?up\\b` searched the whole label, so "Account setup" phases sent every
+    row to the setup (flash) route. Only a phase whose TITLE is Setup counts."""
+    text = (
+        "## Phase 3 — Account setup (P1)\n"
+        "- [ ] T001 Wire up the signup form — `src/signup.py`.\n"
+    )
+    tasks = parse_tasks_md(text, feature="x")
+    assert tasks[0].kind != "setup"
+
+
+def test_phase_titled_setup_is_still_setup() -> None:
+    text = "## Phase 1 — Setup\n- [ ] T001 Scaffold the package — `pyproject.toml`.\n"
+    tasks = parse_tasks_md(text, feature="x")
+    assert tasks[0].kind == "setup"
+
+
+def test_kind_marker_with_a_space_is_rejected_not_silently_ignored() -> None:
+    text = "## Phase 1 — Setup\n- [ ] T001 [kind: code] Do a thing — `a.py`.\n"
+    with pytest.raises(TasksParseError, match=r"\[kind:<kind>\]"):
+        parse_tasks_md(text, feature="x")
+
+
+def test_kind_marker_with_wrong_case_is_rejected_not_silently_ignored() -> None:
+    text = "## Phase 1 — Setup\n- [ ] T001 [Kind:code] Do a thing — `a.py`.\n"
+    with pytest.raises(TasksParseError, match=r"\[kind:<kind>\]"):
+        parse_tasks_md(text, feature="x")

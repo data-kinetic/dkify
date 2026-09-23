@@ -25,7 +25,11 @@ def test_default_avoids_low_precision_hosts_but_keeps_first_party_ones() -> None
     # Anthropic, OpenAI and Google endpoints report quantization "unknown" on OpenRouter;
     # an allow-list without it leaves sonnet, opus, docs and judge with no host at all.
     assert "unknown" in prefs["quantizations"]
-    assert prefs["require_parameters"] is True
+    # False, not True: OpenRouter's catalogue shows neither claude-sonnet-5 nor
+    # gpt-6-sol lists `temperature`, and none of the five roster models list
+    # `stream_options` — both of which dkd always sends. `require_parameters: True`
+    # would make OpenRouter refuse every host, so live requests would fail.
+    assert prefs["require_parameters"] is False
 
 
 def test_provider_block_replaces_the_default_and_a_model_block_merges_over_it() -> None:
@@ -58,9 +62,19 @@ def test_an_empty_provider_block_turns_preferences_off() -> None:
         ({"quantisations": ["fp8"]}, "unknown key"),
         ({"quantizations": ["fp3"]}, "quantizations"),
         ({"quantizations": "fp8"}, "quantizations"),
+        ({"quantizations": []}, "omit the key"),
         ({"sort": "cheapest"}, "sort"),
+        # Wrong-type sort/data_collection used to raise unhashable TypeError (a list or
+        # mapping can't be checked with `in a_set`) instead of a clear ValueError.
+        ({"sort": ["price"]}, "sort"),
+        ({"data_collection": "maybe"}, "data_collection"),
+        ({"data_collection": {"x": 1}}, "data_collection"),
         ({"allow_fallbacks": "no"}, "allow_fallbacks"),
         ({"order": "deepinfra"}, "order"),
+        ({"max_price": "cheap"}, "max_price"),
+        ({"max_price": {"bogus": 1}}, "max_price"),
+        ({"max_price": {"prompt": -1}}, "max_price"),
+        ({"max_price": {"prompt": True}}, "max_price"),
     ],
 )
 def test_bad_preferences_fail_at_load(prefs: dict, match: str) -> None:
@@ -70,12 +84,35 @@ def test_bad_preferences_fail_at_load(prefs: dict, match: str) -> None:
         roster(raw)
 
 
+def test_valid_max_price_is_accepted() -> None:
+    raw = roster_raw()
+    raw["models"]["flash"]["provider_preferences"] = {"max_price": {"prompt": 1.5, "completion": 3}}
+    reg = roster(raw).registry
+    assert reg.get("flash").provider_preferences["max_price"] == {"prompt": 1.5, "completion": 3}
+
+
 def test_preferences_on_a_non_openrouter_provider_are_rejected() -> None:
     raw = roster_raw()
     raw["providers"]["nvidia"] = {"api_key_env": "NVIDIA_API_KEY",
                                   "provider_preferences": {"sort": "price"}}
     with pytest.raises(RegistryError, match="OpenRouter"):
         roster(raw)
+
+
+def test_mutating_one_aliass_quantizations_does_not_affect_another_or_the_default() -> None:
+    """registry.py builds every alias's `provider_preferences` from the same module
+    default when nothing overrides it; a shallow copy at any layer leaves them sharing
+    the SAME `quantizations` list object, so mutating one alias's list would silently
+    mutate every other alias's (and the module default's) too."""
+    reg = roster().registry
+    before_default = list(DEFAULT_OPENROUTER_PREFERENCES["quantizations"])
+    before_sonnet = list(reg.get("sonnet").provider_preferences["quantizations"])
+
+    reg.get("flash").provider_preferences["quantizations"].append("MUTATED")
+
+    assert DEFAULT_OPENROUTER_PREFERENCES["quantizations"] == before_default
+    assert reg.get("sonnet").provider_preferences["quantizations"] == before_sonnet
+    assert "MUTATED" not in reg.get("docs").provider_preferences["quantizations"]
 
 
 def test_merge_keeps_other_extra_body_keys() -> None:
