@@ -43,7 +43,7 @@ You are an **allocator driver**. Your job is to invoke `dkify distributor alloca
 
 - **Existing `[model:...]` markers are sacred.** The allocator never overwrites them.
 - **Tasks below `allocator.min_description_chars` (default 8) are refused** — too short to classify; needs a human marker.
-- **Tasks below `allocator.fallback_chars` (default 20) without a kind verb route to `routes.default`** — cheaper than guessing.
+- **Tasks below `allocator.fallback_chars` (default 20) without a kind verb, and tasks no rule matches, get their kind route** (`routes.by_task_kind[kind]`) — so allocating never routes a task below where it would go unallocated.
 - **Classification is deterministic.** Re-running produces a byte-identical result.
 
 ## Reference

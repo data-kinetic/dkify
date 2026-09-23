@@ -206,6 +206,11 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
     return tasks
 
 
+#: v2: fallbacks propose the kind route. A v1 sidecar was written by an allocator that
+#: proposed `routes.default` for every unmatched row, so it is ignored, not honoured.
+RECOMMENDATIONS_SCHEMA = "dk.routing.recommendations.v2"
+
+
 def recommendation_path(path: Path) -> Path:
     return path.with_name(path.stem + ".routing.json")
 
@@ -218,7 +223,7 @@ def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
     tasks = parse_tasks_md(path.read_text(encoding="utf-8"), feature=feature)
     try:
         saved = json.loads(recommendation_path(path).read_text())
-        if (saved.get("schema") != "dk.routing.recommendations.v1"
+        if (saved.get("schema") != RECOMMENDATIONS_SCHEMA
                 or saved.get("tasks_sha256") != hashlib.sha256(path.read_bytes()).hexdigest()):
             return tasks
         rows = saved.get("recommendations", {})
