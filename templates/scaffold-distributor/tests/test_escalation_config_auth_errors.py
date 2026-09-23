@@ -29,6 +29,10 @@ from dkd.tasks import Task
 from tests._mock_openai import text_chunk, usage_chunk
 from tests._roster import roster
 
+# Drives dkd through dkify's engine (implement_task). A generated project's distributor
+# venv has no dkify, so the scaffold end-to-end job must skip this; dkify's own CI runs it.
+pytest.importorskip("dkify")
+
 DKD_SENTINEL = "<<DKD_COMPLETE>>"
 
 #: roster.yaml: models.sonnet.id / models.opus.id.

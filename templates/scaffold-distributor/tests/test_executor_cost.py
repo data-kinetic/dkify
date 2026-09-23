@@ -24,6 +24,10 @@ from dkd.telemetry.report import PriceRow
 from tests._mock_openai import MockClient, text_chunk, usage_chunk
 from tests._roster import roster
 
+# Drives dkd through dkify's engine (implement_task). A generated project's distributor
+# venv has no dkify, so the scaffold end-to-end job must skip this; dkify's own CI runs it.
+pytest.importorskip("dkify")
+
 DKD_SENTINEL = "<<DKD_COMPLETE>>"
 
 
