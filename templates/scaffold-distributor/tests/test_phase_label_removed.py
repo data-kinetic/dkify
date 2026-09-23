@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 
 from dkd.router import resolve
 from dkd.tasks import parse_tasks_md
-from tests._roster import ROSTER_PATH, SAMPLE_TASKS_PATH, roster, roster_raw
+from tests._roster import SAMPLE_TASKS_PATH, roster, roster_raw
 
 
 def _with_phase_routes() -> dict:
@@ -43,7 +43,9 @@ def test_it_no_longer_changes_any_route() -> None:
     assert (decision.alias, decision.predicate) == ("sonnet", "kind")
 
 
-def test_dkd_route_prints_the_warning_on_stderr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dkd_route_prints_the_warning_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from dkd.cli import app
 
     (tmp_path / ".dk" / "specs" / "sample").mkdir(parents=True)
@@ -56,3 +58,8 @@ def test_dkd_route_prints_the_warning_on_stderr(tmp_path: Path, monkeypatch: pyt
     assert result.exit_code == 0, result.output
     assert "routes.by_phase_label" in result.stderr
     assert "by_phase_label" not in result.stdout
+    # The warning's own remediation text is `[kind:<kind>]` / `[model:<alias>]` — the same
+    # bracket-marker syntax Rich reads as console markup. Both examples must survive intact,
+    # not be swallowed the way `--explain` output was before it escaped its own text.
+    assert "[kind:" in result.stderr
+    assert "[model:" in result.stderr

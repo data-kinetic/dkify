@@ -8,9 +8,10 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
-from tests._roster import KIND_ROUTES, ROSTER_PATH, SAMPLE_KINDS, SAMPLE_TASKS_PATH
+from tests._roster import KIND_ROUTES, ROSTER_PATH, SAMPLE_KINDS, SAMPLE_TASKS_PATH, roster_raw
 
 EXPECTED = {tid: KIND_ROUTES[kind] for tid, kind in SAMPLE_KINDS.items()}
 
@@ -94,3 +95,30 @@ def test_explain_keeps_the_marker_bracket_literal(
 
     assert result.exit_code == 0, result.output
     assert "[model:flash]" in result.stdout
+
+
+def test_reviewer_skip_message_keeps_the_marker_bracket_literal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The "reviewer: (skipped — ...)" line also prints a literal bracket marker.
+
+    `resolve_reviewer`'s own "no reviewer configured" message names `[reviewer:<alias>]`,
+    the same bracket-marker syntax Rich reads as console markup. Same bug class as the
+    `--explain` and `load_warnings` prints; same fix.
+    """
+    from dkd.cli import app
+
+    raw = roster_raw()
+    del raw["routes"]["by_task_kind"]["review"]
+    (tmp_path / ".dk" / "specs" / "sample").mkdir(parents=True)
+    (tmp_path / ".dk" / "distributor.yaml").write_text(yaml.safe_dump(raw))
+    (tmp_path / ".dk" / "specs" / "sample" / "tasks.md").write_text(
+        "# Tasks: sample\n\n## Phase 1 — Setup\n\n"
+        "- [ ] T001 Do a thing — `src/a.py`\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(app, ["route", "--feature", "sample", "T001"])
+
+    assert result.exit_code == 0, result.output
+    assert "[reviewer:" in result.stdout

@@ -76,8 +76,10 @@ def _load_config_and_env(repo_root: Path) -> DistributorConfig:
     load_env_local(repo_root / ".env.local")
     config = DistributorConfig.load(repo_root / ".dk" / "distributor.yaml")
     for warning in config.load_warnings:
-        # stderr, so `--json` output on stdout stays parseable.
-        err_console.print(f"[yellow]warn:[/yellow] {warning}")
+        # stderr, so `--json` output on stdout stays parseable. The warning text itself
+        # can contain literal `[kind:<kind>]` / `[model:<alias>]` remediation examples;
+        # escape it so Rich prints those literally instead of reading them as markup.
+        err_console.print(f"[yellow]warn:[/yellow] {_escape_markup(warning)}")
     return config
 
 
@@ -172,7 +174,9 @@ def _cmd_route_task(
     try:
         impl = resolve_for_project(task, config, repo_root)
     except RegistryError as e:
-        console.print(f"[red]routing error:[/red] {e}")
+        # RegistryError text can itself contain `[...]`-shaped markers (e.g. [FAMLY]);
+        # escape before printing so Rich shows it literally.
+        console.print(f"[red]routing error:[/red] {_escape_markup(str(e))}")
         raise typer.Exit(2) from e
 
     reviewer: RouteDecision | None = None
@@ -234,7 +238,9 @@ def _cmd_route_task(
         if explain:
             console.print(f"    via {_escape_markup(reviewer.explanation)}")
     elif reviewer_error:
-        console.print(f"  [yellow]reviewer:[/yellow] (skipped — {reviewer_error})")
+        # Same class: `resolve_reviewer`'s own errors read "[reviewer:<alias>] marker" and
+        # `assert_cross_family`'s read "[FAMLY] reviewer ..." — escape before printing.
+        console.print(f"  [yellow]reviewer:[/yellow] (skipped — {_escape_markup(reviewer_error)})")
 
 
 def _cmd_list_models(config: DistributorConfig, *, json_out: bool) -> None:
