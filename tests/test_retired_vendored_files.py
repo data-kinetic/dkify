@@ -219,3 +219,69 @@ def test_vendor_tree_raises_on_an_edited_retired_file(tmp_path, monkeypatch):
     with pytest.raises(VendoredTreeDivergence, match="legacy.py"):
         vendor_tree("plane", root)
     assert old.is_file()
+
+
+# ---- final review D1/D2: deletion stays inside the tree, and after the copy ----------------
+
+
+def _plane_with_retired(tmp_path: Path, monkeypatch, rel: str, body: bytes = b"shipped once\n"):
+    root = tmp_path / "proj"
+    (root / ".dk").mkdir(parents=True)
+    vendor_tree("plane", root)
+    monkeypatch.setitem(
+        packs.RETIRED_VENDORED_FILES,
+        "plane",
+        {rel: frozenset({hashlib.sha256(body).hexdigest()})},
+    )
+    return root, root / ".dk" / "plane"
+
+
+def test_a_retired_path_behind_a_symlinked_parent_is_never_deleted(tmp_path, monkeypatch):
+    """D1. `dst / rel` follows a symlinked parent directory, so the retired file it names can
+    live OUTSIDE the vendored tree. It must not be unlinked (nor its directory removed), and
+    it is not quietly passed over either: the refresh reports it and stays Blocked."""
+    root, plane = _plane_with_retired(tmp_path, monkeypatch, "legacy/old.py")
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "old.py").write_bytes(b"shipped once\n")
+    (plane / "legacy").symlink_to(outside, target_is_directory=True)
+
+    assert "legacy/old.py" in vendored_orphans("plane", root)
+    with pytest.raises(VendoredTreeDivergence, match="legacy/old.py"):
+        vendor_tree("plane", root)
+    assert (outside / "old.py").read_bytes() == b"shipped once\n"
+    assert outside.is_dir()
+
+
+def test_remove_retired_refuses_a_path_that_escapes_the_tree(tmp_path):
+    """D1, at the deletion itself: even if a caller hands it an escaping path."""
+    src = tmp_path / "src"
+    src.mkdir()
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    outside = tmp_path / "outside" / "deep"
+    outside.mkdir(parents=True)
+    (outside / "old.py").write_text("x")
+    (dst / "legacy").symlink_to(outside.parent, target_is_directory=True)
+
+    kept = packs._remove_retired(src, dst, ["legacy/deep/old.py"])
+
+    assert kept == ["legacy/deep/old.py"]
+    assert (outside / "old.py").is_file()
+    assert outside.is_dir()
+
+
+def test_a_failed_copy_leaves_the_retired_files_in_place(tmp_path, monkeypatch):
+    """D2. The retired files are deleted AFTER the copy succeeds, so a copy that fails part
+    way leaves the old tree as it was rather than half-pruned."""
+    root, plane = _plane_with_retired(tmp_path, monkeypatch, "legacy.py")
+    old = plane / "legacy.py"
+    old.write_bytes(b"shipped once\n")
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(packs.shutil, "copytree", boom)
+    with pytest.raises(OSError, match="disk full"):
+        vendor_tree("plane", root)
+    assert old.read_bytes() == b"shipped once\n"

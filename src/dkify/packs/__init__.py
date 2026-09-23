@@ -339,16 +339,41 @@ RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
 }
 
 
+def _inside(path: Path, dst: Path) -> bool:
+    """Does `path` really live under `dst`, once every symlink on the way is followed?
+
+    `dst / rel` follows a symlinked parent directory, so a retired path can name a file
+    OUTSIDE the vendored tree. Nothing outside the tree is dkify's to delete.
+    """
+    return path.resolve().is_relative_to(dst.resolve())
+
+
+def _retired_escaping(tree: str, src: Path, dst: Path) -> list[str]:
+    """Retired paths present under `dst` that resolve OUTSIDE it (a symlinked parent).
+
+    Never deleted, and never passed over quietly either: `vendored_orphans` reports them, so
+    the refresh stays Blocked until someone looks.
+    """
+    return sorted(
+        rel for rel in RETIRED_VENDORED_FILES.get(tree, {})
+        if not (src / rel).exists()
+        and ((dst / rel).exists() or (dst / rel).is_symlink())
+        and not _inside(dst / rel, dst)
+    )
+
+
 def _retired_untouched(tree: str, src: Path, dst: Path) -> list[str]:
     """Retired files present under `dst` with bytes dkify shipped — safe for the vendor to delete.
 
     A path the template carries again is skipped: it is not an orphan anyway, and the copy
-    overwrites it.
+    overwrites it. So is one that resolves outside `dst` — see `_retired_escaping`.
     """
     found = []
     for rel, shipped in RETIRED_VENDORED_FILES.get(tree, {}).items():
         target = dst / rel
         if (src / rel).exists() or not target.is_file() or target.is_symlink():
+            continue
+        if not _inside(target, dst):
             continue
         if hashlib.sha256(target.read_bytes()).hexdigest() in shipped:
             found.append(rel)
@@ -379,7 +404,8 @@ def vendored_orphans(
     src, dst, _ = vendored_paths(tree, project_root, templates_dir)
     if not src.is_dir() or not dst.exists():
         return []
-    return _orphans(src, dst, frozenset(_retired_untouched(tree, src, dst)))
+    orphans = _orphans(src, dst, frozenset(_retired_untouched(tree, src, dst)))
+    return sorted(set(orphans) | set(_retired_escaping(tree, src, dst)))
 
 
 def vendored_retired(
@@ -395,17 +421,29 @@ def vendored_retired(
     return _retired_untouched(tree, src, dst)
 
 
-def _remove_retired(src: Path, dst: Path, retired: list[str]) -> None:
-    """Delete dkify's retired files, then any directory that leaves empty and the template lacks."""
+def _remove_retired(src: Path, dst: Path, retired: list[str]) -> list[str]:
+    """Delete dkify's retired files, then any directory that leaves empty and the template lacks.
+
+    Every deletion — the file and each directory step — must resolve inside `dst`; a path
+    that escapes (a symlinked parent) is left alone and returned, for the caller to report.
+    """
+    kept = []
     for rel in retired:
-        (dst / rel).unlink()
-        parent = (dst / rel).parent
+        target = dst / rel
+        if not _inside(target, dst):
+            kept.append(rel)
+            continue
+        target.unlink()
+        parent = target.parent
         while parent != dst and not (src / parent.relative_to(dst)).is_dir():
+            if parent.is_symlink() or not _inside(parent, dst):
+                break
             try:
                 parent.rmdir()  # only succeeds on an empty directory
             except OSError:
                 break
             parent = parent.parent
+    return kept
 
 
 def vendored_divergence_message(tree: str, project_root: Path, orphans: list[str]) -> str:
@@ -455,6 +493,7 @@ def vendor_tree(
     if not src.is_dir():
         return False
     changed = True
+    retired: list[str] = []
     if dst.exists():
         orphans = [] if force else vendored_orphans(tree, project_root, templates_dir)
         if orphans:
@@ -468,7 +507,6 @@ def vendor_tree(
         else:
             retired = _retired_untouched(tree, src, dst)
             if retired:
-                _remove_retired(src, dst, retired)
                 changed = True
     shutil.copytree(
         src,
@@ -478,6 +516,12 @@ def vendor_tree(
             "__pycache__", ".venv", ".mypy_cache", ".pytest_cache", ".ruff_cache", "*.pyc"
         ),
     )
+    # AFTER the copy, never before: a copy that fails part way must leave the old tree whole,
+    # not already pruned of the files the new one was about to replace.
+    if retired:
+        kept = _remove_retired(src, dst, retired)
+        if kept:
+            raise VendoredTreeDivergence(vendored_divergence_message(tree, project_root, kept))
     return changed
 
 

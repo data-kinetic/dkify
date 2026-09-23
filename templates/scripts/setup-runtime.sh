@@ -185,6 +185,7 @@ PYEOF
     target="-"
   fi
   if [[ "$target" != "-" ]]; then
+    # Installing the project editable runs the project's own build backend — arbitrary code from this repo.
     info "installing this project (pip install -e .$target)…"
     if ! "$PY" -m pip install --quiet -e "$REPO_ROOT$target"; then
       err "could not install this project into $VENV (pip install -e .$target)."
