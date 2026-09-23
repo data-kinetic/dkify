@@ -37,6 +37,17 @@ def test_every_sample_row_gets_its_kind() -> None:
         ("- [ ] T001 [docs] Record the decision in the ADR log", "docs"),
         ("- [ ] T001 [needs:T000] Write unit tests for the loader", "test"),
         ("- [ ] T001 [needs:T000] [intent:change] Refactor the loader", "refactor"),
+        # Regression: _REFACTOR_RE's unanchored `\brefactor...\b` alternative used to hijack
+        # any row that merely mentioned "refactor" anywhere, the same substring-anywhere bug
+        # A3 removes elsewhere. Only the leading-verb form should mean `refactor`.
+        ("- [ ] T001 Document the refactor", "docs"),
+        ("- [ ] T001 Update docs for the refactored loader", "docs"),
+        ("- [ ] T001 Fix bug; refactor later", "code"),
+        ("- [ ] T001 Add a refactoring helper", "code"),
+        ("- [ ] T001 Refactor tests", "refactor"),
+        # `set up` / `setup` as a leading verb outside a Setup phase heading.
+        ("- [ ] T001 Set up CI", "setup"),
+        ("- [ ] T001 Setup the database", "setup"),
     ],
 )
 def test_heuristic_kinds(row: str, kind: str) -> None:

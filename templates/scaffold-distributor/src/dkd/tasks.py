@@ -58,9 +58,9 @@ class TasksParseError(ValueError):
 
 
 _SETUP_PHASE_RE = re.compile(r"\bset\s?up\b", re.IGNORECASE)
-_SETUP_VERB_RE = re.compile(r"^(?:initiali[sz]e|scaffold|bootstrap)\b", re.IGNORECASE)
+_SETUP_VERB_RE = re.compile(r"^(?:initiali[sz]e|scaffold|bootstrap|set\s?up)\b", re.IGNORECASE)
 _REFACTOR_RE = re.compile(
-    r"^(?:refactor|restructure|rename|reorgani[sz]e|consolidate)\b|\brefactor(?:s|ed|ing)?\b",
+    r"^(?:refactor|restructure|rename|reorgani[sz]e|consolidate)\b",
     re.IGNORECASE,
 )
 _TEST_RE = re.compile(
