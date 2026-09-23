@@ -573,7 +573,10 @@ def test_it_flags_unset_provider_keys(tmp_path, monkeypatch):
 
     finding = _finding(proj, "DK033")
     assert finding.level == "warn"
-    assert "NVIDIA_API_KEY" in finding.detail
+    assert "OPENROUTER_API_KEY" in finding.detail
+    # The opt-in providers are not dependencies of a fresh project.
+    assert "NVIDIA_API_KEY" not in finding.detail
+    assert "OPENAI_API_KEY" not in finding.detail
 
 
 def test_a_provider_key_in_env_local_counts_as_set(tmp_path, monkeypatch):

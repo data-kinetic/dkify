@@ -8,7 +8,7 @@
 
 | Action | Command |
 |--------|---------|
-| Annotate task with explicit model | `[model:claude-sonnet-impl] <task description>` |
+| Annotate task with explicit model | `[model:opus] <task description>` |
 | Auto-fill markers across tasks.md | `dkify distributor allocate <feature>` (or `/dk-allocate`) |
 | Dispatch a single task | `dkd run --task T0042` (or `/dk-distribute`) |
 | Dispatch a whole feature | `dkd run --feature 0042-auth` |
@@ -22,8 +22,7 @@ Resolution order on every dispatched task:
 
 1. **Marker** — `[model:<alias>]` on the task wins.
 2. **`routes.by_task_kind`** — exact match on the inferred kind (`code`, `refactor`, `docs`, `test`, `setup`, `review`).
-3. **`routes.by_phase_label`** — substring match on the verbatim phase heading (e.g. `User Story` → premium tier).
-4. **`routes.default`** — cost-floor fallback (`deepseek-flash` by default).
+3. **`routes.default`** — fallback when no kind matches (`sonnet` by default).
 
 If `routing.mode` is `leaderboard` or `hybrid` and the alias has ≥`cold_start_min_runs` runs in `.dk/telemetry/leaderboard.md`, the leaderboard's top performer for the (alias, kind) tuple may override.
 
@@ -38,11 +37,11 @@ LLM loop ──▶ gates (ruff/mypy/pytest) ──▶ reviewer (LLM-as-judge, di
 
 ## Providers
 
-| Provider | Env var | Best for |
-|----------|---------|----------|
-| `nvidia` | `NVIDIA_API_KEY` | Cost-floor implementers (deepseek-flash, qwen-coder-480b) |
-| `openai` | `OPENAI_API_KEY` | Direct OpenAI access (rare; prefer openrouter) |
-| `openrouter` | `OPENROUTER_API_KEY` | Frontier models (Claude, GPT, Gemini, Grok) via single endpoint |
+| Provider | Env var | Status |
+|----------|---------|--------|
+| `openrouter` | `OPENROUTER_API_KEY` | **Required.** Every default alias (flash, sonnet, opus, docs, judge) routes through it |
+| `nvidia` | `NVIDIA_API_KEY` | Optional. Commented out in `distributor.yaml`; uncomment and add a model to use it |
+| `openai` | `OPENAI_API_KEY` | Optional. Commented out in `distributor.yaml`; uncomment and add a model to use it |
 
 ## Configuration files
 
@@ -64,8 +63,11 @@ LLM loop ──▶ gates (ruff/mypy/pytest) ──▶ reviewer (LLM-as-judge, di
 | `[NOPSH]` | Dispatcher source MUST NOT call `git push` |
 | `[NOMDL]` | Commit subject/body MUST NOT contain LLM model names |
 | `[FAMLY]` | Reviewer's `family:*` MUST differ from implementer's |
-| `[CHEAP]` | Default routes resolve to a `cheap`-tagged alias |
+| `[CHEAP]` | setup/test start on a `cheap` alias; escalation chains only climb in price and stay on one provider |
 | `[ATTRB]` | Commits use Dkify identity + canonical trailer |
+
+`[CHEAP]`'s price/provider invariant describes dkify's shipped default roster, not every
+possible registry — a project's own `.dk/distributor.yaml` is free to retune it.
 
 See `.dk/memory/tags.md` for the full enforcement table.
 

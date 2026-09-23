@@ -41,8 +41,10 @@ MANIFEST_REL = ".dk/manifest.json"
 #:
 #:   generated  dkify owns the bytes. Refreshed when the template moves and the user did not
 #:              edit; a conflict when both moved.
-#:   seeded     dkify writes it once and then it is the user's. Never refreshed, never
-#:              diffed, never a conflict. `.dk/memory/lessons.md` is the archetype: we ship a
+#:   seeded     dkify writes it once and then it is the user's. Never diffed, never a
+#:              conflict, and never refreshed except for the few seeds in
+#:              `artifacts.REFRESH_UNTOUCHED_SEEDS`, and only while the file still hashes to
+#:              what dkify recorded. `.dk/memory/lessons.md` is the archetype: we ship a
 #:              template with a heading, and everything after that belongs to the project.
 #:   merge      Co-owned. dkify contributes keys and the user contributes keys, and neither may
 #:              drop the other's. `.claude/settings.json` is the archetype — hashing the whole

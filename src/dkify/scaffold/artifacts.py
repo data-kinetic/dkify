@@ -20,6 +20,7 @@ CLASSIFYING A NEW FILE. Ask what should happen on the second run, not the first:
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Iterable
 
@@ -64,6 +65,84 @@ RETIRED_SEEDED: tuple[str, ...] = (".dk/extensions.yml",)
 #: because their presence is what `dkify check` reads as "the distributor is configured" — a
 #: `distributor.yaml` sitting in a project that opted out is a config nothing honours.
 SEEDED_DISTRIBUTOR_ROOT = ("distributor.yaml", "prices.yaml")
+
+#: Seeds whose shipped defaults are worth delivering to existing projects: the model roster,
+#: its prices and the agent alias map. Refreshed by `upgrade` ONLY while the file is BOTH (a)
+#: still byte for byte what the manifest recorded, AND (b) one of the hashes below — a set of
+#: bytes dkify is independently known to have shipped for that path. (a) alone is not proof:
+#: `refresh.apply`'s SEEDED_PRESENT backfill, and `init --force` keeping an edited
+#: `.dk/models.yaml` (it only ever writes that file when absent) and then recording ITS hash
+#: as if dkify had written it, both make an edited file's own hash the "recorded" one — after
+#: which recorded == on-disk is true and proves nothing. The allow-list is what actually
+#: distinguishes dkify's bytes from the project's. See `refresh.classify` for where both
+#: checks are made, and `test_upgrade_roster_seeds.py` for the regressions this closes.
+#:
+#: A CRLF checkout (`core.autocrlf=true`) also changes these bytes, so it counts as "edited"
+#: for this purpose too — refresh is skipped, never re-normalized. That is the safe direction:
+#: worst case a CRLF project keeps stale content one version longer, not a clobbered file.
+#:
+#: `.dk/distributor.yaml` / `.dk/prices.yaml` are copied byte for byte from
+#: `templates/scaffold/{distributor,prices}.yaml` (see `_file_artifact`), so their allow-list
+#: is every distinct blob that file has ever held, computed with:
+#:   git log --format=%H -- templates/scaffold/distributor.yaml   # (same for prices.yaml)
+#:   git show <sha>:templates/scaffold/distributor.yaml | shasum -a 256
+#: run against every commit up to and including 1ecfa64 (the tip before this PR started
+#: rewriting the file) — 187e1448 (v1.0 launch, first version), c6db4383 (#53), and
+#: fda4fff4/1ecfa64 (#176, the 2.5.1 shape the `scaffold-2.5.1` fixtures also capture).
+#:
+#: `.dk/models.yaml` is rendered from `dkify.agents.models.DEFAULT_MODELS`, not copied, so its
+#: allow-list is shipped-render hashes rather than blob hashes. Only the 2.5.1 fixture's hash
+#: (`tests/fixtures/scaffold-2.5.1/models.yaml`) is included: `DEFAULT_MODELS` changed release
+#: to release and earlier renders are not cheap to reproduce standalone (several historical
+#: `models.py` versions import modules that have since moved or been removed, so loading them
+#: in isolation the way the 2.5.1 fixture was captured is not reliable). Omitting them is the
+#: safe gap, not an unsafe one: a pre-2.5.1 project's `models.yaml` simply never auto-refreshes
+#: and instead keeps whatever it has — exactly what happens to an edited file.
+#:
+#: MAINTENANCE RULE: append the new hash whenever the template (or `DEFAULT_MODELS`) changes;
+#: never remove old ones. A hash left out here is a hash that will never again authorize a
+#: refresh for any project sitting on it — `test_the_current_shipped_seeds_are_in_the_
+#: refresh_allow_list` in `tests/test_upgrade_roster_seeds.py` fails CI until the CURRENT
+#: shipped bytes/render are represented, which is what makes this rule enforced rather than
+#: aspirational. This PR (DK-OS `feat/dkos-openrouter-roster`, the OpenRouter-only five-alias
+#: roster) added the hashes below, computed via `shasum -a 256` on the files it ships and on
+#: `render_models_yaml()`'s output as of this PR's tip.
+REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
+    ".dk/distributor.yaml": frozenset(
+        {
+            # 187e1448 — v1.0 phase 0, the file's first version.
+            "3ac3aa0841628885447ded9521d66ca55fe4ef9086b9f231d3d8bcee842b089d",
+            # c6db4383 (#53) — per-repo sqlite store.
+            "83614d890f2d082abdb31fc4f7f9f2524b14876d16cd39852210f18fce875326",
+            # fda4fff4 / 1ecfa64 (#176) — the 2.5.1 shape; matches
+            # tests/fixtures/scaffold-2.5.1/distributor.yaml.
+            "c25b55df0527e32f472b16c854dd79eba1c1d4ce14a6f25f3b9828bd86168290",
+            # DK-OS PR1 (this PR) — the OpenRouter-only five-alias roster.
+            "19096d310df3038deb0ebc58dbbed0887005acb5f5160d987c2c9891255c2f36",
+        }
+    ),
+    ".dk/prices.yaml": frozenset(
+        {
+            # 187e1448 — v1.0 phase 0, the file's first version.
+            "7e6329ba1e667ff2f2bd631bd2099f76c5beb8b948b25d7c54038a1015e6ef1b",
+            # c6db4383 (#53) — per-repo sqlite store.
+            "a51fd8b2d1cf363397c787b7bc329b7763ea4c111c0395ea053f6d40b64c9dde",
+            # fda4fff4 / 1ecfa64 (#176) — the 2.5.1 shape; matches
+            # tests/fixtures/scaffold-2.5.1/prices.yaml.
+            "e3dec4672eb036a9505eaf75f70e1bc1fae6b01322704ba34105be04c092c775",
+            # DK-OS PR1 (this PR) — the five-row OpenRouter roster's prices.
+            "f080aca1c1f1680478be77a3d9d6afaf8c9ee0c526f2a934ea24564a31e15aa7",
+        }
+    ),
+    ".dk/models.yaml": frozenset(
+        {
+            # The 2.5.1 render; matches tests/fixtures/scaffold-2.5.1/models.yaml.
+            "c7d0b19f930749f7627fc121915ac9e8a70c0bf220718d71cf428f1a90d170fc",
+            # DK-OS PR1 (this PR) — render_models_yaml() for the five-alias roster.
+            "d1f9ada116b4e0f7f281ea0573fed9d1f980af3c290580303187ab02b4122f09",
+        }
+    ),
+}
 
 
 def _source_label(src: Path, templates_dir: Path) -> str:
@@ -176,7 +255,10 @@ def build_core_plan(
     for fname in root_files:
         src = scaffold / fname
         if src.exists():
-            plan.append(_file_artifact(f".dk/{fname}", src, "seeded", templates_dir=templates_dir))
+            art = _file_artifact(f".dk/{fname}", src, "seeded", templates_dir=templates_dir)
+            if art.rel in REFRESH_UNTOUCHED_SEEDS:
+                art = replace(art, refresh_untouched=True)
+            plan.append(art)
 
     # 5. Debug config templates (the `.template.json` pair, not the live `.json`).
     for fname in ("debug-e2e-config.template.json", "debug-sweep-config.template.json"):
@@ -253,6 +335,7 @@ def build_core_plan(
             kind="seeded",
             render=lambda: render_models_yaml().encode(),
             source="dkify.agents.models:DEFAULT_MODELS",
+            refresh_untouched=MODELS_REL in REFRESH_UNTOUCHED_SEEDS,
         )
     )
 

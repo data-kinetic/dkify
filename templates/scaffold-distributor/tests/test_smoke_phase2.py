@@ -9,7 +9,7 @@ from dkd.config import DistributorConfig
 from dkd.registry import RegistryError
 from dkd.router import resolve, resolve_reviewer
 from dkd.tasks import Task, parse_tasks_md
-from tests._config import CONFIG_PATH
+from tests._config import CONFIG_PATH, FIXTURE_PATH
 
 
 @pytest.fixture
@@ -86,7 +86,8 @@ def test_parse_tasks_extracts_markers() -> None:
     assert t11.done is True
 
 
-def test_router_priority(config: DistributorConfig) -> None:
+def test_router_priority() -> None:
+    config = DistributorConfig.load(FIXTURE_PATH)
     tasks = parse_tasks_md(SAMPLE_TASKS, feature="sample")
     by_id = {t.task_id: t for t in tasks}
     # T010 has [model:qwen-coder-480b] → marker
@@ -157,3 +158,19 @@ def test_reviewer_family_separation_enforced(config: DistributorConfig) -> None:
 
     # … unless the caller says so explicitly.
     assert resolve_reviewer(t2, impl2, config, allow_self_review=True).alias == rev_alias2
+
+
+def test_the_mechanism_fixture_is_multi_provider_and_multi_family() -> None:
+    """Routing-mechanism tests need a registry the shipped roster does not have to provide:
+    two providers, and a same-family implementer/reviewer pair for [FAMLY]."""
+    from tests._config import FIXTURE_PATH
+
+    cfg = DistributorConfig.load(FIXTURE_PATH)
+    providers = {cfg.registry.get(a).provider for a in cfg.registry.aliases()}
+    assert len(providers) >= 2
+    reviewers = cfg.registry.reviewer_aliases()
+    implementers = [a for a in cfg.registry.aliases() if a not in reviewers]
+    assert any(
+        cfg.registry.get(i).family == cfg.registry.get(r).family
+        for i in implementers for r in reviewers
+    )

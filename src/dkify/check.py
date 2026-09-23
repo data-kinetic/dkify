@@ -345,6 +345,7 @@ def check_command(
             configured_aliases,
             configured_providers,
             missing_env_vars,
+            optional_env_vars,
         )
 
         console.print()
@@ -364,6 +365,8 @@ def check_command(
                     console.print("  [yellow]WARN[/yellow]  distributor.yaml: no models configured")
                 for env_var in missing:
                     console.print(f"  [yellow]WARN[/yellow]  env var unset: {env_var}")
+                for env_var in optional_env_vars(project_root):
+                    console.print(f"  [dim]INFO[/dim]  {env_var}: optional, not configured")
                 if not venv.exists():
                     console.print("  [yellow]WARN[/yellow]  distributor venv not bootstrapped at .dk/distributor/.venv")
                     console.print("        [dim]run `bash .dk/scripts/bash/distributor-bootstrap.sh`[/dim]")

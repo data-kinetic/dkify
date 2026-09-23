@@ -24,6 +24,7 @@ import json
 import shutil
 import stat
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 import yaml
@@ -34,6 +35,9 @@ from dkify.config import default_store_block, default_telemetry_block, read_conf
 from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK, VESTIGIAL_DISTRIBUTOR_KEYS
 from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
 from dkify.scaffold import makefiles
+
+if TYPE_CHECKING:
+    from dkify.scaffold.refresh import Artifact
 from dkify.scaffold.init import (
     DISTRIBUTOR_MEMORY_FILE,
     SCAFFOLD_TO_DK_ROOT,
@@ -339,6 +343,28 @@ def _ensure_plane_block(
     return True
 
 
+def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
+    """Where to point someone at dkify's newer version of a kept seed, or `None` to say
+    nothing rather than point somewhere wrong.
+
+    File-backed seeds (`distributor.yaml`, `prices.yaml`) are copied byte for byte from a
+    template (`_file_artifact`'s `source` is `templates/<rel-to-templates-dir>`), so the
+    useful pointer is the INSTALLED template path — the same `templates_dir` this very run
+    resolved via `_find_templates_dir()` — not a repo-relative guess (`templates/scaffold/
+    distributor.yaml`) that is simply wrong once dkify is installed from a wheel rather than
+    run from a checkout.
+
+    `.dk/models.yaml` is rendered from `dkify.agents.models.DEFAULT_MODELS` (`source` is the
+    Python symbol `dkify.agents.models:DEFAULT_MODELS`, not a template path), and no command
+    renders, prints, or diffs it today — `dkify models …` is the OpenRouter catalog
+    scorecard, an unrelated feature. Naming a command that does not exist would be worse than
+    naming nothing, so this returns `None` for it.
+    """
+    if art.source.startswith("templates/"):
+        return str(templates_dir / art.source[len("templates/") :])
+    return None
+
+
 def run_upgrade(
     *,
     verbose: bool = False,
@@ -622,6 +648,33 @@ def run_upgrade(
         added.append(o.artifact.rel)
     for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
         skipped.append(o.artifact.rel)
+
+    # A seed that opted into refresh (`artifacts.REFRESH_UNTOUCHED_SEEDS`) but was left alone
+    # anyway — edited, or its recorded hash is not provably dkify's — used to be indistinguishable
+    # from every other untouched, unremarkable seed lumped into `skipped` above. That hid a real
+    # update from the one person who could act on it: told only "unchanged", never that dkify
+    # ships something newer. Reported here instead, and only when there is something to say — the
+    # newer render actually differs from what's on disk. An edited copy that already matches the
+    # current template gets no line, and neither does a seed that never opted in. Never suggests
+    # deleting the file: deleting a seed tombstones it, and that is not what "compare this" means.
+    for o in report.of(Status.SEEDED_PRESENT):
+        if not o.artifact.refresh_untouched:
+            continue
+        seed_path = project_root / o.artifact.rel
+        if not seed_path.exists():
+            continue
+        if o.artifact.render() != seed_path.read_bytes():
+            # "edited" would be a lie here: this also fires for a seed nobody ever touched
+            # (its recorded hash just isn't independently known to be dkify's), so the
+            # wording stays neutral about why the seed wasn't refreshed. `_seed_update_
+            # pointer` returns `None` when there is nowhere honest to point (see its
+            # docstring — no command renders `.dk/models.yaml`), in which case the line
+            # says only that an update exists, without a broken or invented pointer.
+            pointer = _seed_update_pointer(o.artifact, templates_dir)
+            suffix = f" — compare with {pointer}" if pointer else ""
+            console.print(
+                f"  [dim]kept your {o.artifact.rel}; dkify ships an updated one{suffix}[/dim]"
+            )
 
     # Commands that dropped out of the plan because the profile changed. Same rule as every
     # other write here: removed only if the file still is what dkify wrote, reported and left
