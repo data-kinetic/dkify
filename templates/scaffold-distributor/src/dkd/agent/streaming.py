@@ -25,6 +25,13 @@ class DrainedResponse:
     finish_reason: str | None = None
     usage: TokenUsage = field(default_factory=TokenUsage)
     sentinel_seen: bool = False
+    #: OpenRouter's `reasoning_details` — opaque objects (signature, format, index, id,
+    #: type, …) that MUST be echoed back verbatim on the assistant message that carries
+    #: tool calls. Gemini's function-call thought signatures, DeepSeek's thinking-mode
+    #: continuity and Anthropic's thinking block all depend on this round-trip; dropping
+    #: it breaks multi-turn tool use once reasoning is on. Order matters, so this
+    #: accumulates in arrival order and every field of every item is preserved as-is.
+    reasoning_details: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _usage_from(usage: Any) -> TokenUsage:
@@ -37,7 +44,12 @@ def _usage_from(usage: Any) -> TokenUsage:
     prompt = getattr(usage, "prompt_tokens", 0) or 0
     completion = getattr(usage, "completion_tokens", 0) or 0
     details = getattr(usage, "completion_tokens_details", None)
-    nested = getattr(details, "reasoning_tokens", None) if details is not None else None
+    if isinstance(details, dict):
+        nested = details.get("reasoning_tokens")
+    elif details is not None:
+        nested = getattr(details, "reasoning_tokens", None)
+    else:
+        nested = None
     if isinstance(nested, int) and nested > 0:
         thinking = nested
         completion = max(0, completion - nested)
@@ -84,6 +96,13 @@ def drain_stream(
             acc.finish_reason = finish_reason
 
         if delta is None:
+            # Non-streaming path: no incremental delta, but a `message` may still carry
+            # the COMPLETE `reasoning_details` list (OpenRouter's non-streamed shape),
+            # not deltas of it.
+            message = getattr(choice, "message", None)
+            details = getattr(message, "reasoning_details", None) if message is not None else None
+            if details:
+                acc.reasoning_details.extend(dict(d) for d in details)
             continue
 
         # Reasoning/thinking content (provider-specific).
@@ -95,6 +114,12 @@ def drain_stream(
         )
         if thinking and on_thinking is not None:
             on_thinking(thinking)
+
+        # `reasoning_details` — opaque, order-preserved, echoed back verbatim (see the
+        # field's docstring on DrainedResponse).
+        details = getattr(delta, "reasoning_details", None)
+        if details:
+            acc.reasoning_details.extend(dict(d) for d in details)
 
         content = getattr(delta, "content", None)
         if content:

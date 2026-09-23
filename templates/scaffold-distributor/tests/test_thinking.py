@@ -5,16 +5,18 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from dkd.agent.loop import LoopConfig, run_loop
-from dkd.agent.streaming import drain_stream
+import pytest
+
+from dkd.agent.loop import LoopConfig, _serialize_assistant, run_loop
+from dkd.agent.streaming import DrainedResponse, drain_stream
 from dkd.agent.thinking import kwargs_for
 from dkd.agent.tools import ToolContext
 from dkd.config import Sandbox
 from dkd.providers.preferences import DEFAULT_OPENROUTER_PREFERENCES, with_provider_preferences
-from dkd.registry import ModelAlias
+from dkd.registry import ModelAlias, Registry, RegistryError
 from dkd.telemetry.recorder import open_recorder
 from dkd.verify.reviewer import review
-from tests._mock_openai import MockClient, text_chunk
+from tests._mock_openai import MockClient, text_chunk, tool_call_chunk, usage_chunk
 from tests._roster import roster
 
 
@@ -165,3 +167,200 @@ def test_reviewer_does_not_enable_reasoning_so_temperature_is_still_sent() -> No
     sent = client.completions_obj.calls[0]
     assert sent["temperature"] == 0.0
     assert "reasoning" not in sent.get("extra_body", {})
+
+
+# --- Fix round 1 ---------------------------------------------------------------
+# Controller-ruled fixes to the approved Task 2 change, before merge:
+#   1. carry `reasoning_details` across tool-call turns
+#   2. double `max_tokens` when reasoning is enabled
+#   3. per-alias `reasoning_effort:` (minor)
+#   5. `_usage_from` should accept a dict-shaped `completion_tokens_details` (minor)
+
+
+def _reasoning_details_chunk(items: list[dict]) -> SimpleNamespace:
+    delta = SimpleNamespace(content=None, tool_calls=[], reasoning_details=items)
+    return SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=delta, finish_reason=None)])
+
+
+def test_reasoning_details_deltas_are_accumulated_in_order() -> None:
+    first = [{"type": "reasoning.text", "text": "step one", "index": 0}]
+    second = [{"type": "reasoning.text", "text": "step two", "index": 1, "signature": "sig-a"}]
+    resp = drain_stream([
+        _reasoning_details_chunk(first),
+        _reasoning_details_chunk(second),
+        text_chunk("done", finish="stop"),
+    ])
+    assert resp.reasoning_details == [*first, *second]
+
+
+def test_drain_stream_reads_reasoning_details_from_a_non_streaming_message() -> None:
+    """OpenRouter's non-streaming shape has no `delta`; the complete list sits on
+    `choices[0].message` instead of arriving incrementally."""
+    message = SimpleNamespace(
+        reasoning_details=[{"type": "reasoning.text", "text": "plan", "id": "rs_1"}]
+    )
+    choice = SimpleNamespace(finish_reason="stop", message=message)
+    resp = drain_stream([SimpleNamespace(usage=None, choices=[choice])])
+    assert resp.reasoning_details == [{"type": "reasoning.text", "text": "plan", "id": "rs_1"}]
+
+
+def test_drain_stream_reasoning_details_default_to_empty() -> None:
+    resp = drain_stream([text_chunk("hi", finish="stop")])
+    assert resp.reasoning_details == []
+
+
+def test_serialize_assistant_includes_reasoning_details_when_present() -> None:
+    details = [{"type": "reasoning.text", "text": "hmm", "signature": "sig-1", "format": "x",
+                "index": 0, "id": "rs_1"}]
+    resp = DrainedResponse(content="ok", reasoning_details=details)
+    msg = _serialize_assistant(resp)
+    assert msg["reasoning_details"] == details
+
+
+def test_serialize_assistant_omits_reasoning_details_when_absent() -> None:
+    resp = DrainedResponse(content="ok")
+    msg = _serialize_assistant(resp)
+    assert "reasoning_details" not in msg
+
+
+def test_loop_carries_reasoning_details_into_the_next_turns_tool_message(tmp_path: Path) -> None:
+    (tmp_path / "hello.txt").write_text("hi\n", encoding="utf-8")
+    details = [{"type": "reasoning.text", "text": "plan the read", "signature": "sig-xyz",
+                "format": "anthropic-claude-v1", "index": 0, "id": "rs_1"}]
+    client = MockClient([
+        [
+            _reasoning_details_chunk(details),
+            tool_call_chunk(index=0, id="tc1", name="read_file", args='{"path":"hello.txt"}'),
+            usage_chunk(10, 5),
+        ],
+        [
+            text_chunk("Done. <<DKD_COMPLETE>>", finish="stop"),
+            usage_chunk(20, 4),
+        ],
+    ])
+    with open_recorder(tmp_path / "runs", "rd-1") as recorder:
+        run_loop(
+            client=client, model=_model("openrouter"), system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=3, timeout_s=10),
+        )
+    turn_2_messages = client.completions_obj.calls[1]["messages"]
+    assistant_msg = next(
+        m for m in turn_2_messages if m.get("role") == "assistant" and m.get("tool_calls")
+    )
+    assert assistant_msg["reasoning_details"] == details
+
+
+def test_loop_omits_reasoning_details_when_the_model_did_not_send_any(tmp_path: Path) -> None:
+    (tmp_path / "hello.txt").write_text("hi\n", encoding="utf-8")
+    client = MockClient([
+        [
+            tool_call_chunk(index=0, id="tc1", name="read_file", args='{"path":"hello.txt"}'),
+            usage_chunk(10, 5),
+        ],
+        [
+            text_chunk("Done. <<DKD_COMPLETE>>", finish="stop"),
+            usage_chunk(20, 4),
+        ],
+    ])
+    with open_recorder(tmp_path / "runs", "rd-2") as recorder:
+        run_loop(
+            client=client, model=_model("openrouter"), system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=3, timeout_s=10),
+        )
+    turn_2_messages = client.completions_obj.calls[1]["messages"]
+    assistant_msg = next(
+        m for m in turn_2_messages if m.get("role") == "assistant" and m.get("tool_calls")
+    )
+    assert "reasoning_details" not in assistant_msg
+
+
+def test_max_tokens_is_doubled_when_reasoning_is_enabled(tmp_path: Path) -> None:
+    """OpenRouter gives thinking about half of `max_tokens` at effort medium; 8192
+    would leave ~4k for output and tool arguments."""
+    client = MockClient([[text_chunk("Done. <<DKD_COMPLETE>>", finish="stop"),
+                          usage_chunk(10, 5)]])
+    with open_recorder(tmp_path / "runs", "mt-1") as recorder:
+        run_loop(
+            client=client, model=_model("openrouter"), system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10),
+        )
+    assert client.completions_obj.calls[0]["max_tokens"] == 16384
+
+
+def test_max_tokens_stays_at_the_configured_default_when_reasoning_is_disabled(
+    tmp_path: Path,
+) -> None:
+    client = MockClient([[text_chunk("Done. <<DKD_COMPLETE>>", finish="stop"),
+                          usage_chunk(10, 5)]])
+    with open_recorder(tmp_path / "runs", "mt-2") as recorder:
+        run_loop(
+            client=client, model=_model("openrouter", thinking=False),
+            system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10),
+        )
+    assert client.completions_obj.calls[0]["max_tokens"] == 8192
+
+
+def _registry_base() -> dict:
+    return {
+        "providers": {"openrouter": {"api_key_env": "OPENROUTER_API_KEY"}},
+        "models": {
+            "alpha": {
+                "provider": "openrouter",
+                "id": "vendor/alpha",
+                "thinking": True,
+                "ctx": 1024,
+                "tags": ["code", "family:alpha"],
+            },
+        },
+    }
+
+
+def test_reasoning_effort_defaults_to_medium() -> None:
+    reg = Registry.from_dict(_registry_base())
+    assert reg.get("alpha").reasoning_effort == "medium"
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+def test_reasoning_effort_accepts_the_three_valid_levels(effort: str) -> None:
+    cfg = _registry_base()
+    cfg["models"]["alpha"]["reasoning_effort"] = effort
+    reg = Registry.from_dict(cfg)
+    assert reg.get("alpha").reasoning_effort == effort
+
+
+def test_bad_reasoning_effort_raises_registry_error_at_load() -> None:
+    cfg = _registry_base()
+    cfg["models"]["alpha"]["reasoning_effort"] = "extreme"
+    with pytest.raises(RegistryError, match="reasoning_effort"):
+        Registry.from_dict(cfg)
+
+
+def test_loop_sends_the_models_own_reasoning_effort(tmp_path: Path) -> None:
+    model = ModelAlias(
+        alias="sonnet", provider="openrouter", id="anthropic/claude-sonnet-5", thinking=True,
+        ctx=1_000_000, tags=("code", "family:anthropic"), reasoning_effort="high",
+    )
+    client = MockClient([[text_chunk("Done. <<DKD_COMPLETE>>", finish="stop"),
+                          usage_chunk(10, 5)]])
+    with open_recorder(tmp_path / "runs", "re-1") as recorder:
+        run_loop(
+            client=client, model=model, system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=2, timeout_s=10),
+        )
+    assert client.completions_obj.calls[0]["extra_body"] == {"reasoning": {"effort": "high"}}
+
+
+def test_usage_from_handles_dict_shaped_completion_tokens_details() -> None:
+    """A pydantic model with `extra=\"allow\"` surfaces an unrecognised nested object as a
+    plain dict, not as an attribute-accessible namespace."""
+    usage = SimpleNamespace(prompt_tokens=10, completion_tokens=8, total_tokens=18,
+                            completion_tokens_details={"reasoning_tokens": 3})
+    resp = drain_stream([SimpleNamespace(usage=usage, choices=[])])
+    assert resp.usage.thinking == 3
+    assert resp.usage.completion == 5

@@ -103,6 +103,11 @@ def _serialize_assistant(resp: DrainedResponse) -> dict[str, Any]:
     msg: dict[str, Any] = {"role": "assistant", "content": resp.content or ""}
     if resp.tool_calls:
         msg["tool_calls"] = [_tool_call_to_message(tc) for tc in resp.tool_calls]
+    if resp.reasoning_details:
+        # Echoed back UNCHANGED on the next turn's request: Gemini needs its function-call
+        # thought signatures, DeepSeek needs thinking-mode continuity, and Anthropic drops
+        # thinking without it. The key is omitted entirely when there's nothing to carry.
+        msg["reasoning_details"] = resp.reasoning_details
     return msg
 
 
@@ -140,12 +145,17 @@ def run_loop(
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
-    thinking_kwargs = kwargs_for(model)
+    thinking_kwargs = kwargs_for(model, effort=model.reasoning_effort)
     extra = with_provider_preferences(thinking_kwargs, model)
     # Controller ruling (DK-OS PR 3, item 9): Anthropic via OpenRouter rejects
     # `temperature` alongside `reasoning`. `thinking_kwargs` is non-empty exactly when
     # this model's reasoning/thinking kwarg is actually being sent, so that's the gate.
     reasoning_enabled = bool(thinking_kwargs)
+    # Fix round 1: at effort medium, OpenRouter gives thinking about half of `max_tokens`,
+    # leaving ~4k of the 8192 default for output and tool arguments. Tokens are billed on
+    # use, not on the budget, and every roster window is ~1M, so doubling the ceiling when
+    # reasoning is enabled is cheap insurance against truncated tool calls.
+    max_tokens = 16384 if reasoning_enabled else cfg.max_tokens
     accum = _LoopAccumulator()
     last_resp: DrainedResponse = DrainedResponse()
     # 003: streak detector for stuck-loop early exit. Disabled when threshold == 0.
@@ -177,7 +187,7 @@ def run_loop(
             "messages": messages,
             "tools": TOOL_SCHEMAS,
             "tool_choice": "auto",
-            "max_tokens": cfg.max_tokens,
+            "max_tokens": max_tokens,
             "stream": True,
             "stream_options": {"include_usage": True},
             **extra,
