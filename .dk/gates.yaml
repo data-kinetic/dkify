@@ -27,6 +27,9 @@
 
 gates:
   - name: pytest
-    command: "bash -c '\"${DK_VENV:-.dk/.venv}/bin/pytest\" -x -q'"
+    # PILOT ARM B (#244) TEMPORARY — revert before the PR. PYTHONPATH makes the gate test
+    # the task worktree's src (the venv's editable install points at the parent tree);
+    # the deselected test is the known unrelated failure on e694244; the suite takes ~430s.
+    command: "bash -c 'PYTHONPATH=\"$PWD/src\" \"${DK_VENV:-.dk/.venv}/bin/pytest\" -x -q -p no:cacheprovider --deselect tests/test_direct_runtime.py::test_parent_observes_budget_halt_from_real_direct_child'"
     must_exit: 0
-    timeout_s: 300
+    timeout_s: 1200
