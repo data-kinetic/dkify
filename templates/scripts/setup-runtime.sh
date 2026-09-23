@@ -4,6 +4,16 @@ set -euo pipefail
 #
 # Usage: bash .dk/scripts/bash/setup-runtime.sh
 #
+# Exit codes (kept stable — `dkify init` builds .dk/.venv by calling this script from a step
+# that never raises, so these are its only signal):
+#   0  the venv is built (and usable — see below for what "built" does and does not include).
+#   1  no usable Python, an existing venv below the 3.11 floor, `python -m venv` itself failed,
+#      or the gate tools (ruff, mypy, pytest) could not install. Stderr names
+#      `bash .dk/scripts/bash/setup-runtime.sh` as the re-run command.
+#   3  the gate tools installed but the project itself (`pip install -e .`) did not. Stderr
+#      names `DK_SKIP_PROJECT_INSTALL` as the opt-out for a project not meant to be installed.
+# Env DK_SKIP_PROJECT_INSTALL=1 skips the editable install of this project's own package.
+#
 # ONE VENV, AT .dk/.venv. It used to be one per pack, and in practice only the first two packs
 # ever got one — the rest were run under a neighbour's interpreter via a hand-typed PYTHONPATH,
 # which is undocumented, unreproducible, and means `make test` can be gated by a different
@@ -73,7 +83,10 @@ else
 fi
 
 PY="$VENV/bin/python"
-"$PY" -m pip install --quiet --upgrade pip
+# Best effort. Offline, the venv's bundled pip is still a working pip, and failing the whole
+# build over a self-upgrade turned "no network" into "no venv" — the worse of the two.
+"$PY" -m pip install --quiet --upgrade pip \
+  || info "pip self-upgrade skipped (offline?) — continuing with the venv's bundled pip"
 
 # runtime-base first: every pack imports it, and an editable install of a pack that depends on
 # it should not race the base being present.
@@ -115,7 +128,12 @@ done
 # from this venv, so a bootstrap that skipped them would leave every ruff/mypy gate
 # exiting 127 and — since #63 — refusing to dispatch at all (issue #57.1). "The project
 # has no ruff config yet" is a task concern, not a reason to skip the install.
-"$PY" -m pip install --quiet ruff mypy pytest
+if ! "$PY" -m pip install --quiet ruff mypy pytest; then
+  err "could not install the gate tools (ruff, mypy, pytest) into $VENV — offline?"
+  err "  Every gate that resolves through .dk/.venv reports gate_unavailable until they are."
+  err "  Re-run once the network is back: bash .dk/scripts/bash/setup-runtime.sh"
+  exit 1
+fi
 if [[ -f "$REPO_ROOT/.dk/distributor/pyproject.toml" ]]; then
   "$PY" -m pip install --quiet pytest-asyncio
 fi
@@ -142,3 +160,38 @@ fi
 for _tool in ruff mypy pytest; do
   if [[ -x "$VENV/bin/$_tool" ]]; then ok "$_tool installed"; else err "$_tool NOT found in $VENV/bin"; fi
 done
+
+# #261: the project itself. The pytest gate imports the code under test, so a Python project
+# whose package is not in this venv fails every task with ModuleNotFoundError — a red gate that
+# says nothing about the change. Installed editable, with its `dev` extra when it declares one,
+# and LAST, so a failed install still leaves the gate tools above in place.
+# A pyproject.toml that only configures tools ([tool.*] and nothing else) is not a package.
+# DK_SKIP_PROJECT_INSTALL=1 opts out, for a project that is not meant to be installed.
+if [[ -f "$REPO_ROOT/pyproject.toml" && -z "${DK_SKIP_PROJECT_INSTALL:-}" ]]; then
+  if ! target="$("$PY" - "$REPO_ROOT/pyproject.toml" <<'PYEOF'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as fh:
+    data = tomllib.load(fh)
+if "project" in data or "build-system" in data:
+    extras = (data.get("project") or {}).get("optional-dependencies") or {}
+    print("[dev]" if "dev" in extras else "")
+else:
+    print("-")
+PYEOF
+  )"; then
+    err "pyproject.toml does not parse; skipping the project install (fix it and re-run)"
+    target="-"
+  fi
+  if [[ "$target" != "-" ]]; then
+    info "installing this project (pip install -e .$target)…"
+    if ! "$PY" -m pip install --quiet -e "$REPO_ROOT$target"; then
+      err "could not install this project into $VENV (pip install -e .$target)."
+      err "  The gate tools are installed; a gate that imports the project fails until this does."
+      err "  Fix the install, or set DK_SKIP_PROJECT_INSTALL=1 if it is not meant to be installed."
+      exit 3
+    fi
+    ok "project installed"
+  fi
+fi

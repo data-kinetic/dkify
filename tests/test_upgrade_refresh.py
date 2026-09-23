@@ -76,6 +76,25 @@ def test_an_improved_template_reaches_an_existing_project(project, templates):
     assert marker in (project / PLAN_SKILL).read_text()
 
 
+def test_setup_runtime_sh_reaches_an_existing_project_on_upgrade(project, templates):
+    """#261 part 2: `templates/scripts/*.sh` are registered as `generated` artifacts
+    (artifacts.py, `.dk/scripts/bash/<name>.sh`), refreshed by the same hash-if-unmodified
+    rule as any other generated file — NOT governed by REFRESH_UNTOUCHED_SEEDS, which only
+    covers `.dk/distributor.yaml`, `.dk/prices.yaml` and `.dk/models.yaml`. An untouched
+    `setup-runtime.sh` must pick up a template fix the same way `dk-plan.md` does above, so
+    the offline-survival and project-install fix actually reaches an existing project.
+    """
+    rel = ".dk/scripts/bash/setup-runtime.sh"
+    marker = "# MARKER-setup-runtime-improvement"
+    p = templates / "scripts" / "setup-runtime.sh"
+    p.write_text(p.read_text() + f"\n{marker}\n")
+    assert marker not in (project / rel).read_text()
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert marker in (project / rel).read_text()
+
+
 SESSION_HOOKS = (
     ".claude/hooks/session-name.sh",
     ".claude/hooks/session-end.sh",
