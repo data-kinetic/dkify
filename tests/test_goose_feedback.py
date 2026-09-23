@@ -19,9 +19,8 @@ def project(tmp_path, monkeypatch):
     return tmp_path
 
 def test_active_goose_config_inherited_and_attributed(project):
-    # Ask the source where it will look. Hard-coding the Linux/XDG path made this
-    # test pass only on Linux; on macOS goose reads
-    # ~/Library/Application Support/Block/goose/config.yaml.
+    # Ask the source where it will look, so the fixture lands where the resolver reads
+    # on every platform. Which location wins on macOS is pinned by the #248 tests below.
     path = goose_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     config = "active_provider: openrouter\nproviders:\n  openrouter:\n    model: openai/gpt-5.6-luna\n    api_key: private-marker\n"
@@ -157,3 +156,52 @@ def test_real_goose_json_usage_and_native_name(project, monkeypatch):
         assert len(rows) == 1 and rows[0][0], 'Native pointer does not identify exactly one session' 
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=5)
+
+
+GOOSE_CONFIG = "active_provider: openrouter\nproviders:\n  openrouter:\n    model: openai/gpt-5.6-luna\n"
+
+
+def _write(path, text=GOOSE_CONFIG):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_macos_reads_the_xdg_config_goose_actually_writes(project, monkeypatch):
+    """#248. goose 1.x on macOS keeps its config at ~/.config/goose/config.yaml. dkify
+    looked only in ~/Library/Application Support/Block/goose, found nothing, and every
+    headless goose run failed "provider/model could not be resolved" while `goose run`
+    worked on the same machine."""
+    monkeypatch.setattr("sys.platform", "darwin")
+    xdg = _write(project / "home/.config/goose/config.yaml")
+
+    assert goose_config_path() == xdg
+    _, argv, _ = build("goose", "dk-clarify", project_root=project)
+    assert argv.metadata["source"] == "goose-config"
+    assert argv.metadata["model"] == "openai/gpt-5.6-luna"
+
+
+def test_macos_still_reads_the_library_config_when_it_is_the_only_one(project, monkeypatch):
+    monkeypatch.setattr("sys.platform", "darwin")
+    legacy = _write(project / "home/Library/Application Support/Block/goose/config.yaml")
+
+    assert goose_config_path() == legacy
+    _, argv, _ = build("goose", "dk-clarify", project_root=project)
+    assert argv.metadata["model"] == "openai/gpt-5.6-luna"
+
+
+def test_macos_prefers_xdg_when_both_configs_exist(project, monkeypatch):
+    monkeypatch.setattr("sys.platform", "darwin")
+    xdg = _write(project / "home/.config/goose/config.yaml")
+    _write(project / "home/Library/Application Support/Block/goose/config.yaml",
+           GOOSE_CONFIG.replace("gpt-5.6-luna", "stale-model"))
+
+    assert goose_config_path() == xdg
+
+
+def test_xdg_config_home_is_honoured_on_macos(project, monkeypatch):
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(project / "xdg"))
+    custom = _write(project / "xdg/goose/config.yaml")
+
+    assert goose_config_path() == custom
