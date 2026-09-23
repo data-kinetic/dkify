@@ -69,6 +69,7 @@ fallback stops being load-bearing; see [migrating.md](migrating.md).
 dkify auto run brief.md          # specify → clarify → plan → tasks → graph → analyze
 dkify auto status                # phase by phase
 dkify auto resume <run_id>       # from the first incomplete phase
+dkify auto adopt <run_id> --feature <dir> --reason <why>   # keep a feature an interrupted specify left
 
 dkify implement run              # each task: pre-sha → agent → gates → commit or roll back
 dkify implement run --stage      # only the current stage, per stage-status.md

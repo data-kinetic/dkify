@@ -12,7 +12,7 @@ from dkify.ledger import Ledger
 from dkify.agents.runtime import UnsupportedInvocation
 from dkify.agents.models import UnknownAlias
 from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
-from dkify.pipeline.auto import reconcile_phase
+from dkify.pipeline.auto import adopt_feature, reconcile_phase
 
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
 console = Console()
@@ -197,6 +197,36 @@ def cmd_reconcile(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
     console.print(f"[green]reconciled[/green] {attempt} → {outcome}")
+
+
+@auto_app.command("adopt")
+def cmd_adopt(
+    run_id: str = typer.Argument(..., help="The pipeline run. `dkify auto status` lists them."),
+    feature: str = typer.Option(..., "--feature", help="An existing feature directory, e.g. .dk/specs/001-name."),
+    reason: str = typer.Option(..., "--reason", help="Why. Recorded with your user name, and required."),
+) -> None:
+    """Adopt the feature an interrupted specify left behind, so resume continues from it."""
+    import getpass
+    try:
+        result = adopt_feature(_root(), run_id, feature, reason=reason, actor=getpass.getuser())
+    except PipelineError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    if not result and not result.stopped_at:
+        console.print("[dim]Nothing new to adopt; the run already records these phases.[/dim]")
+        return
+    if result:
+        console.print(f"[green]adopted[/green] {', '.join(result)}")
+    if result.stopped_at:
+        # Never "nothing new" here: adoption stopped short of the end of the pipeline
+        # for a reason the operator needs to see, not because everything is recorded
+        # (#244 finding 2 and finding 5).
+        console.print(
+            f"stopped at {result.stopped_at}: {result.reason}; use dkify auto reconcile for that phase",
+            markup=False,
+        )
+    if result:
+        console.print(f"  Next:  dkify auto resume {run_id} --agent <agent>", markup=False)
 
 
 @auto_app.command("show")
