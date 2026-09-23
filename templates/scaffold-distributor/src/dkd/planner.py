@@ -14,6 +14,7 @@ from pathlib import Path
 
 from dkd.allocator import Classification, allocate_feature, write_markers
 from dkd.config import DistributorConfig
+from dkd.retry import with_retry
 from dkd.tasks import parse_tasks_md
 
 
@@ -67,12 +68,14 @@ def _llm_assign(
     tasks = parse_tasks_md(text, feature=feature)
     aliases = [a for a in config.registry.aliases() if not config.registry.get(a).is_reviewer_eligible]
     model = config.registry.get(alias)
-    provider = config.registry.providers[model.provider]
     from dkd.agent.executor import _client_for
     from dkd.budget import Budget
     from dkd.score import load_default_prices
     budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(tasks_path.parents[3]))
-    client = budget.client(_client_for(config, model.provider), model)
+    # Retry sits INSIDE the budget wrapper, and turns off the SDK's own hidden retries,
+    # the same as the worker adapter (dkd/pipeline_adapter.py).
+    retried = with_retry(_client_for(config, model.provider), config.policy.retry)
+    client = budget.client(retried, model)
     from dkd.allocator import classify
     assessments = {t.task_id: classify(t, config) for t in tasks}
     prices = budget.prices

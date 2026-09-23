@@ -50,6 +50,14 @@ def test_redact_strips_a_bare_bearer_token_without_the_authorization_label() -> 
     assert "REDACTED" in out
 
 
+def test_redact_strips_a_base64_style_bearer_token_including_its_symbols() -> None:
+    """`+`, `/` and `=` are valid base64 characters; a truncated match would leak them."""
+    text = "Authorization: Bearer abc+/=defghijklmnop"
+    out = redact(text)
+    assert "abc+/=defghijklmnop" not in out
+    assert "REDACTED" in out
+
+
 def test_recorder_redacts_event_payload(tmp_path: Path) -> None:
     runs = tmp_path / "runs"
     with open_recorder(runs, "rid") as rec:

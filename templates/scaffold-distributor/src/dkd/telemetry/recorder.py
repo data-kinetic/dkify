@@ -25,7 +25,9 @@ _SECRET_PATTERNS = [
     re.compile(r"\b(sk-ant-[A-Za-z0-9_\-]{20,})\b"),
     # Matches "Authorization: Bearer <token>" too: the label is not part of the match,
     # so it survives untouched while the token after "Bearer" is redacted either way.
-    re.compile(r"(?i)(bearer\s+)([A-Za-z0-9_\-\.]{8,})"),
+    # `+`, `/` and `=` are in the class so a base64-encoded bearer token (which commonly
+    # uses them) is redacted in full, not just its alphanumeric prefix.
+    re.compile(r"(?i)(bearer\s+)([A-Za-z0-9_\-\.+/=]{8,})"),
 ]
 
 

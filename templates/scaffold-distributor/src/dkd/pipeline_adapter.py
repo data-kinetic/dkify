@@ -5,6 +5,7 @@ This adapter never commits, rolls back, ticks tasks, or runs gates.
 import json
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 
 from dkd.agent.loop import LoopConfig, LoopHalt, assemble_user_prompt, run_loop
 from dkd.agent.prompts import system_prompt
@@ -39,11 +40,22 @@ class ProviderInvocation:
         result_path = root / '.dk/runs' / rid / 'result.json'
         result_path.parent.mkdir(parents=True, exist_ok=True)
         client = None
+        # A retry happens before `open_recorder` below is entered (client creation and
+        # its retries both precede the recorder for the review path, which has none at
+        # all). This box lets `_on_retry` find whichever recorder is live when a retry
+        # actually fires, without forcing recorder-open earlier than it is today.
+        recorder_box = SimpleNamespace(recorder=None)
+
+        def _on_retry(kind: str, attempt: int, error_text: str) -> None:
+            if recorder_box.recorder is not None:
+                recorder_box.recorder.event("retry", kind=kind, attempt=attempt, error=error_text)
+
         try:
             # Retry sits INSIDE the budget wrapper: one logical call, one reservation,
             # however many transient failures it took to get an answer.
             client = self.budget.client(
-                with_retry(_client_for(self.config, model.provider), self.config.policy.retry),
+                with_retry(_client_for(self.config, model.provider), self.config.policy.retry,
+                           on_retry=_on_retry),
                 model)
             if is_review:
                 body = kwargs.get('body', '')
@@ -61,6 +73,7 @@ class ProviderInvocation:
                            'outcome="done" or "blocked", summary string, blockers string array. '
                            'Report blocked work honestly; never infer success from partial work.')
                 with open_recorder(root / '.dk/telemetry/runs', rid) as recorder:
+                    recorder_box.recorder = recorder
                     lr = run_loop(client=client, model=model,
                         system_prompt=system_prompt(self.task, principles_path=root/'.dk/memory/principles.md'),
                         user_prompt=prompt, tool_ctx=ToolContext(repo_root=root, sandbox=self.config.sandbox),

@@ -184,3 +184,78 @@ def test_run_case_handles_unrunnable(tmp_path: Path) -> None:
     )
     assert cell.outcome == "unrunnable"
     assert "this-binary-does-not-exist" in cell.detail
+
+
+class _StatusError(Exception):
+    def __init__(self, status_code: int, message: str = "x") -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+def test_run_case_retries_a_rate_limit_on_the_same_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 8 fold-in (fix round 1): bench's own client also retries transient failures,
+    with the SDK's hidden retries off, same as the worker adapter."""
+    from types import SimpleNamespace
+
+    import dkd.bench.runner as runner_mod
+    from dkd.agent.loop import LoopResult
+    from dkd.bench.suite import BenchCase, CaseBudget, SuccessCheck
+
+    initial = tmp_path / "initial"
+    initial.mkdir()
+    (initial / "x.txt").write_text("hi", encoding="utf-8")
+    case = BenchCase(
+        id="998-test",
+        kind="code",
+        prompt="do nothing",
+        allowed_paths=("x.txt",),
+        success=(SuccessCheck(cmd="true", must_exit=0),),
+        budget=CaseBudget(max_turns=1, max_seconds=10),
+        initial_tree=initial,
+    )
+    model = ModelAlias(
+        alias="m", provider="nvidia", id="m/m", thinking=False, ctx=8192,
+        tags=("code", "family:m"),
+    )
+
+    class _FakeReg:
+        def provider(self, name: str) -> object:
+            return object()
+
+    class _FakeCfg:
+        registry = _FakeReg()
+        sandbox = Sandbox(denylist_patterns=())
+        policy = SimpleNamespace(retry=None, budget_usd_per_run=None)
+
+    models: list[str] = []
+
+    def create(**kwargs):
+        models.append(kwargs["model"])
+        if len(models) < 2:
+            raise _StatusError(429, "slow down")
+        return SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
+
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+    def loop(**kwargs):
+        kwargs["client"].chat.completions.create(
+            model=kwargs["model"].id, messages=[{"role": "user", "content": "hi"}], max_tokens=10)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(runner_mod, "_client_for", lambda *a: fake)
+    monkeypatch.setattr(runner_mod, "run_loop", loop)
+    monkeypatch.setattr("dkd.retry.time.sleep", lambda s: None)
+
+    cell = run_case(
+        case=case,
+        model=model,
+        config=_FakeCfg(),  # type: ignore[arg-type]
+        bench_root=tmp_path / "bench",
+        runs_subdir=tmp_path / "bench" / "transcripts",
+    )
+    assert cell.outcome == "pass", cell.detail
+    assert len(models) == 2
+    assert len(set(models)) == 1

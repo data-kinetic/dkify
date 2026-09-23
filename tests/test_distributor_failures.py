@@ -152,3 +152,49 @@ def test_rate_limited_call_is_retried_on_the_same_model(tmp_path, monkeypatch):
     assert result.outcome == "done"
     assert len(models) == 3
     assert len(set(models)) == 1
+
+
+def test_retried_calls_record_a_telemetry_event_per_retry(tmp_path, monkeypatch):
+    """A success after two 429s leaves a trace: two `retry` transcript events."""
+    from dkd.agent.executor import execute_task
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    models = []
+
+    def create(**kwargs):
+        models.append(kwargs["model"])
+        if len(models) < 3:
+            raise _StatusError(429, "slow down")
+        return SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
+
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: fake)
+    monkeypatch.setattr("dkd.retry.time.sleep", lambda s: None)
+
+    def loop(**kwargs):
+        kwargs["client"].chat.completions.create(
+            model=kwargs["model"].id, messages=[{"role": "user", "content": "hi"}], max_tokens=10)
+        _write_done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", _approve)
+    runs_dir = tmp_path / ".dk/telemetry/runs"
+    result = execute_task(task=task, config=cfg, repo_root=tmp_path, runs_dir=runs_dir,
+                          feature="001-x", budget=Budget(None, {}))
+    assert result.outcome == "done"
+
+    retry_events = []
+    for transcript in runs_dir.glob("*.transcript.jsonl"):
+        for line in transcript.read_text().splitlines():
+            event = json.loads(line)
+            if event["type"] == "retry":
+                retry_events.append(event["data"])
+    assert len(retry_events) == 2
+    assert [e["kind"] for e in retry_events] == ["rate_limit", "rate_limit"]
+    assert [e["attempt"] for e in retry_events] == [1, 2]
+    assert all("HTTP 429" in e["error"] and "slow down" in e["error"] for e in retry_events)

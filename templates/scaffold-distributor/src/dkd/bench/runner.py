@@ -25,6 +25,7 @@ from dkd.providers import nvidia as nvidia_provider
 from dkd.providers import openai as openai_provider
 from dkd.providers import openrouter as openrouter_provider
 from dkd.registry import ModelAlias
+from dkd.retry import with_retry
 from dkd.tasks import Task
 from dkd.telemetry.recorder import open_recorder
 from dkd.telemetry.schema import TokenUsage
@@ -168,7 +169,10 @@ def run_case(
     try:
         from dkd.budget import Budget
         budget = budget or Budget(config.policy.budget_usd_per_run)
-        client = budget.client(_client_for(config, model.provider), model)
+        # Retry sits INSIDE the budget wrapper, and turns off the SDK's own hidden
+        # retries, the same as the worker adapter (dkd/pipeline_adapter.py).
+        retried = with_retry(_client_for(config, model.provider), config.policy.retry)
+        client = budget.client(retried, model)
         with open_recorder(runs_subdir, run_id) as recorder:
             recorder.event("bench_start", case=case.id, model=model.alias)
             try:
