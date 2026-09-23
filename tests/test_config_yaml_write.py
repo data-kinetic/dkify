@@ -186,6 +186,71 @@ def test_a_multi_line_flow_list_elsewhere_is_reflowed_but_comments_survive():
     assert "# keep" in written and "# also keep" in written
 
 
+def test_a_nested_bool_and_int_change_is_not_dropped():
+    """`{"x": 1} == {"x": True}` in Python; the writer must not treat that as unchanged."""
+    original = "reviewer:\n  enabled: 1  # on\n"
+    data = {"reviewer": {"enabled": True}}
+
+    written = render_yaml(data, original)
+    loaded = yaml.safe_load(written)
+
+    assert loaded == data
+    assert type(loaded["reviewer"]["enabled"]) is bool
+
+
+def test_a_list_item_bool_and_int_change_is_not_dropped():
+    original = "l:\n- 0\n"
+    data = {"l": [False]}
+
+    written = render_yaml(data, original)
+    loaded = yaml.safe_load(written)
+
+    assert loaded == data
+    assert type(loaded["l"][0]) is bool
+
+
+def test_an_int_to_float_change_is_not_dropped():
+    original = "t: 1\n"
+    data = {"t": 1.0}
+
+    written = render_yaml(data, original)
+    loaded = yaml.safe_load(written)
+
+    assert loaded == data
+    assert type(loaded["t"]) is float
+
+
+def test_removing_a_key_keeps_the_standalone_comment_that_followed_it():
+    """ruamel attaches a comment on its own line to the PRECEDING key; a naive
+    pop drops it along with the key it happened to be attached to."""
+    original = "a: 1\nb: 2\n# about c\nc: 3\n"
+    data = yaml.safe_load(original)
+    del data["b"]
+
+    assert render_yaml(data, original) == "a: 1\n# about c\nc: 3\n"
+
+
+def test_removing_a_nested_key_keeps_the_standalone_comment_that_followed_it():
+    original = "m:\n  x: 1\n  y: 2\n# section two\nn: 3\n"
+    data = yaml.safe_load(original)
+    del data["m"]["y"]
+
+    assert render_yaml(data, original) == "m:\n  x: 1\n# section two\nn: 3\n"
+
+
+def test_write_yaml_writes_utf8(tmp_path):
+    """Non-ASCII text is written as UTF-8, not whatever the platform default is."""
+    path = tmp_path / "gates.yaml"
+    original = "name: café\n"
+    path.write_text(original, encoding="utf-8")
+    data = {"name": "café", "owner": "François"}
+
+    write_yaml(path, data, original=original)
+
+    assert path.read_bytes().decode("utf-8") == path.read_text(encoding="utf-8")
+    assert yaml.safe_load(path.read_text(encoding="utf-8")) == data
+
+
 def test_duplicate_keys_fall_back_to_a_plain_dump_that_reads_back_correctly():
     """PyYAML takes the last duplicate; whatever is written must mean the same thing."""
     original = "a: 1\na: 2\nb: 1\n"

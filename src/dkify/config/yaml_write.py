@@ -102,17 +102,75 @@ def _closest_layout(original: str) -> tuple[YAML, str]:
 
 
 def _same(a: Any, b: Any) -> bool:
-    # `True == 1` in Python; in a config file they are different values.
+    """Type-strict, recursive equality.
+
+    Plain `==` says `True == 1` and `{"x": 1} == {"x": True}`; in a config file
+    those are different values, and a change buried in a nested mapping or list
+    must not be mistaken for "nothing changed here" just because Python's `==`
+    looks through the container.
+    """
     if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return type(a) is type(b) and a == b
     return a == b
 
 
+def _standalone_comment(value: str) -> str | None:
+    """The part of a trailing comment that lives on its own line, not on the same
+    line as the key it is attached to (ruamel folds both into one token's value,
+    inline part first). `None` if nothing standalone remains.
+    """
+    if value.startswith("\n"):
+        return value  # nothing inline; the whole thing is standalone
+    _, sep, rest = value.partition("\n")
+    return "\n" + rest if sep and rest else None
+
+
+def _drop(target: Any, key: Any, order: list) -> None:
+    """Pop `key` from mapping `target`, keeping any standalone comment that
+    followed it by moving it onto the key that now immediately precedes its old
+    position — the same key ruamel would attach that comment to if the file had
+    never had `key` in it at all.
+    """
+    comment = target.ca.items.pop(key, None)
+    target.pop(key, None)
+    if comment is None or len(comment) < 3 or comment[2] is None:
+        return
+    standalone = _standalone_comment(comment[2].value)
+    if standalone is None:
+        return
+    position = order.index(key)
+    predecessor = next((k for k in reversed(order[:position]) if k in target), None)
+    token = comment[2]
+    token.value = standalone
+    if predecessor is not None:
+        slot = target.ca.items.setdefault(predecessor, [None, None, None, None])
+        if slot[2] is None:
+            slot[2] = token
+        else:
+            slot[2].value += standalone
+        return
+    # `key` was the first in the mapping: the comment becomes a leading comment
+    # of the mapping itself, ahead of whatever key is now first.
+    if target.ca.comment is None:
+        target.ca.comment = [None, [token]]
+    elif target.ca.comment[1] is None:
+        target.ca.comment[1] = [token]
+    else:
+        target.ca.comment[1].append(token)
+
+
 def _apply(target: Any, old: dict, new: dict) -> None:
     """Make mapping `target` hold `new`, touching only keys that differ from `old`."""
+    order = list(target)
     for key in list(old):
         if key not in new:
-            target.pop(key, None)
+            _drop(target, key, order)
     for key, value in new.items():
         if key in old and _same(old[key], value):
             continue
@@ -162,7 +220,7 @@ def render_yaml(data: dict, original: str | None) -> str:
     if old is None:
         # Only comments (or `---`): keep them, and add the data underneath.
         text = original.rstrip("\n") + "\n" + _plain_dump(data)
-        return text if yaml.safe_load(text) == data else _plain_dump(data)
+        return text if _same(yaml.safe_load(text), data) else _plain_dump(data)
     if not isinstance(old, dict):
         return _plain_dump(data)
     from ruamel.yaml.error import YAMLError as RuamelError
@@ -178,7 +236,7 @@ def render_yaml(data: dict, original: str | None) -> str:
         return _plain_dump(data)
     for candidate in (_splice(original, echo, edited), edited):
         try:
-            if yaml.safe_load(candidate) == data:
+            if _same(yaml.safe_load(candidate), data):
                 return candidate
         except yaml.YAMLError:
             continue
@@ -187,5 +245,5 @@ def render_yaml(data: dict, original: str | None) -> str:
 
 def write_yaml(path: Path, data: dict, *, original: str | None) -> Path:
     """Write `data` to `path` as YAML; `original` is the file's text before the edit."""
-    path.write_text(render_yaml(data, original))
+    path.write_text(render_yaml(data, original), encoding="utf-8")
     return path
