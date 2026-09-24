@@ -66,6 +66,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
+      # install.sh requires uv: it resolves the Python 3.11+ the installer needs rather
+      # than depending on whatever the host ships. tests/test_release_installer.py runs
+      # the real script, so the runner needs uv on PATH.
+      - uses: astral-sh/setup-uv@v6
       - name: Install (editable — how the suite is developed)
         run: |
           python -m pip install --upgrade pip
@@ -112,6 +116,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      # install.sh requires uv: it resolves the Python 3.11+ the installer needs rather
+      # than depending on whatever the host ships. tests/test_release_installer.py runs
+      # the real script, so the runner needs uv on PATH.
+      - uses: astral-sh/setup-uv@v6
       # Built and installed non-editable, because that is what `install.sh` does. The templates
       # ship INSIDE the wheel (see the force-include in pyproject), and whether that actually
       # worked was only ever verified by hand.

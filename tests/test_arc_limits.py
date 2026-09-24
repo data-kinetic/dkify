@@ -14,6 +14,7 @@ import pytest
 from tests.test_execution_worker import execution_project as execution_project
 from dkify.execution import server
 from dkify.execution.resources import Limits, child_environment
+from tests.conftest import requires_delegated_execution
 
 
 def test_atomic_admission_refuses_without_creating_job(
@@ -56,6 +57,7 @@ def test_storage_refusal_preserves_empty_ledger(
         assert connection.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
 
 
+@requires_delegated_execution
 def test_http_capacity_and_storage_are_explicit(
     execution_project, tmp_path, monkeypatch
 ):
@@ -133,6 +135,7 @@ def test_child_environment_has_no_control_credentials(tmp_path, monkeypatch):
     assert env["HOME"] == str(tmp_path / "home")
 
 
+@requires_delegated_execution
 def test_runtime_watchdog_kills_term_ignoring_process(
     execution_project, tmp_path, monkeypatch
 ):
@@ -169,6 +172,7 @@ def test_runtime_watchdog_kills_term_ignoring_process(
     assert children and all(child.poll() is not None for child in children)
 
 
+@requires_delegated_execution
 def test_singleton_server_lock(tmp_path):
     first = server.make_server(tmp_path / "server", "x" * 32, port=0)
     try:
@@ -270,6 +274,7 @@ def test_shutdown_stops_child_before_releasing_ownership(
     assert reopened.dispatch(request, {}) is False
 
 
+@requires_delegated_execution
 def test_serve_sigterm_closes_cleanly(tmp_path):
     import os
     import socket
