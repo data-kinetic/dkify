@@ -1355,3 +1355,46 @@ def test_external_findings_with_nothing_high_never_approve_or_skip_analyze(proje
     assert _commands(inv).count("dk-analyze") == 2
     assert _analyze(outcomes).status == "blocked"
     assert Ledger(project).load(rid)["outcome"] == "blocked"
+
+
+# ---------- a crash between no_high loops must not let resume skip analyze ----------
+
+def test_a_crash_between_no_high_loops_does_not_let_resume_skip_analyze(project):
+    """Loop 1 reports a critical finding and the process dies before loop 2 starts. The
+    unmet loop-1 row must not read as a completed phase, or resume skips analyze and the
+    parent ends `done` with a critical finding outstanding."""
+    critical = {"findings": [{"id": "A1", "severity": "critical"}]}
+
+    class DiesBeforeLoopTwo(FakeInvoker):
+        analyzed = False
+
+        def __call__(self, agent, command, **kwargs):
+            if command == "dk-analyze":
+                if self.analyzed:
+                    raise KeyboardInterrupt()
+                self.analyzed = True
+            return super().__call__(agent, command, **kwargs)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", brief="b.md",
+                     invoke=DiesBeforeLoopTwo(analyze_payloads=[critical]))
+    rid = Ledger(project).latest(command="dk-auto")["run_id"]
+    loop_one = [r for r in Ledger(project).children(rid) if r["command"] == "dk-analyze"][-1]
+    assert loop_one["outcome"] not in ("done", "done_with_findings")
+
+    resumed = FakeInvoker(analyze_payloads=[critical, critical])
+    run_pipeline(project, agent="claude", resume_run_id=rid, invoke=resumed)
+    assert "dk-analyze" in _commands(resumed)
+    assert Ledger(project).load(rid)["outcome"] != "done"
+
+
+def test_completed_never_counts_an_unmet_loop_verdict(project):
+    from dkify.pipeline.auto import _completed
+    ledger = Ledger(project)
+    rid = make_run_id("dk-auto", "claude")
+    ledger.save(Run(run_id=rid, command="dk-auto", outcome="blocked"))
+    ledger.save(Run(run_id=make_run_id("dk-analyze", "claude"), command="dk-analyze",
+                    parent_run_id=rid, outcome="done_with_findings",
+                    result={"loop_until": {"condition": "no_high", "met": False,
+                                           "reason": "A1 (critical, dk-analyze)", "findings": []}}))
+    assert "dk-analyze" not in _completed(ledger, rid)

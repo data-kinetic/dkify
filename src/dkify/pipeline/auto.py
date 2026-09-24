@@ -236,8 +236,14 @@ def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
     for row in ledger.children(parent_run_id):
         if not row.get("dry_run"):
             latest[canonical_name(str(row.get("command") or ""))] = row
+    # An unmet `loop_until` verdict is never a completed phase, whatever outcome the row
+    # carries: a crash between loops must not let resume walk past outstanding findings.
+    # The index row has no `result`, so the full record is read for the success rows.
+    def _loop_unmet(row: dict) -> bool:
+        record = ledger.load(row["run_id"]) if row.get("run_id") else None
+        return (((record or row).get("result") or {}).get("loop_until") or {}).get("met") is False
     out = {command for command, row in latest.items()
-           if row.get("outcome") in ("done", "done_with_findings")}
+           if row.get("outcome") in ("done", "done_with_findings") and not _loop_unmet(row)}
     if unresolved(ledger, parent_run_id):
         out.discard("dk-clarify")
         # Later artifacts do not authorize skipping past an unresolved predecessor.
@@ -696,7 +702,12 @@ def run_pipeline(
                             status = run.outcome = "blocked"
                             run.blockers = [*run.blockers, verdict.reason]
                         else:
-                            status, run.outcome = "failed", "done_with_findings"
+                            # NOT a success outcome: if the process dies before the next
+                            # loop saves its row, this is the latest analyze row, and resume
+                            # must re-run analyze rather than read it as completed.
+                            # `gate_failed` is on the wire enum and means what happened.
+                            status, run.outcome = "failed", "gate_failed"
+                            run.result["loop_until"]["retrying"] = True
                             run.error = verdict.reason
                         ledger.save(run)
                     outcome = PhaseOutcome(phase, run.run_id, status,
