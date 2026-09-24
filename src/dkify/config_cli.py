@@ -30,6 +30,12 @@ to the machine scope and never to an env layer, and it refuses a key the schema
 does not declare. A `set` that could invent a key would let a typo create a
 second spelling of a real setting, which is exactly the failure D104 exists to
 stop — and the file it would write to is the one a human is expected to read.
+
+FILE-QUALIFIED KEYS (`config/qualified.py`). Without `--file`, `gates.<key>` reaches
+`.dk/gates.yaml` and `distributor.<routing|policy|routes|escalation_chain>.<key>` reaches
+the distributor.yaml that config.yaml's `distributor.config_path` names. Every other key
+is config.yaml's, unchanged — including `distributor.mode` and the rest of config.yaml's
+own `distributor:` block. `explain` prints the file a key resolved to.
 """
 
 from __future__ import annotations
@@ -52,6 +58,7 @@ from dkify.config import (
     read_raw,
     write_raw,
 )
+from dkify.config import qualified
 from dkify.config.registry import UnknownConfigFile
 
 console = Console()
@@ -86,12 +93,13 @@ def _refuse_secret(rel: str, verb: str) -> None:
         raise typer.Exit(2)
 
 
-def _document(rel: str, root: Path):
+def _document(rel, root: Path):
     try:
         return config_load(rel, root)
     except FieldError as exc:
         where = exc.where
-        at = f"{rel}:{where.line}" if where.line else rel
+        name = rel if isinstance(rel, str) else rel.rel
+        at = f"{name}:{where.line}" if where.line else name
         console.print(f"[red]{at}: {where.key}: {exc.message}[/red]")
         if exc.suggestion:
             console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
@@ -107,16 +115,47 @@ def get_command(
     file: str = typer.Option(DEFAULT_REL, "--file", "-f", help="Which declared config file."),
 ):
     """Print one resolved value, and nothing else."""
+    qualified_route = _qualified(key, file)
+    if qualified_route is not None:
+        _print_value(_lookup(qualified_route, "get").value)
+        return
     _resolve_entry(file)
     _refuse_secret(file, "get")
     found = _document(file, _root()).explain(key)
     if found is None:
         console.print(f"[red]{file} declares no key {key!r}.[/red]")
         raise typer.Exit(1)
-    value = found.value
+    _print_value(found.value)
+
+
+def _print_value(value) -> None:
     # Plain stdout, not Rich: this is the half of the pair meant for `$(...)`,
     # and a colour escape in a shell substitution is a bug in someone's script.
     print(value if isinstance(value, str) else json.dumps(value, default=str))
+
+
+def _qualified(key: str, file: str):
+    """The file-qualified route for `key`, when no `--file` was given."""
+    return qualified.route(key) if file == DEFAULT_REL else None
+
+
+def _fail(exc: ConfigError, code: int = 1):
+    if isinstance(exc, FieldError):
+        where = exc.where
+        at = f"{where.rel}:{where.line}" if where.line else where.rel
+        console.print(f"[red]{at}: {where.key}: {exc.message}[/red]", soft_wrap=True)
+        if exc.suggestion:
+            console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
+    else:
+        console.print(f"[red]{exc}[/red]", soft_wrap=True)
+    raise typer.Exit(code) from None
+
+
+def _lookup(route, verb: str):
+    try:
+        return qualified.lookup(route, _root(), verb)
+    except ConfigError as exc:
+        _fail(exc)
 
 
 @app.command("explain")
@@ -125,6 +164,18 @@ def explain_command(
     file: str = typer.Option(DEFAULT_REL, "--file", "-f", help="Which declared config file."),
 ):
     """Show a value with the layer, scope, file and line that produced it (FR-005)."""
+    qualified_route = _qualified(key, file)
+    if qualified_route is not None:
+        found = _lookup(qualified_route, "explain")
+        console.print(f"value    [bold]{found.value!r}[/bold]")
+        console.print(f"from     {found.source}", overflow="ignore", crop=False)
+        console.print(f"layer    {found.layer}")
+        console.print(
+            f"file     {found.rel}  [dim]({found.route.qualified} -> {found.route.key})[/dim]",
+            overflow="ignore", crop=False,
+        )
+        console.print(f"allowed  {found.allowed}", soft_wrap=True)
+        return
     entry = _resolve_entry(file)
     _refuse_secret(file, "explain")
     found = _document(file, _root()).explain(key)
@@ -139,6 +190,9 @@ def explain_command(
     console.print(f"from   {found.describe()}", overflow="ignore", crop=False)
     console.print(f"layer  {found.layer}")
     console.print(f"scope  {found.scope}  [dim]({entry.rel})[/dim]")
+    # Said outright, because `gates.` and `distributor.<section>.` keys resolve to other
+    # files: `distributor.mode` is config.yaml's, `distributor.routing.mode` is not.
+    console.print(f"file   {entry.rel}", overflow="ignore", crop=False)
     # The variable that *would* win, whether or not it is set. Half the point of
     # `explain` is telling somebody how to override the thing surprising them.
     console.print(f"env    [dim]{env_name(key)}[/dim]")
@@ -157,6 +211,23 @@ def validate_command(
     targets = [_resolve_entry(file)] if file else list(entries(scope="project", typed=True))
     problems = 0
     checked = 0
+    # distributor.yaml has no registry schema: dkd's own loader is its schema, so it is
+    # checked through that (`qualified.validate_distributor`), at `distributor.config_path`.
+    if file is None or file == qualified.DISTRIBUTOR_REL:
+        targets = [e for e in targets if e.rel != qualified.DISTRIBUTOR_REL]
+        verdict = qualified.validate_distributor(root)
+        if verdict is None and file:
+            console.print(f"[dim]{file} is not present.[/dim]")
+        elif verdict is not None:
+            checked += 1
+            rel, error, warnings = verdict
+            if error:
+                problems += 1
+                console.print(f"[red]FAIL[/red]  {rel}: {error}", soft_wrap=True)
+            else:
+                for warning in warnings:
+                    console.print(f"[yellow]WARN[/yellow]  {rel}: {warning}", soft_wrap=True)
+                console.print(f"[green]ok[/green]    {rel}")
     for entry in targets:
         if not entry.path(root).is_file():
             if file:
@@ -206,6 +277,9 @@ def set_command(
     key: str = typer.Argument(..., help="Dotted key the schema declares."),
     value: str = typer.Argument(..., help="New value; parsed as YAML, so 3 is an int."),
     file: str = typer.Option(DEFAULT_REL, "--file", "-f", help="Which declared config file."),
+    force: bool = typer.Option(
+        False, "--force", help="Allow a destructive change (`gates.preset` replacing gates)."
+    ),
 ):
     """Write one value into the project file, after checking it against the schema.
 
@@ -213,7 +287,15 @@ def set_command(
     mesh.stale_days 14` writes an integer and `... mesh.read_only true` writes a
     boolean — the two cases where a quoted value would be silently wrong and the
     type check is what notices.
+
+    `gates.<key>` and `distributor.<routing|policy|routes|escalation_chain>.<key>` write
+    `.dk/gates.yaml` and the configured distributor.yaml (see `config/qualified.py`).
     """
+    root = _root()
+    qualified_route = _qualified(key, file)
+    if qualified_route is not None:
+        _set_qualified(qualified_route, value, root, force=force)
+        return
     entry = _resolve_entry(file)
     if entry.scope != "project":
         console.print(
@@ -226,13 +308,42 @@ def set_command(
         console.print(f"[red]{file} is registered but not yet typed; `set` needs a schema.[/red]")
         raise typer.Exit(2)
 
-    root = _root()
+    _set_typed(entry, key, value, root)
+
+
+def _set_qualified(route, value: str, root: Path, *, force: bool) -> None:
+    try:
+        if route.target == "gates":
+            qualified.check_gates_key(route)
+            if route.key == "preset":
+                done = qualified.set_preset(root, value.strip(), force=force)
+                if done is None:
+                    console.print(
+                        f"[dim]{qualified.gates_entry().rel} already holds the "
+                        f"{value.strip()} preset; nothing written.[/dim]"
+                    )
+                    return
+                rel, previous, new = done
+                console.print(f"[green]{rel}[/green]  {route.qualified}: {previous!r} -> {new!r}")
+                return
+            _set_typed(qualified.gates_entry(), route.key, value, root, label=route.qualified)
+            return
+        rel, previous, new = qualified.set_distributor(route, yaml.safe_load(value), root)
+    except ConfigError as exc:
+        _fail(exc)
+    console.print(f"[green]{rel}[/green]  {route.qualified}: {previous!r} -> {new!r}")
+
+
+def _set_typed(entry, key: str, value: str, root: Path, *, label: str | None = None) -> None:
+    """The typed `set`: `key` is checked against `entry.schema` and the whole file with it."""
+    from dkify.config.resolve import _declared_keys
+
     # Load first: refuse to write into a file that does not currently resolve,
     # rather than layering one edit on top of an existing problem and reporting
     # the second one next time.
-    document = _document(file, root)
-    if document.explain(key) is None:
-        console.print(f"[red]{file} declares no key {key!r}.[/red]")
+    document = _document(entry, root)
+    if document.explain(key) is None and key not in _declared_keys(entry.schema):
+        console.print(f"[red]{entry.rel} declares no key {key!r}.[/red]")
         raise typer.Exit(1)
 
     parsed = yaml.safe_load(value)
@@ -280,7 +391,7 @@ def set_command(
         cursor[parts[-1]] = parsed = leaf
 
     write_raw(entry, root, raw)
-    console.print(f"[green]{entry.rel}[/green]  {key}: {previous!r} -> {parsed!r}")
+    console.print(f"[green]{entry.rel}[/green]  {label or key}: {previous!r} -> {parsed!r}")
 
 
 def _where(entry):

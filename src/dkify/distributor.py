@@ -796,31 +796,108 @@ def _vendored_dkd(project_root: Path) -> SimpleNamespace:
             "run `dkify upgrade --distributor on` first"
         )
 
-    # A `dkd` left in sys.modules by an earlier project in this process would be imported again
-    # regardless of sys.path, and would estimate THIS project with THAT project's router. One
-    # CLI invocation never hits it; a test session or any long-lived host does.
-    cached = sys.modules.get("dkd")
-    if cached is not None:
-        cached_file = getattr(cached, "__file__", None)
-        cached_src = Path(cached_file).resolve().parent.parent if cached_file else None
-        if cached_src != src:
-            for name in [n for n in sys.modules if n == "dkd" or n.startswith("dkd.")]:
-                del sys.modules[name]
-
-    if str(src) not in sys.path:
-        sys.path.insert(0, str(src))
     try:
-        from importlib import import_module
-
-        return SimpleNamespace(
-            config=import_module("dkd.config"),
-            tasks=import_module("dkd.tasks"),
-            router=import_module("dkd.router"),
-            registry=import_module("dkd.registry"),
-            report=import_module("dkd.telemetry.report"),
-        )
+        return _import_dkd(src, ("config", "tasks", "router", "registry", "report"))
     except ImportError as e:  # a half-vendored or newer-python-only tree
         raise EstimateUnavailable(f"vendored dkd runtime is not importable: {e}") from e
+
+
+#: `short name -> module` for `_import_dkd`.
+_DKD_MODULES = {
+    "config": "dkd.config",
+    "tasks": "dkd.tasks",
+    "router": "dkd.router",
+    "registry": "dkd.registry",
+    "report": "dkd.telemetry.report",
+}
+
+
+def _dkd_loaded() -> dict:
+    return {n: m for n, m in sys.modules.items() if n == "dkd" or n.startswith("dkd.")}
+
+
+def _from_tree(module, src: Path) -> bool:
+    """Whether `module` was loaded from the source tree at `src`."""
+    file = getattr(module, "__file__", None)
+    return bool(file) and Path(file).resolve().is_relative_to(src)
+
+
+def _import_dkd(src: Path, names: tuple[str, ...]) -> SimpleNamespace:
+    """Import stdlib+pyyaml-only `dkd` modules from the source tree at `src`.
+
+    ALL OR NOTHING. On success every `dkd*` module in `sys.modules` comes from `src`, and
+    `src` is first on `sys.path`. On ANY failure — a missing tree, a SyntaxError, a module
+    that resolved somewhere else — `sys.modules`' `dkd*` entries and `sys.path` are put
+    back exactly as they were, and the error propagates. A failed attempt that left a
+    half-imported `dkd` behind would be what the next `import dkd.config` in the process
+    got: a fallback, a later command in a long-lived host, or the next test in a worker.
+    """
+    src = src.resolve()
+    saved_modules, saved_path = _dkd_loaded(), list(sys.path)
+    try:
+        if not (src / "dkd" / "__init__.py").is_file():
+            raise ImportError(f"no dkd package under {src}")
+        # A `dkd*` module left in sys.modules from another tree would be imported again
+        # regardless of sys.path, and would estimate THIS project with THAT project's
+        # router. One CLI invocation never hits it; a test session or any long-lived
+        # host does. Per module, not just the package: a stale `dkd.x` under a matching
+        # `dkd` is the same mistake one level down.
+        for name, module in _dkd_loaded().items():
+            if not _from_tree(module, src):
+                del sys.modules[name]
+
+        # FRONT of sys.path, even if it is already further back, so no other tree on the
+        # path can answer first.
+        while str(src) in sys.path:
+            sys.path.remove(str(src))
+        sys.path.insert(0, str(src))
+        from importlib import import_module
+
+        loaded = SimpleNamespace(**{name: import_module(_DKD_MODULES[name]) for name in names})
+        stray = [n for n, m in _dkd_loaded().items() if not _from_tree(m, src)]
+        if stray:
+            raise ImportError(f"{', '.join(sorted(stray))} did not load from {src}")
+        return loaded
+    except BaseException:
+        for name in _dkd_loaded():
+            del sys.modules[name]
+        sys.modules.update(saved_modules)
+        sys.path[:] = saved_path
+        raise
+
+
+def dkd_config_modules(project_root: Path) -> SimpleNamespace:
+    """`dkd.config`, `dkd.registry` and `dkd.tasks`: the project's vendored copy when it has
+    one, else the copy this dkify ships.
+
+    The loader `dkd` itself runs (`DistributorConfig.from_dict`) is THE schema for
+    `distributor.yaml`; `dkify config set/validate` call it rather than restate it. The
+    vendored copy wins because it is the one that will read the file at run time; the packaged
+    one covers a project whose vendored tree is missing, so validation never silently skips.
+
+    A vendored tree that fails to import FOR ANY REASON (a SyntaxError, a half-copied
+    package, a module an older dkd never had) falls back to the packaged copy, and the
+    returned namespace carries a one-line `note` saying so. Whatever the packaged import
+    raises propagates; the caller turns it into a reported failure.
+    """
+    names = ("config", "registry", "tasks")
+    vendored = (project_root / VENDORED_SRC_REL).resolve()
+    note = None
+    if (vendored / "dkd" / "config.py").is_file():
+        try:
+            return _import_dkd(vendored, names)
+        except Exception as exc:  # noqa: BLE001 — any broken vendored tree falls back
+            # `_import_dkd` has already put sys.modules and sys.path back as they were.
+            note = (
+                f"the vendored dkd in {VENDORED_SRC_REL} does not import "
+                f"({type(exc).__name__}: {exc}); checked with the packaged copy dkify ships instead"
+            )
+    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
+
+    packaged = (_find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src").resolve()
+    modules = _import_dkd(packaged, names)
+    modules.note = note
+    return modules
 
 
 def _resolve_tasks_file(

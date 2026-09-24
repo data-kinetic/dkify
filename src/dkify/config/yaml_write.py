@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import difflib
 import io
+import json
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -216,8 +217,110 @@ def _assign(target: Any, key: Any, old: Any, value: Any) -> None:
         for index, item in enumerate(value):
             if not _same(old[index], item):
                 _assign(here, index, old[index], item)
+    elif (
+        isinstance(value, list)
+        and isinstance(old, list)
+        and isinstance(here, list)
+        and len(old) == len(here)
+    ):
+        _edit_sequence(here, old, value)
     else:
         target[key] = value
+
+
+def _identity(item: Any) -> str:
+    """A hashable, type-strict stand-in for one list item, for diffing two lists."""
+    return json.dumps(item, sort_keys=True, default=repr)
+
+
+def _trailing(item: Any) -> Any:
+    """The standalone comment lines hanging off `item`'s last key, detached, or None.
+
+    In a list of mappings, ruamel hangs the comment lines that follow an item on that
+    item's LAST key, so deleting the item would delete them too.
+    """
+    if not (hasattr(item, "ca") and isinstance(item, dict) and item):
+        return None
+    comment = item.ca.items.get(list(item)[-1])
+    if comment is None or len(comment) < 3 or comment[2] is None:
+        return None
+    standalone = _standalone_comment(comment[2].value)
+    if standalone is None:
+        return None
+    token = comment[2]
+    token.value = standalone
+    return token
+
+
+def _attach(item: Any, token: Any) -> None:
+    """Hang `token`'s comment lines after `item`'s last key."""
+    if not (hasattr(item, "ca") and isinstance(item, dict) and item):
+        return
+    last = list(item)[-1]
+    if isinstance(item[last], (dict, list)):
+        return  # the comment would belong deeper than this; dropping it is the safe side
+    slot = item.ca.items.setdefault(last, [None, None, None, None])
+    if slot[2] is None:
+        slot[2] = token
+    else:
+        slot[2].value = slot[2].value.rstrip("\n") + "\n" + token.value.lstrip("\n")
+
+
+def _delete_run(seq: Any, start: int, stop: int) -> None:
+    """Delete `seq[start:stop]`, keeping only the comment lines that follow the whole run.
+
+    Lines trailing an item INSIDE the run sit between two deleted items, so they are about
+    the deleted items (`gates.yaml`'s "Unscoped on purpose" note about pytest, hanging off
+    mypy) and go with them. Lines trailing the LAST deleted item sit ahead of whatever
+    survives, so they move onto the item before the run, which is where they would be
+    attached had the run never existed. Same rule as `_drop` for a mapping key.
+    """
+    token = _trailing(seq[stop - 1])
+    for index in range(stop - 1, start - 1, -1):
+        del seq[index]
+    if start == 0 and hasattr(seq, "ca"):
+        # ruamel emits a list's first item without the comment lines stored ahead of it
+        # (`ca.items[0]`); they go in the list's own leading comment instead. Deleting the
+        # first item moves the next one into that slot, so its lines are moved with it —
+        # this is how `gates.yaml`'s commented stubs survive the Python gates going away.
+        slot = seq.ca.items.get(0)
+        if slot and isinstance(slot[0], list) and slot[0]:
+            ahead = slot[0]
+            slot[0] = None
+            if not any(slot):
+                seq.ca.items.pop(0)
+            if seq.ca.comment is None:
+                seq.ca.comment = [None, ahead]
+            elif seq.ca.comment[1] is None:
+                seq.ca.comment[1] = ahead
+            else:
+                seq.ca.comment[1].extend(ahead)
+    if token is not None and start > 0:
+        _attach(seq[start - 1], token)
+
+
+def _edit_sequence(here: Any, old: list, new: list) -> None:
+    """Make ruamel list `here` (which reads as `old`) hold `new`, editing in place.
+
+    A list whose length changes used to be replaced wholesale, which took every comment
+    between its items with it. Diffing the items instead keeps each unchanged item — and
+    what is attached to it — exactly as written, rewrites paired items key by key, and
+    only inserts or deletes the rest.
+    """
+    matcher = difflib.SequenceMatcher(
+        None, [_identity(x) for x in old], [_identity(x) for x in new], autojunk=False
+    )
+    # Back to front, so the indices of every opcode not yet applied stay valid.
+    for tag, i1, i2, j1, j2 in reversed(matcher.get_opcodes()):
+        if tag == "equal":
+            continue
+        paired = min(i2 - i1, j2 - j1)
+        for offset in range(j2 - j1 - 1, paired - 1, -1):
+            here.insert(i1 + paired, new[j1 + offset])
+        if i2 > i1 + paired:
+            _delete_run(here, i1 + paired, i2)
+        for offset in range(paired):
+            _assign(here, i1 + offset, old[i1 + offset], new[j1 + offset])
 
 
 def _splice(original: str, echo: str, edited: str) -> str:
