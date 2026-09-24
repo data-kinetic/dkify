@@ -988,7 +988,14 @@ def _run_pipeline(
         from datetime import datetime
 
         parent.started_at = datetime.fromisoformat(parent_record["started_at"])
-    ledger.save(parent)
-    state["closed"] = True
+    # The terminal write and the `closed` mark are one step as far as a signal can tell
+    # (Bugbot on #363): a signal between them would send the stop path over a finished
+    # `done`/`blocked` parent and rewrite it `interrupted`, which `auto status` then
+    # offers to resume. A signal before the shield is up still finds the parent open and
+    # closes it as stopped; one during the write is ignored, as in every closing write.
+    from dkify.runtime.agent_process import shielded
+    with shielded():
+        ledger.save(parent)
+        state["closed"] = True
 
     return parent_id, outcomes

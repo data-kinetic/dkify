@@ -547,3 +547,134 @@ def test_a_resume_that_stops_after_running_a_phase_records_its_own_stop(project,
     record = Ledger(project).load(rid)
     assert record["ended_at"] > closed["ended_at"]
     assert record["outcome"] == "failed" and "memory write failed" in record["error"]
+
+
+# ---------- fix round 4 (Bugbot on PR #363): three signal-timing windows ----------
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("scripted", ["finishes", "blocks"])
+def test_a_signal_right_after_the_normal_close_leaves_the_finished_outcome(project, monkeypatch, sig, scripted):
+    """The pipeline's own terminal write and its `closed` mark are one step: a signal that
+    lands right after the write must not let the stop path turn a finished `done` or
+    `blocked` parent into `interrupted`, which `auto status` would offer to resume."""
+    from dkify.ledger.store import Ledger as StoreLedger
+    real_save = StoreLedger.save
+    written = []
+
+    def save(self, run, *args, **kwargs):
+        result = real_save(self, run, *args, **kwargs)
+        if (run.command == "dk-auto" and run.ended_at is not None
+                and run.outcome not in ("interrupted", "failed") and not written):
+            written.append(run.outcome)
+            os.kill(os.getpid(), sig)
+        return result
+
+    monkeypatch.setattr(StoreLedger, "save", save)
+    invoker = FakeInvoker(outcomes={"dk-plan": ["failed", "failed"]} if scripted == "blocks" else None)
+    before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
+    rid, _outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=invoker)
+    assert written, "the normal close never wrote a terminal record"
+    assert {s: signal.getsignal(s) for s in before} == before
+    record = Ledger(project).load(rid)
+    assert written[0] == "blocked" if scripted == "blocks" else written[0] in ("done", "done_with_findings")
+    assert record["outcome"] == written[0]
+    assert record["ended_at"] is not None and not (record.get("error") or "").startswith("interrupted")
+
+
+def _leaves_a_term_handling_group_member(tmp_path: Path) -> tuple[list[str], Path]:
+    """An agent that exits at once, leaving behind a group member (an MCP server, say)
+    that handles SIGTERM by finishing up for 0.3 s and then exiting."""
+    log = tmp_path / "member.log"
+    member = tmp_path / "member.py"
+    member.write_text(
+        "import pathlib, signal, sys, time\n"
+        f"log = pathlib.Path({str(log)!r})\n"
+        "def on_term(*_):\n"
+        "    log.write_text(log.read_text() + 'term\\n')\n"
+        "    time.sleep(0.3)\n"
+        "    log.write_text(log.read_text() + 'exited\\n')\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, on_term)\n"
+        "log.write_text('ready\\n')\n"
+        "time.sleep(60)\n"
+    )
+    leader = (
+        "import pathlib, subprocess, sys, time\n"
+        f"subprocess.Popen([sys.executable, {str(member)!r}], stdin=subprocess.DEVNULL,\n"
+        "                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"log = pathlib.Path({str(log)!r})\n"
+        "deadline = time.monotonic() + 30\n"
+        "while not (log.exists() and log.read_text().startswith('ready')) and time.monotonic() < deadline:\n"
+        "    time.sleep(0.02)\n"
+    )
+    return [sys.executable, "-c", leader], log
+
+
+def test_a_leftover_group_member_gets_its_grace_period_after_the_leader_exits(tmp_path):
+    """After the agent itself exits, what it left in its group gets SIGTERM and the grace
+    period to go, and SIGKILL only if it outstays it. A member that exits within the
+    grace period must see SIGTERM and finish, not be killed straight after it."""
+    from dkify.runtime import agent_process
+
+    argv, log = _leaves_a_term_handling_group_member(tmp_path)
+    started = time.monotonic()
+    result = agent_process.run(argv)
+    elapsed = time.monotonic() - started
+    assert result.returncode == 0 and not result.cancelled
+    assert log.read_text().splitlines() == ["ready", "term", "exited"], "the member was SIGKILLed without its grace"
+    assert elapsed < 10
+    assert not agent_process.live()
+
+
+def test_terminate_waits_on_the_group_once_the_leader_is_reaped(tmp_path):
+    """`terminate` on an agent whose leader was already reaped waits on the group itself."""
+    from dkify.runtime import agent_process
+
+    argv, log = _leaves_a_term_handling_group_member(tmp_path)
+    proc = subprocess.Popen(argv, start_new_session=True)
+    proc.wait(timeout=30)
+    agent_process.terminate(proc, grace=2.0)
+    assert log.read_text().splitlines() == ["ready", "term", "exited"]
+    assert not agent_process._signal_group(proc.pid, 0)
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("window", ["right_after_spawn", "before_the_watchdog"])
+def test_a_signal_between_spawn_and_ownership_still_reaps_the_agent(tmp_path, monkeypatch, sig, window):
+    """No interruptible point sits between starting the agent and owning it: a signal that
+    arrives while it is being spawned, registered and watched is held until the agent is
+    owned, then raised there, so the agent is terminated and unregistered like any other."""
+    from dkify.runtime import agent_process
+
+    spawned: list[int] = []
+    real_popen = subprocess.Popen
+    real_watch = agent_process._watch
+
+    class SignalledPopen(real_popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if not spawned:
+                spawned.append(self.pid)
+                if window == "right_after_spawn":
+                    os.kill(os.getpid(), sig)
+
+    def signalled_watch(pgid):
+        if window == "before_the_watchdog":
+            os.kill(os.getpid(), sig)
+        return real_watch(pgid)
+
+    monkeypatch.setattr(agent_process.subprocess, "Popen", SignalledPopen)
+    monkeypatch.setattr(agent_process, "_watch", signalled_watch)
+    before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
+    expected = agent_process.Interrupted if sig == signal.SIGTERM else KeyboardInterrupt
+    try:
+        with agent_process.interrupts():
+            with pytest.raises(expected):
+                agent_process.run([sys.executable, "-c", "import time; time.sleep(60)"])
+    finally:
+        agent_process.release()
+    assert spawned, "the agent was never spawned"
+    assert _wait_until(lambda: not _alive(spawned[0]), 10), "the agent outlived the interrupted run()"
+    assert not agent_process._signal_group(spawned[0], 0)
+    assert not agent_process.live()
+    assert {s: signal.getsignal(s) for s in before} == before

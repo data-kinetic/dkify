@@ -134,7 +134,13 @@ def terminate(proc: subprocess.Popen, grace: float | None = None) -> None:
     if _signal_group(pgid, signal.SIGTERM):
         deadline = time.monotonic() + grace
         try:
-            while proc.poll() is None and time.monotonic() < deadline:
+            # The grace period is for the whole group, not just its leader: once the
+            # leader is reaped (or was already, as after a normal exit that left an MCP
+            # server behind), wait on the group itself, or its other members would get
+            # SIGKILL straight after SIGTERM (Bugbot on #363).
+            while time.monotonic() < deadline:
+                if proc.poll() is not None and not _signal_group(pgid, 0):
+                    break
                 time.sleep(0.05)
         except (KeyboardInterrupt, Interrupted):
             pass
@@ -199,6 +205,61 @@ def _release(watchdog: subprocess.Popen | None) -> None:
         watchdog.wait(timeout=5)
     except subprocess.TimeoutExpired:
         watchdog.kill()
+
+
+_HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def _swap_handlers(handlers: dict) -> dict:
+    """Install `handlers` with those signals blocked, so none can run half-way through the
+    swap; return what they replaced. Only the handlers change hands under the mask, and
+    nothing forks while it is up, so no child inherits it."""
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, list(handlers)) if handlers else None
+    try:
+        return {sig: signal.signal(sig, handler) for sig, handler in handlers.items()}
+    finally:
+        if blocked is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+
+
+class _Held:
+    """SIGINT, SIGTERM and SIGHUP held back while an agent is spawned and made owned.
+
+    Between `Popen` returning and the agent being registered and watched, an interrupt
+    would leave it off the live list and without a watchdog, beyond `terminate_all` and
+    every `finally` (Bugbot on #363). Blocking the signals themselves would be inherited
+    by the agent through fork and exec, so the Python handlers are swapped instead for
+    one that only notes the signal; `release()` puts the real handlers back and raises
+    each noted signal again, once the agent is owned and the ordinary unwinding reaps it.
+    Main thread only (signals are handled nowhere else); a signal already ignored stays so.
+    """
+
+    def __init__(self):
+        self._previous: dict = {}
+        self._pending: list[int] = []
+
+    def _note(self, signum, _frame):
+        self._pending.append(signum)
+
+    def hold(self) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+        wanted = {}
+        for sig in _HELD:
+            try:
+                current = signal.getsignal(sig)
+            except (OSError, ValueError):
+                continue
+            if current is not signal.SIG_IGN and current is not None:
+                wanted[sig] = self._note
+        self._previous = _swap_handlers(wanted)
+
+    def release(self) -> None:
+        previous, self._previous = self._previous, {}
+        _swap_handlers(previous)
+        pending, self._pending = list(dict.fromkeys(self._pending)), []
+        for sig in pending:
+            signal.raise_signal(sig)
 
 
 class AgentExit(NamedTuple):
@@ -284,23 +345,32 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
     """
     if _STOPPING.is_set():
         return AgentExit("", "not started: the pipeline is being interrupted", -signal.SIGTERM, True)
-    proc = subprocess.Popen(
-        argv, cwd=cwd, env=env, text=True,
-        stdin=subprocess.PIPE if input is not None else None,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
-    agent = _Live(proc)
-    with _LIVE_LOCK:
-        _LIVE[proc.pid] = agent
-    if _STOPPING.is_set():  # a stop began between the check and the registration
-        # terminate_all's snapshot missed this agent, so its SIGKILL escalation will too:
-        # take it through the full TERM -> grace -> KILL here (an agent that ignores TERM
-        # would otherwise run until its own timeout, or forever without one).
-        agent.cancelled = True
-        terminate(proc)
-    watchdog = _watch(proc.pid)
+    proc = agent = watchdog = None
+    held = _Held()
     try:
+        # Spawned, registered and watched with interrupts held: no signal can land
+        # between the agent existing and it being owned (Bugbot on #363). One that
+        # arrived meanwhile is raised by `release()`, inside this `try`, which reaps it.
+        try:
+            held.hold()
+            proc = subprocess.Popen(
+                argv, cwd=cwd, env=env, text=True,
+                stdin=subprocess.PIPE if input is not None else None,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                start_new_session=True,
+            )
+            agent = _Live(proc)
+            with _LIVE_LOCK:
+                _LIVE[proc.pid] = agent
+            watchdog = _watch(proc.pid)
+        finally:
+            held.release()
+        if _STOPPING.is_set():  # a stop began between the check and the registration
+            # terminate_all's snapshot missed this agent, so its SIGKILL escalation will
+            # too: take it through the full TERM -> grace -> KILL here (an agent that
+            # ignores TERM would otherwise run until its own timeout, or forever).
+            agent.cancelled = True
+            terminate(proc)
         try:
             stdout, stderr = proc.communicate(input, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -310,18 +380,21 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
             except (subprocess.TimeoutExpired, ValueError, OSError):
                 stdout, stderr = "", ""
             raise subprocess.TimeoutExpired(argv, timeout, output=stdout, stderr=stderr) from None
-        except BaseException:
-            terminate(proc)
-            raise
         # The agent exited; anything it left running in its group (an MCP server, a
-        # background tool) goes with it.
+        # background tool) goes with it, after its own grace period.
         if _signal_group(proc.pid, 0):
             terminate(proc, grace=1.0)
         return AgentExit(stdout, stderr, proc.returncode, agent.cancelled)
+    except BaseException:
+        if proc is not None:
+            terminate(proc)  # idempotent: a timed-out agent is already gone
+        raise
     finally:
-        with _LIVE_LOCK:
-            _LIVE.pop(proc.pid, None)
-        agent.done.set()
+        if proc is not None:
+            with _LIVE_LOCK:
+                _LIVE.pop(proc.pid, None)
+        if agent is not None:
+            agent.done.set()
         _release(watchdog)
 
 
@@ -335,14 +408,10 @@ def shielded():
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-    previous = {}
-    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        try:
-            previous[sig] = signal.signal(sig, signal.SIG_IGN)
-        except (OSError, ValueError):
-            continue
+    # Swapped with the signals blocked, so a signal cannot land half-way through and
+    # leave some of them ignored for good.
+    previous = _swap_handlers({sig: signal.SIG_IGN for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)})
     try:
         yield
     finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+        _swap_handlers(previous)
