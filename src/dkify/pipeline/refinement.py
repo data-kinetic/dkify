@@ -8,16 +8,37 @@ from __future__ import annotations
 
 import hashlib
 import re
+import subprocess
 from pathlib import Path
+from typing import Callable
 
+from dkify.graph.fingerprint import FINGERPRINT, certificate_fingerprint, legacy_certificate_digest
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 
 PHASES = ("dk-specify", "dk-clarify", "dk-plan", "dk-tasks")
 SCHEMA = "dk.refinement.v1"
+#: How many tasks.md revisions a legacy certificate is searched for (`_legacy_rescued`).
+LEGACY_HISTORY_LIMIT = 50
+
+Reader = Callable[[Path], str]
 
 
 class RefinementRequired(RuntimeError):
     """Task dispatch is forbidden until the feature has verified refinement evidence."""
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _tasks_digest(text: str, scheme: str | None) -> str:
+    if scheme == FINGERPRINT:
+        return certificate_fingerprint(text)
+    if scheme is None:
+        return legacy_certificate_digest(text)
+    raise RefinementRequired(
+        f"Certificate fingerprint {scheme!r} was written by a newer dkify; upgrade dkify"
+    )
 
 
 def feature_dir(root: Path, feature: str) -> Path:
@@ -29,8 +50,19 @@ def feature_dir(root: Path, feature: str) -> Path:
 
 
 def artifact_evidence(
-    root: Path, feature: str, clarify_evidence: str | None = None
+    root: Path,
+    feature: str,
+    clarify_evidence: str | None = None,
+    *,
+    scheme: str | None = FINGERPRINT,
+    read: Reader | None = None,
 ) -> dict[str, str]:
+    """Digest per certified artifact. `scheme=None` is the pre-`FINGERPRINT` legacy digest.
+
+    `read` supplies the bytes that are hashed (default: the working tree); the existence
+    and Clarifications checks always look at disk.
+    """
+    read = read or _read
     directory = feature_dir(root, feature)
     files = [directory / name for name in ("spec.md", "plan.md", "tasks.md")]
     if clarify_evidence:
@@ -59,15 +91,14 @@ def artifact_evidence(
         raise RefinementRequired("tasks.md contains no canonical task rows")
     result = {}
     for path in files:
-        text = path.read_text()
+        text = read(path)
+        rel = path.relative_to(Path(root).resolve()).as_posix()
         if path.name == "tasks.md":
-            # Execution checkboxes change as work lands; task content is the certificate input.
-            text = re.sub(
-                r"(^-\s+\[)[ xX](\]\s+T\d+\b)", r"\1 \2", text, flags=re.MULTILINE
-            )
-        result[path.relative_to(Path(root).resolve()).as_posix()] = hashlib.sha256(
-            text.encode()
-        ).hexdigest()
+            # Checkboxes, /dk-stage glyphs and routing markers change as tools work on the
+            # file; task content is the certificate input (dkify.graph.fingerprint).
+            result[rel] = _tasks_digest(text, scheme)
+        else:
+            result[rel] = hashlib.sha256(text.encode()).hexdigest()
     return result
 
 
@@ -146,6 +177,7 @@ def certify_refinement(
             result={
                 "refinement": {
                     "schema": SCHEMA,
+                    "fingerprint": FINGERPRINT,
                     "mode": "adopt" if adopted else "pipeline",
                     "artifacts": evidence,
                     "clarify_evidence": clarify_evidence,
@@ -157,8 +189,62 @@ def certify_refinement(
     return rid
 
 
+def _legacy_rescued(root: Path, rel: str, stored: str, current: str) -> bool:
+    """A legacy certificate survives edits the v1 fingerprint ignores — proven, not assumed.
+
+    Certificates written before `dk.tasks-fingerprint.v1` normalised only checkboxes, so a
+    marker, a `[needs:]` edit or a `/dk-stage defer` voided them (DK-OS item 18). The
+    certified text is recoverable when it was committed: find the revision whose legacy
+    digest IS the stored one, then accept iff its v1 fingerprint equals today's.
+    Uncommitted certified text cannot be recovered, and stays stale. Read-only: nothing is
+    written to the ledger, so the next check repeats the (bounded) search.
+    """
+    try:
+        log = subprocess.run(
+            ["git", "log", f"-n{LEGACY_HISTORY_LIMIT}", "--format=%H", "--", rel],
+            cwd=root, capture_output=True, text=True, check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    want = certificate_fingerprint(current)
+    for revision in log.stdout.split():
+        shown = subprocess.run(["git", "show", f"{revision}:{rel}"], cwd=root, capture_output=True)
+        if shown.returncode:
+            continue
+        # `read_text()` translated newlines when the legacy digest was taken; git does not.
+        text = shown.stdout.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+        if legacy_certificate_digest(text) == stored:
+            return certificate_fingerprint(text) == want
+    return False
+
+
+def _certificate_holds(
+    root: Path, feature: str, certificate: dict, read: Reader | None = None
+) -> tuple[bool, list[str]]:
+    """`(holds, changed artifact paths)` for one certificate against the artifacts now."""
+    scheme = certificate.get("fingerprint")
+    if scheme not in (None, FINGERPRINT):
+        return False, [f"certificate fingerprint {scheme!r} (written by a newer dkify)"]
+    stored = certificate.get("artifacts") or {}
+    current = artifact_evidence(
+        root, feature, certificate.get("clarify_evidence"), scheme=scheme, read=read
+    )
+    if stored == current:
+        return True, []
+    changed = sorted(k for k in set(stored) | set(current) if stored.get(k) != current.get(k))
+    if scheme is None and len(changed) == 1 and changed[0].endswith("/tasks.md") and changed[0] in stored:
+        rel = changed[0]
+        if _legacy_rescued(root, rel, stored[rel], (read or _read)(root / rel)):
+            return True, []
+    return False, changed
+
+
 def require_refinement(
-    root: Path, feature: str, *, evidence_root: Path | None = None
+    root: Path,
+    feature: str,
+    *,
+    evidence_root: Path | None = None,
+    read: Reader | None = None,
 ) -> dict:
     """Fail before spending; worktree artifacts must match their source's certificate."""
     root = Path(root).resolve()
@@ -174,6 +260,7 @@ def require_refinement(
             "Refinement required before task execution; missing " + ", ".join(missing)
         )
     ledger = Ledger(evidence_root or root)
+    changed: list[str] = []
     for row in reversed(ledger.index()):
         if row.get("feature") != feature or row.get("command") not in (
             "dk-refinement-adopt", "dk-refinement-certify",
@@ -184,13 +271,22 @@ def require_refinement(
         certificate = (record.get("result") or {}).get("refinement") or {}
         if certificate.get("schema") != SCHEMA or record.get("outcome") != "done":
             continue
-        if certificate.get("artifacts") == artifact_evidence(
-            root, feature, certificate.get("clarify_evidence")
-        ):
+        holds, changed = _certificate_holds(root, feature, certificate, read)
+        if holds:
             return certificate
         break  # never resurrect an older certificate after a more recent adoption changed
+    where = ""
+    if changed:
+        # Name the file: checkboxes, /dk-stage deferrals and routing markers never void a
+        # certificate, so what changed is content (e.g. a standalone `/dk-analyze --fix`;
+        # inside `dkify auto` the final certification phase re-certifies it).
+        where = (f" ({', '.join(changed)} changed since certification). Checkboxes, "
+                 "/dk-stage deferrals and routing markers ([model:], [kind:], [needs:]) "
+                 "never void a certificate, so this is a content change that must be "
+                 "re-certified")
     raise RefinementRequired(
-        "Refinement evidence is missing or stale. Run specify → clarify → plan → tasks; "
-        f"for reviewed legacy artifacts run `dkify graph adopt --feature {feature}` "
+        f"Refinement evidence is missing or stale{where}. Run specify → clarify → plan → tasks "
+        f"(`dkify auto` re-certifies at its final phase); for reviewed artifacts run "
+        f"`dkify graph adopt --feature {feature}` "
         "(with --clarify-evidence when clarification is recorded separately)."
     )

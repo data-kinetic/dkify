@@ -334,8 +334,9 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
     for edge in edges:
         if edge.type == "depends-on":
             declared[edge.frm.rsplit("/", 1)[-1]].add(edge.to.rsplit("/", 1)[-1])
-    rows = re.findall(r"^-\s+\[([ xX])\]\s+(T\d+)\b(.*)$", text, re.MULTILINE)
-    states = {tid: checked.lower() == "x" for checked, tid, _ in rows}
+    from dkify.graph.fingerprint import parse_rows
+    # Held rows (⏸/⛔) are not published by task_sync; ⏳/✅ are decoration.
+    states = {row.task_id: row.done for row in parse_rows(text) if not row.held}
     published = request["taskSequence"]["tasks"]
     if {task["id"] for task in published} != set(states):
         raise ValueError(

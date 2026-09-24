@@ -635,3 +635,23 @@ def test_arc_protocol_executes_real_pinned_checkout_and_replays_result(
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_gate_glyph_rows_are_read_by_the_same_parser_as_publication(execution_project):
+    """task_sync publishes `⏳` rows (decoration) and omits `⏸` rows (held); the worker's
+    identity check must read tasks.md the same way or it rejects a valid sequence."""
+    root, request = execution_project
+    tasks = root / ".dk/specs/001-controlled/tasks.md"
+    tasks.write_text("- [ ] T001 Create `greeting.txt`\n- [ ] ⏳ T002 Polish greeting\n"
+                     "- [ ] ⏸ T003 (deferred — hw) Later\n")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "glyphs")
+    revision = git(root, "rev-parse", "HEAD")
+    request["sourceRevision"] = request["taskSequence"]["source_revision"] = revision
+    for artifact in request["taskSequence"]["artifacts"]:
+        artifact["sha256"] = "sha256:" + hashlib.sha256((root / artifact["path"]).read_bytes()).hexdigest()
+    request["taskSequence"]["tasks"] = [
+        {"id": "T001", "title": "Create greeting", "depends_on": []},
+        {"id": "T002", "title": "Polish greeting", "depends_on": []},
+    ]
+    verify_checkout(request, root)

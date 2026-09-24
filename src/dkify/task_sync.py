@@ -66,8 +66,20 @@ def validate_payload(payload: dict) -> list[str]:
     return errors
 
 
+def _revision_reader(root: Path, revision: str):
+    """Read certified artifacts from the COMMITTED revision, newline-normalised like `read_text()`."""
+    def read(path: Path) -> str:
+        rel = Path(path).resolve().relative_to(root).as_posix()
+        shown = subprocess.run(["git", "show", f"{revision}:{rel}"], cwd=root, capture_output=True)
+        if shown.returncode:
+            raise ValueError("Commit every certified artifact before publishing its source revision")
+        return shown.stdout.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    return read
+
+
 def build_payload(root: Path, *, feature: str, repository_id: str, project_id: str, source: dict | None = None) -> dict:
-    from dkify.pipeline.refinement import require_refinement, feature_dir
+    from dkify.graph.fingerprint import HELD
+    from dkify.pipeline.refinement import RefinementRequired, require_refinement, feature_dir
     root = Path(root).resolve()
     certificate = require_refinement(root, feature)
     revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
@@ -76,28 +88,35 @@ def build_payload(root: Path, *, feature: str, repository_id: str, project_id: s
     paths = {"specify": (directory / "spec.md").relative_to(root).as_posix(), "clarify": clarify,
              "plan": (directory / "plan.md").relative_to(root).as_posix(),
              "tasks": (directory / "tasks.md").relative_to(root).as_posix()}
+    read = _revision_reader(root, revision)
+    try:
+        # The execution rules — markers and gate glyphs are not content, legacy certificates
+        # are proven from history — applied to the COMMITTED bytes, not the working tree.
+        require_refinement(root, feature, read=read)
+    except RefinementRequired as exc:
+        raise ValueError("Certified artifacts differ from HEAD; commit them before publication") from exc
     artifacts = []
-    task_text = ""
     for kind, path in paths.items():
         result = subprocess.run(["git", "show", f"{revision}:{path}"], cwd=root, capture_output=True)
         if result.returncode:
             raise ValueError("Commit every certified artifact before publishing its source revision")
-        text = result.stdout.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-        normalized = re.sub(r"(^-\s+\[)[ xX](\]\s+T\d+\b)", r"\1 \2", text, flags=re.MULTILINE) if kind == "tasks" else text
-        if certificate["artifacts"].get(path) != hashlib.sha256(normalized.encode()).hexdigest():
-            raise ValueError("Certified artifacts differ from HEAD; commit them before publication")
         artifacts.append({"kind": kind, "path": path, "sha256": "sha256:" + hashlib.sha256(result.stdout).hexdigest()})
-        if kind == "tasks":
-            task_text = text
+    task_text = read(root / paths["tasks"])
     nodes, edges, diagnostics = parse_tasks(task_text, feature=feature)
     if any(item.level == "error" for item in diagnostics) or Graph(nodes=nodes, edges=edges).cycles():
         raise ValueError("Canonical tasks contain invalid identities or dependency cycles")
-    task_nodes = [node for node in nodes if node.type == "task"]
-    task_ids = {node.id for node in task_nodes}
-    if any(edge.type == "depends-on" and edge.to not in task_ids for edge in edges):
+    # Held rows (⏸/⛔) are not published — the control-plane contract has no status field,
+    # and before this change they were invisible to the parser anyway.
+    held = {n.id for n in nodes if n.type == "task" and n.attrs.get("status") in HELD}
+    task_nodes = [n for n in nodes if n.type == "task" and n.id not in held]
+    task_ids = {n.id for n in task_nodes}
+    published = [e for e in edges if e.type == "depends-on" and e.frm in task_ids]
+    if any(e.to in held for e in published):
+        raise ValueError("A published task depends on a deferred or blocked task; resolve that task first")
+    if any(e.to not in task_ids for e in published):
         raise ValueError("Canonical task dependency references a missing task")
     tasks = [{"id": node.attrs["task_id"], "title": node.label,
-              "depends_on": [edge.to.rsplit("/", 1)[-1] for edge in edges if edge.frm == node.id and edge.type == "depends-on"]}
+              "depends_on": [e.to.rsplit("/", 1)[-1] for e in published if e.frm == node.id]}
              for node in task_nodes]
     payload = {"schema": SCHEMA, "repository_id": repository_id, "project_id": project_id,
                "feature": feature, "source_revision": revision, "artifacts": artifacts, "tasks": tasks}

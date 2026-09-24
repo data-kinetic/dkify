@@ -194,3 +194,45 @@ def test_long_valid_dependency_chain_does_not_hit_python_recursion_limit():
     payload = request()
     payload["tasks"] = [{"id": f"T{i:04d}", "title": "Step", "depends_on": [f"T{i-1:04d}"] if i else []} for i in range(2000)]
     assert task_sync.validate_payload(payload) == []
+
+
+def _certified_source(tmp_path, monkeypatch, tasks):
+    monkeypatch.setenv("DK_TELEMETRY", "0")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    directory = tmp_path / ".dk/specs/001-test"
+    directory.mkdir(parents=True)
+    (directory / "spec.md").write_text("# Test\n## Clarifications\nExplicitly approved requirements.\n")
+    (directory / "plan.md").write_text("# Plan\nBuild API, then client.\n")
+    (directory / "tasks.md").write_text(tasks)
+    certify_refinement(tmp_path, "001-test", adopted=True)
+    _git_commit(tmp_path, "source")
+    return directory, dict(feature="001-test", repository_id=REPOSITORY, project_id=PROJECT)
+
+
+def _git_commit(root, message):
+    subprocess.run(["git", "add", ".dk/specs"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.test",
+                    "commit", "-qm", message], cwd=root, check=True)
+
+
+def test_publication_survives_a_committed_marker_edit(tmp_path, monkeypatch):
+    directory, args = _certified_source(
+        tmp_path, monkeypatch, "- [ ] T001 Build API\n- [ ] T002 Use API [needs:T001]\n")
+    tasks = directory / "tasks.md"
+    tasks.write_text(tasks.read_text().replace("T001 Build API", "T001 [model:impl-premium] Build API"))
+    _git_commit(tmp_path, "allocate")
+    payload = task_sync.build_payload(tmp_path, **args)
+    assert payload["tasks"] == request()["tasks"]
+
+
+def test_a_deferred_leaf_is_not_published(tmp_path, monkeypatch):
+    _, args = _certified_source(
+        tmp_path, monkeypatch, "- [ ] T001 Build API\n- [ ] ⏸ T002 (deferred — hw) Later\n")
+    assert [t["id"] for t in task_sync.build_payload(tmp_path, **args)["tasks"]] == ["T001"]
+
+
+def test_a_deferred_prerequisite_blocks_publication_by_name(tmp_path, monkeypatch):
+    _, args = _certified_source(
+        tmp_path, monkeypatch, "- [ ] ⏸ T001 (deferred — hw) Build API\n- [ ] T002 Use API [needs:T001]\n")
+    with pytest.raises(ValueError, match="deferred or blocked"):
+        task_sync.build_payload(tmp_path, **args)
