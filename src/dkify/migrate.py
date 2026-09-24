@@ -36,7 +36,6 @@ import shutil
 import subprocess
 
 import typer
-import yaml
 from rich.console import Console
 
 console = Console()
@@ -159,7 +158,7 @@ def migrate_command(
         )
         raise typer.Exit(1)
 
-    from dkify.config import read_config
+    from dkify.config import read_config, write_config
 
     config = read_config(project_root)  # T027
     version = str(config.get("version", "")) or "(unset)"
@@ -359,7 +358,8 @@ def migrate_command(
     # Written BEFORE the plan is built, because the plan is a function of the profile.
     config["profile"] = target_profile
     config.setdefault("profile_overrides", {})
-    config_path.write_text(yaml.dump(config, default_flow_style=False, sort_keys=False))
+    # The comment-preserving writer (#255), not `yaml.dump`, which dropped every comment.
+    write_config(project_root, config)
 
     manual = 0
     if will_reconcile_tags:

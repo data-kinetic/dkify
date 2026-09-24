@@ -154,6 +154,16 @@ def test_it_migrates_a_dk_cli_project(tmp_path, monkeypatch):
     assert (root / ".dk" / "models.yaml").is_file()
 
 
+def test_migrate_keeps_the_comments_in_config_yaml(tmp_path, monkeypatch):
+    """#255: migrate wrote config.yaml with `yaml.dump`, dropping every comment in it."""
+    root = _dk_cli_project(tmp_path, monkeypatch)
+    config_path = root / ".dk" / "config.yaml"
+    config_path.write_text("# owned by the platform team\n" + config_path.read_text())
+    assert runner.invoke(app, ["migrate", "--from", "dk-cli"]).exit_code == 0
+    assert config_path.read_text().startswith("# owned by the platform team\n")
+    assert _config(root)["profile"] == "full"
+
+
 def test_the_profile_is_full_not_the_dev_default(tmp_path, monkeypatch):
     """A pre-profiles project has every command installed.
 

@@ -151,8 +151,10 @@ def _read_project_config(project_root: Path) -> dict:
 
 
 def _write_project_config(project_root: Path, cfg: dict) -> None:
-    p = _project_config_path(project_root)
-    p.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
+    # The comment-preserving writer (#255), not `yaml.dump`, which dropped every comment.
+    from dkify.config import write_config
+
+    write_config(project_root, cfg)
 
 
 def _record_pack(project_root: Path, manifest: dict) -> None:

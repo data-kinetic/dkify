@@ -224,6 +224,8 @@ both on older projects, and only adds keys that are missing: `mode: interactive`
 `jev.mode: enforce` stays as the project set it. `upgrade` writes config.yaml
 through the comment-preserving writer, so a backfill keeps the file's comments
 and key order (#321). Before, it rewrote the file with a plain `yaml.dump`.
+The other config.yaml writers do the same now: `migrate`, `pack add/remove`,
+`dkify mesh` and `dkify distributor` (#255).
 
 `mesh.mode` is validated against the modes dkify actually writes (`off`,
 `on-local`, `on-git`, `on-http`, `on-sqlite`, and the `on-gh-default`/`on-gh-custom`

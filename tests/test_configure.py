@@ -476,3 +476,41 @@ def test_a_project_on_a_mesh_validates_and_takes_config_set(project):
     assert runner.invoke(app, ["config", "set", "mesh.mode", "on-local"]).exit_code == 0
     assert runner.invoke(app, ["config", "validate"]).exit_code == 0
     assert runner.invoke(app, ["config", "get", "jev.mode"]).output.strip() == "shadow"
+
+
+# ---------- #255: every config.yaml writer keeps the file's comments ----------
+
+def _write_through(which: str, root: Path, cfg: dict) -> None:
+    if which == "packs":
+        from dkify.packs import _write_project_config
+
+        _write_project_config(root, cfg)
+    elif which == "mesh":
+        from dkify.mesh import _write_project_config
+
+        _write_project_config(root, cfg)
+    elif which == "distributor":
+        from dkify.distributor import _write_project_config
+
+        _write_project_config(cfg, root)
+    else:
+        from dkify.config import write_config
+
+        write_config(root, cfg)
+
+
+@pytest.mark.parametrize("which", ["packs", "mesh", "distributor", "config"])
+def test_every_config_yaml_writer_keeps_comments_and_key_order(project, which):
+    config = project / ".dk" / "config.yaml"
+    config.write_text("# owned by the platform team\n" + config.read_text().replace(
+        "profile: full\n", "profile: full   # pinned\n"))
+    cfg = _config(project)
+    order = list(cfg)
+    cfg["packs"] = ["gtm"]
+    _write_through(which, project, cfg)
+    after = config.read_text()
+    assert after.startswith("# owned by the platform team\n")
+    assert "profile: full   # pinned\n" in after
+    assert list(yaml.safe_load(after)) == order
+    assert yaml.safe_load(after)["packs"] == ["gtm"]
+
