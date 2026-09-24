@@ -71,7 +71,12 @@ def test_projection_keeps_outcomes_lineage_dry_run_and_unknown_metrics():
         source.outcome = outcome
         projected = project_sync_run(source)
         jsonschema.validate(envelope(projected), sync_schema())
-        expected = "done" if outcome == "done_with_findings" else outcome
+        if outcome == "done_with_findings":
+            expected = "done"
+        elif outcome == "discarded":  # #256: an operator verdict, projected like the above
+            expected = "cancelled"
+        else:
+            expected = outcome
         assert projected["dry_run"] is True and projected["outcome"] == expected
         assert projected["attempt"] == 2 and projected["workspace_id"] == "workspace-1"
         assert projected["tokens"]["prompt"] is None and projected["turns"] is None

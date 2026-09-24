@@ -234,19 +234,125 @@ def record_blockers(project_root: Path, feature: str, blockers: list[str]) -> in
 #: Outcomes that mean a task has LANDED — the ledger's answer to "did this task finish",
 #: tick or no tick. A deferred task is never ticked, so a resume that filtered on `[x]`
 #: would re-execute it (G5/Q3); the ledger does not have that blind spot.
+#:
+#: Read against a task's LATEST record only (#256). Matching any row made a landing
+#: permanent: a task later discarded, re-attempted or interrupted still read as landed,
+#: with no command that brought it back. Anything not listed here, including an outcome
+#: this version has never heard of, reads as "not landed".
 LANDED_OUTCOMES = frozenset({"done", "deferred", "blocked"})
 
+#: The landed outcomes that were the AGENT's decision, not finished work. A plain resume
+#: skips them (G5); `dkify implement run --task <id> --rerun` re-attempts them.
+HELD_OUTCOMES = frozenset({"deferred", "blocked"})
 
-def landed_task_ids(project_root: Path, feature: str) -> set[str]:
-    """Task ids the ledger says have landed, whatever tasks.md's checkbox shows."""
-    out: set[str] = set()
+#: The operator threw a task's retained work away (`dkify implement recover --discard`).
+#: Not in `LANDED_OUTCOMES`, so the task is pending again.
+DISCARDED = "discarded"
+
+
+def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
+    """Each task's LATEST `task` record outcome in the ledger — the one reading of task
+    state that `landed_task_ids`, `runnable_tasks` and `implement status` share (#256).
+
+    The index is ordered oldest to newest, so the last row for a task wins.
+    """
+    latest: dict[str, str] = {}
     for row in Ledger(project_root).index():
         if row.get("kind") != "task" or row.get("feature") != feature:
             continue
         tid = row.get("task_id")
-        if tid and row.get("outcome") in LANDED_OUTCOMES:
-            out.add(str(tid))
-    return out
+        if tid:
+            latest[str(tid)] = str(row.get("outcome") or "no_result")
+    return latest
+
+
+def latest_task_run_id(project_root: Path, feature: str, task_id: str) -> str | None:
+    """The run id of `task_id`'s latest `task` record — the one `latest_task_outcomes`
+    reads — or None. `recover --discard` moves the ledger only while its record is still
+    this one: discarding an older run's leftovers must not undo what came after."""
+    latest: str | None = None
+    for row in Ledger(project_root).index():
+        if row.get("kind") == "task" and row.get("feature") == feature \
+                and str(row.get("task_id")) == task_id:
+            latest = str(row.get("run_id"))
+    return latest
+
+
+def landed_task_ids(project_root: Path, feature: str) -> set[str]:
+    """Task ids whose latest ledger record says they landed, whatever tasks.md shows."""
+    return {tid for tid, outcome in latest_task_outcomes(project_root, feature).items()
+            if outcome in LANDED_OUTCOMES}
+
+
+def runnable_tasks(
+    project_root: Path,
+    feature: str,
+    tasks: list[tuple[str, str]],
+    *,
+    rerun: set[str] | frozenset[str] = frozenset(),
+) -> tuple[list[tuple[str, str]], dict[str, str]]:
+    """Split `tasks` into what a run dispatches and what the ledger says has landed.
+
+    Returns `(runnable, landed)`, where `landed` maps each skipped task id to its latest
+    outcome. The run's filter and `implement status` both call this, so they cannot
+    disagree about what is pending (#256). A task in `rerun` whose latest outcome is
+    deferred or blocked stays runnable: the operator named it and asked. A `done` task
+    is skipped even then; re-running landed work is out of scope.
+    """
+    latest = latest_task_outcomes(project_root, feature)
+    runnable: list[tuple[str, str]] = []
+    landed: dict[str, str] = {}
+    for task in tasks:
+        outcome = latest.get(task[0])
+        if outcome in LANDED_OUTCOMES and not (task[0] in rerun and outcome in HELD_OUTCOMES):
+            landed[task[0]] = outcome
+        else:
+            runnable.append(task)
+    return runnable, landed
+
+
+def record_discard(
+    project_root: Path,
+    feature: str | None,
+    task_id: str,
+    *,
+    actor: str,
+    reason: str,
+    parent_run_id: str | None = None,
+    previous_outcome: str | None = None,
+    branch: str | None = None,
+    worktree: str | None = None,
+) -> str:
+    """Append a `discarded` record for `task_id`, so its latest outcome is no longer a
+    landed one and the task reads as pending again (#256). Returns the new run id.
+
+    A new record, not an edit of the old one: the deferral stays in the history, and the
+    discard is a separate, attributed decision. Not exported: it is bookkeeping, not an
+    agent run.
+    """
+    now = utc_now()
+    run = Run(
+        run_id=make_run_id("dk-implement"), command="dk-implement", kind="task",
+        parent_run_id=parent_run_id, feature=feature, task_id=task_id,
+        started_at=now, ended_at=now, outcome=DISCARDED,
+        # No `error`: a deliberate operator action is not a failure, and the store logs
+        # an error event for any record that carries one. The reason is in the result.
+        result={"discard": {
+            "actor": actor, "reason": reason, "at": now.isoformat(),
+            "previous_outcome": previous_outcome, "branch": branch, "worktree": worktree,
+        }},
+    )
+    Ledger(project_root).save(run, export=False)
+    return run.run_id
+
+
+def operator() -> str:
+    """Who is at the keyboard, for a ledger record of an operator's decision."""
+    import getpass
+    try:
+        return getpass.getuser() or "operator"
+    except Exception:  # noqa: BLE001 — no passwd entry, no env: still record the decision
+        return "operator"
 
 
 def task_state_summary(
@@ -691,12 +797,17 @@ def implement_feature(
     no_review: bool = False,
     run_context: dict | None = None,
     parent_run_id: str | None = None,
+    rerun: list[str] | None = None,
 ) -> tuple[str, list[TaskOutcome]]:
     """Every pending task in the feature, each through the gated cycle.
 
     `skipped` is an optional out-list: filled with the task ids the ledger says have
     already landed, so the CLI can print a resume count. Kept out of the return value
     so the `(parent_id, outcomes)` contract is unchanged for existing callers.
+
+    `rerun` names tasks the operator explicitly asked to re-attempt although their latest
+    outcome is deferred or blocked (#256). The request is recorded on the batch and on
+    each re-attempted task's record. It never re-opens a `done` task.
     """
     root = Path(project_root)
     from dkify.pipeline.refinement import require_refinement
@@ -749,15 +860,21 @@ def implement_feature(
     # G5: the ledger is the record of "landed", tick or no tick. A deferred task was
     # never ticked, so it still reads as pending — re-running the same `--task` list
     # must skip it (and any other landed task) rather than execute it twice. Filtered
-    # AFTER `only`/`stage`, so the caller's list is honoured and then pruned.
-    landed = landed_task_ids(root, feature)
-    if landed:
-        landed_rows = [t for t in tasks if t[0] in landed]
-        tasks = [t for t in tasks if t[0] not in landed]
-    else:
-        landed_rows = []
+    # AFTER `only`/`stage`, so the caller's list is honoured and then pruned. The latest
+    # record decides (#256), and an explicit `rerun` lets a deferral through.
+    before = {tid for tid, _ in tasks}
+    previous = latest_task_outcomes(root, feature)
+    tasks, landed_now = runnable_tasks(root, feature, tasks, rerun=set(rerun or ()))
     if skipped is not None:
-        skipped.extend(tid for tid, _ in landed_rows)
+        skipped.extend(landed_now)
+    requested: dict[str, dict] = {}
+    for tid in rerun or ():
+        if tid in before and tid not in landed_now and previous.get(tid) in HELD_OUTCOMES:
+            requested[tid] = {"task_id": tid, "previous_outcome": previous[tid],
+                              "actor": operator(), "at": utc_now().isoformat()}
+    if requested:
+        parent_run.result["rerun"] = list(requested.values())
+        save_parent(parent_run)
 
     # Pipeline-owned planning artifacts are part of the target revision. Checkpoint
     # those before branching, but refuse unrelated user changes rather than stashing or
@@ -815,6 +932,8 @@ def implement_feature(
                     worker.setdefault("result", {})["recovery"] = {
                         "branch": branch, "worktree": str(wt_path),
                     }
+                    if task_id in requested:
+                        worker["result"]["rerun"] = requested[task_id]
                     upsert_payload(root, worker, source="implement-worktree")
                     # Reviewer and other task-scoped child dispatches are part of the
                     # same recovery history, not private debris in the retained tree.
