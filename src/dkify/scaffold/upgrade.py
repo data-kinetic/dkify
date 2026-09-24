@@ -33,7 +33,7 @@ from rich.console import Console
 from dkify.agents import INTEGRATIONS
 from dkify.config import default_store_block, default_telemetry_block, read_config
 from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK, VESTIGIAL_DISTRIBUTOR_KEYS
-from dkify.jev import ensure_jev_block
+from dkify.jev import ensure_jev_block, migrate_legacy_jev_yaml
 from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
 from dkify.scaffold import makefiles
 
@@ -890,6 +890,11 @@ def run_upgrade(
 
     if ensure_jev_block(config):
         config_changed = True
+    # The prototype's interim `.dk/jev.yaml`, folded in where config.yaml made no choice.
+    # The file stays (it is the project's); the note below says it is no longer read.
+    jev_migrated = migrate_legacy_jev_yaml(project_root, config)
+    if jev_migrated:
+        config_changed = True
 
     if _ensure_telemetry_block(config):
         config_changed = True
@@ -1099,6 +1104,37 @@ def run_upgrade(
                 highlight=False,
             )
     except Exception:
+        pass
+
+    # Jev. `.dk/gates.yaml` is the project's file, so the gate is never added to it here —
+    # but a project with no gate running Jev should hear, once, what to add. `None` (no
+    # file, or one `load_gates` rejects) says nothing rather than guess.
+    try:
+        from dkify.jev import (
+            LEGACY_JEV_YAML_REL,
+            MIGRATED_NOTE,
+            has_jev_gate,
+            missing_gate_hint,
+        )
+
+        if jev_migrated:
+            if check_only:
+                console.print(
+                    f"\n[cyan]would migrate {LEGACY_JEV_YAML_REL} into config.yaml `jev:`[/cyan] "
+                    f"({', '.join(jev_migrated)})",
+                    highlight=False, soft_wrap=True,
+                )
+            else:
+                console.print(f"\n[yellow]{MIGRATED_NOTE}[/yellow]", highlight=False, soft_wrap=True)
+        elif jev_migrated is not None:
+            console.print(
+                f"\n[yellow]{LEGACY_JEV_YAML_REL} is no longer read[/yellow] — "
+                "config.yaml `jev:` holds the Jev settings; delete it",
+                highlight=False, soft_wrap=True,
+            )
+        if has_jev_gate(project_root) is False:
+            console.print(f"\n[yellow]{missing_gate_hint()}[/yellow]", highlight=False, soft_wrap=True)
+    except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
         pass
 
     if backup_dir is not None and backup_dir.exists():
