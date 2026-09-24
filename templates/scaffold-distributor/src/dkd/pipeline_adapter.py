@@ -12,7 +12,8 @@ from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import ToolContext
 from dkd.errors import MAX_ERROR_CHARS, classify_outcome, describe_error
 from dkd.retry import with_retry
-from dkd.telemetry.recorder import open_recorder, redact
+from dkd.telemetry.recorder import open_recorder
+from dkd.telemetry.recorder import redact_text as redact
 from dkd.verify.reviewer import ReviewerContractError, ReviewTrace, review
 
 #: The saved reviewer reply is model output, not a secret, but it is still redacted and

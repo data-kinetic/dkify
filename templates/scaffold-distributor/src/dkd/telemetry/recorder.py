@@ -36,18 +36,39 @@ _SECRET_PATTERNS = [
     re.compile(r"\b(xox[abprs]-[A-Za-z0-9-]{10,})"),
 ]
 
-#: `scheme://user:password@host` — the password becomes `***`, the rest stays readable.
-_URL_CREDENTIALS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]+:)([^\s@/]+)(@)")
+#: `scheme://user:password@host` (the user may be empty: `redis://:pw@host`) — the
+#: password becomes `***`, the rest stays readable.
+_URL_CREDENTIALS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]*:)([^\s@/]+)(@)")
 
-#: Environment variables whose VALUES are secrets by name. A value that turns up in a
-#: gate's output or an error string is scrubbed wherever it appears.
-_SECRET_ENV_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD", re.IGNORECASE)
-_SECRET_ENV_MIN_LEN = 7
+#: Environment variables whose VALUES are secrets by name: a whole `_`-separated word of
+#: the name is one of these (`OPENAI_API_KEY`, `DB_PASSWORD`; not `KEYBOARD_LAYOUT`,
+#: `UV_KEYRING_PROVIDER` or `X_MAX_TOKENS`) ...
+_SECRET_ENV_WORDS = frozenset({"KEY", "APIKEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD"})
+#: ... and the name does not end in a word that says the value merely DESCRIBES a secret
+#: (`GH_TOKEN_FILE`, `SSH_KEY_TYPE`, `AWS_ACCESS_KEY_ID` — whose value has a shape rule).
+_NOT_A_SECRET_SUFFIX = frozenset({
+    "FILE", "PATH", "DIR", "TYPE", "PROVIDER", "LAYOUT", "NAME", "ID", "URL", "HOST",
+    "PORT", "COUNT", "LIMIT", "SIZE", "MAX", "MIN", "MODE", "FORMAT", "ALGORITHM",
+})
+_SECRET_ENV_MIN_LEN = 8
+
+
+def _looks_like_env_secret(name: str, value: str) -> bool:
+    words = [w for w in re.split(r"[^A-Z0-9]+", name.upper()) if w]
+    if not words or words[-1] in _NOT_A_SECRET_SUFFIX:
+        return False
+    if not any(w in _SECRET_ENV_WORDS for w in words):
+        return False
+    v = value.strip()
+    if len(v) < _SECRET_ENV_MIN_LEN or re.fullmatch(r"[-+]?[0-9][0-9_.,]*", v):
+        return False  # short, or a number: replacing it would corrupt unrelated numbers
+    # A path: replacing it would rewrite stored paths.
+    return not (v.startswith(("/", "~"))
+                or ("/" in v and not any(p.search(v) for p in _SECRET_PATTERNS)))
 
 
 def _secret_env_values() -> list[str]:
-    values = {v for k, v in os.environ.items()
-              if _SECRET_ENV_NAME.search(k) and v and len(v) >= _SECRET_ENV_MIN_LEN}
+    values = {v.strip() for k, v in os.environ.items() if v and _looks_like_env_secret(k, v)}
     return sorted(values, key=len, reverse=True)  # longest first: no partial leftovers
 
 
@@ -56,7 +77,18 @@ def redact(text: str) -> str:
     out = text
     for pat in _SECRET_PATTERNS:
         out = pat.sub(lambda m: m.group(0).replace(m.group(len(m.groups())), "REDACTED"), out)
-    out = _URL_CREDENTIALS.sub(lambda m: m.group(1) + "***" + m.group(3), out)
+    return _URL_CREDENTIALS.sub(lambda m: m.group(1) + "***" + m.group(3), out)
+
+
+def redact_text(text: str) -> str:
+    """`redact`, plus the VALUES of secret-named environment variables.
+
+    FREE TEXT ONLY — gate output, error strings, transcript string leaves, raw reviewer
+    replies, diffs. Never serialized JSON as a whole: a value that happens to equal a
+    number or a path elsewhere in the document would corrupt it (a numeric
+    `X_API_TOKEN` made `Ledger.save` fail). `redact` alone is safe anywhere.
+    """
+    out = redact(text)
     for value in _secret_env_values():
         if value in out:
             out = out.replace(value, "REDACTED")
@@ -85,6 +117,17 @@ def _atomic_write(path: Path, payload: str) -> None:
     os.replace(tmp, path)
 
 
+def _scrub_leaves(obj: Any) -> Any:
+    """`redact_text` on every string leaf of a JSON-shaped value."""
+    if isinstance(obj, str):
+        return redact_text(obj)
+    if isinstance(obj, list):
+        return [_scrub_leaves(v) for v in obj]
+    if isinstance(obj, dict):
+        return {k: _scrub_leaves(v) for k, v in obj.items()}
+    return obj
+
+
 class TelemetryRecorder:
     """One recorder per run. Writes the summary JSON on close; appends events live."""
 
@@ -109,11 +152,14 @@ class TelemetryRecorder:
         """Append one transcript event."""
         if self._fh is None:
             raise RuntimeError("TelemetryRecorder used outside of context manager")
+        # Secret env VALUES are scrubbed from string leaves (tool output, messages), never
+        # from the serialized line, where they could match a number or a path.
+        leaves = _scrub_leaves(json.loads(json.dumps(data, default=_default)))
         line = json.dumps(
             {
                 "ts": datetime.now(tz=UTC).isoformat(),
                 "type": type_,
-                "data": data,
+                "data": leaves,
             },
             default=_default,
         )

@@ -220,7 +220,7 @@ def attempt_diff(repo_root: Path, state: TaskState, attempt_tree: str | None) ->
     into the prompt. Pipeline-owned paths are excluded. Redacted and capped; never raises.
     """
     from dkd.git.worktree import _pipeline_paths
-    from dkd.telemetry.recorder import redact
+    from dkd.telemetry.recorder import redact_text as redact
 
     if not state.pre_tree or not attempt_tree:
         return ""

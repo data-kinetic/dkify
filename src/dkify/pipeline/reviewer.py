@@ -183,7 +183,7 @@ def _gate_field(gate, name: str, default=None):
 
 def gate_evidence(gates: list | None) -> str:
     """Gate results as a judge reads them: name, exit, pass/fail, trimmed redacted output."""
-    from dkify.ledger.store import redact
+    from dkify.ledger.store import redact_text as redact
 
     if not gates:
         return ""

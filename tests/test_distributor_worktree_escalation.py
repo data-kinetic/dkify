@@ -670,17 +670,70 @@ def test_the_shared_redaction_covers_common_token_shapes(secret):
 
 
 def test_the_shared_redaction_masks_url_credentials_and_secret_env_values(monkeypatch):
-    from dkd.telemetry.recorder import redact as dkd_redact
-    from dkify.ledger.store import redact
+    from dkd.telemetry.recorder import redact_text as dkd_redact
+    from dkify.ledger.store import redact_text as redact
 
     monkeypatch.setenv("MY_SERVICE_TOKEN", "tok-value-9f8e7d")
     monkeypatch.setenv("DB_PASSWORD", "hunter2hunter2")
-    monkeypatch.setenv("SHORT_KEY", "abc123")  # 6 chars: left alone
+    monkeypatch.setenv("SHORT_KEY", "abc1234")  # 7 chars: left alone
     for fn in (redact, dkd_redact):
         out = fn("git clone https://alice:s3cretpass@example.com/r.git\n"
-                 "token tok-value-9f8e7d pw hunter2hunter2 short abc123")
+                 "token tok-value-9f8e7d pw hunter2hunter2 short abc1234")
         assert "https://alice:***@example.com/r.git" in out
         assert "s3cretpass" not in out
         assert "tok-value-9f8e7d" not in out
         assert "hunter2hunter2" not in out
-        assert "abc123" in out
+        assert "abc1234" in out
+
+
+# --- Fix round 2 ----------------------------------------------------------------------------
+
+
+def test_url_credentials_with_an_empty_user_are_masked():
+    from dkd.telemetry.recorder import redact as dkd_redact
+    from dkify.ledger.store import redact
+
+    for fn in (redact, dkd_redact):
+        assert fn("redis://:hunter2hunter2@cache:6379/0") == "redis://:***@cache:6379/0"
+
+
+def test_a_numeric_or_path_env_value_never_touches_the_ledger(tmp_path, monkeypatch):
+    """The env-value scrub ran over serialized ledger JSON: `X_API_TOKEN=1048576` turned a
+    number into REDACTED and `Ledger.save` raised; a path-valued one rewrote stored paths."""
+    from dkify.ledger import Ledger, Run, utc_now
+
+    _project(tmp_path)
+    monkeypatch.setenv("X_API_TOKEN", "1048576")
+    monkeypatch.setenv("X_MAX_TOKENS", "1048576")
+    monkeypatch.setenv("MY_SECRET_HOME", str(tmp_path))
+    run = Run(run_id="r-json", command="dk-implement", agent="dkd", started_at=utc_now(),
+              ended_at=utc_now(), outcome="failed", turns=1048576,
+              error=f"failed in {tmp_path}/wt after 1048576 tokens")
+    Ledger(tmp_path).save(run, export=False)
+    saved = Ledger(tmp_path).load("r-json")
+    assert saved["turns"] == 1048576
+    assert saved["error"] == f"failed in {tmp_path}/wt after 1048576 tokens"
+
+
+def test_env_names_that_only_look_secret_are_not_scrubbed(monkeypatch):
+    from dkd.telemetry.recorder import redact_text as dkd_redact
+    from dkify.ledger.store import redact_text as redact
+
+    values = {"UV_KEYRING_PROVIDER": "subprocess-provider", "SSH_KEY_TYPE": "ed25519-type",
+              "KEYBOARD_LAYOUT": "us-international", "GH_TOKEN_FILE": "token-file-name",
+              "X_MAX_TOKENS": "4096000000"}
+    for k, v in values.items():
+        monkeypatch.setenv(k, v)
+    text = " ".join(values.values())
+    for fn in (redact, dkd_redact):
+        assert fn(text) == text
+
+
+def test_a_secret_env_value_in_gate_output_is_still_scrubbed(monkeypatch):
+    from dkify.ledger.schema import GateResult
+    from dkify.pipeline.reviewer import gate_evidence
+
+    monkeypatch.setenv("DEPLOY_API_KEY", "q9x-Secret-Value-77")
+    block = gate_evidence([GateResult(name="unit", command="pytest", exit_code=0,
+                                      stdout_tail="using q9x-Secret-Value-77 ok")])
+    assert "q9x-Secret-Value-77" not in block
