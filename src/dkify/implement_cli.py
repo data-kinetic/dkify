@@ -14,6 +14,7 @@ from dkify.ledger import Ledger
 from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
 from dkify.pipeline.implement import (
+    DEPENDENCY_UNMET,
     HELD_OUTCOMES,
     LANDED_OUTCOMES,
     implement_feature,
@@ -33,7 +34,8 @@ _MARK = {"done": "[green]✓[/green]", "merged": "[green]✓[/green]",
          "reviewer_rejected": "[red]⊘[/red]",
          "conflict": "[yellow]≠[/yellow]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]",
-         "rejected": "[red]∅[/red]", "deferred": "[cyan]⏸[/cyan]"}
+         "rejected": "[red]∅[/red]", "deferred": "[cyan]⏸[/cyan]",
+         "dependency_unmet": "[dim]↷[/dim]"}
 
 
 def _root() -> Path:
@@ -162,6 +164,45 @@ def _check_named_tasks(root: Path, feature: str, task_ids: list[str] | None,
                 f"skipping it. Re-running landed work is not supported.")
 
 
+def _print_dependency_skips(outcomes, *, agent: str, feature: str, task: list[str] | None,
+                            stage: bool, reviewer: str | None, no_review: bool,
+                            model: str | None, budget: float | None) -> None:
+    """#252: the tasks `--keep-going` did not launch, why, the order to retry in, and the
+    command that resumes. A resume dispatches a skipped task once its dependencies land."""
+    skips = [o for o in outcomes if o.status == DEPENDENCY_UNMET]
+    if not skips:
+        return
+    console.print(f"\n[yellow]{len(skips)} task(s) not launched[/yellow]: a declared "
+                  "dependency did not land.")
+    for o in skips:
+        console.print(f"  {o.task_id}  {escape(o.detail)}")
+    skipped = {o.task_id for o in skips}
+    first: list[str] = []
+    for o in skips:
+        for dep in _waiting_on(o.detail):
+            if dep not in skipped and dep not in first:
+                first.append(dep)
+    if first:
+        console.print(f"  Retry order: {', '.join(first)}, then "
+                      f"{', '.join(o.task_id for o in skips)}.")
+    command = ["dkify implement run", f"--agent {agent}", f"--feature {feature}"]
+    command += [f"--task {t}" for t in task or ()]
+    command += ["--stage"] if stage else []
+    command += [f"--model {model}"] if model else []
+    command += [f"--budget {budget}"] if budget is not None else []
+    command += [f"--reviewer {reviewer}"] if reviewer else []
+    command += ["--no-review"] if no_review else []
+    command += ["--keep-going"]
+    console.print(f"  Once {'they land' if len(first) != 1 else first[0] + ' lands'}, resume "
+                  f"with: [bold]{escape(' '.join(command))}[/bold]")
+
+
+def _waiting_on(detail: str) -> list[str]:
+    """The task ids a `dependency_unmet` reason names, in its order."""
+    import re
+    return re.findall(r"\b(T\d+) \(", detail)
+
+
 @implement_app.command("run")
 def cmd_implement(
     feature: str = typer.Option(None, "--feature", "-f"),
@@ -222,7 +263,8 @@ def cmd_implement(
             run_context=context,
             reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
             model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
-            on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}") if s == "start" else None,
+            on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}")
+            if s in ("start", DEPENDENCY_UNMET) else None,
             skipped=skipped,
             **({"rerun": list(task)} if rerun else {}),
         )
@@ -260,6 +302,8 @@ def cmd_implement(
                       (o.commit_sha or "")[:8], o.detail)
     console.print(table)
 
+    _print_dependency_skips(outcomes, agent=agent, feature=name, task=task, stage=stage,
+                            reviewer=reviewer, no_review=no_review, model=model, budget=budget)
     failed = [o for o in outcomes if o.status != "done"]
     if failed:
         n_unavail = sum(1 for o in outcomes if o.status == "gate_unavailable")
@@ -431,6 +475,8 @@ def cmd_implement_recover(
         record = by_task.get(value)
         if record and not _still_retained(root, record, _saved_attempt(root, record)):
             why = ("was discarded" if value in discarded
+                   else "was never launched (a declared dependency had not landed)"
+                   if record.get("outcome") == DEPENDENCY_UNMET
                    else "is gone (no retained worktree and no saved attempt)")
             console.print(f"[red]{value}'s retained work from this run {why}; "
                           "there is nothing to adopt.[/red]")

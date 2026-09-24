@@ -10,7 +10,7 @@ dkify implement run --feature <n>   # one feature
 dkify implement run -t T004 -t T007 # specific tasks (repeatable)
 dkify implement run -t T011 --rerun # re-attempt a deferred or blocked task
 dkify implement run --stage         # only the current stage, per stage-status.md
-dkify implement run --keep-going    # don't stop at the first failure
+dkify implement run --keep-going    # don't stop at the first failure; dependents still wait
 dkify implement status              # what's pending, and what the ledger says about attempts
 dkify implement recover <run_id>    # list retained work; --adopt-commit, --adopt-file, --discard
 ```
@@ -79,8 +79,8 @@ what is pending and what the recent attempts did — so a task that failed three
 *shows* the three attempts and their gate output, rather than a single red row.
 
 A task's state is its **latest** record. It has landed when that record is `done`,
-`deferred` or `blocked`; any other outcome, including one this version does not know,
-means pending. `implement status` and `implement run` compute this with the same function,
+`deferred` or `blocked`; any other outcome, including `dependency_unmet` and one this
+version does not know, means pending. `implement status` and `implement run` compute this with the same function,
 so what `status` calls pending is what `run` will dispatch. `status` also lists the
 deferred and blocked tasks a plain run skips.
 
@@ -94,6 +94,29 @@ deferred and blocked tasks a plain run skips.
   `--keep-going` continues past failures but not past a budget halt.
 - **`conflict`** — a task whose work collided with something already committed
   (relevant when tasks are dispatched with parallel intent outside `swarm`).
+
+## `--keep-going` and declared dependencies
+
+Without `--keep-going` the run stops at the first task that does not land. With it, the
+run moves on, but it never launches a task on top of a dependency that is missing. Each
+task's worktree is cut from the current `HEAD`, so a dependency that did not land is not in
+it, and the agent would work against a guess.
+
+Before launching a task, the run follows its `[needs:]` markers transitively, reading them
+the way `dkify graph why` does. Phase order is not followed. A dependency has landed when it
+is `done` in this batch or, if it was not attempted in this batch, when its row is ticked or
+its latest ledger record is `done`. A deferred or blocked dependency has not landed: the
+deferral keeps the task itself out of a plain run, but its work is not in the tree.
+
+A task with a dependency that has not landed is not launched. It gets a
+`dependency_unmet` record that names what it is waiting on, such as
+`waiting on T003 (reviewer_rejected)` or `waiting on T009 (not landed)`. Tasks that do not
+depend on the failure keep going. The end-of-run summary lists the tasks that were not
+launched and why, the order to retry in, and the command to resume with.
+
+`dependency_unmet` is neither landed nor a failure. The next run dispatches the task as soon
+as its dependencies have landed; no `--rerun` is needed. `recover` does not list it, because
+nothing was run and nothing was retained.
 
 ## Outcomes the engine decides
 

@@ -2571,6 +2571,10 @@ def _in_order(project, task_id: str, *outcomes: str) -> None:
     # dkd's `record_retained` writes `interrupted` for a preserved worktree (#324).
     (("deferred", "interrupted"), False),
     (("done", "gate_failed"), False),
+    # #252: a `--keep-going` skip is never landed, and a later landing still wins.
+    (("dependency_unmet",), False),
+    (("deferred", "dependency_unmet"), False),
+    (("dependency_unmet", "done"), True),
 ])
 def test_the_landed_filter_reads_the_latest_outcome(project, history, landed):
     """#256. The filter matched ANY row, so a `done` later discarded stayed landed forever.
@@ -3188,3 +3192,229 @@ def test_retrying_the_discard_of_an_older_runs_work_says_it_is_already_discarded
     text = " ".join(again.output.split())
     assert "already discarded" in text
     assert "retained work" not in text
+
+
+# ---------- #252: --keep-going never launches a task on top of an unlanded dependency ----------
+
+DEP_TASKS = """## Phase 1 — Setup
+
+- [ ] T001 First — `src/a.txt`
+- [ ] T002 [needs:T001] Second — `src/b.txt`
+- [ ] T003 Independent — `src/c.txt`
+- [ ] T004 [needs:T002] Fourth — `src/d.txt`
+"""
+
+_DEP_OUTPUTS = {"T001": "src/a.txt", "T002": "src/b.txt", "T003": "src/c.txt",
+                "T004": "src/d.txt", "T005": "src/e.txt"}
+
+
+class _PerTaskAgent(FakeAgent):
+    """Writes each task's declared output; `fail` maps a task id to the outcome it reports."""
+
+    def __init__(self, fail: dict[str, str] | None = None):
+        super().__init__()
+        self.fail = fail or {}
+        self.launched: list[str] = []
+
+    def __call__(self, agent, command, *, project_root, arguments="", **kwargs):
+        task_id = arguments.split()[1]
+        self.launched.append(task_id)
+        self.writes = {_DEP_OUTPUTS[task_id]: f"{task_id}\n"}
+        self.outcome = self.fail.get(task_id, "done")
+        return super().__call__(agent, command, project_root=project_root,
+                                arguments=arguments, **kwargs)
+
+
+def _dep_project(project, text: str = DEP_TASKS) -> None:
+    from dkify.pipeline.refinement import certify_refinement
+
+    _write_tasks(project, text)
+    certify_refinement(project, "001-x", adopted=True)
+    _gates(project, "true")
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "dependency tasks"], cwd=project, capture_output=True)
+
+
+def _by_task(outcomes) -> dict:
+    return {o.task_id: o for o in outcomes}
+
+
+def test_keep_going_does_not_launch_a_task_whose_dependency_failed_in_this_batch(project):
+    """#252. T002 needs T001; with --keep-going it ran on a HEAD without T001's work. It is
+    now skipped with a reason naming T001, T004 (which needs T002) is skipped transitively,
+    and T003, independent of the failure, still runs."""
+    _dep_project(project)
+    agent = _PerTaskAgent(fail={"T001": "model_error"})
+    _parent, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", invoke=agent, stop_on_failure=False)
+
+    assert agent.launched == ["T001", "T003"]
+    got = _by_task(outcomes)
+    assert [o.task_id for o in outcomes] == ["T001", "T002", "T003", "T004"]
+    assert got["T001"].status == "failed"
+    assert got["T002"].status == "dependency_unmet"
+    assert got["T002"].detail == "waiting on T001 (failed)"
+    assert got["T003"].status == "done"
+    assert got["T004"].status == "dependency_unmet"
+    assert "T001 (failed)" in got["T004"].detail and "T002" in got["T004"].detail
+    assert got["T002"].run_id and got["T002"].commit_sha is None
+    # Never launched, so nothing was branched for it.
+    assert not (project / ".dk" / "runs" / _parent / "worktrees" / "T002").exists()
+
+
+def test_a_dependency_skip_is_recorded_as_not_landed_and_not_a_failure(project):
+    """The skip is a ledger record (latest-wins reads it), it is NOT landed — so #256's
+    "counted as landed forever" cannot recur — and it is not an error either."""
+    from dkify.pipeline.implement import (
+        DEPENDENCY_UNMET, HELD_OUTCOMES, LANDED_OUTCOMES, landed_task_ids,
+        latest_task_outcomes,
+    )
+
+    _dep_project(project)
+    parent, outcomes = implement_feature(
+        project, agent="claude", feature="001-x",
+        invoke=_PerTaskAgent(fail={"T001": "reviewer_rejected"}), stop_on_failure=False)
+
+    assert DEPENDENCY_UNMET == "dependency_unmet"
+    assert DEPENDENCY_UNMET not in LANDED_OUTCOMES and DEPENDENCY_UNMET not in HELD_OUTCOMES
+    latest = latest_task_outcomes(project, "001-x")
+    assert latest["T002"] == latest["T004"] == "dependency_unmet"
+    assert not {"T002", "T004"} & landed_task_ids(project, "001-x")
+
+    record = Ledger(project).load(_by_task(outcomes)["T002"].run_id) or {}
+    assert record["kind"] == "task" and record["parent_run_id"] == parent
+    assert not record.get("error")
+    waiting = record["result"]["dependency_unmet"]["waiting_on"]
+    assert waiting == [{"task_id": "T001", "outcome": _by_task(outcomes)["T001"].status}]
+    # The store logs an error event only for error outcomes; a skip is not one.
+    assert "- [ ] T002" in (project / ".dk/specs/001-x/tasks.md").read_text()
+
+
+def test_a_plain_resume_picks_up_a_skipped_task_once_its_dependency_lands(project):
+    _dep_project(project)
+    implement_feature(project, agent="claude", feature="001-x",
+                      invoke=_PerTaskAgent(fail={"T001": "model_error"}), stop_on_failure=False)
+
+    agent = _PerTaskAgent()
+    _parent, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent)
+    assert agent.launched == ["T001", "T002", "T004"]
+    assert all(o.status == "done" for o in outcomes)
+
+
+def test_a_dependency_that_never_landed_before_this_batch_is_named(project):
+    """The dependency need not fail in this batch: `--task T002 --keep-going` while T001's
+    latest record is `reviewer_rejected` (or it has none) must not launch T002 either."""
+    _dep_project(project)
+    agent = _PerTaskAgent()
+    _p, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T002"],
+                                     invoke=agent, stop_on_failure=False)
+    assert agent.launched == []
+    assert outcomes[0].detail == "waiting on T001 (not landed)"
+
+    _task_record(project, "T001", "reviewer_rejected")
+    _p, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T002"],
+                                     invoke=agent, stop_on_failure=False)
+    assert agent.launched == []
+    assert outcomes[0].detail == "waiting on T001 (reviewer_rejected)"
+
+
+def test_a_deferred_dependency_is_not_landed_for_its_dependents(project):
+    """A deferral counts as landed for the task itself (a plain run skips it), but its
+    work did not land, so what needs it waits. `--rerun` brings the dependency back and,
+    once it lands in the same batch, the dependent runs."""
+    _dep_project(project)
+    _task_record(project, "T001", "deferred")
+    agent = _PerTaskAgent()
+    _p, outcomes = implement_feature(project, agent="claude", feature="001-x",
+                                     only=["T001", "T002"], invoke=agent, stop_on_failure=False)
+    assert agent.launched == []
+    assert [(o.task_id, o.detail) for o in outcomes] == [("T002", "waiting on T001 (deferred)")]
+
+    _p, outcomes = implement_feature(project, agent="claude", feature="001-x",
+                                     only=["T001", "T002"], rerun=["T001"], invoke=agent,
+                                     stop_on_failure=False)
+    assert agent.launched == ["T001", "T002"]
+    assert [o.status for o in outcomes] == ["done", "done"]
+
+
+def test_a_ticked_dependency_with_no_task_record_is_landed(project):
+    """Swarm ticks what it merges and writes `worker` records, and older projects ticked by
+    hand: a ticked row is landed work whatever the ledger's `task` records say."""
+    _dep_project(project, DEP_TASKS.replace("- [ ] T001", "- [x] T001"))
+    _task_record(project, "T001", "gate_failed")  # an earlier failed attempt, then landed
+    agent = _PerTaskAgent()
+    _p, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T002"],
+                                     invoke=agent, stop_on_failure=False)
+    assert agent.launched == ["T002"]
+    assert outcomes[0].status == "done"
+
+
+def test_a_dependency_quoted_in_backticks_or_unknown_is_not_a_dependency(project):
+    """The graph's reading of `[needs:]`, not a new regex: a quoted marker is prose, and an
+    id that is not a task is the graph's diagnostic, not a reason to hold work forever."""
+    _dep_project(project, "- [ ] T001 First — `src/a.txt`\n"
+                          "- [ ] T005 Documents `[needs:T001]` [needs:T099] — `src/e.txt`\n")
+    agent = _PerTaskAgent(fail={"T001": "model_error"})
+    _p, outcomes = implement_feature(project, agent="claude", feature="001-x",
+                                     invoke=agent, stop_on_failure=False)
+    assert agent.launched == ["T001", "T005"]
+
+
+def test_without_keep_going_the_run_still_stops_at_the_first_failure(project):
+    _dep_project(project)
+    agent = _PerTaskAgent(fail={"T001": "model_error"})
+    _p, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent)
+    assert agent.launched == ["T001"]
+    assert [o.status for o in outcomes] == ["failed"]
+    assert "dependency_unmet" not in {r.get("outcome") for r in Ledger(project).index()}
+
+
+def test_recover_does_not_offer_a_task_that_was_never_launched(project):
+    """A skip retains nothing: `recover` does not list it, `--adopt-commit` says it was
+    never launched, and discarding the failed dependency leaves the skip pending."""
+    from dkify.pipeline.implement import latest_task_outcomes
+
+    _dep_project(project)
+    _gates_committed(project, "true")
+    parent, outcomes = implement_feature(
+        project, agent="claude", feature="001-x",
+        invoke=_PerTaskAgent(fail={"T001": "deferred"}), stop_on_failure=False)
+    assert _by_task(outcomes)["T002"].status == "dependency_unmet"
+
+    listing = runner.invoke(app, ["implement", "recover", parent])
+    assert listing.exit_code == 0, listing.output
+    assert "T002" not in listing.output and "T004" not in listing.output
+
+    adopt = runner.invoke(app, ["implement", "recover", parent, "--adopt-commit", "T002"])
+    assert adopt.exit_code == 1
+    assert "never launched" in " ".join(adopt.output.split())
+
+    discard = runner.invoke(app, ["implement", "recover", parent, "--discard", "T002"])
+    assert discard.exit_code == 1
+
+    discard = runner.invoke(app, ["implement", "recover", parent, "--discard", "T001"])
+    assert discard.exit_code == 0, discard.output
+    latest = latest_task_outcomes(project, "001-x")
+    assert latest["T001"] == "discarded" and latest["T002"] == "dependency_unmet"
+
+
+def test_the_summary_lists_skipped_tasks_with_reasons_and_the_resume_command(project, monkeypatch):
+    from dkify.pipeline.implement import TaskOutcome
+
+    monkeypatch.setattr(
+        "dkify.implement_cli.implement_feature",
+        lambda *a, **kw: ("parent", [
+            TaskOutcome("T001", "r1", "reviewer_rejected", detail="nope"),
+            TaskOutcome("T002", "r2", "dependency_unmet", detail="waiting on T001 (reviewer_rejected)"),
+            TaskOutcome("T003", "r3", "done", commit_sha="abc12345"),
+            TaskOutcome("T004", "r4", "dependency_unmet",
+                        detail="waiting on T001 (reviewer_rejected), T002 (dependency_unmet)"),
+        ]))
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--keep-going",
+                                 "--stage"])
+    assert result.exit_code == 1, result.output
+    text = " ".join(result.output.split())
+    assert "2 task(s) not launched" in text
+    assert "T002 waiting on T001 (reviewer_rejected)" in text
+    assert "Retry order: T001, then T002, T004" in text
+    assert "dkify implement run --agent claude --feature 001-x --stage --keep-going" in text
