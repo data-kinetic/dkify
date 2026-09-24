@@ -1132,7 +1132,12 @@ def run_upgrade(
                 "config.yaml `jev:` holds the Jev settings; delete it",
                 highlight=False, soft_wrap=True,
             )
-        if has_jev_gate(project_root) is False:
+        # Under --check a pristine gates.yaml is listed as `~` updated: the real upgrade
+        # replaces it with the template, jev gate and all, so the hint would be wrong advice.
+        gates_refresh_pending = check_only and any(
+            o.artifact.rel == ".dk/gates.yaml" for o in updated
+        )
+        if not gates_refresh_pending and has_jev_gate(project_root) is False:
             console.print(f"\n[yellow]{missing_gate_hint()}[/yellow]", highlight=False, soft_wrap=True)
     except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
         pass

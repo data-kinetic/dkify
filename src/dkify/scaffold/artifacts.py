@@ -145,6 +145,23 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             "d1f9ada116b4e0f7f281ea0573fed9d1f980af3c290580303187ab02b4122f09",
         }
     ),
+    # Every blob `templates/scaffold/gates.yaml` has shipped (`git log --format=%h --
+    # templates/scaffold/gates.yaml`, then `git show <sha>:… | shasum -a 256`), so a
+    # project that never touched its gates.yaml receives the Jev gate; an edited one is
+    # kept and `upgrade` prints the entry to add instead (`dkify.jev.missing_gate_hint`).
+    ".dk/gates.yaml": frozenset(
+        {
+            "cbf646bcadbe5ead7653164ea73aa3776691af537ccc2409b18a6d97653f78fc",  # 187e144 v1.0
+            "5053fa257f3b60472e240ecd78f8752a2095bd43d763117c6d189b8f915156f6",  # b3618de (#31)
+            "3f29ad5354f3da714366d19db2284f634835bc2e6445c0db02538c9620cb9737",  # c1cf14d (#69)
+            "f2698ca9b27b2b7bf85b1384626958dadac564a0c8452c85c7b28dc3eb119d68",  # 4556d5c
+            "b38e9637c5bf2d8f032e15c850ca16ffdf0443b5dea83b31cf3e93ea7f2c79c1",  # 27380a3 2.4.0
+            "605ae182626512539b219ea37dea516ff432e4a52203fcb7fe2b06d058c2d5ef",  # 1ecfa64 (#264)
+            "9b1520bee9f796a4b27034a9103786efb990157ac612f8974c313e89aea37e2f",  # 6d0953b (#286)
+            # DK-OS-v3 PR A (this PR) — the `jev` gate, last, through jev_gate.py.
+            "01f23ac1ad57413745514b3624d5e21587b2ca6428e0dd651e6c837ce6ec9fd5",
+        }
+    ),
 }
 
 

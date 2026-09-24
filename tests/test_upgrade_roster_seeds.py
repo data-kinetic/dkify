@@ -320,6 +320,11 @@ def test_the_current_shipped_seeds_are_in_the_refresh_allow_list():
         "templates/scaffold/prices.yaml changed since REFRESH_UNTOUCHED_SEEDS was last "
         "updated — append the new hash, never remove the old ones"
     )
+    gates_hash = mf.sha256_bytes((TEMPLATES / "scaffold" / "gates.yaml").read_bytes())
+    assert gates_hash in REFRESH_UNTOUCHED_SEEDS[".dk/gates.yaml"], (
+        "templates/scaffold/gates.yaml changed since REFRESH_UNTOUCHED_SEEDS was last "
+        "updated — append the new hash, never remove the old ones"
+    )
     assert models_hash in REFRESH_UNTOUCHED_SEEDS[".dk/models.yaml"], (
         "render_models_yaml() changed since REFRESH_UNTOUCHED_SEEDS was last updated — "
         "append the new hash, never remove the old ones"

@@ -10,6 +10,7 @@ config.yaml's `jev:` block where the block holds no choice of its own, and left 
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 import pytest
 import yaml
@@ -80,6 +81,7 @@ def test_upgrade_check_hints_too(project):
 
 @pytest.mark.parametrize("row", [
     {"name": "jev", "command": "python .dk/scripts/typesafe/dk_jev.py gate"},
+    {"name": "semantic", "command": "python3 .dk/scripts/typesafe/jev_gate.py"},
     {"name": "semantic", "command": "uv run --script .dk/scripts/typesafe/dk_jev.py gate"},
 ])
 def test_no_hint_when_a_gate_already_runs_jev(project, row):
@@ -98,6 +100,52 @@ def test_no_hint_when_gates_yaml_is_unreadable(project):
     (project / ".dk" / "gates.yaml").write_text("gates: [unterminated\n")
     result = runner.invoke(app, ["upgrade"])
     assert HINT not in result.output
+
+
+# ---------- an untouched gates.yaml is refreshed instead ----------
+
+OLD_GATES = Path(__file__).resolve().parent / "fixtures" / "gates-6d0953b.yaml"
+
+
+def _plant_pristine_old_gates(root) -> bytes:
+    """The 6d0953b scaffold gates.yaml, recorded in the manifest as dkify wrote it."""
+    import hashlib
+    import json
+
+    old = OLD_GATES.read_bytes()
+    (root / ".dk" / "gates.yaml").write_bytes(old)
+    path = root / ".dk" / "manifest.json"
+    data = json.loads(path.read_text())
+    data["entries"][".dk/gates.yaml"]["sha256"] = hashlib.sha256(old).hexdigest()
+    path.write_text(json.dumps(data, indent=2))
+    return old
+
+
+def test_upgrade_refreshes_an_untouched_gates_yaml_to_carry_jev(project):
+    _plant_pristine_old_gates(project)
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    shipped = Path(__file__).resolve().parents[1] / "templates" / "scaffold" / "gates.yaml"
+    assert (project / ".dk" / "gates.yaml").read_bytes() == shipped.read_bytes()
+    assert HINT not in result.output
+
+
+def test_upgrade_check_does_not_hint_for_a_gates_yaml_it_will_refresh(project):
+    old = _plant_pristine_old_gates(project)
+    result = runner.invoke(app, ["upgrade", "--check", "-v"])
+    assert result.exit_code == 1, result.output
+    assert HINT not in result.output
+    assert (project / ".dk" / "gates.yaml").read_bytes() == old
+
+
+def test_an_edited_old_gates_yaml_is_kept_and_hinted(project):
+    _plant_pristine_old_gates(project)
+    gates = project / ".dk" / "gates.yaml"
+    gates.write_bytes(gates.read_bytes() + b"# mine\n")
+    mine = gates.read_bytes()
+    result = runner.invoke(app, ["upgrade"])
+    assert gates.read_bytes() == mine
+    assert result.output.count(HINT) == 1
 
 
 # ---------- `.dk/jev.yaml` migration ----------
