@@ -238,7 +238,10 @@ def select_many(
         raise PromptAborted("not interactive")
 
     out = out or console
-    read = read or typer.prompt
+    # `default=""`: with no default, click re-asks on an empty answer before it ever reaches
+    # `parse_selection`, so the "blank for none" the prompt offers could never be given —
+    # interactive init that took every default looped here until EOF.
+    read = read or (lambda label: typer.prompt(label, default="", show_default=False))
 
     out.print(f"\n[bold]{title}[/bold] [dim](installable domain harnesses — pick none, one, or several)[/dim]")
     render_choice_table(choices, out=out)
