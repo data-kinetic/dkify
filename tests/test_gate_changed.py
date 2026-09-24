@@ -96,3 +96,51 @@ def test_the_tool_runs_over_the_changed_python_files(project):
     assert proc.returncode == 0, proc.stderr
     args = log.read_text().splitlines()
     assert sorted(args) == ["src/a.py", "src/b.py"], args
+
+def _fake_tool(project: Path) -> Path:
+    venv = project / ".dk" / ".venv"
+    (venv / "bin").mkdir(parents=True, exist_ok=True)
+    log = project / "call.log"
+    (venv / "bin" / "fake").write_text(
+        "#!/usr/bin/env bash\n" f'printf "%s\\n" "$@" >> {log}\n' "exit 0\n"
+    )
+    (venv / "bin" / "fake").chmod(0o755)
+    return log
+
+
+def test_vendored_code_is_not_handed_to_the_tool(project):
+    """DK-OS-v3 Stage 0. Upstream Python filed byte-identical (with sha256 provenance) under
+    vendor/, third_party/ or .dk/briefs/ must not be linted: the task may not edit it, so a
+    gate over it can never go green. ruff's exclude does not apply to explicit paths and
+    mypy's never does, so the script filters before it execs."""
+    log = _fake_tool(project)
+    for rel in ("vendor/up/routing.py", "third_party/x/y.py", ".dk/briefs/b/validate_contract.py",
+                "src/mine.py"):
+        (project / rel).parent.mkdir(parents=True, exist_ok=True)
+        (project / rel).write_text("x = 1\n")
+    proc = _run(project, tool="fake")
+    assert proc.returncode == 0, proc.stderr
+    assert log.read_text().splitlines() == ["src/mine.py"]
+    assert "excluded" in proc.stdout
+
+
+def test_a_project_excludes_its_own_paths_in_dk_gate_exclude(project):
+    log = _fake_tool(project)
+    (project / ".dk").mkdir(exist_ok=True)
+    (project / ".dk" / "gate-exclude").write_text("# upstream, kept verbatim\npkg/generated/*\n\n")
+    for rel in ("pkg/generated/api.py", "pkg/real.py"):
+        (project / rel).parent.mkdir(parents=True, exist_ok=True)
+        (project / rel).write_text("x = 1\n")
+    proc = _run(project, tool="fake")
+    assert proc.returncode == 0, proc.stderr
+    assert log.read_text().splitlines() == ["pkg/real.py"]
+
+
+def test_only_excluded_files_changed_reports_green_without_running(project):
+    log = _fake_tool(project)
+    (project / "vendor").mkdir()
+    (project / "vendor" / "up.py").write_text("x = 1\n")
+    proc = _run(project, tool="fake")
+    assert proc.returncode == 0, proc.stderr
+    assert not log.exists()
+    assert "excluded" in proc.stdout
