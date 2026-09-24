@@ -435,6 +435,9 @@ def cmd_run(
         # `/dk-stage` parked it on purpose; an explicit id is not a reason to overrule that.
         console.print(f"[red]error:[/red] {_escape_markup(refusal)}")
         raise typer.Exit(2)
+    if not dry_run and (task_id in _reconcile_landed(repo_root, resolved_feature) or task.done):
+        console.print(f"  [green]✓[/green] {task.task_id} already landed; nothing to do.")
+        return
 
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(
@@ -497,7 +500,90 @@ except ImportError:  # dkd without dkify: nothing appends bookkeeping in-process
     _MERGE_LOCK = threading.RLock()
 
 
-def _commit_wave_bookkeeping(repo_root: Path, feature: str, merged: list[str]) -> None:
+def _tasks_md_dirty(repo_root: Path, feature: str) -> bool:
+    """Does tasks.md carry uncommitted changes (possible under `--allow-dirty`)?"""
+    from dkd.git.worktree import _run as _git
+
+    rel = f".dk/specs/{feature}/tasks.md"
+    return bool(_git(["git", "status", "--porcelain", "--", rel], cwd=repo_root).stdout.strip())
+
+
+def _reconcile_landed(repo_root: Path, feature: str) -> list[str]:
+    """Tick rows whose work already landed, before anything is planned.
+
+    A hard crash (SIGKILL, power) between a wave's merge-backs and its bookkeeping
+    commit leaves merged tasks unticked, and the next walk would dispatch them again on
+    top of their own work. For every unticked row whose LATEST ledger run is `done` with
+    a `commit_sha` that is an ancestor of HEAD, the row is ticked in MAIN in one
+    pathspec-only commit. Returns the ticked ids. A dirty tasks.md is left alone, as the
+    serial path refuses to tick one.
+    """
+    try:
+        from dkify import attribution
+        from dkify.ledger import Ledger
+        from dkify.pipeline import gitops
+        from dkify.pipeline.implement import mark_done, pending_tasks
+    except ImportError:
+        return []
+    from dkd.git.worktree import _run as _git
+
+    pending = {tid for tid, _row in pending_tasks(repo_root, feature)}
+    if not pending:
+        return []
+    ledger = Ledger(repo_root)
+    latest: dict[str, dict] = {}
+    for row in ledger.index():  # ordered oldest -> newest
+        tid = str(row.get("task_id") or "")
+        if (row.get("feature") == feature and tid in pending
+                and row.get("kind") in ("task", "worker")):
+            latest[tid] = row
+    landed = []
+    for tid, row in sorted(latest.items()):
+        if row.get("outcome") != "done":
+            continue
+        sha = (ledger.load(row["run_id"]) or {}).get("commit_sha")
+        if sha and _git(["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+                        cwd=repo_root).returncode == 0:
+            landed.append(tid)
+    if not landed:
+        return []
+    if _tasks_md_dirty(repo_root, feature):
+        err_console.print(
+            f"[yellow]warn:[/yellow] {', '.join(landed)} already landed but tasks.md has "
+            "uncommitted changes; not ticking them. Commit or discard tasks.md and re-run.")
+        return []
+    from dkify.graph import build_graph, load_graph, save_graph, staleness
+
+    graph = load_graph(repo_root)
+    fresh = graph is not None and not staleness(repo_root, graph)
+    for tid in landed:
+        mark_done(repo_root, feature, tid)
+    paths = [f".dk/specs/{feature}/tasks.md"]
+    if fresh:
+        # The plan is read from the graph, which a tick makes stale: rebuild it so the
+        # reconciled rows drop out of the waves, and commit it too if it is tracked.
+        written = save_graph(repo_root, build_graph(repo_root))
+        rel = written.relative_to(repo_root).as_posix()
+        if _git(["git", "ls-files", "--error-unmatch", rel], cwd=repo_root).returncode == 0:
+            paths.append(rel)
+    try:
+        gitops.commit(
+            repo_root,
+            f"dkd: {feature} reconcile landed tasks ({', '.join(landed)})\n\n"
+            + attribution.trailer(repo_root),
+            author=attribution.identity(repo_root),
+            paths=paths,
+        )
+    except gitops.GitError as exc:
+        err_console.print(f"[yellow]warn:[/yellow] could not commit reconciled ticks: "
+                          f"{_escape_markup(str(exc))}")
+    console.print(f"  [dim]reconciled already-landed task(s): {', '.join(landed)}[/dim]")
+    return landed
+
+
+def _commit_wave_bookkeeping(
+    repo_root: Path, feature: str, merged: list[str], *, tick: bool = True
+) -> None:
     """Once per wave, AFTER its merge-backs: tick the merged rows and commit them with the
     blockers the wave recorded, in ONE pathspec-only commit in MAIN. Call under
     `_MERGE_LOCK`.
@@ -517,9 +603,17 @@ def _commit_wave_bookkeeping(repo_root: Path, feature: str, merged: list[str]) -
         return
     tasks_md = f".dk/specs/{feature}/tasks.md"
     memory = f".dk/specs/{feature}/memory/blockers.md"
-    for task_id in merged:
-        mark_done(repo_root, feature, task_id)
-    paths = [p for p in (tasks_md, memory) if (repo_root / p).exists()]
+    if tick:
+        for task_id in merged:
+            mark_done(repo_root, feature, task_id)
+    elif merged:
+        # tasks.md was dirty when the wave began: the serial path refuses to tick into a
+        # user-edited tasks.md, and so does this. The next walk's reconciliation ticks
+        # these once tasks.md is committed or discarded.
+        err_console.print(
+            f"[yellow]warn:[/yellow] tasks.md had uncommitted changes; not ticking "
+            f"{', '.join(merged)}. Their work is merged; re-run after committing tasks.md.")
+    paths = [p for p in ((tasks_md,) if tick else ()) + (memory,) if (repo_root / p).exists()]
     if not paths:
         return
     what = ", ".join(merged) if merged else "no merges"
@@ -560,6 +654,10 @@ def _walk_feature(
             f"{config.policy.max_parallel}; capping at {capped}"
         )
     from dkify.pipeline.swarm import plan_waves as graph_waves
+    if not dry_run:
+        # Already-landed work (a crash between merge-back and bookkeeping) is ticked
+        # BEFORE the graph is asked for waves, so it is never dispatched again.
+        _reconcile_landed(repo_root, feature)
     by_id = {t.task_id: t for t in tasks}
     try:
         planned = graph_waves(repo_root, feature=feature, max_workers=capped)
@@ -699,6 +797,7 @@ def _run_wave_parallel(
                       f"({_escape_markup(wt.branch)})[/dim]")
 
     merged: list[str] = []  # appended under _MERGE_LOCK
+    tick = not _tasks_md_dirty(repo_root, feature)
 
     def _per_task(task: Task) -> ExecuteResult:
         run_id = make_run_id(task.task_id, "wt")  # placeholder; executor makes its own
@@ -766,23 +865,28 @@ def _run_wave_parallel(
         GateConfigError = ()  # type: ignore[assignment]  # matches nothing; see above
 
     results: list[ExecuteResult] = []
-    with ThreadPoolExecutor(max_workers=len(wave.tasks)) as ex:
-        futs = {ex.submit(_per_task, t): t for t in wave.tasks}
-        for fut in as_completed(futs):
-            try:
-                res = fut.result()
-            except GateConfigError as exc:
-                console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
-                raise typer.Exit(2) from exc
-            sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
-            console.print(
-                f"  {sigil} {res.run.task_id} {res.outcome} (worktree)  "
-                f"{res.commit_sha or ''}"
-            )
-            results.append(res)
-    with _MERGE_LOCK:
-        # After every merge-back of the wave, before the next wave: one commit.
-        _commit_wave_bookkeeping(repo_root, feature, merged)
+    try:
+        with ThreadPoolExecutor(max_workers=len(wave.tasks)) as ex:
+            futs = {ex.submit(_per_task, t): t for t in wave.tasks}
+            for fut in as_completed(futs):
+                try:
+                    res = fut.result()
+                except GateConfigError as exc:
+                    console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+                    raise typer.Exit(2) from exc
+                sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
+                console.print(
+                    f"  {sigil} {res.run.task_id} {res.outcome} (worktree)  "
+                    f"{res.commit_sha or ''}"
+                )
+                results.append(res)
+    finally:
+        # ALWAYS, for whatever merged: after every merge-back of the wave and before the
+        # next wave — including when a task raised, a GateConfigError became Exit(2), or
+        # Ctrl-C arrived (the pool's exit waits for running tasks first). A hard crash is
+        # covered by `_reconcile_landed` at the start of the next walk.
+        with _MERGE_LOCK:
+            _commit_wave_bookkeeping(repo_root, feature, merged, tick=tick)
     return results
 
 

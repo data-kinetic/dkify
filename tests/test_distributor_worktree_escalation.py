@@ -747,7 +747,7 @@ PAR_ROWS = [
 ]
 
 
-def _parallel_wave(tmp_path, monkeypatch, *, reject=("T003",), before=None):
+def _parallel_wave(tmp_path, monkeypatch, *, reject=("T003",), before=None, ctx=None):
     """A `--parallel 3` wave over ADJACENT rows, real git worktrees, scripted models."""
     from dkd.agent.loop import LoopResult
     from dkd.agent.scheduler import Wave
@@ -782,6 +782,8 @@ def _parallel_wave(tmp_path, monkeypatch, *, reject=("T003",), before=None):
 
     monkeypatch.setattr(adapter, "run_loop", loop)
     monkeypatch.setattr(adapter, "review", review)
+    if ctx is not None:
+        ctx.update(cfg=cfg, tasks=tasks)
     results = _run_wave_parallel(
         Wave(phase_label="P", tasks=tuple(tasks), parallel=True), repo_root=tmp_path,
         config=cfg, feature=FEATURE, runs_dir=tmp_path / ".dk/telemetry/runs",
@@ -840,7 +842,7 @@ def test_in_place_the_retry_prompt_names_files_the_reset_left_alone(tmp_path, mo
     _esc, prompts = _serial_escalation(tmp_path, monkeypatch, first_attempt=before)
     retry = prompts[1]
     assert "NOT reverted" in retry
-    assert "notes.txt" in retry.split("NOT reverted", 1)[1].split("\n", 2)[0] + retry
+    assert "`notes.txt`" in retry.split("NOT reverted", 1)[1].split("\n", 1)[0]
     assert "edited by the attempt" not in retry
 
 
@@ -897,3 +899,75 @@ def test_numeric_and_path_env_values_are_still_skipped(tmp_path, monkeypatch):
     text = f"123456789 /opt/secrets/dir ~/private/thing ./relative/thing {tmp_path / 'keys'}"
     for fn in (redact, dkd_redact):
         assert fn(text) == text
+
+
+def test_a_task_that_raises_does_not_lose_the_waves_ticks(tmp_path, monkeypatch):
+    """N2: a task raising (or Exit(2), or Ctrl-C) must not skip the bookkeeping for
+    tasks the wave already merged."""
+    import threading
+
+    import dkd.escalation as escalation
+
+    real = escalation.run_with_escalation
+    merged_both = threading.Event()
+    calls = []
+
+    def flaky(*, task, **kwargs):
+        if task.task_id == "T003":
+            merged_both.wait(timeout=60)
+            raise RuntimeError("T003 exploded")
+        out = real(task=task, **kwargs)
+        calls.append(task.task_id)
+        if len(calls) == 2:
+            merged_both.set()
+        return out
+
+    monkeypatch.setattr(escalation, "run_with_escalation", flaky)
+    with pytest.raises(RuntimeError, match="T003 exploded"):
+        _parallel_wave(tmp_path, monkeypatch, reject=())
+    committed = _git(tmp_path, "show", f"HEAD:.dk/specs/{FEATURE}/tasks.md")
+    assert "- [x] T001" in committed and "- [x] T002" in committed
+    assert "- [ ] T003" in committed
+
+
+def test_a_crash_before_bookkeeping_is_reconciled_by_the_next_walk(tmp_path, monkeypatch):
+    """N2: a hard crash between merge-back and the bookkeeping commit leaves merged tasks
+    unticked; the next walk ticks them and dispatches nothing."""
+    from dkd.budget import Budget
+    from dkd.cli import _walk_feature
+    from dkify.graph import build_graph, save_graph
+    import dkd.cli as cli
+    import dkd.pipeline_adapter as adapter
+
+    ctx = {}
+    with monkeypatch.context() as m:
+        m.setattr(cli, "_commit_wave_bookkeeping", lambda *a, **k: None)  # the "crash"
+        by_task, _base = _parallel_wave(tmp_path, monkeypatch, reject=(), ctx=ctx)
+    assert all(r.outcome == "done" for r in by_task.values())
+    assert "- [x]" not in (tmp_path / ".dk/specs" / FEATURE / "tasks.md").read_text()
+    save_graph(tmp_path, build_graph(tmp_path))
+
+    dispatched = []
+    monkeypatch.setattr(adapter, "run_loop", lambda **kw: dispatched.append(kw) or 1 / 0)
+    _walk_feature(repo_root=tmp_path, config=ctx["cfg"], feature=FEATURE, tasks=ctx["tasks"],
+                  parallel=3, allow_self_review=False, no_commit=False, dry_run=False,
+                  budget=Budget(None, {}))
+    assert dispatched == []
+    committed = _git(tmp_path, "show", f"HEAD:.dk/specs/{FEATURE}/tasks.md")
+    assert all(f"- [x] {t}" in committed for t in ("T001", "T002", "T003"))
+
+
+def test_a_dirty_tasks_md_is_not_ticked_but_blockers_still_commit(tmp_path, monkeypatch):
+    """N3: under --allow-dirty, a user-edited tasks.md is left alone, as the serial path
+    does; blockers.md is pipeline-owned and still lands."""
+    def dirty(root):
+        path = root / ".dk/specs" / FEATURE / "tasks.md"
+        path.write_text(path.read_text() + "<!-- the user's note -->\n")
+
+    by_task, _base = _parallel_wave(tmp_path, monkeypatch, before=dirty)
+    assert by_task["T001"].outcome == "done"
+    tasks_md = (tmp_path / ".dk/specs" / FEATURE / "tasks.md").read_text()
+    assert "<!-- the user's note -->" in tasks_md and "- [x]" not in tasks_md
+    assert "- [x]" not in _git(tmp_path, "show", f"HEAD:.dk/specs/{FEATURE}/tasks.md")
+    assert BLOCKER in _git(tmp_path, "show", f"HEAD:.dk/specs/{FEATURE}/memory/blockers.md")
+    assert _git(tmp_path, "status", "--porcelain").strip() == f"M .dk/specs/{FEATURE}/tasks.md"
