@@ -76,8 +76,12 @@ jobs:
           pip install -e ".[dev]"
           pip install -e "templates/scaffold-distributor[dev]"
       - name: Test
-        run: pytest tests/ -q
+        # -n auto: ubuntu-latest gives 4 vCPUs; pytest-xdist splits the ~3.5k tests across
+        # them. -p no:cacheprovider avoids workers racing on the shared .pytest_cache dir.
+        run: pytest tests/ -q -n auto -p no:cacheprovider
       - name: Vendored distributor regression suite
+        # ~1 minute single-process already; not worth the collection/worker-startup
+        # overhead of xdist for a suite this small.
         run: pytest templates/scaffold-distributor/tests -q
       # The tag gate, on THIS tree. The runtime job below proves the gate can fail on a
       # scaffolded project; this step is dkify keeping its own NOLOG, which it ships to
