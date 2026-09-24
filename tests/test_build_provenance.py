@@ -134,8 +134,14 @@ def test_pr_image_gate_cannot_publish_and_main_publishes_only_the_scanned_image(
     assert scan["with"]["severity"] == "CRITICAL" and scan["with"]["exit-code"] == "1"
     assert not any("docker/login-action" in step.get("uses", "") for step in build["steps"])
     publish = workflow["jobs"]["publish"]
-    assert publish["needs"] == "build"
-    assert publish["if"] == "github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))"
+    main_only = "github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))"
+    # A published image must also pass the full suite against the installed wheel (the
+    # install.sh path); that job runs on main and release tags only, never on a PR.
+    assert publish["needs"] == ["build", "wheel"]
+    assert publish["if"] == main_only
+    wheel = workflow["jobs"]["wheel"]
+    assert wheel["if"] == main_only
+    assert wheel["steps"][-1]["run"].strip() == "pytest tests/ -q"
     assert workflow["on"]["push"]["tags"] == ["v*"]
     assert not any("build-push-action" in step.get("uses", "") for step in publish["steps"])
     assert 'docker push "$IMAGE:$SOURCE_SHA"' in publish["steps"][-1]["run"]
