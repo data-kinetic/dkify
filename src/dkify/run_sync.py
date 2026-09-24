@@ -16,7 +16,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 import rfc8785
 
-from dkify.commands import legacy_name
+from dkify.commands import canonical_name, legacy_name
 from dkify.ledger.schema import Run, RunKind
 
 SCHEMA = "dk.run.sync.v1"
@@ -45,15 +45,27 @@ def _nullable(kind: str, **kwargs: Any) -> dict:
     return {"type": [kind, "null"], **kwargs}
 
 
-def run_projection_schema() -> dict:
+#: The two wire versions this module can produce. v1 is the frozen contract older
+#: clients still send; v2 is the canonical one, differing ONLY in the spelling of
+#: `command` and the value of `schema`. Carbon accepts both (carbon-monorepo#222),
+#: so there is no flag day — which is the point of keeping v1 producible.
+_WIRE = {
+    1: {"run": "dk.run.v1", "sync": "dk.run.sync.v1",
+        "command": r"^dk\.[a-z][a-z0-9._-]*$"},
+    2: {"run": "dk.run.v2", "sync": "dk.run.sync.v2",
+        "command": r"^dk-[a-z][a-z0-9-]*$"},
+}
+
+
+def run_projection_schema(version: int = 1) -> dict:
     strings = ("parent_run_id", "repository_id", "feature", "task_id", "workspace_id",
                "agent_session_id", "source_revision", "agent", "model_alias", "model_id",
                "result_channel", "commit_sha")
     props = {name: _nullable("string") for name in strings}
     props.update({
-        "schema": {"const": "dk.run.v1"},
+        "schema": {"const": _WIRE[version]["run"]},
         "run_id": {"type": "string", "minLength": 1, "maxLength": 200},
-        "command": {"type": "string", "pattern": r"^dk\.[a-z][a-z0-9._-]*$"},
+        "command": {"type": "string", "pattern": _WIRE[version]["command"]},
         "kind": {"enum": list(get_args(RunKind))},
         "outcome": {"enum": list(WIRE_OUTCOMES)},
         "dry_run": {"type": "boolean"},
@@ -84,16 +96,16 @@ def run_projection_schema() -> dict:
                          "revision", "attempt", "files_touched_count", "gates"]}
 
 
-def sync_schema() -> dict:
+def sync_schema(version: int = 1) -> dict:
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "https://schemas.datakinetic.com/dkify/dk.run.sync.v1.json",
+        "$id": f"https://schemas.datakinetic.com/dkify/{_WIRE[version]['sync']}.json",
         "type": "object", "additionalProperties": False,
         "required": ["schema", "mutation_id", "content_hash", "run"],
-        "properties": {"schema": {"const": SCHEMA},
+        "properties": {"schema": {"const": _WIRE[version]["sync"]},
                        "mutation_id": {"type": "string", "format": "uuid"},
                        "content_hash": {"type": "string", "pattern": HASH_PATTERN},
-                       "run": run_projection_schema()},
+                       "run": run_projection_schema(version)},
     }
 
 
@@ -146,17 +158,29 @@ def _validate(value: Any, schema: dict, path: str = "run") -> list[str]:
     return errors
 
 
-def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = None) -> dict:
+def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = None,
+                     version: int = 1) -> dict:
+    """The scrubbed projection of a ledger run, built FOR the version it will be
+    validated against.
+
+    `version` exists because the alternative was worse. `execution/worker.py` used to
+    build a v1 projection — dotting the command on the way — let `_validate` check it
+    against the v1 schema, and only then overwrite `schema` and re-dash `command`. The
+    command made a round trip, and the object that actually went out was never validated
+    against anything, because `dk.run.v2` was referenced by two schemas and defined by
+    none. See issue #181.
+    """
     data = run.to_dict() if isinstance(run, Run) else dict(run)
-    properties = run_projection_schema()["properties"]
+    properties = run_projection_schema(version)["properties"]
     result = {key: data[key] for key in properties if key in data}
-    # The five certified wire contracts remain dotted in 2.4. Internal/generated
-    # command surfaces are hyphenated and are translated only at this boundary.
+    # v1 is dotted on the wire; internal/generated command surfaces are hyphenated, and
+    # the translation belongs at this boundary and nowhere else. v2 IS the canonical
+    # spelling, so it needs no translation — which is the whole point of v2.
     if "command" in result:
-        result["command"] = legacy_name(result["command"])
+        result["command"] = legacy_name(result["command"]) if version == 1 else canonical_name(result["command"])
     if result.get("outcome") == "done_with_findings":
         result["outcome"] = "done"
-    result.update(schema="dk.run.v1", dry_run=data.get("dry_run", False),
+    result.update(schema=_WIRE[version]["run"], dry_run=data.get("dry_run", False),
                   revision=data.get("revision", 1), attempt=data.get("attempt", 1),
                   files_touched_count=len(data.get("files_touched") or []))
     result["gates"] = [{"name": g["name"], "command": g["command"],
@@ -164,18 +188,19 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
                         "passed": g["exit_code"] == 0} for g in data.get("gates", [])]
     if remote_hash is not None:
         result["remote_hash"] = remote_hash
-    errors = _validate(result, run_projection_schema())
+    errors = _validate(result, run_projection_schema(version))
     if errors:
         raise ValueError("; ".join(errors))
     canonical_bytes(result)  # reject non-finite/unsafe values before any queue write
     return result
 
 
-def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None) -> dict:
+def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None,
+             version: int = 1) -> dict:
     digest = content_hash(run)
-    result = {"schema": SCHEMA, "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + digest)),
+    result = {"schema": _WIRE[version]["sync"], "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + digest)),
               "content_hash": digest, "run": run}
-    errors = _validate(result, sync_schema(), "envelope")
+    errors = _validate(result, sync_schema(version), "envelope")
     if errors:
         raise ValueError("; ".join(errors))
     return result
