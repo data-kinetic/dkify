@@ -155,6 +155,7 @@
         "cancelled",
         "conflict",
         "deferred",
+        "dependency_unmet",
         "discarded",
         "done",
         "done_with_findings",
