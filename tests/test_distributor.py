@@ -1770,3 +1770,49 @@ def _run_under_pty(tmp_path: Path, *, mode: str, stdin: str, how: str) -> int:
 ])
 def test_one_sigint_reaches_the_child_under_a_real_pty(tmp_path, mode, stdin, how):
     assert _run_under_pty(tmp_path, mode=mode, stdin=stdin, how=how) == 1
+
+
+# --- #300: a vendored dkd older than the engine is named before the run ----------------------
+
+
+def _vendor_current_dkd(root: Path) -> Path:
+    import shutil
+
+    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
+
+    src = _find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src"
+    dst = root / ".dk" / "distributor" / "src"
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    return dst
+
+
+def test_a_current_vendored_dkd_is_not_reported_stale(tmp_path):
+    _vendor_current_dkd(tmp_path)
+    assert dist.vendored_dkd_is_stale(tmp_path) is False
+
+
+def test_a_vendored_dkd_that_differs_from_the_engines_is_reported_stale(tmp_path):
+    dst = _vendor_current_dkd(tmp_path)
+    (dst / "dkd" / "tasks.py").write_text("# an older parser\n")
+    assert dist.vendored_dkd_is_stale(tmp_path) is True
+
+
+def test_no_vendored_dkd_is_not_reported_stale(tmp_path):
+    assert dist.vendored_dkd_is_stale(tmp_path) is False
+
+
+def test_distributor_run_names_a_stale_vendored_dkd_before_running(tmp_path, monkeypatch):
+    """#300. A newer engine plans rows an older vendored dkd cannot read; the run now says
+    so, and how to fix it, before handing off — it still runs (local edits are allowed)."""
+    dst = _vendor_current_dkd(tmp_path)
+    (dst / "dkd" / "tasks.py").write_text("# an older parser\n")
+    monkeypatch.chdir(tmp_path)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(dist, "_passthrough", lambda args, **kw: calls.append(args) or 0)
+    monkeypatch.setattr(dist, "_project_root", lambda: tmp_path, raising=False)
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-x", "--dry-run"])
+
+    assert calls, result.output
+    flat = " ".join(result.output.split())
+    assert "dkify upgrade" in flat and "vendored" in flat

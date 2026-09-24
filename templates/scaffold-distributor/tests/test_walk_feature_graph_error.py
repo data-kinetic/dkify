@@ -114,3 +114,33 @@ def test_walk_feature_on_an_undecodable_tasks_md_reports_a_stale_graph(
     out = capsys.readouterr().out
     assert "Traceback" not in out
     assert "stale" in out
+
+
+def test_a_planned_id_this_parser_does_not_know_is_a_version_skew_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: DistributorConfig,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """#300. A newer dkify engine's `plan_waves` can plan rows an older vendored dkd's
+    parser never produced (⏳ rows, indented rows). Indexing `by_id` with one raised a raw
+    KeyError; it is now one line naming the skew and the fix."""
+    monkeypatch.setattr("dkify.pipeline.swarm.plan_waves",
+                        lambda *a, **k: [["T001"], ["T002"]])
+
+    with pytest.raises(typer.Exit) as exc_info:
+        cli._walk_feature(
+            repo_root=tmp_path,
+            config=config,
+            feature="x",
+            tasks=[_task("T001")],
+            parallel=1,
+            allow_self_review=False,
+            no_commit=False,
+            dry_run=True,
+        )
+
+    assert exc_info.value.exit_code == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Traceback" not in out and "KeyError" not in out
+    assert "T002" in out and "dkify upgrade" in out
