@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -38,6 +39,11 @@ from dkify.pipeline import gitops
 #: a prior pipeline phase wrote and did not commit (specs, graph, memory, plans, bugs); a
 #: blanket `git clean -fd` deleted them in the feature-002 rollout (SEV-1). `rollback_scoped`
 #: keeps anything under these prefixes.
+#:
+#: THE one definition of "pipeline-owned" — `is_pipeline_path` below is its predicate, and
+#: every consumer asks it: the empty-done check (G3), the deferred-work commit (G1), the
+#: pre-existing-work conflict check, dkd's between-attempt reset and its preservation
+#: commit. It covers `.dk/specs/*/memory/blockers.md`, `.dk/telemetry/` and `.dk/runs/`.
 PIPELINE_PATHS = {
     ".dk/runs/",
     ".dk/telemetry/",
@@ -222,7 +228,20 @@ _DOCS_RE = re.compile(r"\[docs\]")
 _BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")
 
 
+#: Serialises every write to pipeline bookkeeping in one process. Parallel dkd tasks all
+#: append to the MAIN tree's blockers.md; unserialised, two threads read the same "next
+#: number" and wrote duplicate `B###` ids. dkd's merge-back lock IS this lock, so a
+#: blockers commit and a blockers append never interleave either. Re-entrant.
+BOOKKEEPING_LOCK = threading.RLock()
+
+
 def record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
+    """See `_record_blockers`; serialised under `BOOKKEEPING_LOCK`."""
+    with BOOKKEEPING_LOCK:
+        return _record_blockers(project_root, feature, blockers)
+
+
+def _record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
     """Persist blockers to `memory/blockers.md`, idempotent by identifier. Returns added.
 
     G2. The agent's notes are the only copy of a blocker (T006 wrote "recorded as B001"
@@ -262,6 +281,42 @@ def record_blockers(project_root: Path, feature: str, blockers: list[str]) -> in
     with path.open("a", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return len(lines)
+
+
+#: Requirement / success-criterion / story ids a task row may cite, e.g. `FR-002`, `SC-3`,
+#: `US1`. Only rows that cite one get spec lines; a spec is never searched by prose.
+_REQ_ID_RE = re.compile(r"\b(?:FR|NFR|SC|AC|US)-?\d+\b")
+
+#: The acceptance block stays small: it is context for a judge, not a second spec.
+ACCEPTANCE_MAX_LINES = 20
+ACCEPTANCE_MAX_CHARS = 4_000
+
+
+def acceptance_text(project_root: Path, feature: str, task_id: str, description: str) -> str:
+    """The acceptance criteria a reviewer judges against.
+
+    The task row, in full, and the feature; plus every `spec.md` line that names an id the
+    row cites (`FR-002`, `SC-3`, …) — cheap, exact, and never a guess. A row that cites
+    nothing gets the row and the feature alone. Capped, so a huge spec cannot crowd out the
+    diff.
+    """
+    parts = [f"Feature: {feature}", f"Task row ({task_id}): {description.strip()}"]
+    ids = sorted(set(_REQ_ID_RE.findall(description or "")))
+    spec = Path(project_root) / ".dk" / "specs" / feature / "spec.md"
+    if ids and spec.is_file():
+        try:
+            lines = spec.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        pattern = re.compile(r"\b(?:" + "|".join(re.escape(i) for i in ids) + r")\b")
+        matched = [line.strip() for line in lines if pattern.search(line)]
+        if matched:
+            parts.append("Matching spec.md lines:")
+            parts.extend(matched[:ACCEPTANCE_MAX_LINES])
+    text = "\n".join(parts)
+    if len(text) > ACCEPTANCE_MAX_CHARS:
+        text = text[:ACCEPTANCE_MAX_CHARS] + "\n[acceptance text truncated]"
+    return text
 
 
 #: Outcomes that mean a task has LANDED — the ledger's answer to "did this task finish",
@@ -379,6 +434,7 @@ def implement_task(
     review_config=None,
     pre_state: dict | None = None,
     review_invoke: Callable | None = None,
+    tick: bool = True,
 ) -> TaskOutcome:
     """One task, gated.
 
@@ -389,6 +445,11 @@ def implement_task(
     `review_invoke` runs the independent reviewer and defaults to `invoke`. Interactive
     mode must not share its task invoker with the reviewer: that invoker reports work
     already in the tree and runs nothing, so a review through it is no review.
+
+    `tick=False` leaves tasks.md alone on success: the caller ticks the row in the MAIN
+    tree after merging. dkd's parallel waves need this — every task in a wave branches
+    from the same tip, so adjacent ticks inside the task commits conflict under any merge
+    or rebase.
     """
     from dkify.graph.build import declared_paths, task_intent
     from dkify.runtime.invoke import apply_run_context, run_headless
@@ -420,11 +481,47 @@ def implement_task(
         pre_sha = pre_state.get("pre_sha")
         pre_untracked = set(pre_state.get("pre_untracked") or [])
         pre_tracked = {k: tuple(v) for k, v in (pre_state.get("pre_tracked") or {}).items()}
+        pre_content = dict(pre_state.get("pre_content") or {})
     else:
         pre_sha = gitops.head_sha(root)
         pre_untracked = gitops.untracked_files(root)
         pre_tracked = gitops.dirty_tracked_snapshot(root)
+        pre_content = gitops.content_fingerprints(
+            root, (rel for rel in pre_untracked if not is_pipeline_path(rel)))
     excluded = pre_untracked | set(pre_tracked)
+    # Pipeline bookkeeping (blockers.md) goes to the MAIN tree, never the task worktree:
+    # written into the worktree it was reverted as noise by the next attempt and then
+    # tripped the pre-existing-work conflict check (DK-OS-v3).
+    bookkeeping_root = Path(gate_root) if gate_root is not None else root
+    # A task in its OWN worktree: nothing untracked in it belongs to the user.
+    isolated = gate_root is not None and Path(gate_root).resolve() != root.resolve()
+    declared_outputs = declared_paths(description or "")
+
+    def edited_preexisting() -> list[str]:
+        """Pre-existing untracked files whose CONTENT changed (still present)."""
+        return [rel for rel in gitops.content_changed(root, pre_content) if (root / rel).exists()]
+
+    def counts_as_task_work(rel: str) -> bool:
+        """In a task's own worktree, every such edit is the task's. In place (serial,
+        interactive) the user may be editing their own untracked file — an autosave must
+        not satisfy G3 or be swept into the task's commit (#55 defect 2) — so only a path
+        the task row DECLARES counts."""
+        return isolated or any(_declared_satisfied(p, [rel]) for p in declared_outputs)
+
+    def uncounted_edits() -> list[str]:
+        return [rel for rel in edited_preexisting() if not counts_as_task_work(rel)]
+
+    def task_changes() -> list[str]:
+        """What this task changed: git's view minus the pre-existing sets, PLUS any
+        pre-existing untracked file whose CONTENT changed and that counts as the task's
+        work (`counts_as_task_work`). Content-based, because git's diff cannot see an edit
+        to a file that was already untracked at the start — the escalated retry that fixed
+        the previous attempt's untracked test was rejected as "no changes outside pipeline
+        files ([])". A pre-existing file that disappeared is not listed: an untracked
+        deletion has nothing to commit."""
+        edited = [rel for rel in edited_preexisting() if counts_as_task_work(rel)]
+        base = [r for r in gitops.changed_files(root, pre_sha) if r not in excluded]
+        return sorted(set(base) | set(edited))
     limits = rollback_limits(root)
     keep_paths = PIPELINE_PATHS | limits["protected_paths"]
 
@@ -534,7 +631,9 @@ def implement_task(
     run.feature = feature
 
     def conflict_outcome(extra: list[str] | None = None) -> TaskOutcome | None:
-        conflicts = sorted(set(gitops.dirty_tracked_conflicts(root, pre_tracked)) | set(extra or []))
+        # Pipeline-owned paths are not user work, so a change to one is never a conflict.
+        conflicts = sorted(set(gitops.dirty_tracked_conflicts(
+            root, pre_tracked, ignore=is_pipeline_path)) | set(extra or []))
         if not conflicts:
             return None
         run.outcome = "failed"
@@ -545,12 +644,11 @@ def implement_task(
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
 
     task_path = f".dk/specs/{feature}/tasks.md"
-    blocker_path = f".dk/specs/{feature}/memory/blockers.md"
+    # blockers.md is not guarded here: its append is idempotent and lands in
+    # `bookkeeping_root`, so a dirty copy in this tree is never written over.
     pipeline_writes = []
     if run.outcome in ("done", "blocked", "deferred", "gate_unavailable", "reviewer_unavailable"):
         pipeline_writes.append(task_path)
-    if getattr(run, "blockers", None):
-        pipeline_writes.append(blocker_path)
     conflict = conflict_outcome([path for path in pipeline_writes if path in pre_tracked])
     if conflict:
         return conflict
@@ -562,7 +660,7 @@ def implement_task(
     # `blockers.md` lives under a PIPELINE_PATHS prefix, so no scoped rollback erases it.
     reported_blockers = list(getattr(run, "blockers", []) or [])
     if reported_blockers:
-        record_blockers(root, feature, reported_blockers)
+        record_blockers(bookkeeping_root, feature, reported_blockers)
 
     if run.outcome in ("gate_unavailable", "reviewer_unavailable"):
         mark_pending(root, feature, task_id)
@@ -586,7 +684,7 @@ def implement_task(
         # Gates are meaningless against an open external blocker, and a tick would tell
         # the ledger the whole task landed. The commit carries the run id so the deferred
         # record and the preserved work stay linked. No real diff → no commit (FR-002).
-        real = real_diff(root, pre_sha, excluded)
+        real = [rel for rel in task_changes() if not is_pipeline_path(rel)]
         sha = None
         if real:
             subject = (description or f"complete {task_id}")
@@ -635,7 +733,7 @@ def implement_task(
     intent = task_intent(description or "")
     # #55 defect 2: `touched` must exclude files that were already untracked before the
     # run, or a single stray file in the tree makes `real` non-empty and G3 can never fire.
-    touched = [r for r in gitops.changed_files(root, pre_sha) if r not in excluded]
+    touched = task_changes()
     real = [rel for rel in touched if not is_pipeline_path(rel)]
     declared = declared_paths(description or "") if not is_docs else []
     missing = [p for p in declared if not _declared_satisfied(p, touched)] if intent == "change" else []
@@ -658,6 +756,10 @@ def implement_task(
             if intent == "change" and not real
             else f"rejected: declared output(s) not touched: {', '.join(missing)}"
         )
+        ignored = uncounted_edits()
+        if ignored:
+            reason += ("; pre-existing untracked file(s) changed but not counted as this "
+                       "task's work (undeclared, outside a task worktree): " + ", ".join(ignored))
         run.outcome = "rejected"
         run.error = reason + "; work retained for `dkify implement recover`"
         ledger.save(run, export=finalize_export)
@@ -711,7 +813,9 @@ def implement_task(
         reviewed = review_task(root, review_config, feature=feature, task_id=task_id,
                                description=description, pre_sha=pre_sha, files=touched,
                                parent_run_id=run.run_id, invoke=review_invoke,
-                               budget_usd=budget_usd)
+                               budget_usd=budget_usd, gates=results,
+                               acceptance=acceptance_text(bookkeeping_root, feature,
+                                                          task_id, description))
         run.result = {**(run.result or {}), "reviewer": {
             "run_id": reviewed.run_id, "agent": reviewed.agent,
             "outcome": reviewed.status, "verdict": reviewed.verdict,
@@ -728,10 +832,7 @@ def implement_task(
             mark_pending(root, feature, task_id)
             if reviewed.status == "reviewer_rejected":
                 blockers = (reviewed.verdict or {}).get("blockers") or [reviewed.detail]
-                conflict = conflict_outcome([blocker_path] if blocker_path in pre_tracked else [])
-                if conflict:
-                    return conflict
-                record_blockers(root, feature, blockers)
+                record_blockers(bookkeeping_root, feature, blockers)
                 run.blockers.extend(blockers)
                 run.error += "; rejected work retained for `dkify implement recover`"
             ledger.save(run, export=finalize_export)
@@ -742,10 +843,11 @@ def implement_task(
     # N+1's `git add .`, the last task's tick was never committed (dirty tree),
     # and a rollback of N un-ticked N-1 (issue #37).
     task_path = f".dk/specs/{feature}/tasks.md"
-    conflict = conflict_outcome([task_path] if task_path in pre_tracked else [])
+    conflict = conflict_outcome([task_path] if task_path in pre_tracked and tick else [])
     if conflict:
         return conflict
-    mark_done(root, feature, task_id)
+    if tick:
+        mark_done(root, feature, task_id)
     sha = None
     if commit_on_green:
         subject = description or f"complete {task_id}"
@@ -755,7 +857,7 @@ def implement_task(
                 root,
                 f"{task_id}: {subject}\n\nRun-Id: {run.run_id}\n",
                 author=attribution.identity(root),
-                paths=[r for r in gitops.changed_files(root, pre_sha) if r not in excluded],
+                paths=task_changes(),
             )
         except gitops.GitError as exc:
             # #57.5: the ORDER was mark_done → commit → ledger.save, so a GitError from
@@ -771,9 +873,10 @@ def implement_task(
             return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
     run.commit_sha = sha
     # `tasks.md` now legitimately appears in files_touched (its tick is in this commit).
-    run.files_touched = [
-        r for r in gitops.changed_files(root, pre_sha) if r not in excluded
-    ] or run.files_touched
+    run.files_touched = task_changes() or run.files_touched
+    ignored = uncounted_edits()
+    if ignored:
+        run.result = {**(run.result or {}), "uncounted_preexisting_edits": ignored}
     ledger.save(run, export=finalize_export)
 
     return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)
@@ -946,13 +1049,11 @@ def implement_feature(
                         child = worker_ledger.load(child_row["run_id"])
                         if child and child.get("parent_run_id") == outcome.run_id:
                             upsert_payload(root, child, source="implement-worktree-child")
-                    # Memory crosses the isolation boundary only after the harness has
-                    # classified the verdict. Rejected/no-result workers cannot dirty
-                    # the target branch merely by writing during their attempt.
-                    worker_blockers = list(worker.get("blockers") or [])
-                    if worker_blockers and outcome.status != "done":
-                        record_blockers(root, feature, worker_blockers)
-                        memory_path = f".dk/specs/{feature}/memory/blockers.md"
+                    # `implement_task` (gate_root=root) wrote the worker's blockers to
+                    # THIS tree's blockers.md, never the worktree's; the harness commits
+                    # them here. Recording them again would duplicate every id-less note.
+                    memory_path = f".dk/specs/{feature}/memory/blockers.md"
+                    if worker.get("blockers") and (root / memory_path).exists():
                         gitops.commit(
                             root,
                             f"dkify: record {feature}/{task_id} {outcome.status}\n\n"

@@ -10,6 +10,16 @@ from dkd.telemetry.schema import PriorAttemptSummary
 
 SENTINEL = "<<DKD_COMPLETE>>"
 
+#: Kept word-for-word with `dkify.pipeline.reviewer.GREEN_GATES_NIT_RULE` (the prompt the
+#: live dkd judge receives); duplicated because dkd must import without dkify.
+GREEN_GATES_NIT_RULE = (
+    "When every gate is green, inability to verify something from the diff alone is a "
+    "nit, not a blocker; block only on concrete defects you can point to."
+)
+
+#: Each prior attempt's diff is capped: context for the next model, not a transcript.
+PRIOR_DIFF_MAX_CHARS = 8_000
+
 
 def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
     """Render the 'What went wrong on prior attempts' section. Empty string
@@ -31,6 +41,40 @@ def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
             lines.append(f"Top tool-error pattern: `{p.top_error_pattern}`")
         else:
             lines.append("(no specific blockers; reviewer simply rejected)")
+        diff = getattr(p, "diff", None)
+        if diff:
+            if len(diff) > PRIOR_DIFF_MAX_CHARS:
+                diff = diff[:PRIOR_DIFF_MAX_CHARS] + "\n[diff truncated]"
+            reset = getattr(p, "tree_reset", None)
+            ref = getattr(p, "snapshot_ref", None)
+            kept = tuple(getattr(p, "unreverted", ()) or ())
+            if reset is True and kept:
+                lines.append(
+                    "Diff that attempt produced. It has been discarded EXCEPT in these files, "
+                    "which existed before the task and were NOT reverted (they still hold "
+                    "whatever the attempt did to them): " + ", ".join(f"`{k}`" for k in kept)
+                    + ". Everything else is back at the task's starting state"
+                    + (f" (a copy is kept at `{ref}`)" if ref else "") + ":"
+                )
+            elif reset is True:
+                lines.append(
+                    "Diff that attempt produced. It has been DISCARDED: the tree is back at "
+                    "the task's starting state, so re-create what was right and fix what the "
+                    "blockers name" + (f" (a copy is kept at `{ref}`)" if ref else "") + ":"
+                )
+            elif reset is False:
+                note = getattr(p, "reset_note", None)
+                lines.append(
+                    "Diff that attempt produced. The tree was NOT reset"
+                    + (f" ({note})" if note else "")
+                    + ": these changes are STILL in the working tree, so build on or correct "
+                    "them rather than re-creating them:"
+                )
+            else:
+                lines.append("Diff that attempt produced:")
+            lines.append("```diff")
+            lines.append(diff.rstrip("\n"))
+            lines.append("```")
         lines.append("")
     lines.append(
         "Address these issues directly. If a prior attempt was stuck on a tool, "
@@ -127,7 +171,7 @@ def reviewer_prompt(
         "principles. Reject if the work is incomplete, introduces regressions, or "
         "violates principles. Return STRICT JSON only with fields: model, score "
         "(1-5), approved (bool), blockers (array of strings), nits (array of strings). "
-        "Approved=true requires no blockers AND score>=3.",
+        "Approved=true requires no blockers AND score>=3. " + GREEN_GATES_NIT_RULE,
         "",
         f"## Project principles (verbatim)\n{project_principles or '(none)'}",
         "",

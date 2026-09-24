@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from dkd.telemetry.recorder import redact
+from dkd.telemetry.recorder import redact_text as redact
 
 
 @dataclass(frozen=True)

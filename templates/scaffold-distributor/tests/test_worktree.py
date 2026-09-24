@@ -75,3 +75,68 @@ def test_merge_back_conflict_raises(tmp_path: Path) -> None:
         merge_back(repo, wt)  # ff-only fails because branches have diverged
 
     remove_worktree(repo, wt, force=True)
+
+
+def test_preserve_rejected_leaves_a_valid_worktree_with_the_work_committed(
+    tmp_path: Path,
+) -> None:
+    """DK-OS-v3: `shutil.move` + `prune` left a `.git` file pointing at a pruned admin
+    dir, and the branch had no commits — the only copy of the work was loose files."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-005")
+    (wt.path / "work.py").write_text("print('the attempt')\n", encoding="utf-8")
+    (wt.path / "README.md").write_text("edited\n", encoding="utf-8")
+    (wt.path / ".dk" / "runs" / "r1").mkdir(parents=True)
+    (wt.path / ".dk" / "runs" / "r1" / "result.json").write_text("{}", encoding="utf-8")
+
+    target = preserve_rejected(repo, wt, "rid-005")
+
+    status = subprocess.run(["git", "-C", str(target), "status", "--porcelain"],
+                            capture_output=True, text=True)
+    assert status.returncode == 0, status.stderr
+    log = subprocess.run(
+        ["git", "-C", str(target), "log", "-1", "--format=%an <%ae>|%cn|%B", wt.branch],
+        capture_output=True, text=True, check=True).stdout
+    assert log.startswith("Dkify by Data Kinetic <dkify@datakinetic.com>|Dkify by Data Kinetic|")
+    assert "Run-Id: rid-005" in log
+    assert "Buy the ticket. Take the ride." in log
+    names = subprocess.run(["git", "-C", str(target), "show", "--name-only", "--format=",
+                            wt.branch], capture_output=True, text=True, check=True).stdout
+    assert set(names.split()) == {"README.md", "work.py"}  # pipeline paths left out
+    listed = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert str(target.resolve()) in listed or str(target) in listed
+
+
+def test_preserve_rejected_with_nothing_to_commit_still_moves_validly(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-006")
+    target = preserve_rejected(repo, wt, "rid-006")
+    assert subprocess.run(["git", "-C", str(target), "status"],
+                          capture_output=True).returncode == 0
+
+
+def test_merge_back_merges_when_the_parent_moved_without_conflict(tmp_path: Path) -> None:
+    """The pipeline commits bookkeeping (blockers.md) in main while a worktree task runs;
+    a clean divergence must still merge rather than read as a conflict."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-007")
+    (wt.path / "task.txt").write_text("task\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=wt.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "task"], cwd=wt.path, check=True)
+    (repo / "blockers.md").write_text("- B001\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "bookkeeping"], cwd=repo, check=True)
+    landed = merge_back(repo, wt)
+    assert (repo / "task.txt").exists() and (repo / "blockers.md").exists()
+    # Rebased in the worktree, fast-forwarded in main: linear, no merge commit.
+    merges = subprocess.run(["git", "log", "--merges", "--format=%H"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert merges == ""
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo,
+                          capture_output=True, text=True, check=True).stdout.strip()
+    assert landed == head
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert status.strip() == "" or all(".dk/" in line for line in status.splitlines())
+    remove_worktree(repo, wt, force=True)

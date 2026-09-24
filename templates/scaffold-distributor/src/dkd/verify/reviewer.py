@@ -23,7 +23,7 @@ from typing import Any, Protocol
 from dkd.errors import describe_error
 from dkd.providers.preferences import with_provider_preferences
 from dkd.registry import ModelAlias
-from dkd.telemetry.recorder import redact
+from dkd.telemetry.recorder import redact_text as redact
 from dkd.telemetry.schema import ReviewerVerdict
 
 REVIEWER_JSON_SCHEMA: dict[str, Any] = {

@@ -265,6 +265,10 @@ def cmd_implement_recover(
         console.print(f"[red]No implement run {run_id}.[/red]")
         raise typer.Exit(1)
     records = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)]
+    if parent.get("kind") == "task":
+        # A single task run (a `dkd run --parallel` worktree task) is its own recovery
+        # unit: its record carries the retained worktree and branch.
+        records.insert(0, parent)
     by_task = {str(record.get("task_id")): record for record in records if record.get("task_id")}
     mutated = False
     for commit in adopt_commit or []:

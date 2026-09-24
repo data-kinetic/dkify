@@ -114,6 +114,11 @@ def begin_task(project_root: Path, *, feature: str, task_id: str,
         "pre_untracked": sorted(gitops.untracked_files(root)),
         "pre_tracked": {k: list(v) for k, v in gitops.dirty_tracked_snapshot(root).items()},
     }
+    # Fingerprints of the pre-existing untracked files, so `verify` counts an edit to one
+    # as a change (the engine's content-based detector; see `implement_task`).
+    from dkify.pipeline.implement import is_pipeline_path
+    state["pre_content"] = gitops.content_fingerprints(
+        root, [rel for rel in state["pre_untracked"] if not is_pipeline_path(rel)])
     path = snapshot_path(root, run_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(state, indent=2) + "\n")

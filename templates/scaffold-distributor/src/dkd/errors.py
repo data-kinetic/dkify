@@ -8,7 +8,7 @@ redaction the telemetry recorder uses, because provider messages can echo a key 
 
 from __future__ import annotations
 
-from dkd.telemetry.recorder import redact
+from dkd.telemetry.recorder import redact_text as redact
 
 #: The ledger and telemetry carry this much of the message; provider bodies can be long.
 MAX_ERROR_CHARS = 500

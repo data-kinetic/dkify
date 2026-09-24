@@ -166,3 +166,14 @@ class PriorAttemptSummary:
     outcome: Outcome
     blockers: tuple[str, ...] = ()
     top_error_pattern: str | None = None
+    #: What the attempt changed (a unified diff against the task's starting revision),
+    #: captured before the tree was reset for the next attempt. None when unknown.
+    diff: str | None = None
+    #: True when the tree was really reset to the task's pre-state after this attempt,
+    #: False when the reset was refused (the work is still in the tree), None if unknown.
+    tree_reset: bool | None = None
+    reset_note: str | None = None
+    #: Where the attempt's work was kept (`refs/dkd/attempts/<run_id>`), if it was.
+    snapshot_ref: str | None = None
+    #: Pre-existing files the in-place reset left alone although they changed.
+    unreverted: tuple[str, ...] = ()

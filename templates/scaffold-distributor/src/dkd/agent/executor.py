@@ -77,6 +77,128 @@ def _diff_since(repo_root: Path, sha: str, files: list[str]) -> str:
     return "".join(output)
 
 
+def mirror_worktree_ledger(worktree: Path, main_root: Path, run_id: str) -> None:
+    """Copy a worktree task's ledger records (the task run and its reviewer runs) into the
+    MAIN checkout's store, with where the work lives.
+
+    The engine's ledger follows `project_root`, which for a parallel task is its worktree:
+    on success the worktree is removed and the records went with it; on failure they were
+    only reachable inside a preserved directory. `dkify implement` does the same for its
+    own worktrees. Best-effort: bookkeeping must never fail a task that has finished.
+    """
+    try:
+        from dkify.ledger import Ledger
+        from dkify.pipeline import gitops
+        from dkify.store.runs import upsert_payload
+
+        ledger = Ledger(worktree)
+        record = ledger.load(run_id)
+        if record is None:
+            return
+        branch = gitops.current_branch(worktree)
+        record["worktree"] = str(worktree)
+        record.setdefault("result", {})
+        if isinstance(record["result"], dict):
+            record["result"]["recovery"] = {"branch": branch, "worktree": str(worktree)}
+        upsert_payload(main_root, record, source="dkd-worktree")
+        for row in ledger.index():
+            child = ledger.load(row["run_id"])
+            if child and child.get("parent_run_id") == run_id:
+                upsert_payload(main_root, child, source="dkd-worktree-child")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not copy worktree ledger for {run_id}: {exc}\n")
+
+
+def record_retained(main_root: Path, run_id: str, *, worktree: Path, branch: str) -> None:
+    """Point the main ledger's record of `run_id` at its preserved worktree, so
+    `dkify implement recover <run_id>` can adopt from it or discard it. Best-effort."""
+    try:
+        from dkify.ledger import Ledger
+        from dkify.store.runs import upsert_payload
+
+        ledger = Ledger(main_root)
+        record = ledger.load(run_id)
+        if record is None:
+            return
+        record["worktree"] = str(worktree)
+        record.setdefault("result", {})
+        if isinstance(record["result"], dict):
+            record["result"]["recovery"] = {"branch": branch, "worktree": str(worktree)}
+        upsert_payload(main_root, record, source="dkd-preserve")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not record the preserved worktree for {run_id}: {exc}\n")
+
+
+def patch_ledger_error(root: Path, run_id: str, fix) -> None:
+    """Rewrite one ledger record's `error` with `fix(old) -> new`. Best-effort."""
+    try:
+        from dkify.ledger import Ledger
+        from dkify.store.runs import upsert_payload
+
+        record = Ledger(root).load(run_id)
+        if record is None:
+            return
+        record["error"] = fix(record.get("error"))
+        upsert_payload(root, record, source="dkd-escalation")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not update the ledger record of {run_id}: {exc}\n")
+
+
+def rewrite_commit_sha(main_root: Path, runs_dir: Path, run_id: str, sha: str) -> None:
+    """Merge-back rebased the task commit, so its sha changed: rewrite every record of it
+    — the main ledger row (SQLite), its `run.json` copy if one exists, and the telemetry
+    summary. The commit's `Run-Id:` trailer is what ties it to `run_id`. Best-effort."""
+    import json
+
+    try:
+        from dkify.ledger import Ledger
+        from dkify.store.runs import upsert_payload
+
+        ledger = Ledger(main_root)
+        record = ledger.load(run_id)
+        if record is not None:
+            record["commit_sha"] = sha
+            upsert_payload(main_root, record, source="dkd-rebased")
+            copy = ledger.run_path(run_id)
+            if copy.is_file():
+                data = json.loads(copy.read_text(encoding="utf-8"))
+                data["commit_sha"] = sha
+                copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not rewrite the ledger commit of {run_id}: {exc}\n")
+    summary = runs_dir / f"{run_id}.json"
+    try:
+        if summary.is_file():
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            data["commit_sha"] = sha
+            summary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
+def clear_retained(main_root: Path, run_id: str) -> None:
+    """The worktree was merged and removed: drop the stamped path so `dkify implement
+    recover` does not list a worktree that no longer exists. Best-effort."""
+    try:
+        from dkify.ledger import Ledger
+        from dkify.store.runs import upsert_payload
+
+        record = Ledger(main_root).load(run_id)
+        if record is None or not record.get("worktree"):
+            return
+        record["worktree"] = None
+        if isinstance(record.get("result"), dict):
+            record["result"].pop("recovery", None)
+        upsert_payload(main_root, record, source="dkd-merged")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not clear the worktree on {run_id}: {exc}\n")
+
+
 def execute_task(
     *,
     task: Task,
@@ -102,7 +224,9 @@ def execute_task(
     from dkd.score import load_default_prices
     from dkd.pipeline_adapter import ProviderInvocation
 
-    impl = resolve_for_project(task, config, repo_root)
+    # Routing evidence (`.dk/telemetry/runs`) lives in the main checkout, not a worktree.
+    main_root = Path(gate_root) if gate_root is not None else Path(repo_root)
+    impl = resolve_for_project(task, config, main_root)
     reviewer_decision = resolve_reviewer(task, impl, config, allow_self_review=allow_self_review)
     budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     adapter = ProviderInvocation(config, task, budget, impl, reviewer_decision, prior_attempts,
@@ -124,8 +248,14 @@ def execute_task(
         # No gate_specs: the engine loads `.dk/gates.yaml` itself, exactly as it does for
         # `dkify implement` and swarm — one definition, one loader, one runner, the same
         # DK_TASK_ID/DK_FEATURE/DK_PRE_SHA/DK_RUN_ID/DK_VENV environment.
-        review_config=ReviewConfig(enabled=True, agent="dkd-review"))
+        review_config=ReviewConfig(enabled=True, agent="dkd-review"),
+        # In a worktree, the row is ticked in MAIN after merge-back (see dkd.cli), so
+        # adjacent ticks never conflict between the tasks of one wave. Passed only when
+        # it differs from the default, so an in-place call keeps the old signature.
+        **({} if main_root.resolve() == Path(repo_root).resolve() else {"tick": False}))
     saved = Ledger(repo_root).load(outcome.run_id) or {}
+    if main_root.resolve() != Path(repo_root).resolve() and outcome.run_id:
+        mirror_worktree_ledger(repo_root, main_root, outcome.run_id)
     status = outcome.status
     if status == "failed" and getattr(outcome, "cause", None) in _ESCALATING_CAUSES:
         status = outcome.cause

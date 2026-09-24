@@ -12,7 +12,8 @@ from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import ToolContext
 from dkd.errors import MAX_ERROR_CHARS, classify_outcome, describe_error
 from dkd.retry import with_retry
-from dkd.telemetry.recorder import open_recorder, redact
+from dkd.telemetry.recorder import open_recorder
+from dkd.telemetry.recorder import redact_text as redact
 from dkd.verify.reviewer import ReviewerContractError, ReviewTrace, review
 
 #: The saved reviewer reply is model output, not a secret, but it is still redacted and
@@ -111,7 +112,9 @@ class ProviderInvocation:
                 model)
             if is_review:
                 body = kwargs.get('body', '')
-                context = json.loads(body.split('\n\nTask context:\n', 1)[1])
+                # rsplit: the context is always LAST, and gate output quoted earlier in
+                # the body may itself contain the marker.
+                context = json.loads(body.rsplit('\n\nTask context:\n', 1)[1])
                 self.verdict = review(client, reviewer_model=model, trace=trace,
                     prompt=body + '\nObserved task-owned diff:\n' + _diff_since(root, context['base_revision'], context['files']))
                 result = Result(run_id=rid, command=command, ok=True, outcome='done',
@@ -124,7 +127,10 @@ class ProviderInvocation:
                            f'{result_path} as JSON with schema="dk.result.v1", ok boolean, '
                            'outcome="done" or "blocked", summary string, blockers string array. '
                            'Report blocked work honestly; never infer success from partial work.')
-                with open_recorder(root / '.dk/telemetry/runs', rid) as recorder:
+                # The MAIN checkout's telemetry, even for a worktree task: written under
+                # the worktree, transcripts vanished with it and left 0-line stubs here.
+                telemetry_root = Path(self.gate_root) if self.gate_root else root
+                with open_recorder(telemetry_root / '.dk/telemetry/runs', rid) as recorder:
                     recorder_box.recorder = recorder
                     lr = run_loop(client=client, model=model,
                         system_prompt=system_prompt(self.task, principles_path=root/'.dk/memory/principles.md'),
