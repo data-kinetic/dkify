@@ -484,3 +484,66 @@ def test_a_cancelled_agent_is_interrupted_even_when_its_output_cannot_be_parsed(
     stored = Ledger(project).load(done.run.run_id)
     assert stored["outcome"] == "interrupted" and stored["ended_at"] is not None
     assert "interrupted" in stored["error"]
+
+
+# ---------- fix round 3: a refused resume leaves the parent exactly as it was ----------
+
+def _parent_in_state(project: Path, state: str, scenario: str) -> str:
+    """A dk-auto parent already closed as `state`, set up for a resume `scenario` refuses."""
+    import json
+    from datetime import timedelta
+    from dkify.ledger import Run, make_run_id, utc_now
+
+    ledger = Ledger(project)
+    rid = make_run_id("dk-auto", "claude")
+    ended = utc_now() - timedelta(hours=1)
+    ledger.save(Run(run_id=rid, command="dk-auto", agent="claude", started_at=ended - timedelta(minutes=5),
+                    ended_at=ended, outcome=state,
+                    error=None if state == "done" else f"earlier stop: {state}",
+                    blockers=[] if state == "done" else [f"dk-plan: {state}"]))
+    if scenario == "unacknowledged_specify":
+        ledger.save(Run(run_id=make_run_id("dk-specify", "claude"), command="dk-specify", agent="claude",
+                        parent_run_id=rid, started_at=ended, ended_at=ended, outcome="failed",
+                        error="scripted failure"))
+        (ledger.run_dir(rid) / "pipeline-input.json").write_text(json.dumps({
+            "schema": "dk.auto.input.v1", "brief": "b.md",
+            "before_specify": {"branch": "somewhere-else", "features": ["gone"]}}))
+    elif scenario == "bad_answer":
+        (ledger.run_dir(rid) / "pipeline-input.json").write_text(json.dumps({
+            "schema": "dk.auto.input.v1", "brief": "b.md", "before_specify": None}))
+    return rid
+
+
+@pytest.mark.parametrize("state", ["done", "blocked", "interrupted"])
+@pytest.mark.parametrize("scenario", ["bad_answer", "unacknowledged_specify", "missing_brief"])
+def test_a_refused_resume_leaves_the_parent_exactly_as_it_was(project, state, scenario):
+    from dkify.pipeline import PipelineError
+    rid = _parent_in_state(project, state, scenario)
+    before = Ledger(project).load(rid)
+    never = FakeInvoker()
+    with pytest.raises(PipelineError):
+        run_pipeline(project, agent="claude", resume_run_id=rid, invoke=never,
+                     answer="an answer nobody asked for" if scenario == "bad_answer" else "")
+    assert never.calls == []
+    after = Ledger(project).load(rid)
+    for key in ("outcome", "ended_at", "error", "blockers"):
+        assert after[key] == before[key], key
+
+
+def test_a_resume_that_stops_after_running_a_phase_records_its_own_stop(project, monkeypatch):
+    """Once this resume has run a phase, it owns the parent: a later escaping error is
+    its stop, recorded over the earlier run's."""
+    first = FakeInvoker(outcomes={"dk-plan": ["failed", "failed"]})
+    rid, _ = run_pipeline(project, agent="claude", brief="b.md", invoke=first)
+    closed = Ledger(project).load(rid)
+
+    def broken(*args, **kwargs):
+        raise OSError("memory write failed after dk-plan ran")
+    monkeypatch.setattr("dkify.pipeline.auto.project_memory", broken)
+    resumed = FakeInvoker()
+    with pytest.raises(OSError):
+        run_pipeline(project, agent="claude", resume_run_id=rid, invoke=resumed)
+    assert [c for c, _ in resumed.calls] == ["dk-plan"]
+    record = Ledger(project).load(rid)
+    assert record["ended_at"] > closed["ended_at"]
+    assert record["outcome"] == "failed" and "memory write failed" in record["error"]

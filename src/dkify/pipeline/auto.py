@@ -625,6 +625,23 @@ def _close_stopped_pipeline(ledger: Ledger, state: dict, *, agent: str, model: s
         exc.add_note(f"dkify auto: could not close pipeline run {parent_id}: {failure}")
 
 
+def _own_resumed(ledger: Ledger, parent_id: str, state: dict) -> None:
+    """Take over a resumed parent as its first phase starts: reopen it, and from here on a
+    stop records this resume's reason over the earlier run's (Bugbot on #363).
+
+    Published to the close path before the reopen is written, so a signal during the
+    write still closes it; never before the resume's refusals have all passed, so a
+    refused resume leaves the parent exactly as it was.
+    """
+    from dkify.execution.worker import retained_run
+    state["parent_id"] = parent_id
+    reopened = retained_run(ledger.load(parent_id) or {"run_id": parent_id, "command": "dk-auto"})
+    reopened.ended_at = None
+    reopened.outcome = "no_result"
+    reopened.error = None
+    ledger.save(reopened)
+
+
 def _run_pipeline(
     project_root: Path,
     *,
@@ -674,16 +691,9 @@ def _run_pipeline(
         already = _completed(ledger, parent_id)
         if model is None:
             model = (saved or {}).get("model") or record.get("model_alias")
-        # This process now owns the pipeline's current attempt. Reopen the parent, so
-        # `auto status` does not read a live resume as the first run's ended one, and so
-        # a stop from here on is recorded over it (Bugbot on #363).
-        state["parent_id"] = parent_id
-        from dkify.execution.worker import retained_run
-        reopened = retained_run(record)
-        reopened.ended_at = None
-        reopened.outcome = "no_result"
-        reopened.error = None
-        ledger.save(reopened)
+        # NOT owned yet: every refusal below (a bad --answer, unacknowledged specify
+        # work, a missing brief) must leave a closed parent exactly as it was. The resume
+        # takes the parent over only when it starts its first phase (`_own_resumed`).
     else:
         parent_id = make_run_id("dk-auto", agent)
         # Owned before it is written: a signal in the snapshot, git probe or input write
@@ -765,6 +775,9 @@ def _run_pipeline(
         invoke_context = {}
         if phase.command == "dk-clarify":
             invoke_context["body"] = autonomous_body(project_root, pending, answer)
+
+        if resume_run_id and not state.get("parent_id"):
+            _own_resumed(ledger, parent_id, state)
 
         attempts = phase.max_retries + 1 if phase.on_fail == "retry" else 1
         loops = max(1, phase.max_loops if phase.loop_until else 1)
