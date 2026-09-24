@@ -106,13 +106,19 @@ Before launching a task, the run follows its `[needs:]` markers transitively, re
 the way `dkify graph why` does. Phase order is not followed. A dependency has landed when it
 is `done` in this batch or, if it was not attempted in this batch, when its row is ticked or
 its latest ledger record is `done`. A deferred or blocked dependency has not landed: the
-deferral keeps the task itself out of a plain run, but its work is not in the tree.
+deferral keeps the task itself out of a plain run, but its work is not in the tree. The walk
+stops at a dependency that has landed: its work is on `HEAD`, so it satisfies what needs it
+whatever its own dependencies look like.
 
 A task with a dependency that has not landed is not launched. It gets a
 `dependency_unmet` record that names what it is waiting on, such as
 `waiting on T003 (reviewer_rejected)` or `waiting on T009 (not landed)`. Tasks that do not
-depend on the failure keep going. The end-of-run summary lists the tasks that were not
-launched and why, the order to retry in, and the command to resume with.
+depend on the failure keep going. Where the run knows the agent's own outcome, the reason
+names it (`model_error`, `timeout`) rather than a generic `failed`. The end-of-run summary
+lists the tasks that were not launched and why, and the order to retry in. It then prints
+the command to resume with, on a line of its own and with the original run's flags. A plain
+resume never re-attempts a deferred or blocked dependency, so when one of those is what the
+tasks wait on, the summary prints `dkify implement run --task <id> --rerun` first.
 
 `dependency_unmet` is neither landed nor a failure. The next run dispatches the task as soon
 as its dependencies have landed; no `--rerun` is needed. `recover` does not list it, because

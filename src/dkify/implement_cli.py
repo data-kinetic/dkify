@@ -164,11 +164,15 @@ def _check_named_tasks(root: Path, feature: str, task_ids: list[str] | None,
                 f"skipping it. Re-running landed work is not supported.")
 
 
-def _print_dependency_skips(outcomes, *, agent: str, feature: str, task: list[str] | None,
-                            stage: bool, reviewer: str | None, no_review: bool,
-                            model: str | None, budget: float | None) -> None:
+def _print_dependency_skips(outcomes, *, flags: list[str]) -> None:
     """#252: the tasks `--keep-going` did not launch, why, the order to retry in, and the
-    command that resumes. A resume dispatches a skipped task once its dependencies land."""
+    command that resumes. A resume dispatches a skipped task once its dependencies land.
+
+    `flags` starts with the agent and feature and carries the original run's options. Each
+    command is printed on its own line with `soft_wrap`, so it survives copy-paste at any
+    width. A plain resume never re-attempts a deferred or blocked dependency (G5), so that
+    one is named with `--task <id> --rerun` first.
+    """
     skips = [o for o in outcomes if o.status == DEPENDENCY_UNMET]
     if not skips:
         return
@@ -177,30 +181,30 @@ def _print_dependency_skips(outcomes, *, agent: str, feature: str, task: list[st
     for o in skips:
         console.print(f"  {o.task_id}  {escape(o.detail)}")
     skipped = {o.task_id for o in skips}
-    first: list[str] = []
+    first: dict[str, str] = {}
     for o in skips:
-        for dep in _waiting_on(o.detail):
-            if dep not in skipped and dep not in first:
-                first.append(dep)
+        for dep, why in o.waiting_on:
+            if dep not in skipped:
+                first.setdefault(dep, why)
     if first:
         console.print(f"  Retry order: {', '.join(first)}, then "
                       f"{', '.join(o.task_id for o in skips)}.")
-    command = ["dkify implement run", f"--agent {agent}", f"--feature {feature}"]
-    command += [f"--task {t}" for t in task or ()]
-    command += ["--stage"] if stage else []
-    command += [f"--model {model}"] if model else []
-    command += [f"--budget {budget}"] if budget is not None else []
-    command += [f"--reviewer {reviewer}"] if reviewer else []
-    command += ["--no-review"] if no_review else []
-    command += ["--keep-going"]
-    console.print(f"  Once {'they land' if len(first) != 1 else first[0] + ' lands'}, resume "
-                  f"with: [bold]{escape(' '.join(command))}[/bold]")
-
-
-def _waiting_on(detail: str) -> list[str]:
-    """The task ids a `dependency_unmet` reason names, in its order."""
-    import re
-    return re.findall(r"\b(T\d+) \(", detail)
+    held = [dep for dep, why in first.items() if why in HELD_OUTCOMES]
+    base = ["dkify implement run", *flags[:2]]
+    options = flags[2:]
+    if held:
+        console.print(f"  {', '.join(held)} {'is' if len(held) == 1 else 'are'} "
+                      f"{'/'.join(sorted({first[d] for d in held}))}; a plain run never "
+                      "re-attempts that. First:")
+        console.print(" ".join([*base, *(f"--task {d}" for d in held), "--rerun",
+                                *(o for o in options if not o.startswith("--task"))]),
+                      soft_wrap=True, markup=False, highlight=False)
+        console.print("  Then resume with:")
+    else:
+        lands = f"{next(iter(first))} lands" if len(first) == 1 else "they land"
+        console.print(f"  Once {lands}, resume with:")
+    console.print(" ".join([*base, *options, "--keep-going"]),
+                  soft_wrap=True, markup=False, highlight=False)
 
 
 @implement_app.command("run")
@@ -302,8 +306,17 @@ def cmd_implement(
                       (o.commit_sha or "")[:8], o.detail)
     console.print(table)
 
-    _print_dependency_skips(outcomes, agent=agent, feature=name, task=task, stage=stage,
-                            reviewer=reviewer, no_review=no_review, model=model, budget=budget)
+    _print_dependency_skips(outcomes, flags=[
+        f"--agent {agent}", f"--feature {name}",
+        *(f"--task {t}" for t in task or ()),
+        *(["--stage"] if stage else []),
+        *([f"--model {model}"] if model else []),
+        *([f"--budget {budget}"] if budget is not None else []),
+        *([f"--reviewer {reviewer}"] if reviewer else []),
+        *(["--allow-self-review"] if allow_self_review else []),
+        *(["--no-review"] if no_review else []),
+        *(["--headless"] if force_headless else []),
+    ])
     failed = [o for o in outcomes if o.status != "done"]
     if failed:
         n_unavail = sum(1 for o in outcomes if o.status == "gate_unavailable")

@@ -141,6 +141,9 @@ class TaskOutcome:
     #: stuck_loop, no_result, …). `status` stays "failed" for swarm/auto/conductor; an
     #: escalating caller (dkd) reads this to tell a model failure from a task failure.
     cause: str | None = None
+    #: For status "dependency_unmet" only: `(dependency, why)` for each dependency that
+    #: had not landed, the structured form of `detail` (#252).
+    waiting_on: list[tuple[str, str]] = field(default_factory=list)
 
 
 def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
@@ -440,7 +443,11 @@ def unmet_dependencies(
 ) -> list[tuple[str, str]]:
     """`(dependency, why)` for each of `task_id`'s declared dependencies, transitively,
     that has not landed. `not_landed(dep)` returns None when `dep` landed, or the reason it
-    has not. Cycle-safe; sorted by task number."""
+    has not. Cycle-safe; sorted by task number.
+
+    The walk stops at a landed dependency: its work is on HEAD, so it satisfies what needs
+    it whatever its own dependencies look like now (a deferred T001 under a landed T002
+    does not hold back T003, which needs only T002)."""
     seen: set[str] = {task_id}
     stack = list(needs.get(task_id, ()))
     unmet: list[tuple[str, str]] = []
@@ -450,8 +457,9 @@ def unmet_dependencies(
             continue
         seen.add(dep)
         why = not_landed(dep)
-        if why is not None:
-            unmet.append((dep, why))
+        if why is None:
+            continue
+        unmet.append((dep, why))
         stack.extend(needs.get(dep, ()))
     return sorted(unmet, key=lambda item: _task_number(item[0]))
 
@@ -1306,7 +1314,8 @@ def implement_feature(
                     root, feature, task_id, agent=agent, parent_run_id=parent_id,
                     unmet=unmet, run_context=context or None)
                 outcome = TaskOutcome(task_id, skip.run_id, DEPENDENCY_UNMET,
-                                      detail=skip.result["dependency_unmet"]["reason"])
+                                      detail=skip.result["dependency_unmet"]["reason"],
+                                      waiting_on=unmet)
                 outcomes.append(outcome)
                 batch[task_id] = outcome.status
                 if on_task:
@@ -1325,7 +1334,7 @@ def implement_feature(
             except gitops.GitError as exc:
                 outcome = TaskOutcome(task_id, None, "failed", detail=str(exc))
                 outcomes.append(outcome)
-                batch[task_id] = outcome.status
+                batch[task_id] = outcome.cause or outcome.status
                 if stop_on_failure:
                     break
                 continue
@@ -1395,7 +1404,9 @@ def implement_feature(
                 outcome.detail = (outcome.detail + "; " if outcome.detail else "") + \
                     f"worktree retained: {wt_path} ({branch})"
             outcomes.append(outcome)
-            batch[task_id] = outcome.status
+            # The agent's own outcome (model_error, timeout, …) when there is one: a
+            # dependent's reason should say what actually happened, not a generic "failed".
+            batch[task_id] = "done" if outcome.status == "done" else (outcome.cause or outcome.status)
             if on_task:
                 on_task(task_id, outcome.status)
             if outcome.status != "done" and stop_on_failure:

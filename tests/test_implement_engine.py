@@ -3253,10 +3253,12 @@ def test_keep_going_does_not_launch_a_task_whose_dependency_failed_in_this_batch
     assert [o.task_id for o in outcomes] == ["T001", "T002", "T003", "T004"]
     assert got["T001"].status == "failed"
     assert got["T002"].status == "dependency_unmet"
-    assert got["T002"].detail == "waiting on T001 (failed)"
+    # The batch knows why T001 failed; the reason says so rather than a generic "failed".
+    assert got["T002"].detail == "waiting on T001 (model_error)"
+    assert got["T002"].waiting_on == [("T001", "model_error")]
     assert got["T003"].status == "done"
     assert got["T004"].status == "dependency_unmet"
-    assert "T001 (failed)" in got["T004"].detail and "T002" in got["T004"].detail
+    assert "T001 (model_error)" in got["T004"].detail and "T002" in got["T004"].detail
     assert got["T002"].run_id and got["T002"].commit_sha is None
     # Never launched, so nothing was branched for it.
     assert not (project / ".dk" / "runs" / _parent / "worktrees" / "T002").exists()
@@ -3285,7 +3287,7 @@ def test_a_dependency_skip_is_recorded_as_not_landed_and_not_a_failure(project):
     assert record["kind"] == "task" and record["parent_run_id"] == parent
     assert not record.get("error")
     waiting = record["result"]["dependency_unmet"]["waiting_on"]
-    assert waiting == [{"task_id": "T001", "outcome": _by_task(outcomes)["T001"].status}]
+    assert waiting == [{"task_id": "T001", "outcome": "reviewer_rejected"}]
     # The store logs an error event only for error outcomes; a skip is not one.
     assert "- [ ] T002" in (project / ".dk/specs/001-x/tasks.md").read_text()
 
@@ -3398,23 +3400,65 @@ def test_recover_does_not_offer_a_task_that_was_never_launched(project):
     assert latest["T001"] == "discarded" and latest["T002"] == "dependency_unmet"
 
 
-def test_the_summary_lists_skipped_tasks_with_reasons_and_the_resume_command(project, monkeypatch):
+def _skipped_batch(monkeypatch, dep_outcome: str) -> None:
     from dkify.pipeline.implement import TaskOutcome
 
     monkeypatch.setattr(
         "dkify.implement_cli.implement_feature",
         lambda *a, **kw: ("parent", [
-            TaskOutcome("T001", "r1", "reviewer_rejected", detail="nope"),
-            TaskOutcome("T002", "r2", "dependency_unmet", detail="waiting on T001 (reviewer_rejected)"),
+            TaskOutcome("T001", "r1", dep_outcome, detail="nope"),
+            TaskOutcome("T002", "r2", "dependency_unmet",
+                        detail=f"waiting on T001 ({dep_outcome})",
+                        waiting_on=[("T001", dep_outcome)]),
             TaskOutcome("T003", "r3", "done", commit_sha="abc12345"),
             TaskOutcome("T004", "r4", "dependency_unmet",
-                        detail="waiting on T001 (reviewer_rejected), T002 (dependency_unmet)"),
+                        detail=f"waiting on T001 ({dep_outcome}), T002 (dependency_unmet)",
+                        waiting_on=[("T001", dep_outcome), ("T002", "dependency_unmet")]),
         ]))
+
+
+def test_the_summary_lists_skipped_tasks_with_reasons_and_the_resume_command(project, monkeypatch):
+    _skipped_batch(monkeypatch, "reviewer_rejected")
     result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--keep-going",
-                                 "--stage"])
+                                 "--stage", "--allow-self-review"])
     assert result.exit_code == 1, result.output
     text = " ".join(result.output.split())
     assert "2 task(s) not launched" in text
     assert "T002 waiting on T001 (reviewer_rejected)" in text
     assert "Retry order: T001, then T002, T004" in text
-    assert "dkify implement run --agent claude --feature 001-x --stage --keep-going" in text
+    # Fix round 1: on its own line and never wrapped, so it survives copy-paste at 80
+    # columns, and it keeps the flags the original run needs.
+    command = ("dkify implement run --agent claude --feature 001-x --stage "
+               "--allow-self-review --keep-going")
+    assert command in result.output.splitlines()
+    assert "--rerun" not in text
+
+
+@pytest.mark.parametrize("held", ["deferred", "blocked"])
+def test_a_held_dependency_is_named_with_rerun_before_the_resume(project, monkeypatch, held):
+    """A plain resume never re-attempts a deferred or blocked task (G5), so "once T001
+    lands, resume" would wait forever. The summary names `--task T001 --rerun` first."""
+    _skipped_batch(monkeypatch, held)
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--keep-going"])
+    assert result.exit_code == 1, result.output
+    lines = result.output.splitlines()
+    rerun = "dkify implement run --agent claude --feature 001-x --task T001 --rerun"
+    resume = "dkify implement run --agent claude --feature 001-x --keep-going"
+    assert rerun in lines and resume in lines
+    assert lines.index(rerun) < lines.index(resume)
+
+
+def test_a_landed_dependency_satisfies_its_dependents_whatever_it_needs(project):
+    """Fix round 1. T002 landed (before this fix, or by `--task` without --keep-going)
+    although T001 is deferred. T002's work is on HEAD, so T003, which needs only T002, runs:
+    the walk stops at a landed node."""
+    _dep_project(project, "- [ ] T001 First — `src/a.txt`\n"
+                          "- [ ] T002 [needs:T001] Second — `src/b.txt`\n"
+                          "- [ ] T003 [needs:T002] Third — `src/c.txt`\n")
+    _task_record(project, "T001", "deferred")
+    _task_record(project, "T002", "done")
+    agent = _PerTaskAgent()
+    _p, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T003"],
+                                     invoke=agent, stop_on_failure=False)
+    assert agent.launched == ["T003"]
+    assert [o.status for o in outcomes] == ["done"]
