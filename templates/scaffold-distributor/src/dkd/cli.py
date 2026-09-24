@@ -859,13 +859,19 @@ def _run_wave_parallel(
 
     merged: list[str] = []  # appended under _MERGE_LOCK
 
-    # Set once, from the main thread, if a Ctrl-C unwinds the wave (see the `except
-    # KeyboardInterrupt` below). A worker whose agent is still running when that happens
-    # is never itself interrupted — only the main thread receives SIGINT — so instead of
-    # racing a merge against a wave that is already tearing down, each worker checks this
-    # right before its own merge-back and backs off to `_abandon` if it is set. Injectable
-    # so a test can flip it deterministically instead of racing a real thread against a
-    # real signal.
+    # Set from the main thread the MOMENT a Ctrl-C interrupts it (see the `except
+    # KeyboardInterrupt` wrapping the `as_completed` loop below, still INSIDE the thread
+    # pool's `with`). A worker whose agent is still running when that happens is never
+    # itself interrupted — only the main thread receives SIGINT — so instead of racing a
+    # merge against a wave that is already tearing down, each worker checks this itself,
+    # right before its own merge-back, and backs off to `_abandon` if it is set. Setting
+    # it here — before the pool's own shutdown-wait, not after — is what makes a SINGLE
+    # Ctrl-C enough: every worker still running at that point will see it set by the time
+    # it reaches its own check, because the pool's `__exit__` waits for all of them before
+    # this function can go on to anything else (round 2 set this too late, only after that
+    # wait already returned — see the OUTER `except KeyboardInterrupt` below, kept as a
+    # backstop for an interrupt landing during the wait itself rather than the loop).
+    # Injectable so a test can flip it deterministically instead of racing a real signal.
     cancel = cancel if cancel is not None else threading.Event()
     tick = not _tasks_md_dirty(repo_root, feature)
 
@@ -941,21 +947,34 @@ def _run_wave_parallel(
     try:
         with ThreadPoolExecutor(max_workers=len(wave.tasks)) as ex:
             futs = {ex.submit(_per_task, t): t for t in wave.tasks}
-            for fut in as_completed(futs):
-                try:
-                    res = fut.result()
-                except GateConfigError as exc:
-                    console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
-                    raise typer.Exit(2) from exc
-                sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
+            try:
+                for fut in as_completed(futs):
+                    try:
+                        res = fut.result()
+                    except GateConfigError as exc:
+                        console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+                        raise typer.Exit(2) from exc
+                    sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
+                    console.print(
+                        f"  {sigil} {res.run.task_id} {res.outcome} (worktree)  "
+                        f"{res.commit_sha or ''}"
+                    )
+                    results.append(res)
+            except KeyboardInterrupt:
+                # Set NOW, still inside the pool's `with` and before its shutdown-wait —
+                # see `cancel` above for why that ordering is what makes one Ctrl-C
+                # enough. `pending` excludes whatever `results` already collected.
+                cancel.set()
+                pending = sum(1 for f in futs if not f.done())
                 console.print(
-                    f"  {sigil} {res.run.task_id} {res.outcome} (worktree)  "
-                    f"{res.commit_sha or ''}"
+                    f"[yellow]interrupted:[/yellow] waiting for {pending} in-flight "
+                    "task(s) to finish or abandon…"
                 )
-                results.append(res)
+                raise  # does not swallow the interrupt
     except KeyboardInterrupt:
-        # Flip the flag any still-running worker checks before its own merge-back (see
-        # `cancel` above), THEN keep propagating — this does not swallow the interrupt.
+        # Backstop for an interrupt landing during the pool's OWN shutdown-wait (a
+        # SECOND Ctrl-C, after the loop above already set `cancel` and re-raised) rather
+        # than while genuinely waiting on `as_completed` — harmless to set twice.
         cancel.set()
         raise
     finally:

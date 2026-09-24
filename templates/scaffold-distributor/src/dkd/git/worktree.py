@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 from collections.abc import Iterator
@@ -56,10 +58,69 @@ class Worktree:
     parent_branch: str
 
 
+def _process_start_time(pid: int) -> str:
+    """`ps -o lstart=` for `pid`, spaces turned into `_` so the whole thing survives as
+    one space-delimited field of a `git worktree lock` reason (see `_lock_reason`).
+    `""` when it cannot be read — the process already exited, `ps` is unavailable, or the
+    pid belongs to someone else on a locked-down host — and liveness then falls back to
+    the pid and host alone (`_worktree_owner_alive`)."""
+    proc = subprocess.run(  # noqa: S603, S607
+        ["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False,
+        env=project_env(),
+    )
+    if proc.returncode != 0:
+        return ""
+    return proc.stdout.strip().replace(" ", "_")
+
+
+def _lock_reason() -> str:
+    """This process's identity, for `git worktree lock --reason` at creation time:
+    `dkd pid=<pid> start=<process start time> host=<hostname>`. Read back by
+    `_worktree_owner_alive` at prune time to tell a live owner from a dead one — the pid
+    alone is not enough once it can be reused."""
+    pid = os.getpid()
+    return f"dkd pid={pid} start={_process_start_time(pid)} host={socket.gethostname()}"
+
+
+def _worktree_owner_alive(reason: str) -> bool:
+    """True if a `git worktree lock` reason written by `_lock_reason` names a process
+    that is still alive, on THIS host, and — where a start time could be captured —
+    still the very same process (not a different one that reused the pid since). Empty
+    or unparseable, a different host, a dead pid, or a reused one: all read as orphaned.
+    """
+    if not reason:
+        return False
+    pid_m = re.search(r"\bpid=(\d+)", reason)
+    if not pid_m:
+        return False
+    pid = int(pid_m.group(1))
+    host_m = re.search(r"\bhost=(\S+)", reason)
+    if host_m and host_m.group(1) != socket.gethostname():
+        return False  # a different machine: liveness is not ours to determine here
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # exists, just not ours to signal — still alive
+    except OSError:
+        return False
+    start_m = re.search(r"\bstart=(\S*)", reason)
+    recorded_start = start_m.group(1) if start_m else ""
+    if recorded_start and _process_start_time(pid) not in ("", recorded_start):
+        return False  # same pid, but a different process now — the owner is gone
+    return True
+
+
 def create_worktree(
     repo_root: Path, *, run_id: str, parent_branch: str | None = None
 ) -> Worktree:
-    """Create a new worktree at .dk/telemetry/worktrees/<run_id>/ on a fresh branch."""
+    """Create a new worktree at .dk/telemetry/worktrees/<run_id>/ on a fresh branch, and
+    `git worktree lock` it with this process's identity (`_lock_reason`) so
+    `prune_orphan_task_worktrees` can tell a live worktree from an orphan later. The lock
+    itself is best-effort: a failure here still leaves a perfectly usable worktree, only
+    without that liveness signal, so it errs toward being pruned as any OTHER pre-this-
+    feature leftover would be — a warning, not a reason to fail the task."""
     base = repo_root / ".dk" / "telemetry" / "worktrees" / run_id
     base.parent.mkdir(parents=True, exist_ok=True)
     if base.exists():
@@ -71,8 +132,14 @@ def create_worktree(
             ["git", "worktree", "add", "-b", branch, str(base), parent],
             cwd=repo_root,
         )
-    if proc.returncode != 0:
-        raise RuntimeError(_failure("git worktree add failed", proc))
+        if proc.returncode != 0:
+            raise RuntimeError(_failure("git worktree add failed", proc))
+        lock = _run(["git", "worktree", "lock", str(base), "--reason", _lock_reason()],
+                    cwd=repo_root)
+        if lock.returncode != 0:
+            import sys
+            sys.stderr.write(f"dkd: could not lock worktree {base}: "
+                             f"{lock.stdout.strip()} {lock.stderr.strip()}\n")
     return Worktree(path=base, branch=branch, parent_branch=parent)
 
 
@@ -81,6 +148,9 @@ def remove_worktree(repo_root: Path, wt: Worktree, *, force: bool = False) -> No
     if force:
         args.insert(3, "--force")
     with _ADMIN_LOCK:
+        # A locked worktree refuses a plain remove; unlock first rather than reaching for
+        # `-f -f` so a stray lock never survives normal cleanup (harmless if not locked).
+        _run(["git", "worktree", "unlock", str(wt.path)], cwd=repo_root)
         proc = _run(args, cwd=repo_root)
         if proc.returncode != 0 and force:
             # last-ditch: drop the directory and prune.
@@ -110,6 +180,10 @@ def worktree_has_changes(wt: Worktree) -> bool:
     before merge-back has a perfectly clean working tree (nothing to stage) but real,
     already-committed work sitting only on `wt.branch` — reading that as "no changes"
     would make a caller `git branch -D` it right out from under the attempt.
+
+    Fails CLOSED: if `rev-list` itself cannot answer (a bad or missing parent ref, an
+    orphan whose recorded parent no longer exists), that is reason to preserve, not
+    reason to guess "nothing to preserve" and let a caller discard real work unseen.
     """
     status = _run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=wt.path)
     owned = [p.rstrip("/") for p in _pipeline_paths()]
@@ -120,10 +194,12 @@ def worktree_has_changes(wt: Worktree) -> bool:
         if not any(path == p or path.startswith(p + "/") for p in owned):
             return True
     ahead = _run(["git", "rev-list", "--count", f"{wt.parent_branch}..{wt.branch}"], cwd=wt.path)
+    if ahead.returncode != 0:
+        return True  # fail closed: preserve rather than risk discarding real work
     try:
         return int(ahead.stdout.strip() or "0") > 0
     except ValueError:
-        return False
+        return True
 
 
 def merge_back(
@@ -243,10 +319,15 @@ def preserve_rejected(repo_root: Path, wt: Worktree, run_id: str) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     with _ADMIN_LOCK:
         if target.exists():
+            _run(["git", "worktree", "unlock", str(target)], cwd=repo_root)
             _run(["git", "worktree", "remove", "--force", str(target)], cwd=repo_root)
             if target.exists():
                 shutil.rmtree(target)
             _run(["git", "worktree", "prune"], cwd=repo_root)
+        # A locked worktree refuses `worktree move`; unlock first (harmless if it was
+        # never locked) rather than `move -f -f`, which would carry the OLD owner's now-
+        # stale lock reason onto the preserved copy forever.
+        _run(["git", "worktree", "unlock", str(wt.path)], cwd=repo_root)
         proc = _run(["git", "worktree", "move", str(wt.path), str(target)], cwd=repo_root)
     if proc.returncode != 0:
         return wt.path
@@ -269,63 +350,119 @@ def with_worktree(repo_root: Path, *, run_id: str) -> Iterator[Worktree]:
     remove_worktree(repo_root, wt, force=True)
 
 
-def _parse_worktree_list(porcelain: str) -> list[tuple[Path, str | None]]:
-    """[(path, branch), ...] from `git worktree list --porcelain`. `branch` is None for
-    a detached or bare entry."""
-    entries: list[tuple[Path, str | None]] = []
+@dataclass(frozen=True)
+class _ListedWorktree:
+    path: Path
+    branch: str | None          # None for a detached or bare entry
+    locked_reason: str | None   # None = not locked; "" = locked with no reason recorded
+
+
+def _parse_worktree_list(porcelain: str) -> list[_ListedWorktree]:
+    """Every entry from `git worktree list --porcelain`, including its lock state — the
+    porcelain format already carries a `locked[ <reason>]` line per entry, so this is the
+    only listing call `prune_orphan_task_worktrees` needs."""
+    entries: list[_ListedWorktree] = []
     path: Path | None = None
     branch: str | None = None
+    locked: str | None = None
+
+    def flush() -> None:
+        if path is not None:
+            entries.append(_ListedWorktree(path=path, branch=branch, locked_reason=locked))
+
     for line in porcelain.splitlines():
         if line.startswith("worktree "):
-            if path is not None:
-                entries.append((path, branch))
-            path, branch = Path(line[len("worktree "):]), None
+            flush()
+            path, branch, locked = Path(line[len("worktree "):]), None, None
         elif line.startswith("branch "):
-            ref = line[len("branch "):]
-            branch = ref.removeprefix("refs/heads/")
-    if path is not None:
-        entries.append((path, branch))
+            branch = line[len("branch "):].removeprefix("refs/heads/")
+        elif line == "locked":
+            locked = ""
+        elif line.startswith("locked "):
+            locked = line[len("locked "):]
+    flush()
     return entries
 
 
+def _branch_parent(repo_root: Path, branch: str) -> str | None:
+    """Best-effort: the branch's OWN reflog records "branch: Created from <parent>" the
+    moment `git worktree add -b` makes it — the actual parent it branched from, which is
+    not necessarily whatever is checked out in `repo_root` right now (another wave may
+    have moved on, or this orphan may predate the current walk entirely). `None` if that
+    entry is missing (an old git, a branch made some other way, a pruned reflog); callers
+    fall back to the CURRENT branch, an approximation, not a guarantee."""
+    proc = _run(["git", "log", "-g", "--format=%gs", branch, "--"], cwd=repo_root)
+    if proc.returncode != 0:
+        return None
+    for line in reversed(proc.stdout.splitlines()):  # oldest reflog entry = creation
+        if line.startswith("branch: Created from "):
+            return line[len("branch: Created from "):].strip() or None
+    return None
+
+
 def prune_orphan_task_worktrees(repo_root: Path) -> list[Path]:
-    """Sweep `dkd/wt/*` worktrees a hard kill (SIGKILL, power) left behind, before this
-    walk registers any of its own (DK-OS-v3's T020 — an in-flight task's worktree, left
-    registered with no changes, with no one left to finish it).
+    """Sweep LIVE `dkd/wt/*` task worktrees under `.dk/telemetry/worktrees/` that a hard
+    kill (SIGKILL, power) left behind (DK-OS-v3's T020). Call this at walk start, before
+    `_run_wave_parallel` creates anything of its own.
 
-    Call this ONLY at walk start, before `_run_wave_parallel` creates anything: liveness
-    here comes from timing, not a PID file (dkd tracks ownership through the thread/task
-    handle, same tradeoff `dkify.pipeline.swarm` made on purpose) — a `dkd/wt/*` worktree
-    still registered at that moment cannot belong to THIS process, because this process
-    has not made one yet, so whatever process did make it is gone.
+    NEVER touches `.dk/telemetry/runs/*/rejected`: those are already-preserved, valid
+    worktrees `preserve_rejected` moved out of the live tree on purpose. An earlier
+    version of this swept every `dkd/wt/*` worktree regardless of path and re-triaged
+    already-preserved ones too — same branch prefix, so it matched them — colliding two
+    different runs on the shared literal name `rejected` (`path.name`, not the branch,
+    was used as the run-id) and force-removing whichever was preserved first. Restricting
+    to the live root, and reading the run-id from the branch (`dkd/wt/<run_id>`) rather
+    than the directory name, fixes both at once.
 
-    Each one is triaged exactly like an interrupted in-flight task (`worktree_has_changes`
-    — working-tree changes OR commits ahead of the CURRENT branch, since that is the
-    parent any orphan here would have branched from): preserved on its branch
-    (`preserve_rejected`) if it carries real work, otherwise removed along with its
-    throwaway branch (`discard_worktree`). Finishes with `git worktree prune` so a
-    worktree whose directory already vanished doesn't linger in `.git/worktrees/`.
-    Never raises: a leftover from a hard kill is not worth crashing a walk's start over.
+    Ownership: `create_worktree` locks every worktree it makes with this process's pid,
+    start time (best-effort) and hostname (`_lock_reason`). A worktree here that is
+    unlocked, or locked by a pid that is provably dead — or, where a start time was
+    captured, has since been reused by a different process — is treated as an orphan;
+    a live lock is left alone, including a CONCURRENT walk's own in-progress worktree.
+
+    Each orphan is triaged exactly like an interrupted in-flight task
+    (`worktree_has_changes`, against its OWN recorded parent branch where that can be
+    recovered — `_branch_parent` — falling back to this walk's current branch only when
+    it can't): real work is preserved (`preserve_rejected`) and pointed at from the main
+    ledger (`record_retained`, so `dkify implement recover` can find it); an empty one is
+    removed along with its throwaway branch (`discard_worktree`). Finishes with
+    `git worktree prune` so a worktree whose directory already vanished doesn't linger in
+    `.git/worktrees/`. Never raises: a leftover from a hard kill is not worth crashing a
+    walk's start over.
     """
-    parent = _current_branch(repo_root)
+    live_root = repo_root / ".dk" / "telemetry" / "worktrees"
     with _ADMIN_LOCK:
         listing = _run(["git", "worktree", "list", "--porcelain"], cwd=repo_root).stdout
-        orphans = [(path, branch) for path, branch in _parse_worktree_list(listing)
-                  if branch and branch.startswith("dkd/wt/") and path != repo_root]
+        candidates = [
+            w for w in _parse_worktree_list(listing)
+            if w.branch and w.branch.startswith("dkd/wt/") and w.path.is_relative_to(live_root)
+        ]
     handled: list[Path] = []
-    for path, branch in orphans:
-        if not path.is_dir():
+    for w in candidates:
+        if not w.path.is_dir():
             continue  # already gone; `worktree prune` below clears its admin entry
-        wt = Worktree(path=path, branch=branch, parent_branch=parent)  # type: ignore[arg-type]
+        if w.locked_reason is not None and _worktree_owner_alive(w.locked_reason):
+            continue  # a live process — this walk or a concurrent one — owns it
+        run_id = w.branch.removeprefix("dkd/wt/")  # type: ignore[union-attr]
+        parent = _branch_parent(repo_root, w.branch) or _current_branch(repo_root)  # type: ignore[arg-type]
+        wt = Worktree(path=w.path, branch=w.branch, parent_branch=parent)  # type: ignore[arg-type]
+        with _ADMIN_LOCK:
+            _run(["git", "worktree", "unlock", str(w.path)], cwd=repo_root)
         try:
             if worktree_has_changes(wt):
-                preserve_rejected(repo_root, wt, path.name)
+                target = preserve_rejected(repo_root, wt, run_id)
+                try:
+                    from dkd.agent.executor import record_retained
+
+                    record_retained(repo_root, run_id, worktree=target, branch=wt.branch)
+                except ImportError:
+                    pass
             else:
                 discard_worktree(repo_root, wt)
-            handled.append(path)
+            handled.append(w.path)
         except Exception as exc:  # best-effort: never fail a walk's start over this
             import sys
-            sys.stderr.write(f"dkd: could not prune orphan worktree {path}: {exc}\n")
+            sys.stderr.write(f"dkd: could not prune orphan worktree {w.path}: {exc}\n")
     with _ADMIN_LOCK:
         _run(["git", "worktree", "prune"], cwd=repo_root)
     return handled

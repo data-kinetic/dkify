@@ -257,6 +257,20 @@ def test_worktree_has_changes_ignores_pipeline_owned_paths(tmp_path: Path) -> No
     remove_worktree(repo, wt, force=True)
 
 
+def test_worktree_has_changes_fails_closed_when_rev_list_cannot_answer(tmp_path: Path) -> None:
+    """M1: a bad or missing parent ref must read as "has changes" (preserve), never as
+    "no changes" (discard) — a caller must not delete real work just because the check
+    itself broke."""
+    from dataclasses import replace
+
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-badparent")
+    broken = replace(wt, parent_branch="no-such-branch-at-all")
+
+    assert worktree_has_changes(broken) is True
+    remove_worktree(repo, wt, force=True)
+
+
 def test_discard_worktree_removes_directory_and_branch(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
     wt = create_worktree(repo, run_id="rid-012")
@@ -268,13 +282,54 @@ def test_discard_worktree_removes_directory_and_branch(tmp_path: Path) -> None:
 
 
 # --- orphan `dkd/wt/*` worktrees swept at walk start, after a hard kill (#312) --------------
+#
+# `create_worktree` now `git worktree lock`s every worktree it makes with this process's
+# own pid — so a plain `create_worktree` + `prune_orphan_task_worktrees` in the SAME test
+# process no longer reads as an orphan at all (correctly: the "owning" process, this test,
+# is still alive). These tests simulate a hard-killed owner by re-locking with a dead pid
+# — `_dead_pid()` spawns and waits out a real process, so the pid is genuinely free.
 
 
-def test_prune_orphan_task_worktrees_removes_a_clean_one(tmp_path: Path) -> None:
-    """A `dkd/wt/*` worktree with no changes and no commits — as if the task never even
-    got started before the process was killed — is discarded along with its branch."""
+def _dead_pid() -> int:
+    proc = subprocess.Popen(["true"])
+    proc.wait()
+    return proc.pid  # waited out: this pid has already exited
+
+
+def _relock(repo: Path, wt, *, pid: int, host: str | None = None, start: str = "") -> None:
+    import socket
+
+    host = socket.gethostname() if host is None else host
+    subprocess.run(["git", "worktree", "unlock", str(wt.path)], cwd=repo, check=False)
+    subprocess.run(
+        ["git", "worktree", "lock", str(wt.path), "--reason", f"dkd pid={pid} start={start} host={host}"],
+        cwd=repo, check=True,
+    )
+
+
+def test_prune_orphan_task_worktrees_skips_one_locked_by_a_live_pid(tmp_path: Path) -> None:
+    """`create_worktree` locked this to `os.getpid()` — this test process — which is
+    alive for the whole test: prune must leave it exactly alone."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-live")
+
+    handled = prune_orphan_task_worktrees(repo)
+
+    assert handled == []
+    assert wt.path.exists()
+    listed = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert str(wt.path) in listed
+    assert "locked" in listed
+
+
+def test_prune_orphan_task_worktrees_removes_a_dead_owners_clean_worktree(tmp_path: Path) -> None:
+    """A `dkd/wt/*` worktree locked by a pid that is provably dead — no changes, no
+    commits, as if the task never even got started before the process was killed — is
+    discarded along with its branch."""
     repo = _init_repo(tmp_path)
     wt = create_worktree(repo, run_id="rid-orphan-clean")
+    _relock(repo, wt, pid=_dead_pid())
 
     handled = prune_orphan_task_worktrees(repo)
 
@@ -288,14 +343,17 @@ def test_prune_orphan_task_worktrees_removes_a_clean_one(tmp_path: Path) -> None
     assert str(wt.path) not in listed
 
 
-def test_prune_orphan_task_worktrees_preserves_one_with_commits(tmp_path: Path) -> None:
-    """A `dkd/wt/*` worktree that already committed — as if the task finished and was
-    killed before merge-back — is preserved as a valid worktree, not discarded."""
+def test_prune_orphan_task_worktrees_preserves_a_dead_owners_committed_worktree(
+    tmp_path: Path,
+) -> None:
+    """A `dkd/wt/*` worktree locked by a dead pid that already committed — as if the task
+    finished and was killed before merge-back — is preserved as a valid worktree."""
     repo = _init_repo(tmp_path)
     wt = create_worktree(repo, run_id="rid-orphan-committed")
     (wt.path / "work.py").write_text("x = 1\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=wt.path, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "wt commit"], cwd=wt.path, check=True)
+    _relock(repo, wt, pid=_dead_pid())
 
     handled = prune_orphan_task_worktrees(repo)
 
@@ -308,6 +366,73 @@ def test_prune_orphan_task_worktrees_preserves_one_with_commits(tmp_path: Path) 
     names = subprocess.run(["git", "-C", str(target), "show", "--name-only", "--format=",
                             wt.branch], capture_output=True, text=True, check=True).stdout
     assert "work.py" in names.split()
+
+
+def test_prune_orphan_task_worktrees_leaves_an_already_preserved_worktree_untouched(
+    tmp_path: Path,
+) -> None:
+    """#312 round 3's regression: an earlier version swept EVERY `dkd/wt/*` worktree —
+    including ones `preserve_rejected` had already moved to `.dk/telemetry/runs/<id>/
+    rejected/`, which still carry a `dkd/wt/*` branch — and re-triaged them using the
+    directory name `rejected` as the run-id, colliding every preserved worktree onto the
+    same `runs/rejected/rejected` path and force-removing whichever got there first. A
+    live `dkd/wt/*` worktree (the genuine orphan here) must be pruned; an already-
+    preserved one under `runs/*/rejected` must not be touched at all, regardless of its
+    branch."""
+    repo = _init_repo(tmp_path)
+    already = create_worktree(repo, run_id="rid-already-preserved")
+    (already.path / "old-work.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=already.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "old work"], cwd=already.path, check=True)
+    preserved_target = preserve_rejected(repo, already, "rid-already-preserved")
+    assert preserved_target == repo / ".dk" / "telemetry" / "runs" / "rid-already-preserved" / "rejected"
+    before_log = subprocess.run(["git", "-C", str(preserved_target), "log", "--format=%H"],
+                                capture_output=True, text=True, check=True).stdout
+
+    orphan = create_worktree(repo, run_id="rid-genuine-orphan")
+    (orphan.path / "new-work.py").write_text("y = 2\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=orphan.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "new work"], cwd=orphan.path, check=True)
+    _relock(repo, orphan, pid=_dead_pid())
+
+    handled = prune_orphan_task_worktrees(repo)
+
+    assert handled == [orphan.path]  # only the genuine orphan, never the preserved one
+    assert preserved_target.exists()
+    after_log = subprocess.run(["git", "-C", str(preserved_target), "log", "--format=%H"],
+                               capture_output=True, text=True, check=True).stdout
+    assert after_log == before_log  # untouched, not re-preserved, not overwritten
+    assert (preserved_target / "old-work.py").exists()
+    new_target = repo / ".dk" / "telemetry" / "runs" / "rid-genuine-orphan" / "rejected"
+    assert new_target.exists()
+    assert (new_target / "new-work.py").exists()
+
+
+def test_prune_orphan_task_worktrees_two_stale_ones_do_not_collide(tmp_path: Path) -> None:
+    """Round-3 regression check from the other direction: two DIFFERENT dead-owner
+    worktrees, each with their own commit, must land at their OWN `runs/<run_id>/
+    rejected/`, not stomp on each other via a shared directory-name-derived id."""
+    repo = _init_repo(tmp_path)
+    a = create_worktree(repo, run_id="rid-stale-a")
+    (a.path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=a.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "a"], cwd=a.path, check=True)
+    _relock(repo, a, pid=_dead_pid())
+
+    b = create_worktree(repo, run_id="rid-stale-b")
+    (b.path / "b.py").write_text("b = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=b.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "b"], cwd=b.path, check=True)
+    _relock(repo, b, pid=_dead_pid())
+
+    handled = prune_orphan_task_worktrees(repo)
+
+    assert set(handled) == {a.path, b.path}
+    target_a = repo / ".dk" / "telemetry" / "runs" / "rid-stale-a" / "rejected"
+    target_b = repo / ".dk" / "telemetry" / "runs" / "rid-stale-b" / "rejected"
+    assert target_a.exists() and target_b.exists()
+    assert (target_a / "a.py").exists() and not (target_a / "b.py").exists()
+    assert (target_b / "b.py").exists() and not (target_b / "a.py").exists()
 
 
 def test_prune_orphan_task_worktrees_leaves_the_main_worktree_and_other_branches_alone(

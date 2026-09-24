@@ -14,7 +14,17 @@ still running when the wave's `finally` executes is, by definition, a LIVE threa
 could be touching that worktree at the same moment. Round 2 instead gives each worker a
 `cancel` flag to check itself, right before its own merge-back, and moves orphan cleanup
 to walk start (`prune_orphan_task_worktrees`, `tests/test_worktree.py`), where nothing of
-this process's own is running yet. No network call is made.
+this process's own is running yet.
+
+Round 2 still set `cancel` too late to help the common case: `except KeyboardInterrupt`
+sat OUTSIDE the `with ThreadPoolExecutor`, so it only ran once the pool's own
+shutdown-wait had already finished waiting for every worker — by which point a
+still-running one had already made its merge/no-merge decision, `cancel` or no `cancel`.
+Only a SECOND Ctrl-C, landing during that wait itself, could still catch a worker in
+time. Round 3 moves the `except` inside the `with`, wrapping just the `as_completed`
+loop: `cancel` is now set the moment the main thread is interrupted, before the pool
+starts waiting for anyone — so a SINGLE Ctrl-C is enough for every worker still running
+at that point to see it by the time it checks. No network call is made.
 """
 
 from __future__ import annotations
@@ -23,6 +33,7 @@ import os
 import signal
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -217,6 +228,60 @@ def test_a_worker_skips_merge_and_preserves_its_own_worktree_once_the_wave_is_ca
 
     assert len(results) == 1
     target = repo / ".dk" / "telemetry" / "runs" / results[0].run_id / "rejected"
+    assert target.exists()  # preserved instead — it had real, committed work
+    status = subprocess.run(["git", "-C", str(target), "status", "--porcelain"],
+                            capture_output=True, text=True)
+    assert status.returncode == 0, status.stderr  # still a VALID worktree
+
+
+def test_a_real_sigint_while_a_worker_is_in_flight_makes_it_abandon_instead_of_merging(
+    tmp_path, monkeypatch,
+):
+    """I2, end to end with real signal timing (not the injected `cancel` used above): a
+    SINGLE `os.kill(os.getpid(), SIGINT)`, fired while this wave's one task is still
+    "running" its agent, must be enough — `cancel` needs to already be set by the time a
+    still-in-flight worker checks it, which only holds if it is set INSIDE the thread
+    pool's `with`, before its shutdown-wait, not after."""
+    repo = _init_repo(tmp_path)
+    before_head = subprocess.run(["git", "rev-parse", "main"], cwd=repo,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_run_with_escalation(**kw):
+        wt_path = kw["repo_root"]
+        (wt_path / "work.py").write_text("x = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=wt_path, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "task work"], cwd=wt_path, check=True)
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt_path,
+                             capture_output=True, text=True, check=True).stdout.strip()
+        started.set()
+        release.wait(timeout=5)  # "still running" until the single Ctrl-C below fires
+        return _escalation(_result(kw["task"].task_id, outcome="done", commit_sha=sha))
+
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", fake_run_with_escalation)
+
+    def fire_sigint() -> None:
+        started.wait(timeout=5)
+        time.sleep(0.2)  # make sure the main thread is genuinely blocked in as_completed
+        os.kill(os.getpid(), signal.SIGINT)  # the ONE and only Ctrl-C of this test
+        time.sleep(0.2)  # give the main thread time to set `cancel` before we release
+        release.set()
+
+    t = threading.Thread(target=fire_sigint)
+    t.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            _run_wave(repo, "T907")
+    finally:
+        t.join(timeout=5)
+        release.set()  # safety net if the thread above never got there
+
+    after_head = subprocess.run(["git", "rev-parse", "main"], cwd=repo,
+                                capture_output=True, text=True, check=True).stdout.strip()
+    assert after_head == before_head  # never merged: one Ctrl-C was enough to stop it
+
+    target = repo / ".dk" / "telemetry" / "runs" / "r-T907" / "rejected"
     assert target.exists()  # preserved instead — it had real, committed work
     status = subprocess.run(["git", "-C", str(target), "status", "--porcelain"],
                             capture_output=True, text=True)
