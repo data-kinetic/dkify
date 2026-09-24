@@ -124,4 +124,4 @@ def test_loop_halts_on_max_turns(tmp_path: Path) -> None:
                 recorder=recorder,
                 config=LoopConfig(max_turns=3, timeout_s=10),
             )
-    assert exc_info.value.outcome == "budget_halt"
+    assert exc_info.value.outcome == "turn_halt"
