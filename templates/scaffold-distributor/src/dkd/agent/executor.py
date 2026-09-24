@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from dkd.config import DistributorConfig
+from dkd.envscrub import project_env
 from dkd.providers import nvidia as nvidia_provider
 from dkd.providers import openai as openai_provider
 from dkd.providers import openrouter as openrouter_provider
@@ -69,7 +70,7 @@ def _diff_since(repo_root: Path, sha: str, files: list[str]) -> str:
         if not path.resolve().is_relative_to(repo_root.resolve()):
             raise ValueError("review path escapes repository")
         before = subprocess.run(["git", "show", f"{sha}:{name}"], cwd=repo_root,
-                                capture_output=True, check=False).stdout
+                                capture_output=True, check=False, env=project_env()).stdout
         after = path.read_bytes() if path.is_file() else b""
         output.extend(difflib.unified_diff(before.decode(errors="replace").splitlines(True),
             after.decode(errors="replace").splitlines(True), fromfile=f"a/{name}", tofile=f"b/{name}"))

@@ -7,9 +7,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from dkd.envscrub import project_env
+
 
 def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+    return subprocess.run(  # noqa: S603
+        args, cwd=cwd, capture_output=True, text=True, check=False,
+        env=project_env(),  # project-side git: hooks (post-checkout, …) are project code
+    )
 
 
 def head_sha(repo_root: Path) -> str:

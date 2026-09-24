@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from dkd.config import Sandbox
+from dkd.envscrub import project_env
 
 # OpenAI-style tool schemas — the literal `tools` array passed to chat.completions.create.
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -154,7 +155,8 @@ class ToolContext:
             cmd.extend(["--include", glob])
         cmd.append(str(self._resolve(path)))
         proc = subprocess.run(  # noqa: S603 — args are list, no shell
-            cmd, capture_output=True, text=True, cwd=self.repo_root, timeout=30, check=False
+            cmd, capture_output=True, text=True, cwd=self.repo_root, timeout=30, check=False,
+            env=project_env(),
         )
         out = proc.stdout.splitlines()[:200]
         return "\n".join(out) if out else "(no matches)"
@@ -182,6 +184,7 @@ class ToolContext:
             cwd=self.repo_root,
             timeout=60,
             check=False,
+            env=project_env(),  # `git apply` is harmless, but the rule is one rule
         )
         if proc.returncode != 0:
             return f"PATCH_FAILED exit={proc.returncode}\n{proc.stderr}"
@@ -229,6 +232,8 @@ class ToolContext:
             cwd=self.repo_root,
             timeout=timeout,
             check=False,
+            # The project's own toolchain (pytest, mypy, …): never the engine's import paths.
+            env=project_env(),
         )
         combined = (proc.stdout + proc.stderr)[-8192:]
         return f"EXIT {proc.returncode}\n{combined}"
