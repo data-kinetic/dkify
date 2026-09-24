@@ -26,7 +26,7 @@ from dkd.config import DistributorConfig  # noqa: E402
 from dkd.tasks import parse_tasks_md  # noqa: E402
 
 FEATURE = "001-x"
-ROW = "- [ ] T001 Add the packaging test `tests/test_packaging.py` (FR-002)"
+ROW = "- [ ] T001 Add the packaging test (FR-002) — `tests/test_packaging.py`"
 NIT_RULE = ("When every gate is green, inability to verify something from the diff alone "
             "is a nit, not a blocker; block only on concrete defects you can point to.")
 
@@ -37,7 +37,7 @@ def _git(root, *args):
     return out.stdout
 
 
-def _project(tmp_path, *, gate_command="true"):
+def _project(tmp_path, *, gate_command="true", row=ROW):
     from dkify.pipeline.refinement import certify_refinement
 
     _git(tmp_path, "init", "-b", "main")
@@ -53,7 +53,7 @@ def _project(tmp_path, *, gate_command="true"):
         "# Spec\n## Clarifications\nAccepted.\n## Requirements\n"
         "- FR-001: The package builds.\n- FR-002: A packaging test proves the wheel imports.\n")
     (d / "plan.md").write_text("# Plan\nAdd a packaging test.\n")
-    (d / "tasks.md").write_text(ROW + "\n")
+    (d / "tasks.md").write_text(row + "\n")
     (d / "memory/blockers.md").write_text("# Blockers\n")
     certify_refinement(tmp_path, FEATURE, adopted=True)
     _git(tmp_path, "add", "-A")
@@ -491,3 +491,51 @@ def test_a_successful_parallel_task_does_not_leave_a_stale_worktree_on_its_recor
     assert record is not None
     assert not record.get("worktree")
     assert not (record.get("result") or {}).get("recovery")
+
+
+def _invoke_editing(tmp_path, rel, content):
+    from dkify.ledger import Run, utc_now
+    from dkify.runtime.invoke import Completed
+    from dkify.runtime.result import Result
+
+    def invoke(agent, command, **kwargs):
+        (tmp_path / rel).write_text(content)
+        run = Run(run_id=kwargs.get("run_id") or "r-i2", command=command, agent=agent,
+                  started_at=utc_now(), outcome="done")
+        return Completed(run=run, result=Result(run_id=run.run_id, command=command, ok=True,
+                                                outcome="done"), argv=[])
+    return invoke
+
+
+def test_in_place_an_edit_to_an_undeclared_preexisting_untracked_file_is_not_done(tmp_path):
+    """#55 defect 2 must not come back through the content detector: a user editing their
+    own untracked file mid-task is not the task's work outside an isolated worktree."""
+    from dkify.pipeline.implement import implement_task
+    from dkify.pipeline.reviewer import ReviewConfig
+
+    # No declaration clause, so G3's "declared output not touched" cannot mask it.
+    _project(tmp_path, row="- [ ] T001 Add a packaging test")
+    (tmp_path / "notes.txt").write_text("the user's notes\n")
+    outcome = implement_task(tmp_path, agent="dkd", feature=FEATURE, task_id="T001",
+                             invoke=_invoke_editing(tmp_path, "notes.txt", "autosaved\n"),
+                             review_config=ReviewConfig(enabled=False))
+    assert outcome.status != "done"
+    assert "notes.txt" in outcome.detail  # reported, not counted
+    assert "notes.txt" not in _git(tmp_path, "log", "--all", "--name-only", "--format=")
+
+
+def test_in_a_worktree_an_edit_to_a_preexisting_untracked_file_counts(tmp_path):
+    from dkd.git.worktree import create_worktree
+    from dkify.pipeline.implement import implement_task
+    from dkify.pipeline.reviewer import ReviewConfig
+
+    _project(tmp_path)
+    wt = create_worktree(tmp_path, run_id="wt-i2")
+    (wt.path / "tests").mkdir()
+    (wt.path / "tests/test_packaging.py").write_text("def test_sdist(): ...\n")
+    (wt.path / "helper.txt").write_text("before\n")
+    outcome = implement_task(
+        wt.path, agent="dkd", feature=FEATURE, task_id="T001", gate_root=tmp_path,
+        invoke=_invoke_editing(wt.path, "tests/test_packaging.py", "def test_wheel(): ...\n"),
+        review_config=ReviewConfig(enabled=False))
+    assert outcome.status == "done", outcome.detail

@@ -487,16 +487,33 @@ def implement_task(
     # written into the worktree it was reverted as noise by the next attempt and then
     # tripped the pre-existing-work conflict check (DK-OS-v3).
     bookkeeping_root = Path(gate_root) if gate_root is not None else root
+    # A task in its OWN worktree: nothing untracked in it belongs to the user.
+    isolated = gate_root is not None and Path(gate_root).resolve() != root.resolve()
+    declared_outputs = declared_paths(description or "")
+
+    def edited_preexisting() -> list[str]:
+        """Pre-existing untracked files whose CONTENT changed (still present)."""
+        return [rel for rel in gitops.content_changed(root, pre_content) if (root / rel).exists()]
+
+    def counts_as_task_work(rel: str) -> bool:
+        """In a task's own worktree, every such edit is the task's. In place (serial,
+        interactive) the user may be editing their own untracked file — an autosave must
+        not satisfy G3 or be swept into the task's commit (#55 defect 2) — so only a path
+        the task row DECLARES counts."""
+        return isolated or any(_declared_satisfied(p, [rel]) for p in declared_outputs)
+
+    def uncounted_edits() -> list[str]:
+        return [rel for rel in edited_preexisting() if not counts_as_task_work(rel)]
 
     def task_changes() -> list[str]:
         """What this task changed: git's view minus the pre-existing sets, PLUS any
-        pre-existing untracked file whose CONTENT changed. Content-based, because git's
-        diff cannot see an edit to a file that was already untracked at the start — the
-        escalated retry that fixed the previous attempt's untracked test was rejected as
-        "no changes outside pipeline files ([])". A pre-existing file that disappeared is
-        not listed: an untracked deletion has nothing to commit."""
-        edited = [rel for rel in gitops.content_changed(root, pre_content)
-                  if (root / rel).exists()]
+        pre-existing untracked file whose CONTENT changed and that counts as the task's
+        work (`counts_as_task_work`). Content-based, because git's diff cannot see an edit
+        to a file that was already untracked at the start — the escalated retry that fixed
+        the previous attempt's untracked test was rejected as "no changes outside pipeline
+        files ([])". A pre-existing file that disappeared is not listed: an untracked
+        deletion has nothing to commit."""
+        edited = [rel for rel in edited_preexisting() if counts_as_task_work(rel)]
         base = [r for r in gitops.changed_files(root, pre_sha) if r not in excluded]
         return sorted(set(base) | set(edited))
     limits = rollback_limits(root)
@@ -733,6 +750,10 @@ def implement_task(
             if intent == "change" and not real
             else f"rejected: declared output(s) not touched: {', '.join(missing)}"
         )
+        ignored = uncounted_edits()
+        if ignored:
+            reason += ("; pre-existing untracked file(s) changed but not counted as this "
+                       "task's work (undeclared, outside a task worktree): " + ", ".join(ignored))
         run.outcome = "rejected"
         run.error = reason + "; work retained for `dkify implement recover`"
         ledger.save(run, export=finalize_export)
@@ -846,6 +867,9 @@ def implement_task(
     run.commit_sha = sha
     # `tasks.md` now legitimately appears in files_touched (its tick is in this commit).
     run.files_touched = task_changes() or run.files_touched
+    ignored = uncounted_edits()
+    if ignored:
+        run.result = {**(run.result or {}), "uncounted_preexisting_edits": ignored}
     ledger.save(run, export=finalize_export)
 
     return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)
