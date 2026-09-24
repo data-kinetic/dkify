@@ -375,6 +375,15 @@ def test_a_custom_mesh_remote_is_required_and_the_walk_names_mesh_init(project):
 
 # ---------- init runs the same steps ----------
 
+def test_interactive_init_accepting_every_default_finishes_with_no_packs(tmp_path, monkeypatch):
+    """Enter at every prompt, packs included: the packs prompt says "blank for none", so a
+    blank must mean none — not an endless re-prompt that ends in "Aborted." at EOF."""
+    result = _init(tmp_path, monkeypatch, input="\n" * 40)
+    assert result.exit_code == 0, result.output
+    assert result.output.count("packs:") == 1
+    assert (tmp_path / ".dk" / "config.yaml").is_file()
+    assert not _config(tmp_path).get("packs")
+
 def test_init_runs_the_configure_steps_then_packs():
     assert steps.INIT_STEPS[: len(steps.CONFIGURE_STEPS)] == steps.CONFIGURE_STEPS
     assert steps.INIT_STEPS[-1] is steps.step_packs
