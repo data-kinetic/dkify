@@ -41,15 +41,30 @@ def test_variation_selector_glyph_is_the_same_deferral():
     assert graph_fingerprint(BASE.replace("- [ ] T002", "- [ ] ⏸️ T002")) == graph_fingerprint(BASE)
 
 
-@pytest.mark.parametrize(
-    "marker", ["[model:impl-premium]", "[kind:code]", "[model-auto:flash]", "[reviewer:judge]"]
-)
-def test_routing_markers_void_the_graph_but_not_the_certificate(marker):
-    leading = BASE.replace("T001 [P]", f"T001 {marker} [P]")
-    trailing = BASE.replace("Build API — ", f"Build API {marker} — ")
+def test_a_model_marker_voids_the_graph_but_not_the_certificate():
+    """`[model:]` is `attrs.model` in the graph body, so it is structure there."""
+    leading = BASE.replace("T001 [P]", "T001 [model:impl-premium] [P]")
+    trailing = BASE.replace("Build API — ", "Build API [model:impl-premium] — ")
     for marked in (leading, trailing):
         assert graph_fingerprint(marked) != graph_fingerprint(BASE)
         assert certificate_fingerprint(marked) == certificate_fingerprint(BASE)
+
+
+@pytest.mark.parametrize("marker", ["[kind:code]", "[model-auto:flash]", "[reviewer:judge]"])
+def test_markers_the_graph_does_not_carry_void_neither(marker):
+    """M2. Labels strip these and no attribute holds them, so an edit changes nothing the
+    graph says — it must not stale it either."""
+    leading = BASE.replace("T001 [P]", f"T001 {marker} [P]")
+    trailing = BASE.replace("Build API — ", f"Build API {marker} — ")
+    for marked in (leading, trailing):
+        assert graph_fingerprint(marked) == graph_fingerprint(BASE)
+        assert certificate_fingerprint(marked) == certificate_fingerprint(BASE)
+
+
+def test_an_ungraphed_marker_quoted_in_backticks_is_content_to_the_graph():
+    quoted = BASE.replace("Build API — ", "Build API about `[kind:code]` — ")
+    unquoted = BASE.replace("Build API — ", "Build API about — ")
+    assert graph_fingerprint(quoted) != graph_fingerprint(unquoted)
 
 
 def test_needs_voids_the_graph_but_not_the_certificate():

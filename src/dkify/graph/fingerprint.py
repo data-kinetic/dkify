@@ -9,10 +9,12 @@ stripped only when the `⏸` glyph is present, so a description that merely begi
 
 TWO FINGERPRINTS, because the two consumers depend on different things:
 
-* `graph_fingerprint` ignores STATE only — checkbox, glyph, deferral note, trailing
-  whitespace, CRLF. `load_graph` reads that state live. Every marker stays, because every
-  marker is in the graph body: `[needs:]` is an edge, `[model:]` an attr, `[kind:]` part of
-  the label. A graph that hid a `[needs:]` edit would lie about the wave plan.
+* `graph_fingerprint` ignores STATE — checkbox, glyph, deferral note, trailing
+  whitespace, CRLF; `load_graph` reads that state live — plus the markers the graph has
+  no place for: `[kind:]`, `[model-auto:]` and `[reviewer:]` are stripped from labels and
+  have no attribute, so editing one changes nothing the graph says. `[needs:]` (an edge)
+  and `[model:]` (`attrs.model`) stay: a graph that hid a `[needs:]` edit would lie about
+  the wave plan.
 * `certificate_fingerprint` additionally drops ROUTING markers outside backticks —
   `[needs:]`, `[model:]`, `[model-auto:]`, `[reviewer:]`, `[kind:]`. The certificate proves
   task CONTENT came out of refinement; dependency correctness is re-checked from the live
@@ -41,6 +43,8 @@ TASK_LINE_RE = re.compile(
 _ID_RE = re.compile(r"^(?P<id>T\d+)\b")
 _DEFERRAL_NOTE_RE = re.compile(r"^(?P<id>T\d+)\b\s*\(deferred\b[^)\n]*\)")
 _ROUTING_MARKER_RE = re.compile(r"\s*\[(?:needs|model|model-auto|reviewer|kind):[^\]\n]*\]")
+#: The routing markers the graph body does not carry (see the module docstring).
+_UNGRAPHED_MARKER_RE = re.compile(r"\s*\[(?:model-auto|reviewer|kind):[^\]\n]*\]")
 _CODE_SPAN_RE = re.compile(r"(`[^`\n]*`)")
 _LEGACY_CHECKBOX_RE = re.compile(r"(^-\s+\[)[ xX](\]\s+T\d+\b)", re.MULTILINE)
 
@@ -166,12 +170,12 @@ def refusal_for(rows: list[TaskRow], task_id: str) -> str | None:
     return None
 
 
-def _strip_routing_markers(rest: str) -> str:
+def _strip_routing_markers(rest: str, pattern: re.Pattern = _ROUTING_MARKER_RE) -> str:
     parts = _CODE_SPAN_RE.split(rest)  # odd indexes are backtick spans: content, untouched
-    return "".join(p if i % 2 else _ROUTING_MARKER_RE.sub("", p) for i, p in enumerate(parts))
+    return "".join(p if i % 2 else pattern.sub("", p) for i, p in enumerate(parts))
 
 
-def _canonical(text: str, *, strip_markers: bool) -> str:
+def _canonical(text: str, *, strip_markers: re.Pattern | None) -> str:
     out = []
     text = text.lstrip("﻿")
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
@@ -179,8 +183,8 @@ def _canonical(text: str, *, strip_markers: bool) -> str:
         hit = match_row(line)
         if hit is not None:
             _done, _status, rest = hit
-            if strip_markers:
-                rest = _strip_routing_markers(rest)
+            if strip_markers is not None:
+                rest = _strip_routing_markers(rest, strip_markers)
             indent = line[: len(line) - len(line.lstrip())]
             line = f"{indent}- [ ] {rest}".rstrip()
         out.append(line)
@@ -192,11 +196,11 @@ def _sha(text: str) -> str:
 
 
 def graph_fingerprint(text: str) -> str:
-    return _sha(GRAPH_PARSER + "\0" + _canonical(text, strip_markers=False))
+    return _sha(GRAPH_PARSER + "\0" + _canonical(text, strip_markers=_UNGRAPHED_MARKER_RE))
 
 
 def certificate_fingerprint(text: str) -> str:
-    return _sha(_canonical(text, strip_markers=True))
+    return _sha(_canonical(text, strip_markers=_ROUTING_MARKER_RE))
 
 
 def legacy_certificate_digest(text: str) -> str:

@@ -107,9 +107,13 @@ Execution Order" prose section always could. It is documentation that cannot dri
 `graph.json` is derived data. For each `tasks.md`, `built_from` records a *fingerprint*
 that ignores checkbox and `/dk-stage` state. `dkify` reads that state live from the file
 whenever it loads the graph, so ticking a task never makes the graph stale, while adding,
-removing or re-wiring a task (`[needs:]`, paths, markers) does. `⏸` deferred and `⛔`
-blocked rows are **held**: they appear in the graph, are never scheduled, and anything
-that `[needs:]` them waits. A graph built by an earlier release reads as stale once after
+removing or re-wiring a task (`[needs:]`, `[model:]`, paths, description) does. Markers
+the graph does not carry — `[kind:]`, `[model-auto:]`, `[reviewer:]` — do not. `⏸`
+deferred and `⛔` blocked rows are **held**: they appear in the graph, are never
+scheduled, and anything that `[needs:]` them, directly or through another open task,
+waits. `graph waves` counts those waiting tasks; `dkify implement run` and the MCP
+`tasks` tool (`pending_only`) leave them out; an explicit `--task` on a held row (in
+`dkify implement run` or `dkd run`) refuses and says how to release it. A graph built by an earlier release reads as stale once after
 upgrading, even for unchanged `tasks.md`, because the parser now also extracts held rows
 and dotfile writes (`.gitignore`, `.gitattributes`, `.env`). Run `dkify graph build` once,
 and commit it if you use `graph build --check`.

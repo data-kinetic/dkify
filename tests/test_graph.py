@@ -455,6 +455,37 @@ def test_waves_says_the_remaining_work_is_held_rather_than_done(tmp_path, monkey
     assert "every task is done" not in result.output
 
 
+def test_waves_counts_the_tasks_waiting_behind_held_rows(tmp_path, monkeypatch):
+    """Parked-but-cheap: the wave table omits tasks behind a held row, so it says so."""
+    _project(tmp_path, monkeypatch, (
+        "- [ ] ⏸ T005 (deferred — hw) Held — `e.ts`\n"
+        "- [ ] T006 Free — `f.ts`\n"
+        "- [ ] T008 [needs:T005] Behind — `h.ts`\n"
+        "- [ ] T009 [needs:T008] Further — `i.ts`\n"
+    ))
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    result = runner.invoke(app, ["graph", "waves"])
+    assert result.exit_code == 0, result.output
+    assert "2 task(s) wait on held rows: T005 ⏸" in " ".join(result.output.split())
+
+
+def test_waves_with_only_held_blocked_work_left_is_not_an_error(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch, (
+        "- [ ] ⛔ T005 Blocked — `e.ts`\n"
+        "- [ ] T008 [needs:T005] Behind — `h.ts`\n"
+    ))
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    result = runner.invoke(app, ["graph", "waves"])
+    assert result.exit_code == 0, result.output
+    assert "1 task(s) wait on held rows: T005 ⛔" in " ".join(result.output.split())
+
+
+def test_waves_without_held_rows_prints_no_held_note(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    assert "wait on held" not in runner.invoke(app, ["graph", "waves"]).output
+
+
 def test_an_in_progress_row_is_pending_and_dispatchable_in_a_wave():
     """`⏳` is decoration, not a hold: only ⏸/⛔ take a row out of the wave plan."""
     g = _graph("- [ ] ⏳ T001 Base — `a.ts`\n")
@@ -467,6 +498,7 @@ def test_an_in_progress_row_is_pending_and_dispatchable_in_a_wave():
 @pytest.mark.parametrize("path", [
     ".gitignore", ".gitattributes", ".github/workflows/x.yml", ".env", ".pre-commit-config.yaml",
     "Makefile", "Dockerfile", "LICENSE",
+    "Pipfile", "Vagrantfile", "README", "CHANGELOG", "NOTICE", "AUTHORS",
 ])
 def test_dotfiles_and_well_known_bare_files_are_declared_writes(path):
     assert declared_paths(f"T001 Add it — `{path}`") == [path]
@@ -585,3 +617,47 @@ def test_kind_model_auto_and_reviewer_markers_are_stripped_from_the_label():
 def test_a_routing_marker_inside_backticks_in_the_description_is_preserved():
     g = _graph("- [ ] T001 Show `[kind:docs]` example — `README.md`\n")
     assert g.node("task:001-x/T001").label == "Show `[kind:docs]` example"
+
+
+# ---------- PR5 final wave: overlay robustness and label edges ----------
+
+def test_the_overlay_takes_the_first_row_of_a_duplicated_id(tmp_path, monkeypatch):
+    """F3(a). `parse_tasks` built the node from the FIRST row (the rest are GRAPH-DUP-ID);
+    the live overlay must read that same row, not whichever came last."""
+    from dkify.graph import build_graph, load_graph, save_graph
+
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n- [x] T001 Again — `b.ts`\n")
+    save_graph(root, build_graph(root))
+    assert load_graph(root).node("task:001-x/T001").attrs["done"] is False
+
+
+def test_an_undecodable_tasks_md_is_stale_not_a_crash(tmp_path, monkeypatch):
+    """F3(b). A tasks.md that is no longer UTF-8 reads as unreadable: the overlay skips it,
+    `staleness` reports it, and `plan_waves` refuses through its RuntimeError path."""
+    from dkify.graph import build_graph, load_graph, save_graph, staleness
+    from dkify.pipeline.swarm import plan_waves
+
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
+    save_graph(root, build_graph(root))
+    (root / ".dk/specs/001-x/tasks.md").write_bytes(b"- [ ] T001 A \xff\xfe\n")
+    graph = load_graph(root)
+    assert graph is not None
+    assert staleness(root, graph) == [".dk/specs/001-x/tasks.md"]
+    with pytest.raises(RuntimeError, match="stale"):
+        plan_waves(root, feature="001-x", max_workers=2)
+
+
+def test_an_undecodable_graph_file_is_no_graph(tmp_path, monkeypatch):
+    from dkify.graph import load_graph
+
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
+    (root / ".dk/graph").mkdir(parents=True, exist_ok=True)
+    (root / ".dk/graph/graph.json").write_bytes(b"\xff\xfe{}")
+    assert load_graph(root) is None
+
+
+def test_a_label_that_starts_with_code_keeps_its_opening_backtick():
+    """F3(d). Stripping backticks from the label's ends turned "`foo` does x" into
+    "foo` does x"."""
+    g = _graph("- [ ] T001 `parse_rows` learns glyphs — `src/a.py`\n")
+    assert g.node("task:001-x/T001").label == "`parse_rows` learns glyphs"

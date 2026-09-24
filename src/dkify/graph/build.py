@@ -20,6 +20,7 @@ from pathlib import Path
 from dkify.graph.fingerprint import (
     HELD,
     TASK_LINE_RE,
+    _CODE_SPAN_RE,
     _ROUTING_MARKER_RE,
     graph_fingerprint,
     match_row,
@@ -43,10 +44,9 @@ _INTENT_RE = re.compile(r"\[intent:(?P<intent>change|verify)\]")
 _NEEDS_RE = re.compile(r"\[needs:(?P<ids>[^\]]+)\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
-#: Same span as `_BACKTICK_RE`, captured, so `re.split` keeps code spans untouched while
-#: markers are stripped from the prose around them (issue: a description that quotes its
-#: own marker syntax in backticks, e.g. `` `[kind:docs]` ``, must keep it verbatim).
-_CODE_SPAN_RE = re.compile(r"(`[^`\n]*`)")
+# `_CODE_SPAN_RE` (imported) is the same span, captured, so `re.split` keeps code spans
+# untouched while markers are stripped from the prose around them: a description that
+# quotes its own marker syntax in backticks, e.g. `` `[kind:docs]` ``, keeps it verbatim.
 _PHASE_RE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–]\s*)?(?P<label>.*)$", re.I)
 
 #: A backtick span that is a shell command or a marker rather than a file. The template
@@ -60,7 +60,8 @@ _DOTFILE_RE = re.compile(r"^\.[A-Za-z0-9_][\w.\-]*$")
 #: Extensionless names that are files whenever a declaration names them.
 _BARE_FILENAMES = frozenset({
     "Makefile", "Dockerfile", "Containerfile", "Justfile", "Procfile", "Gemfile",
-    "Rakefile", "LICENSE", "CODEOWNERS",
+    "Rakefile", "LICENSE", "CODEOWNERS", "Pipfile", "Vagrantfile", "README", "CHANGELOG",
+    "NOTICE", "AUTHORS",
 })
 
 
@@ -147,6 +148,10 @@ def refresh_task_state(project_root: Path, graph: Graph) -> Graph:
     The fingerprint deliberately ignores that state (DK-OS item 19: every tick used to
     stale the graph, so swarm, advise and dkd refused after any run). Ignoring it without
     reading it live would schedule ticked tasks again.
+
+    An unreadable file — missing, or no longer UTF-8 — is skipped here; `staleness`
+    reports it, so no planner answers from it. A duplicated id takes its FIRST row, the
+    one `parse_tasks` built the node from (it reports the rest as GRAPH-DUP-ID).
     """
     root = Path(project_root)
     index = {n.id: n for n in graph.nodes if n.type == "task"}
@@ -155,10 +160,14 @@ def refresh_task_state(project_root: Path, graph: Graph) -> Graph:
             continue
         try:
             text = (root / rel).read_text()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
         feature = Path(rel).parent.name
+        seen: set[str] = set()
         for row in parse_rows(text):
+            if row.task_id in seen:
+                continue
+            seen.add(row.task_id)
             node = index.get(f"task:{feature}/{row.task_id}")
             if node is None:
                 continue
@@ -285,7 +294,9 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
         )
         description = _ID_RE.sub("", description)
         description = re.split(r"\s+[—–]\s+`", description)[0]
-        description = description.strip(" —-–`").strip()
+        # Dashes and spaces only: stripping backticks too ate the OPENING backtick of a
+        # label that starts with code (`` `foo` does x `` became "foo` does x").
+        description = description.strip(" —-–").strip()
 
         nodes.append(Node(
             id=node_id,
@@ -440,7 +451,7 @@ def save_graph(project_root: Path, graph: Graph) -> Path:
 def load_graph(project_root: Path) -> Graph | None:
     try:
         graph = Graph.from_dict(json.loads(graph_path(project_root).read_text()))
-    except (OSError, json.JSONDecodeError, KeyError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError):
         return None
     return refresh_task_state(project_root, graph)
 
@@ -453,7 +464,8 @@ def staleness(project_root: Path, graph: Graph) -> list[str]:
         path = root / rel
         try:
             text = path.read_text()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
+            # Missing or no longer UTF-8: either way the graph cannot vouch for it.
             stale.append(rel)
             continue
         # Deliberately NOT accepting the raw sha older graphs recorded: the parser changed
