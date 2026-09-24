@@ -23,6 +23,7 @@ from dkify.cli import app
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
 from dkify.pipeline.auto import reconcile_phase
+from tests.fixtures import overlay
 
 runner = CliRunner()
 
@@ -128,6 +129,49 @@ def test_a_phase_without_a_command_is_refused(project):
     path.write_text(yaml.dump({"phases": [{"on_fail": "abort"}]}))
     with pytest.raises(PipelineError, match="no command"):
         load_pipeline(project)
+
+
+# ---------- the 2026-09-19 break (T002) ----------
+#
+# REPRODUCTION, NOT REGRESSION. This test is expected to FAIL until Phase 1 of
+# 009-config-state-authority teaches the loader that `command:` is a typed
+# `command-id` field. `strict=True` is the point: the day the registry lands and
+# this starts passing, the suite goes red until the marker is removed, so the
+# fix cannot land silently and the marker cannot outlive the defect.
+#
+# Run `pytest --runxfail tests/test_auto_pipeline.py -k dotted` to see the real
+# assertion error rather than the XFAIL summary.
+
+def test_a_dotted_pipeline_declaration_still_reaches_specify_with_the_brief(project):
+    """A project scaffolded before the 2.5.1 rename degrades in silence.
+
+    `dkify` renamed every command from `dk.specify` to `dk-specify` and shipped no
+    migration, so a 2.4-era `.dk/pipelines/auto.yaml` still says `dk.specify` on
+    disk. `load_pipeline` stores that string verbatim, and `run_pipeline` then
+    asks `phase.command == "dk-specify"` to decide who gets the brief
+    (`pipeline/auto.py`). The equality is False, so specify is handed
+    `feature or ""` — the empty string.
+
+    Nothing raises. Every phase reports `done`. The brief the user wrote is
+    simply never delivered, and both `dkify check` and `dkify doctor` pass clean.
+    That is what was observed on 2026-09-19.
+    """
+    overlay("dotted_auto", project)
+    inv = FakeInvoker()
+    run_pipeline(project, agent="claude", brief="brief.md", invoke=inv)
+
+    # The damage first, asserted by position so the failure shows the value that
+    # was actually handed over rather than a KeyError on a spelling. Today this
+    # is `""`: the brief the user wrote, silently replaced with nothing.
+    specify_command, specify_arguments = inv.calls[0]
+    assert specify_arguments == "brief.md"
+
+    # And the cause: the loader owns normalizing a legacy spelling, so what the
+    # invoker is asked to run is the canonical id regardless of what is on disk.
+    assert specify_command == "dk-specify"
+    assert _commands(inv) == [
+        "dk-specify", "dk-clarify", "dk-plan", "dk-tasks", "dk-graph", "dk-analyze"
+    ]
 
 
 # ---------- running ----------

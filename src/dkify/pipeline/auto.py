@@ -30,6 +30,7 @@ from typing import Callable, Literal
 
 import yaml
 
+from dkify.command_names import normalize_command
 from dkify.ledger import Ledger, Run, TokenUsage, make_run_id, utc_now
 from dkify.pipeline import gitops
 from dkify.pipeline.clarification import autonomous_body, detail, feature_file, project_memory, unresolved
@@ -151,8 +152,17 @@ def load_pipeline(project_root: Path) -> Pipeline:
                 f"{PIPELINE_REL}: phases[{i}].on_fail is {on_fail!r}; "
                 f"valid: abort, continue, retry"
             )
+        # 2.x fix for the 2026-09-19 break (#199; fixed on main by the 009 registry, #202):
+        # a pre-2.5.1 auto.yaml names phases `dk.specify`, and run_pipeline compares against
+        # the dashed ids, so the brief never reached specify. Read either spelling as the
+        # canonical id; anything that is not a dk command id is kept verbatim.
+        command = str(entry["command"])
+        try:
+            command = normalize_command(command)
+        except ValueError:
+            pass
         phases.append(Phase(
-            command=str(entry["command"]),
+            command=command,
             on_fail=on_fail,  # type: ignore[arg-type]
             max_retries=int(entry.get("max_retries", 0)),
             guard=entry.get("guard"),
