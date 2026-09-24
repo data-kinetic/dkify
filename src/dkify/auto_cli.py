@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import typer
@@ -16,6 +17,7 @@ from dkify.pipeline.auto import adopt_feature, reconcile_phase
 
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
 console = Console()
+err_console = Console(stderr=True)
 
 _MARK = {"done": "[green]✓[/green]", "done_with_findings": "[yellow]✓[/yellow]", "blocked": "[yellow]≡[/yellow]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]"}
@@ -41,7 +43,24 @@ def _render(outcomes) -> None:
     console.print(table)
     for o in outcomes:
         if o.status in ("blocked", "failed") and o.detail:
-            console.print(f"{o.phase.command}: {o.detail}", markup=False)
+            err_console.print(f"{o.phase.command}: {o.detail}", markup=False)
+
+
+def _stopped(exc: BaseException) -> typer.Exit:
+    """The line a pipeline that stopped early leaves on stderr, and its exit code (#349).
+
+    Written with a bare `write`, not Rich: this runs on the way out of a signal or an
+    unexpected error, and must not depend on anything that could itself fail there.
+    """
+    from dkify.runtime.agent_process import describe, exit_code, is_interrupt
+    what = "stopped" if is_interrupt(exc) else "failed"
+    try:
+        sys.stderr.write(f"dkify auto: {what}: {describe(exc)}. Any in-flight phase and the pipeline "
+                         "run are recorded as ended; `dkify auto status` shows where it stopped.\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    return typer.Exit(exit_code(exc))
 
 
 @auto_app.command("run")
@@ -66,6 +85,8 @@ def cmd_run(
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
+    except BaseException as exc:
+        raise _stopped(exc) from exc
 
     console.print()
     _render(outcomes)
@@ -111,6 +132,8 @@ def cmd_resume(
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
+    except BaseException as exc:
+        raise _stopped(exc) from exc
     console.print()
     _render(outcomes)
     if any(o.status in ("failed", "blocked") for o in outcomes):

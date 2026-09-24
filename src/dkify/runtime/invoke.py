@@ -300,78 +300,97 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
     with ledger.transcript(run.run_id) as tx:
         tx.event("run_start", command=command, agent=run.agent, argv=argv.argv, model=run.model_id or spec.model, agent_runtime=argv.metadata)
         try:
-            proc = subprocess.run(
-                argv.argv,
-                cwd=str(argv.cwd) if argv.cwd else None,
-                input=argv.stdin,
-                capture_output=True,
-                text=True,
-                timeout=spec.timeout_s,
-                env=child_environment(argv.env),
-            )
-            stdout, stderr, rc = proc.stdout, proc.stderr, proc.returncode
-        except subprocess.TimeoutExpired as exc:
-            stdout = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-            stderr = exc.stderr.decode() if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-            rc = 124
-            run.outcome = "timeout"
-            tx.event("timeout", timeout_s=spec.timeout_s)
-        except FileNotFoundError:
-            run.outcome = "model_error"
-            run.error = f"{integration.cli_binary} is not on PATH"
-            run.ended_at = utc_now()
-            ledger.save(run, export=finalize_export)
-            tx.event("exception", error=run.error)
-            return Completed(run=run, result=Result(run_id=run.run_id, command=command), argv=argv.argv)
+            return _await_agent(spec, argv, run, tx, ledger, integration, command=command,
+                                writes=writes, finalize_export=finalize_export)
+        except BaseException as exc:
+            # #349: whatever ends this invocation early — a signal, a second Ctrl-C, an
+            # error reading the result — the record says so. `ended_at=null` with no
+            # error is how the reported run looked to every reader afterwards.
+            if run.ended_at is None:
+                from dkify.runtime.agent_process import describe, is_interrupt
+                run.outcome = "interrupted" if is_interrupt(exc) else "model_error"
+                run.error = describe(exc)
+                run.ended_at = utc_now()
+                try:
+                    tx.event("interrupted" if is_interrupt(exc) else "exception", error=run.error)
+                finally:
+                    ledger.save(run, export=finalize_export)
+            raise
 
-        envelope = integration.parse_envelope(stdout, stderr, rc)
-        result = read_result(
-            spec.result_path,
-            stdout,
-            run_id=run.run_id,
-            command=command,
-            writes=writes,
-            workdir=argv.cwd,
+
+def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, finalize_export):
+    """Run the agent to completion and close the record. The caller owns early exits."""
+    from dkify.runtime import agent_process
+    try:
+        stdout, stderr, rc = agent_process.run(
+            argv.argv,
+            cwd=str(argv.cwd) if argv.cwd else None,
+            input=argv.stdin,
+            timeout=spec.timeout_s,
+            env=child_environment(argv.env),
         )
-
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        stderr = exc.stderr.decode() if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        rc = 124
+        run.outcome = "timeout"
+        tx.event("timeout", timeout_s=spec.timeout_s)
+    except FileNotFoundError:
+        run.outcome = "model_error"
+        run.error = f"{integration.cli_binary} is not on PATH"
         run.ended_at = utc_now()
-        run.turns = envelope.turns
-        run.tokens = TokenUsage(
-            prompt=envelope.prompt_tokens, completion=envelope.completion_tokens
-        )
-        run.cost_actual_usd = envelope.total_cost_usd
-        run.session_token = envelope.session_id
-        run.result_channel = result.channel
-        run.result = {**run.result, "reported_outcome": result.outcome, "summary": result.summary,
-                       "artifacts": [a.path for a in result.artifacts], "payload": result.payload}
-        run.files_touched = [a.path for a in result.artifacts]
-        # G2: the agent's blockers reach the record only if we copy them — `run` was
-        # built from argv/spec before the result existed, so its blockers are still [].
-        run.blockers = list(result.blockers)
-        if run.outcome != "timeout":
-            run.outcome = result.outcome if result.channel != "none" else (
-                "no_result" if rc == 0 else "model_error"
-            )
-        if rc != 0 and run.outcome == "done":
-            # A zero-result run that also exited non-zero is not a success, whatever the
-            # agent claimed on its way out.
-            run.outcome = "model_error"
-        if run.error is None and rc != 0:
-            run.error = (stderr or "").strip()[:2000] or f"exit {rc}"
-
-        from dkify.ledger.store import redact_text as redact
-        tail_limit = 16_384 if run.outcome in ("no_result", "model_error", "timeout") else 2_048
-        run.result["diagnostics"] = {
-            "stdout_tail": redact((stdout or "")[-tail_limit:]),
-            "stderr_tail": redact((stderr or "")[-tail_limit:]),
-            "retention": "degraded" if tail_limit > 2_048 else "normal",
-            "native_session": envelope.session_id,
-            "blocking_questions": result.payload.get("questions")
-            if isinstance(result.payload, dict) else None,
-        }
-
-        tx.event("run_end", outcome=run.outcome, exit_code=rc, channel=result.channel)
         ledger.save(run, export=finalize_export)
+        tx.event("exception", error=run.error)
+        return Completed(run=run, result=Result(run_id=run.run_id, command=command), argv=argv.argv)
+
+    envelope = integration.parse_envelope(stdout, stderr, rc)
+    result = read_result(
+        spec.result_path,
+        stdout,
+        run_id=run.run_id,
+        command=command,
+        writes=writes,
+        workdir=argv.cwd,
+    )
+
+    run.ended_at = utc_now()
+    run.turns = envelope.turns
+    run.tokens = TokenUsage(
+        prompt=envelope.prompt_tokens, completion=envelope.completion_tokens
+    )
+    run.cost_actual_usd = envelope.total_cost_usd
+    run.session_token = envelope.session_id
+    run.result_channel = result.channel
+    run.result = {**run.result, "reported_outcome": result.outcome, "summary": result.summary,
+                   "artifacts": [a.path for a in result.artifacts], "payload": result.payload}
+    run.files_touched = [a.path for a in result.artifacts]
+    # G2: the agent's blockers reach the record only if we copy them — `run` was
+    # built from argv/spec before the result existed, so its blockers are still [].
+    run.blockers = list(result.blockers)
+    if run.outcome != "timeout":
+        run.outcome = result.outcome if result.channel != "none" else (
+            "no_result" if rc == 0 else "model_error"
+        )
+    if rc != 0 and run.outcome == "done":
+        # A zero-result run that also exited non-zero is not a success, whatever the
+        # agent claimed on its way out.
+        run.outcome = "model_error"
+    if run.error is None and rc != 0:
+        run.error = (stderr or "").strip()[:2000] or f"exit {rc}"
+
+    from dkify.ledger.store import redact_text as redact
+    tail_limit = 16_384 if run.outcome in ("no_result", "model_error", "timeout") else 2_048
+    run.result["diagnostics"] = {
+        "stdout_tail": redact((stdout or "")[-tail_limit:]),
+        "stderr_tail": redact((stderr or "")[-tail_limit:]),
+        "retention": "degraded" if tail_limit > 2_048 else "normal",
+        "native_session": envelope.session_id,
+        "blocking_questions": result.payload.get("questions")
+        if isinstance(result.payload, dict) else None,
+    }
+
+    tx.event("run_end", outcome=run.outcome, exit_code=rc, channel=result.channel)
+    ledger.save(run, export=finalize_export)
 
     return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr, exit_code=rc)
 
