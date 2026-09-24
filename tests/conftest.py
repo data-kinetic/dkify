@@ -1,7 +1,28 @@
 """Shared fixtures and capability gates for the dkify test suite."""
 from __future__ import annotations
 
+import os
+
 import pytest
+
+#: Pin colour off before any test module imports dkify.
+#:
+#: Rich resolves colour ONCE and caches it: `Console.no_color` is read in `__init__`,
+#: and `is_terminal` memoises the `FORCE_COLOR` verdict on first access. Every CLI
+#: module here builds a `Console()` at import, so a monkeypatched fixture lands too
+#: late — the decision is already made. Normalising at conftest import is early
+#: enough, and makes the suite compare against the same bytes CI produces whatever
+#: the developer's shell or coding-agent harness exports. Without it, a harness that
+#: sets `FORCE_COLOR` turns ~30 prose assertions red for a reason the failure text
+#: never mentions.
+#:
+#: This is test hygiene, NOT the product fix. `--json` must parse with colour forced
+#: ON, which is what `test_json_output_is_colour_proof.py` asserts — in subprocesses
+#: that set `FORCE_COLOR` for themselves, so they are unaffected by this block.
+#: See issue #179.
+os.environ.pop("FORCE_COLOR", None)
+os.environ["NO_COLOR"] = "1"
+os.environ["TERM"] = "dumb"
 
 
 def _delegated_execution_supported() -> bool:

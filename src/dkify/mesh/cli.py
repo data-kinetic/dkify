@@ -40,6 +40,7 @@ from dkify.mesh.records import (
     decision_slug,
     is_stale,
 )
+from dkify.output import emit_json
 
 console = Console()
 
@@ -237,7 +238,7 @@ def cmd_enroll(repository: str = typer.Option(None, "--repository"),
         except (EnrollmentError, FleetSessionError, CredentialStoreError) as exc:
             console.print(str(exc))
             raise typer.Exit(1)
-        console.print_json(data=binding)
+        emit_json(data=binding)
         return
     from dkify.mesh import _current_git_branch  # noqa: PLC0415 — avoids a cycle at import
 
@@ -636,7 +637,7 @@ def cmd_decision_repair_preview(decision_id: str, archive: Path = typer.Option(.
     except (MeshError, ValueError, OSError) as exc:
         console.print(str(exc), markup=False)
         raise typer.Exit(1)
-    console.print_json(data=result)
+    emit_json(data=result)
 
 
 @mesh_app.command("decision-repair")
@@ -651,6 +652,6 @@ def cmd_decision_repair(mutation_id: str):
     except (MeshError, ValueError, OSError) as exc:
         console.print(str(exc), markup=False)
         raise typer.Exit(1)
-    console.print_json(data=result)
+    emit_json(data=result)
     if not result["readback_matches"]:
         raise typer.Exit(1)

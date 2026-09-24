@@ -28,6 +28,7 @@ import typer
 from rich.console import Console
 
 from dkify import fleet
+from dkify.output import emit_json
 
 fleet_app = typer.Typer(
     help="The fleet: what every project is doing, and what is worth fixing.",
@@ -206,11 +207,11 @@ def cmd_upgrade(
             location = str(root / location)
         accepted = release_baseline.load(location)
         report = updater.update(accepted, check=check, extras=extra)
-        console.print_json(data=report)
+        emit_json(data=report)
         if check and report["status"] != "current":
             raise typer.Exit(1)
     except updater.UpdateDeferred as exc:
-        console.print_json(data={"status": "deferred", "reason": str(exc)})
+        emit_json(data={"status": "deferred", "reason": str(exc)})
     except (updater.UpdateError, release_baseline.BaselineError, OSError, ValueError):
         console.print("[red]Accepted update could not be completed. Check the manifest, artifact and installation state.[/red]")
         raise typer.Exit(1)
@@ -231,7 +232,7 @@ def cmd_prepare_artifact(manifest: str = typer.Option(..., "--manifest"),
             with output.open("x") as handle:
                 handle.write(json.dumps(enriched, indent=2) + "\n")
         else:
-            console.print_json(data=enriched)
+            emit_json(data=enriched)
     except (updater.UpdateError, release_baseline.BaselineError, OSError, ValueError):
         console.print("Artifact preparation failed; check provenance, baseline and output path")
         raise typer.Exit(1)
@@ -242,7 +243,7 @@ def cmd_rollback() -> None:
     """Restore the previous global installation without changing repositories."""
     from dkify import updater
     try:
-        console.print_json(data=updater.rollback())
+        emit_json(data=updater.rollback())
     except (updater.UpdateError, OSError) as exc:
         console.print(str(exc))
         raise typer.Exit(1)
@@ -256,7 +257,7 @@ def cmd_schedule(manifest: str = typer.Option(..., "--manifest"),
     from dkify.update_schedule import configure
     from dkify.updater import UpdateError
     try:
-        console.print_json(data=configure(manifest, enable=enable, disable=disable))
+        emit_json(data=configure(manifest, enable=enable, disable=disable))
     except (UpdateError, OSError, subprocess.SubprocessError) as exc:
         console.print(str(exc))
         raise typer.Exit(1)
@@ -271,7 +272,7 @@ def cmd_snapshot(org: str = typer.Option(..., "--org"), profile: str = typer.Opt
     from dkify.fleet_session import snapshot, FleetSessionError
     from dkify.credential_store import CredentialStoreError
     try:
-        console.print_json(data=snapshot(org_id=org, profile=profile, api_base=api_base, tag=tag, limit=limit, offset=offset))
+        emit_json(data=snapshot(org_id=org, profile=profile, api_base=api_base, tag=tag, limit=limit, offset=offset))
     except (FleetSessionError, CredentialStoreError) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
@@ -311,6 +312,6 @@ def cmd_baseline(manifest: str = typer.Option(None, "--manifest", help="Accepted
     """Compare the installed source and version to a certified Carbon/dkify release baseline."""
     from dkify.release_baseline import check
     report = check(Path.cwd(), manifest, offline=offline)
-    console.print_json(data=report)
+    emit_json(data=report)
     if report["status"] != "matched":
         raise typer.Exit(1)
