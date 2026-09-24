@@ -1,0 +1,134 @@
+"""One reading of a tasks.md row, and the two fingerprints built on it.
+
+The graph must go stale when STRUCTURE changes and not when STATE changes; the refinement
+certificate must go stale when task CONTENT changes and not when tools annotate it.
+"""
+
+import pytest
+
+from dkify.graph.build import task_rows
+from dkify.graph.fingerprint import (
+    HELD,
+    certificate_fingerprint,
+    graph_fingerprint,
+    legacy_certificate_digest,
+    parse_rows,
+)
+from dkify.pipeline.implement import pending_tasks
+
+BASE = (
+    "## Phase 1 — Setup\n\n"
+    "- [ ] T001 [P] Build API — `src/api.py`\n"
+    "- [ ] T002 [needs:T001] Use API — `src/client.py`\n"
+)
+
+
+def test_checkbox_state_changes_neither_fingerprint():
+    ticked = BASE.replace("- [ ] T001", "- [X] T001")
+    assert graph_fingerprint(ticked) == graph_fingerprint(BASE)
+    assert certificate_fingerprint(ticked) == certificate_fingerprint(BASE)
+
+
+def test_deferral_glyph_and_note_change_neither_fingerprint():
+    deferred = BASE.replace("- [ ] T002", "- [ ] ⏸ T002 (deferred — operator-sign-off)")
+    assert graph_fingerprint(deferred) == graph_fingerprint(BASE)
+    assert certificate_fingerprint(deferred) == certificate_fingerprint(BASE)
+
+
+def test_variation_selector_glyph_is_the_same_deferral():
+    rows = parse_rows(BASE.replace("- [ ] T002", "- [ ] ⏸️ T002"))
+    assert rows[1].status == "deferred" and rows[1].held
+    assert graph_fingerprint(BASE.replace("- [ ] T002", "- [ ] ⏸️ T002")) == graph_fingerprint(BASE)
+
+
+@pytest.mark.parametrize(
+    "marker", ["[model:impl-premium]", "[kind:code]", "[model-auto:flash]", "[reviewer:judge]"]
+)
+def test_routing_markers_void_the_graph_but_not_the_certificate(marker):
+    leading = BASE.replace("T001 [P]", f"T001 {marker} [P]")
+    trailing = BASE.replace("Build API — ", f"Build API {marker} — ")
+    for marked in (leading, trailing):
+        assert graph_fingerprint(marked) != graph_fingerprint(BASE)
+        assert certificate_fingerprint(marked) == certificate_fingerprint(BASE)
+
+
+def test_needs_voids_the_graph_but_not_the_certificate():
+    rewired = BASE.replace("[needs:T001] ", "")
+    assert graph_fingerprint(rewired) != graph_fingerprint(BASE)
+    assert certificate_fingerprint(rewired) == certificate_fingerprint(BASE)
+
+
+@pytest.mark.parametrize("edit", [
+    lambda t: t.replace("Use API", "Use the API and cache it"),
+    lambda t: t.replace("`src/client.py`", "`src/other.py`"),
+    lambda t: t.replace(" [P]", ""),
+    lambda t: t + "- [ ] T003 Third — `src/c.py`\n",
+])
+def test_task_content_changes_void_both(edit):
+    edited = edit(BASE)
+    assert graph_fingerprint(edited) != graph_fingerprint(BASE)
+    assert certificate_fingerprint(edited) != certificate_fingerprint(BASE)
+
+
+def test_markers_inside_backticks_are_content():
+    quoted = "- [ ] T001 Document `[needs:T9]` — `docs/a.md`\n"
+    empty = "- [ ] T001 Document `` — `docs/a.md`\n"
+    assert certificate_fingerprint(quoted) != certificate_fingerprint(empty)
+
+
+def test_a_deferred_parenthetical_without_the_glyph_is_content():
+    a = "- [ ] T010 (deferred rendering) Lazy images — `a.ts`\n"
+    b = "- [ ] T010 (deferred loading) Lazy images — `a.ts`\n"
+    assert certificate_fingerprint(a) != certificate_fingerprint(b)
+    assert parse_rows(a)[0].rest.startswith("T010 (deferred rendering)")
+
+
+def test_trailing_whitespace_and_crlf_change_neither():
+    windows = BASE.replace("\n", "  \r\n")
+    assert graph_fingerprint(windows) == graph_fingerprint(BASE)
+    assert certificate_fingerprint(windows) == certificate_fingerprint(BASE)
+
+
+def test_a_plain_file_keeps_its_legacy_digest():
+    """Migration: a certificate taken before fingerprints matches a marker-free file as is."""
+    plain = "- [x] T001 Build — `a.py`\n- [ ] T002 Use — `b.py`\n"
+    assert certificate_fingerprint(plain) == legacy_certificate_digest(plain)
+
+
+def test_the_graph_fingerprint_is_salted_with_the_parser_version(monkeypatch):
+    """A parser change must stale graphs built from identical text by the old parser."""
+    import dkify.graph.fingerprint as fp
+    before = fp.graph_fingerprint(BASE)
+    monkeypatch.setattr(fp, "GRAPH_PARSER", "dk.graph.parser.test")
+    assert fp.graph_fingerprint(BASE) != before
+
+
+def test_parse_rows_keeps_held_rows_visible_and_says_which_are_held():
+    text = (
+        "- [ ] ⏸ T001 (deferred — hw) A\n- [ ] ⛔ T002 B\n- [ ] ⏳ T003 C\n"
+        "- [x] T004 D\n- [x] ⏸ T006 F\n- [ ] T005a bad\nprose\n"
+    )
+    rows = parse_rows(text)
+    assert [(r.task_id, r.done, r.status, r.held) for r in rows] == [
+        ("T001", False, "deferred", True),
+        ("T002", False, "blocked", True),
+        ("T003", False, "in-progress", False),
+        ("T004", True, None, False),
+        ("T006", True, "deferred", False),
+    ]
+    assert rows[0].rest == "T001 A"
+    assert HELD == frozenset({"deferred", "blocked"})
+
+
+def test_task_rows_now_sees_a_deferred_row():
+    text = "- [ ] ⏸ T001 (deferred — hw) A\n- [ ] T002 B\n"
+    assert [r[0] for r in task_rows(text)] == ["T001", "T002"]
+
+
+def test_held_rows_are_never_pending(tmp_path):
+    d = tmp_path / ".dk/specs/001-x"
+    d.mkdir(parents=True)
+    (d / "tasks.md").write_text(
+        "- [ ] ⏸ T001 (deferred — hw) A\n- [ ] ⛔ T002 B\n- [ ] ⏳ T003 C\n- [x] ⏸ T004 D\n"
+    )
+    assert [t for t, _ in pending_tasks(tmp_path, "001-x")] == ["T003"]

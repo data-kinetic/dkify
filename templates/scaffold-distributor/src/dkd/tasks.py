@@ -19,8 +19,13 @@ IMPLEMENTER_KINDS: frozenset[str] = frozenset({"setup", "code", "refactor", "doc
 
 _PHASE_RE = re.compile(r"^##\s+Phase\s+\d+", re.IGNORECASE)
 _TASK_RE = re.compile(
-    r"^-\s+\[(?P<done>[ xX])\]\s+(?P<rest>.+)$",
+    r"^-\s+\[(?P<done>[ xX])\]\s+(?:(?P<glyph>[⏸⛔⏳✅])️?\s*)?(?P<rest>.+)$",
 )
+#: `/dk-stage defer` writes `- [ ] ⏸ T043 (deferred — reason) …`; `⛔` marks a blocked row.
+#: Both are HELD: parsed, never scheduled. Mirrors `dkify.graph.fingerprint` — duplicated
+#: because the vendored tree must run without dkify installed.
+_HELD_GLYPHS = frozenset({"⏸", "⛔"})
+_DEFERRAL_NOTE_RE = re.compile(r"^(?P<id>T\d+)\b\s*\(deferred\b[^)\n]*\)")
 _ID_RE = re.compile(r"^(?P<id>T\d+)\b")
 _PARALLEL_RE = re.compile(r"\[P\]")
 _STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
@@ -56,6 +61,7 @@ class Task:
     done: bool = False
     model_recommendation: str | None = None
     kind_source: KindSource = "fallback"
+    held: bool = False
 
 
 class TasksParseError(ValueError):
@@ -143,7 +149,11 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         m = _TASK_RE.match(raw_line)
         if not m:
             continue
+        glyph = m.group("glyph")
         rest = m.group("rest")
+        if glyph == "⏸":
+            rest = _DEFERRAL_NOTE_RE.sub(r"\g<id>", rest, count=1)
+        done = m.group("done").lower() == "x"
         id_match = _ID_RE.match(rest)
         if not id_match:
             continue  # row that looks like a task but lacks Tnnn — ignore
@@ -218,8 +228,9 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 model_marker=model_markers[0] if model_markers else None,
                 reviewer_marker=reviewer_markers[0] if reviewer_markers else None,
                 model_recommendation=auto_markers[0] if auto_markers else None,
-                done=m.group("done").lower() == "x",
+                done=done,
                 kind_source=kind_source,
+                held=glyph in _HELD_GLYPHS and not done,
             )
         )
     return tasks

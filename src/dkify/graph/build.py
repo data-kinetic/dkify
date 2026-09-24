@@ -16,11 +16,12 @@ import json
 import re
 from pathlib import Path
 
+from dkify.graph.fingerprint import HELD, TASK_LINE_RE, match_row, parse_rows
 from dkify.graph.model import Diagnostic, Edge, Graph, Node
 
 GRAPH_REL = ".dk/graph/graph.json"
 
-_TASK_RE = re.compile(r"^-\s+\[(?P<done>[ xX])\]\s+(?P<rest>.+)$")
+_TASK_RE = TASK_LINE_RE  # kept for importers; the grammar lives in fingerprint.py
 _ID_RE = re.compile(r"^(?P<id>T\d+)\b")
 #: A task id with a letter suffix (T033a). Not a valid id — ids are `T` plus digits —
 #: but worth a distinct diagnostic rather than a silent skip that later surfaces as a
@@ -92,16 +93,13 @@ def task_intent(text: str) -> str:
 
 
 def task_rows(text: str) -> list[tuple[str, bool, str]]:
-    """Canonical `(id, done, full row)` parser shared by execution and analysis."""
-    rows = []
-    for line in text.splitlines():
-        match = _TASK_RE.match(line.strip())
-        if not match:
-            continue
-        identifier = _ID_RE.match(match.group("rest"))
-        if identifier:
-            rows.append((identifier.group("id"), match.group("done").lower() == "x", line.strip()))
-    return rows
+    """Canonical `(id, done, full row)` parser shared by execution and analysis.
+
+    Held rows (⏸/⛔) ARE returned; a caller that dispatches filters with
+    `parse_rows(text)[i].held`. They used to be dropped by accident — the id regex could
+    not see past the glyph.
+    """
+    return [(r.task_id, r.done, r.line) for r in parse_rows(text)]
 
 
 def sha256_text(text: str) -> str:
@@ -134,10 +132,10 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
                 phase_tasks[phase] = []
             continue
 
-        m = _TASK_RE.match(line.strip())
-        if not m:
+        hit = match_row(line)
+        if hit is None:
             continue
-        rest = m.group("rest")
+        done, status, rest = hit
         id_match = _ID_RE.match(rest)
         if not id_match:
             # A suffixed id (T033a) is not valid, but the failure should name the row
@@ -211,12 +209,13 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
             attrs={
                 "feature": feature,
                 "task_id": task_id,
-                "done": m.group("done").lower() == "x",
+                "done": done,
                 "parallel": bool(_PARALLEL_RE.search(markerless)),
                 "phase": phase,
                 "intent": task_intent(rest),
                 **({"story": story.group("story")} if story else {}),
                 **({"model": model.group("alias")} if model else {}),
+                **({"status": status} if status in HELD and not done else {}),
             },
         ))
 

@@ -115,7 +115,7 @@ because:
 | Path | Mutated by | Notes |
 |---|---|---|
 | `FEATURE_DIR/stage-status.md` | `init`, `close`, `defer`, `replan` | Primary state file |
-| `FEATURE_DIR/tasks.md` | `close` (tick `[x]`), `defer` (annotate `[ ] ⏸ — reason`) | In-place edit |
+| `FEATURE_DIR/tasks.md` | `close` (tick `[x]`), `defer` (annotate the row as `- [ ] ⏸ T043 (deferred — <reason-tag>) …original text…`) | In-place edit |
 | `FEATURE_DIR/verification/<TID>.md` | `defer` with `operator-sign-off:` | New stub file, one per sign-off |
 | `.dk/memory/decisions.md` | `close` only, append-only | Never rewrites prior entries |
 

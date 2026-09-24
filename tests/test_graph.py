@@ -419,3 +419,36 @@ def test_dk_graph_is_installed_on_a_dev_profile(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
     assert (root / ".dk" / "commands" / "dk-graph.md").is_file()
     assert (root / ".claude" / "skills" / "dk-graph" / "SKILL.md").is_file()
+
+
+# ---------- held rows (⏸ deferred, ⛔ blocked) ----------
+
+def test_a_deferred_row_is_a_held_node_and_its_dependents_wait():
+    """`/dk-stage defer` writes `- [ ] ⏸ T001 (deferred — …)`. The row used to vanish, so
+    T002's `[needs:T001]` became GRAPH-MISSING-DEP and every planner refused the feature."""
+    g = _graph(
+        "- [ ] ⏸ T001 (deferred — operator-sign-off) Base — `a.ts`\n"
+        "- [ ] T002 [needs:T001] Next — `b.ts`\n"
+        "- [ ] T003 Other — `c.ts`\n"
+    )
+    t1 = g.node("task:001-x/T001")
+    assert t1.label == "Base"
+    assert t1.attrs["status"] == "deferred"
+    assert not [d for d in g.diagnostics if d.code == "GRAPH-MISSING-DEP"]
+    assert [_s(w) for w in g.waves()] == [["T003"]]
+
+
+def test_a_ticked_deferral_is_done_not_held():
+    g = _graph("- [x] ⏸ T001 Base — `a.ts`\n- [ ] T002 [needs:T001] Next — `b.ts`\n")
+    assert "status" not in g.node("task:001-x/T001").attrs
+    assert [_s(w) for w in g.waves()] == [["T002"]]
+
+
+def test_waves_says_the_remaining_work_is_held_rather_than_done(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch,
+             "- [x] T001 A — `a.ts`\n- [ ] ⏸ T002 (deferred — hw) B — `b.ts`\n")
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    result = runner.invoke(app, ["graph", "waves"])
+    assert result.exit_code == 0, result.output
+    assert "held" in result.output and "T002" in result.output
+    assert "every task is done" not in result.output

@@ -15,6 +15,7 @@ from rich.console import Console
 from rich.table import Table
 
 from dkify.graph import build_graph, load_graph, save_graph, staleness
+from dkify.graph.fingerprint import HELD
 from dkify.graph.render import to_dot, to_mermaid, waves_table
 from dkify.output import emit_json
 
@@ -112,10 +113,16 @@ def cmd_waves(
             console.print("[red]No wave plan: the dependency graph has a cycle.[/red]\n")
             _report_diagnostics(graph)
             raise typer.Exit(1)
-        if any(not n.attrs.get("done") for n in graph.of_type("task")
-               if feature is None or n.attrs.get("feature") == feature):
+        remaining = [n for n in graph.of_type("task")
+                     if not n.attrs.get("done")
+                     and (feature is None or n.attrs.get("feature") == feature)]
+        if any(n.attrs.get("status") not in HELD for n in remaining):
             console.print("[yellow]Pending tasks have unresolved prerequisites; no executable wave.[/yellow]")
             raise typer.Exit(1)
+        if remaining:
+            console.print("[dim]Nothing to schedule — the remaining task(s) are held "
+                          f"(deferred/blocked): {', '.join(_short(n.id) for n in remaining)}.[/dim]")
+            return
         console.print("[dim]Nothing to schedule — every task is done.[/dim]")
         return
 

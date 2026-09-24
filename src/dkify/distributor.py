@@ -835,7 +835,7 @@ def estimate_run(
         return None if cost is None else cost * assumption.attempts
 
     for task in tasks:
-        if task.done:
+        if task.done or getattr(task, "held", False):
             skipped_done += 1
             continue
         try:

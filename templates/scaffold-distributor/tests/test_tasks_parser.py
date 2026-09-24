@@ -111,3 +111,24 @@ def test_kind_marker_with_wrong_case_is_rejected_not_silently_ignored() -> None:
     text = "## Phase 1 — Setup\n- [ ] T001 [Kind:code] Do a thing — `a.py`.\n"
     with pytest.raises(TasksParseError, match=r"\[kind:<kind>\]"):
         parse_tasks_md(text, feature="x")
+
+
+def test_a_deferred_row_is_parsed_held_and_described_without_its_note() -> None:
+    text = (
+        "## Phase 2 — Core\n"
+        "- [ ] ⏸ T043 (deferred — operator-sign-off) Wire RBAC — `deploy/rbac.yaml`.\n"
+        "- [ ] ⛔ T044 Rotate keys — `ops/keys.sh`.\n"
+        "- [ ] T045 Next — `src/a.py`.\n"
+    )
+    tasks = parse_tasks_md(text, feature="x")
+    assert [(t.task_id, t.held) for t in tasks] == [("T043", True), ("T044", True), ("T045", False)]
+    assert "deferred" not in tasks[0].description
+    assert "Wire RBAC" in tasks[0].description
+
+
+def test_the_phase_scheduler_never_schedules_a_held_row() -> None:
+    from dkd.agent.scheduler import plan_waves
+
+    text = "## Phase 1 — Core\n- [ ] ⏸ T001 (deferred — hw) A — `a.py`.\n- [ ] T002 B — `b.py`.\n"
+    waves = plan_waves(parse_tasks_md(text, feature="x"), max_parallel=2)
+    assert [t.task_id for w in waves for t in w.tasks] == ["T002"]

@@ -134,8 +134,8 @@ def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
     path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
     if not path.exists():
         return []
-    from dkify.graph.build import task_rows
-    return [(task_id, row) for task_id, done, row in task_rows(path.read_text()) if not done]
+    from dkify.graph.fingerprint import parse_rows
+    return [(r.task_id, r.line) for r in parse_rows(path.read_text()) if not r.done and not r.held]
 
 
 def mark_done(
