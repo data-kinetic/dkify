@@ -1519,15 +1519,21 @@ def test_a_sig_ign_parent_before_spawning_mutes_sigint_in_its_child(tmp_path):
 def test_passthrough_lets_a_same_group_child_handle_its_own_sigint_and_reports_130(
     tmp_path, monkeypatch
 ):
-    """The common case: `binary` shares our process group, so a terminal Ctrl-C reaches
-    it directly too. `_passthrough` must only avoid piling a second interrupt on top —
-    not mute the child's own. A plain script left to Python's default SIGINT handling
-    dies with an uncaught KeyboardInterrupt, which the OS reports as killed-by-signal
-    (returncode -2); `_passthrough` maps that to the shell convention, 128+2 = 130."""
+    """The common INTERACTIVE case: `binary` shares our process group AND we are the
+    terminal's foreground group, so a terminal Ctrl-C reaches it directly too.
+    `_passthrough` must only avoid piling a second interrupt on top — not mute the
+    child's own. A plain script left to Python's default SIGINT handling dies with an
+    uncaught KeyboardInterrupt, which the OS reports as killed-by-signal (returncode
+    -2); `_passthrough` maps that to the shell convention, 128+2 = 130.
+
+    Forced foreground here (`_is_foreground_process_group` stubbed True) so the test is
+    deterministic regardless of whether the runner itself has a controlling terminal —
+    see the sibling test below for the non-foreground, same-group case (I1)."""
     import signal
     import threading
 
     _stub_ensure_dkd(monkeypatch, Path(sys.executable))
+    monkeypatch.setattr(dist, "_is_foreground_process_group", lambda: True)
     spawned: dict[str, subprocess.Popen] = {}
     real_popen = subprocess.Popen
 
@@ -1596,6 +1602,51 @@ def test_passthrough_forwards_sigint_to_a_differently_grouped_child(tmp_path, mo
         t.join(timeout=5)
 
     assert marker.exists()  # the forward reached the child
+    assert code == 130
+    assert signal.getsignal(signal.SIGINT) is prev_handler
+
+
+def test_passthrough_forwards_sigint_in_the_same_group_when_not_the_foreground_group(
+    tmp_path, monkeypatch
+):
+    """I1: `kill -INT <wrapper pid>` — the normal way a supervisor or CI job stops a
+    background invocation — reaches ONLY the wrapper when it has no controlling terminal
+    on stdin (piped, redirected, launched headless): the child shares its process group,
+    but that only matters for a terminal's OWN delivery, which never happens here.
+    Treating this like the ordinary interactive same-group case and just ignoring SIGINT
+    would swallow it entirely; the wrapper must forward it, same as a different-group
+    child. A real child process, real SIGINT delivery — only "stdin is not a tty" is
+    simulated (`os.isatty` stubbed False), since forcing an actual test runner's stdin
+    to lose its controlling terminal is neither portable nor the point of this test."""
+    import signal
+    import threading
+
+    _stub_ensure_dkd(monkeypatch, Path(sys.executable))
+    monkeypatch.setattr(dist.os, "isatty", lambda fd: False)  # no controlling terminal on stdin
+
+    marker = tmp_path / "child-got-sigint"
+    child_script = (
+        "import signal, sys\n"
+        "def h(signum, frame):\n"
+        f"    open({str(marker)!r}, 'w').close()\n"
+        "    sys.exit(130)\n"
+        "signal.signal(signal.SIGINT, h)\n"
+        "import time; time.sleep(10)\n"
+    )
+
+    def fire_sigint() -> None:
+        time.sleep(0.5)
+        os.kill(os.getpid(), signal.SIGINT)  # `kill -INT <wrapper pid>` — only us
+
+    prev_handler = signal.getsignal(signal.SIGINT)
+    t = threading.Thread(target=fire_sigint)
+    t.start()
+    try:
+        code = dist._passthrough(["-c", child_script], project_root=tmp_path)
+    finally:
+        t.join(timeout=5)
+
+    assert marker.exists()  # forwarded even though the child shares our process group
     assert code == 130
     assert signal.getsignal(signal.SIGINT) is prev_handler
 

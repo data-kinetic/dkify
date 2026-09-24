@@ -592,6 +592,23 @@ def ensure_dkd(
     return binary
 
 
+def _is_foreground_process_group() -> bool:
+    """True only when stdin has a controlling terminal AND we are that terminal's
+    foreground process group — the ordinary interactive case, where a Ctrl-C the user
+    types is delivered by the terminal driver to every process in our group, us and a
+    same-group child alike, without either of us doing anything.
+
+    False covers everything else a same-group child cannot count on: no controlling
+    terminal on stdin at all (piped, redirected, launched by a supervisor with no tty),
+    or a terminal present but we are a background job (not its foreground group) — in
+    both, `kill -INT <wrapper pid>` is the only SIGINT either process will ever see, and
+    it reaches only us; `_passthrough` must then forward it (dkify #312 round 3)."""
+    try:
+        return os.isatty(0) and os.tcgetpgrp(0) == os.getpgrp()
+    except (OSError, AttributeError):
+        return False
+
+
 def _passthrough(
     args: list[str],
     project_root: Optional[Path] = None,
@@ -614,6 +631,12 @@ def _passthrough(
     # the one disposition exec() PRESERVES across exec, so the child would inherit it and
     # never see Ctrl-C again — confirmed with a real child that survived
     # `os.kill(self, SIGINT)` while ignoring it inherited from an already-SIG_IGN parent.
+    #
+    # (There is still a tiny window here, between the child existing and our handler
+    # being installed below, where a signal would fall through to whatever handler we
+    # had before this function ran. Accepted: closing it needs blocking the signal at
+    # the OS level around the fork/exec itself, and the exposure is a few microseconds
+    # of an already rare race, for a CLI wrapper's SIGINT handling.)
     proc = subprocess.Popen([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
     try:
         same_group = os.getpgid(proc.pid) == os.getpgrp()
@@ -621,17 +644,23 @@ def _passthrough(
         same_group = True
     prev_handler = None
     try:
-        if same_group:
-            # `binary` shares our process group, so the terminal's Ctrl-C reaches it
-            # directly too and it is responsible for handling its own interrupt (dkify
-            # #312). Left alone we would get that SAME Ctrl-C: the default handler would
-            # raise KeyboardInterrupt here, and whatever we did about that would pile a
-            # second interrupt on top of what the child is already doing about its own.
+        if same_group and _is_foreground_process_group():
+            # `binary` shares our process group AND we are the terminal's foreground
+            # group, so the terminal's Ctrl-C reaches the child directly too and it is
+            # responsible for handling its own interrupt (dkify #312). Left alone we
+            # would get that SAME Ctrl-C: the default handler would raise
+            # KeyboardInterrupt here, and whatever we did about that would pile a second
+            # interrupt on top of what the child is already doing about its own.
             # Ignoring SIGINT for the duration of the wait avoids that pile-on.
             prev_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
         else:
-            # A differently-grouped child (spawned under setsid, or a `kill -INT` aimed
-            # only at us) never gets the terminal's delivery on its own — forward ours.
+            # Either a different process group (spawned under setsid, or a `kill -INT`
+            # aimed only at us), or we share the child's group but are NOT the
+            # terminal's foreground one (backgrounded, piped, driven by a supervisor
+            # with no controlling terminal on stdin at all) — a same-group child is not
+            # exempt from this: `kill -INT <wrapper pid>` alone, the normal way a
+            # supervisor stops a background job, delivers to nobody else. Either way the
+            # child never gets the terminal's own delivery on its own — forward ours.
             def _forward_sigint(signum: int, frame: object) -> None:
                 try:
                     proc.send_signal(signal.SIGINT)
