@@ -203,6 +203,23 @@ def build(
     return spec, argv, run
 
 
+def child_environment(overrides: dict[str, str] | None = None) -> dict[str, str]:
+    """The env an agent CLI runs in: this process's, minus the engine's import paths.
+
+    dkd calls `run_headless` IN-PROCESS for CLI agents, so `os.environ` there carries the
+    `PYTHONPATH` `dkify distributor run` gave dkd — the engine's whole `sys.path`. The agent
+    then runs the project's tests and type checker through its own shell tool, and those
+    must not import the engine's stdlib or site-packages (see
+    `gates.project_environment`). The integration's own `overrides` go on AFTER the scrub:
+    the direct runtime deliberately re-exports the engine paths for the engine code it runs.
+    """
+    import os
+
+    from dkify.pipeline.gates import project_environment
+
+    return {**project_environment(os.environ), **(overrides or {})}
+
+
 def run_headless(
     agent: str,
     command: str,
@@ -290,7 +307,7 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
                 capture_output=True,
                 text=True,
                 timeout=spec.timeout_s,
-                env={**__import__("os").environ, **argv.env} if argv.env else None,
+                env=child_environment(argv.env),
             )
             stdout, stderr, rc = proc.stdout, proc.stderr, proc.returncode
         except subprocess.TimeoutExpired as exc:

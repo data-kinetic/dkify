@@ -4,7 +4,8 @@
 the swarm, dkd `_per_task`) borrow the main checkout's venv through `gate_root`, and an
 editable install resolves `import pkg` to the MAIN checkout — so a task that broke its own
 module passed its gates green and merged. The gate env now puts the worktree's `src/` and
-root first on `PYTHONPATH` (and `MYPYPATH`) whenever the gate venv belongs to another root.
+root first on `PYTHONPATH` (and `MYPYPATH`) — since the greenfield fix, in every gate, not only
+when the gate venv belongs to another root.
 """
 
 from __future__ import annotations
@@ -44,11 +45,16 @@ def test_worktree_gate_env_skips_a_missing_src_and_adds_no_empty_entry(tmp_path)
     assert env["MYPYPATH"] == str(wt.resolve())
 
 
-def test_gate_env_is_unchanged_when_gate_root_is_the_root(tmp_path):
-    base = {"PYTHONPATH": "/keep/me"}
-    assert gate_environment(tmp_path, tmp_path, base=base)["PYTHONPATH"] == "/keep/me"
-    assert gate_environment(tmp_path, None, base=base)["PYTHONPATH"] == "/keep/me"
-    assert "MYPYPATH" not in gate_environment(tmp_path, None, base=base)
+def test_gate_env_prepends_its_own_root_when_gate_root_is_the_root(tmp_path):
+    """Greenfield: the prepend applies in every gate, not only a worktree's — and nothing else changes."""
+    (tmp_path / "src").mkdir()
+    first = [str((tmp_path / "src").resolve()), str(tmp_path.resolve())]
+    base = {"PYTHONPATH": "/keep/me", "OTHER": "x"}
+    for gate_root in (tmp_path, None):
+        env = gate_environment(tmp_path, gate_root, base=base)
+        assert _entries(env["PYTHONPATH"]) == [*first, "/keep/me"]
+        assert _entries(env["MYPYPATH"]) == first
+        assert {k: v for k, v in env.items() if k not in ("PYTHONPATH", "MYPYPATH")} == {"OTHER": "x"}
 
 
 # M3b: the engine must honour a user-set DK_VENV the same way `dkify check` does

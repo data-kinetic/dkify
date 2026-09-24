@@ -308,12 +308,19 @@ def gate_environment(
 
     That venv holds the project installed EDITABLE — pointing at the main checkout — so
     `import pkg` in a worktree gate would test the main copy, and a task that broke its
-    own module would pass green and merge (C1). When the gate venv belongs to another
-    root, the worktree's `src/` (if present) and root go first on PYTHONPATH, and on
-    MYPYPATH so the mypy gate type-checks the worktree's package. Any existing value is
-    kept after them. A gate run in its own root is left exactly as it was.
+    own module would pass green and merge (C1). So the gate's own `src/` (if present) and
+    root go first on PYTHONPATH, and on MYPYPATH so the mypy gate type-checks that package.
+    Any existing value is kept after them. This applies in EVERY gate, not only a
+    worktree's: a greenfield project has no editable install yet (`setup-runtime.sh` skips
+    it until a `pyproject.toml` exists), so the very task that creates the package could
+    never pass its own `python -m pkg` test. Where an editable install does exist it points
+    at this same root, so the prepend changes nothing there.
+
+    First, though, the ENGINE's import paths come out (`gates.project_environment`): under
+    `dkify distributor run` the base env carries dkd's `PYTHONPATH` — the engine package
+    and its whole `sys.path` — and a gate is the project's toolchain, not the engine's.
     """
-    env = dict(os.environ if base is None else base)
+    env = gates_mod.project_environment(os.environ if base is None else base)
     venv = gates_mod.gate_venv_dir(gate_root or root, env)
     # A user's DK_VENV is exported resolved even when it does not exist: left relative, the
     # gate's own `${DK_VENV:-...}` would resolve it against its cwd — the worktree — and a
@@ -322,13 +329,14 @@ def gate_environment(
         env["DK_VENV"] = str(venv)
     if venv.is_dir():
         env["PATH"] = f"{venv / 'bin'}:{env.get('PATH', '')}"
-    if gate_root is not None and Path(gate_root).resolve() != Path(root).resolve():
-        here = Path(root).resolve()
-        first = [str(here / "src")] if (here / "src").is_dir() else []
-        first.append(str(here))
-        for var in ("PYTHONPATH", "MYPYPATH"):
-            existing = env.get(var)
-            env[var] = os.pathsep.join(first + ([existing] if existing else []))
+    # AFTER the engine scrub, so the project's own paths are never scrubbed and never
+    # follow an engine entry.
+    here = Path(root).resolve()
+    first = [str(here / "src")] if (here / "src").is_dir() else []
+    first.append(str(here))
+    for var in ("PYTHONPATH", "MYPYPATH"):
+        existing = env.get(var)
+        env[var] = os.pathsep.join(first + ([existing] if existing else []))
     return env
 
 
