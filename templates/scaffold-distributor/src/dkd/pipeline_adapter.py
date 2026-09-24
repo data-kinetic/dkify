@@ -16,6 +16,22 @@ from dkd.telemetry.recorder import open_recorder
 from dkd.verify.reviewer import review
 
 
+def _record_progress(run, exc, token_usage) -> None:
+    """A run that ended in a halt or an error still records the turns and tokens it used.
+
+    `run_loop` attaches `loop_progress` to whatever leaves it; before, only a completed
+    loop set `run.turns`/`run.tokens`, so every stuck_loop, budget_halt, timeout and
+    model_error record read `turns: 0` and no tokens. An error raised before the loop
+    started (client creation, the review path) carries none and is left as it was.
+    """
+    progress = getattr(exc, "loop_progress", None)
+    if progress is None:
+        return
+    run.turns = progress.turns
+    run.tokens = token_usage(prompt=progress.tokens.prompt, completion=progress.tokens.completion,
+                             thinking=progress.tokens.thinking)
+
+
 class ProviderInvocation:
     def __init__(self, config, task, budget, impl_decision, reviewer_decision, prior_attempts=()):
         self.config, self.task, self.budget = config, task, budget
@@ -87,10 +103,12 @@ class ProviderInvocation:
             run.outcome = result.outcome
             run.blockers = result.blockers
         except LoopHalt as exc:
+            _record_progress(run, exc, TokenUsage)
             run.outcome, run.error = exc.outcome, str(exc)
             result = Result(run_id=rid, command=command, ok=False, outcome=exc.outcome,
                             summary=f"Provider execution stopped: {exc.outcome}", channel="file")
         except Exception as exc:
+            _record_progress(run, exc, TokenUsage)
             detail = describe_error(exc)
             # Minor 8: a missing credential or a 401/402/403 is a config/auth problem, not
             # the model's — `classify_outcome` keeps those out of `model_error` so escalation

@@ -39,10 +39,24 @@ class ToolCallRecord:
 
 @dataclass
 class TokenUsage:
+    """Token counts in DISJOINT buckets: `completion` excludes `thinking`
+    (`agent.streaming._usage_from` subtracts nested reasoning out), so the whole is
+    `prompt + completion + thinking`.
+
+    `total` left at 0 is filled in from the buckets. A caller that built this from parts
+    (the executor's telemetry record did, from the ledger's prompt/completion/thinking)
+    used to write `total: 0` beside a six-figure prompt count. A non-zero `total` — the
+    provider's own `total_tokens` — is kept as given.
+    """
+
     prompt: int = 0
     completion: int = 0
     thinking: int = 0
     total: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.total:
+            self.total = self.prompt + self.completion + self.thinking
 
 
 @dataclass
