@@ -147,6 +147,39 @@ def patch_ledger_error(root: Path, run_id: str, fix) -> None:
         sys.stderr.write(f"dkd: could not update the ledger record of {run_id}: {exc}\n")
 
 
+def rewrite_commit_sha(main_root: Path, runs_dir: Path, run_id: str, sha: str) -> None:
+    """Merge-back rebased the task commit, so its sha changed: rewrite every record of it
+    — the main ledger row (SQLite), its `run.json` copy if one exists, and the telemetry
+    summary. The commit's `Run-Id:` trailer is what ties it to `run_id`. Best-effort."""
+    import json
+
+    try:
+        from dkify.ledger import Ledger
+        from dkify.store.runs import upsert_payload
+
+        ledger = Ledger(main_root)
+        record = ledger.load(run_id)
+        if record is not None:
+            record["commit_sha"] = sha
+            upsert_payload(main_root, record, source="dkd-rebased")
+            copy = ledger.run_path(run_id)
+            if copy.is_file():
+                data = json.loads(copy.read_text(encoding="utf-8"))
+                data["commit_sha"] = sha
+                copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not rewrite the ledger commit of {run_id}: {exc}\n")
+    summary = runs_dir / f"{run_id}.json"
+    try:
+        if summary.is_file():
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            data["commit_sha"] = sha
+            summary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
 def clear_retained(main_root: Path, run_id: str) -> None:
     """The worktree was merged and removed: drop the stamped path so `dkify implement
     recover` does not list a worktree that no longer exists. Best-effort."""
@@ -215,7 +248,11 @@ def execute_task(
         # No gate_specs: the engine loads `.dk/gates.yaml` itself, exactly as it does for
         # `dkify implement` and swarm — one definition, one loader, one runner, the same
         # DK_TASK_ID/DK_FEATURE/DK_PRE_SHA/DK_RUN_ID/DK_VENV environment.
-        review_config=ReviewConfig(enabled=True, agent="dkd-review"))
+        review_config=ReviewConfig(enabled=True, agent="dkd-review"),
+        # In a worktree, the row is ticked in MAIN after merge-back (see dkd.cli), so
+        # adjacent ticks never conflict between the tasks of one wave. Passed only when
+        # it differs from the default, so an in-place call keeps the old signature.
+        **({} if main_root.resolve() == Path(repo_root).resolve() else {"tick": False}))
     saved = Ledger(repo_root).load(outcome.run_id) or {}
     if main_root.resolve() != Path(repo_root).resolve() and outcome.run_id:
         mirror_worktree_ledger(repo_root, main_root, outcome.run_id)

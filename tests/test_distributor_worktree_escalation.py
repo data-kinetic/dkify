@@ -737,3 +737,88 @@ def test_a_secret_env_value_in_gate_output_is_still_scrubbed(monkeypatch):
     block = gate_evidence([GateResult(name="unit", command="pytest", exit_code=0,
                                       stdout_tail="using q9x-Secret-Value-77 ok")])
     assert "q9x-Secret-Value-77" not in block
+
+
+PAR_ROWS = [
+    "- [ ] T001 [P] Add module a — `src/a.py`",
+    "- [ ] T002 [P] Add module b — `src/b.py`",
+    "- [ ] T003 [P] Add module c — `src/c.py`",
+]
+
+
+def _parallel_wave(tmp_path, monkeypatch, *, reject=("T003",), before=None):
+    """A `--parallel 3` wave over ADJACENT rows, real git worktrees, scripted models."""
+    from dkd.agent.loop import LoopResult
+    from dkd.agent.scheduler import Wave
+    from dkd.budget import Budget
+    from dkd.cli import _run_wave_parallel
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, _task = _project(tmp_path, row="\n".join(PAR_ROWS))
+    cfg = replace(cfg, escalation_chain={})
+    tasks = parse_tasks_md((tmp_path / ".dk/specs" / FEATURE / "tasks.md").read_text(),
+                           feature=FEATURE)
+    if before:
+        before(tmp_path)
+    base = _git(tmp_path, "rev-parse", "HEAD").strip()
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+
+    def loop(**kwargs):
+        root = kwargs["tool_ctx"].repo_root
+        tid = re.search(r"id: (T\d+)", kwargs["system_prompt"])[1]
+        (root / "src").mkdir(exist_ok=True)
+        (root / f"src/{'abc'[int(tid[-1]) - 1]}.py").write_text(f"# {tid}\n")
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    def review(*args, prompt, **kwargs):
+        context = json.loads(prompt.rsplit("\n\nTask context:\n", 1)[1]
+                             .split("\nObserved task-owned diff:\n")[0])
+        if context["task_id"] in reject:
+            return _verdict(False, [f"{context['task_id']}: {BLOCKER}"])
+        return _verdict(True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", review)
+    results = _run_wave_parallel(
+        Wave(phase_label="P", tasks=tuple(tasks), parallel=True), repo_root=tmp_path,
+        config=cfg, feature=FEATURE, runs_dir=tmp_path / ".dk/telemetry/runs",
+        principles=tmp_path / ".dk/memory/principles.md", allow_self_review=False,
+        no_commit=False, budget=Budget(None, {}))
+    return {r.run.task_id: r for r in results}, base
+
+
+def test_a_parallel_wave_lands_linear_with_ticks_and_blockers_in_main(tmp_path, monkeypatch):
+    from dkify.ledger import Ledger
+
+    by_task, base = _parallel_wave(tmp_path, monkeypatch)
+    assert by_task["T001"].outcome == "done", by_task["T001"].run.error
+    assert by_task["T002"].outcome == "done", by_task["T002"].run.error
+    assert by_task["T003"].outcome == "reviewer_rejected"
+    assert _git(tmp_path, "log", "--merges", "--format=%H", f"{base}..HEAD") == ""
+    commits = _git(tmp_path, "rev-list", f"{base}..HEAD").split()
+    assert len(commits) == 3  # two task commits + one bookkeeping commit
+    tasks_md = (tmp_path / ".dk/specs" / FEATURE / "tasks.md").read_text()
+    assert "- [x] T001" in tasks_md and "- [x] T002" in tasks_md and "- [ ] T003" in tasks_md
+    assert f"T003: {BLOCKER}" in (tmp_path / ".dk/specs" / FEATURE / "memory/blockers.md").read_text()
+    assert _git(tmp_path, "status", "--porcelain") == ""
+    for tid in ("T001", "T002"):
+        res = by_task[tid]
+        assert res.commit_sha in commits
+        assert Ledger(tmp_path).load(res.run_id)["commit_sha"] == res.commit_sha
+        summary = json.loads((tmp_path / ".dk/telemetry/runs" / f"{res.run_id}.json").read_text())
+        assert summary["commit_sha"] == res.commit_sha
+        assert f"Run-Id: {res.run_id}" in _git(tmp_path, "log", "-1", "--format=%B", res.commit_sha)
+
+
+def test_a_users_unrelated_staged_change_survives_a_parallel_wave(tmp_path, monkeypatch):
+    def stage_user_file(root):
+        (root / "notes.txt").write_text("staged by the user\n")
+        _git(root, "add", "notes.txt")
+
+    by_task, _base = _parallel_wave(tmp_path, monkeypatch, reject=(), before=stage_user_file)
+    assert [by_task[t].outcome for t in ("T001", "T002", "T003")] == ["done"] * 3
+    assert _git(tmp_path, "diff", "--cached", "--name-only").split() == ["notes.txt"]
+    tree = _git(tmp_path, "ls-tree", "-r", "--name-only", "HEAD")
+    assert "src/a.py" in tree and "src/b.py" in tree and "notes.txt" not in tree

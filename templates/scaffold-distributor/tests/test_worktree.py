@@ -127,8 +127,15 @@ def test_merge_back_merges_when_the_parent_moved_without_conflict(tmp_path: Path
     (repo / "blockers.md").write_text("- B001\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "bookkeeping"], cwd=repo, check=True)
-    merge_back(repo, wt)
+    landed = merge_back(repo, wt)
     assert (repo / "task.txt").exists() and (repo / "blockers.md").exists()
+    # Rebased in the worktree, fast-forwarded in main: linear, no merge commit.
+    merges = subprocess.run(["git", "log", "--merges", "--format=%H"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert merges == ""
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo,
+                          capture_output=True, text=True, check=True).stdout.strip()
+    assert landed == head
     status = subprocess.run(["git", "status", "--porcelain"], cwd=repo,
                             capture_output=True, text=True, check=True).stdout
     assert status.strip() == "" or all(".dk/" in line for line in status.splitlines())

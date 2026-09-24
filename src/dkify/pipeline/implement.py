@@ -434,6 +434,7 @@ def implement_task(
     review_config=None,
     pre_state: dict | None = None,
     review_invoke: Callable | None = None,
+    tick: bool = True,
 ) -> TaskOutcome:
     """One task, gated.
 
@@ -444,6 +445,11 @@ def implement_task(
     `review_invoke` runs the independent reviewer and defaults to `invoke`. Interactive
     mode must not share its task invoker with the reviewer: that invoker reports work
     already in the tree and runs nothing, so a review through it is no review.
+
+    `tick=False` leaves tasks.md alone on success: the caller ticks the row in the MAIN
+    tree after merging. dkd's parallel waves need this — every task in a wave branches
+    from the same tip, so adjacent ticks inside the task commits conflict under any merge
+    or rebase.
     """
     from dkify.graph.build import declared_paths, task_intent
     from dkify.runtime.invoke import apply_run_context, run_headless
@@ -837,10 +843,11 @@ def implement_task(
     # N+1's `git add .`, the last task's tick was never committed (dirty tree),
     # and a rollback of N un-ticked N-1 (issue #37).
     task_path = f".dk/specs/{feature}/tasks.md"
-    conflict = conflict_outcome([task_path] if task_path in pre_tracked else [])
+    conflict = conflict_outcome([task_path] if task_path in pre_tracked and tick else [])
     if conflict:
         return conflict
-    mark_done(root, feature, task_id)
+    if tick:
+        mark_done(root, feature, task_id)
     sha = None
     if commit_on_green:
         subject = description or f"complete {task_id}"

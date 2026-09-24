@@ -497,31 +497,41 @@ except ImportError:  # dkd without dkify: nothing appends bookkeeping in-process
     _MERGE_LOCK = threading.RLock()
 
 
-def _commit_bookkeeping(repo_root: Path, feature: str, task_id: str, run_id: str) -> None:
-    """Commit the MAIN tree's blockers.md, alone (`--only` + pathspec), if it changed.
+def _commit_wave_bookkeeping(repo_root: Path, feature: str, merged: list[str]) -> None:
+    """Once per wave, AFTER its merge-backs: tick the merged rows and commit them with the
+    blockers the wave recorded, in ONE pathspec-only commit in MAIN. Call under
+    `_MERGE_LOCK`.
 
-    A parallel task's rejection appends its blocker to main (never its worktree). Left
-    uncommitted, the next `dkd run` refused the dirty tree and later waves — which branch
-    from the committed tip — never saw the blocker. Call under `_MERGE_LOCK`.
+    Ticks happen here, not inside the task commits: every task of a wave branches from
+    the same tip, so adjacent ticks conflicted under any merge or rebase. Blockers land in
+    main's blockers.md during the wave (never a worktree); committing them here keeps main
+    clean for the next `dkd run` and lets the next wave, which branches from the committed
+    tip, see them. `--only` + pathspec leaves any unrelated staged change of the user's
+    staged and out of the commit.
     """
     try:
         from dkify import attribution
         from dkify.pipeline import gitops
+        from dkify.pipeline.implement import mark_done
     except ImportError:
         return
+    tasks_md = f".dk/specs/{feature}/tasks.md"
     memory = f".dk/specs/{feature}/memory/blockers.md"
-    if not (repo_root / memory).exists():
+    for task_id in merged:
+        mark_done(repo_root, feature, task_id)
+    paths = [p for p in (tasks_md, memory) if (repo_root / p).exists()]
+    if not paths:
         return
+    what = ", ".join(merged) if merged else "no merges"
     try:
         gitops.commit(
             repo_root,
-            f"dkd: record {feature}/{task_id} blockers\n\nRun-Id: {run_id}\n\n"
-            + attribution.trailer(repo_root),
+            f"dkd: {feature} wave bookkeeping ({what})\n\n" + attribution.trailer(repo_root),
             author=attribution.identity(repo_root),
-            paths=[memory],
+            paths=paths,
         )
     except gitops.GitError as exc:
-        err_console.print(f"[yellow]warn:[/yellow] could not commit {memory}: "
+        err_console.print(f"[yellow]warn:[/yellow] could not commit wave bookkeeping: "
                           f"{_escape_markup(str(exc))}")
 
 
@@ -688,6 +698,8 @@ def _run_wave_parallel(
         console.print(f"    [dim]work preserved: {_escape_markup(str(kept))} "
                       f"({_escape_markup(wt.branch)})[/dim]")
 
+    merged: list[str] = []  # appended under _MERGE_LOCK
+
     def _per_task(task: Task) -> ExecuteResult:
         run_id = make_run_id(task.task_id, "wt")  # placeholder; executor makes its own
         wt = create_worktree(repo_root, run_id=run_id)
@@ -708,19 +720,23 @@ def _run_wave_parallel(
             res = esc.final
             if esc.exhausted and esc.stopped_reason:
                 console.print(f"    {task.task_id} {_escape_markup(esc.stopped_reason)}")
-            with _MERGE_LOCK:
-                # Blockers first, whatever the outcome, so main is clean and the next
-                # wave branches from a tip that has them.
-                _commit_bookkeeping(repo_root, feature, task.task_id, res.run_id)
             if res.outcome == "done" and res.commit_sha:
-                # Serialize merges so commits land in completion order.
+                # Serialize merges so commits land in completion order. Rebase in the
+                # task's worktree, then fast-forward main (see merge_back).
                 with _MERGE_LOCK:
                     try:
-                        merge_back(repo_root, wt)
+                        from dkd.agent.executor import clear_retained, rewrite_commit_sha
+                        landed = merge_back(repo_root, wt)
                         remove_worktree(repo_root, wt, force=True)
-                        from dkd.agent.executor import clear_retained
                         clear_retained(repo_root, res.run_id)
-                    except RuntimeError:
+                        if landed and landed != res.commit_sha:
+                            rewrite_commit_sha(repo_root, runs_dir, res.run_id, landed)
+                            res = replace(res, commit_sha=landed,
+                                          run=replace(res.run, commit_sha=landed))
+                        merged.append(task.task_id)
+                    except RuntimeError as exc:
+                        console.print(f"    [red]{task.task_id} merge-back:[/red] "
+                                      f"{_escape_markup(str(exc))}")
                         # Conflict on merge — preserve worktree for forensics.
                         _preserve(wt, res.run_id)
                         # Demote to "conflict" so the wave halt path catches it.
@@ -764,6 +780,9 @@ def _run_wave_parallel(
                 f"{res.commit_sha or ''}"
             )
             results.append(res)
+    with _MERGE_LOCK:
+        # After every merge-back of the wave, before the next wave: one commit.
+        _commit_wave_bookkeeping(repo_root, feature, merged)
     return results
 
 
