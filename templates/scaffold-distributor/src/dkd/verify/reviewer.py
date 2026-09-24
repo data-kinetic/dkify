@@ -144,10 +144,11 @@ def validate_verdict(data: Any, model_alias: str, raw_id: str | None) -> Reviewe
         value = data[key]
         if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
             raise ReviewerContractError(f"reviewer {key} must be a list of strings")
-    # An approval with open blockers is self-contradictory. A low score with approval is
-    # the model's call to make and is accepted as given.
-    if data["approved"] and data["blockers"]:
-        raise ReviewerContractError("reviewer approval contradicts its blockers")
+    # `approved` requires score >= 3 and no blockers: the established reviewer contract
+    # (the engine's validate_verdict and both review prompts). A contradictory verdict is
+    # a contract error — retried once — never a ValueError from ReviewerVerdict.
+    if data["approved"] and (data["blockers"] or score <= 2):
+        raise ReviewerContractError("reviewer approval contradicts its score or blockers")
     return ReviewerVerdict(
         model=model_alias,
         score=score,

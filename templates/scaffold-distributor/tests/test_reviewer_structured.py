@@ -201,12 +201,23 @@ def test_nvidia_path_retries_a_contract_error_on_the_json_block_path() -> None:
 KEY = "sk-or-v1-" + "a1b2c3d4e5f6g7h8i9j0" * 2
 
 
-def test_an_approval_with_a_low_score_is_accepted_as_given() -> None:
-    reply = json.dumps({"score": 2, "approved": True, "blockers": [], "nits": []})
-    client = Scripted(reply)
-    verdict = review(client, reviewer_model=_judge(), prompt="diff")
-    assert verdict.approved is True and verdict.score == 2
-    assert len(client.calls) == 1
+def test_an_approval_with_a_low_score_is_a_contract_error_and_is_retried() -> None:
+    # `approved` requires score >= 3: the engine's validate_verdict and both review
+    # prompts say so, and dkd agrees rather than handing the engine a verdict it refuses.
+    contradictory = json.dumps({"score": 2, "approved": True, "blockers": [], "nits": []})
+    client = Scripted(contradictory, GOOD)
+    trace = ReviewTrace()
+    verdict = review(client, reviewer_model=_judge(), prompt="diff", trace=trace)
+    assert verdict.score == 4 and verdict.approved
+    assert len(client.calls) == 2
+    assert "contradicts" in trace.attempts[0]["error"]
+    assert trace.to_dict()["retried"] is True
+
+    client = Scripted(contradictory, contradictory)
+    trace = ReviewTrace()
+    with pytest.raises(ReviewerContractError, match="contradicts"):
+        review(client, reviewer_model=_judge(), prompt="diff", trace=trace)
+    assert trace.raw_responses == [contradictory, contradictory]
 
 
 def test_trace_errors_never_carry_a_key_shaped_string() -> None:
