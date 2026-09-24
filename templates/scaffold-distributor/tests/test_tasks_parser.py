@@ -201,3 +201,17 @@ def test_intent_change_marker_is_change_not_verify() -> None:
     text = "## Phase 2 — Foundational\n- [ ] T001 [intent:change] Refactor the loader\n"
     t = parse_tasks_md(text, feature="x")[0]
     assert t.intent == "change"
+
+
+def test_both_intent_markers_present_the_first_one_wins() -> None:
+    """Mirrors `dkify.graph.build.task_intent`'s `.search()` — FIRST match outside
+    backticks wins. A row carrying both markers must resolve the same way here as it
+    does for the engine's own G3 rejection check."""
+    phase = "## Phase 2 — Foundational\n"
+    text = phase + "- [ ] T001 [intent:change] [intent:verify] Refactor and check\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.intent == "change"
+
+    text2 = phase + "- [ ] T001 [intent:verify] [intent:change] Check and refactor\n"
+    t2 = parse_tasks_md(text2, feature="x")[0]
+    assert t2.intent == "verify"

@@ -43,7 +43,11 @@ _KIND_RE = re.compile(r"\[kind:(?P<kind>[a-zA-Z_-]+)\]")
 #: (and routed via the fallback chain instead) without this check.
 _KIND_NEAR_MISS_RE = re.compile(r"\[\s*kind\s*:[^\]]*\]", re.IGNORECASE)
 _DOCS_FLAG_RE = re.compile(r"\[docs\]")
-_INTENT_VERIFY_RE = re.compile(r"\[intent:verify\]")
+#: Mirrors `dkify.graph.build._INTENT_RE` exactly: FIRST match outside backticks wins,
+#: same as `.search()` there — a row carrying both `[intent:change]` and a later
+#: `[intent:verify]` (or vice versa) must resolve the same way here as it does for the
+#: engine's own G3 rejection check, or the two disagree about what the task even is.
+_INTENT_RE = re.compile(r"\[intent:(?P<intent>change|verify)\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
 
@@ -235,7 +239,9 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         description = cleaned.strip(" -—")
 
         file_paths = tuple(_PATH_RE.findall(rest))
-        is_intent_verify = bool(_INTENT_VERIFY_RE.search(outside_backticks))
+        intent_match = _INTENT_RE.search(outside_backticks)
+        task_intent_value = intent_match.group("intent") if intent_match else "change"
+        is_intent_verify = task_intent_value == "verify"
         kind, kind_source = infer_kind(
             current_phase,
             description,
@@ -262,7 +268,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 kind_source=kind_source,
                 held=glyph in _HELD_GLYPHS and not done,
                 hold=_HELD_STATUS.get(glyph or "") if not done else None,
-                intent="verify" if is_intent_verify else "change",
+                intent=task_intent_value,
             )
         )
     return tasks
