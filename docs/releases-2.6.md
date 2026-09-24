@@ -1,6 +1,6 @@
 # dkify 2.6.0
 
-Built from the `release/2.x` branch, which starts at tag v2.5.1. **2.6.0 is the last 2.x release.** It contains fixes only: no default changes and no contract changes. Development continues on main, which becomes 3.0.
+Built from the `release/2.x` branch, which starts at tag v2.5.1. **2.6.0 is the last 2.x release.** It contains fixes only: no default changes, and nothing changes on any wire contract (the local ledger gains two outcomes, below, which every export path sends as `cancelled`). Development continues on main, which becomes 3.0.
 
 Every change below is a backport of a fix already merged on main, except for two 2.x-only fixes, which are marked as such. Some fixes on main depend on 3.0 work. Those were ported by hand, and each commit on `release/2.x` records what was carried and what was left out.
 
@@ -55,7 +55,7 @@ Every change below is a backport of a fix already merged on main, except for two
 | `discarded` | `dkify implement recover --discard T --reason "<why>"` | The task's retained work is gone on purpose. The task is not landed. |
 | `dependency_unmet` | `dkify implement run --keep-going` | The task was skipped because a `[needs:]` dependency did not land. A plain resume retries it. |
 
-Both are local only. On the frozen fleet-sync wire, they go out as `cancelled`, so the wire contract does not change.
+Both are local only. The local `dk.run.v1` ledger schema gains the two values; every export path — fleet sync and telemetry — sends them as `cancelled`, so the certified wire contract does not change.
 
 ## New flags and behaviour, at a glance
 
@@ -72,4 +72,4 @@ Everything else merged on main after v2.5.1 is 3.0 work, or depends on it. That 
 
 ## Release and adoption
 
-The package version is 2.6.0. `python scripts/build-release.py` builds it from a clean tree. A `v2.6.0` tag runs the package-release workflow, which builds the wheel, tests that exact wheel and uploads it as a workflow artifact. The workflow publishes a GitHub release automatically only for `rc` tags, so the stable 2.6.0 GitHub release is a separate, manual step. No PyPI publication is authorized. After installing, run `dkify upgrade` in each project: it refreshes the vendored dkd (the #315 and #294 fixes), the updated scripts and commands, and the `.gitignore` rule.
+The package version is 2.6.0. `python scripts/build-release.py` builds it from a clean tree. A `v2.6.0` tag runs the package-release workflow, which builds the wheel, tests that exact wheel and uploads it as a workflow artifact. The workflow publishes a GitHub release automatically only for `rc` tags, so the stable 2.6.0 GitHub release is a separate, manual step. No PyPI publication is authorized. After installing, run `dkify upgrade` in each project: it refreshes the vendored dkd (the #315 and #294 fixes), the updated scripts and commands, and the `.gitignore` rule. An existing distributor venv keeps its old `dkify-engine.pth` (which also lists the engine's standard library) until `dkify distributor bootstrap --force` rewrites it; that is harmless on the same Python, and the rewrite is only needed after changing Python versions.

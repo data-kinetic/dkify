@@ -30,7 +30,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from dkify.ledger.schema import Run
+from dkify.ledger.schema import Run, wire_outcome
 
 #: The one true verdict. Only `done` means the run succeeded; every other
 #: outcome is a stop of some kind, so `result["ok"]` is derived from it rather
@@ -79,7 +79,7 @@ def scrub_run(run: Run | Mapping[str, Any]) -> dict[str, Any]:
     """
     data = run.to_dict() if isinstance(run, Run) else dict(run)
 
-    outcome = data.get("outcome")
+    outcome = wire_outcome(data.get("outcome"))
     tokens = _project_tokens(data.get("tokens") or {})
     gates = [_project_gate(gate) for gate in data.get("gates") or []]
 
