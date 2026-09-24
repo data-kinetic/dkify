@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from dkd.config import Sandbox
-from dkd.envscrub import project_env
+from dkd.envscrub import agent_tool_env, project_env
 
 # OpenAI-style tool schemas — the literal `tools` array passed to chat.completions.create.
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -120,6 +120,32 @@ class SandboxViolation(RuntimeError):
     pass
 
 
+GLOBAL_INSTALL_REFUSAL = (
+    "global package installs and interpreter changes are not allowed; the gate toolchain "
+    "is .dk/.venv (or $DK_VENV); if a tool or dependency is missing, report it as a "
+    "blocker instead"
+)
+
+#: Always enforced by `run_bash`, on top of the project's configurable denylist: a
+#: project's `distributor.yaml` predates these and can drop any of its own patterns.
+#: Live transcripts show the agent reaching for exactly these when a gate failed for an
+#: environmental reason. Word-bounded and conservative: a plain `pip install` inside the
+#: venv is NOT refused — `PIP_REQUIRE_VIRTUALENV` and the venv-first PATH
+#: (`envscrub.agent_tool_env`) handle that.
+_CMD_START = r"(?:^|[;&|(`]|\$\()\s*"
+GLOBAL_INSTALL_PATTERNS: tuple[str, ...] = (
+    r"--break-system-packages\b",
+    r"\bpip(?:3(?:\.\d+)?)?\s+install\b[^;&|\n]*\s--user\b",
+    r"\bpyenv\s+(?:local|global|install)\b",
+    r"\bbrew\s+(?:install|upgrade|uninstall)\b",
+    r"\buv\s+tool\s+install\b",
+    r"\bnpm\s+(?:-g|--global)\s+install\b",
+    r"\bnpm\s+install\b[^;&|\n]*\s(?:-g|--global)\b",
+    r"\bpipx\s+install\b",
+    _CMD_START + r"sudo\b",
+)
+
+
 @dataclass
 class ToolContext:
     repo_root: Path
@@ -223,6 +249,9 @@ class ToolContext:
         for pat in self.sandbox.denylist_patterns:
             if re.search(pat, cmd):
                 raise SandboxViolation(f"command matched denylist /{pat}/: {cmd!r}")
+        for pat in GLOBAL_INSTALL_PATTERNS:
+            if re.search(pat, cmd):
+                raise SandboxViolation(f"{GLOBAL_INSTALL_REFUSAL} (refused: {cmd!r})")
         timeout = timeout_s or 60
         proc = subprocess.run(  # noqa: S602 — shell=True needed for user-provided cmd
             cmd,
@@ -232,8 +261,9 @@ class ToolContext:
             cwd=self.repo_root,
             timeout=timeout,
             check=False,
-            # The project's own toolchain (pytest, mypy, …): never the engine's import paths.
-            env=project_env(),
+            # The project's own toolchain (pytest, mypy, …): never the engine's import paths,
+            # and never a global install (`agent_tool_env`).
+            env=agent_tool_env(self.repo_root),
         )
         combined = (proc.stdout + proc.stderr)[-8192:]
         return f"EXIT {proc.returncode}\n{combined}"

@@ -63,6 +63,10 @@ Operating rules:
    independent reviewer. If any fail, the run is rolled back. Make sure your changes pass.
 6. Do not include any LLM model name (yours or others) in code, comments, commit messages,
    or generated text.
+7. The project's gate toolchain is `.dk/.venv` (or `$DK_VENV`).
+   Never install packages or change interpreters outside it: no global/user pip installs,
+   no pyenv/brew/pipx/npm -g, no sudo. If a gate fails because a tool or dependency is
+   missing, report that as a blocker instead of installing it globally.
 """
 
 

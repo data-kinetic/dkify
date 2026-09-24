@@ -57,3 +57,35 @@ def project_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
         else:
             del env["PYTHONPATH"]
     return env
+
+
+def agent_tool_env(repo_root: Path, base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """`project_env`, hardened for the AGENT's shell tool (`run_bash`) only.
+
+    Live transcripts: with a gate failing for an environmental reason, the implementer
+    "fixed" it globally — `pip install -e .` through a pyenv shim, `pyenv local`,
+    `python3.12 -m pip install ruff mypy` into Homebrew's externally-managed interpreter
+    (the one the engine runs on). So, for the tool's children:
+
+    * `PIP_REQUIRE_VIRTUALENV=1`, and `PIP_BREAK_SYSTEM_PACKAGES` / `PIP_USER` removed: a
+      pip outside a venv refuses instead of installing.
+    * When the project's gate venv exists — `$DK_VENV` (relative to the repo root), else
+      `<repo>/.dk/.venv`, the rule `dkify.pipeline.gates.gate_venv_dir` uses — it becomes
+      `VIRTUAL_ENV` and its `bin/` goes FIRST on PATH, so a bare `pip`/`python` is the
+      project's.
+
+    Git and the other project-side children keep plain `project_env`.
+    """
+    env = project_env(base)
+    env["PIP_REQUIRE_VIRTUALENV"] = "1"
+    env.pop("PIP_BREAK_SYSTEM_PACKAGES", None)
+    env.pop("PIP_USER", None)
+    configured = env.get("DK_VENV")
+    venv = Path(configured) if configured else Path(".dk") / ".venv"
+    if not venv.is_absolute():
+        venv = Path(repo_root) / venv
+    if venv.is_dir():
+        env["VIRTUAL_ENV"] = str(venv)
+        path = env.get("PATH", "")
+        env["PATH"] = os.pathsep.join([str(venv / "bin"), *([path] if path else [])])
+    return env
