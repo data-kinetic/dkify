@@ -282,11 +282,26 @@ def restore_stash(root: Path, stash: Stash | None) -> None:
     applied = _git(root, "stash", "apply", sha, check=False)
     if applied.returncode != 0:
         detail = (applied.stderr or applied.stdout).strip().splitlines()
+        said = f"  git said: {detail[-1]}\n" if detail else ""
+        unmerged = _git(root, "diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
+        if unmerged:
+            # The apply went through with conflicts: markers are in the tree and the entry
+            # is still on the stack. Applying it again would stack a second apply on this
+            # one — finish this one, then drop the kept entry.
+            raise GitError(
+                f"the pre-flight stash {sha[:12]} ({stash.message}) was applied WITH CONFLICTS "
+                f"and is kept on the stack.\n{said}"
+                f"  resolve the conflict markers in: {', '.join(unmerged)}\n"
+                "  then `git add` them (or `git restore --staged` them), and drop the kept entry:\n"
+                f"  git stash list   # find {sha[:12]}, then: git stash drop stash@{{n}}\n"
+                "  do NOT run `git stash apply` again — it is already applied"
+            )
+        # Refused before touching the tree (local changes would be overwritten).
         raise GitError(
-            f"could not restore the pre-flight stash {sha[:12]} ({stash.message}); it is kept.\n"
-            + (f"  git said: {detail[-1]}\n" if detail else "")
-            + "  resolve the conflicting files, then: git stash apply " + sha + "\n"
-            + "  and once your work is back: git stash list, then git stash drop the entry"
+            f"could not restore the pre-flight stash {sha[:12]} ({stash.message}); nothing was "
+            f"applied and it is kept.\n{said}"
+            "  move the conflicting changes aside, then: git stash apply " + sha + "\n"
+            "  and once your work is back: git stash list, then git stash drop the entry"
         )
     current = _stash_entry(root, stash)
     if current is not None:

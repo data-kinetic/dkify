@@ -55,3 +55,20 @@ def test_a_conflicting_restore_raises_keeps_the_stash_and_says_how(repo):
     assert ours.ref[:12] in message and "git stash" in message
     assert "pre-flight R2" in _git(repo, "stash", "list")
     assert (repo / "a.txt").read_text() == "written mid-swarm\n"
+
+
+def test_an_apply_that_wrote_conflicts_says_not_to_apply_again(repo):
+    """#356 review. A content conflict is applied with markers in the tree; telling the
+    user to `git stash apply` the same sha again would stack a second apply on it."""
+    (repo / "a.txt").write_text("mine\n")
+    ours = gitops.stash_working_tree(repo, "dkify swarm pre-flight R3")
+    (repo / "a.txt").write_text("committed mid-swarm\n")
+    _git(repo, "commit", "-qam", "mid-swarm")  # clean tree, conflicting history
+
+    with pytest.raises(gitops.GitError) as exc:
+        gitops.restore_stash(repo, ours)
+
+    message = str(exc.value)
+    assert "WITH CONFLICTS" in message and "a.txt" in message
+    assert "do NOT run `git stash apply` again" in message
+    assert "pre-flight R3" in _git(repo, "stash", "list")
