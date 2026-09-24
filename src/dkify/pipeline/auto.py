@@ -608,7 +608,9 @@ def _close_stopped_pipeline(ledger: Ledger, state: dict, *, agent: str, model: s
         parent.feature = parent.feature or state.get("feature")
         parent.blockers = [*parent.blockers, f"{current.command if current else 'dk-auto'}: {reason}"]
         parent.result = {**parent.result, "phases": phases}
-        ledger.save(parent)
+        from dkify.runtime.agent_process import shielded
+        with shielded():  # a second signal must not cut the write that records the first
+            ledger.save(parent)
     except Exception as failure:  # never mask why the pipeline stopped
         exc.add_note(f"dkify auto: could not close pipeline run {parent_id}: {failure}")
 

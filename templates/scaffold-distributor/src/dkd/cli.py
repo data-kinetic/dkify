@@ -826,6 +826,32 @@ def _run_one_inplace(
     return res
 
 
+def _stop_agents() -> None:
+    """Stop every agent the engine is running for this process's worker threads.
+
+    dkify #349 fix round 1: `run_headless` starts each agent CLI in its own session, so
+    the terminal's Ctrl-C reaches only this process, and only its main thread. Without
+    this, a worker's agent runs to completion while the pool's shutdown-wait blocks on it.
+    The registry lives in the engine (`dkify.runtime.agent_process`), the same module
+    `run_headless` spawns through, so every agent dkd starts that way is in it. Absent
+    engine (a test that never reaches real execution): nothing to stop.
+    """
+    try:
+        from dkify.runtime.agent_process import terminate_all
+    except ImportError:
+        return
+    terminate_all()
+
+
+def _allow_agents() -> None:
+    """Undo `_stop_agents`' refusal of new agents once the wave has unwound."""
+    try:
+        from dkify.runtime.agent_process import release
+    except ImportError:
+        return
+    release()
+
+
 def _run_wave_parallel(
     wave: Wave,
     *,
@@ -987,17 +1013,20 @@ def _run_wave_parallel(
                 cancel.set()
                 pending = sum(1 for f in futs if not f.done())
                 console.print(
-                    f"[yellow]interrupted:[/yellow] waiting for {pending} in-flight "
-                    "task(s) to finish or abandon…"
+                    f"[yellow]interrupted:[/yellow] stopping {pending} in-flight "
+                    "task(s)' agents; each then abandons…"
                 )
+                _stop_agents()
                 raise  # does not swallow the interrupt
     except KeyboardInterrupt:
         # Backstop for an interrupt landing during the pool's OWN shutdown-wait (a
         # SECOND Ctrl-C, after the loop above already set `cancel` and re-raised) rather
         # than while genuinely waiting on `as_completed` — harmless to set twice.
         cancel.set()
+        _stop_agents()
         raise
     finally:
+        _allow_agents()
         # ALWAYS, for whatever merged: after every merge-back of the wave and before the
         # next wave — including when a task raised, a GateConfigError became Exit(2), or
         # Ctrl-C arrived (the pool's exit waits for running tasks first). A hard crash is

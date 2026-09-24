@@ -265,11 +265,23 @@ def run_swarm(
             else:
                 if on_event:
                     on_event("dispatch", f"{len(prepared)} task(s) across {lanes} lane(s)")
-                with ThreadPoolExecutor(max_workers=lanes,
-                                        thread_name_prefix=f"dkify-w{index}") as pool:
-                    futures = {pool.submit(_work, t, w): t for t, _b, w in prepared}
-                    for future in as_completed(futures):
-                        results[futures[future]] = future.result()
+                from dkify.runtime import agent_process
+                try:
+                    with ThreadPoolExecutor(max_workers=lanes,
+                                            thread_name_prefix=f"dkify-w{index}") as pool:
+                        futures = {pool.submit(_work, t, w): t for t, _b, w in prepared}
+                        try:
+                            for future in as_completed(futures):
+                                results[futures[future]] = future.result()
+                        except BaseException:
+                            # Only this thread gets the Ctrl-C; the lanes' agents run in
+                            # their own sessions and never see it. Stop them now, still
+                            # inside the pool's `with`, or its shutdown-wait blocks until
+                            # every agent finishes on its own (#349 fix round 1).
+                            agent_process.terminate_all()
+                            raise
+                finally:
+                    agent_process.release()
 
             for task_id, branch, wt_path in prepared:
                 result, failure = results[task_id]

@@ -259,3 +259,127 @@ def test_an_interrupted_pipeline_closes_its_parent_record(project):
     record, _children = _records(project)
     assert record["ended_at"] is not None
     assert record["outcome"] == "interrupted"
+
+
+# ---------- fix round 1: agents in worker threads (dkd waves, swarm lanes) ----------
+#
+# Only the main thread gets KeyboardInterrupt, and an agent in its own session no longer
+# gets the terminal's SIGINT. So the main thread's interrupt path has to stop every live
+# agent itself, or a pool's shutdown-wait blocks until each one finishes on its own.
+
+_SWARM = r"""
+import os, sys
+from pathlib import Path
+from dkify.pipeline.swarm import run_swarm
+root = Path(sys.argv[1])
+os.chdir(root)
+run_swarm(root, agent="claude", feature="001-x", max_workers=2, no_review=True)
+"""
+
+
+def _swarm_project(project: Path) -> None:
+    from tests.test_implement_engine import _gates
+    feature = project / ".dk" / "specs" / "001-x"
+    feature.mkdir(parents=True, exist_ok=True)
+    (feature / "tasks.md").write_text("- [ ] T001 One — `src/a.txt`\n- [ ] T002 Two — `src/b.txt`\n")
+    (feature / "spec.md").write_text("# Feature\n## Clarifications\nAccepted.\n")
+    (feature / "plan.md").write_text("# Plan\nWrite both files.\n")
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    _gates(project, "true")
+    for name, value in (("user.email", "t@example.com"), ("user.name", "T")):
+        subprocess.run(["git", "config", name, value], cwd=project, capture_output=True)
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=project, capture_output=True)
+
+
+def test_one_sigint_stops_agents_running_in_swarm_worker_threads(project, tmp_path):
+    _swarm_project(project)
+    bindir = _stub_claude(tmp_path)
+    pids = tmp_path / "agent.pids"
+    env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+           "DK_TEST_AGENT_PIDS": str(pids)}
+    parent = subprocess.Popen(
+        [sys.executable, "-c", _SWARM, str(project)], cwd=project, env=env,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+    )
+    try:
+        assert _wait_until(lambda: pids.exists() and len(pids.read_text().split()) == 2, 60), \
+            "both lanes' agents never started"
+        agents = [int(p) for p in pids.read_text().split()]
+        started = time.monotonic()
+        parent.send_signal(signal.SIGINT)
+        parent.communicate(timeout=60)
+        took = time.monotonic() - started
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+    assert took < 10, f"one Ctrl-C took {took:.1f}s: the pool waited for its agents"
+    assert all(_wait_until(lambda p=p: not _alive(p), 5) for p in agents)
+    ledger = Ledger(project)
+    workers = [r for r in ledger.index() if r.get("command") == "dk-implement"]
+    for row in workers:
+        record = ledger.load(row["run_id"]) or {}
+        assert record.get("ended_at") is not None
+        assert record.get("outcome") == "interrupted"
+
+
+def test_terminate_all_stops_every_live_agent_and_refuses_new_ones_until_released(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from dkify.runtime import agent_process
+
+    script = [sys.executable, "-c", "import time; time.sleep(60)"]
+    with ThreadPoolExecutor(2) as pool:
+        futures = [pool.submit(agent_process.run, script) for _ in range(2)]
+        assert _wait_until(lambda: len(agent_process.live()) == 2, 10)
+        started = time.monotonic()
+        agent_process.terminate_all()
+        results = [f.result(timeout=10) for f in futures]
+        assert time.monotonic() - started < 3
+    assert all(r.cancelled and r.returncode != 0 for r in results)
+    try:
+        refused = agent_process.run(script)
+        assert refused.cancelled and not agent_process.live()
+    finally:
+        agent_process.release()
+    assert not agent_process.run([sys.executable, "-c", "pass"]).cancelled
+
+
+def test_the_closing_record_survives_a_second_signal(project, monkeypatch):
+    """A second SIGTERM while the stopped pipeline writes its closing record must not leave
+    the record open: the write runs with TERM, HUP and INT ignored, then restores them."""
+    from dkify.ledger.store import Ledger as StoreLedger
+    real_save = StoreLedger.save
+    seen = []
+
+    def save(self, run, *args, **kwargs):
+        if getattr(run, "ended_at", None) is not None and run.command == "dk-auto":
+            seen.append({s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)})
+            os.kill(os.getpid(), signal.SIGTERM)
+        return real_save(self, run, *args, **kwargs)
+
+    monkeypatch.setattr(StoreLedger, "save", save)
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt()
+    before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", brief="b.md", invoke=interrupted)
+    assert seen and all(h is signal.SIG_IGN for h in seen[0].values())
+    assert {s: signal.getsignal(s) for s in before} == before
+    record, _children = _records(project)
+    assert record["ended_at"] is not None and record["outcome"] == "interrupted"
+
+
+def test_failed_phase_details_stay_on_stdout_and_stderr_names_the_reason(monkeypatch):
+    from dkify.pipeline.auto import Phase, PhaseOutcome
+    monkeypatch.setattr("dkify.auto_cli._root", lambda: Path.cwd())
+    monkeypatch.setattr("dkify.auto_cli.run_pipeline", lambda *a, **k: (
+        "pid", [PhaseOutcome(Phase("dk-plan"), "rid", "failed", "the plan detail")]))
+    result = runner.invoke(app, ["auto", "run", "--agent", "claude", "b"])
+    assert result.exit_code == 1
+    assert "dk-plan: the plan detail" in result.stdout
+    # stderr carries only the one-line reason, not the table or its detail lines.
+    assert result.stderr.strip().splitlines() == ["dkify auto: failed: dk-plan: the plan detail"]

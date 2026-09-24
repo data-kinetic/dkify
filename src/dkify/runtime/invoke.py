@@ -311,18 +311,21 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
                 run.outcome = "interrupted" if is_interrupt(exc) else "model_error"
                 run.error = describe(exc)
                 run.ended_at = utc_now()
-                try:
-                    tx.event("interrupted" if is_interrupt(exc) else "exception", error=run.error)
-                finally:
-                    ledger.save(run, export=finalize_export)
+                from dkify.runtime.agent_process import shielded
+                with shielded():
+                    try:
+                        tx.event("interrupted" if is_interrupt(exc) else "exception", error=run.error)
+                    finally:
+                        ledger.save(run, export=finalize_export)
             raise
 
 
 def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, finalize_export):
     """Run the agent to completion and close the record. The caller owns early exits."""
     from dkify.runtime import agent_process
+    cancelled = False
     try:
-        stdout, stderr, rc = agent_process.run(
+        stdout, stderr, rc, cancelled = agent_process.run(
             argv.argv,
             cwd=str(argv.cwd) if argv.cwd else None,
             input=argv.stdin,
@@ -377,6 +380,11 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
         run.outcome = "model_error"
     if run.error is None and rc != 0:
         run.error = (stderr or "").strip()[:2000] or f"exit {rc}"
+    if cancelled:
+        # `terminate_all` stopped it because the process running it was interrupted — a
+        # dkd wave or swarm lane whose main thread took the Ctrl-C (#349 fix round 1).
+        run.outcome = "interrupted"
+        run.error = "agent stopped: the process running it was interrupted"
 
     from dkify.ledger.store import redact_text as redact
     tail_limit = 16_384 if run.outcome in ("no_result", "model_error", "timeout") else 2_048

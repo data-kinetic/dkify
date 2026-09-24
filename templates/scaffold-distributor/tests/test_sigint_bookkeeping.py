@@ -362,3 +362,47 @@ def test_a_task_that_raises_before_any_run_exists_is_recorded_under_its_task_id(
         _run_wave(repo, "T951")
 
     assert recorded == [("T951", "T951")]
+
+
+def test_one_sigint_stops_a_workers_agent_instead_of_waiting_for_it(tmp_path, monkeypatch):
+    """dkify #349 fix round 1. An agent runs in its own session, so the terminal's Ctrl-C
+    no longer reaches it, and a worker thread never gets KeyboardInterrupt. The main
+    thread's interrupt path must stop it, or the pool's shutdown-wait blocks until the
+    agent finishes on its own — minutes for a real wave."""
+    import sys
+
+    agent_process = pytest.importorskip("dkify.runtime.agent_process")
+    repo = _init_repo(tmp_path)
+    started = threading.Event()
+    exits = []
+
+    def fake_run_with_escalation(**kw):
+        def spawned():
+            while not agent_process.live():
+                time.sleep(0.01)
+            started.set()
+        threading.Thread(target=spawned, daemon=True).start()
+        exits.append(agent_process.run([sys.executable, "-c", "import time; time.sleep(60)"]))
+        return _escalation(_result(kw["task"].task_id, outcome="interrupted"))
+
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", fake_run_with_escalation)
+
+    def fire_sigint() -> None:
+        started.wait(timeout=10)
+        time.sleep(0.2)
+        os.kill(os.getpid(), signal.SIGINT)  # ONE Ctrl-C
+
+    t = threading.Thread(target=fire_sigint)
+    t.start()
+    begun = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            _run_wave(repo, "T908")
+    finally:
+        t.join(timeout=10)
+    took = time.monotonic() - begun
+    assert took < 10, f"the wave waited {took:.1f}s for its agent"
+    assert exits and exits[0].cancelled
+    assert not agent_process.live()
+    # Nothing is refused after the wave has unwound.
+    assert not agent_process.run([sys.executable, "-c", "pass"]).cancelled

@@ -18,6 +18,12 @@ Two things allowed that, and this module is the fix for both:
 
 A second Ctrl-C during the grace period skips straight to SIGKILL (#312/#324: a deliberate
 double interrupt still ends things now).
+
+Worker threads (dkd waves, swarm lanes) never get KeyboardInterrupt, and their agents,
+in sessions of their own, never get the terminal's SIGINT. Every live agent is therefore
+registered here, and the main thread's interrupt path calls `terminate_all()`: all
+groups at once, one shared grace period, then SIGKILL, with new agents refused until
+`release()` so a retry or escalation cannot restart one the pool would wait for.
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from typing import NamedTuple
 
 #: Seconds between SIGTERM and SIGKILL for the agent's process group.
 GRACE_S = 5.0
@@ -95,6 +102,13 @@ def interrupts():
             continue
     try:
         yield
+    except (KeyboardInterrupt, Interrupted):
+        # Agents in worker threads never see this interrupt; stop them before unwinding.
+        try:
+            terminate_all()
+        finally:
+            release()
+        raise
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
@@ -187,19 +201,101 @@ def _release(watchdog: subprocess.Popen | None) -> None:
         watchdog.kill()
 
 
-def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> tuple[str, str, int]:
+class AgentExit(NamedTuple):
+    stdout: str
+    stderr: str
+    returncode: int
+    #: True when `terminate_all` stopped this agent (or refused to start it) because the
+    #: process that owns it is being interrupted. Not the agent's own failure.
+    cancelled: bool = False
+
+
+class _Live:
+    """One running agent, as the registry sees it."""
+
+    def __init__(self, proc: subprocess.Popen):
+        self.proc = proc
+        self.done = threading.Event()
+        self.cancelled = False
+
+
+#: Every agent `run()` currently owns, by pgid. dkd waves and swarm lanes run agents in
+#: worker threads, which never get KeyboardInterrupt, and an agent in its own session no
+#: longer gets the terminal's SIGINT either — so the main thread's interrupt path has to
+#: reach them through here (#349 fix round 1).
+_LIVE: dict[int, _Live] = {}
+_LIVE_LOCK = threading.Lock()
+#: Set by `terminate_all`, cleared by `release`: while set, `run()` starts nothing, so a
+#: worker that escalates or retries after the interrupt cannot restart an agent the pool
+#: would then wait for.
+_STOPPING = threading.Event()
+
+
+def live() -> list[int]:
+    """The pgids of the agents running now."""
+    with _LIVE_LOCK:
+        return list(_LIVE)
+
+
+def terminate_all(grace: float | None = None) -> None:
+    """Stop every live agent at once: SIGTERM to each group, one shared grace period,
+    SIGKILL to whatever is left. Refuses new agents until `release()`.
+
+    For the main thread's interrupt path. A second Ctrl-C (or SIGTERM) while this waits
+    skips the rest of the grace period, and is absorbed here: the caller is already
+    handling the first one, and #312's bookkeeping must not be cut short by it.
+    """
+    grace = GRACE_S if grace is None else grace
+    _STOPPING.set()
+    with _LIVE_LOCK:
+        agents = list(_LIVE.items())
+    for pgid, agent in agents:
+        agent.cancelled = True
+        _signal_group(pgid, signal.SIGTERM)
+    deadline = time.monotonic() + grace
+    try:
+        for _pgid, agent in agents:
+            agent.done.wait(max(0.0, deadline - time.monotonic()))
+    except (KeyboardInterrupt, Interrupted):
+        pass
+    for pgid, agent in agents:
+        if not agent.done.is_set():
+            _signal_group(pgid, signal.SIGKILL)
+    try:
+        for _pgid, agent in agents:
+            agent.done.wait(grace)
+    except (KeyboardInterrupt, Interrupted):
+        pass
+
+
+def release() -> None:
+    """Allow `run()` to start agents again, once the interrupted work has unwound."""
+    _STOPPING.clear()
+
+
+def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
     """`subprocess.run(capture_output=True, text=True)` for an agent, owned on every path.
 
-    Returns `(stdout, stderr, returncode)`. Raises `subprocess.TimeoutExpired` carrying
-    the output collected so far, `FileNotFoundError` for a missing binary, and re-raises
-    anything that interrupts the wait, always after the agent's group is gone.
+    Returns an `AgentExit`. Raises `subprocess.TimeoutExpired` carrying the output
+    collected so far, `FileNotFoundError` for a missing binary, and re-raises anything
+    that interrupts the wait, always after the agent's group is gone. Registered for
+    `terminate_all` while it runs; refused (cancelled, nothing started) while a stop is
+    in progress.
     """
+    if _STOPPING.is_set():
+        return AgentExit("", "not started: the pipeline is being interrupted", -signal.SIGTERM, True)
     proc = subprocess.Popen(
         argv, cwd=cwd, env=env, text=True,
         stdin=subprocess.PIPE if input is not None else None,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         start_new_session=True,
     )
+    agent = _Live(proc)
+    with _LIVE_LOCK:
+        _LIVE[proc.pid] = agent
+    if _STOPPING.is_set():  # a stop began between the check and the registration
+        agent.cancelled = True
+        _signal_group(proc.pid, signal.SIGTERM)
     watchdog = _watch(proc.pid)
     try:
         try:
@@ -218,6 +314,32 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> tuple[str, str
         # background tool) goes with it.
         if _signal_group(proc.pid, 0):
             terminate(proc, grace=1.0)
-        return stdout, stderr, proc.returncode
+        return AgentExit(stdout, stderr, proc.returncode, agent.cancelled)
     finally:
+        with _LIVE_LOCK:
+            _LIVE.pop(proc.pid, None)
+        agent.done.set()
         _release(watchdog)
+
+
+@contextmanager
+def shielded():
+    """Ignore SIGTERM, SIGHUP and SIGINT while a closing record is written, then restore.
+
+    The same rule dkd's wave bookkeeping follows (#312): a second signal must not cut the
+    write that records the first one. Main thread only; elsewhere a no-op.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = {}
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        try:
+            previous[sig] = signal.signal(sig, signal.SIG_IGN)
+        except (OSError, ValueError):
+            continue
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)

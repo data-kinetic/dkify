@@ -17,7 +17,6 @@ from dkify.pipeline.auto import adopt_feature, reconcile_phase
 
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
 console = Console()
-err_console = Console(stderr=True)
 
 _MARK = {"done": "[green]✓[/green]", "done_with_findings": "[yellow]✓[/yellow]", "blocked": "[yellow]≡[/yellow]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]"}
@@ -43,7 +42,21 @@ def _render(outcomes) -> None:
     console.print(table)
     for o in outcomes:
         if o.status in ("blocked", "failed") and o.detail:
-            err_console.print(f"{o.phase.command}: {o.detail}", markup=False)
+            console.print(f"{o.phase.command}: {o.detail}", markup=False)
+
+
+def _reason(outcomes) -> None:
+    """One stderr line naming why the pipeline did not finish; the table stays on stdout."""
+    stopped = next((o for o in outcomes if o.status in ("failed", "blocked")), None)
+    if stopped is None:
+        return
+    detail = (stopped.detail or "").strip()
+    detail = detail.splitlines()[0][:300] if detail else stopped.status
+    try:
+        sys.stderr.write(f"dkify auto: {stopped.status}: {stopped.phase.command}: {detail}\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
 
 
 def _stopped(exc: BaseException) -> typer.Exit:
@@ -95,6 +108,7 @@ def cmd_run(
     else:
         console.print("\n  [dim]preview only — no run was allocated[/dim]")
 
+    _reason(outcomes)
     failed = [o for o in outcomes if o.status == "failed"]
     if failed:
         console.print(
@@ -136,6 +150,7 @@ def cmd_resume(
         raise _stopped(exc) from exc
     console.print()
     _render(outcomes)
+    _reason(outcomes)
     if any(o.status in ("failed", "blocked") for o in outcomes):
         raise typer.Exit(1)
 
