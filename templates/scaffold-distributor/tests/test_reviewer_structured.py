@@ -51,7 +51,8 @@ class Scripted:
         if isinstance(item, BaseException):
             raise item
         message = SimpleNamespace(content=item)
-        return SimpleNamespace(id=f"resp_{len(self.calls)}", choices=[SimpleNamespace(message=message)])
+        return SimpleNamespace(id=f"resp_{len(self.calls)}",
+                               choices=[SimpleNamespace(message=message)])
 
 
 def _judge() -> ModelAlias:
@@ -185,7 +186,10 @@ def test_openai_provider_path_still_uses_structured_outputs_without_openrouter_p
 def test_nvidia_path_retries_a_contract_error_on_the_json_block_path() -> None:
     model = ModelAlias(alias="rev-nvidia", provider="nvidia", id="z-ai/glm-x", thinking=True,
                        ctx=8192, tags=("review", "judge", "family:glm"))
-    client = Scripted("<json>{}</json>", '<json>{"score":3,"approved":true,"blockers":[],"nits":[]}</json>')
+    client = Scripted(
+        "<json>{}</json>",
+        '<json>{"score":3,"approved":true,"blockers":[],"nits":[]}</json>',
+    )
     verdict = review(client, reviewer_model=model, prompt="diff")
     assert verdict.score == 3
     assert all("response_format" not in c for c in client.calls)
