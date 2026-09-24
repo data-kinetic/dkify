@@ -359,7 +359,8 @@ def commit(root: Path, message: str, *, author: str, paths: list[str] | None = N
         # correct "replace X with Y" task as failed (DK-OS-v3 T021). `commit --only`
         # below still commits that staged deletion.
         indexed = set(_git(root, "ls-files", "-z", "--", *paths).stdout.split("\0"))
-        present = [p for p in paths if (root / p).exists() or p in indexed]
+        # lexists: a new symlink whose target is missing is still a path to commit.
+        present = [p for p in paths if os.path.lexists(root / p) or p in indexed]
         if present:
             _git(root, "add", "-A", "--", *present)
     if not _git(root, "diff", "--cached", "--name-only", "--", *(paths or [])).stdout.strip():

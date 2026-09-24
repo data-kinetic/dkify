@@ -51,3 +51,14 @@ def test_the_test_count_policy_reads_through_ansi_colour(tmp_path):
                     command=r"printf '\033[32m6 passed\033[39m\n'")
     result = run_gate(gate, tmp_path)
     assert result.exit_code == 0, result.stderr_tail
+
+
+def test_a_new_dangling_symlink_is_committed(tmp_path):
+    """#381 review: `exists()` is false for a dangling symlink, which dropped it from the
+    add and failed the whole commit the same way a staged deletion did."""
+    repo = _repo(tmp_path)
+    (repo / "link").symlink_to("does-not-exist")
+    sha = gitops.commit(repo, "link", author="Dkify by Data Kinetic <dkify@datakinetic.com>",
+                        paths=["link"])
+    assert sha is not None
+    assert _git(repo, "show", "--name-status", "--format=", "HEAD") == "A\tlink"
