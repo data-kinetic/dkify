@@ -103,13 +103,58 @@ different question from what it holds.
 `set` rewrites only the lines it has to. Comments, key order, quoting and every
 other unrelated line are kept, so the commented gate examples `init` writes into
 `.dk/gates.yaml` survive `dkify config set -f .dk/gates.yaml reviewer.enabled
-true`. A key the file does not have yet is added at the end of its block; a list
-that changes is replaced as a whole, so comments on individual list items do not
-survive an edit to that list. If the file can't be edited safely this way — an
+true`. A key the file does not have yet is added at the end of its block. A list
+is edited item by item: unchanged items keep their comments, changed items are
+rewritten key by key, and only added or removed items are inserted or deleted (a
+removed item's own inline comments go with it). If the file can't be edited safely this way — an
 edit ruamel and PyYAML would end up disagreeing about, say — dkify falls back to
 a plain rewrite (correct values, no comments) and says so on stderr rather than
 failing silently. Reads still go through PyYAML; `ruamel.yaml` is used only to
 write.
+
+### File-qualified keys: `gates.yaml` and `distributor.yaml`
+
+Without `--file`, a key's prefix picks the file:
+
+| key | file | key inside it |
+|---|---|---|
+| `gates.<key>` | `.dk/gates.yaml` | `<key>` |
+| `distributor.routing.*`, `distributor.policy.*`, `distributor.routes.*`, `distributor.escalation_chain.*` | the distributor.yaml that config.yaml's `distributor.config_path` names | the part after `distributor.` |
+| anything else, including `distributor.mode` and the rest of config.yaml's `distributor:` block | `.dk/config.yaml` | unchanged |
+
+config.yaml's `distributor:` keys (`mode`, `config_path`, `venv_path`, ...) and
+distributor.yaml's sections (`routing`, `policy`, `routes`, `escalation_chain`) are
+disjoint, and a test keeps them that way, so `distributor.mode` always means
+config.yaml's switch. `explain` prints the file each key resolved to.
+
+`set` supports these keys:
+
+- `gates.reviewer.enabled`, `gates.reviewer.agent` (and the rest of `reviewer:`),
+  checked against the registry's `GATES_SCHEMA`
+- `gates.preset`: `python | ts | go | none` (see below)
+- `distributor.routing.mode`, `distributor.policy.budget_usd_per_run`,
+  `distributor.policy.max_parallel`
+- `distributor.routes.by_task_kind.<kind>`: `<kind>` is a dkd task kind, and the
+  value is an alias from the file's `models:` roster
+- `distributor.escalation_chain.<kind>`: `<kind>` is an implementer kind, and the
+  value is a list of roster aliases (`[sonnet, opus]`)
+
+A distributor.yaml edit is checked key by key, and then the whole edited file goes
+through dkd's own loader (`DistributorConfig.from_dict`). A value dkd would refuse
+at run time, such as a reviewer alias on an implementer chain, is refused here too.
+`config validate` checks distributor.yaml through the same loader.
+
+**`gates.preset`** is read from the `gates:` list and is not stored in the file. It
+is `python`, `ts` or `go` when the file holds exactly that preset's gates, `none`
+when it holds none of them, and `custom` otherwise. Setting it replaces the
+preset-owned gates (`ruff`, `mypy`, `pytest`, `eslint`, `tsc`, `vitest`, `vet`,
+`gotest`) with the chosen preset's rows. These rows are the scaffold's own stubs, and
+a test pins them to the template. The `jev` gate is kept last, and gates the
+project added itself are kept. A change that would remove or rewrite a gate needs
+`--force`; without it, `set` names the gates it would replace and writes nothing.
+
+Every one of these writes counts as a user edit, like a hand edit, so `dkify
+upgrade` keeps the file and reports `kept your …`.
 
 ## What the build enforces
 

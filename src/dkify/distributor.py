@@ -796,6 +796,24 @@ def _vendored_dkd(project_root: Path) -> SimpleNamespace:
             "run `dkify upgrade --distributor on` first"
         )
 
+    try:
+        return _import_dkd(src, ("config", "tasks", "router", "registry", "report"))
+    except ImportError as e:  # a half-vendored or newer-python-only tree
+        raise EstimateUnavailable(f"vendored dkd runtime is not importable: {e}") from e
+
+
+#: `short name -> module` for `_import_dkd`.
+_DKD_MODULES = {
+    "config": "dkd.config",
+    "tasks": "dkd.tasks",
+    "router": "dkd.router",
+    "registry": "dkd.registry",
+    "report": "dkd.telemetry.report",
+}
+
+
+def _import_dkd(src: Path, names: tuple[str, ...]) -> SimpleNamespace:
+    """Import stdlib+pyyaml-only `dkd` modules from the source tree at `src`."""
     # A `dkd` left in sys.modules by an earlier project in this process would be imported again
     # regardless of sys.path, and would estimate THIS project with THAT project's router. One
     # CLI invocation never hits it; a test session or any long-lived host does.
@@ -809,18 +827,31 @@ def _vendored_dkd(project_root: Path) -> SimpleNamespace:
 
     if str(src) not in sys.path:
         sys.path.insert(0, str(src))
-    try:
-        from importlib import import_module
+    from importlib import import_module
 
-        return SimpleNamespace(
-            config=import_module("dkd.config"),
-            tasks=import_module("dkd.tasks"),
-            router=import_module("dkd.router"),
-            registry=import_module("dkd.registry"),
-            report=import_module("dkd.telemetry.report"),
-        )
-    except ImportError as e:  # a half-vendored or newer-python-only tree
-        raise EstimateUnavailable(f"vendored dkd runtime is not importable: {e}") from e
+    return SimpleNamespace(**{name: import_module(_DKD_MODULES[name]) for name in names})
+
+
+def dkd_config_modules(project_root: Path) -> SimpleNamespace:
+    """`dkd.config`, `dkd.registry` and `dkd.tasks`: the project's vendored copy when it has
+    one, else the copy this dkify ships.
+
+    The loader `dkd` itself runs (`DistributorConfig.from_dict`) is THE schema for
+    `distributor.yaml`; `dkify config set/validate` call it rather than restate it. The
+    vendored copy wins because it is the one that will read the file at run time; the packaged
+    one covers a project whose vendored tree is missing, so validation never silently skips.
+    """
+    names = ("config", "registry", "tasks")
+    vendored = (project_root / VENDORED_SRC_REL).resolve()
+    if (vendored / "dkd" / "config.py").is_file():
+        try:
+            return _import_dkd(vendored, names)
+        except ImportError:
+            pass
+    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
+
+    packaged = (_find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src").resolve()
+    return _import_dkd(packaged, names)
 
 
 def _resolve_tasks_file(

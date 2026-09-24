@@ -1,0 +1,442 @@
+"""File-qualified keys: `dkify config get/set/explain` for `gates.yaml` and `distributor.yaml`.
+
+THE RULE. A key is config.yaml's unless its prefix names another file:
+
+    gates.<key>                         -> .dk/gates.yaml, key `<key>`
+    distributor.routing.<...>           -> distributor.yaml (`distributor.config_path`)
+    distributor.policy.<...>            -> distributor.yaml
+    distributor.routes.<...>            -> distributor.yaml
+    distributor.escalation_chain.<...>  -> distributor.yaml
+    anything else                       -> .dk/config.yaml, exactly as before
+
+`distributor.` is the one shared prefix: config.yaml has its own `distributor:` block
+(`mode`, `config_path`, `venv_path`, ...), so for that prefix the SECOND segment decides.
+The two sets of names are disjoint and a test pins that, so `distributor.mode` can only
+ever mean config.yaml's switch. config.yaml has no `gates` key at all.
+
+WHERE THE FILES ARE. `gates.yaml` is `pipeline.gates.GATES_REL`, the path every gate runner
+reads. `distributor.yaml` is wherever config.yaml's `distributor.config_path` says, which is
+also what `dkd` is started against — so `set` writes the file that will actually be read.
+
+WHAT VALIDATES WHAT. Nothing here restates a schema that already exists:
+
+  * `gates.reviewer.*` goes through `GATES_SCHEMA` in the registry, the same declaration
+    `load_gates` and the reviewer read through (the CLI's ordinary typed `set`).
+  * `distributor.*` is checked key by key for a good message (the task kind is one dkd
+    knows, the alias is in the roster), and then the WHOLE edited file goes through dkd's
+    own loader, `DistributorConfig.from_dict`, which is the schema dkd runs with. A value
+    it would refuse at run time is refused here instead.
+  * `gates.preset` is a reading of the `gates:` list, not a stored key; see
+    `pipeline/gate_presets.py` for why, and for the ruling on what setting one does.
+
+Writes go through `write_raw`, the comment-preserving writer config.yaml already uses, so a
+written file is a user edit like any other and `upgrade` keeps it.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import difflib
+import typing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+from dkify.config.registry import ConfigFile, entry_for
+from dkify.config.resolve import line_of, read_raw, write_raw
+from dkify.config.types import (
+    AgentId,
+    Bool,
+    ConfigError,
+    Context,
+    Enum,
+    FieldError,
+    Int,
+    Number,
+    Where,
+)
+
+Target = Literal["gates", "distributor"]
+
+#: distributor.yaml sections reachable through `distributor.<section>.…`. Anything else
+#: under `distributor.` is config.yaml's block.
+DISTRIBUTOR_SECTIONS: tuple[str, ...] = ("routing", "policy", "routes", "escalation_chain")
+
+DISTRIBUTOR_REL = ".dk/distributor.yaml"
+
+#: The distributor.yaml keys `config set` writes, in the order `explain` lists them.
+DISTRIBUTOR_KEYS: tuple[str, ...] = (
+    "routing.mode",
+    "policy.budget_usd_per_run",
+    "policy.max_parallel",
+    "routes.by_task_kind.<kind>",
+    "escalation_chain.<kind>",
+)
+
+
+class UnsupportedKey(ConfigError):
+    """A file-qualified key that names no setting `config` can reach."""
+
+
+@dataclass(frozen=True)
+class Route:
+    qualified: str
+    target: Target
+    #: The key inside the target file.
+    key: str
+
+
+def route(key: str) -> Route | None:
+    """Where a dotted key lives, or `None` for config.yaml (the unqualified default)."""
+    head, _, rest = key.partition(".")
+    if head == "gates" and rest:
+        return Route(key, "gates", rest)
+    if head == "distributor" and rest.partition(".")[0] in DISTRIBUTOR_SECTIONS:
+        return Route(key, "distributor", rest)
+    return None
+
+
+# ---------- the files, at their configured paths ----------
+
+
+def gates_entry() -> ConfigFile:
+    from dkify.pipeline.gates import GATES_REL
+
+    return entry_for(GATES_REL)
+
+
+def distributor_entry(root: Path) -> ConfigFile:
+    """The registry's distributor.yaml entry, moved to `distributor.config_path`."""
+    from dkify.distributor import distributor_config
+
+    rel = str(distributor_config(root).get("config_path") or DISTRIBUTOR_REL)
+    return dataclasses.replace(entry_for(DISTRIBUTOR_REL), rel=rel)
+
+
+def _dig(data: Any, key: str) -> Any:
+    for part in key.split("."):
+        if not isinstance(data, dict) or part not in data:
+            return None
+        data = data[part]
+    return data
+
+
+def _closest(value: str, known: typing.Sequence[str]) -> str | None:
+    found = difflib.get_close_matches(value, list(known), n=1, cutoff=0.6)
+    return found[0] if found else None
+
+
+# ---------- gates.yaml ----------
+
+
+def _reviewer_fields() -> dict:
+    from dkify.config.registry import _REVIEWER
+
+    return _REVIEWER.fields
+
+
+def gates_supported() -> list[str]:
+    return [f"gates.reviewer.{name}" for name in _reviewer_fields()] + ["gates.preset"]
+
+
+def check_gates_key(r: Route) -> None:
+    """Refuse a gates.yaml key `config` does not reach; the typed `set` does the rest."""
+    head, _, leaf = r.key.partition(".")
+    if r.key == "preset" or (head == "reviewer" and leaf in _reviewer_fields()):
+        return
+    raise UnsupportedKey(
+        f"{r.qualified}: config set supports {', '.join(gates_supported())}; "
+        f"edit {gates_entry().rel} for anything else"
+    )
+
+
+def allowed_for_type(spec_type: Any, ctx: Context) -> str:
+    if isinstance(spec_type, Bool):
+        return "true, false"
+    if isinstance(spec_type, Enum):
+        return ", ".join(spec_type.members)
+    if isinstance(spec_type, AgentId):
+        return ", ".join(ctx.known_agents())
+    if isinstance(spec_type, Int):
+        lo, hi = spec_type.minimum, spec_type.maximum
+        if lo is not None and hi is not None:
+            return f"an integer {lo}..{hi}"
+        if lo is not None:
+            return f"an integer >= {lo}"
+        return "an integer"
+    if isinstance(spec_type, Number):
+        return "a number > 0" if spec_type.positive else "a number"
+    return "a string"
+
+
+def gates_allowed(r: Route, ctx: Context) -> str:
+    from dkify.pipeline.gate_presets import PRESET_NAMES
+
+    if r.key == "preset":
+        return ", ".join(PRESET_NAMES)
+    return allowed_for_type(_reviewer_fields()[r.key.partition(".")[2]].type, ctx)
+
+
+def _gates_rows(root: Path) -> list:
+    raw = read_raw(gates_entry(), root)
+    rows = raw.get("gates") if isinstance(raw, dict) else None
+    return list(rows) if isinstance(rows, list) else []
+
+
+def current_preset(root: Path) -> str:
+    from dkify.pipeline.gate_presets import current_preset as _current
+
+    return _current(_gates_rows(root))
+
+
+def set_preset(root: Path, preset: str, *, force: bool) -> tuple[str, str, str]:
+    """Swap the preset gates in gates.yaml. Returns `(rel, previous, new)`.
+
+    Refuses without `force` when the swap would remove or rewrite a gate.
+    """
+    from dkify.pipeline.gate_presets import PRESET_NAMES, apply_preset, removals
+
+    entry = gates_entry()
+    if preset not in PRESET_NAMES:
+        raise FieldError(
+            Where(entry.rel, "preset"),
+            f"{preset!r} is not one of {', '.join(PRESET_NAMES)}",
+            suggestion=_closest(preset, PRESET_NAMES),
+        )
+    raw = read_raw(entry, root)
+    rows = raw.get("gates") if isinstance(raw.get("gates"), list) else []
+    previous = current_preset(root)
+    dropped = removals(rows, preset)
+    if dropped and not force:
+        raise UnsupportedKey(
+            f"gates.preset {preset}: would replace {', '.join(dropped)} in {entry.rel}; "
+            "comments inside its `gates:` list are not kept either. "
+            "Re-run with --force to do it (the `jev` gate and your own gates are kept)."
+        )
+    raw["gates"] = apply_preset(rows, preset)
+    # Through the same schema load_gates uses, before anything is written.
+    entry.schema.coerce(raw, Where(entry.rel, ""), Context(project_root=root))
+    write_raw(entry, root, raw)
+    return entry.rel, previous, preset
+
+
+# ---------- distributor.yaml ----------
+
+
+def _dkd(root: Path):
+    from dkify.distributor import dkd_config_modules
+
+    return dkd_config_modules(root)
+
+
+def task_kinds(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(every task kind, the implementer kinds), from dkd itself."""
+    tasks = _dkd(root).tasks
+    every = tuple(typing.get_args(tasks.TaskKind))
+    return every, tuple(k for k in every if k in tasks.IMPLEMENTER_KINDS)
+
+
+def _pattern(r: Route) -> tuple[str, str | None]:
+    """(the DISTRIBUTOR_KEYS pattern `r` matches, the `<kind>` it names)."""
+    parts = r.key.split(".")
+    if r.key in DISTRIBUTOR_KEYS:
+        return r.key, None
+    if len(parts) == 3 and parts[:2] == ["routes", "by_task_kind"]:
+        return "routes.by_task_kind.<kind>", parts[2]
+    if len(parts) == 2 and parts[0] == "escalation_chain":
+        return "escalation_chain.<kind>", parts[1]
+    raise UnsupportedKey(
+        f"{r.qualified}: config set supports "
+        f"{', '.join('distributor.' + k for k in DISTRIBUTOR_KEYS)}; "
+        f"edit the distributor.yaml for anything else"
+    )
+
+
+def _require_file(entry: ConfigFile, root: Path) -> Path:
+    path = entry.path(root)
+    if not path.is_file():
+        raise ConfigError(
+            f"{entry.rel} does not exist, so there is no distributor config to change. "
+            "Turn the distributor on first: `dkify upgrade --distributor on`."
+        )
+    return path
+
+
+def _type_for(pattern: str):
+    from dkify.distributor import VALID_ROUTING_MODES
+
+    return {
+        "routing.mode": Enum(VALID_ROUTING_MODES),
+        "policy.budget_usd_per_run": Number(positive=True),
+        "policy.max_parallel": Int(minimum=1),
+    }.get(pattern)
+
+
+def distributor_allowed(r: Route, root: Path) -> str:
+    pattern, _ = _pattern(r)
+    spec = _type_for(pattern)
+    if spec is not None:
+        return allowed_for_type(spec, Context(project_root=root))
+    every, implementer = task_kinds(root)
+    try:
+        roster = ", ".join(_roster(read_raw(distributor_entry(root), root)))
+    except ConfigError:
+        roster = "the aliases under `models:`"
+    if pattern == "routes.by_task_kind.<kind>":
+        return f"<kind>: {', '.join(every)}; alias: {roster}"
+    return (f"<kind>: {', '.join(implementer)}; a list of aliases from: {roster} "
+            "(no review/judge alias)")
+
+
+def _roster(raw: dict) -> list[str]:
+    models = raw.get("models")
+    return sorted(models) if isinstance(models, dict) else []
+
+
+def _check_alias(alias: Any, roster: list[str], where: Where) -> str:
+    if not isinstance(alias, str) or alias not in roster:
+        raise FieldError(
+            where,
+            f"{alias!r} is not a model alias in this distributor.yaml; roster: {', '.join(roster)}",
+            suggestion=_closest(str(alias), roster),
+        )
+    return alias
+
+
+def _check_distributor_value(r: Route, parsed: Any, raw: dict, root: Path, rel: str) -> Any:
+    pattern, kind = _pattern(r)
+    where = Where(rel, r.key)
+    ctx = Context(project_root=root)
+    spec = _type_for(pattern)
+    if spec is not None:
+        return spec.coerce(parsed, where, ctx)
+
+    every, implementer = task_kinds(root)
+    roster = _roster(raw)
+    if pattern == "routes.by_task_kind.<kind>":
+        if kind not in every:
+            raise FieldError(where, f"{kind!r} is not a task kind; kinds: {', '.join(every)}",
+                             suggestion=_closest(str(kind), every))
+        return _check_alias(parsed, roster, where)
+
+    if kind not in implementer:
+        hint = " (`review` is the reviewer's route, not a chain)" if kind in every else ""
+        raise FieldError(
+            where,
+            f"{kind!r} is not an implementer kind{hint}; kinds: {', '.join(implementer)}",
+            suggestion=_closest(str(kind), implementer),
+        )
+    chain = [a.strip() for a in parsed.split(",")] if isinstance(parsed, str) else parsed
+    if not isinstance(chain, list) or not chain:
+        raise FieldError(where, "expected a non-empty list of aliases, e.g. [sonnet, opus]")
+    return [_check_alias(a, roster, Where(rel, f"{r.key}[{i}]")) for i, a in enumerate(chain)]
+
+
+def dkd_verdict(raw: dict, root: Path) -> tuple[str | None, tuple[str, ...]]:
+    """(the error dkd's own loader raises for `raw`, or None; its load warnings)."""
+    dkd = _dkd(root)
+    try:
+        config = dkd.config.DistributorConfig.from_dict(raw)
+    except dkd.registry.RegistryError as exc:
+        return str(exc), ()
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        return f"{type(exc).__name__}: {exc}", ()
+    return None, tuple(config.load_warnings)
+
+
+def set_distributor(r: Route, parsed: Any, root: Path) -> tuple[str, Any, Any]:
+    """Validate and write one distributor.yaml key. Returns `(rel, previous, new)`."""
+    entry = distributor_entry(root)
+    _pattern(r)  # refuse an unsupported key before anything else
+    _require_file(entry, root)
+    raw = read_raw(entry, root)
+    value = _check_distributor_value(r, parsed, raw, root, entry.rel)
+
+    parts = r.key.split(".")
+    cursor = raw
+    for part in parts[:-1]:
+        nxt = cursor.get(part)
+        cursor[part] = nxt if isinstance(nxt, dict) else {}
+        cursor = cursor[part]
+    previous = cursor.get(parts[-1])
+    cursor[parts[-1]] = value
+
+    error, _warnings = dkd_verdict(raw, root)
+    if error is not None:
+        raise ConfigError(f"{entry.rel}: {r.key}: dkd would refuse this file: {error}")
+    write_raw(entry, root, raw)
+    return entry.rel, previous, value
+
+
+# ---------- reading ----------
+
+
+@dataclass(frozen=True)
+class Lookup:
+    route: Route
+    rel: str
+    value: Any
+    #: `path:line`, or a sentence saying why there is no line.
+    source: str
+    layer: str
+    allowed: str
+
+
+def _source(path: Path, text: str, key: str) -> str | None:
+    line = line_of(text, key)
+    return f"{path}:{line}" if line else None
+
+
+def lookup(r: Route, root: Path) -> Lookup:
+    """The value a file-qualified key resolves to, where it came from, what it may be."""
+    ctx = Context(project_root=root)
+    if r.target == "gates":
+        check_gates_key(r)
+        entry = gates_entry()
+        path = entry.path(root)
+        text = path.read_text() if path.is_file() else ""
+        if r.key == "preset":
+            where = _source(path, text, "gates")
+            return Lookup(r, entry.rel, current_preset(root),
+                          f"{where or entry.rel} (read from the gates: list)", "derived",
+                          gates_allowed(r, ctx))
+        from dkify.config import load as config_load
+
+        found = config_load(entry, root).explain(r.key)
+        if found is not None and found.layer == "file":
+            return Lookup(r, entry.rel, found.value, found.describe(), "file", gates_allowed(r, ctx))
+        spec = _reviewer_fields()[r.key.partition(".")[2]]
+        value = found.value if found is not None else (spec.default if spec.has_default else None)
+        return Lookup(r, entry.rel, value, "packaged default", "default", gates_allowed(r, ctx))
+
+    entry = distributor_entry(root)
+    pattern, _ = _pattern(r)
+    path = _require_file(entry, root)
+    text = path.read_text()
+    raw = read_raw(entry, root)
+    allowed = distributor_allowed(r, root)
+    value = _dig(raw, r.key)
+    where = _source(path, text, r.key)
+    if value is not None and where:
+        return Lookup(r, entry.rel, value, where, "file", allowed)
+    if pattern == "routing.mode":
+        return Lookup(r, entry.rel, _dkd(root).config.Routing().mode,
+                      "dkd's default (not set in the file)", "default", allowed)
+    if pattern == "routes.by_task_kind.<kind>":
+        default = _dig(raw, "routes.default")
+        return Lookup(r, entry.rel, default,
+                      f"routes.default (no row for this kind in {entry.rel})", "default", allowed)
+    return Lookup(r, entry.rel, None, f"not set in {entry.rel}", "default", allowed)
+
+
+def validate_distributor(root: Path) -> tuple[str, str | None, tuple[str, ...]] | None:
+    """`(rel, error or None, warnings)` for the configured distributor.yaml; `None` if absent."""
+    entry = distributor_entry(root)
+    if not entry.path(root).is_file():
+        return None
+    try:
+        raw = read_raw(entry, root)
+    except ConfigError as exc:
+        return entry.rel, str(exc), ()
+    error, warnings = dkd_verdict(raw, root)
+    return entry.rel, error, warnings

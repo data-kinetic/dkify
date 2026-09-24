@@ -254,6 +254,26 @@ class Int(FieldType):
         return value
 
 
+class Number(FieldType):
+    """An int or a float, optionally required to be strictly positive.
+
+    `distributor.yaml`'s `policy.budget_usd_per_run` is the first instance: a dollar
+    amount written `15.00` or `20`, where `0` would stop every run before it starts.
+    """
+
+    name = "number"
+
+    def __init__(self, positive: bool = False):
+        self.positive = positive
+
+    def coerce(self, value, where, ctx):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise FieldError(where, f"expected a number, got {type(value).__name__}")
+        if self.positive and not value > 0:
+            raise FieldError(where, f"must be greater than 0, got {value}")
+        return value
+
+
 class Bool(FieldType):
     name = "bool"
 
