@@ -35,7 +35,7 @@ never falls back to a moving branch. See [installation](docs/user-guide/install.
 [connected/local worker modes](docs/user-guide/local-worker.md), and
 [2.2 release evidence](docs/releases-2.2.md).
 
-**Coming from 2.x?** Read the [3.0 release notes](docs/releases-3.0.md) and
+**Coming from 2.x?** Installing from `main` already gets the unreleased 3.0 changes. Read the [3.0 release notes](docs/releases-3.0.md) and
 [upgrading to 3.0](docs/user-guide/upgrading-to-3.0.md). The default roster is
 OpenRouter-only, gates live only in `.dk/gates.yaml`, and the Jev gate is on in shadow mode.
 

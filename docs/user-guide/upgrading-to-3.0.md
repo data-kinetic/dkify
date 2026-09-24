@@ -1,5 +1,7 @@
 # Upgrading from 2.x to 3.0
 
+> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.4.0.
+
 dkify 3.0 changes the default model roster, the routing rules, where gates are
 configured, and the vendored dkd tree. It also adds a network-backed review gate that is
 on by default. Most projects upgrade with two commands and a short review. This page

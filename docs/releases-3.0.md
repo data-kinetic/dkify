@@ -1,5 +1,7 @@
 # dkify 3.0.0
 
+> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.4.0.
+
 Built from main at `2297b56` (#339): 95 commits since v2.5.1, #166 through #339. The
 default distributor roster, the routing rules, the gate configuration and the vendored
 dkd tree have all changed shape, so this is a major release. Upgrade steps, before and
