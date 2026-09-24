@@ -7,6 +7,7 @@ import os
 import subprocess
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -1446,3 +1447,56 @@ def test_legacy_gates_detection_fires_on_a_populated_gates_block(tmp_path, monke
     dist_yaml = tmp_path / ".dk" / "distributor.yaml"
     dist_yaml.write_text(dist_yaml.read_text() + _LEGACY_GATES_BLOCK)
     assert dist.has_legacy_gates(tmp_path) is True
+
+
+# --- `_passthrough` must not double-interrupt its `dkd` child (dkify #312) ------------------
+
+
+def _stub_ensure_dkd(monkeypatch, binary: Path) -> None:
+    """`_passthrough` calls `ensure_dkd` then `validate_runtime_abi` before ever touching
+    `subprocess.run`; stub both so a test reaches the SIGINT handling without a real venv."""
+    monkeypatch.setattr(dist, "ensure_dkd", lambda *a, **k: binary)
+    monkeypatch.setattr(dist, "validate_runtime_abi", lambda *a, **k: None)
+
+
+def test_passthrough_ignores_sigint_while_the_child_runs(tmp_path, monkeypatch):
+    """The child shares our process group and gets the terminal's Ctrl-C directly. If we
+    don't ignore SIGINT too, the default handler raises KeyboardInterrupt in us as well,
+    and subprocess.run's own kill-and-reraise on that lands on top of whatever the child
+    is already doing about its own delivery — a second, more forceful interrupt."""
+    import signal
+
+    _stub_ensure_dkd(monkeypatch, tmp_path / "dkd")
+    seen = {}
+
+    def fake_run(args, cwd=None, env=None):
+        seen["handler_during_run"] = signal.getsignal(signal.SIGINT)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(dist.subprocess, "run", fake_run)
+
+    prev_handler = signal.getsignal(signal.SIGINT)
+    code = dist._passthrough(["run"], project_root=tmp_path)
+
+    assert code == 0
+    assert seen["handler_during_run"] is signal.SIG_IGN
+    assert signal.getsignal(signal.SIGINT) is prev_handler
+
+
+def test_passthrough_restores_sigint_handler_even_if_the_child_run_raises(tmp_path, monkeypatch):
+    """The restore must happen no matter how the child's run ends — a crash in
+    subprocess.run itself must not leave SIGINT permanently ignored in the wrapper."""
+    import signal
+
+    _stub_ensure_dkd(monkeypatch, tmp_path / "dkd")
+
+    def fake_run(args, cwd=None, env=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(dist.subprocess, "run", fake_run)
+
+    prev_handler = signal.getsignal(signal.SIGINT)
+    with pytest.raises(RuntimeError):
+        dist._passthrough(["run"], project_root=tmp_path)
+
+    assert signal.getsignal(signal.SIGINT) is prev_handler

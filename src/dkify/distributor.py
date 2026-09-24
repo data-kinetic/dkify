@@ -41,6 +41,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, replace
@@ -605,7 +606,19 @@ def _passthrough(
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         return 1
-    proc = subprocess.run([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
+    # `binary` runs in our process group, so a terminal Ctrl-C reaches it directly and it
+    # is responsible for handling its own interrupt (dkify #312). Left alone, we would
+    # get that SAME Ctrl-C too: the default SIGINT handler raises KeyboardInterrupt here,
+    # and subprocess.run's cleanup on that (kill-and-reraise) lands on top of whatever the
+    # child is already doing about the terminal's own delivery — effectively a second,
+    # more forceful interrupt racing the child's graceful one. Ignoring SIGINT for the
+    # duration of the child's run avoids that pile-on; the previous handler is restored
+    # once it exits, whatever the outcome, so Ctrl-C works normally again afterwards.
+    prev_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        proc = subprocess.run([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
+    finally:
+        signal.signal(signal.SIGINT, prev_handler)
     return proc.returncode
 
 
