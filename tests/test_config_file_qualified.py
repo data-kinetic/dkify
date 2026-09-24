@@ -574,7 +574,9 @@ def test_a_failed_load_leaves_dkd_and_sys_path_as_it_found_them(project, monkeyp
     tmp_tree = str(project / ".dk" / "distributor")
     assert not any(p.startswith(tmp_tree) for p in sys.path)
 
-    # And a plain import now resolves to the copy dkify ships, not the tmp tree.
+    # And a plain import never reaches this test's broken tree. (Which good copy it
+    # does reach depends on what earlier tests in this worker loaded successfully —
+    # a successful load stays loaded by design — so only the broken one is ruled out.)
     from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR
 
     monkeypatch.delenv("DK_TEMPLATES_DIR")
@@ -586,7 +588,7 @@ def test_a_failed_load_leaves_dkd_and_sys_path_as_it_found_them(project, monkeyp
     if importlib.util.find_spec("dkd") is None:
         sys.path.insert(0, str(shipped))
     loaded = importlib.import_module("dkd.config")
-    assert Path(loaded.__file__).resolve().is_relative_to(shipped)
+    assert not Path(loaded.__file__).resolve().is_relative_to(Path(tmp_tree).resolve())
 
 
 def test_a_successful_fallback_holds_no_module_from_the_broken_tree(project):
