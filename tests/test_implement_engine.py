@@ -2839,3 +2839,25 @@ def test_status_and_the_landed_filter_agree(project):
     _task_record(project, "T002", "discarded")
     text = " ".join(runner.invoke(app, ["implement", "status"]).output.split())
     assert "2 pending task(s)" in text
+
+
+def test_discarding_an_old_runs_work_does_not_reopen_a_task_that_moved_on(project):
+    """PR #331 review (Bugbot). Latest-wins makes a discard the task's state, so discarding
+    an OLD run's retained worktree after the task was re-run and landed would re-open it
+    and a plain run would do the work again. The old worktree is still cleaned up, but the
+    ledger is only moved when this run's record is still the task's latest."""
+    from datetime import timedelta
+
+    from dkify.pipeline.implement import landed_task_ids, latest_task_outcomes
+
+    parent_id, _sha = _deferred_with_commit(project)
+    worktree, branch = _retained(project, parent_id)
+    _task_record(project, "T001", "done", at=utc_now() + timedelta(seconds=5))
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert result.exit_code == 0, result.output
+    assert not worktree.exists()
+    assert _discarded_rows(project) == []
+    assert latest_task_outcomes(project, "001-x")["T001"] == "done"
+    assert "T001" in landed_task_ids(project, "001-x")
+    assert "newer" in " ".join(result.output.split())

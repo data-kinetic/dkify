@@ -354,6 +354,18 @@ def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
     return latest
 
 
+def latest_task_run_id(project_root: Path, feature: str, task_id: str) -> str | None:
+    """The run id of `task_id`'s latest `task` record — the one `latest_task_outcomes`
+    reads — or None. `recover --discard` moves the ledger only while its record is still
+    this one: discarding an older run's leftovers must not undo what came after."""
+    latest: str | None = None
+    for row in Ledger(project_root).index():
+        if row.get("kind") == "task" and row.get("feature") == feature \
+                and str(row.get("task_id")) == task_id:
+            latest = str(row.get("run_id"))
+    return latest
+
+
 def landed_task_ids(project_root: Path, feature: str) -> set[str]:
     """Task ids whose latest ledger record says they landed, whatever tasks.md shows."""
     return {tid for tid, outcome in latest_task_outcomes(project_root, feature).items()

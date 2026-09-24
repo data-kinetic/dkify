@@ -351,7 +351,7 @@ def cmd_implement_recover(
 ) -> None:
     """Inspect retained task worktrees; selectively adopt or explicitly discard work."""
     import shutil
-    from dkify.pipeline.implement import operator, record_discard
+    from dkify.pipeline.implement import latest_task_run_id, operator, record_discard
     root = _root()
     ledger = Ledger(root)
     parent = ledger.load(run_id)
@@ -411,6 +411,16 @@ def cmd_implement_recover(
             console.print(f"[red]No retained worktree for {task_id}.[/red]")
             raise typer.Exit(1)
         _remove_retained(root, task_id, Path(record["worktree"]), recovery["branch"])
+        feature = record.get("feature") or parent.get("feature")
+        if feature and latest_task_run_id(root, feature, task_id) != record.get("run_id"):
+            # Latest-wins makes a discard the task's state. This run's record is no longer
+            # the latest (the task was re-run since), so its leftovers are cleaned up but
+            # the ledger is left alone — otherwise a later landing would be re-opened.
+            console.print(f"[yellow]discarded[/yellow] {task_id}'s retained work from this run "
+                          f"({recovery['branch']}); the task has a newer ledger record, so its "
+                          "state is unchanged")
+            mutated = True
+            continue
         # #256: the ledger must say so too. Without this record the task's latest
         # outcome stayed `deferred`, it counted as landed, and nothing brought it back.
         # Written only once the retained work is really gone.
