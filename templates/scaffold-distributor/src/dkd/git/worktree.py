@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -12,6 +13,14 @@ from pathlib import Path
 
 def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+
+
+#: Serializes every command that changes git's worktree admin (`.git/worktrees/`) or lists
+#: it, across the threads of a `--parallel` wave. git builds a new worktree's admin dir in
+#: steps, and a concurrent `worktree add`/`remove`/`prune` or a `checkout` that lands on a
+#: half-built sibling dies with `fatal: failed to read .git/worktrees/<id>/commondir`.
+#: Re-entrant, so a holder may call another helper that takes it. (Backport of #315.)
+_ADMIN_LOCK = threading.RLock()
 
 
 @dataclass(frozen=True)
@@ -31,10 +40,11 @@ def create_worktree(
         raise RuntimeError(f"worktree path already exists: {base}")
     parent = parent_branch or _current_branch(repo_root)
     branch = f"dkd/wt/{run_id}"
-    proc = _run(
-        ["git", "worktree", "add", "-b", branch, str(base), parent],
-        cwd=repo_root,
-    )
+    with _ADMIN_LOCK:
+        proc = _run(
+            ["git", "worktree", "add", "-b", branch, str(base), parent],
+            cwd=repo_root,
+        )
     if proc.returncode != 0:
         raise RuntimeError(f"git worktree add failed: {proc.stderr.strip()}")
     return Worktree(path=base, branch=branch, parent_branch=parent)
@@ -44,28 +54,30 @@ def remove_worktree(repo_root: Path, wt: Worktree, *, force: bool = False) -> No
     args = ["git", "worktree", "remove", str(wt.path)]
     if force:
         args.insert(3, "--force")
-    proc = _run(args, cwd=repo_root)
-    if proc.returncode != 0 and force:
-        # last-ditch: drop the directory and prune.
-        if wt.path.exists():
-            shutil.rmtree(wt.path, ignore_errors=True)
-        _run(["git", "worktree", "prune"], cwd=repo_root)
+    with _ADMIN_LOCK:
+        proc = _run(args, cwd=repo_root)
+        if proc.returncode != 0 and force:
+            # last-ditch: drop the directory and prune.
+            if wt.path.exists():
+                shutil.rmtree(wt.path, ignore_errors=True)
+            _run(["git", "worktree", "prune"], cwd=repo_root)
 
 
 def merge_back(
     repo_root: Path, wt: Worktree, *, allow_ff_only: bool = True
 ) -> str:
     """Fast-forward-merge wt.branch into wt.parent_branch. Returns parent SHA after merge."""
-    # Switch parent repo to the parent branch first.
-    _run(["git", "checkout", wt.parent_branch], cwd=repo_root)
-    args = ["git", "merge"]
-    if allow_ff_only:
-        args.append("--ff-only")
-    args.append(wt.branch)
-    proc = _run(args, cwd=repo_root)
-    if proc.returncode != 0:
-        raise RuntimeError(f"merge_back failed: {proc.stderr.strip()}")
-    sha_proc = _run(["git", "rev-parse", "HEAD"], cwd=repo_root)
+    with _ADMIN_LOCK:  # checkout lists the worktrees (see _ADMIN_LOCK)
+        # Switch parent repo to the parent branch first.
+        _run(["git", "checkout", wt.parent_branch], cwd=repo_root)
+        args = ["git", "merge"]
+        if allow_ff_only:
+            args.append("--ff-only")
+        args.append(wt.branch)
+        proc = _run(args, cwd=repo_root)
+        if proc.returncode != 0:
+            raise RuntimeError(f"merge_back failed: {proc.stderr.strip()}")
+        sha_proc = _run(["git", "rev-parse", "HEAD"], cwd=repo_root)
     return sha_proc.stdout.strip()
 
 
@@ -75,8 +87,9 @@ def preserve_rejected(repo_root: Path, wt: Worktree, run_id: str) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         shutil.rmtree(target)
-    shutil.move(str(wt.path), str(target))
-    _run(["git", "worktree", "prune"], cwd=repo_root)
+    with _ADMIN_LOCK:
+        shutil.move(str(wt.path), str(target))
+        _run(["git", "worktree", "prune"], cwd=repo_root)
     return target
 
 

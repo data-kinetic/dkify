@@ -75,3 +75,55 @@ def test_merge_back_conflict_raises(tmp_path: Path) -> None:
         merge_back(repo, wt)  # ff-only fails because branches have diverged
 
     remove_worktree(repo, wt, force=True)
+
+
+# --- concurrent worktree admin (backport of #315) ---------------------------------------
+
+
+def test_a_parallel_waves_worktree_adds_never_overlap(tmp_path: Path, monkeypatch) -> None:
+    """`--parallel` creates every task's worktree at once, one per thread. Two overlapping
+    `git worktree add`s race: the second lists the first's half-built admin dir and dies
+    with "failed to read .git/worktrees/<id>/commondir".
+    Deterministic: each worktree command is slowed so unserialized calls WOULD overlap."""
+    import threading
+    import time
+
+    import dkd.git.worktree as worktree
+
+    repo = _init_repo(tmp_path)
+    real = worktree._run
+    guard = threading.Lock()
+    state = {"in_flight": 0, "max": 0}
+
+    def slow_run(args, cwd):
+        if args[1] != "worktree":
+            return real(args, cwd)
+        with guard:
+            state["in_flight"] += 1
+            state["max"] = max(state["max"], state["in_flight"])
+        try:
+            time.sleep(0.05)
+            return real(args, cwd)
+        finally:
+            with guard:
+                state["in_flight"] -= 1
+
+    monkeypatch.setattr(worktree, "_run", slow_run)
+    start = threading.Barrier(4)
+    made, errors = [], []
+
+    def add(i: int) -> None:
+        start.wait()
+        try:
+            made.append(create_worktree(repo, run_id=f"rid-par-{i}"))
+        except RuntimeError as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=add, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert len(made) == 4 and all(wt.path.is_dir() for wt in made)
+    assert state["max"] == 1
