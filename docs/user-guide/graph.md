@@ -111,8 +111,10 @@ removing or re-wiring a task (`[needs:]`, `[model:]`, paths, description) does. 
 the graph does not carry — `[kind:]`, `[model-auto:]`, `[reviewer:]` — do not. `⏸`
 deferred and `⛔` blocked rows are **held**: they appear in the graph, are never
 scheduled, and anything that `[needs:]` them, directly or through another open task,
-waits. `graph waves` counts those waiting tasks; `dkify implement run` and the MCP
-`tasks` tool (`pending_only`) leave them out; an explicit `--task` on a held row (in
+waits. `dkify implement run` and the MCP `tasks` tool (`pending_only`) leave those
+`[needs:]` dependents out. The graph planners (`graph waves`, swarm, the dkd walk) also
+honour phase order, so they hold later phases behind a held row too, and the `graph waves`
+count of waiting tasks can be larger than what `implement run` withholds. An explicit `--task` on a held row (in
 `dkify implement run` or `dkd run`) refuses and says how to release it. A graph built by an earlier release reads as stale once after
 upgrading, even for unchanged `tasks.md`, because the parser now also extracts held rows
 and dotfile writes (`.gitignore`, `.gitattributes`, `.env`). Run `dkify graph build` once,
