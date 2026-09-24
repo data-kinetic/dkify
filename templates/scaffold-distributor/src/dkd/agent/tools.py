@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import fnmatch
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -14,6 +16,76 @@ from typing import Any
 
 from dkd.config import Sandbox
 from dkd.envscrub import agent_tool_env, project_env
+
+#: Directories whose CONTENTS are pipeline machinery, not task material: run history,
+#: dependency venvs, VCS internals, and language/tooling caches. An implementer that
+#: reads or greps into these burns turns and tokens on data about past runs instead of
+#: the task — one live verify run spent ~25 of 30 turns reading `.dk/telemetry/runs/*`,
+#: transcripts, `.dk/runs/*/result.json`, graph.json and gates.yaml before hitting
+#: max_turns; a separate live run grep'd into `.dk/telemetry/runs/*.transcript.jsonl`
+#: and re-sent a ~76k-token match every turn until the provider cut it off with a 402.
+#: `.dk/specs/` and `.dk/memory/` are deliberately NOT here — they are legitimate context.
+_EXCLUDED_DIR_NAMES = frozenset({
+    ".git", "node_modules", "__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache",
+})
+#: Exact repo-root-relative paths (as part-tuples), so excluding "telemetry" or "runs"
+#: does not also swallow a legitimately named `dkd/telemetry/` SOURCE package or a
+#: project's own `runs/` directory outside `.dk/`. Covers dkd's own ephemeral task
+#: worktrees too: `create_worktree` puts them at `.dk/telemetry/worktrees/<run_id>/`.
+_EXCLUDED_ROOT_PREFIXES: tuple[tuple[str, ...], ...] = (
+    (".dk", "telemetry"),
+    (".dk", "runs"),
+    (".dk", "distributor", ".venv"),
+    (".dk", ".venv"),
+)
+
+EXCLUDED_PATH_MESSAGE = "pipeline-internal; not part of the task"
+
+#: Any single tool result is capped before it re-enters the conversation and gets
+#: re-sent on every subsequent turn — the token-cost mechanism a live incident measured
+#: (one oversized grep match cost ~76k tokens/turn for the rest of the run).
+TOOL_RESULT_MAX_CHARS = 20_000
+
+
+def _is_pipeline_excluded(rel_parts: tuple[str, ...]) -> bool:
+    if any(part in _EXCLUDED_DIR_NAMES for part in rel_parts):
+        return True
+    return any(rel_parts[: len(prefix)] == prefix for prefix in _EXCLUDED_ROOT_PREFIXES)
+
+
+def cap_tool_result(text: str, *, limit: int = TOOL_RESULT_MAX_CHARS) -> tuple[str, bool]:
+    """Cap a tool result before it re-enters the loop's conversation.
+
+    Returns `(possibly-truncated text, was it truncated)`. Keeps the head — the part a
+    model most likely asked for, the start of a file or the first matches — and appends
+    a note naming how much was cut and how to narrow the next call.
+    """
+    if len(text) <= limit:
+        return text, False
+    remaining = len(text) - limit
+    note = (f"\n[truncated: {remaining} more chars; narrow your search (path/pattern) "
+            "or read a specific file range]")
+    return text[:limit] + note, True
+
+
+#: `grep`'s own per-LINE cap, on top of its 200-line cap and the general
+#: `TOOL_RESULT_MAX_CHARS` cap on the joined result. A live incident: dkd's grep was
+#: plain `grep -rn`, so a matching line inside a `.transcript.jsonl` file is a whole
+#: JSON telemetry event — tens of KB — and 200 of those is megabytes, well past the
+#: whole-result cap doing anything but chopping the last few lines off. Each line is
+#: capped independently so ONE huge line cannot dominate the result.
+GREP_LINE_MAX_CHARS = 300
+
+
+def _truncate_grep_line(line: str, *, limit: int = GREP_LINE_MAX_CHARS) -> str:
+    if len(line) <= limit:
+        return line
+    return line[:limit] + "…[line truncated]"
+
+
+def _grep_line_path(line: str) -> str:
+    """The `path` half of a `path:lineno:content` grep result line."""
+    return line.split(":", 1)[0]
 
 # OpenAI-style tool schemas — the literal `tools` array passed to chat.completions.create.
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -200,8 +272,17 @@ class ToolContext:
             raise SandboxViolation(f"path escapes repo root: {path}") from e
         return p
 
+    def _is_excluded(self, p: Path) -> bool:
+        try:
+            rel = p.resolve().relative_to(self.repo_root.resolve())
+        except ValueError:
+            return False
+        return _is_pipeline_excluded(rel.parts)
+
     def read_file(self, path: str, start: int | None = None, end: int | None = None) -> str:
         p = self._resolve(path)
+        if self._is_excluded(p):
+            return EXCLUDED_PATH_MESSAGE
         text = p.read_text(encoding="utf-8")
         if start is None and end is None:
             return text
@@ -214,18 +295,97 @@ class ToolContext:
         p = self._resolve(path)
         if not p.is_dir():
             raise FileNotFoundError(f"not a directory: {path}")
-        return "\n".join(sorted(entry.name for entry in p.iterdir()))
+        if self._is_excluded(p):
+            return EXCLUDED_PATH_MESSAGE
+        return "\n".join(
+            sorted(entry.name for entry in p.iterdir() if not self._is_excluded(entry))
+        )
+
+    def _walk_included_files(self, root: Path, glob: str | None) -> list[Path]:
+        """Files under `root`, skipping excluded directories DURING traversal (never
+        descending into them) rather than filtering their contents out afterward."""
+        files: list[Path] = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            dpath = Path(dirpath)
+            dirnames[:] = [d for d in dirnames if not self._is_excluded(dpath / d)]
+            for fname in filenames:
+                if glob and not fnmatch.fnmatch(fname, glob):
+                    continue
+                files.append(dpath / fname)
+        return files
+
+    def _in_git_repo(self) -> bool:
+        try:
+            proc = subprocess.run(  # noqa: S603 — args are list, no shell
+                ["git", "-C", str(self.repo_root), "rev-parse", "--is-inside-work-tree"],
+                capture_output=True, text=True, timeout=5, check=False, env=project_env(),
+            )
+        except OSError:
+            return False
+        return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+    def _git_grep_lines(self, pattern: str, root: Path, glob: str | None) -> list[str]:
+        """`.gitignore`-aware search: tracked files plus untracked-but-not-ignored ones
+        (`--untracked --exclude-standard`), which is exactly the split a live incident
+        needed — a project's own `.dk/telemetry`/`.dk/runs` are commonly gitignored, so
+        this alone keeps them out, cheaply, at git's own traversal. The explicit
+        exclusion list is still applied on the OUTPUT (not every project gitignores
+        those paths), so the guarantee holds either way."""
+        try:
+            rel = root.resolve().relative_to(self.repo_root.resolve())
+        except ValueError:
+            rel = Path(".")
+        pathspec = str(rel) if str(rel) != "." else "."
+        try:
+            proc = subprocess.run(  # noqa: S603 — args are list, no shell
+                ["git", "-C", str(self.repo_root), "grep", "-n", "-H", "-E", "--untracked",
+                 "--exclude-standard", pattern, "--", pathspec],
+                capture_output=True, text=True, timeout=30, check=False, env=project_env(),
+            )
+        except OSError:
+            return self._plain_grep_lines(pattern, root, glob)
+        if proc.returncode not in (0, 1):  # >=2: git grep itself errored — fall back
+            return self._plain_grep_lines(pattern, root, glob)
+        lines = [
+            ln for ln in proc.stdout.splitlines()
+            if not self._is_excluded(self.repo_root / _grep_line_path(ln))
+        ]
+        if glob:
+            lines = [ln for ln in lines if fnmatch.fnmatch(Path(_grep_line_path(ln)).name, glob)]
+        return lines
+
+    def _plain_grep_lines(self, pattern: str, root: Path, glob: str | None) -> list[str]:
+        if root.is_file():
+            files = [root] if not (glob and not fnmatch.fnmatch(root.name, glob)) else []
+        else:
+            files = self._walk_included_files(root, glob)
+        if not files:
+            return []
+        lines: list[str] = []
+        batch_size = 500  # keeps argv short on a large tree; also lets an early cap exit
+        for i in range(0, len(files), batch_size):
+            if len(lines) >= 200:
+                break
+            batch = files[i : i + batch_size]
+            proc = subprocess.run(  # noqa: S603 — args are list, no shell
+                ["grep", "-n", "-H", "-E", pattern, "--", *(str(f) for f in batch)],
+                capture_output=True, text=True, cwd=self.repo_root, timeout=30, check=False,
+                env=project_env(),
+            )
+            lines.extend(proc.stdout.splitlines())
+        return lines
 
     def grep(self, pattern: str, path: str = ".", glob: str | None = None) -> str:
-        cmd = ["grep", "-rn", "-E", pattern]
-        if glob:
-            cmd.extend(["--include", glob])
-        cmd.append(str(self._resolve(path)))
-        proc = subprocess.run(  # noqa: S603 — args are list, no shell
-            cmd, capture_output=True, text=True, cwd=self.repo_root, timeout=30, check=False,
-            env=project_env(),
-        )
-        out = proc.stdout.splitlines()[:200]
+        root = self._resolve(path)
+        if self._is_excluded(root):
+            return EXCLUDED_PATH_MESSAGE
+        # Prefer a `.gitignore`-aware search when one is available; otherwise walk the
+        # filesystem ourselves, pruning the same excluded directories during traversal.
+        if self._in_git_repo():
+            lines = self._git_grep_lines(pattern, root, glob)
+        else:
+            lines = self._plain_grep_lines(pattern, root, glob)
+        out = [_truncate_grep_line(ln) for ln in lines[:200]]
         return "\n".join(out) if out else "(no matches)"
 
     def apply_patch(self, diff: str) -> str:
