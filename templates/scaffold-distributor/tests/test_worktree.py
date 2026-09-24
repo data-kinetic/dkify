@@ -564,3 +564,84 @@ def test_prune_resolves_a_symlinked_repo_root(tmp_path: Path) -> None:
 
     assert prune_orphan_task_worktrees(alias) == [wt.path]
     assert not wt.path.exists()
+
+
+# --- round 4: lock state comes from git's admin dir; add and lock are one step (#312) ------
+
+
+def test_prune_reads_the_lock_from_the_admin_dir_not_porcelain(tmp_path: Path, monkeypatch) -> None:
+    """git before ~2.31 doesn't print `locked` in `worktree list --porcelain`. Relying on
+    it there would read every live lock as "unlocked" and prune a live walk's worktree.
+    `<git-common-dir>/worktrees/<id>/locked` exists in every git that has `worktree lock`."""
+    from dkd.git import worktree as W
+
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-oldgit")  # locked by this live process
+    real_run = W._run
+
+    def old_git_run(args, cwd):
+        proc = real_run(args, cwd)
+        if args[:3] == ["git", "worktree", "list"]:
+            kept = [ln for ln in proc.stdout.splitlines() if not ln.startswith("locked")]
+            proc = subprocess.CompletedProcess(args, proc.returncode, "\n".join(kept) + "\n", proc.stderr)
+        return proc
+
+    monkeypatch.setattr(W, "_run", old_git_run)
+
+    assert prune_orphan_task_worktrees(repo) == []
+    assert wt.path.exists()
+
+
+def _add_and_lock_calls(monkeypatch):
+    from dkd.git import worktree as W
+
+    calls: list[list[str]] = []
+    real_run = W._run
+
+    def spy(args, cwd):
+        if args[:3] in (["git", "worktree", "add"], ["git", "worktree", "lock"]):
+            calls.append(list(args))
+        return real_run(args, cwd)
+
+    monkeypatch.setattr(W, "_run", spy)
+    return calls
+
+
+def _locked_reason(repo: Path, wt) -> str | None:
+    common = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout.strip()
+    for admin in (repo / common / "worktrees").iterdir():
+        if Path((admin / "gitdir").read_text().strip()).parent.resolve() == wt.path.resolve():
+            locked = admin / "locked"
+            return locked.read_text() if locked.exists() else None
+    raise AssertionError("no admin dir")
+
+
+def test_create_worktree_locks_in_the_same_git_call_that_adds_it(tmp_path: Path, monkeypatch) -> None:
+    """No window between add and lock in which a concurrent prune could see it unlocked."""
+    from dkd.git import worktree as W
+
+    if not W._add_supports_lock_reason():
+        pytest.skip("this git has no `worktree add --lock --reason`")
+    repo = _init_repo(tmp_path)
+    calls = _add_and_lock_calls(monkeypatch)
+
+    wt = create_worktree(repo, run_id="rid-atomic")
+
+    assert len(calls) == 1
+    assert "--lock" in calls[0] and "--reason" in calls[0]
+    assert (_locked_reason(repo, wt) or "").startswith("dkd pid=")
+
+
+def test_create_worktree_falls_back_to_add_then_lock_on_an_older_git(tmp_path: Path, monkeypatch) -> None:
+    from dkd.git import worktree as W
+
+    monkeypatch.setattr(W, "_add_supports_lock_reason", lambda: False)
+    repo = _init_repo(tmp_path)
+    calls = _add_and_lock_calls(monkeypatch)
+
+    wt = create_worktree(repo, run_id="rid-fallback")
+
+    assert [c[2] for c in calls] == ["add", "lock"]
+    assert "--lock" not in calls[0]
+    assert (_locked_reason(repo, wt) or "").startswith("dkd pid=")

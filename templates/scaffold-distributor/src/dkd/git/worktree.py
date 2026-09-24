@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -10,7 +11,7 @@ import subprocess
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from dkd.envscrub import project_env
@@ -156,6 +157,20 @@ def _worktree_owner_alive(reason: str) -> bool:
     return True
 
 
+@functools.lru_cache(maxsize=1)
+def _git_version() -> tuple[int, ...]:
+    proc = subprocess.run(["git", "--version"], capture_output=True, text=True,  # noqa: S603, S607
+                          check=False, env=project_env())
+    m = re.search(r"(\d+)\.(\d+)", proc.stdout)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def _add_supports_lock_reason() -> bool:
+    """`git worktree add --lock --reason <r>` — `--reason` on `add` arrived in git 2.33
+    (`--lock` alone in 2.17). Below that, `create_worktree` adds, then locks."""
+    return _git_version() >= (2, 33)
+
+
 def create_worktree(
     repo_root: Path, *, run_id: str, parent_branch: str | None = None
 ) -> Worktree:
@@ -171,19 +186,32 @@ def create_worktree(
         raise RuntimeError(f"worktree path already exists: {base}")
     parent = parent_branch or _current_branch(repo_root)
     branch = f"dkd/wt/{run_id}"
+    reason = _lock_reason()
     with _ADMIN_LOCK:
-        proc = _run(
-            ["git", "worktree", "add", "-b", branch, str(base), parent],
-            cwd=repo_root,
-        )
+        locked = False
+        if _add_supports_lock_reason():
+            # One git call: the worktree is never visible to a concurrent prune unlocked.
+            proc = _run(["git", "worktree", "add", "--lock", "--reason", reason,
+                         "-b", branch, str(base), parent], cwd=repo_root)
+            locked = proc.returncode == 0
+            if proc.returncode == 129:  # usage error: this git lacks the option after all
+                proc = _run(["git", "worktree", "add", "-b", branch, str(base), parent],
+                            cwd=repo_root)
+        else:
+            proc = _run(["git", "worktree", "add", "-b", branch, str(base), parent],
+                        cwd=repo_root)
         if proc.returncode != 0:
             raise RuntimeError(_failure("git worktree add failed", proc))
-        lock = _run(["git", "worktree", "lock", str(base), "--reason", _lock_reason()],
-                    cwd=repo_root)
-        if lock.returncode != 0:
-            import sys
-            sys.stderr.write(f"dkd: could not lock worktree {base}: "
-                             f"{lock.stdout.strip()} {lock.stderr.strip()}\n")
+        if not locked:
+            # Older git: add, then lock. `_ADMIN_LOCK` closes the gap against this
+            # process's own prune; another process's prune could still see it unlocked
+            # for that instant — the reason git >= 2.33 takes the one-call path above.
+            lock = _run(["git", "worktree", "lock", str(base), "--reason", reason],
+                        cwd=repo_root)
+            if lock.returncode != 0:
+                import sys
+                sys.stderr.write(f"dkd: could not lock worktree {base}: "
+                                 f"{lock.stdout.strip()} {lock.stderr.strip()}\n")
     return Worktree(path=base, branch=branch, parent_branch=parent)
 
 
@@ -428,6 +456,38 @@ def _parse_worktree_list(porcelain: str) -> list[_ListedWorktree]:
     return entries
 
 
+def _admin_lock_reasons(repo_root: Path) -> dict[Path, str | None]:
+    """Every linked worktree's lock state, read straight from git's admin dir:
+    `<git-common-dir>/worktrees/<id>/locked` (absent = unlocked; its content = the
+    reason), keyed by the worktree's resolved path (from that admin dir's `gitdir` file,
+    which names the worktree's own `.git`).
+
+    Not `worktree list --porcelain`'s `locked` line: git before ~2.31 doesn't print it,
+    and reading that silence as "unlocked" would prune a live walk's worktree. The
+    `locked` file is what `git worktree lock` itself writes, in every git that has it."""
+    proc = _run(["git", "rev-parse", "--git-common-dir"], cwd=repo_root)
+    if proc.returncode != 0:
+        return {}
+    admin_root = (repo_root / proc.stdout.strip()) / "worktrees"
+    reasons: dict[Path, str | None] = {}
+    if not admin_root.is_dir():
+        return reasons
+    for admin in admin_root.iterdir():
+        try:
+            gitdir = Path((admin / "gitdir").read_text().strip())
+        except OSError:
+            continue
+        if not gitdir.is_absolute():
+            gitdir = admin / gitdir
+        locked = admin / "locked"
+        try:
+            reason: str | None = locked.read_text().strip() if locked.exists() else None
+        except OSError:
+            reason = ""  # locked, reason unreadable
+        reasons[gitdir.parent.resolve()] = reason
+    return reasons
+
+
 def _branch_parent(repo_root: Path, branch: str) -> str | None:
     """Best-effort: the branch's OWN reflog records "branch: Created from <parent>" the
     moment `git worktree add -b` makes it — the actual parent it branched from, which is
@@ -482,8 +542,10 @@ def prune_orphan_task_worktrees(repo_root: Path) -> list[Path]:
     live_root = repo_root / ".dk" / "telemetry" / "worktrees"
     with _ADMIN_LOCK:
         listing = _run(["git", "worktree", "list", "--porcelain"], cwd=repo_root).stdout
+        locks = _admin_lock_reasons(repo_root)
         candidates = [
-            w for w in _parse_worktree_list(listing)
+            replace(w, locked_reason=locks.get(w.path.resolve(), w.locked_reason))
+            for w in _parse_worktree_list(listing)
             if w.branch and w.branch.startswith("dkd/wt/") and w.path.is_relative_to(live_root)
         ]
     handled: list[Path] = []
