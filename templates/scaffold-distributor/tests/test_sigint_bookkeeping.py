@@ -1,11 +1,20 @@
-"""dkify #312 — a wave's bookkeeping `finally` (ticks + blockers commit, plus in-flight
-worktree cleanup) must survive a SECOND SIGINT arriving mid-flush, and clean up whatever
-in-flight worktree an interrupted wave leaves behind.
+"""dkify #312 — a wave's bookkeeping `finally` must survive a SECOND SIGINT arriving
+mid-flush, and a still-running worker must never merge after the wave it belongs to has
+already been interrupted.
 
 DK-OS-v3 repro: `kill -INT` reached both the `dkify distributor run` wrapper and its
 `dkd run` child. The wrapper forwarded a second interrupt, which landed inside the wave's
 bookkeeping `finally` — a merged task (T021) was left unticked, and an in-flight task
-(T020) left an orphan registered worktree with no changes. No network call is made.
+(T020) left an orphan registered worktree with no changes.
+
+Fix round 1 tried to have the wave's `finally` reach into a still-running worker's
+worktree from the main thread — a review with real-process evidence ruled that out: a
+worker never gets its own KeyboardInterrupt (only the main thread does), so anything
+still running when the wave's `finally` executes is, by definition, a LIVE thread that
+could be touching that worktree at the same moment. Round 2 instead gives each worker a
+`cancel` flag to check itself, right before its own merge-back, and moves orphan cleanup
+to walk start (`prune_orphan_task_worktrees`, `tests/test_worktree.py`), where nothing of
+this process's own is running yet. No network call is made.
 """
 
 from __future__ import annotations
@@ -13,6 +22,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -21,7 +31,6 @@ import dkd.cli as cli_mod
 from dkd.agent.executor import ExecuteResult
 from dkd.agent.scheduler import Wave
 from dkd.escalation import EscalationResult
-from dkd.git.worktree import create_worktree
 from dkd.router import RouteDecision
 from dkd.tasks import Task
 from dkd.telemetry.schema import ModelRef, Run, TokenUsage, utc_now
@@ -33,18 +42,26 @@ def _task(task_id: str) -> Task:
                 parallelizable=True, description="do a thing")
 
 
-def _gate_failed_result(task_id: str) -> ExecuteResult:
-    """A cheap, non-`done` outcome: `_per_task` preserves and returns without any real
-    git merge, so the fake `run_with_escalation` below never touches the network."""
+def _result(task_id: str, *, outcome: str, commit_sha: str | None = None) -> ExecuteResult:
     now = utc_now()
     run = Run(run_id=f"r-{task_id}", task_id=task_id, feature="x",
               model=ModelRef(alias="sonnet", id="v/sonnet", provider="openrouter"),
               started_at=now, ended_at=now, turns=1, tool_calls=[], tokens=TokenUsage(),
-              files_touched=[], gates=[], outcome="gate_failed")
+              files_touched=[], gates=[], outcome=outcome, commit_sha=commit_sha)
     decision = RouteDecision(task_id=task_id, alias="sonnet", predicate="kind",
                              matched_value=None, explanation="test")
-    return ExecuteResult(run_id=run.run_id, run=run, outcome="gate_failed", commit_sha=None,
+    return ExecuteResult(run_id=run.run_id, run=run, outcome=outcome, commit_sha=commit_sha,
                          impl_decision=decision, reviewer_decision=decision)
+
+
+def _gate_failed_result(task_id: str) -> ExecuteResult:
+    """A cheap, non-`done` outcome: `_per_task` preserves and returns without any real
+    git merge, so a fake `run_with_escalation` built on this never touches the network."""
+    return _result(task_id, outcome="gate_failed")
+
+
+def _escalation(res: ExecuteResult) -> EscalationResult:
+    return EscalationResult(final=res, attempts=(), exhausted=True, stopped_reason=None)
 
 
 def _init_repo(tmp_path: Path) -> Path:
@@ -57,6 +74,15 @@ def _init_repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _run_wave(repo: Path, task_id: str, **kw):
+    wave = Wave(phase_label="Phase 1", tasks=(_task(task_id),), parallel=True)
+    return cli_mod._run_wave_parallel(
+        wave, repo_root=repo, config=roster(), feature="x",
+        runs_dir=repo / ".dk" / "telemetry" / "runs", principles=repo / "principles.md",
+        allow_self_review=False, no_commit=True, budget=None, **kw,
+    )
+
+
 # ---------- the wave's bookkeeping `finally` survives a second SIGINT ----------
 
 
@@ -67,9 +93,7 @@ def test_second_sigint_during_bookkeeping_flush_does_not_interrupt_it(tmp_path, 
     describes."""
     repo = _init_repo(tmp_path)
     monkeypatch.setattr("dkd.escalation.run_with_escalation",
-                        lambda **kw: EscalationResult(final=_gate_failed_result(kw["task"].task_id),
-                                                       attempts=(), exhausted=True,
-                                                       stopped_reason=None))
+                        lambda **kw: _escalation(_gate_failed_result(kw["task"].task_id)))
 
     calls: list[str] = []
     real_commit = cli_mod._commit_wave_bookkeeping
@@ -81,12 +105,7 @@ def test_second_sigint_during_bookkeeping_flush_does_not_interrupt_it(tmp_path, 
 
     monkeypatch.setattr(cli_mod, "_commit_wave_bookkeeping", fake_commit)
 
-    wave = Wave(phase_label="Phase 1", tasks=(_task("T900"),), parallel=True)
-    results = cli_mod._run_wave_parallel(
-        wave, repo_root=repo, config=roster(), feature="x",
-        runs_dir=repo / ".dk" / "telemetry" / "runs", principles=repo / "principles.md",
-        allow_self_review=False, no_commit=True, budget=None,
-    )
+    results = _run_wave(repo, "T900")
 
     assert calls == ["committed"]  # the flush ran to completion, no KeyboardInterrupt escaped
     assert len(results) == 1
@@ -95,98 +114,132 @@ def test_second_sigint_during_bookkeeping_flush_does_not_interrupt_it(tmp_path, 
 def test_sigint_handler_restored_after_the_flush_completes(tmp_path, monkeypatch):
     repo = _init_repo(tmp_path)
     monkeypatch.setattr("dkd.escalation.run_with_escalation",
-                        lambda **kw: EscalationResult(final=_gate_failed_result(kw["task"].task_id),
-                                                       attempts=(), exhausted=True,
-                                                       stopped_reason=None))
+                        lambda **kw: _escalation(_gate_failed_result(kw["task"].task_id)))
 
     prev_handler = signal.getsignal(signal.SIGINT)
-    wave = Wave(phase_label="Phase 1", tasks=(_task("T901"),), parallel=True)
-    cli_mod._run_wave_parallel(
-        wave, repo_root=repo, config=roster(), feature="x",
-        runs_dir=repo / ".dk" / "telemetry" / "runs", principles=repo / "principles.md",
-        allow_self_review=False, no_commit=True, budget=None,
-    )
+    _run_wave(repo, "T901")
 
     assert signal.getsignal(signal.SIGINT) is prev_handler
 
 
 def test_sigint_handler_restored_even_when_the_flush_itself_raises(tmp_path, monkeypatch):
-    """The restore is in a nested `finally`, so it must run even if bookkeeping (or the
-    in-flight cleanup) raises rather than merely warns."""
+    """The restore is in a nested `finally`, so it must run even if bookkeeping raises
+    rather than merely warns."""
     repo = _init_repo(tmp_path)
     monkeypatch.setattr("dkd.escalation.run_with_escalation",
-                        lambda **kw: EscalationResult(final=_gate_failed_result(kw["task"].task_id),
-                                                       attempts=(), exhausted=True,
-                                                       stopped_reason=None))
+                        lambda **kw: _escalation(_gate_failed_result(kw["task"].task_id)))
     monkeypatch.setattr(cli_mod, "_commit_wave_bookkeeping",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
 
     prev_handler = signal.getsignal(signal.SIGINT)
-    wave = Wave(phase_label="Phase 1", tasks=(_task("T902"),), parallel=True)
     with pytest.raises(RuntimeError):
-        cli_mod._run_wave_parallel(
-            wave, repo_root=repo, config=roster(), feature="x",
-            runs_dir=repo / ".dk" / "telemetry" / "runs", principles=repo / "principles.md",
-            allow_self_review=False, no_commit=True, budget=None,
-        )
+        _run_wave(repo, "T902")
 
     assert signal.getsignal(signal.SIGINT) is prev_handler
 
 
-# ---------- an in-flight task's worktree, abandoned by an interrupted wave ----------
+# ---------- the "finishing bookkeeping" message: only when an interrupt actually happened ----
 
 
-def test_cleanup_inflight_worktree_discards_it_when_there_are_no_changes(tmp_path):
+def test_bookkeeping_message_is_silent_on_an_ordinary_wave(tmp_path, monkeypatch):
+    """Printing "interrupt again..." after every routine wave would cry wolf; it must
+    only show up once an interrupt has genuinely happened."""
+    import io
+    from rich.console import Console as RichConsole
+
     repo = _init_repo(tmp_path)
-    wt = create_worktree(repo, run_id="rid-inflight-1")
+    buf = io.StringIO()
+    monkeypatch.setattr(cli_mod, "console", RichConsole(file=buf, width=200))
+    monkeypatch.setattr("dkd.escalation.run_with_escalation",
+                        lambda **kw: _escalation(_gate_failed_result(kw["task"].task_id)))
 
-    preserved: list[str] = []
-    cli_mod._cleanup_inflight_worktree(repo, "rid-inflight-1", wt,
-                                       preserve=lambda w, rid: preserved.append(rid))
+    _run_wave(repo, "T903")
 
-    assert preserved == []  # never called: nothing was worth preserving
-    assert not wt.path.exists()
-    branches = subprocess.run(["git", "branch", "--list", wt.branch], cwd=repo,
-                              capture_output=True, text=True, check=True).stdout
-    assert branches.strip() == ""
+    assert "finishing bookkeeping" not in buf.getvalue()
 
 
-def test_cleanup_inflight_worktree_preserves_it_and_keeps_it_valid_when_there_are_changes(
-    tmp_path,
-) -> None:
+def test_bookkeeping_message_uses_the_issues_wording_once_a_sigint_interrupts_the_wave(
+    tmp_path, monkeypatch,
+):
+    import io
+    from rich.console import Console as RichConsole
+
     repo = _init_repo(tmp_path)
-    wt = create_worktree(repo, run_id="rid-inflight-2")
-    (wt.path / "work.py").write_text("x = 1\n", encoding="utf-8")
+    buf = io.StringIO()
+    monkeypatch.setattr(cli_mod, "console", RichConsole(file=buf, width=200))
 
-    from dkd.git.worktree import preserve_rejected
+    def fake_run_with_escalation(**kw):
+        os.kill(os.getpid(), signal.SIGINT)  # the first (and only) Ctrl-C of this test
+        return _escalation(_gate_failed_result(kw["task"].task_id))
 
-    preserved: list[str] = []
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", fake_run_with_escalation)
 
-    def preserve(w, run_id: str) -> None:
-        preserved.append(run_id)
-        preserve_rejected(repo, w, run_id)
+    with pytest.raises(KeyboardInterrupt):
+        _run_wave(repo, "T904")
 
-    cli_mod._cleanup_inflight_worktree(repo, "rid-inflight-2", wt, preserve=preserve)
+    assert "finishing bookkeeping… (Ctrl-C again after this completes)" in buf.getvalue()
 
-    assert preserved == ["rid-inflight-2"]
-    target = repo / ".dk" / "telemetry" / "runs" / "rid-inflight-2" / "rejected"
-    assert target.exists()
+
+# ---------- a still-running worker checks `cancel` itself, before its own merge-back ----------
+
+
+def test_a_worker_skips_merge_and_preserves_its_own_worktree_once_the_wave_is_cancelled(
+    tmp_path, monkeypatch,
+):
+    """Round-2 ruling: a worker never gets its own KeyboardInterrupt, so the wave's
+    `finally` cannot safely reach into a still-running worker's worktree — the worker
+    must notice the interrupt itself. Simulated here by having the fake agent set the
+    SAME `cancel` event `_run_wave_parallel` was given (dependency-injected for exactly
+    this), right as it finishes — standing in for "the wave was already unwinding from a
+    SIGINT by the time this worker's agent call returned"."""
+    repo = _init_repo(tmp_path)
+    before_head = subprocess.run(["git", "rev-parse", "main"], cwd=repo,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+    cancel = threading.Event()
+
+    def fake_run_with_escalation(**kw):
+        wt_path = kw["repo_root"]  # the task's own worktree, per `_per_task`
+        (wt_path / "work.py").write_text("x = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=wt_path, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "task work"], cwd=wt_path, check=True)
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt_path,
+                             capture_output=True, text=True, check=True).stdout.strip()
+        cancel.set()  # the wave was interrupted while this agent was "still running"
+        return _escalation(_result(kw["task"].task_id, outcome="done", commit_sha=sha))
+
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", fake_run_with_escalation)
+
+    results = _run_wave(repo, "T905", cancel=cancel)
+
+    after_head = subprocess.run(["git", "rev-parse", "main"], cwd=repo,
+                                capture_output=True, text=True, check=True).stdout.strip()
+    assert after_head == before_head  # never merged after the cancel
+
+    assert len(results) == 1
+    target = repo / ".dk" / "telemetry" / "runs" / results[0].run_id / "rejected"
+    assert target.exists()  # preserved instead — it had real, committed work
     status = subprocess.run(["git", "-C", str(target), "status", "--porcelain"],
                             capture_output=True, text=True)
     assert status.returncode == 0, status.stderr  # still a VALID worktree
-    names = subprocess.run(["git", "-C", str(target), "show", "--name-only", "--format=",
-                            wt.branch], capture_output=True, text=True, check=True).stdout
-    assert "work.py" in names.split()
 
 
-def test_cleanup_inflight_worktree_never_raises_when_cleanup_fails(tmp_path):
-    """This runs from the wave's bookkeeping `finally`, possibly with a second interrupt
-    already pending — it must warn, not crash, even if the underlying git op fails."""
+def test_a_worker_merges_normally_when_the_wave_was_never_cancelled(tmp_path, monkeypatch):
+    """Sanity check for the same seam: with `cancel` never set, the existing merge path
+    is unaffected."""
     repo = _init_repo(tmp_path)
-    wt = create_worktree(repo, run_id="rid-inflight-3")
 
-    def boom(w, run_id: str) -> None:
-        raise RuntimeError("preserve blew up")
+    def fake_run_with_escalation(**kw):
+        wt_path = kw["repo_root"]
+        (wt_path / "work.py").write_text("x = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=wt_path, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "task work"], cwd=wt_path, check=True)
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt_path,
+                             capture_output=True, text=True, check=True).stdout.strip()
+        return _escalation(_result(kw["task"].task_id, outcome="done", commit_sha=sha))
 
-    (wt.path / "work.py").write_text("x = 1\n", encoding="utf-8")  # has_changes -> preserve()
-    cli_mod._cleanup_inflight_worktree(repo, "rid-inflight-3", wt, preserve=boom)  # must not raise
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", fake_run_with_escalation)
+
+    results = _run_wave(repo, "T906")
+
+    assert results[0].outcome == "done"
+    assert (repo / "work.py").exists()  # landed on main

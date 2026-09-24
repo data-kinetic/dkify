@@ -101,9 +101,16 @@ def discard_worktree(repo_root: Path, wt: Worktree) -> None:
 
 
 def worktree_has_changes(wt: Worktree) -> bool:
-    """True if `wt`'s working tree has anything beyond dkd's own pipeline-owned paths
-    (`.dk/runs/`, `.dk/telemetry/`, …) — the same exclusion `commit_attempt` applies
-    before deciding whether there is anything worth preserving."""
+    """True if `wt` carries anything worth preserving: an uncommitted change in its
+    working tree beyond dkd's own pipeline-owned paths (`.dk/runs/`, `.dk/telemetry/`,
+    … — the same exclusion `commit_attempt` applies), OR a commit already made on its
+    branch that its parent doesn't have.
+
+    The commit check matters on its own: a task that committed and was then interrupted
+    before merge-back has a perfectly clean working tree (nothing to stage) but real,
+    already-committed work sitting only on `wt.branch` — reading that as "no changes"
+    would make a caller `git branch -D` it right out from under the attempt.
+    """
     status = _run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=wt.path)
     owned = [p.rstrip("/") for p in _pipeline_paths()]
     for line in status.stdout.splitlines():
@@ -112,7 +119,11 @@ def worktree_has_changes(wt: Worktree) -> bool:
             path = path.split(" -> ", 1)[1]
         if not any(path == p or path.startswith(p + "/") for p in owned):
             return True
-    return False
+    ahead = _run(["git", "rev-list", "--count", f"{wt.parent_branch}..{wt.branch}"], cwd=wt.path)
+    try:
+        return int(ahead.stdout.strip() or "0") > 0
+    except ValueError:
+        return False
 
 
 def merge_back(
@@ -256,3 +267,65 @@ def with_worktree(repo_root: Path, *, run_id: str) -> Iterator[Worktree]:
     wt = create_worktree(repo_root, run_id=run_id)
     yield wt
     remove_worktree(repo_root, wt, force=True)
+
+
+def _parse_worktree_list(porcelain: str) -> list[tuple[Path, str | None]]:
+    """[(path, branch), ...] from `git worktree list --porcelain`. `branch` is None for
+    a detached or bare entry."""
+    entries: list[tuple[Path, str | None]] = []
+    path: Path | None = None
+    branch: str | None = None
+    for line in porcelain.splitlines():
+        if line.startswith("worktree "):
+            if path is not None:
+                entries.append((path, branch))
+            path, branch = Path(line[len("worktree "):]), None
+        elif line.startswith("branch "):
+            ref = line[len("branch "):]
+            branch = ref.removeprefix("refs/heads/")
+    if path is not None:
+        entries.append((path, branch))
+    return entries
+
+
+def prune_orphan_task_worktrees(repo_root: Path) -> list[Path]:
+    """Sweep `dkd/wt/*` worktrees a hard kill (SIGKILL, power) left behind, before this
+    walk registers any of its own (DK-OS-v3's T020 — an in-flight task's worktree, left
+    registered with no changes, with no one left to finish it).
+
+    Call this ONLY at walk start, before `_run_wave_parallel` creates anything: liveness
+    here comes from timing, not a PID file (dkd tracks ownership through the thread/task
+    handle, same tradeoff `dkify.pipeline.swarm` made on purpose) — a `dkd/wt/*` worktree
+    still registered at that moment cannot belong to THIS process, because this process
+    has not made one yet, so whatever process did make it is gone.
+
+    Each one is triaged exactly like an interrupted in-flight task (`worktree_has_changes`
+    — working-tree changes OR commits ahead of the CURRENT branch, since that is the
+    parent any orphan here would have branched from): preserved on its branch
+    (`preserve_rejected`) if it carries real work, otherwise removed along with its
+    throwaway branch (`discard_worktree`). Finishes with `git worktree prune` so a
+    worktree whose directory already vanished doesn't linger in `.git/worktrees/`.
+    Never raises: a leftover from a hard kill is not worth crashing a walk's start over.
+    """
+    parent = _current_branch(repo_root)
+    with _ADMIN_LOCK:
+        listing = _run(["git", "worktree", "list", "--porcelain"], cwd=repo_root).stdout
+        orphans = [(path, branch) for path, branch in _parse_worktree_list(listing)
+                  if branch and branch.startswith("dkd/wt/") and path != repo_root]
+    handled: list[Path] = []
+    for path, branch in orphans:
+        if not path.is_dir():
+            continue  # already gone; `worktree prune` below clears its admin entry
+        wt = Worktree(path=path, branch=branch, parent_branch=parent)  # type: ignore[arg-type]
+        try:
+            if worktree_has_changes(wt):
+                preserve_rejected(repo_root, wt, path.name)
+            else:
+                discard_worktree(repo_root, wt)
+            handled.append(path)
+        except Exception as exc:  # best-effort: never fail a walk's start over this
+            import sys
+            sys.stderr.write(f"dkd: could not prune orphan worktree {path}: {exc}\n")
+    with _ADMIN_LOCK:
+        _run(["git", "worktree", "prune"], cwd=repo_root)
+    return handled

@@ -13,6 +13,7 @@ from dkd.git.worktree import (
     discard_worktree,
     merge_back,
     preserve_rejected,
+    prune_orphan_task_worktrees,
     remove_worktree,
     worktree_has_changes,
 )
@@ -230,13 +231,18 @@ def test_worktree_has_changes_is_true_for_uncommitted_work(tmp_path: Path) -> No
 
 
 def test_worktree_has_changes_is_true_for_a_committed_task_branch(tmp_path: Path) -> None:
-    """Changes committed onto the task branch (not just the working tree) still count."""
+    """Round-2 fix: a task that committed and was then interrupted before merge-back has
+    a perfectly clean working tree — nothing left to stage — but real work sitting only
+    on its branch. Reading that as "no changes" would let a caller `branch -D` it away."""
     repo = _init_repo(tmp_path)
     wt = create_worktree(repo, run_id="rid-010")
     (wt.path / "work.py").write_text("x = 1\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=wt.path, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "wt commit"], cwd=wt.path, check=True)
-    assert worktree_has_changes(wt) is False  # committed, nothing left uncommitted
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=wt.path,
+                            capture_output=True, text=True, check=True).stdout
+    assert status.strip() == ""  # working tree really is clean; only the commit counts
+    assert worktree_has_changes(wt) is True
     remove_worktree(repo, wt, force=True)
 
 
@@ -259,3 +265,66 @@ def test_discard_worktree_removes_directory_and_branch(tmp_path: Path) -> None:
     branches = subprocess.run(["git", "branch", "--list", wt.branch], cwd=repo,
                               capture_output=True, text=True, check=True).stdout
     assert branches.strip() == ""
+
+
+# --- orphan `dkd/wt/*` worktrees swept at walk start, after a hard kill (#312) --------------
+
+
+def test_prune_orphan_task_worktrees_removes_a_clean_one(tmp_path: Path) -> None:
+    """A `dkd/wt/*` worktree with no changes and no commits — as if the task never even
+    got started before the process was killed — is discarded along with its branch."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-orphan-clean")
+
+    handled = prune_orphan_task_worktrees(repo)
+
+    assert handled == [wt.path]
+    assert not wt.path.exists()
+    branches = subprocess.run(["git", "branch", "--list", wt.branch], cwd=repo,
+                              capture_output=True, text=True, check=True).stdout
+    assert branches.strip() == ""
+    listed = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert str(wt.path) not in listed
+
+
+def test_prune_orphan_task_worktrees_preserves_one_with_commits(tmp_path: Path) -> None:
+    """A `dkd/wt/*` worktree that already committed — as if the task finished and was
+    killed before merge-back — is preserved as a valid worktree, not discarded."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-orphan-committed")
+    (wt.path / "work.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=wt.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "wt commit"], cwd=wt.path, check=True)
+
+    handled = prune_orphan_task_worktrees(repo)
+
+    assert handled == [wt.path]
+    target = repo / ".dk" / "telemetry" / "runs" / "rid-orphan-committed" / "rejected"
+    assert target.exists()
+    status = subprocess.run(["git", "-C", str(target), "status", "--porcelain"],
+                            capture_output=True, text=True)
+    assert status.returncode == 0, status.stderr  # still a VALID worktree
+    names = subprocess.run(["git", "-C", str(target), "show", "--name-only", "--format=",
+                            wt.branch], capture_output=True, text=True, check=True).stdout
+    assert "work.py" in names.split()
+
+
+def test_prune_orphan_task_worktrees_leaves_the_main_worktree_and_other_branches_alone(
+    tmp_path: Path,
+) -> None:
+    repo = _init_repo(tmp_path)
+    subprocess.run(["git", "branch", "feature/not-dkd"], cwd=repo, check=True)
+
+    handled = prune_orphan_task_worktrees(repo)
+
+    assert handled == []
+    assert (repo / "README.md").exists()  # the main worktree itself untouched
+    branches = subprocess.run(["git", "branch", "--list"], cwd=repo,
+                              capture_output=True, text=True, check=True).stdout
+    assert "feature/not-dkd" in branches
+
+
+def test_prune_orphan_task_worktrees_is_a_no_op_with_nothing_to_prune(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    assert prune_orphan_task_worktrees(repo) == []

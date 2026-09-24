@@ -25,11 +25,11 @@ from dkd.config import DistributorConfig
 from dkd.dotenv import load_env_local
 from dkd.git.rollback import working_tree_clean
 from dkd.git.worktree import (
-    Worktree,
     create_worktree,
     discard_worktree,
     merge_back,
     preserve_rejected,
+    prune_orphan_task_worktrees,
     remove_worktree,
     worktree_has_changes,
 )
@@ -661,6 +661,11 @@ def _walk_feature(
         )
     from dkify.pipeline.swarm import plan_waves as graph_waves
     if not dry_run:
+        # A hard kill (SIGKILL, power) between a wave's `create_worktree` and its own
+        # cleanup leaves a `dkd/wt/*` worktree registered with no one left to finish it
+        # (DK-OS-v3's T020) — swept before anything else at walk start, while nothing of
+        # THIS process's own is registered yet, so anything found here predates it.
+        prune_orphan_task_worktrees(repo_root)
         # Already-landed work (a crash between merge-back and bookkeeping) is ticked
         # BEFORE the graph is asked for waves, so it is never dispatched again.
         _reconcile_landed(repo_root, feature)
@@ -809,36 +814,6 @@ def _run_one_inplace(
     return res
 
 
-def _cleanup_inflight_worktree(
-    repo_root: Path, run_id: str, wt: Worktree, *, preserve
-) -> None:
-    """Triage a task's worktree whose future never completed a wave: an interrupt cut
-    the wave short before `_per_task` reached its own merge/preserve, so nothing has
-    handled `wt` yet (dkify #312 — a `--parallel` walk stopped mid-wave left exactly one
-    of these behind, registered and untouched). Same call as a rejected attempt: real
-    work is preserved on its branch (`preserve`, e.g. `preserve_rejected`); an empty
-    attempt is removed along with its throwaway branch (`discard_worktree`).
-
-    Never raises: this runs from the wave's bookkeeping `finally`, possibly while a
-    second interrupt is already pending, and a stray worktree left behind is a much
-    smaller problem than turning that cleanup into a crash.
-    """
-    try:
-        if worktree_has_changes(wt):
-            preserve(wt, run_id)
-        else:
-            discard_worktree(repo_root, wt)
-            console.print(
-                f"    [dim]interrupted, no changes: discarded {_escape_markup(wt.branch)}"
-                "[/dim]"
-            )
-    except Exception as exc:
-        err_console.print(
-            f"[yellow]warn:[/yellow] could not clean up interrupted worktree "
-            f"{_escape_markup(str(wt.path))}: {_escape_markup(str(exc))}"
-        )
-
-
 def _run_wave_parallel(
     wave: Wave,
     *,
@@ -850,6 +825,7 @@ def _run_wave_parallel(
     allow_self_review: bool,
     no_commit: bool,
     budget=None,
+    cancel: threading.Event | None = None,
 ) -> list[ExecuteResult]:
     """Per-task git worktree + parallel execution + serialized merge-back."""
     from dkd.telemetry.schema import make_run_id
@@ -864,22 +840,38 @@ def _run_wave_parallel(
         console.print(f"    [dim]work preserved: {_escape_markup(str(kept))} "
                       f"({_escape_markup(wt.branch)})[/dim]")
 
-    merged: list[str] = []  # appended under _MERGE_LOCK
-    tick = not _tasks_md_dirty(repo_root, feature)
+    def _abandon(wt, run_id: str) -> None:
+        """The wave was interrupted before this task could merge (dkify #312 fix round
+        2): a worker thread never gets its OWN KeyboardInterrupt — only the main thread
+        does — so it has no way to notice a Ctrl-C except by checking `cancel` itself,
+        which it must do before ever touching `_MERGE_LOCK` for a real merge. Triage
+        exactly like a rejected attempt: preserve real work (`preserve_rejected`, via
+        `_preserve`), or discard an empty one (`discard_worktree`) along with its
+        throwaway branch. Must be called under `_MERGE_LOCK`."""
+        if worktree_has_changes(wt):
+            _preserve(wt, run_id)
+        else:
+            discard_worktree(repo_root, wt)
+            console.print(
+                f"    [dim]interrupted, no changes: discarded {_escape_markup(wt.branch)}"
+                "[/dim]"
+            )
 
-    # Tracks every task currently mid-flight: registered on worktree creation, popped by
-    # `_per_task` once it has handled that worktree itself (merged, preserved, or
-    # re-raised). Whatever is still here when the wave's `finally` runs never got that
-    # far — a future the pool's shutdown didn't finish waiting for (see below) — and is
-    # cleaned up there instead. `inflight_lock` guards it across the wave's threads.
-    inflight_lock = threading.Lock()
-    inflight: dict[str, Worktree] = {}
+    merged: list[str] = []  # appended under _MERGE_LOCK
+
+    # Set once, from the main thread, if a Ctrl-C unwinds the wave (see the `except
+    # KeyboardInterrupt` below). A worker whose agent is still running when that happens
+    # is never itself interrupted — only the main thread receives SIGINT — so instead of
+    # racing a merge against a wave that is already tearing down, each worker checks this
+    # right before its own merge-back and backs off to `_abandon` if it is set. Injectable
+    # so a test can flip it deterministically instead of racing a real thread against a
+    # real signal.
+    cancel = cancel if cancel is not None else threading.Event()
+    tick = not _tasks_md_dirty(repo_root, feature)
 
     def _per_task(task: Task) -> ExecuteResult:
         run_id = make_run_id(task.task_id, "wt")  # placeholder; executor makes its own
         wt = create_worktree(repo_root, run_id=run_id)
-        with inflight_lock:
-            inflight[run_id] = wt
         try:
             from dkd.escalation import run_with_escalation
             esc = run_with_escalation(
@@ -901,6 +893,9 @@ def _run_wave_parallel(
                 # Serialize merges so commits land in completion order. Rebase in the
                 # task's worktree, then fast-forward main (see merge_back).
                 with _MERGE_LOCK:
+                    if cancel.is_set():
+                        _abandon(wt, res.run_id)
+                        return res
                     try:
                         from dkd.agent.executor import clear_retained, rewrite_commit_sha
                         landed = merge_back(repo_root, wt)
@@ -932,9 +927,6 @@ def _run_wave_parallel(
         except Exception:
             _preserve(wt, run_id)
             raise
-        finally:
-            with inflight_lock:
-                inflight.pop(run_id, None)
 
     # Same import-error tolerance as `_run_one_inplace`: `_per_task` calls
     # `dkd.escalation.run_with_escalation`, which a test can monkeypatch away from dkify
@@ -961,34 +953,38 @@ def _run_wave_parallel(
                     f"{res.commit_sha or ''}"
                 )
                 results.append(res)
+    except KeyboardInterrupt:
+        # Flip the flag any still-running worker checks before its own merge-back (see
+        # `cancel` above), THEN keep propagating — this does not swallow the interrupt.
+        cancel.set()
+        raise
     finally:
         # ALWAYS, for whatever merged: after every merge-back of the wave and before the
         # next wave — including when a task raised, a GateConfigError became Exit(2), or
         # Ctrl-C arrived (the pool's exit waits for running tasks first). A hard crash is
-        # covered by `_reconcile_landed` at the start of the next walk.
+        # covered by `prune_orphan_task_worktrees`/`_reconcile_landed` at the next walk's
+        # start.
         #
         # This flush is itself interruptible — the ThreadPoolExecutor's own shutdown wait
         # can be cut short by a SECOND Ctrl-C, which is exactly how #312 happened: one
         # SIGINT for dkd, one forwarded through the process group, the second landing here
-        # mid-commit and leaving a merged task unticked plus an orphan worktree. So while
-        # this runs, the main thread ignores SIGINT and restores the previous handler
-        # afterwards, whatever happens inside. Worker threads never touch signal handlers
-        # (only the main thread may), hence the guard.
+        # mid-commit and leaving a merged task unticked. So the main thread ignores SIGINT
+        # for the whole flush — before printing anything, so the message itself can't be
+        # cut off either — and restores the previous handler afterwards, whatever happens
+        # inside. Worker threads never touch signal handlers (only the main thread may),
+        # hence the guard. The message only makes sense once `cancel` says this wave was
+        # actually interrupted; printing it after every ordinary wave would cry wolf.
         on_main_thread = threading.current_thread() is threading.main_thread()
         prev_handler = None
         if on_main_thread:
-            console.print(
-                "[dim]finishing bookkeeping… (interrupt again once it completes)[/dim]"
-            )
             prev_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            if cancel.is_set():
+                console.print(
+                    "[dim]finishing bookkeeping… (Ctrl-C again after this completes)[/dim]"
+                )
         try:
             with _MERGE_LOCK:
                 _commit_wave_bookkeeping(repo_root, feature, merged, tick=tick)
-                with inflight_lock:
-                    leftover = dict(inflight)
-                    inflight.clear()
-                for run_id, wt in leftover.items():
-                    _cleanup_inflight_worktree(repo_root, run_id, wt, preserve=_preserve)
         finally:
             if on_main_thread:
                 signal.signal(signal.SIGINT, prev_handler)
