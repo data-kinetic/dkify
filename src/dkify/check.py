@@ -338,6 +338,16 @@ def check_command(
         else:
             console.print(f"  [yellow]NOT FOUND[/yellow] {tool_name} CLI (optional — commands will still be generated)")
 
+    # Jev needs OPENROUTER_API_KEY — the same key the distributor's OpenRouter roster needs.
+    # Decided once, up front, so the two consumers share ONE line when both want it
+    # (below) instead of warning twice about a single variable. Only when Jev would
+    # actually run: mode off never calls the API, and a gates.yaml with no Jev gate
+    # (`has_jev_gate` False) never runs the script at all.
+    from dkify.jev import JEV_CONSUMER, JEV_ENV_VAR, has_jev_gate, jev_key_missing, jev_settings
+
+    jev_needs_key = jev_key_missing(project_root, config) and has_jev_gate(project_root) is not False
+    jev_key_reported = False
+
     # Distributor check (non-fatal — warnings only)
     distributor_cfg = (config.get("distributor") or {})
     distributor_mode = distributor_cfg.get("mode", "off")
@@ -365,6 +375,14 @@ def check_command(
                 if not aliases:
                     console.print("  [yellow]WARN[/yellow]  distributor.yaml: no models configured")
                 for env_var in missing:
+                    if env_var == JEV_ENV_VAR and jev_needs_key:
+                        console.print(
+                            f"  [yellow]WARN[/yellow]  env var unset: {env_var} "
+                            f"(needed by the distributor and {JEV_CONSUMER})",
+                            soft_wrap=True,
+                        )
+                        jev_key_reported = True
+                        continue
                     console.print(f"  [yellow]WARN[/yellow]  env var unset: {env_var}")
                 for env_var in optional_env_vars(project_root):
                     console.print(f"  [dim]INFO[/dim]  {env_var}: optional, not configured")
@@ -377,6 +395,23 @@ def check_command(
                     )
             except Exception as e:  # noqa: BLE001 — non-fatal diagnostic
                 console.print(f"  [yellow]WARN[/yellow]  distributor.yaml unreadable: {e}")
+
+    from dkify.jev import DIRECT_GATE_HINT, runs_dk_jev_directly
+
+    if runs_dk_jev_directly(project_root):
+        console.print()
+        console.print(f"  [yellow]WARN[/yellow]  {DIRECT_GATE_HINT}", soft_wrap=True, highlight=False)
+
+    if jev_needs_key and not jev_key_reported:
+        console.print()
+        console.print(
+            f"  [yellow]WARN[/yellow]  env var unset: {JEV_ENV_VAR} (needed by {JEV_CONSUMER}, "
+            f"jev.mode={jev_settings(config)['mode']}) — the gate fails open without it",
+            soft_wrap=True,
+        )
+        console.print(
+            "        [dim]set it in .env.local, or `dkify config set jev.mode off`[/dim]"
+        )
 
     # Mesh check (non-fatal — warnings only)
     mesh_cfg = (config.get("mesh") or {})

@@ -18,6 +18,7 @@ from dkify.agents import INTEGRATIONS
 # consumed by `consent.py`, `init` and `upgrade` alike — a scaffolded block and
 # the gate's in-memory defaults can never drift (see `default_telemetry_block`).
 from dkify.config import default_store_block, default_telemetry_block
+from dkify.jev import default_jev_block
 # Shipped mesh defaults live in `dkify.mesh` and are imported, never restated. `mesh_config()`
 # defaults every key it reads, so a config that omits them behaves identically — but the whole
 # point of writing them into the scaffolded `mesh:` block is discoverability, and a block that
@@ -503,14 +504,10 @@ def _force_overwrite_surface(
     """
     dests: set[str] = {".dk/config.yaml"}
 
-    scripts_src = templates_dir / "scripts"
-    if scripts_src.is_dir():
-        for script in scripts_src.glob("*.sh"):
-            dests.add(f".dk/scripts/bash/{script.name}")
-        for sub in scripts_src.iterdir():
-            if sub.is_dir():
-                for script in sub.glob("*.sh"):
-                    dests.add(f".dk/scripts/{sub.name}/{script.name}")
+    from dkify.scaffold.artifacts import script_files
+
+    for _src, rel, _executable in script_files(templates_dir):
+        dests.add(rel)
 
     scaffold_src = templates_dir / "scaffold"
     if scaffold_src.is_dir():
@@ -700,13 +697,14 @@ def init_command(
     plane: bool = typer.Option(False, "--plane/--no-plane", "--orchestrate/--no-orchestrate", help="Enable the Plane-to-dkify orchestrator (dk-plane/dk-business/dk-bind) and vendor the dkplane client + sync engine into .dk/plane/. Opt-in. Default off (block scaffolds dormant, client not installed)."),
     plane_agent: str = typer.Option(None, "--plane-agent", help="Explicit Plane delivery agent (required with --plane)."),
     plane_model: str = typer.Option(None, "--plane-model", help="Optional dkify model alias for the Plane driver."),
+    jev: str = typer.Option("shadow", "--jev", help="TypeSafe Jev semantic gate (the last gate in .dk/gates.yaml): off (no API call) | shadow (log only; default) | enforce (block a confident fail). Change later with `dkify config set jev.mode`."),
     packs: str = typer.Option("", "--packs", "--work-types", help="Domain packs to install (comma-separated, e.g. gtm,cf,kw). Choose which types of work this project supports."),
     github_ci: bool = typer.Option(
         None,
         "--github-ci/--no-github-ci",
         help="Install .github/workflows/ci.yml (runs `make test` + a secret scan). Default: on when the build system was installed and no workflow exists.",
     ),
-    interactive: bool = typer.Option(None, "--interactive/--no-interactive", help="Prompt for mesh/distributor/pack settings (defaults to auto: TTY=yes, non-TTY=no)"),
+    interactive: bool = typer.Option(None, "--interactive/--no-interactive", help="Prompt for mesh/distributor/jev/pack settings (defaults to auto: TTY=yes, non-TTY=no)"),
     runtime: bool = typer.Option(
         None,
         "--runtime/--no-runtime",
@@ -790,6 +788,11 @@ def init_command(
     if distributor not in VALID_DISTRIBUTOR_MODES:
         console.print(f"[red]Invalid --distributor: {distributor}. Must be one of {', '.join(VALID_DISTRIBUTOR_MODES)}.[/red]")
         raise typer.Exit(1)
+    from dkify.config.registry import JEV_MODES
+
+    if jev not in JEV_MODES:
+        console.print(f"[red]Invalid --jev: {jev}. Must be one of {', '.join(JEV_MODES)}.[/red]")
+        raise typer.Exit(1)
 
     import sys
     if interactive is None:
@@ -842,6 +845,20 @@ def init_command(
         distributor = typer.prompt("distributor mode", default=distributor, show_default=True).strip()
         if distributor not in VALID_DISTRIBUTOR_MODES:
             console.print(f"[red]Invalid distributor mode: {distributor}.[/red]")
+            raise typer.Exit(1)
+
+        console.print(
+            "\n[bold]Jev semantic gate[/bold] "
+            "(TypeSafe Jev via OpenRouter — the last gate; a negative filter, never an approver)"
+        )
+        console.print(
+            "  [dim]off[/dim]      — no API call; the gate exits 0 at once\n"
+            "  [dim]shadow[/dim]   — log verdicts only, never block (default)\n"
+            "  [dim]enforce[/dim]  — block a task Jev confidently fails"
+        )
+        jev = typer.prompt("jev mode", default=jev, show_default=True).strip()
+        if jev not in JEV_MODES:
+            console.print(f"[red]Invalid jev mode: {jev}.[/red]")
             raise typer.Exit(1)
 
         if pack_registry and not selected_packs:
@@ -978,6 +995,9 @@ def init_command(
             "venv_path": ".dk/distributor/.venv",
         },
         "plane": default_plane_block(enabled=plane, agent=plane_agent, model=plane_model),
+        # Written in full, defaults included, so every Jev option is visible in the file
+        # people edit. `upgrade` backfills the same keys (`dkify.jev.ensure_jev_block`).
+        "jev": default_jev_block(jev),
         "telemetry": default_telemetry_block(),
         "store": default_store_block(),
     }
@@ -992,24 +1012,16 @@ def init_command(
 
     # Step 2: Copy shell scripts
     console.print("[dim]Installing scripts...[/dim]")
-    scripts_src = templates_dir / "scripts"
-    scripts_dst = dk_dir / "scripts" / "bash"
-    if scripts_src.is_dir():
-        for script in scripts_src.glob("*.sh"):
-            dest = scripts_dst / script.name
-            shutil.copy2(script, dest)
+    # `.sh` into .dk/scripts/bash/; each subdirectory (e.g. scripts/typesafe/) mirrored
+    # whole into .dk/scripts/<sub>/ so feature script bundles land intact.
+    from dkify.scaffold.artifacts import script_files
+
+    for script, rel, executable in script_files(templates_dir):
+        dest = project_root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(script, dest)
+        if executable:
             dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
-        # Mirror each subdirectory (e.g. scripts/linear/) into
-        # .dk/scripts/<sub>/ so feature script bundles land intact.
-        for sub in scripts_src.iterdir():
-            if not sub.is_dir():
-                continue
-            sub_dst = dk_dir / "scripts" / sub.name
-            sub_dst.mkdir(parents=True, exist_ok=True)
-            for script in sub.glob("*.sh"):
-                dest = sub_dst / script.name
-                shutil.copy2(script, dest)
-                dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
 
     # Step 3: Copy scaffold files (templates, debug config template)
     console.print("[dim]Installing scaffold files...[/dim]")
@@ -1335,6 +1347,7 @@ def init_command(
     table.add_row("Branch Numbering", branch_numbering)
     table.add_row("Mesh", mesh_mode)
     table.add_row("Distributor", distributor)
+    table.add_row("Jev", jev)
     table.add_row("Plane", "on" if plane else "off (dormant)")
     table.add_row("Packs", ", ".join(selected_packs) if selected_packs else "(none)")
     table.add_row("Runtime", runtime_setup.RUNTIME_ROW[runtime_result.status])

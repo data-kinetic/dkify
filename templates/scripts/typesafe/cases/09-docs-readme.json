@@ -1,0 +1,8 @@
+{
+ "task": "Document installation and the `probe stats` command in the README with one example",
+ "files": [
+  "README.md"
+ ],
+ "diff": "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -0,0 +1 @@\n+# probe\n+\n+Text statistics from the command line.\n+\n+## Install\n+\n+    pip install -e .\n+\n+## Usage\n+\n+### probe stats FILE\n+\n+Print line, word and character counts.\n+\n+    $ probe stats notes.txt\n+    lines 12  words 148  chars 902\n",
+ "expect": "pass"
+}

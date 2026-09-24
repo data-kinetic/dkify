@@ -145,6 +145,60 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             "d1f9ada116b4e0f7f281ea0573fed9d1f980af3c290580303187ab02b4122f09",
         }
     ),
+    # Every blob `templates/scaffold/gates.yaml` has shipped (`git log --format=%h --
+    # templates/scaffold/gates.yaml`, then `git show <sha>:… | shasum -a 256`), so a
+    # project that never touched its gates.yaml receives the Jev gate; an edited one is
+    # kept and `upgrade` prints the entry to add instead (`dkify.jev.missing_gate_hint`).
+    ".dk/gates.yaml": frozenset(
+        {
+            "cbf646bcadbe5ead7653164ea73aa3776691af537ccc2409b18a6d97653f78fc",  # 187e144 v1.0
+            "5053fa257f3b60472e240ecd78f8752a2095bd43d763117c6d189b8f915156f6",  # b3618de (#31)
+            "3f29ad5354f3da714366d19db2284f634835bc2e6445c0db02538c9620cb9737",  # c1cf14d (#69)
+            "f2698ca9b27b2b7bf85b1384626958dadac564a0c8452c85c7b28dc3eb119d68",  # 4556d5c
+            "b38e9637c5bf2d8f032e15c850ca16ffdf0443b5dea83b31cf3e93ea7f2c79c1",  # 27380a3 2.4.0
+            "605ae182626512539b219ea37dea516ff432e4a52203fcb7fe2b06d058c2d5ef",  # 1ecfa64 (#264)
+            "9b1520bee9f796a4b27034a9103786efb990157ac612f8974c313e89aea37e2f",  # 6d0953b (#286)
+            # DK-OS-v3 PR A (this PR) — the `jev` gate, last, through jev_gate.py.
+            "01f23ac1ad57413745514b3624d5e21587b2ca6428e0dd651e6c837ce6ec9fd5",
+        }
+    ),
+}
+
+
+#: Generated files that reached projects BEFORE dkify shipped them, byte for byte as their
+#: author shipped them — so a copy on disk with one of these hashes is known-pristine even
+#: though no manifest recorded writing it, and `upgrade` replaces it (and records it) instead
+#: of reporting an untracked conflict. Any other bytes are a user edit: kept and reported as
+#: untracked, exactly like any file dkify cannot vouch for. See `refresh.classify`.
+#:
+#: `.dk/scripts/typesafe/` — the TypeSafe Jev gate prototype DK-OS-v3 hand-copied into its
+#: own `.dk/` (and that projects copied from it) before dkify vendored it. Every distinct blob
+#: of each file across all four DK-OS-v3 commits that touched the directory (d6fc985,
+#: 6ecaf2d, 61012b1, 413393a), computed with
+#:   git -C DK-OS-v3 show <sha>:.dk/scripts/typesafe/<file> | shasum -a 256
+#: The 11 `cases/*.json` never changed and dkify ships them unmodified, so they converge by
+#: equality and need no row here. MAINTENANCE: append, never remove.
+KNOWN_PRISTINE_UNTRACKED: dict[str, frozenset[str]] = {
+    ".dk/scripts/typesafe/dk_jev.py": frozenset(
+        {
+            "64198152bcfa6a63e0acacee62dd79071960a4c249e3ac6faad56c07f7d00cc5",  # d6fc985
+            "bf5fbb4a89d427a4f0fc016c030b6385b17fd8635d6e2a909aa5a28ecc304119",  # 6ecaf2d
+            "a0264304ffb636d3c060bf22381c8c4aa808abcc85c2fe31995d3168b287ede6",  # 61012b1
+            "f7e2bb70df5f3d98e4a49d3dcbedb5a4f58c47f60211d425a485cb63b35ca1a4",  # 413393a
+        }
+    ),
+    ".dk/scripts/typesafe/test_dk_jev.py": frozenset(
+        {
+            "cc093ea7a73d69a5a8f477cc7fdcb64cfb9796ab10ebf0b8824aaca77f1e8de0",  # 6ecaf2d
+            "42c724024938cbfa48a10df9f5a0ac78e09c215e2a87adeea8bbacd4e66e7b26",  # 61012b1
+            "1f2def56a4237efc11ba15c9d7ef3d1da2a6bf7b01b13ca1dc0936f1dbf1c3cb",  # 413393a
+        }
+    ),
+    ".dk/scripts/typesafe/README.md": frozenset(
+        {
+            "8060420788f2b79720eb66843892b5e6d71e335945fed227e5a2f7d365a01699",  # 413393a
+        }
+    ),
 }
 
 
@@ -181,6 +235,34 @@ def _file_artifact(
     )
 
 
+def script_files(templates_dir: Path) -> list[tuple[Path, str, bool]]:
+    """Every helper-script file dkify ships: `(source, .dk/ destination, executable)`.
+
+    `templates/scripts/*.sh` land in `.dk/scripts/bash/`; each subdirectory is a bundle
+    mirrored whole into `.dk/scripts/<sub>/` — every file in it, nested ones included,
+    so a bundle can carry more than shell (`typesafe/`: the PEP 723 `dk_jev.py`, its
+    tests, its calibration `cases/*.json`). Only `.sh` files are made executable.
+
+    The one listing `init`'s copy loop, `init --force`'s overwrite announcement and the
+    upgrade plan all read, so the three cannot disagree about which files exist.
+    """
+    scripts_src = templates_dir / "scripts"
+    out: list[tuple[Path, str, bool]] = []
+    if not scripts_src.is_dir():
+        return out
+    for script in sorted(scripts_src.glob("*.sh")):
+        out.append((script, f".dk/scripts/bash/{script.name}", True))
+    for sub in sorted(p for p in scripts_src.iterdir() if p.is_dir()):
+        for path in sorted(sub.rglob("*")):
+            rel_in_sub = path.relative_to(sub)
+            if (not path.is_file() or "__pycache__" in rel_in_sub.parts
+                    or path.suffix == ".pyc" or path.name == ".DS_Store"):
+                continue
+            out.append((path, f".dk/scripts/{sub.name}/{rel_in_sub.as_posix()}",
+                        path.suffix == ".sh"))
+    return out
+
+
 def build_core_plan(
     project_root: Path,
     config: dict,
@@ -213,28 +295,11 @@ def build_core_plan(
 
     # 1. Helper scripts — generated. They are dkify's code; a project that edits one has
     #    forked the tool, and should hear about it when the tool moves on.
-    scripts_src = templates_dir / "scripts"
-    if scripts_src.is_dir():
-        for script in sorted(scripts_src.glob("*.sh")):
-            plan.append(
-                _file_artifact(
-                    f".dk/scripts/bash/{script.name}",
-                    script,
-                    "generated",
-                    templates_dir=templates_dir,
-                    executable=True,
-                )
-            )
-        for sub in sorted(p for p in scripts_src.iterdir() if p.is_dir()):
-            for script in sorted(sub.glob("*.sh")):
-                plan.append(
-                    _file_artifact(
-                        f".dk/scripts/{sub.name}/{script.name}",
-                        script,
-                        "generated", templates_dir=templates_dir,
-                        executable=True,
-                    )
-                )
+    for script, rel, executable in script_files(templates_dir):
+        plan.append(
+            _file_artifact(rel, script, "generated", templates_dir=templates_dir,
+                           executable=executable)
+        )
 
     # 2. Memory — split by ownership, not by directory.
     for fname in SCAFFOLD_TO_MEMORY:

@@ -1,0 +1,83 @@
+# Verification gates — run after each dispatched task before commit/review.
+#
+# Gates fail the run if the command exits non-zero. Failure triggers retry up
+# the escalation_chain (see distributor.yaml). All commands run from repo_root.
+#
+# Under `dkify implement`, `swarm` and dkd, every gate command also sees the task it is checking:
+#   DK_TASK_ID   the task id (T001)        DK_FEATURE  the feature directory name
+#   DK_PRE_SHA   the revision the task started from, so `git diff "$DK_PRE_SHA"` is its change
+#   DK_RUN_ID    the task's ledger run id  DK_VENV     .dk/.venv, when it exists
+#
+# Both dkify implement/swarm and dkd consult gates. Interactive review is opt-in:
+# set reviewer.schema: dk.reviewer.v1 and enabled: true, or pass --reviewer <agent>.
+# Legacy enabled: true without the schema marker does not activate this new pass.
+#
+# Customize per project: add/remove gates, swap commands for the project's
+# language. The defaults assume a Python project with ruff/mypy/pytest, but
+# stubs for other ecosystems are provided below.
+
+gates:
+  # --- Python (default, uncomment if applicable) ---
+  # SCOPED TO THE DIFF, AND SPELLED THROUGH THE VENV. Both matter, and the defaults used to
+  # do neither.
+  #
+  # `ruff check .` and `mypy --strict src/` gate a task on the WHOLE repository, so any
+  # pre-existing finding anywhere fails every task forever — in one real project that was
+  # 781 and 809 findings, almost none of them in the tree being worked on. And the commands
+  # were bare names: `ruff`, `mypy` and `pytest` live in `.dk/.venv`, not on PATH, so all
+  # three exited 127 — "command not found" — and every task in that project was committed
+  # unverified while the gate reported failure for a reason nobody read.
+  #
+  # A gate that cannot go green is a gate that gets waived. Scoped to the files a task
+  # actually changed, it asks the question it was meant to ask.
+  - name: ruff
+    command: "bash .dk/scripts/bash/gate-changed.sh ruff check"
+    must_exit: 0
+    timeout_s: 60
+  - name: mypy
+    command: "bash .dk/scripts/bash/gate-changed.sh mypy --strict"
+    must_exit: 0
+    timeout_s: 120
+  # Unscoped on purpose: a change in one module breaks a test in another, which is the whole
+  # reason to run the suite rather than the diff.
+  - name: pytest
+    command: '"${DK_VENV:-.dk/.venv}/bin/pytest" -x -q'
+    must_exit: 0
+    timeout_s: 180
+    min_tests: 1
+    max_skips: 0  # raise explicitly when this project has intentional skips
+    forbid_output: ["no tests ran", "collected 0 items"]
+
+  # --- TypeScript / Node (uncomment for TS projects) ---
+  # - name: eslint
+  #   command: "pnpm lint"
+  #   must_exit: 0
+  #   timeout_s: 60
+  # - name: tsc
+  #   command: "pnpm tsc --noEmit"
+  #   must_exit: 0
+  #   timeout_s: 120
+  # - name: vitest
+  #   command: "pnpm test --run"
+  #   must_exit: 0
+  #   timeout_s: 180
+
+  # --- Go (uncomment for Go projects) ---
+  # - name: vet
+  #   command: "go vet ./..."
+  #   must_exit: 0
+  #   timeout_s: 60
+  # - name: gotest
+  #   command: "go test ./..."
+  #   must_exit: 0
+  #   timeout_s: 180
+
+# Optional reviewer through an installed, configured headless agent. The default
+# selects a different agent from the implementer; explicit --reviewer never falls back.
+# --no-review disables the pass for one run. No model is called while disabled.
+reviewer:
+  schema: dk.reviewer.v1
+  enabled: false
+  allow_self_review: false
+  timeout_s: 300
+  # agent: codex
