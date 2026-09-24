@@ -7,6 +7,7 @@ Three shapes leave this repository and are consumed elsewhere:
 | `dk.pack.v1.json` | `pack.yaml`, a pack manifest | a pack author | `dkify pack`, `dkify doctor` (DK018/DK019) |
 | `dk.run.v1.json` | `.dk/runs/<run_id>/run.json` | `dkify auto`, `implement`, `swarm` | the ledger, phase-7 telemetry, carbon's `HarnessRun` |
 | `dk.mesh.v1.json` | the five mesh record types | `dkify mesh …` | the local, git and HTTP backends; carbon's mesh routes |
+| `dk.findings.v1.json` | one analyser's findings document; its items are also dk-analyze's `payload.findings` | dk-analyze, external analysers (Jev/TypeSafe) at `.dk/specs/<feature>/findings/<tool>.json` | `dkify auto`'s `loop_until: no_high` (`src/dkify/pipeline/findings.py`); findings block, never approve |
 
 ## These are generated, not authored
 

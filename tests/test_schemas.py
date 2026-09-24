@@ -222,3 +222,18 @@ def test_reviewer_verdict_schema_is_strict():
     jsonschema.validate({"score": 4, "approved": True, "blockers": [], "nits": []}, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"score": True, "approved": True, "blockers": [], "nits": []}, schema)
+
+
+def test_findings_schema_and_reader_agree():
+    from dkify.pipeline.findings import FindingsError, parse_findings
+    schema = load("dk.findings.v1")
+    doc = {"schema": "dk.findings.v1", "source": "jev", "findings": [
+        {"id": "TS001", "severity": "high", "title": "t", "location": {"path": "a.ts", "line": 1},
+         "source": "jev", "rule": "no-any"}]}
+    jsonschema.validate(doc, schema)
+    parse_findings(doc["findings"], where="findings")
+    bad = {**doc, "findings": [{"id": "X", "severity": "major"}]}
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad, schema)
+    with pytest.raises(FindingsError):
+        parse_findings(bad["findings"], where="findings")

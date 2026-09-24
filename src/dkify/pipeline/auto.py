@@ -634,13 +634,19 @@ def run_pipeline(
         outcome: PhaseOutcome | None = None
 
         for _loop in range(loops):
+            # A re-loop that cannot change anything only doubles the spend: the second and
+            # later `no_high` iterations ask analyze to apply its fixes. The final
+            # certification phase re-certifies what --fix edits.
+            loop_arguments = arguments
+            if _loop and phase.loop_until == "no_high" and "--fix" not in arguments.split():
+                loop_arguments = f"{arguments} --fix".strip()
             for attempt in range(attempts):
                 try:
                     completed = invoke(
                         agent,
                         phase.command,
                         project_root=project_root,
-                        arguments=arguments,
+                        arguments=loop_arguments,
                         model=model,
                         budget_usd=budget_usd,
                         parent_run_id=parent_id,
@@ -673,16 +679,25 @@ def run_pipeline(
                         run.result["clarification_validation"] = {"resolved_run_id": pending["run_id"]}
                         ledger.save(run)
                 if run.outcome in ("done", "done_with_findings", "blocked"):
-                    status = run.outcome if run.outcome != "blocked" else "blocked"
-                    findings = ((run.result or {}).get("payload") or {}).get("findings") or []
-                    severities = {str(item.get("severity", "")).lower() for item in findings if isinstance(item, dict)}
-                    if run.outcome == "done" and phase.loop_until == "no_high" and findings:
-                        if severities & {"critical", "high"}:
-                            status = "blocked" if _loop + 1 >= loops else "failed"
-                            run.outcome = "blocked" if status == "blocked" else "done_with_findings"
+                    status = run.outcome
+                    if run.outcome != "blocked" and phase.loop_until == "no_high":
+                        # dk.findings.v1. An absent or malformed report is UNMET, never a
+                        # pass; the agent's own `done_with_findings` is gated the same way.
+                        from dkify.pipeline.findings import evaluate_no_high
+                        payload = (getattr(getattr(completed, "result", None), "payload", None)
+                                   or (run.result or {}).get("payload"))
+                        verdict = evaluate_no_high(payload, root=project_root, feature=feature)
+                        run.result["loop_until"] = {"condition": "no_high", "met": verdict.met,
+                                                    "reason": verdict.reason,
+                                                    "findings": list(verdict.findings)}
+                        if verdict.met:
+                            status = run.outcome = "done_with_findings" if verdict.findings else "done"
+                        elif _loop + 1 >= loops:
+                            status = run.outcome = "blocked"
+                            run.blockers = [*run.blockers, verdict.reason]
                         else:
-                            status = "done_with_findings"
-                            run.outcome = "done_with_findings"
+                            status, run.outcome = "failed", "done_with_findings"
+                            run.error = verdict.reason
                         ledger.save(run)
                     outcome = PhaseOutcome(phase, run.run_id, status,
                                            detail(run.to_dict()), run.model_id or run.model_alias or "")
