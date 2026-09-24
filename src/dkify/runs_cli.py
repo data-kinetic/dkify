@@ -9,6 +9,7 @@ from rich.console import Console
 from dkify.command_names import normalize_command
 from dkify.credential_store import CredentialStoreError
 from dkify.enrollment import call, destination, load_binding
+from dkify.output import emit_json
 
 runs_app = typer.Typer(help='Submit and inspect Carbon runs.', no_args_is_help=True)
 console = Console()
@@ -83,7 +84,7 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
                 body['sourceRevision'] = action['sourceRevision']
             if action.get('predecessorRunId'):
                 body['continuationRunId'] = action['predecessorRunId']
-        console.print_json(data=call(bound, 'POST', 'runs/dispatch', body))
+        emit_json(data=call(bound, 'POST', 'runs/dispatch', body))
     except (ValueError, TypeError, CredentialStoreError) as exc:
         console.print(str(exc))
         raise typer.Exit(1)
@@ -94,7 +95,7 @@ def status(run_id: str, org: str = typer.Option(None, '--org'), profile: str = t
            api_base: str = typer.Option(None, '--api-base')):
     try:
         bound = destination(Path.cwd(), org=org, profile=profile, api_base=api_base)
-        console.print_json(data=call(bound, 'GET', 'runs/' + _uuid(run_id)))
+        emit_json(data=call(bound, 'GET', 'runs/' + _uuid(run_id)))
     except (ValueError, CredentialStoreError) as exc:
         console.print(str(exc))
         raise typer.Exit(1)
@@ -110,7 +111,7 @@ def cancel(run_id: str, org: str = typer.Option(None, '--org'), profile: str = t
         action = current.get('cancelAction') or {}
         if not action.get('enabled'):
             raise ValueError(action.get('reason') or 'Cancellation is unavailable')
-        console.print_json(data=call(bound, 'PATCH', path + '/cancel', {}))
+        emit_json(data=call(bound, 'PATCH', path + '/cancel', {}))
     except (ValueError, CredentialStoreError) as exc:
         console.print(str(exc))
         raise typer.Exit(1)
@@ -122,6 +123,6 @@ def sync(quiet: bool = typer.Option(False, '--quiet')):
     from dkify.operational_sync import sync as synchronize
     report = synchronize(Path.cwd())
     if not quiet:
-        console.print_json(data=report)
+        emit_json(data=report)
     if report['pending'] or report['conflicted']:
         raise typer.Exit(1)

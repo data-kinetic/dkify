@@ -16,6 +16,7 @@ from rich.table import Table
 
 from dkify.graph import build_graph, load_graph, save_graph, staleness
 from dkify.graph.render import to_dot, to_mermaid, waves_table
+from dkify.output import emit_json
 
 graph_app = typer.Typer(help="The project's dependency graph.", no_args_is_help=True)
 console = Console()
@@ -119,7 +120,7 @@ def cmd_waves(
         return
 
     if as_json:
-        console.print(json.dumps([[_short(t) for t in w] for w in waves]))
+        emit_json(data=[[_short(t) for t in w] for w in waves], indent=None)
         return
 
     table = Table(show_header=True, header_style="dim")

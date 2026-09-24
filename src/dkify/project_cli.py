@@ -13,6 +13,7 @@ import yaml
 from rich.console import Console
 
 from dkify.control_plane import Client, ControlPlaneError, absolute_empty_destination
+from dkify.output import emit_json
 
 project_app = typer.Typer(help="Create, provision, and inspect Carbon projects.", no_args_is_help=True)
 repository_app = typer.Typer(help="Discover and manage Carbon-visible repositories.", no_args_is_help=True)
@@ -103,7 +104,7 @@ def _client(profile: str, org: str | None, api_base: str | None) -> Client:
 
 
 def _show(call):
-    try: console.print_json(data=call())
+    try: emit_json(data=call())
     except ControlPlaneError as exc:
         console.print(str(exc)); raise typer.Exit(1)
     except subprocess.CalledProcessError:
