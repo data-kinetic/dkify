@@ -393,8 +393,10 @@ def routing_schema() -> dict:
     own rules; `tests/test_routing_schema.py` holds the two to each other. Strict, as a
     frozen contract should be: an unknown key is a typo here, even though the loader
     ignores it."""
-    nonneg = {"type": "number", "minimum": 0}
-    nonneg_int = {"type": "integer", "minimum": 0}
+    # Observations may be null: the loader reads null as "unknown", and the published
+    # example writes null so an unknown is never stored as zero.
+    nonneg = {"type": ["number", "null"], "minimum": 0}
+    nonneg_int = {"type": ["integer", "null"], "minimum": 0}
     candidate = {
         "type": "object", "additionalProperties": False,
         "required": ["agent", "alias"],
@@ -409,7 +411,7 @@ def routing_schema() -> dict:
             "available": {"type": "boolean"},
             "tools": {"type": "array", "items": {"type": "string"}},
             "context_window": nonneg_int, "samples": nonneg_int,
-            "pass_rate": {"type": "number", "minimum": 0, "maximum": 1},
+            "pass_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
             **{k: nonneg for k in ("input_per_million", "output_per_million", "mean_cost_usd",
                                    "retry_cost_usd", "review_cost_usd", "quota_remaining")},
         },
@@ -436,7 +438,7 @@ def routing_schema() -> dict:
                           "properties": {"matrix": {"type": "string", "minLength": 1},
                                          "baseline": {"type": "string"}, "candidate": {"type": "string"},
                                          "min_cases": {"type": "integer", "minimum": 1},
-                                         "max_latency_ratio": {"type": "number", "minimum": 0}}},
+                                         "max_latency_ratio": {"type": "number", "minimum": 1}}},
             "reviewer": {"type": "object", "additionalProperties": False,
                          "required": ["agent", "alias"],
                          "properties": {"agent": {"type": "string"}, "alias": {"type": "string"}}},

@@ -84,6 +84,23 @@ def test_what_the_loader_refuses_the_schema_refuses(tmp_path, monkeypatch, bad):
                          "codex", None)
 
 
+def test_a_latency_ratio_below_one_is_refused():
+    """compare_results refuses max_latency_ratio < 1; the schema must too (#375 review)."""
+    assert not _valid(_policy(promotion={"matrix": ".dk/m.json", "max_latency_ratio": 0.5}))
+    assert _valid(_policy(promotion={"matrix": ".dk/m.json", "max_latency_ratio": 1.1}))
+
+
+def test_the_published_example_validates():
+    """docs/user-guide/fidelity-routing.md writes null observations so unknown is never
+    stored as zero; the schema must accept what the docs tell people to write."""
+    import re
+    doc = (Path(__file__).resolve().parents[1] / "docs/user-guide/fidelity-routing.md").read_text()
+    blocks = re.findall(r"```yaml\n(.*?)```", doc, re.S)
+    example = next(yaml.safe_load(b) for b in blocks if "schema: dk.routing.v1" in b)
+    assert example["candidates"][0]["context_window"] is None
+    assert _valid(example)
+
+
 def test_an_unknown_key_is_a_schema_error_even_though_the_loader_ignores_it():
     """Strict on purpose: in a served policy an unknown key is a typo, not a feature."""
     assert not _valid(_policy(pass_rate_flor=0.9))
