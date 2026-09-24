@@ -9,7 +9,10 @@ choice = option + confidence) about a `state`; it does not generate code. Here i
 judges whether a task's diff does what the task row says. Deterministic gates
 (ruff/mypy/pytest) run first; this gate goes LAST in `.dk/gates.yaml`.
 
-Usage as a gate (dkify >= 1ecfa64 exports DK_TASK_ID / DK_FEATURE / DK_PRE_SHA / DK_RUN_ID):
+Usage as a gate (dkify >= 1ecfa64 exports DK_TASK_ID / DK_FEATURE / DK_PRE_SHA / DK_RUN_ID),
+through the stdlib launcher that keeps a missing or failing uv from ever exiting 127:
+    python3 .dk/scripts/typesafe/jev_gate.py
+which runs:
     uv run --quiet --script .dk/scripts/typesafe/dk_jev.py gate
 
 Manual / calibration:
@@ -61,6 +64,8 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 PRICE_PER_INPUT_TOKEN = 0.042 / 1_000_000  # jev-1.13: $0.042/Mtok input, output free
 # jev-1.13 allows 32k tokens for state + longest question; leave headroom (~3.5 chars/token).
 MAX_DIFF_CHARS = 80_000
+#: Last line of every run that got as far as a subcommand. See `main` and `jev_gate.py`.
+SENTINEL = "jev: done"
 TRUNCATION_NOTE = "\n… [diff truncated for the Jev context budget]"
 
 # Paths whose changes are pipeline bookkeeping, not the task's work.
@@ -528,7 +533,11 @@ def main(argv: list[str] | None = None) -> int:
     cal.add_argument("cases")
     cal.set_defaults(func=_cmd_calibrate)
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    code = int(args.func(args))
+    # Proof the script RAN, for the stdlib launcher `jev_gate.py`: with it, this exit code
+    # is the verdict; without it, uv failed before the script started (on_error decides).
+    print(f"{SENTINEL} (exit {code})")
+    return code
 
 
 if __name__ == "__main__":

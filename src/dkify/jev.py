@@ -40,10 +40,12 @@ JEV_CONSUMER = "Jev"
 
 JEV_SCRIPT_REL = ".dk/scripts/typesafe/dk_jev.py"
 JEV_GATE_NAME = "jev"
-#: `uv run --script`, not the project venv: the script declares its own dependency
-#: (`typesafe-sdk`) inline, so it is NOT venv-bound (`gates._venv_bound`) and needs no
-#: `.dk/.venv` to run.
-JEV_GATE_COMMAND = f"uv run --quiet --script {JEV_SCRIPT_REL} gate"
+#: The stdlib launcher, not `uv run --script` directly: `jev_gate.py` needs only python3,
+#: turns "uv missing" and "uv could not resolve typesafe-sdk" into an `on_error` decision
+#: (never exit 127), and then runs `uv run --quiet --script dk_jev.py gate`. Neither needs
+#: the project venv, so the gate is NOT venv-bound (`gates._venv_bound`).
+JEV_LAUNCHER_REL = ".dk/scripts/typesafe/jev_gate.py"
+JEV_GATE_COMMAND = f"python3 {JEV_LAUNCHER_REL}"
 JEV_GATE_TIMEOUT_S = 90
 
 #: The prototype's interim settings file, superseded by the `jev:` block.
@@ -133,8 +135,9 @@ def gate_entry_yaml(indent: str = "  ") -> str:
 
 
 def is_jev_gate(name: str, command: str) -> bool:
-    """A gate named `jev`, or any gate that runs `dk_jev.py` — however the project spelled it."""
-    return name == JEV_GATE_NAME or "dk_jev.py" in command
+    """A gate named `jev`, or any gate that runs the launcher or `dk_jev.py` itself (the
+    prototype's `uv run --script …/dk_jev.py gate` line) — however the project spelled it."""
+    return name == JEV_GATE_NAME or "dk_jev.py" in command or "jev_gate.py" in command
 
 
 def has_jev_gate(project_root: Path) -> bool | None:

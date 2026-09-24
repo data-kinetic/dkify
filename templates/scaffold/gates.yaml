@@ -77,10 +77,11 @@ gates:
   # what its tasks.md row says. A negative filter, never an approver. Controlled by the
   # `jev:` block of .dk/config.yaml: `dkify config set jev.mode off|shadow|enforce`.
   # shadow (default) only logs to .dk/telemetry/jev/gate.jsonl; off makes no API call.
-  # Runs under `uv run --script` (its own inline dependency), so it needs no .dk/.venv,
-  # and it never exits 127: an outage fails open unless `jev.on_error: block`.
+  # jev_gate.py is a stdlib-only launcher: it runs dk_jev.py through `uv run --script`
+  # (its own inline dependency), so it needs no .dk/.venv. It exits 0 or 1, never 127:
+  # no uv, or uv unable to start the script, fails open unless `jev.on_error: block`.
   - name: jev
-    command: "uv run --quiet --script .dk/scripts/typesafe/dk_jev.py gate"
+    command: "python3 .dk/scripts/typesafe/jev_gate.py"
     must_exit: 0
     timeout_s: 90
 

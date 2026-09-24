@@ -72,7 +72,7 @@ def _shipped_files() -> list[str]:
 
 def test_the_bundle_is_what_ships():
     files = _shipped_files()
-    assert {"dk_jev.py", "test_dk_jev.py", "README.md"} <= set(files)
+    assert {"dk_jev.py", "jev_gate.py", "test_dk_jev.py", "test_jev_gate.py", "README.md"} <= set(files)
     assert len([f for f in files if f.startswith("cases/")]) == 11
 
 
@@ -89,11 +89,11 @@ def test_init_gates_yaml_runs_jev_last(project):
     assert gates[-1] == {
         "name": "jev", "command": JEV_GATE_COMMAND, "must_exit": 0, "timeout_s": 90,
     }
-    assert JEV_GATE_COMMAND == "uv run --quiet --script .dk/scripts/typesafe/dk_jev.py gate"
+    assert JEV_GATE_COMMAND == "python3 .dk/scripts/typesafe/jev_gate.py"
 
 
 def test_the_jev_gate_is_not_venv_bound(project):
-    """`uv run --script` brings its own dependency — no `.dk/.venv` needed, so neither the
+    """The stdlib launcher and `uv run --script` bring their own dependency — no `.dk/.venv` needed, so neither the
     dispatch preflight nor `dkify check` may call it unavailable for want of one."""
     from dkify.pipeline.gates import _venv_bound, load_gates, preflight, venv_findings
 

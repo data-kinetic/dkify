@@ -18,6 +18,10 @@ and how complete is it.
   prototype's interim `.dk/jev.yaml` is no longer read — `dkify upgrade` migrates it.
 - **Key:** `OPENROUTER_API_KEY`, from the environment or `.env.local`. Missing, the gate
   fails open (or blocks, with `on_error: block`); `dkify check` warns unless mode is off.
+- **Launcher:** gates.yaml runs `python3 .dk/scripts/typesafe/jev_gate.py`, a
+  stdlib-only front for `uv run --script dk_jev.py gate`. It answers `off` without uv,
+  and turns "uv not found" or "uv could not start the script" into `on_error`
+  (open 0, block 1). It never exits anything but 0 or 1.
 - **Log:** `.dk/telemetry/jev/gate.jsonl` in the main checkout (also from dkd worktrees).
 - **Cost:** about $0.00003 per task (Jev 1.13, $0.042 per Mtok input).
 

@@ -2,7 +2,7 @@
 
 `templates/scripts/typesafe/test_dk_jev.py` ships to projects next to `dk_jev.py` (and
 imports it as a sibling module), so it is the one copy of those tests. This module puts
-that directory on `sys.path` and re-exports its tests for collection here. No network:
+that directory on `sys.path` and re-exports its tests (and the launcher's, `test_jev_gate.py`) for collection here. No network:
 Jev is faked, and `typesafe_sdk` is imported nowhere unless a test fakes it.
 """
 
@@ -16,3 +16,4 @@ if str(VENDORED) not in sys.path:
     sys.path.insert(0, str(VENDORED))
 
 from test_dk_jev import *  # noqa: E402,F401,F403
+from test_jev_gate import *  # noqa: E402,F401,F403
