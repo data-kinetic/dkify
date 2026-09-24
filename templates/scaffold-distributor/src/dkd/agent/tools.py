@@ -48,9 +48,14 @@ TOOL_RESULT_MAX_CHARS = 20_000
 
 
 def _is_pipeline_excluded(rel_parts: tuple[str, ...]) -> bool:
-    if any(part in _EXCLUDED_DIR_NAMES for part in rel_parts):
+    # macOS's default filesystem is case-insensitive but case-PRESERVING: `.DK/Runs/x`
+    # and `.dk/runs/x` can be the same file on disk, but `Path.resolve()` does not
+    # normalize the casing the model happened to type. Compare case-folded so a
+    # differently-cased spelling cannot walk past the exclusion.
+    folded = tuple(part.casefold() for part in rel_parts)
+    if any(part in _EXCLUDED_DIR_NAMES for part in folded):
         return True
-    return any(rel_parts[: len(prefix)] == prefix for prefix in _EXCLUDED_ROOT_PREFIXES)
+    return any(folded[: len(prefix)] == prefix for prefix in _EXCLUDED_ROOT_PREFIXES)
 
 
 def cap_tool_result(text: str, *, limit: int = TOOL_RESULT_MAX_CHARS) -> tuple[str, bool]:
@@ -86,6 +91,31 @@ def _truncate_grep_line(line: str, *, limit: int = GREP_LINE_MAX_CHARS) -> str:
 def _grep_line_path(line: str) -> str:
     """The `path` half of a `path:lineno:content` grep result line."""
     return line.split(":", 1)[0]
+
+
+#: A pattern using one of these needs a PCRE engine (`\b`, `\w`, `\s` and friends are not
+#: POSIX ERE — GNU grep's `-E` supports them as an extension, but `git grep -E` on macOS
+#: (Homebrew git 2.52, tested) silently matches NOTHING for them, so `\bparse_rows\b`
+#: comes back "(no matches)" — false evidence of absence for a verify task. `\<`/`\>`
+#: (GNU word-boundary anchors) have the same failure mode there.
+_PCRE_ONLY_ESCAPES_RE = re.compile(r"\\[bBwWsS<>]")
+
+
+def _needs_perl_regex(pattern: str) -> bool:
+    return bool(_PCRE_ONLY_ESCAPES_RE.search(pattern))
+
+
+def _git_exclude_pathspecs() -> list[str]:
+    """`:(exclude)` pathspecs for `git grep`, so it never READS an excluded file in the
+    first place (the output-side `_is_excluded` filter in `_git_grep_lines` stays too,
+    as a backstop for whatever this list misses or gets wrong). `.git` is left out: git
+    never searches its own internals regardless."""
+    specs = [f":(exclude){'/'.join(prefix)}" for prefix in _EXCLUDED_ROOT_PREFIXES]
+    specs += [
+        f":(exclude,glob)**/{name}/**" for name in sorted(_EXCLUDED_DIR_NAMES) if name != ".git"
+    ]
+    return specs
+
 
 # OpenAI-style tool schemas — the literal `tools` array passed to chat.completions.create.
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -303,15 +333,25 @@ class ToolContext:
 
     def _walk_included_files(self, root: Path, glob: str | None) -> list[Path]:
         """Files under `root`, skipping excluded directories DURING traversal (never
-        descending into them) rather than filtering their contents out afterward."""
+        descending into them) rather than filtering their contents out afterward.
+
+        Directory-name pruning alone misses a SYMLINKED file that lives in an included
+        directory but resolves into an excluded one (`os.walk` does not follow
+        symlinked directories by default, but a symlinked FILE still shows up in
+        `filenames` as-is) — each file gets its own `_is_excluded` check too, which
+        resolves the symlink before comparing.
+        """
         files: list[Path] = []
         for dirpath, dirnames, filenames in os.walk(root):
             dpath = Path(dirpath)
             dirnames[:] = [d for d in dirnames if not self._is_excluded(dpath / d)]
             for fname in filenames:
+                fpath = dpath / fname
+                if self._is_excluded(fpath):
+                    continue
                 if glob and not fnmatch.fnmatch(fname, glob):
                     continue
-                files.append(dpath / fname)
+                files.append(fpath)
         return files
 
     def _in_git_repo(self) -> bool:
@@ -320,29 +360,60 @@ class ToolContext:
                 ["git", "-C", str(self.repo_root), "rev-parse", "--is-inside-work-tree"],
                 capture_output=True, text=True, timeout=5, check=False, env=project_env(),
             )
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             return False
         return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+    def _git_grep_perl_supported(self) -> bool:
+        """Probed once per `ToolContext` and cached: does this git's `grep -P` work at
+        all? Homebrew git on macOS ships without PCRE support in some builds, and even
+        where `-E` "succeeds" it silently drops `\\b`/`\\w`/`\\s` matches rather than
+        erroring — so a positive/negative result from `-E` cannot be used to detect
+        support. The pathspec is a glob matching no real file, so this never actually
+        reads repo content (works on a fresh, zero-commit repo too) — a clean `-q` exit
+        of 0 or 1 means `-P` was accepted as a flag; anything else (128, typically) means
+        git rejected it outright."""
+        cached = getattr(self, "_perl_supported_cache", None)
+        if cached is None:
+            try:
+                proc = subprocess.run(  # noqa: S603 — args are list, no shell
+                    ["git", "-C", str(self.repo_root), "grep", "-P", "-q", "-e", "^$",
+                     "--", "*.dkd-perl-probe-nonexistent"],
+                    capture_output=True, text=True, timeout=5, check=False, env=project_env(),
+                )
+                cached = proc.returncode in (0, 1)
+            except (OSError, subprocess.TimeoutExpired):
+                cached = False
+            self._perl_supported_cache = cached
+        return cached
 
     def _git_grep_lines(self, pattern: str, root: Path, glob: str | None) -> list[str]:
         """`.gitignore`-aware search: tracked files plus untracked-but-not-ignored ones
         (`--untracked --exclude-standard`), which is exactly the split a live incident
         needed — a project's own `.dk/telemetry`/`.dk/runs` are commonly gitignored, so
-        this alone keeps them out, cheaply, at git's own traversal. The explicit
-        exclusion list is still applied on the OUTPUT (not every project gitignores
-        those paths), so the guarantee holds either way."""
+        this alone keeps them out, cheaply, at git's own traversal. `:(exclude)`
+        pathspecs (`_git_exclude_pathspecs`) keep git from reading an excluded file even
+        when it ISN'T gitignored; the output is filtered against the same exclusion list
+        again as a backstop for whatever a pathspec gets wrong.
+
+        Regex engine: prefers `-P` (Perl-compatible — `\\b`/`\\w`/`\\s` work correctly)
+        when this git supports it; otherwise `-E`, but only for a pattern that does not
+        need PCRE escapes (`grep()` routes those to the plain walk instead, since `git
+        grep -E` on macOS silently matches nothing for them rather than erroring)."""
         try:
             rel = root.resolve().relative_to(self.repo_root.resolve())
         except ValueError:
             rel = Path(".")
         pathspec = str(rel) if str(rel) != "." else "."
+        regex_flag = "-P" if self._git_grep_perl_supported() else "-E"
         try:
             proc = subprocess.run(  # noqa: S603 — args are list, no shell
-                ["git", "-C", str(self.repo_root), "grep", "-n", "-H", "-E", "--untracked",
-                 "--exclude-standard", pattern, "--", pathspec],
+                ["git", "-C", str(self.repo_root), "grep", "-n", "-H", regex_flag,
+                 "--untracked", "--exclude-standard", "-e", pattern,
+                 "--", pathspec, *_git_exclude_pathspecs()],
                 capture_output=True, text=True, timeout=30, check=False, env=project_env(),
             )
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             return self._plain_grep_lines(pattern, root, glob)
         if proc.returncode not in (0, 1):  # >=2: git grep itself errored — fall back
             return self._plain_grep_lines(pattern, root, glob)
@@ -368,7 +439,7 @@ class ToolContext:
                 break
             batch = files[i : i + batch_size]
             proc = subprocess.run(  # noqa: S603 — args are list, no shell
-                ["grep", "-n", "-H", "-E", pattern, "--", *(str(f) for f in batch)],
+                ["grep", "-n", "-H", "-E", "-e", pattern, "--", *(str(f) for f in batch)],
                 capture_output=True, text=True, cwd=self.repo_root, timeout=30, check=False,
                 env=project_env(),
             )
@@ -379,9 +450,13 @@ class ToolContext:
         root = self._resolve(path)
         if self._is_excluded(root):
             return EXCLUDED_PATH_MESSAGE
-        # Prefer a `.gitignore`-aware search when one is available; otherwise walk the
-        # filesystem ourselves, pruning the same excluded directories during traversal.
-        if self._in_git_repo():
+        # Prefer a `.gitignore`-aware search when one is available and the pattern is
+        # one it can answer correctly; otherwise walk the filesystem ourselves, pruning
+        # the same excluded directories during traversal.
+        use_git = self._in_git_repo() and (
+            self._git_grep_perl_supported() or not _needs_perl_regex(pattern)
+        )
+        if use_git:
             lines = self._git_grep_lines(pattern, root, glob)
         else:
             lines = self._plain_grep_lines(pattern, root, glob)
