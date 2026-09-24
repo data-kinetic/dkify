@@ -22,7 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from dkd.agent.loop import LoopConfig, run_loop
+from dkd.agent.loop import LoopConfig, echo_reasoning_details, run_loop
 from dkd.agent.streaming import drain_stream
 from dkd.agent.tools import ToolContext
 from dkd.config import Sandbox
@@ -174,8 +174,9 @@ def test_text_after_an_encrypted_item_starts_a_new_text_block_in_arrival_order()
     ]
 
 
-def test_unsigned_gemini_text_is_passed_back_as_received() -> None:
-    """No signature is invented or dropped: the item goes back exactly as streamed."""
+def test_unsigned_gemini_text_is_accumulated_as_received() -> None:
+    """No signature is invented or dropped while accumulating: the item is kept exactly
+    as streamed (the echo then strips it; see the fix-round-1 tests below)."""
     resp = drain_stream([
         _chunk(reasoning_details=[
             {"type": "reasoning.text", "text": "t", "signature": None, "format": GEMINI,
@@ -240,15 +241,86 @@ def test_every_assistant_message_in_history_carries_its_own_reasoning_details(
         return [m for m in req["messages"] if m["role"] == "assistant"]
 
     # Request 2: the one prior assistant message, tool_calls AND reasoning_details on it.
+    # (Echoed = the accumulated list minus unsigned Gemini text; see the fix-round-1 tests.)
+    echo1, echo2 = echo_reasoning_details(expected1), echo_reasoning_details(expected2)
+    assert echo1 and echo2
     [a1] = assistants(reqs[1])
     assert [tc["id"] for tc in a1["tool_calls"]] == ["tool_read_file_a1", "tool_list_dir_b2"]
-    assert a1["reasoning_details"] == expected1
+    assert a1["reasoning_details"] == echo1
 
     # Request 3: EVERY prior assistant message still carries its OWN list, unmodified.
     a1_again, a2 = assistants(reqs[2])
-    assert a1_again["reasoning_details"] == expected1
-    assert a2["reasoning_details"] == expected2
+    assert a1_again["reasoning_details"] == echo1
+    assert a2["reasoning_details"] == echo2
     assert [tc["id"] for tc in a2["tool_calls"]] == ["tool_read_file_c3"]
     # The reasoning is echoed on the assistant message, not on the tool results.
     assert all("reasoning_details" not in m for m in reqs[2]["messages"]
                if m["role"] != "assistant")
+
+
+# --- Review fix round 1 -----------------------------------------------------
+# Ruling: strip unsigned Gemini `reasoning.text` on echo, as OpenRouter's own SDK does
+# (@openrouter/ai-sdk-provider issue #418 / PR #468: unsigned Gemini thought text sent
+# back causes "Corrupted thought signature"). Encrypted items are always kept; other
+# providers' items are untouched; the accumulated (telemetry) list stays whole.
+
+
+def test_echo_strips_unsigned_gemini_text_but_keeps_everything_else() -> None:
+    from dkd.agent.loop import _serialize_assistant
+    from dkd.agent.streaming import DrainedResponse
+
+    unsigned_gemini = {"type": "reasoning.text", "text": "t", "format": GEMINI, "index": 0}
+    null_sig_gemini = {"type": "reasoning.text", "text": "u", "signature": None,
+                       "format": GEMINI, "index": 0}
+    signed_gemini = {"type": "reasoning.text", "text": "s", "signature": "SIG",
+                     "format": GEMINI, "index": 1}
+    encrypted = {"type": "reasoning.encrypted", "data": "BLOB", "id": "tool_1",
+                 "format": GEMINI, "index": 0}
+    unsigned_other = {"type": "reasoning.text", "text": "o", "format": "openai-responses-v1",
+                      "index": 0}
+    unsigned_anthropic = {"type": "reasoning.text", "text": "a",
+                          "format": "anthropic-claude-v1", "index": 0}
+    gemini_summary = {"type": "reasoning.summary", "summary": "s", "format": GEMINI,
+                      "index": 2}
+    full = [unsigned_gemini, null_sig_gemini, signed_gemini, encrypted, unsigned_other,
+            unsigned_anthropic, gemini_summary]
+    resp = DrainedResponse(content="", reasoning_details=[dict(d) for d in full])
+
+    msg = _serialize_assistant(resp)
+
+    assert msg["reasoning_details"] == [signed_gemini, encrypted, unsigned_other,
+                                        unsigned_anthropic, gemini_summary]
+    assert resp.reasoning_details == full  # the accumulated list (telemetry) is untouched
+
+
+def test_echo_omits_the_key_when_only_unsigned_gemini_text_remains() -> None:
+    from dkd.agent.loop import _serialize_assistant
+    from dkd.agent.streaming import DrainedResponse
+
+    resp = DrainedResponse(content="hi", reasoning_details=[
+        {"type": "reasoning.text", "text": "t", "format": GEMINI, "index": 0}])
+    assert "reasoning_details" not in _serialize_assistant(resp)
+
+
+def test_gemini_history_echo_keeps_each_turns_signature_and_drops_its_unsigned_text(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "README.md").write_text("# hi\n", encoding="utf-8")
+    turn1, expected1 = _gemini_turn(1, [("tool_read_file_a1", "read_file",
+                                         '{"path":"README.md"}')])
+    turn2, expected2 = _gemini_turn(2, [("tool_read_file_c3", "read_file",
+                                         '{"path":"README.md"}')])
+    final = [_chunk(content="Done. <<DKD_COMPLETE>>", finish_reason="stop"),
+             SimpleNamespace(usage=_usage(), choices=[])]
+    client = _SnapshotClient([turn1, turn2, final])
+    with open_recorder(tmp_path / "runs", "gem-2") as recorder:
+        run_loop(
+            client=client, model=_gemini_model(), system_prompt="sys", user_prompt="usr",
+            tool_ctx=ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=())),
+            recorder=recorder, config=LoopConfig(max_turns=5, timeout_s=30),
+        )
+    a1, a2 = [m for m in client.completions.requests[2]["messages"] if m["role"] == "assistant"]
+    # expected[1] is the turn's encrypted signature; expected[0] its unsigned text.
+    assert a1["reasoning_details"] == [expected1[1]]
+    assert a2["reasoning_details"] == [expected2[1]]
+
