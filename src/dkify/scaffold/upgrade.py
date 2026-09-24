@@ -922,6 +922,13 @@ def run_upgrade(
         if ensure_gitignore(project_root):
             added.append(".gitignore (rules added)")
 
+        # Merge rules. Same append-only contract: a project created before the union rule
+        # existed would otherwise keep conflicting on every concurrent blockers.md append.
+        from dkify.scaffold.init import ensure_gitattributes
+
+        if ensure_gitattributes(project_root):
+            added.append(".gitattributes (rules added)")
+
         # Model aliases. Same reason as the ignore rules above: `init` writes
         # `.dk/models.yaml` only when missing and upgrade never rewrote it, so a
         # capability band added after a project was created reached new projects only.

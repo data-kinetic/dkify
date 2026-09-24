@@ -1056,7 +1056,10 @@ def implement_feature(
                     if worker.get("blockers") and (root / memory_path).exists():
                         gitops.commit(
                             root,
-                            f"dkify: record {feature}/{task_id} {outcome.status}\n\n"
+                            # Say what this commit records. It used to read
+                            # "record <f>/<T> done" — a blocker line titled as the task
+                            # landing, sitting right before a merge that could still fail.
+                            f"dkify: record blockers for {feature}/{task_id}\n\n"
                             f"Run-Id: {outcome.run_id}\n\n" + attribution.trailer(root),
                             author=attribution.identity(root),
                             paths=[memory_path],

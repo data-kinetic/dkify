@@ -252,7 +252,8 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
 @implement_app.command("recover")
 def cmd_implement_recover(
     run_id: str = typer.Argument(..., help="Parent implement run."),
-    adopt_commit: list[str] = typer.Option(None, "--adopt-commit"),
+    adopt_commit: list[str] = typer.Option(
+        None, "--adopt-commit", help="Task id from the table (its commit), or a commit sha."),
     adopt_file: list[str] = typer.Option(None, "--adopt-file", help="TASK_ID:path"),
     discard: list[str] = typer.Option(None, "--discard", help="Task id to explicitly discard."),
 ) -> None:
@@ -271,9 +272,28 @@ def cmd_implement_recover(
         records.insert(0, parent)
     by_task = {str(record.get("task_id")): record for record in records if record.get("task_id")}
     mutated = False
-    for commit in adopt_commit or []:
-        gitops.cherry_pick(root, commit)
-        console.print(f"[green]adopted commit[/green] {commit}")
+    for value in adopt_commit or []:
+        # The table lists task ids, so a user passes one: resolve it to that task's
+        # commit. Anything else must name a real commit — never a raw git traceback.
+        record = by_task.get(value)
+        commit = str(record.get("commit_sha") or "") if record else value
+        if record and not commit:
+            console.print(f"[red]{value} has no commit to adopt; use --adopt-file "
+                          f"{value}:<path> for its retained work.[/red]")
+            raise typer.Exit(1)
+        if not gitops.is_commit(root, commit):
+            console.print(f"[red]--adopt-commit {value!r} is not a task in this run or a "
+                          f"commit — pass a task id from the table or a commit sha.[/red]")
+            raise typer.Exit(1)
+        try:
+            gitops.cherry_pick(root, commit)
+        except gitops.GitError as exc:
+            console.print(f"[red]Could not adopt {value} ({commit[:8]}): {exc}[/red]\n"
+                          "  Resolve and `git cherry-pick --continue`, or "
+                          "`git cherry-pick --abort`.")
+            raise typer.Exit(1)
+        label = f"{value} ({commit[:8]})" if record else commit
+        console.print(f"[green]adopted commit[/green] {label}")
         mutated = True
     for selection in adopt_file or []:
         task_id, sep, rel = selection.partition(":")

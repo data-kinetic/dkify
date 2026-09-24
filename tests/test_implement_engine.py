@@ -2430,3 +2430,107 @@ def test_implement_run_refuses_an_explicit_task_behind_a_held_row(project):
                                  "--feature", "001-x", "--task", "T008"])
     assert result.exit_code == 2, result.output
     assert "T008 waits on held row(s): T005 ⏸" in " ".join(result.output.split())
+
+
+# ---------- DK-OS-v3: agent blockers note + engine blocker record, both land ----------
+
+_BLOCKERS_REL = ".dk/specs/001-x/memory/blockers.md"
+
+
+def _blockers_baseline(project) -> Path:
+    _gates(project, "true")
+    path = project / _BLOCKERS_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n- B009 — earlier\n")
+    subprocess.run(["git", "add", "-A"], cwd=project, check=True)
+    subprocess.run(["git", "commit", "-qm", "blockers baseline"], cwd=project, check=True)
+    return path
+
+
+class _NotingAgent(FakeAgent):
+    """Writes its work AND appends its own line to its worktree's blockers.md."""
+
+    def __call__(self, agent, command, *, project_root, **kwargs):
+        path = Path(project_root) / _BLOCKERS_REL
+        path.write_text(path.read_text() + "- B002–B007 verified\n")
+        return super().__call__(agent, command, project_root=project_root, **kwargs)
+
+
+def test_agent_and_engine_blocker_appends_both_land(project):
+    """The live failure: the agent's own blockers.md line rode in its task commit while the
+    engine recorded a blocker in MAIN's copy; both appended after B009 and the merge-back
+    conflicted, so a green task 'did not land'. The union rule merges both."""
+    path = _blockers_baseline(project)
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=_NotingAgent({"src/a.txt": "hello\n"}, blockers=["upstream flake noted"]))
+    assert outcomes[0].status == "done", outcomes[0].detail
+    text = path.read_text()
+    assert "- B002–B007 verified" in text          # the agent's own edit survived
+    assert "B010 — upstream flake noted" in text   # the engine's record survived
+    assert "<<<<<<<" not in text
+
+
+def test_engine_bookkeeping_stays_out_of_the_task_commit(project):
+    """Worktree mode: the engine records blockers in main (#305). The task's own commit
+    carries the task's work and its tick, never the engine's blocker record."""
+    _blockers_baseline(project)
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({"src/a.txt": "hello\n"}, blockers=["upstream flake noted"]))
+    assert outcomes[0].status == "done", outcomes[0].detail
+    sha = outcomes[0].commit_sha
+    files = subprocess.check_output(
+        ["git", "show", "--name-only", "--format=", sha], cwd=project, text=True).split()
+    assert "src/a.txt" in files
+    assert _BLOCKERS_REL not in files
+
+
+def test_the_blockers_commit_says_what_it_records(project):
+    """It was 'dkify: record 001-x/T001 done' — a blocker line, titled as the task landing."""
+    _blockers_baseline(project)
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({"src/a.txt": "hello\n"}, blockers=["upstream flake noted"]))
+    subjects = subprocess.check_output(
+        ["git", "log", "--format=%s", "-n", "5"], cwd=project, text=True).splitlines()
+    assert "dkify: record blockers for 001-x/T001" in subjects
+    assert not any(s.startswith("dkify: record 001-x/T001") for s in subjects)
+
+
+def _deferred_with_commit(project) -> tuple[str, str]:
+    """A deferred task with a real diff: committed on its branch, worktree retained."""
+    _gates_committed(project, "true")
+    parent_id, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({"src/a.txt": "partial\n"}, outcome="deferred",
+                         blockers=["B011 external gate"]))
+    assert outcomes[0].status == "deferred"
+    assert outcomes[0].commit_sha
+    return parent_id, outcomes[0].commit_sha
+
+
+def test_recover_adopt_commit_accepts_a_task_id(project):
+    """The recover table lists task ids, so a user passes one: resolve it to that task's
+    commit rather than handing `T001` to `git cherry-pick`."""
+    parent_id, sha = _deferred_with_commit(project)
+    assert not (project / "src/a.txt").exists()
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T001"])
+    assert result.exit_code == 0, result.output
+    assert (project / "src/a.txt").read_text() == "partial\n"
+    assert sha[:8] in result.output
+
+
+def test_recover_adopt_commit_still_accepts_a_sha(project):
+    parent_id, sha = _deferred_with_commit(project)
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", sha])
+    assert result.exit_code == 0, result.output
+    assert (project / "src/a.txt").read_text() == "partial\n"
+
+
+def test_recover_adopt_commit_bad_value_is_a_clear_error(project):
+    parent_id, _sha = _deferred_with_commit(project)
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T999"])
+    assert result.exit_code == 1
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "pass a task id from the table or a commit sha" in " ".join(result.output.split())

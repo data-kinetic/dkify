@@ -385,6 +385,57 @@ def ensure_gitignore(project_root: Path) -> list[str]:
     return added
 
 
+#: Merge rules the scaffold appends to `.gitattributes` (see `ensure_gitattributes`).
+#:
+#: `blockers.md` is an append-only log, and two writers append to it concurrently: a task's
+#: agent in its worktree, and the engine in the main tree (#305). Both append after the
+#: same last line, so a plain three-way merge conflicts on every such pair — DK-OS-v3 had a
+#: green task reported as "did not land" over exactly that. Git's built-in `union` driver
+#: keeps both sides' lines, on a merge and on a rebase alike, which is what a log wants.
+GITATTRIBUTES_ENTRIES: list[str] = [
+    "\n# DK - append-only pipeline logs: keep both sides' lines on merge",
+    ".dk/specs/*/memory/blockers.md merge=union",
+]
+
+
+def ensure_gitattributes(project_root: Path) -> list[str]:
+    """Append any missing `GITATTRIBUTES_ENTRIES` to `.gitattributes`. Returns what it added.
+
+    The `ensure_gitignore` contract: idempotent, append-only, never reorders or removes a
+    line. Keyed on the PATTERN (the first token), not the whole line — attributes on a later
+    line win, so if the user already says something about this pattern (`-merge`, a custom
+    driver), appending ours would silently override theirs. Their line stands.
+    """
+    path = project_root / ".gitattributes"
+    existing = path.read_text() if path.exists() else ""
+    patterns = {line.split()[0] for line in existing.splitlines()
+                if line.strip() and not line.lstrip().startswith("#")}
+
+    out: list[str] = []
+    pending: list[str] = []
+    added: list[str] = []
+    for entry in GITATTRIBUTES_ENTRIES:
+        stripped = entry.strip()
+        if not stripped or stripped.startswith("#"):
+            pending.append(entry)
+            continue
+        if stripped.split()[0] in patterns:
+            continue
+        out.extend(pending)
+        pending.clear()
+        out.append(entry)
+        added.append(stripped)
+
+    if not out:
+        return []
+    prefix = "\n" if existing and not existing.endswith("\n") else ""
+    if not existing:
+        out[0] = out[0].lstrip("\n")
+    with open(path, "a") as f:
+        f.write(prefix + "\n".join(out) + "\n")
+    return added
+
+
 def _read_template(templates_dir: Path, command_name: str) -> str:
     """Read a command template file."""
     template_path = templates_dir / "commands" / f"{command_name}.md"
@@ -1256,6 +1307,9 @@ def init_command(
     # databases out of a commit. Writing an ignore file into a non-git directory is inert;
     # withholding one from a git directory is a credential leak.
     ensure_gitignore(project_root)
+    # Merge rules ride with the ignore rules, for the same reason: a `--no-git` scaffold
+    # into an existing repository is exactly where the engine's worktrees merge back.
+    ensure_gitattributes(project_root)
 
     # Step 6c: the gate interpreter. LAST, deliberately: setup-runtime.sh installs the pack
     # runtimes and the vendored distributor written above, and `.dk/.venv/` must already be
