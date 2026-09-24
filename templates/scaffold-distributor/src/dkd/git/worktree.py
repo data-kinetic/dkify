@@ -61,7 +61,8 @@ def remove_worktree(repo_root: Path, wt: Worktree, *, force: bool = False) -> No
 def merge_back(
     repo_root: Path, wt: Worktree, *, allow_ff_only: bool = True
 ) -> str:
-    """Fast-forward-merge wt.branch into wt.parent_branch. Returns parent SHA after merge."""
+    """Merge wt.branch into wt.parent_branch: fast-forward when possible, else a clean
+    true merge (a conflicting one is aborted and raises). Returns parent SHA after merge."""
     # Switch parent repo to the parent branch first.
     _run(["git", "checkout", wt.parent_branch], cwd=repo_root)
     args = ["git", "merge"]
@@ -69,6 +70,18 @@ def merge_back(
         args.append("--ff-only")
     args.append(wt.branch)
     proc = _run(args, cwd=repo_root)
+    if proc.returncode != 0 and allow_ff_only:
+        # The parent moved since the worktree branched — another task merged, or the
+        # pipeline committed bookkeeping (blockers.md) in main. A clean true merge is
+        # still safe; a conflicting one is aborted and reported exactly as before.
+        identity, trailer = _attribution(repo_root)
+        m = re.fullmatch(r"\s*(?P<name>.*?)\s*<(?P<email>[^>]*)>\s*", identity)
+        name, email = (m.group("name"), m.group("email")) if m else (identity, "")
+        proc = _run(["git", "-c", f"user.name={name}", "-c", f"user.email={email}",
+                     "merge", "--no-ff", "--no-verify",
+                     "-m", f"dkd: merge {wt.branch}\n\n{trailer}", wt.branch], cwd=repo_root)
+        if proc.returncode != 0:
+            _run(["git", "merge", "--abort"], cwd=repo_root)
     if proc.returncode != 0:
         raise RuntimeError(f"merge_back failed: {proc.stderr.strip()}")
     sha_proc = _run(["git", "rev-parse", "HEAD"], cwd=repo_root)

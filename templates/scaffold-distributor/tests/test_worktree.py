@@ -114,3 +114,22 @@ def test_preserve_rejected_with_nothing_to_commit_still_moves_validly(tmp_path: 
     target = preserve_rejected(repo, wt, "rid-006")
     assert subprocess.run(["git", "-C", str(target), "status"],
                           capture_output=True).returncode == 0
+
+
+def test_merge_back_merges_when_the_parent_moved_without_conflict(tmp_path: Path) -> None:
+    """The pipeline commits bookkeeping (blockers.md) in main while a worktree task runs;
+    a clean divergence must still merge rather than read as a conflict."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-007")
+    (wt.path / "task.txt").write_text("task\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=wt.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "task"], cwd=wt.path, check=True)
+    (repo / "blockers.md").write_text("- B001\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "bookkeeping"], cwd=repo, check=True)
+    merge_back(repo, wt)
+    assert (repo / "task.txt").exists() and (repo / "blockers.md").exists()
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=repo,
+                            capture_output=True, text=True, check=True).stdout
+    assert status.strip() == "" or all(".dk/" in line for line in status.splitlines())
+    remove_worktree(repo, wt, force=True)

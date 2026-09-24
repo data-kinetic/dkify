@@ -131,6 +131,25 @@ def record_retained(main_root: Path, run_id: str, *, worktree: Path, branch: str
         sys.stderr.write(f"dkd: could not record the preserved worktree for {run_id}: {exc}\n")
 
 
+def clear_retained(main_root: Path, run_id: str) -> None:
+    """The worktree was merged and removed: drop the stamped path so `dkify implement
+    recover` does not list a worktree that no longer exists. Best-effort."""
+    try:
+        from dkify.ledger import Ledger
+        from dkify.store.runs import upsert_payload
+
+        record = Ledger(main_root).load(run_id)
+        if record is None or not record.get("worktree"):
+            return
+        record["worktree"] = None
+        if isinstance(record.get("result"), dict):
+            record["result"].pop("recovery", None)
+        upsert_payload(main_root, record, source="dkd-merged")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not clear the worktree on {run_id}: {exc}\n")
+
+
 def execute_task(
     *,
     task: Task,

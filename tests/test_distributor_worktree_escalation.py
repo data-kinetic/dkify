@@ -412,3 +412,82 @@ def test_a_rejected_parallel_task_is_preserved_as_a_valid_recoverable_worktree(
                                              "T001:tests/test_packaging.py"])
     assert out.exit_code == 0, out.output
     assert (tmp_path / "tests/test_packaging.py").read_text() == "def test_wheel(): ...\n"
+
+
+# --- Fix round 1 ----------------------------------------------------------------------------
+
+
+def _wave(tmp_path, monkeypatch, *, approve):
+    from dkd.agent.loop import LoopResult
+    from dkd.agent.scheduler import Wave
+    from dkd.budget import Budget
+    from dkd.cli import _run_wave_parallel
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    cfg = replace(cfg, escalation_chain={})
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+
+    def loop(**kwargs):
+        root = kwargs["tool_ctx"].repo_root
+        (root / "tests").mkdir(exist_ok=True)
+        (root / "tests/test_packaging.py").write_text("def test_wheel(): ...\n")
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review",
+                        lambda *a, **k: _verdict(True) if approve else _verdict(False, [BLOCKER]))
+    (res,) = _run_wave_parallel(
+        Wave(phase_label="P", tasks=(task,), parallel=True), repo_root=tmp_path, config=cfg,
+        feature=FEATURE, runs_dir=tmp_path / ".dk/telemetry/runs",
+        principles=tmp_path / ".dk/memory/principles.md", allow_self_review=False,
+        no_commit=False, budget=Budget(None, {}))
+    return res
+
+
+def test_a_parallel_rejection_leaves_main_clean_and_the_next_wave_sees_the_blocker(
+        tmp_path, monkeypatch):
+    from dkd.git.worktree import create_worktree
+
+    res = _wave(tmp_path, monkeypatch, approve=False)
+    assert res.outcome == "reviewer_rejected"
+    assert _git(tmp_path, "status", "--porcelain") == ""
+    nxt = create_worktree(tmp_path, run_id="next-wave")
+    assert BLOCKER in (nxt.path / ".dk/specs" / FEATURE / "memory/blockers.md").read_text()
+
+
+def test_concurrent_blocker_records_get_unique_ids(tmp_path):
+    import threading
+
+    from dkify.pipeline.implement import record_blockers
+
+    _project(tmp_path)
+    start = threading.Barrier(16)
+
+    def one(i):
+        start.wait()
+        record_blockers(tmp_path, FEATURE, [f"note number {i}"])
+
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    text = (tmp_path / ".dk/specs" / FEATURE / "memory/blockers.md").read_text()
+    ids = re.findall(r"^- (B\d+) —", text, re.M)
+    assert len(ids) == 16
+    assert len(set(ids)) == 16
+
+
+def test_a_successful_parallel_task_does_not_leave_a_stale_worktree_on_its_record(
+        tmp_path, monkeypatch):
+    from dkify.ledger import Ledger
+
+    res = _wave(tmp_path, monkeypatch, approve=True)
+    assert res.outcome == "done", res.run.error
+    record = Ledger(tmp_path).load(res.run_id)
+    assert record is not None
+    assert not record.get("worktree")
+    assert not (record.get("result") or {}).get("recovery")

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -227,7 +228,20 @@ _DOCS_RE = re.compile(r"\[docs\]")
 _BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")
 
 
+#: Serialises every write to pipeline bookkeeping in one process. Parallel dkd tasks all
+#: append to the MAIN tree's blockers.md; unserialised, two threads read the same "next
+#: number" and wrote duplicate `B###` ids. dkd's merge-back lock IS this lock, so a
+#: blockers commit and a blockers append never interleave either. Re-entrant.
+BOOKKEEPING_LOCK = threading.RLock()
+
+
 def record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
+    """See `_record_blockers`; serialised under `BOOKKEEPING_LOCK`."""
+    with BOOKKEEPING_LOCK:
+        return _record_blockers(project_root, feature, blockers)
+
+
+def _record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
     """Persist blockers to `memory/blockers.md`, idempotent by identifier. Returns added.
 
     G2. The agent's notes are the only copy of a blocker (T006 wrote "recorded as B001"

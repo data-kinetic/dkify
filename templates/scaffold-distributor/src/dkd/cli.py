@@ -489,7 +489,40 @@ def cmd_run(
         raise typer.Exit(1)
 
 
-_MERGE_LOCK = threading.Lock()
+try:
+    # THE engine's bookkeeping lock, so a merge-back or a blockers commit here and a
+    # blockers append in another task's thread (`record_blockers`) never interleave.
+    from dkify.pipeline.implement import BOOKKEEPING_LOCK as _MERGE_LOCK
+except ImportError:  # dkd without dkify: nothing appends bookkeeping in-process
+    _MERGE_LOCK = threading.RLock()
+
+
+def _commit_bookkeeping(repo_root: Path, feature: str, task_id: str, run_id: str) -> None:
+    """Commit the MAIN tree's blockers.md, alone (`--only` + pathspec), if it changed.
+
+    A parallel task's rejection appends its blocker to main (never its worktree). Left
+    uncommitted, the next `dkd run` refused the dirty tree and later waves — which branch
+    from the committed tip — never saw the blocker. Call under `_MERGE_LOCK`.
+    """
+    try:
+        from dkify import attribution
+        from dkify.pipeline import gitops
+    except ImportError:
+        return
+    memory = f".dk/specs/{feature}/memory/blockers.md"
+    if not (repo_root / memory).exists():
+        return
+    try:
+        gitops.commit(
+            repo_root,
+            f"dkd: record {feature}/{task_id} blockers\n\nRun-Id: {run_id}\n\n"
+            + attribution.trailer(repo_root),
+            author=attribution.identity(repo_root),
+            paths=[memory],
+        )
+    except gitops.GitError as exc:
+        err_console.print(f"[yellow]warn:[/yellow] could not commit {memory}: "
+                          f"{_escape_markup(str(exc))}")
 
 
 def _walk_feature(
@@ -675,12 +708,18 @@ def _run_wave_parallel(
             res = esc.final
             if esc.exhausted and esc.stopped_reason:
                 console.print(f"    {task.task_id} {_escape_markup(esc.stopped_reason)}")
+            with _MERGE_LOCK:
+                # Blockers first, whatever the outcome, so main is clean and the next
+                # wave branches from a tip that has them.
+                _commit_bookkeeping(repo_root, feature, task.task_id, res.run_id)
             if res.outcome == "done" and res.commit_sha:
                 # Serialize merges so commits land in completion order.
                 with _MERGE_LOCK:
                     try:
                         merge_back(repo_root, wt)
                         remove_worktree(repo_root, wt, force=True)
+                        from dkd.agent.executor import clear_retained
+                        clear_retained(repo_root, res.run_id)
                     except RuntimeError:
                         # Conflict on merge — preserve worktree for forensics.
                         _preserve(wt, res.run_id)
