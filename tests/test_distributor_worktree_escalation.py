@@ -971,3 +971,39 @@ def test_a_dirty_tasks_md_is_not_ticked_but_blockers_still_commit(tmp_path, monk
     assert "- [x]" not in _git(tmp_path, "show", f"HEAD:.dk/specs/{FEATURE}/tasks.md")
     assert BLOCKER in _git(tmp_path, "show", f"HEAD:.dk/specs/{FEATURE}/memory/blockers.md")
     assert _git(tmp_path, "status", "--porcelain").strip() == f"M .dk/specs/{FEATURE}/tasks.md"
+
+
+def test_an_in_place_rejection_commits_its_blockers_so_the_next_walk_can_start(
+        tmp_path, monkeypatch):
+    """`dkd run --task` and the sequential waves of a walk run in place. Their rejection
+    blockers were appended to main's blockers.md and never committed, so the next walk
+    refused with "working tree has uncommitted changes" (reported by DK-OS-v3)."""
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.cli import _run_one_inplace
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    cfg = replace(cfg, escalation_chain={})
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+
+    def loop(**kwargs):
+        root = kwargs["tool_ctx"].repo_root
+        (root / "tests").mkdir(exist_ok=True)
+        (root / "tests/test_packaging.py").write_text("def test_wheel(): ...\n")
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", lambda *a, **k: _verdict(False, [BLOCKER]))
+    res = _run_one_inplace(
+        task, repo_root=tmp_path, config=cfg, feature=FEATURE,
+        runs_dir=tmp_path / ".dk/telemetry/runs",
+        principles=tmp_path / ".dk/memory/principles.md", allow_self_review=False,
+        no_commit=False, budget=Budget(None, {}))
+    assert res.outcome == "reviewer_rejected"
+    # The rejected attempt's own work stays in the tree for review ("work preserved");
+    # the pipeline's bookkeeping must not be left behind with it.
+    assert "blockers.md" not in _git(tmp_path, "status", "--porcelain")
+    assert BLOCKER in _git(tmp_path, "show", f"HEAD:.dk/specs/{FEATURE}/memory/blockers.md")
