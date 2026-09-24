@@ -144,8 +144,18 @@ def dirty_tracked_snapshot(root: Path) -> dict[str, tuple[str, str]]:
     return {rel: _tracked_state(root, rel) for rel in paths if rel}
 
 
-def dirty_tracked_conflicts(root: Path, snapshot: dict[str, tuple[str, str]]) -> list[str]:
-    return sorted(rel for rel, state in snapshot.items() if _tracked_state(root, rel) != state)
+def dirty_tracked_conflicts(
+    root: Path, snapshot: dict[str, tuple[str, str]],
+    *, ignore: Callable[[str], bool] | None = None,
+) -> list[str]:
+    """Pre-existing dirty tracked paths that changed since `snapshot`.
+
+    `ignore` drops paths that are not user work — the engine passes `is_pipeline_path`,
+    because a retry reverting the pipeline's own blockers.md append is not a conflict
+    with anything the user wrote (DK-OS-v3).
+    """
+    return sorted(rel for rel, state in snapshot.items()
+                  if not (ignore and ignore(rel)) and _tracked_state(root, rel) != state)
 
 
 def untracked_files(root: Path) -> set[str]:
@@ -161,6 +171,49 @@ def untracked_files(root: Path) -> set[str]:
     """
     out = _git(root, "ls-files", "--others", "--exclude-standard", check=False).stdout
     return {line.strip() for line in out.splitlines() if line.strip()}
+
+
+#: Above this size a file is fingerprinted by `(size, mtime_ns)` rather than hashed: the
+#: pre-existing untracked set can hold a multi-GB corpus (#55), and every task start
+#: would otherwise read all of it.
+CONTENT_HASH_MAX_BYTES = 8 * 1_048_576
+
+
+def content_fingerprint(path: Path) -> str | None:
+    """An opaque fingerprint of one file's content; None when absent. Never logs content.
+
+    sha256 of the bytes (or of the link target for a symlink); files over
+    `CONTENT_HASH_MAX_BYTES` fall back to size + mtime, which any real edit changes.
+    """
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return None
+    if path.is_symlink():
+        return "link:" + hashlib.sha256(os.fsencode(os.readlink(path))).hexdigest()
+    if not path.is_file():
+        return "non-file"
+    if st.st_size > CONTENT_HASH_MAX_BYTES:
+        return f"stat:{st.st_size}:{st.st_mtime_ns}"
+    with path.open("rb") as stream:
+        return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def content_fingerprints(root: Path, paths) -> dict[str, str | None]:
+    """`content_fingerprint` for each project-relative path."""
+    return {rel: content_fingerprint(Path(root) / rel) for rel in paths}
+
+
+def content_changed(root: Path, before: dict[str, str | None]) -> list[str]:
+    """Paths from a `content_fingerprints` snapshot whose content differs now.
+
+    The half of change detection git's diff cannot see: a file that was ALREADY untracked
+    when the snapshot was taken is excluded from `changed_files` minus the pre-existing
+    set, so an edit to it was invisible — the escalated retry that fixed the previous
+    attempt's untracked test was rejected as "no changes" (DK-OS-v3).
+    """
+    return sorted(rel for rel, fp in before.items()
+                  if content_fingerprint(Path(root) / rel) != fp)
 
 
 @dataclass(frozen=True)

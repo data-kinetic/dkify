@@ -38,6 +38,11 @@ from dkify.pipeline import gitops
 #: a prior pipeline phase wrote and did not commit (specs, graph, memory, plans, bugs); a
 #: blanket `git clean -fd` deleted them in the feature-002 rollout (SEV-1). `rollback_scoped`
 #: keeps anything under these prefixes.
+#:
+#: THE one definition of "pipeline-owned" — `is_pipeline_path` below is its predicate, and
+#: every consumer asks it: the empty-done check (G3), the deferred-work commit (G1), the
+#: pre-existing-work conflict check, dkd's between-attempt reset and its preservation
+#: commit. It covers `.dk/specs/*/memory/blockers.md`, `.dk/telemetry/` and `.dk/runs/`.
 PIPELINE_PATHS = {
     ".dk/runs/",
     ".dk/telemetry/",
@@ -420,11 +425,30 @@ def implement_task(
         pre_sha = pre_state.get("pre_sha")
         pre_untracked = set(pre_state.get("pre_untracked") or [])
         pre_tracked = {k: tuple(v) for k, v in (pre_state.get("pre_tracked") or {}).items()}
+        pre_content = dict(pre_state.get("pre_content") or {})
     else:
         pre_sha = gitops.head_sha(root)
         pre_untracked = gitops.untracked_files(root)
         pre_tracked = gitops.dirty_tracked_snapshot(root)
+        pre_content = gitops.content_fingerprints(
+            root, (rel for rel in pre_untracked if not is_pipeline_path(rel)))
     excluded = pre_untracked | set(pre_tracked)
+    # Pipeline bookkeeping (blockers.md) goes to the MAIN tree, never the task worktree:
+    # written into the worktree it was reverted as noise by the next attempt and then
+    # tripped the pre-existing-work conflict check (DK-OS-v3).
+    bookkeeping_root = Path(gate_root) if gate_root is not None else root
+
+    def task_changes() -> list[str]:
+        """What this task changed: git's view minus the pre-existing sets, PLUS any
+        pre-existing untracked file whose CONTENT changed. Content-based, because git's
+        diff cannot see an edit to a file that was already untracked at the start — the
+        escalated retry that fixed the previous attempt's untracked test was rejected as
+        "no changes outside pipeline files ([])". A pre-existing file that disappeared is
+        not listed: an untracked deletion has nothing to commit."""
+        edited = [rel for rel in gitops.content_changed(root, pre_content)
+                  if (root / rel).exists()]
+        base = [r for r in gitops.changed_files(root, pre_sha) if r not in excluded]
+        return sorted(set(base) | set(edited))
     limits = rollback_limits(root)
     keep_paths = PIPELINE_PATHS | limits["protected_paths"]
 
@@ -534,7 +558,9 @@ def implement_task(
     run.feature = feature
 
     def conflict_outcome(extra: list[str] | None = None) -> TaskOutcome | None:
-        conflicts = sorted(set(gitops.dirty_tracked_conflicts(root, pre_tracked)) | set(extra or []))
+        # Pipeline-owned paths are not user work, so a change to one is never a conflict.
+        conflicts = sorted(set(gitops.dirty_tracked_conflicts(
+            root, pre_tracked, ignore=is_pipeline_path)) | set(extra or []))
         if not conflicts:
             return None
         run.outcome = "failed"
@@ -545,12 +571,11 @@ def implement_task(
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
 
     task_path = f".dk/specs/{feature}/tasks.md"
-    blocker_path = f".dk/specs/{feature}/memory/blockers.md"
+    # blockers.md is not guarded here: its append is idempotent and lands in
+    # `bookkeeping_root`, so a dirty copy in this tree is never written over.
     pipeline_writes = []
     if run.outcome in ("done", "blocked", "deferred", "gate_unavailable", "reviewer_unavailable"):
         pipeline_writes.append(task_path)
-    if getattr(run, "blockers", None):
-        pipeline_writes.append(blocker_path)
     conflict = conflict_outcome([path for path in pipeline_writes if path in pre_tracked])
     if conflict:
         return conflict
@@ -562,7 +587,7 @@ def implement_task(
     # `blockers.md` lives under a PIPELINE_PATHS prefix, so no scoped rollback erases it.
     reported_blockers = list(getattr(run, "blockers", []) or [])
     if reported_blockers:
-        record_blockers(root, feature, reported_blockers)
+        record_blockers(bookkeeping_root, feature, reported_blockers)
 
     if run.outcome in ("gate_unavailable", "reviewer_unavailable"):
         mark_pending(root, feature, task_id)
@@ -586,7 +611,7 @@ def implement_task(
         # Gates are meaningless against an open external blocker, and a tick would tell
         # the ledger the whole task landed. The commit carries the run id so the deferred
         # record and the preserved work stay linked. No real diff → no commit (FR-002).
-        real = real_diff(root, pre_sha, excluded)
+        real = [rel for rel in task_changes() if not is_pipeline_path(rel)]
         sha = None
         if real:
             subject = (description or f"complete {task_id}")
@@ -635,7 +660,7 @@ def implement_task(
     intent = task_intent(description or "")
     # #55 defect 2: `touched` must exclude files that were already untracked before the
     # run, or a single stray file in the tree makes `real` non-empty and G3 can never fire.
-    touched = [r for r in gitops.changed_files(root, pre_sha) if r not in excluded]
+    touched = task_changes()
     real = [rel for rel in touched if not is_pipeline_path(rel)]
     declared = declared_paths(description or "") if not is_docs else []
     missing = [p for p in declared if not _declared_satisfied(p, touched)] if intent == "change" else []
@@ -728,10 +753,7 @@ def implement_task(
             mark_pending(root, feature, task_id)
             if reviewed.status == "reviewer_rejected":
                 blockers = (reviewed.verdict or {}).get("blockers") or [reviewed.detail]
-                conflict = conflict_outcome([blocker_path] if blocker_path in pre_tracked else [])
-                if conflict:
-                    return conflict
-                record_blockers(root, feature, blockers)
+                record_blockers(bookkeeping_root, feature, blockers)
                 run.blockers.extend(blockers)
                 run.error += "; rejected work retained for `dkify implement recover`"
             ledger.save(run, export=finalize_export)
@@ -755,7 +777,7 @@ def implement_task(
                 root,
                 f"{task_id}: {subject}\n\nRun-Id: {run.run_id}\n",
                 author=attribution.identity(root),
-                paths=[r for r in gitops.changed_files(root, pre_sha) if r not in excluded],
+                paths=task_changes(),
             )
         except gitops.GitError as exc:
             # #57.5: the ORDER was mark_done → commit → ledger.save, so a GitError from
@@ -771,9 +793,7 @@ def implement_task(
             return TaskOutcome(task_id, run.run_id, "failed", detail=run.error)
     run.commit_sha = sha
     # `tasks.md` now legitimately appears in files_touched (its tick is in this commit).
-    run.files_touched = [
-        r for r in gitops.changed_files(root, pre_sha) if r not in excluded
-    ] or run.files_touched
+    run.files_touched = task_changes() or run.files_touched
     ledger.save(run, export=finalize_export)
 
     return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)
@@ -946,13 +966,11 @@ def implement_feature(
                         child = worker_ledger.load(child_row["run_id"])
                         if child and child.get("parent_run_id") == outcome.run_id:
                             upsert_payload(root, child, source="implement-worktree-child")
-                    # Memory crosses the isolation boundary only after the harness has
-                    # classified the verdict. Rejected/no-result workers cannot dirty
-                    # the target branch merely by writing during their attempt.
-                    worker_blockers = list(worker.get("blockers") or [])
-                    if worker_blockers and outcome.status != "done":
-                        record_blockers(root, feature, worker_blockers)
-                        memory_path = f".dk/specs/{feature}/memory/blockers.md"
+                    # `implement_task` (gate_root=root) wrote the worker's blockers to
+                    # THIS tree's blockers.md, never the worktree's; the harness commits
+                    # them here. Recording them again would duplicate every id-less note.
+                    memory_path = f".dk/specs/{feature}/memory/blockers.md"
+                    if worker.get("blockers") and (root / memory_path).exists():
                         gitops.commit(
                             root,
                             f"dkify: record {feature}/{task_id} {outcome.status}\n\n"

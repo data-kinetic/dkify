@@ -1,0 +1,204 @@
+"""DK-OS-v3 live run (dkify 6dba4e1): escalation in a worktree threw correct work away.
+
+Five defects, one incident. Real git (worktrees, reset, preserve); the tool loop and the
+judge are scripted, so no test here reaches a network. [NOLOG]
+"""
+import json
+import re
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+SRC = Path(__file__).resolve().parents[1] / "templates/scaffold-distributor/src"
+sys.path.insert(0, str(SRC))
+
+pytest.importorskip(
+    "openai",
+    reason='requires `pip install -e "templates/scaffold-distributor[dev]"`',
+)
+
+from dkd.config import DistributorConfig  # noqa: E402
+from dkd.tasks import parse_tasks_md  # noqa: E402
+
+FEATURE = "001-x"
+ROW = "- [ ] T001 Add the packaging test `tests/test_packaging.py` (FR-002)"
+NIT_RULE = ("When every gate is green, inability to verify something from the diff alone "
+            "is a nit, not a blocker; block only on concrete defects you can point to.")
+
+
+def _git(root, *args):
+    out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def _project(tmp_path, *, gate_command="true"):
+    from dkify.pipeline.refinement import certify_refinement
+
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.name", "Test")
+    _git(tmp_path, "config", "user.email", "test@example.com")
+    d = tmp_path / ".dk/specs" / FEATURE
+    (d / "memory").mkdir(parents=True)
+    (tmp_path / ".gitignore").write_text(".dk/runs/\n.dk/telemetry/\n.dk/dkify.sqlite*\n")
+    (tmp_path / ".dk/config.yaml").write_text("name: test\nai: []\n")
+    (tmp_path / ".dk/gates.yaml").write_text(yaml.safe_dump(
+        {"gates": [{"name": "unit", "command": gate_command, "must_exit": 0, "timeout_s": 30}]}))
+    (d / "spec.md").write_text(
+        "# Spec\n## Clarifications\nAccepted.\n## Requirements\n"
+        "- FR-001: The package builds.\n- FR-002: A packaging test proves the wheel imports.\n")
+    (d / "plan.md").write_text("# Plan\nAdd a packaging test.\n")
+    (d / "tasks.md").write_text(ROW + "\n")
+    (d / "memory/blockers.md").write_text("# Blockers\n")
+    certify_refinement(tmp_path, FEATURE, adopted=True)
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "base")
+    cfg = DistributorConfig.load(SRC.parents[1] / "scaffold/distributor.yaml")
+    task = parse_tasks_md((d / "tasks.md").read_text(), feature=FEATURE)[0]
+    return cfg, task
+
+
+def _two_step_chain(cfg, task, root):
+    from dkd.router import resolve_for_project, resolve_reviewer
+
+    first = resolve_for_project(task, cfg, root)
+    reviewer = cfg.registry.get(resolve_reviewer(task, first, cfg).alias)
+    second = next(
+        a for a in cfg.registry.aliases()
+        if a != first.alias
+        and not cfg.registry.get(a).is_reviewer_eligible
+        and cfg.registry.get(a).family != reviewer.family
+    )
+    return replace(cfg, escalation_chain={task.kind: (first.alias, second)}), first.alias, second
+
+
+def _result_path(kwargs):
+    return Path(re.search(r"write (.+?/result.json) as JSON", kwargs["user_prompt"])[1])
+
+
+def _done(kwargs):
+    _result_path(kwargs).write_text(json.dumps({
+        "schema": "dk.result.v1", "ok": True, "outcome": "done",
+        "summary": "packaging test added", "blockers": []}))
+
+
+def _verdict(approved, blockers=()):
+    from dkd.telemetry.schema import ReviewerVerdict
+
+    return ReviewerVerdict(model="review", score=5 if approved else 2, approved=approved,
+                           blockers=list(blockers), nits=[])
+
+
+BLOCKER = "test_packaging asserts on the sdist, not the wheel"
+
+
+def _run_escalation_in_worktree(tmp_path, monkeypatch, *, second_attempt=None):
+    """Attempt 1 writes an untracked test and is rejected; attempt 2 fixes it."""
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.escalation import run_with_escalation
+    from dkd.git.worktree import create_worktree
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    main = tmp_path
+    cfg, task = _project(main)
+    cfg, first, second = _two_step_chain(cfg, task, main)
+    wt = create_worktree(main, run_id="wt-T001")
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+    seen = []
+
+    def loop(**kwargs):
+        root = kwargs["tool_ctx"].repo_root
+        target = root / "tests/test_packaging.py"
+        seen.append({
+            "alias": kwargs["model"].alias,
+            "prompt": kwargs["user_prompt"],
+            "preexisting": target.exists(),
+            "status": _git(root, "status", "--porcelain", "--untracked-files=all"),
+        })
+        kwargs["recorder"].event("tool_call", name="write_file", path="tests/test_packaging.py")
+        target.parent.mkdir(exist_ok=True)
+        if len(seen) == 1:
+            target.write_text("def test_sdist():\n    assert 'sdist'\n")
+        else:
+            if second_attempt is not None:
+                second_attempt(root)
+            target.write_text("def test_wheel():\n    assert 'wheel'\n")
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    verdicts = iter([_verdict(False, [BLOCKER]), _verdict(True)])
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", lambda *a, **k: next(verdicts))
+    esc = run_with_escalation(task=task, config=cfg, repo_root=wt.path,
+                              runs_dir=main / ".dk/telemetry/runs", feature=FEATURE,
+                              budget=Budget(None, {}), gate_root=main)
+    return esc, seen, wt, (first, second)
+
+
+# --- (1) the retry starts clean, sees what went wrong, and its edits count -----------------
+
+
+def test_an_edit_to_a_file_already_untracked_at_start_counts_as_a_change(tmp_path):
+    """(1b) defence in depth: the change detector compares contents, not git's diff."""
+    from dkify.ledger import Run, utc_now
+    from dkify.pipeline.implement import implement_task
+    from dkify.pipeline.reviewer import ReviewConfig
+    from dkify.runtime.invoke import Completed
+    from dkify.runtime.result import Result
+
+    _project(tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_packaging.py").write_text("def test_sdist(): ...\n")
+
+    def invoke(agent, command, **kwargs):
+        (tmp_path / "tests/test_packaging.py").write_text("def test_wheel(): ...\n")
+        run = Run(run_id=kwargs.get("run_id") or "r-1b", command=command, agent=agent,
+                  started_at=utc_now(), outcome="done")
+        return Completed(run=run, result=Result(run_id=run.run_id, command=command, ok=True,
+                                                outcome="done"), argv=[])
+
+    outcome = implement_task(tmp_path, agent="dkd", feature=FEATURE, task_id="T001",
+                             invoke=invoke, review_config=ReviewConfig(enabled=False))
+    assert outcome.status == "done", outcome.detail
+    assert "no changes outside pipeline files" not in outcome.detail
+
+
+# --- (2) pipeline bookkeeping never lands in the task worktree -----------------------------
+
+
+def test_pipeline_owned_paths_are_excluded_from_the_conflict_check(tmp_path):
+    from dkify.ledger import Run, utc_now
+    from dkify.pipeline.implement import implement_task
+    from dkify.pipeline.reviewer import ReviewConfig
+    from dkify.runtime.invoke import Completed
+    from dkify.runtime.result import Result
+
+    _project(tmp_path)
+    blockers = tmp_path / ".dk/specs" / FEATURE / "memory/blockers.md"
+    blockers.write_text("# Blockers\n- B001 — from an earlier rejected attempt\n")
+
+    def invoke(agent, command, **kwargs):
+        blockers.write_text("# Blockers\n")  # the agent "tidies" the bookkeeping
+        (tmp_path / "tests").mkdir(exist_ok=True)
+        (tmp_path / "tests/test_packaging.py").write_text("def test_wheel(): ...\n")
+        run = Run(run_id=kwargs.get("run_id") or "r-2", command=command, agent=agent,
+                  started_at=utc_now(), outcome="done")
+        return Completed(run=run, result=Result(run_id=run.run_id, command=command, ok=True,
+                                                outcome="done"), argv=[])
+
+    outcome = implement_task(tmp_path, agent="dkd", feature=FEATURE, task_id="T001",
+                             invoke=invoke, review_config=ReviewConfig(enabled=False))
+    assert outcome.status == "done", outcome.detail
+
+
+# --- (3) the judge sees the gates and the acceptance criteria ------------------------------
+
+
+# --- (4) + (5) a preserved worktree is a working checkout; telemetry is in main ----------
