@@ -49,13 +49,26 @@ def test_issue_stores_common_secure_file_and_returns_only_nonsecret_evidence(sto
     assert broker.token(GRANT, **BINDING) == SECRET
 
 
-@pytest.mark.parametrize("field,value", [
-    ("grantId", "bad"), ("repositoryId", str(uuid4())), ("schema", "wrong"),
-    ("permissions", {"metadata": "read", "contents": "write"}),
-    ("permissions", {"metadata": "read", "contents": "read", "administration": "write"}),
-    ("expiresAt", (datetime.now(UTC) + timedelta(days=1)).isoformat()),
-    ("expiresAt", "2026-01-01T00:00:00"), ("expiresAt", "not a date"), ("token", ""),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("grantId", "bad"), ("repositoryId", str(uuid4())), ("schema", "wrong"),
+        ("permissions", {"metadata": "read", "contents": "write"}),
+        ("permissions", {"metadata": "read", "contents": "read", "administration": "write"}),
+        ("expiresAt", (datetime.now(UTC) + timedelta(days=1)).isoformat()),
+        ("expiresAt", "2026-01-01T00:00:00"), ("expiresAt", "not a date"), ("token", ""),
+    ],
+    # Explicit ids: `repositoryId` and the first `expiresAt` case are generated at import
+    # time (uuid4() / datetime.now()), which pytest's default id-from-value would bake a
+    # fresh, different string into each xdist worker's collected test IDs — and a worker
+    # whose test IDs don't match the reference worker's is an immediate collection error
+    # ("Different tests were collected"), not a flaky test.
+    ids=[
+        "grantId-bad", "repositoryId-random", "schema-wrong",
+        "permissions-contents-write", "permissions-administration-write",
+        "expiresAt-future", "expiresAt-2026-01-01", "expiresAt-not-a-date", "token-empty",
+    ],
+)
 def test_issue_rejects_wider_or_wrong_grant_without_storing_it(store, monkeypatch, field, value):
     body = {**grant(), field: value}
     with pytest.raises(broker.BrokerError):
