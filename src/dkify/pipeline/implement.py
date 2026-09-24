@@ -133,6 +133,7 @@ class TaskOutcome:
     task_id: str
     run_id: str | None
     status: str          # done | gate_failed | gate_unavailable | failed | skipped | deferred
+                         # | dependency_unmet (#252: --keep-going did not launch it)
     commit_sha: str | None = None
     gates: list = field(default_factory=list)
     detail: str = ""
@@ -140,6 +141,9 @@ class TaskOutcome:
     #: stuck_loop, no_result, …). `status` stays "failed" for swarm/auto/conductor; an
     #: escalating caller (dkd) reads this to tell a model failure from a task failure.
     cause: str | None = None
+    #: For status "dependency_unmet" only: `(dependency, why)` for each dependency that
+    #: had not landed, the structured form of `detail` (#252).
+    waiting_on: list[tuple[str, str]] = field(default_factory=list)
 
 
 def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
@@ -337,6 +341,11 @@ HELD_OUTCOMES = frozenset({"deferred", "blocked"})
 #: Not in `LANDED_OUTCOMES`, so the task is pending again.
 DISCARDED = "discarded"
 
+#: A `--keep-going` batch did not launch the task because a declared dependency had not
+#: landed (#252). Not landed, so the next run that finds the dependency landed dispatches
+#: it; not held, so a plain resume does not skip it; not a failure, since nothing ran.
+DEPENDENCY_UNMET = "dependency_unmet"
+
 
 def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
     """Each task's LATEST `task` record outcome in the ledger — the one reading of task
@@ -397,6 +406,97 @@ def runnable_tasks(
         else:
             runnable.append(task)
     return runnable, landed
+
+
+def declared_dependencies(project_root: Path, feature: str) -> tuple[dict[str, list[str]], set[str]]:
+    """`(needs, ticked)`: each task's declared `[needs:]` ids and the ticked task ids.
+
+    Read with `graph.build.parse_tasks`, the parser `dkify graph build` and `graph why` use,
+    so a marker quoted in backticks is prose here too. Only DECLARED edges: phase order is
+    an inferred edge, and a failure must not hold back every later phase. An id that is not
+    a task in the feature is the graph's diagnostic (GRAPH-MISSING-DEP), not a dependency.
+    """
+    from dkify.graph.build import parse_tasks
+
+    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
+    if not path.is_file():
+        return {}, set()
+    nodes, edges, _diags = parse_tasks(path.read_text(encoding="utf-8"), feature=feature)
+    known = {str(n.attrs["task_id"]): n for n in nodes if n.type == "task"}
+    needs: dict[str, list[str]] = {}
+    for edge in edges:
+        if edge.type != "depends-on" or edge.source != "declared":
+            continue
+        frm, to = edge.frm.rsplit("/", 1)[-1], edge.to.rsplit("/", 1)[-1]
+        if to in known and to not in needs.get(frm, []):
+            needs.setdefault(frm, []).append(to)
+    return needs, {tid for tid, n in known.items() if n.attrs.get("done")}
+
+
+def _task_number(task_id: str) -> tuple[int, str]:
+    digits = task_id[1:]
+    return (int(digits) if digits.isdigit() else 0, task_id)
+
+
+def unmet_dependencies(
+    task_id: str, needs: dict[str, list[str]], not_landed: Callable[[str], str | None],
+) -> list[tuple[str, str]]:
+    """`(dependency, why)` for each of `task_id`'s declared dependencies, transitively,
+    that has not landed. `not_landed(dep)` returns None when `dep` landed, or the reason it
+    has not. Cycle-safe; sorted by task number.
+
+    The walk stops at a landed dependency: its work is on HEAD, so it satisfies what needs
+    it whatever its own dependencies look like now (a deferred T001 under a landed T002
+    does not hold back T003, which needs only T002)."""
+    seen: set[str] = {task_id}
+    stack = list(needs.get(task_id, ()))
+    unmet: list[tuple[str, str]] = []
+    while stack:
+        dep = stack.pop()
+        if dep in seen:
+            continue
+        seen.add(dep)
+        why = not_landed(dep)
+        if why is None:
+            continue
+        unmet.append((dep, why))
+        stack.extend(needs.get(dep, ()))
+    return sorted(unmet, key=lambda item: _task_number(item[0]))
+
+
+def record_dependency_unmet(
+    project_root: Path,
+    feature: str,
+    task_id: str,
+    *,
+    agent: str,
+    parent_run_id: str,
+    unmet: list[tuple[str, str]],
+    run_context: dict | None = None,
+) -> Run:
+    """Append the `dependency_unmet` record for a task a `--keep-going` batch did not
+    launch (#252), and return it. Written once the decision is made and before anything
+    else happens to the task, since the decision is the whole of the state it describes.
+
+    No `error`: the store logs an error event for a record that carries one, and nothing
+    failed. Exported like any finished task record; the wire sees it as "cancelled".
+    """
+    now = utc_now()
+    reason = "waiting on " + ", ".join(f"{dep} ({why})" for dep, why in unmet)
+    run = Run(
+        run_id=make_run_id("dk-implement", agent), command="dk-implement", kind="task",
+        parent_run_id=parent_run_id, agent=agent, feature=feature, task_id=task_id,
+        started_at=now, ended_at=now, outcome=DEPENDENCY_UNMET,
+        result={"dependency_unmet": {
+            "reason": reason,
+            "waiting_on": [{"task_id": dep, "outcome": why} for dep, why in unmet],
+        }},
+    )
+    if run_context:
+        from dkify.runtime.invoke import apply_run_context
+        apply_run_context(run, run_context)
+    Ledger(project_root).save(run)
+    return run
 
 
 def record_discard(
@@ -1191,9 +1291,36 @@ def implement_feature(
             paths=dirty,
         )
 
+    # #252: with --keep-going, a task whose declared dependencies (transitively) have not
+    # landed is not launched: its worktree would be cut from a HEAD without their work.
+    # "Landed" is a `done` in this batch; before it, a ticked row or a latest ledger record
+    # of `done`. A deferral counts as landed for the task itself (G5), not for what needs it.
+    needs, ticked = declared_dependencies(root, feature) if not stop_on_failure else ({}, set())
+    batch: dict[str, str] = {}
+
+    def not_landed(dep: str) -> str | None:
+        if dep in batch:
+            return None if batch[dep] == "done" else batch[dep]
+        if dep in ticked or previous.get(dep) == "done":
+            return None
+        return previous.get(dep) or "not landed"
+
     outcomes: list[TaskOutcome] = []
     try:
         for task_id, description in tasks:
+            unmet = unmet_dependencies(task_id, needs, not_landed) if needs else []
+            if unmet:
+                skip = record_dependency_unmet(
+                    root, feature, task_id, agent=agent, parent_run_id=parent_id,
+                    unmet=unmet, run_context=context or None)
+                outcome = TaskOutcome(task_id, skip.run_id, DEPENDENCY_UNMET,
+                                      detail=skip.result["dependency_unmet"]["reason"],
+                                      waiting_on=unmet)
+                outcomes.append(outcome)
+                batch[task_id] = outcome.status
+                if on_task:
+                    on_task(task_id, outcome.status)
+                continue
             if on_task:
                 on_task(task_id, "start")
             task_context = context
@@ -1207,6 +1334,7 @@ def implement_feature(
             except gitops.GitError as exc:
                 outcome = TaskOutcome(task_id, None, "failed", detail=str(exc))
                 outcomes.append(outcome)
+                batch[task_id] = outcome.cause or outcome.status
                 if stop_on_failure:
                     break
                 continue
@@ -1276,6 +1404,9 @@ def implement_feature(
                 outcome.detail = (outcome.detail + "; " if outcome.detail else "") + \
                     f"worktree retained: {wt_path} ({branch})"
             outcomes.append(outcome)
+            # The agent's own outcome (model_error, timeout, …) when there is one: a
+            # dependent's reason should say what actually happened, not a generic "failed".
+            batch[task_id] = "done" if outcome.status == "done" else (outcome.cause or outcome.status)
             if on_task:
                 on_task(task_id, outcome.status)
             if outcome.status != "done" and stop_on_failure:

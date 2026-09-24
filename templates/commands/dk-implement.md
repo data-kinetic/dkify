@@ -87,7 +87,8 @@ When the stage's tasks are done, hand back:
 ```bash
 dkify implement run                      # every pending task in the current feature
 dkify implement run --task T012          # one
-dkify implement run --keep-going         # do not stop at the first failure
+dkify implement run --keep-going         # do not stop at the first failure; a task whose
+                                         # [needs:] did not land is not launched (dependency_unmet)
 dkify implement status                   # what is pending, and recent attempts
 ```
 

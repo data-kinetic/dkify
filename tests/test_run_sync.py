@@ -85,6 +85,16 @@ def test_discarded_projects_onto_cancelled_on_the_wire(version):
     assert project_sync_run(_run(outcome="discarded"), version=version)["outcome"] == "cancelled"
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_dependency_unmet_projects_onto_cancelled_on_the_wire(version):
+    """#252: `dependency_unmet` (a `--keep-going` batch did not launch the task) is newer
+    than the frozen wire enum. Nothing ran and nothing landed: it goes out as "cancelled"."""
+    from dkify.run_sync import WIRE_OUTCOMES, project_sync_run
+
+    assert "dependency_unmet" not in WIRE_OUTCOMES
+    assert project_sync_run(_run(outcome="dependency_unmet"), version=version)["outcome"] == "cancelled"
+
+
 def test_the_v2_schema_itself_refuses_a_dotted_command():
     """Normalisation is a convenience; the pattern is the guarantee. If anything ever
     hands the validator a dotted command under v2, it must not pass — that is what was

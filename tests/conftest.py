@@ -42,6 +42,26 @@ for _i, (_key, _value) in enumerate(_git_config.items(), start=_base):
 os.environ["GIT_CONFIG_COUNT"] = str(_base + len(_git_config))
 
 
+@pytest.fixture()
+def free_callback_port(monkeypatch) -> int:
+    """Point the OAuth loopback listener at a free port for this test, and return it.
+
+    The real default (8765) is fixed by the Clerk registration. Two xdist workers both
+    binding it collided with "Port 8765 is already in use", and so does any local process
+    that happens to hold it. The redirect URI follows the port, so nothing else moves.
+    Modules that drive the listener opt in with `pytestmark = usefixtures(...)`.
+    """
+    import socket
+
+    from dkify import oauth
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setattr(oauth, "DEFAULT_REDIRECT_PORT", port)
+    return port
+
+
 def make_fake_venv(root: Path, tools: tuple[str, ...] = ("ruff", "mypy", "pytest")) -> Path:
     """Stand in for a built `.dk/.venv` — the shared replacement for what used to be 15
     copy-pasted `(root / ".dk" / ".venv").mkdir(...)` calls across the suite.

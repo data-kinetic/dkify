@@ -25,6 +25,10 @@ from dkify.auth_cli import auth_app
 
 runner = CliRunner()
 
+#: The browser path binds the loopback listener. On 8765 these tests failed whenever
+#: something local held that port; each test gets a free one (conftest `free_callback_port`).
+pytestmark = pytest.mark.usefixtures("free_callback_port")
+
 STORED = "org_FROM_A_PREVIOUS_LOGIN"
 CLAIMED = "org_FROM_CLERK"
 

@@ -29,6 +29,9 @@ Outcome = Literal[
     "discarded",         # the operator discarded the task's retained work (`implement
                          # recover --discard`); not landed, so the task is pending again
                          # (#256). Not in run_sync.WIRE_OUTCOMES: projected onto "cancelled".
+    "dependency_unmet",  # `implement run --keep-going` did not launch the task: a declared
+                         # dependency had not landed (#252). Not landed and not a failure, so
+                         # the next run dispatches it. Projected onto "cancelled" on the wire.
     "rejected",          # "done" with no real implementation — refused before tick/commit
     "gate_failed",
     "gate_unavailable",  # a gate could NOT run (exit 127 / missing tool) — an environment
