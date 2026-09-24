@@ -6,6 +6,7 @@ legacy feature needs an explicit adoption, never a tasks-only compatibility bypa
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 import subprocess
@@ -217,25 +218,43 @@ def _history_blobs(root: Path, rel: str):
     revisions = log.stdout.split()
     if not revisions:
         return
-    batch = subprocess.Popen(
-        ["git", "cat-file", "--batch"], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE
-    )
+    try:
+        batch = subprocess.Popen(
+            ["git", "cat-file", "--batch"], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+    except OSError:
+        return
     try:
         for revision in revisions:
-            batch.stdin.write(f"{revision}:{prefix}{rel}\n".encode())
-            batch.stdin.flush()
-            header = batch.stdout.readline().split()
+            # A child that dies mid-walk (killed, OOM, a broken repository) surfaces as a
+            # BrokenPipeError on write or a short read. Either way the certified text was
+            # not found — `_legacy_rescued` returns None — and nothing raises out of
+            # `require_refinement`.
+            try:
+                batch.stdin.write(f"{revision}:{prefix}{rel}\n".encode())
+                batch.stdin.flush()
+                header = batch.stdout.readline().split()
+            except (OSError, ValueError):
+                return
             if len(header) != 3:  # "<spec> missing" (or a dead process)
                 if not header:
                     return
                 continue
-            body = batch.stdout.read(int(header[2]) + 1)[:-1]
+            try:
+                size = int(header[2])
+                body = batch.stdout.read(size + 1)[:-1]
+            except (OSError, ValueError):
+                return
+            if len(body) != size:  # truncated: the child died mid-object
+                return
             # `read_text()` translated newlines when the legacy digest was taken; git does not.
             yield body.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
     finally:
-        batch.stdin.close()
-        batch.kill()
-        batch.wait()
+        # Each step independently: closing a pipe to a dead child raises BrokenPipeError,
+        # and one failed step must neither skip the rest nor replace the real outcome.
+        for step in (batch.stdin.close, batch.kill, batch.wait):
+            with contextlib.suppress(Exception):
+                step()
 
 
 def _legacy_rescued(root: Path, rel: str, stored: str, current: str) -> bool | None:

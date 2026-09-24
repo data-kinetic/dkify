@@ -265,3 +265,81 @@ def test_a_project_below_the_repository_top_level_is_rescued(tmp_path, monkeypat
     tasks.write_text(tasks.read_text().replace("T001 First", "T001 [kind:code] First"))
     refinement._LEGACY_MEMO.clear()
     assert "fingerprint" not in require_refinement(root, "001-x")
+
+
+# --- Final wave F2: the history reader never raises out of require_refinement ----------
+
+class _DeadPipe:
+    def write(self, _data):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def flush(self):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def close(self):
+        raise BrokenPipeError(32, "Broken pipe")
+
+
+class _DeadBatch:
+    """A `git cat-file --batch` that died before the first request: every step raises."""
+
+    def __init__(self, *_args, **_kwargs):
+        self.stdin = _DeadPipe()
+        self.stdout = None
+
+    def kill(self):
+        raise ProcessLookupError
+
+    def wait(self):
+        raise OSError("already reaped")
+
+
+def _patch_batch(monkeypatch, factory):
+    """Replace only the `git cat-file --batch` spawn; `subprocess.run` also uses Popen."""
+    real_popen = subprocess.Popen
+
+    def popen(args, *rest, **kwargs):
+        if list(args[:2]) == ["git", "cat-file"]:
+            return factory(real_popen, args, *rest, **kwargs)
+        return real_popen(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+
+
+def _dead(_real, *_args, **_kwargs):
+    return _DeadBatch()
+
+
+def test_a_dead_batch_process_reads_as_not_found(project, monkeypatch):
+    _patch_batch(monkeypatch, _dead)
+    assert list(refinement._history_blobs(project, TASKS)) == []
+
+
+def test_a_dead_batch_process_leaves_a_legacy_certificate_unproven_not_crashed(project, monkeypatch):
+    _save_legacy(project)
+    path = project / TASKS
+    path.write_text(path.read_text().replace("T001 First", "T001 [kind:code] First"))
+    refinement._LEGACY_MEMO.clear()
+    _patch_batch(monkeypatch, _dead)
+    with pytest.raises(RefinementRequired, match=UNPROVEN):
+        require_refinement(project, "001-x")
+
+
+def test_a_batch_process_killed_mid_iteration_ends_the_walk_cleanly(project, monkeypatch):
+    path = project / TASKS
+    for i in range(3):
+        path.write_text(path.read_text() + f"- [ ] T00{4 + i} More {i} — `src/m{i}.txt`\n")
+        _commit(project, f"more {i}")
+    spawned = []
+
+    def recording(real_popen, *args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    _patch_batch(monkeypatch, recording)
+    walk = refinement._history_blobs(project, TASKS)
+    assert "T006" in next(walk)
+    spawned[0].kill()
+    spawned[0].wait()
+    assert list(walk) == [], "a dead child ends the walk; nothing raises"
