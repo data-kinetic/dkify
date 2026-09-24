@@ -22,6 +22,21 @@ BUILD_FILES = (
 )
 BUILD_DIRECTORIES = ("src", "templates", "schemas")
 
+#: Directories a tool regenerates, which are never build inputs. MUST stay in step with
+#: the trailing excludes in `.dockerignore` — this walk exists to reproduce what that
+#: file admits, and a name present in one and absent from the other is the drift this
+#: constant is here to prevent.
+#:
+#: `__pycache__` alone was not enough. ruff, mypy and pytest each write a cache that
+#: contains its own `.gitignore` holding `*`, so `git status` reports a clean tree while
+#: this walk sees four untracked files and refuses to stamp. Observed twice in one
+#: session: a `.ruff_cache` under `templates/scaffold-distributor/` blocked a release
+#: stamp for two weeks unnoticed, and a `.pytest_cache` produced by the project's own
+#: `pytest templates/scaffold-distributor/tests` blocked the next one — leaving an
+#: installed CLI whose `_build.json` named an earlier commit than the one installed.
+#: A provenance marker that is wrong is worse than one that is missing.
+CACHE_DIRECTORIES = ("__pycache__", ".ruff_cache", ".mypy_cache", ".pytest_cache")
+
 
 def build_inputs(root: Path) -> dict[str, dict[str, str | bool]]:
     """Hash the inputs admitted by .dockerignore, including executable bits."""
@@ -31,7 +46,7 @@ def build_inputs(root: Path) -> dict[str, dict[str, str | bool]]:
     inputs = {}
     for path in sorted(paths):
         relative = path.relative_to(root)
-        if relative == MARKER or "__pycache__" in relative.parts or path.suffix == ".pyc":
+        if relative == MARKER or set(relative.parts) & set(CACHE_DIRECTORIES) or path.suffix == ".pyc":
             continue
         if path.is_symlink():
             raise ValueError(f"Build input must not be a symlink: {relative}")
@@ -89,8 +104,14 @@ def main() -> None:
         print(f"Verified dkify {version} at {sha}")
     else:
         tracked = set(git("ls-files", "-z").split("\0"))
-        if any(path not in tracked for path in inputs):
-            raise ValueError("Build inputs contain untracked files; use only the reviewed checkout")
+        untracked = sorted(path for path in inputs if path not in tracked)
+        if untracked:
+            listed = "\n  ".join(untracked[:20])
+            more = f"\n  ... and {len(untracked) - 20} more" if len(untracked) > 20 else ""
+            raise ValueError(
+                "Build inputs contain untracked files; use only the reviewed checkout:"
+                f"\n  {listed}{more}"
+            )
         marker.write_text(json.dumps(expected, sort_keys=True) + "\n")
         print(f"Stamped dkify {version} at {sha}")
 
