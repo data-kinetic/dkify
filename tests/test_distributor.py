@@ -1615,14 +1615,16 @@ def test_passthrough_forwards_sigint_in_the_same_group_when_not_the_foreground_g
     but that only matters for a terminal's OWN delivery, which never happens here.
     Treating this like the ordinary interactive same-group case and just ignoring SIGINT
     would swallow it entirely; the wrapper must forward it, same as a different-group
-    child. A real child process, real SIGINT delivery — only "stdin is not a tty" is
-    simulated (`os.isatty` stubbed False), since forcing an actual test runner's stdin
-    to lose its controlling terminal is neither portable nor the point of this test."""
+    child. A real child process, real SIGINT delivery — only "not the foreground group"
+    is stubbed here; `test_one_sigint_reaches_the_child_under_a_real_pty` covers the
+    detection itself with a real controlling terminal."""
     import signal
     import threading
 
     _stub_ensure_dkd(monkeypatch, Path(sys.executable))
-    monkeypatch.setattr(dist.os, "isatty", lambda fd: False)  # no controlling terminal on stdin
+    # Not the terminal's foreground group (no controlling terminal at all, or a
+    # background job). The detection itself is exercised with a REAL pty below.
+    monkeypatch.setattr(dist, "_is_foreground_process_group", lambda: False)
 
     marker = tmp_path / "child-got-sigint"
     child_script = (
@@ -1671,3 +1673,100 @@ def test_passthrough_restores_sigint_handler_even_if_the_child_wait_raises(tmp_p
         dist._passthrough(["run"], project_root=tmp_path)
 
     assert signal.getsignal(signal.SIGINT) is prev_handler
+
+
+# --- round 4: foreground is a property of the CONTROLLING TERMINAL, not of fd 0 -------------
+#
+# Round 3 asked `isatty(0)`. With stdin redirected (`</dev/null`, a pipe) but the wrapper
+# still the terminal's foreground group, that said "no terminal" and the wrapper forwarded
+# — while the terminal's own Ctrl-C reached the child too: two SIGINTs for one keypress,
+# #312 all over again. Each case runs a real wrapper under a real pty (its controlling
+# terminal, via setsid + TIOCSCTTY) with a real child that counts the SIGINTs it gets.
+
+_PTY_WRAPPER = r"""
+import os, signal, subprocess, sys, time
+from pathlib import Path
+from dkify import distributor as dist
+dist.ensure_dkd = lambda *a, **k: Path(sys.executable)
+dist.validate_runtime_abi = lambda *a, **k: None
+mode, ready = sys.argv[1], sys.argv[2]
+if mode == "background":  # hand the terminal's foreground to another group: we're a bg job
+    other = subprocess.Popen(["sleep", "30"], process_group=0)
+    time.sleep(0.1)
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    os.tcsetpgrp(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY), other.pid)
+child = ("import signal, sys, time\n"
+         "n = [0]\n"
+         "signal.signal(signal.SIGINT, lambda s, f: n.__setitem__(0, n[0] + 1))\n"
+         "open(sys.argv[1], 'w').write('up')\n"
+         "t = time.time()\n"
+         "while time.time() - t < 5 and n[0] == 0: time.sleep(0.01)\n"
+         "time.sleep(0.7)\n"
+         "print('SIGINTS', n[0], flush=True)\n")
+rc = dist._passthrough(["-c", child, ready], project_root=Path.cwd())
+if mode == "background":
+    other.kill()
+"""
+
+
+def _run_under_pty(tmp_path: Path, *, mode: str, stdin: str, how: str) -> int:
+    import fcntl
+    import pty
+    import signal
+    import termios
+    import threading
+
+    master, slave = pty.openpty()
+
+    def drain() -> None:
+        try:
+            while os.read(master, 1024):
+                pass
+        except OSError:
+            pass
+
+    threading.Thread(target=drain, daemon=True).start()
+
+    def become_session_leader_on_the_pty() -> None:
+        os.setsid()
+        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+    ready = tmp_path / f"ready-{mode}-{stdin}-{how}"
+    no_ctty = stdin == "none"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", _PTY_WRAPPER, mode, str(ready)],
+        stdin={"tty": slave, "devnull": subprocess.DEVNULL, "none": subprocess.DEVNULL}[stdin],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, pass_fds=(slave,),
+        preexec_fn=None if no_ctty else become_session_leader_on_the_pty,
+        start_new_session=no_ctty, cwd=tmp_path,
+    )
+    try:
+        deadline = time.time() + 20
+        while not ready.exists() and time.time() < deadline:
+            time.sleep(0.02)
+        assert ready.exists(), "the child never came up"
+        time.sleep(0.3)
+        if how == "ctrl-c":
+            os.write(master, b"\x03")  # the terminal driver signals the foreground group
+        else:
+            os.kill(proc.pid, signal.SIGINT)  # `kill -INT <wrapper>`
+        out, _ = proc.communicate(timeout=20)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        os.close(slave)
+        os.close(master)
+    counts = [int(line.split()[1]) for line in out.splitlines() if line.startswith("SIGINTS")]
+    assert counts, out
+    return counts[0]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX terminals only")
+@pytest.mark.parametrize("mode,stdin,how", [
+    ("fg", "devnull", "ctrl-c"),    # the round-4 bug: stdin redirected, still foreground
+    ("fg", "tty", "ctrl-c"),        # ordinary interactive use
+    ("background", "tty", "pid"),   # a background job stopped with kill -INT
+    ("fg", "none", "pid"),          # no controlling terminal at all (supervisor, CI)
+])
+def test_one_sigint_reaches_the_child_under_a_real_pty(tmp_path, mode, stdin, how):
+    assert _run_under_pty(tmp_path, mode=mode, stdin=stdin, how=how) == 1

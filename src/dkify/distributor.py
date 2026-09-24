@@ -593,20 +593,32 @@ def ensure_dkd(
 
 
 def _is_foreground_process_group() -> bool:
-    """True only when stdin has a controlling terminal AND we are that terminal's
-    foreground process group — the ordinary interactive case, where a Ctrl-C the user
-    types is delivered by the terminal driver to every process in our group, us and a
-    same-group child alike, without either of us doing anything.
+    """True only when we have a controlling terminal AND are its foreground process group
+    — the ordinary interactive case, where a Ctrl-C the user types is delivered by the
+    terminal driver to every process in our group, us and a same-group child alike,
+    without either of us doing anything.
+
+    Asks the CONTROLLING TERMINAL (`/dev/tty`), never fd 0. Round 3 asked `isatty(0)`:
+    with stdin redirected (`</dev/null`, a pipe) but the wrapper still the terminal's
+    foreground group, that read "no terminal", so the wrapper forwarded — and the child
+    also got the terminal's own SIGINT. Two interrupts for one keypress (dkify #312
+    round 4). `O_NOCTTY` so the probe can never make a terminal ours.
 
     False covers everything else a same-group child cannot count on: no controlling
-    terminal on stdin at all (piped, redirected, launched by a supervisor with no tty),
-    or a terminal present but we are a background job (not its foreground group) — in
-    both, `kill -INT <wrapper pid>` is the only SIGINT either process will ever see, and
-    it reaches only us; `_passthrough` must then forward it (dkify #312 round 3)."""
+    terminal at all (`/dev/tty` fails to open: a supervisor, CI, `setsid`), or a
+    terminal whose foreground is some other group (we're a background job) — in both,
+    `kill -INT <wrapper pid>` is the only SIGINT either process will ever see, and it
+    reaches only us; `_passthrough` must then forward it (dkify #312 round 3)."""
     try:
-        return os.isatty(0) and os.tcgetpgrp(0) == os.getpgrp()
-    except (OSError, AttributeError):
+        fd = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
+    except OSError:
+        return False  # no controlling terminal: nobody else will deliver a SIGINT
+    try:
+        return os.tcgetpgrp(fd) == os.getpgrp()
+    except OSError:
         return False
+    finally:
+        os.close(fd)
 
 
 def _passthrough(
@@ -644,6 +656,12 @@ def _passthrough(
         same_group = True
     prev_handler = None
     try:
+        # Known trade-off (#312 round 4): while we are the terminal's foreground group,
+        # a `kill -INT <wrapper pid>` sent from ANOTHER shell is swallowed here — it
+        # reaches only us, and we ignore it, because nothing distinguishes it from our
+        # copy of a terminal Ctrl-C that the child already got on its own. Forwarding it
+        # would double every real Ctrl-C, the bug #312 is about. To stop a foreground
+        # walk from elsewhere, signal the `dkd` child (or the whole group) instead.
         if same_group and _is_foreground_process_group():
             # `binary` shares our process group AND we are the terminal's foreground
             # group, so the terminal's Ctrl-C reaches the child directly too and it is
