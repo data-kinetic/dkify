@@ -2749,6 +2749,77 @@ def test_recover_discard_without_a_reason_still_records_one(project):
     assert record["result"]["discard"]["reason"]
 
 
+def test_a_discard_is_not_recorded_as_an_error(project):
+    """A deliberate operator action is not a failure: the reason lives in the result, and
+    the store logs no error event for it."""
+    from dkify.store.runs import error_rows
+
+    parent_id, _sha = _deferred_with_commit(project)
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001",
+                                 "--reason", "not needed"])
+    assert result.exit_code == 0, result.output
+    row = [r for r in Ledger(project).index() if r.get("outcome") == "discarded"][0]
+    record = Ledger(project).load(row["run_id"]) or {}
+    assert not record.get("error")
+    assert record["result"]["discard"]["reason"] == "not needed"
+    assert not [e for e in error_rows(project) if e.get("run_id") == row["run_id"]]
+
+
+def _retained(project, parent_id: str) -> tuple[Path, str]:
+    record = Ledger(project).load(
+        next(r["run_id"] for r in Ledger(project).children(parent_id)
+             if r.get("task_id") == "T001")) or {}
+    return Path(record["worktree"]), record["result"]["recovery"]["branch"]
+
+
+def _discarded_rows(project) -> list[dict]:
+    return [r for r in Ledger(project).index() if r.get("outcome") == "discarded"]
+
+
+def test_a_discard_whose_work_is_already_gone_still_records_it(project):
+    """#256 review. The reporter's worktree and branch were removed by the old `--discard`,
+    which wrote no ledger row. Re-running it must not fail on the missing branch: work that
+    is already gone counts as removed, and the `discarded` row is written."""
+    parent_id, _sha = _deferred_with_commit(project)
+    worktree, branch = _retained(project, parent_id)
+    gitops.worktree_remove(project, worktree, force=True)
+    gitops.branch_delete(project, branch)
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert result.exit_code == 0, result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "already" in result.output
+    assert len(_discarded_rows(project)) == 1
+
+
+def test_a_discard_that_cannot_remove_the_work_records_nothing_and_can_be_retried(project):
+    """A locked worktree survives `git worktree remove --force` (once), and its branch
+    cannot be deleted while it is checked out there. The discard must say what is left and
+    how to clear it, exit 1 without a traceback, and write no row. After unlocking, the
+    same command succeeds."""
+    parent_id, _sha = _deferred_with_commit(project)
+    worktree, branch = _retained(project, parent_id)
+    subprocess.run(["git", "worktree", "lock", str(worktree)], cwd=project, check=True,
+                   capture_output=True)
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert result.exit_code == 1, result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    text = " ".join(result.output.split())
+    assert str(worktree.name) in text and "git worktree unlock" in text
+    assert worktree.exists()
+    assert _discarded_rows(project) == []
+
+    subprocess.run(["git", "worktree", "unlock", str(worktree)], cwd=project, check=True,
+                   capture_output=True)
+    retry = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert retry.exit_code == 0, retry.output
+    assert not worktree.exists()
+    assert not subprocess.run(["git", "branch", "--list", branch], cwd=project,
+                              capture_output=True, text=True).stdout.strip()
+    assert len(_discarded_rows(project)) == 1
+
+
 def test_status_and_the_landed_filter_agree(project):
     """#256 Expected 3. `implement status` counted a deferred-but-unticked task as pending
     while the run skipped it as landed. Both now read one function."""

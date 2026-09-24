@@ -467,3 +467,14 @@ def cherry_pick(root: Path, commit: str) -> None:
 
 def branch_delete(root: Path, branch: str) -> None:
     _git(root, "branch", "-D", branch)
+
+
+def branch_exists(root: Path, branch: str) -> bool:
+    """True when the local branch `branch` exists."""
+    return _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}",
+                check=False).returncode == 0
+
+
+def worktree_prune(root: Path) -> None:
+    """Forget worktrees whose directories are gone, so their branches can be deleted."""
+    _git(root, "worktree", "prune", check=False)

@@ -411,7 +411,8 @@ def record_discard(
         run_id=make_run_id("dk-implement"), command="dk-implement", kind="task",
         parent_run_id=parent_run_id, feature=feature, task_id=task_id,
         started_at=now, ended_at=now, outcome=DISCARDED,
-        error=f"discarded by {actor}: {reason}",
+        # No `error`: a deliberate operator action is not a failure, and the store logs
+        # an error event for any record that carries one. The reason is in the result.
         result={"discard": {
             "actor": actor, "reason": reason, "at": now.isoformat(),
             "previous_outcome": previous_outcome, "branch": branch, "worktree": worktree,

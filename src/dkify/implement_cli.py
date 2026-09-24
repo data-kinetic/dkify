@@ -305,6 +305,40 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
     console.print()
 
 
+def _remove_retained(root: Path, task_id: str, worktree: Path, branch: str) -> None:
+    """Remove a task's retained worktree and branch, or exit 1 saying what is left.
+
+    Retryable (#256): a worktree or branch that is already gone counts as removed, which
+    is where every discard made before the ledger learned about discards now stands.
+    `git worktree remove` reports nothing we check, so the path is checked afterwards; a
+    locked worktree survives it, and its branch cannot be deleted while checked out there.
+    """
+    already = []
+    if worktree.exists():
+        gitops.worktree_remove(root, worktree, force=True)
+    else:
+        already.append(f"worktree {worktree}")
+    gitops.worktree_prune(root)
+    left: list[str] = []
+    if worktree.exists():
+        left.append(f"worktree {worktree} — if it is locked: git worktree unlock {worktree}")
+    elif gitops.branch_exists(root, branch):
+        try:
+            gitops.branch_delete(root, branch)
+        except gitops.GitError as exc:
+            left.append(f"branch {branch} — {exc}")
+    else:
+        already.append(f"branch {branch}")
+    if left:
+        console.print(f"[red]Could not discard {task_id}; still present:[/red]")
+        for item in left:
+            console.print(f"  {escape(item)}")
+        console.print("  Nothing was recorded. Clear it, then re-run the same command.")
+        raise typer.Exit(1)
+    if already:
+        console.print(f"  [dim]{task_id}: already removed: {escape(', '.join(already))}[/dim]")
+
+
 @implement_app.command("recover")
 def cmd_implement_recover(
     run_id: str = typer.Argument(..., help="Parent implement run."),
@@ -376,10 +410,10 @@ def cmd_implement_recover(
         if not record or not record.get("worktree") or not recovery.get("branch"):
             console.print(f"[red]No retained worktree for {task_id}.[/red]")
             raise typer.Exit(1)
-        gitops.worktree_remove(root, Path(record["worktree"]), force=True)
-        gitops.branch_delete(root, recovery["branch"])
+        _remove_retained(root, task_id, Path(record["worktree"]), recovery["branch"])
         # #256: the ledger must say so too. Without this record the task's latest
         # outcome stayed `deferred`, it counted as landed, and nothing brought it back.
+        # Written only once the retained work is really gone.
         record_discard(
             root, record.get("feature") or parent.get("feature"), task_id,
             actor=operator(),
