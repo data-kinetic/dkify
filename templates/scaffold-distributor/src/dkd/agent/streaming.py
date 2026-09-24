@@ -30,8 +30,9 @@ class DrainedResponse:
     #: tool calls. Gemini's function-call thought signatures, DeepSeek's thinking-mode
     #: continuity and Anthropic's thinking block all depend on this round-trip; dropping
     #: it breaks multi-turn tool use once reasoning is on. Order matters (arrival order
-    #: of first appearance), and fragments sharing an `index` are MERGED into one item
-    #: per block — see `_merge_reasoning_detail_into`.
+    #: of first appearance), and a fragment continuing the block at its `index` is
+    #: MERGED into it — but only a block of the same `type`; an encrypted item is always
+    #: its own block. See `_accumulate_reasoning_details`.
     reasoning_details: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -65,24 +66,33 @@ def _usage_from(usage: Any) -> TokenUsage:
     )
 
 
-#: Fields OpenRouter streams in pieces across fragments sharing an `index`; concatenated
-#: in arrival order rather than overwritten. `text`/`summary` are plain reasoning; `data`
-#: is the opaque payload of an encrypted (`reasoning.encrypted`) block.
-_REASONING_DETAIL_CONCAT_FIELDS = frozenset({"text", "summary", "data"})
+#: Fields OpenRouter streams in pieces across fragments of ONE block; concatenated in
+#: arrival order rather than overwritten. `text`/`summary` are plain reasoning.
+#: `data` is deliberately absent: a `reasoning.encrypted` item is an opaque blob that
+#: arrives whole (see `_accumulate_reasoning_details`), never in pieces.
+_REASONING_DETAIL_CONCAT_FIELDS = frozenset({"text", "summary"})
+
+#: Types that are never merged with anything: each streamed item IS one block. Gemini
+#: sends a function call's thought signature as one `reasoning.encrypted` item (id = the
+#: tool call's id) at the SAME `index` as the thought text before it; Anthropic's
+#: redacted thinking is one item too. Concatenating two blobs corrupts both.
+_REASONING_DETAIL_WHOLE_TYPES = frozenset({"reasoning.encrypted"})
 
 
 def _merge_reasoning_detail_into(existing: dict[str, Any], new: dict[str, Any]) -> None:
-    """Merge one `reasoning_details` FRAGMENT into the item already accumulated for its
-    `index`, per OpenRouter's reasoning-tokens guide (pass `reasoning_details` back as
-    the assembled array, one element per block):
+    """Merge one `reasoning_details` FRAGMENT into the block it continues, per
+    OpenRouter's reasoning-tokens guide (pass `reasoning_details` back as the assembled
+    array, one element per block):
 
-    - `text` / `summary` / `data` — arrive in pieces; concatenate.
+    - `text` / `summary` — arrive in pieces; concatenate.
     - `signature` — arrives on the LAST fragment; keep the latest non-null value.
     - everything else (`type`, `format`, `id`, and any future key) — the block's
       identity; keep the FIRST non-null value, never clobber it.
     """
     for key, value in new.items():
         if value is None:
+            if key not in existing:
+                existing[key] = value  # keep the key's presence; the echo is verbatim
             continue
         if key in _REASONING_DETAIL_CONCAT_FIELDS and isinstance(value, str):
             existing[key] = (existing.get(key) or "") + value
@@ -98,21 +108,48 @@ def _accumulate_reasoning_details(
     items: Iterable[Any],
 ) -> None:
     """Append/merge a chunk's `reasoning_details` fragments into `reasoning_details`,
-    preserving order of first appearance. A fragment with no `index` is always its own
-    item (never merged); a fragment whose `index` matches one already seen is merged
-    into that existing item in place."""
+    preserving arrival order ("you cannot rearrange or modify the sequence").
+
+    `index` alone does NOT identify a block: Gemini streams its thought text AND the
+    function call's `reasoning.encrypted` thought signature both at `index: 0`. Merging
+    by index folded the signature into the text item, so the next request carried no
+    encrypted block and OpenRouter refused it ("Gemini models require OpenRouter
+    reasoning details to be preserved in each request"). So a fragment continues the
+    LATEST block at its index only when it is the same kind of block:
+
+    - no `index` → always its own item;
+    - `reasoning.encrypted` → always its own item (whole, opaque; never merged);
+    - same `type` as the latest item at that index (or no `type`, i.e. a bare
+      continuation such as a signature-only fragment) → merged into it; a typeless
+      fragment after an encrypted item joins the latest NON-encrypted item there;
+    - otherwise → a new item, which becomes the latest at that index.
+    """
     for raw in items:
         item = dict(raw)
         idx = item.get("index")
+        kind = item.get("type")
         if idx is None:
             reasoning_details.append(item)
             continue
         existing = index_buf.get(idx)
-        if existing is None:
-            index_buf[idx] = item
-            reasoning_details.append(item)
+        if (kind is None and existing is not None
+                and existing.get("type") in _REASONING_DETAIL_WHOLE_TYPES):
+            # A typeless continuation (e.g. a signature-only fragment) that lands after an
+            # encrypted item belongs to the mergeable block before it at this index.
+            existing = index_buf.get(("mergeable", idx), existing)
+        continues = (
+            existing is not None
+            and kind not in _REASONING_DETAIL_WHOLE_TYPES
+            and existing.get("type") not in _REASONING_DETAIL_WHOLE_TYPES
+            and (kind is None or kind == existing.get("type"))
+        )
+        if continues:
+            _merge_reasoning_detail_into(existing, item)  # type: ignore[arg-type]
         else:
-            _merge_reasoning_detail_into(existing, item)
+            index_buf[idx] = item
+            if kind not in _REASONING_DETAIL_WHOLE_TYPES:
+                index_buf[("mergeable", idx)] = item
+            reasoning_details.append(item)
 
 
 def drain_stream(
