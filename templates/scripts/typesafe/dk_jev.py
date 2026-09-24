@@ -17,9 +17,11 @@ Manual / calibration:
     dk_jev.py gate --task-text "Implement …" --diff-file change.diff
     dk_jev.py calibrate .dk/scripts/typesafe/cases
 
-Settings (per key: DK_JEV_* env > `dkify config get jev.<key>` > .dk/jev.yaml > default):
-    mode            off (exit 0 at once, no API call) | shadow (default: log only, always
-                    exit 0) | enforce (exit 1 on a confident fail)
+Settings (per key: DK_JEV_* env > the `jev:` block of .dk/config.yaml > default). The
+block is read straight from the file — no dkify import, no `dkify` on PATH — and is
+what `dkify config set jev.<key>` writes (`dkify init` writes it with every default):
+    mode            off (exit 0 at once, no API call, no SDK import) | shadow (default:
+                    log only, always exit 0) | enforce (exit 1 on a confident fail)
     on_error        open (default: Jev unreachable -> exit 0) | block (-> exit 1)
     model           default ~typesafe/jev-latest
     fallback_model  default typesafe/jev-1.13
@@ -30,7 +32,12 @@ Jev is a negative filter, never an approver: `pass` means "no negative signal", 
 caught (T004), consistent with Jev's documented weakness on multi-hop semantics.
 
 Exit 127 is deliberately never used: dkify treats it as `gate_unavailable` and parks
-the task as pending, so a Jev outage would stall the pipeline.
+the task as pending, so a Jev outage would stall the pipeline. Any unexpected failure of
+the gate itself is handled like an outage: `on_error` decides, 0 or 1.
+
+Vendored into dkify from DK-OS-v3 (`.dk/scripts/typesafe/`, 413393a) and shipped to every
+project at `.dk/scripts/typesafe/`. dkify's copy lives at `templates/scripts/typesafe/`;
+its tests (`test_dk_jev.py`, alongside) run in dkify's own suite with Jev faked.
 """
 
 from __future__ import annotations
@@ -42,7 +49,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -243,42 +250,62 @@ _ENV_KEYS = {"mode": "DK_JEV_MODE", "on_error": "DK_JEV_ON_ERROR",
 _ALLOWED = {"mode": MODES, "on_error": ON_ERROR}
 
 
-def _dkify_config_get(key: str) -> str | None:
-    """`dkify config get jev.<key>`; None when dkify or the key is unavailable."""
+CONFIG_REL = Path(".dk") / "config.yaml"
+
+
+def _scalar(raw: str) -> str:
+    """One YAML scalar as text: comment dropped, surrounding quotes removed."""
+    raw = raw.strip()
+    if raw[:1] in ("'", '"'):
+        quote = raw[0]
+        closing = raw.find(quote, 1)
+        return raw[1:closing] if closing > 0 else raw[1:]
+    return raw.split(" #", 1)[0].strip()
+
+
+def read_config_block(root: Path) -> dict[str, str]:
+    """The `jev:` block of `.dk/config.yaml`, as flat strings; {} when there is none.
+
+    Read by hand rather than through PyYAML or dkify: this script runs under
+    `uv run --script` with one dependency, and the block is flat `key: value` lines —
+    what `dkify init`, `dkify upgrade` and `dkify config set` all write. A bare
+    `mode: off`/`false` (YAML 1.1's boolean spelling of off) still means off.
+    """
+    path = root / CONFIG_REL
     try:
-        out = subprocess.run(["dkify", "config", "get", key], capture_output=True,
-                             text=True, timeout=15)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    value = out.stdout.strip()
-    return value if out.returncode == 0 and value and value != "None" else None
-
-
-def _read_flat_yaml(path: Path) -> dict[str, str]:
-    """Interim `.dk/jev.yaml`: flat `key: value` lines only (no dependency on PyYAML)."""
+        lines = path.read_text().splitlines()
+    except OSError:
+        return {}
     values: dict[str, str] = {}
-    if not path.is_file():
-        return values
-    for line in path.read_text().splitlines():
-        line = line.split("#", 1)[0].strip()
-        key, sep, value = line.partition(":")
-        if sep and key.strip():
-            values[key.strip()] = value.strip().strip("'\"")
+    in_block = False
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indented = line[:1] in (" ", "\t")
+        if not indented:
+            key, sep, rest = line.partition(":")
+            in_block = key.strip() == "jev" and sep == ":" and not _scalar(rest)
+            continue
+        if in_block:
+            key, sep, rest = line.strip().partition(":")
+            if sep and key:
+                values[key.strip()] = _scalar(rest)
+    if values.get("mode", "").lower() in ("false", "no"):
+        values["mode"] = "off"
     return values
 
 
-def resolve_settings(root: Path, *, env: Mapping[str, str] | None = None,
-                     config_get: Callable[[str], str | None] = _dkify_config_get) -> Settings:
-    """Precedence per key: DK_JEV_* env > `dkify config get jev.<key>` > .dk/jev.yaml > default.
+def resolve_settings(root: Path, *, env: Mapping[str, str] | None = None) -> Settings:
+    """Precedence per key: DK_JEV_* env > `jev:` in .dk/config.yaml > default.
 
-    The `jev:` config block lands in dkify upstream; until then `config get` returns
-    nothing and the interim `.dk/jev.yaml` carries the project's choice.
+    Invalid values are ignored with a note, so a typo falls through to the next source
+    (and finally to the default) instead of failing the gate.
     """
     env = os.environ if env is None else env
-    local = _read_flat_yaml(root / ".dk" / "jev.yaml")
+    config = read_config_block(root)
     chosen: dict[str, str] = {}
     for key, env_key in _ENV_KEYS.items():
-        for candidate in (env.get(env_key), config_get(f"jev.{key}"), local.get(key)):
+        for candidate in (env.get(env_key), config.get(key)):
             if not candidate:
                 continue
             if key in _ALLOWED and candidate not in _ALLOWED[key]:
@@ -405,10 +432,19 @@ def log_root(cwd: Path | None = None) -> Path:
 
 
 def _cmd_gate(args: argparse.Namespace) -> int:
-    root = work_root()
     settings = resolve_settings(log_root())
     if (code := gate_off_or_none(settings)) is not None:
         return code
+    try:
+        return _gate(args, settings)
+    except Exception as exc:  # the gate itself broke: an outage, never exit 127 or a traceback
+        blocked = settings.on_error == "block"
+        print(f"jev: error ({type(exc).__name__}: {exc}); {'blocking' if blocked else 'failing open'}")
+        return 1 if blocked else 0
+
+
+def _gate(args: argparse.Namespace, settings: Settings) -> int:
+    root = work_root()
     mode, on_error = settings.mode, settings.on_error
     log_path = log_root() / ".dk" / "telemetry" / "jev" / "gate.jsonl"
     feature = args.feature or os.environ.get("DK_FEATURE", "")

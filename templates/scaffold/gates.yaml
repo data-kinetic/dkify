@@ -72,6 +72,18 @@ gates:
   #   must_exit: 0
   #   timeout_s: 180
 
+  # --- Jev (TypeSafe semantic gate) — keep LAST ---
+  # Asks TypeSafe's Jev (via OpenRouter, OPENROUTER_API_KEY) whether the task's diff does
+  # what its tasks.md row says. A negative filter, never an approver. Controlled by the
+  # `jev:` block of .dk/config.yaml: `dkify config set jev.mode off|shadow|enforce`.
+  # shadow (default) only logs to .dk/telemetry/jev/gate.jsonl; off makes no API call.
+  # Runs under `uv run --script` (its own inline dependency), so it needs no .dk/.venv,
+  # and it never exits 127: an outage fails open unless `jev.on_error: block`.
+  - name: jev
+    command: "uv run --quiet --script .dk/scripts/typesafe/dk_jev.py gate"
+    must_exit: 0
+    timeout_s: 90
+
 # Optional reviewer through an installed, configured headless agent. The default
 # selects a different agent from the implementer; explicit --reviewer never falls back.
 # --no-review disables the pass for one run. No model is called while disabled.

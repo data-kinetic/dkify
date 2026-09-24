@@ -227,6 +227,13 @@ def classify(
         # since most files in a recently-upgraded project are byte-identical to current.
         if on_disk == proposed:
             return Status.CONVERGED, None
+        # Bytes independently known to be a pristine earlier release of this file, shipped
+        # before dkify tracked it (`artifacts.KNOWN_PRISTINE_UNTRACKED`): nobody edited them,
+        # so nothing is at stake in replacing them. Anything else stays UNTRACKED.
+        from dkify.scaffold.artifacts import KNOWN_PRISTINE_UNTRACKED
+
+        if disk_hash in KNOWN_PRISTINE_UNTRACKED.get(art.rel, frozenset()):
+            return Status.UPDATE, proposed
         return Status.UNTRACKED, proposed
 
     unmodified = disk_hash == entry.sha256

@@ -1,6 +1,8 @@
 """Tests for dk_jev's pure logic. No network: Jev is replaced by a fake client.
 
-Run: uv run --no-project --with pytest --with 'typesafe-sdk>=0.7.1' pytest -q .dk/scripts/typesafe
+In a project:  uv run --no-project --with pytest pytest -q .dk/scripts/typesafe
+In dkify:      part of the normal suite (`tests/test_dk_jev_vendored.py` collects these).
+Neither needs `typesafe-sdk`: the SDK is imported only inside `OpenRouterJev.ask`.
 """
 
 from __future__ import annotations
@@ -102,35 +104,69 @@ def test_log_root_is_main_checkout_even_from_a_worktree(tmp_path: Path) -> None:
 
 # --- settings resolution ---------------------------------------------------------
 
-def _no_config(key: str) -> str | None:
-    return None
+def _write_config(root: Path, text: str) -> None:
+    (root / ".dk").mkdir(exist_ok=True)
+    (root / ".dk" / "config.yaml").write_text(text)
+
+
+CONFIG = """\
+name: demo
+mesh:
+  mode: 'off'
+jev:
+  mode: enforce   # set by `dkify config set jev.mode enforce`
+  model: ~typesafe/jev-latest
+  fallback_model: "typesafe/jev-1.13"
+  on_error: block
+telemetry:
+  enabled: false
+"""
 
 
 def test_settings_default_to_shadow_open(tmp_path: Path) -> None:
-    s = dk_jev.resolve_settings(tmp_path, env={}, config_get=_no_config)
+    s = dk_jev.resolve_settings(tmp_path, env={})
     assert (s.mode, s.on_error) == ("shadow", "open")
     assert (s.model, s.fallback_model) == (dk_jev.DEFAULT_MODEL, dk_jev.FALLBACK_MODEL)
 
 
-def test_settings_precedence_env_then_config_then_file(tmp_path: Path) -> None:
+def test_settings_precedence_env_then_config(tmp_path: Path) -> None:
+    _write_config(tmp_path, CONFIG)
+    from_config = dk_jev.resolve_settings(tmp_path, env={})
+    assert (from_config.mode, from_config.on_error) == ("enforce", "block")
+    assert from_config.fallback_model == "typesafe/jev-1.13"
+
+    from_env = dk_jev.resolve_settings(tmp_path, env={"DK_JEV_MODE": "shadow"})
+    assert from_env.mode == "shadow" and from_env.on_error == "block"
+
+
+def test_config_block_reads_only_the_jev_block(tmp_path: Path) -> None:
+    """`mesh.mode: 'off'` sits above it; only `jev:`'s own keys count."""
+    _write_config(tmp_path, "mesh:\n  mode: 'off'\ntelemetry:\n  mode: x\n")
+    assert dk_jev.read_config_block(tmp_path) == {}
+    assert dk_jev.resolve_settings(tmp_path, env={}).mode == "shadow"
+
+
+@pytest.mark.parametrize("spelling", ["'off'", '"off"', "off", "false"])
+def test_config_off_in_every_spelling_dkify_or_a_person_writes(tmp_path: Path, spelling: str) -> None:
+    _write_config(tmp_path, f"jev:\n  mode: {spelling}\n")
+    assert dk_jev.resolve_settings(tmp_path, env={}).mode == "off"
+
+
+def test_the_interim_jev_yaml_is_no_longer_read(tmp_path: Path) -> None:
+    """Superseded by the `jev:` block; `dkify upgrade` migrates it."""
     (tmp_path / ".dk").mkdir()
-    (tmp_path / ".dk" / "jev.yaml").write_text(
-        "# local interim settings\nmode: off\non_error: block  # comment\nmodel: 'typesafe/jev-1.13'\n"
-    )
-    file_only = dk_jev.resolve_settings(tmp_path, env={}, config_get=_no_config)
-    assert (file_only.mode, file_only.on_error, file_only.model) == ("off", "block", "typesafe/jev-1.13")
-
-    config = {"jev.mode": "enforce"}.get
-    from_config = dk_jev.resolve_settings(tmp_path, env={}, config_get=config)
-    assert from_config.mode == "enforce" and from_config.on_error == "block"
-
-    from_env = dk_jev.resolve_settings(tmp_path, env={"DK_JEV_MODE": "shadow"}, config_get=config)
-    assert from_env.mode == "shadow"
+    (tmp_path / ".dk" / "jev.yaml").write_text("mode: off\n")
+    assert dk_jev.resolve_settings(tmp_path, env={}).mode == "shadow"
 
 
 def test_invalid_mode_falls_back_to_default(tmp_path: Path) -> None:
-    s = dk_jev.resolve_settings(tmp_path, env={"DK_JEV_MODE": "loud"}, config_get=_no_config)
+    s = dk_jev.resolve_settings(tmp_path, env={"DK_JEV_MODE": "loud"})
     assert s.mode == "shadow"
+
+
+def test_invalid_env_falls_through_to_config(tmp_path: Path) -> None:
+    _write_config(tmp_path, CONFIG)
+    assert dk_jev.resolve_settings(tmp_path, env={"DK_JEV_MODE": "loud"}).mode == "enforce"
 
 
 def test_off_mode_skips_before_any_work(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -219,3 +255,148 @@ def test_jev_outage_fails_open_by_default_and_never_exits_127(tmp_path: Path) ->
     assert _gate(tmp_path, down, "enforce", on_error="block") == 1
     record = json.loads((tmp_path / "gate.jsonl").read_text().splitlines()[-1])
     assert record["decision"] == "error" and "unreachable" in record["error"]
+
+
+# --- the gate command end to end (dkify vendoring) --------------------------------
+
+def _repo(tmp_path: Path) -> Path:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, capture_output=True)
+    return tmp_path
+
+
+def _no_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make any `import typesafe_sdk` fail loudly, so a test proves it never happened."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "typesafe_sdk", None)
+
+
+def test_gate_off_exits_0_without_touching_git_diff_or_sdk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _repo(tmp_path)
+    _write_config(root, "jev:\n  mode: 'off'\n")
+    monkeypatch.chdir(root)
+    _no_sdk(monkeypatch)
+    monkeypatch.setattr(dk_jev, "collect_diff", lambda *a: pytest.fail("diff collected"))
+    monkeypatch.setenv("DK_TASK_ID", "T004")
+    monkeypatch.setenv("DK_FEATURE", "001-probe")
+    monkeypatch.delenv("DK_JEV_MODE", raising=False)
+    assert dk_jev.main(["gate"]) == 0
+    assert capsys.readouterr().out.startswith("jev: off")
+
+
+def test_gate_env_override_beats_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _repo(tmp_path)
+    _write_config(root, CONFIG)  # enforce
+    monkeypatch.chdir(root)
+    _no_sdk(monkeypatch)
+    monkeypatch.setenv("DK_JEV_MODE", "off")
+    assert dk_jev.main(["gate"]) == 0
+    assert "jev: off" in capsys.readouterr().out
+
+
+def test_gate_without_a_key_fails_open_in_shadow_and_blocks_on_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _repo(tmp_path)
+    monkeypatch.chdir(root)
+    _no_sdk(monkeypatch)
+    for var in ("OPENROUTER_API_KEY", "DK_JEV_MODE", "DK_JEV_ON_ERROR"):
+        monkeypatch.delenv(var, raising=False)
+    args = ["gate", "--task-text", "Add a counter", "--diff-file", str(tmp_path / "d.diff")]
+    (tmp_path / "d.diff").write_text("diff --git a/src/c.py b/src/c.py\n+def count(): ...\n")
+    assert dk_jev.main(args) == 0
+    assert "OPENROUTER_API_KEY not set" in capsys.readouterr().out
+    monkeypatch.setenv("DK_JEV_ON_ERROR", "block")
+    assert dk_jev.main(args) == 1
+
+
+def test_a_broken_gate_is_an_outage_never_a_traceback_or_127(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _repo(tmp_path)
+    monkeypatch.chdir(root)
+    monkeypatch.delenv("DK_JEV_MODE", raising=False)
+    monkeypatch.delenv("DK_JEV_ON_ERROR", raising=False)
+
+    def boom(*_a: object) -> str:
+        raise RuntimeError("git diff: bad revision")
+
+    monkeypatch.setattr(dk_jev, "collect_diff", boom)
+    args = ["gate", "--task-text", "Add a counter", "--base", "nope"]
+    assert dk_jev.main(args) == 0
+    assert "failing open" in capsys.readouterr().out
+    monkeypatch.setenv("DK_JEV_ON_ERROR", "block")
+    assert dk_jev.main(args) == 1
+
+
+def test_openrouter_client_falls_back_when_the_model_is_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The SDK boundary, faked: no network, and `typesafe-sdk` need not be installed."""
+    import sys
+    import types
+
+    asked: list[str] = []
+
+    class NotFound(Exception):
+        pass
+
+    class Answer:
+        def __init__(self, data: dict) -> None:
+            self.data = data
+
+        def model_dump(self) -> dict:
+            return self.data
+
+    class Client:
+        def __init__(self, api_key: str, base_url: str) -> None:
+            assert api_key == "sk-test" and base_url == dk_jev.OPENROUTER_BASE_URL
+
+        def __enter__(self) -> "Client":
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+        def system_one(self, state: dict, questions: dict, model: str) -> object:
+            asked.append(model)
+            if model == dk_jev.DEFAULT_MODEL:
+                raise NotFound(model)
+            return types.SimpleNamespace(
+                model=model,
+                answers={"implements": Answer({"type": "noul", "noul": 0.9})},
+                usage=types.SimpleNamespace(input_tokens=321),
+            )
+
+    fake = types.ModuleType("typesafe_sdk")
+    fake.TypeSafeClient = Client  # type: ignore[attr-defined]
+    fake.TypeSafeNotFoundError = NotFound  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "typesafe_sdk", fake)
+
+    result = dk_jev.OpenRouterJev("sk-test").ask({"task": {}, "diff": ""}, dk_jev.build_questions())
+    assert asked == [dk_jev.DEFAULT_MODEL, dk_jev.FALLBACK_MODEL]
+    assert result.model == dk_jev.FALLBACK_MODEL and result.input_tokens == 321
+    assert result.answers["implements"]["noul"] == 0.9
+
+
+# --- calibration cases -----------------------------------------------------------
+
+CASES = sorted((Path(dk_jev.__file__).parent / "cases").glob("*.json"))
+
+
+def test_the_calibration_set_ships_whole() -> None:
+    assert len(CASES) == 11
+
+
+@pytest.mark.parametrize("case_file", CASES, ids=lambda p: p.stem)
+def test_calibration_case_is_well_formed(case_file: Path) -> None:
+    case = json.loads(case_file.read_text())
+    assert case["expect"] in {"pass", "fail", "uncertain"}
+    assert case["task"].strip()
+    assert isinstance(case.get("files", []), list)
+    diff_text, _ = dk_jev.truncate(dk_jev.filter_diff(case["diff"]))
+    assert diff_text.strip(), "a case whose whole diff is filtered out judges nothing"

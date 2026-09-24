@@ -504,14 +504,10 @@ def _force_overwrite_surface(
     """
     dests: set[str] = {".dk/config.yaml"}
 
-    scripts_src = templates_dir / "scripts"
-    if scripts_src.is_dir():
-        for script in scripts_src.glob("*.sh"):
-            dests.add(f".dk/scripts/bash/{script.name}")
-        for sub in scripts_src.iterdir():
-            if sub.is_dir():
-                for script in sub.glob("*.sh"):
-                    dests.add(f".dk/scripts/{sub.name}/{script.name}")
+    from dkify.scaffold.artifacts import script_files
+
+    for _src, rel, _executable in script_files(templates_dir):
+        dests.add(rel)
 
     scaffold_src = templates_dir / "scaffold"
     if scaffold_src.is_dir():
@@ -1016,24 +1012,16 @@ def init_command(
 
     # Step 2: Copy shell scripts
     console.print("[dim]Installing scripts...[/dim]")
-    scripts_src = templates_dir / "scripts"
-    scripts_dst = dk_dir / "scripts" / "bash"
-    if scripts_src.is_dir():
-        for script in scripts_src.glob("*.sh"):
-            dest = scripts_dst / script.name
-            shutil.copy2(script, dest)
+    # `.sh` into .dk/scripts/bash/; each subdirectory (e.g. scripts/typesafe/) mirrored
+    # whole into .dk/scripts/<sub>/ so feature script bundles land intact.
+    from dkify.scaffold.artifacts import script_files
+
+    for script, rel, executable in script_files(templates_dir):
+        dest = project_root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(script, dest)
+        if executable:
             dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
-        # Mirror each subdirectory (e.g. scripts/linear/) into
-        # .dk/scripts/<sub>/ so feature script bundles land intact.
-        for sub in scripts_src.iterdir():
-            if not sub.is_dir():
-                continue
-            sub_dst = dk_dir / "scripts" / sub.name
-            sub_dst.mkdir(parents=True, exist_ok=True)
-            for script in sub.glob("*.sh"):
-                dest = sub_dst / script.name
-                shutil.copy2(script, dest)
-                dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
 
     # Step 3: Copy scaffold files (templates, debug config template)
     console.print("[dim]Installing scaffold files...[/dim]")
