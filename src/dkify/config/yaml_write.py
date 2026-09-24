@@ -233,26 +233,52 @@ def _identity(item: Any) -> str:
     return json.dumps(item, sort_keys=True, default=repr)
 
 
-def _drop_item(seq: Any, index: int) -> None:
-    """Delete `seq[index]`, keeping the standalone comment that trailed it.
+def _trailing(item: Any) -> Any:
+    """The standalone comment lines hanging off `item`'s last key, detached, or None.
 
     In a list of mappings, ruamel hangs the comment lines that follow an item on that
-    item's LAST key. Deleting the item would delete them too — in `gates.yaml` that is
-    the commented TypeScript/Go stubs and the Jev header — so they move onto the last key
-    of the item before it, which is where they would be attached had the item never
-    existed. Same rule as `_drop` for a mapping key.
+    item's LAST key, so deleting the item would delete them too.
     """
-    item = seq[index]
-    token = None
-    if hasattr(item, "ca") and isinstance(item, dict) and item:
-        comment = item.ca.items.get(list(item)[-1])
-        if comment is not None and len(comment) > 2 and comment[2] is not None:
-            standalone = _standalone_comment(comment[2].value)
-            if standalone is not None:
-                token = comment[2]
-                token.value = standalone
-    del seq[index]
-    if index == 0 and hasattr(seq, "ca"):
+    if not (hasattr(item, "ca") and isinstance(item, dict) and item):
+        return None
+    comment = item.ca.items.get(list(item)[-1])
+    if comment is None or len(comment) < 3 or comment[2] is None:
+        return None
+    standalone = _standalone_comment(comment[2].value)
+    if standalone is None:
+        return None
+    token = comment[2]
+    token.value = standalone
+    return token
+
+
+def _attach(item: Any, token: Any) -> None:
+    """Hang `token`'s comment lines after `item`'s last key."""
+    if not (hasattr(item, "ca") and isinstance(item, dict) and item):
+        return
+    last = list(item)[-1]
+    if isinstance(item[last], (dict, list)):
+        return  # the comment would belong deeper than this; dropping it is the safe side
+    slot = item.ca.items.setdefault(last, [None, None, None, None])
+    if slot[2] is None:
+        slot[2] = token
+    else:
+        slot[2].value = slot[2].value.rstrip("\n") + "\n" + token.value.lstrip("\n")
+
+
+def _delete_run(seq: Any, start: int, stop: int) -> None:
+    """Delete `seq[start:stop]`, keeping only the comment lines that follow the whole run.
+
+    Lines trailing an item INSIDE the run sit between two deleted items, so they are about
+    the deleted items (`gates.yaml`'s "Unscoped on purpose" note about pytest, hanging off
+    mypy) and go with them. Lines trailing the LAST deleted item sit ahead of whatever
+    survives, so they move onto the item before the run, which is where they would be
+    attached had the run never existed. Same rule as `_drop` for a mapping key.
+    """
+    token = _trailing(seq[stop - 1])
+    for index in range(stop - 1, start - 1, -1):
+        del seq[index]
+    if start == 0 and hasattr(seq, "ca"):
         # ruamel emits a list's first item without the comment lines stored ahead of it
         # (`ca.items[0]`); they go in the list's own leading comment instead. Deleting the
         # first item moves the next one into that slot, so its lines are moved with it —
@@ -269,19 +295,8 @@ def _drop_item(seq: Any, index: int) -> None:
                 seq.ca.comment[1] = ahead
             else:
                 seq.ca.comment[1].extend(ahead)
-    if token is None or index == 0:
-        return
-    before = seq[index - 1]
-    if not (hasattr(before, "ca") and isinstance(before, dict) and before):
-        return
-    last = list(before)[-1]
-    if isinstance(before[last], (dict, list)):
-        return  # the comment would belong deeper than this; dropping it is the safe side
-    slot = before.ca.items.setdefault(last, [None, None, None, None])
-    if slot[2] is None:
-        slot[2] = token
-    else:
-        slot[2].value = slot[2].value.rstrip("\n") + "\n" + token.value.lstrip("\n")
+    if token is not None and start > 0:
+        _attach(seq[start - 1], token)
 
 
 def _edit_sequence(here: Any, old: list, new: list) -> None:
@@ -302,8 +317,8 @@ def _edit_sequence(here: Any, old: list, new: list) -> None:
         paired = min(i2 - i1, j2 - j1)
         for offset in range(j2 - j1 - 1, paired - 1, -1):
             here.insert(i1 + paired, new[j1 + offset])
-        for index in range(i2 - 1, i1 + paired - 1, -1):
-            _drop_item(here, index)
+        if i2 > i1 + paired:
+            _delete_run(here, i1 + paired, i2)
         for offset in range(paired):
             _assign(here, i1 + offset, old[i1 + offset], new[j1 + offset])
 

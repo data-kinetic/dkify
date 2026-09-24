@@ -477,3 +477,28 @@ def test_appending_and_inserting_list_items_keeps_every_comment():
 
     assert yaml.safe_load(after) == data
     assert _comments(after) == _comments(before)
+
+
+def test_deleting_a_run_of_items_drops_the_comments_between_them_only():
+    """Lines between two deleted items are about them; lines after the run are not."""
+    before = (
+        "items:\n"
+        "  - name: keep\n"
+        "    n: 1\n"
+        "  - name: a\n"
+        "    n: 2\n"
+        "  # about b only\n"
+        "  - name: b\n"
+        "    n: 3\n"
+        "  # about what follows\n"
+        "  - name: last\n"
+        "    n: 4\n"
+    )
+    data = yaml.safe_load(before)
+    data["items"] = [data["items"][0], data["items"][3]]
+
+    after = render_yaml(data, before)
+
+    assert yaml.safe_load(after) == data
+    assert "about b only" not in after
+    assert "  # about what follows\n  - name: last\n" in after
