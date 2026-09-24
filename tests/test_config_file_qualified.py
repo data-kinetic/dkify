@@ -600,3 +600,32 @@ def test_a_successful_fallback_holds_no_module_from_the_broken_tree(project):
     for name, module in _dkd_modules().items():
         file = getattr(module, "__file__", None)
         assert not (file and Path(file).resolve().is_relative_to(tmp_tree)), name
+
+
+# --- provenance: what `explain` names is what actually supplied the value (#325 review) ---
+
+
+def test_explain_names_an_env_override_of_a_gates_key_not_a_packaged_default(project, monkeypatch):
+    from dkify.config.resolve import env_name
+
+    monkeypatch.setenv(env_name("reviewer.enabled"), "true")
+    found = qualified.lookup(qualified.route("gates.reviewer.enabled"), project, "explain")
+    if found.layer == "file":
+        pytest.skip("the gates file wins over the environment here; nothing to mislabel")
+    assert found.layer == "env"
+    assert "packaged default" not in found.source
+
+
+def test_a_value_in_the_file_wins_even_when_its_line_cannot_be_found(project, monkeypatch):
+    """`line_of` is best effort; missing a line must not turn the file's value into a
+    fallback from somewhere else."""
+    path = project / ".dk" / "distributor.yaml"
+    raw = yaml.safe_load(path.read_text())
+    raw.setdefault("routing", {})["mode"] = "hybrid"
+    path.write_text(yaml.safe_dump(raw))
+    monkeypatch.setattr(qualified, "line_of", lambda text, key: None)
+
+    found = qualified.lookup(qualified.route("distributor.routing.mode"), project)
+
+    assert found.value == "hybrid"
+    assert found.layer == "file"

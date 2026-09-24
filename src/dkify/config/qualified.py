@@ -479,8 +479,11 @@ def lookup(r: Route, root: Path, verb: str = "get") -> Lookup:
         from dkify.config import load as config_load
 
         found = config_load(entry, root).explain(r.key)
-        if found is not None and found.layer == "file":
-            return Lookup(r, entry.rel, found.value, found.describe(), "file", gates_allowed(r, ctx))
+        if found is not None and found.layer != "default":
+            # Name whatever actually supplied the value — the file, or an env override
+            # that won over it — never "packaged default" for a value someone set.
+            return Lookup(r, entry.rel, found.value, found.describe(), found.layer,
+                          gates_allowed(r, ctx))
         spec = _reviewer_fields()[r.key.partition(".")[2]]
         value = found.value if found is not None else (spec.default if spec.has_default else None)
         return Lookup(r, entry.rel, value, "packaged default", "default", gates_allowed(r, ctx))
@@ -493,8 +496,9 @@ def lookup(r: Route, root: Path, verb: str = "get") -> Lookup:
     raw = read_raw(entry, root)
     allowed = distributor_allowed(r, root)
     value = _dig(raw, r.key)
-    where = _source(path, text, r.key)
-    if value is not None and where:
+    if value is not None:
+        # The value in the file wins; its line is best effort and only makes it findable.
+        where = _source(path, text, r.key) or entry.rel
         return Lookup(r, entry.rel, value, where, "file", allowed)
     if pattern == "routing.mode":
         return Lookup(r, entry.rel, _dkd(root).config.Routing().mode,
