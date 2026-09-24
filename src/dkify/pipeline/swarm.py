@@ -266,21 +266,24 @@ def run_swarm(
                 if on_event:
                     on_event("dispatch", f"{len(prepared)} task(s) across {lanes} lane(s)")
                 from dkify.runtime import agent_process
+                pool = ThreadPoolExecutor(max_workers=lanes, thread_name_prefix=f"dkify-w{index}")
                 try:
-                    with ThreadPoolExecutor(max_workers=lanes,
-                                            thread_name_prefix=f"dkify-w{index}") as pool:
-                        futures = {pool.submit(_work, t, w): t for t, _b, w in prepared}
-                        try:
-                            for future in as_completed(futures):
-                                results[futures[future]] = future.result()
-                        except BaseException:
-                            # Only this thread gets the Ctrl-C; the lanes' agents run in
-                            # their own sessions and never see it. Stop them now, still
-                            # inside the pool's `with`, or its shutdown-wait blocks until
-                            # every agent finishes on its own (#349 fix round 1).
-                            agent_process.terminate_all()
-                            raise
+                    futures = {pool.submit(_work, t, w): t for t, _b, w in prepared}
+                    try:
+                        for future in as_completed(futures):
+                            results[futures[future]] = future.result()
+                    except BaseException:
+                        # Only this thread gets the Ctrl-C; the lanes' agents run in their
+                        # own sessions and never see it. Stop them now, before the
+                        # shutdown-wait, or it blocks until every agent finishes on its own
+                        # (#349 fix round 1).
+                        agent_process.terminate_all()
+                        raise
                 finally:
+                    # Lift the start-block only once the lanes have drained: a second
+                    # Ctrl-C that aborts this wait escapes BEFORE release(), so a lane
+                    # still queued or escalating cannot start an agent the stop refused.
+                    pool.shutdown(wait=True)
                     agent_process.release()
 
             for task_id, branch, wt_path in prepared:

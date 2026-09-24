@@ -406,3 +406,45 @@ def test_one_sigint_stops_a_workers_agent_instead_of_waiting_for_it(tmp_path, mo
     assert not agent_process.live()
     # Nothing is refused after the wave has unwound.
     assert not agent_process.run([sys.executable, "-c", "pass"]).cancelled
+
+
+# ---------- the start-block is lifted only once the pool has drained (#349, Bugbot) ----------
+
+
+def _count_allow(monkeypatch) -> list[int]:
+    calls: list[int] = []
+    monkeypatch.setattr(cli_mod, "_allow_agents", lambda: calls.append(1))
+    monkeypatch.setattr(cli_mod, "_stop_agents", lambda: None)
+    return calls
+
+
+def test_a_second_ctrl_c_during_the_pool_drain_keeps_new_agents_refused(tmp_path, monkeypatch):
+    """A second Ctrl-C that aborts the pool's shutdown-wait must not lift the start-block
+    while workers may still be queued or escalating — they would start an agent the stop
+    was meant to refuse, and the process would wait on it again."""
+    import concurrent.futures as cf
+    import pytest
+
+    repo = _init_repo(tmp_path)
+    monkeypatch.setattr("dkd.escalation.run_with_escalation",
+                        lambda **kw: _escalation(_gate_failed_result(kw["task"].task_id)))
+    allowed = _count_allow(monkeypatch)
+
+    class _AbortedDrain(cf.ThreadPoolExecutor):
+        def shutdown(self, wait=True, **kw):
+            super().shutdown(wait=True, **kw)
+            raise KeyboardInterrupt  # the second Ctrl-C, landing in the drain
+
+    monkeypatch.setattr(cli_mod, "ThreadPoolExecutor", _AbortedDrain)
+    with pytest.raises(KeyboardInterrupt):
+        _run_wave(repo, "T001")
+    assert allowed == []
+
+
+def test_an_ordinary_wave_lifts_the_start_block(tmp_path, monkeypatch):
+    repo = _init_repo(tmp_path)
+    monkeypatch.setattr("dkd.escalation.run_with_escalation",
+                        lambda **kw: _escalation(_gate_failed_result(kw["task"].task_id)))
+    allowed = _count_allow(monkeypatch)
+    _run_wave(repo, "T001")
+    assert allowed == [1]

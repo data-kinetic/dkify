@@ -990,8 +990,10 @@ def _run_wave_parallel(
         GateConfigError = ()  # type: ignore[assignment]  # matches nothing; see above
 
     results: list[ExecuteResult] = []
+    drained = False
     try:
-        with ThreadPoolExecutor(max_workers=len(wave.tasks)) as ex:
+        ex = ThreadPoolExecutor(max_workers=len(wave.tasks))
+        try:
             futs = {ex.submit(_per_task, t): t for t in wave.tasks}
             try:
                 for fut in as_completed(futs):
@@ -1018,6 +1020,12 @@ def _run_wave_parallel(
                 )
                 _stop_agents()
                 raise  # does not swallow the interrupt
+        finally:
+            # A second Ctrl-C that aborts this wait escapes before `drained` is set, so the
+            # start-block below stays up: a worker still queued or escalating cannot start
+            # an agent the stop refused (#349, Bugbot).
+            ex.shutdown(wait=True)
+            drained = True
     except KeyboardInterrupt:
         # Backstop for an interrupt landing during the pool's OWN shutdown-wait (a
         # SECOND Ctrl-C, after the loop above already set `cancel` and re-raised) rather
@@ -1026,7 +1034,8 @@ def _run_wave_parallel(
         _stop_agents()
         raise
     finally:
-        _allow_agents()
+        if drained:
+            _allow_agents()
         # ALWAYS, for whatever merged: after every merge-back of the wave and before the
         # next wave — including when a task raised, a GateConfigError became Exit(2), or
         # Ctrl-C arrived (the pool's exit waits for running tasks first). A hard crash is
