@@ -56,11 +56,15 @@ def rollback_to(sha: str, repo_root: Path) -> None:
 # The escalated retry used to run in whatever the previous attempt left behind. Its
 # rejected-but-retained work then counted as "pre-existing", so the retry's real fix to
 # that file was invisible and the task was rejected as "no changes". The chain now
-# captures the TASK's pre-state once, before attempt 1, and before every later attempt
-# saves the previous attempt's diff (for the next model's prompt) and resets to it.
+# captures the TASK's pre-state once, before attempt 1. Before every later attempt it
+# snapshots the previous attempt's work to `refs/dkd/attempts/<run_id>`, diffs that
+# snapshot against the pre-task snapshot (for the next model's prompt) and resets.
 
 #: One attempt's diff is capped when captured; the prompt caps it again when rendered.
 ATTEMPT_DIFF_MAX_CHARS = 16_000
+
+#: Where each intermediate attempt's work is kept once the tree is reset.
+ATTEMPT_REF_PREFIX = "refs/dkd/attempts/"
 
 
 @dataclass(frozen=True)
@@ -71,9 +75,67 @@ class TaskState:
     pre_untracked: frozenset[str]
     pre_tracked: dict[str, tuple[str, str]]
     pre_content: dict[str, str | None]
+    #: Paths the task row declares (`declared_paths`): a pre-existing untracked file is
+    #: only ever the task's business when the row names it.
+    declared: tuple[str, ...] = ()
+    #: A tree object of the pre-task content: tracked files as they were on disk (the
+    #: user's uncommitted edits included) plus declared pre-existing untracked files.
+    #: Diffs are taken against THIS, so the user's own pre-task content never appears.
+    pre_tree: str | None = None
 
 
-def capture_task_state(repo_root: Path) -> TaskState | None:
+def _declared(rel: str, declared: tuple[str, ...]) -> bool:
+    """Mirror of the engine's `_declared_satisfied` for one path."""
+    for d in declared:
+        if d.endswith("/") and rel.startswith(d):
+            return True
+        if rel == d or rel.startswith(d.rstrip("/") + "/"):
+            return True
+    return False
+
+
+def _git_env(args: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        args, cwd=cwd, capture_output=True, text=True, check=False, env=env)
+
+
+def _snapshot_tree(repo_root: Path, extra_paths: list[str]) -> str | None:
+    """Write a tree of the working state WITHOUT touching the real index or the tree.
+
+    A temporary index (a copy of the real one, so git's stat cache makes this cheap) gets
+    every tracked file's working content (`add -u`) plus `extra_paths` (untracked files
+    to include); pipeline-owned paths are reset to HEAD in it. Untracked files that are
+    not named are never read — a multi-GB pre-existing corpus costs nothing (#55).
+    """
+    import shutil
+    import tempfile
+
+    from dkd.git.worktree import _pipeline_paths
+
+    loc = _run(["git", "rev-parse", "--git-path", "index"], cwd=repo_root).stdout.strip()
+    if not loc:
+        return None
+    real_index = Path(loc) if Path(loc).is_absolute() else repo_root / loc
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / "index"
+        env = {**project_env(), "GIT_INDEX_FILE": str(index)}
+        if real_index.is_file():
+            shutil.copy2(real_index, index)
+        elif _git_env(["git", "read-tree", "HEAD"], repo_root, env).returncode != 0:
+            return None
+        if _git_env(["git", "add", "-u", "--", "."], repo_root, env).returncode != 0:
+            return None
+        for start in range(0, len(extra_paths), 200):
+            chunk = extra_paths[start:start + 200]
+            if _git_env(["git", "add", "--", *chunk], repo_root, env).returncode != 0:
+                return None
+        owned = [p.rstrip("/") for p in _pipeline_paths()]
+        _git_env(["git", "reset", "-q", "--", *owned], repo_root, env)
+        tree = _git_env(["git", "write-tree"], repo_root, env)
+        return tree.stdout.strip() if tree.returncode == 0 else None
+
+
+def capture_task_state(repo_root: Path, *, declared: tuple[str, ...] = ()) -> TaskState | None:
     """Snapshot before attempt 1. None when the engine or git is unavailable (a unit
     test that replaces the executor entirely), in which case attempts are not reset."""
     try:
@@ -86,66 +148,88 @@ def capture_task_state(repo_root: Path) -> TaskState | None:
         if sha is None:
             return None
         untracked = gitops.untracked_files(repo_root)
+        declared = tuple(declared)
         return TaskState(
             pre_sha=sha,
             pre_untracked=frozenset(untracked),
             pre_tracked=gitops.dirty_tracked_snapshot(repo_root),
             pre_content=gitops.content_fingerprints(
                 repo_root, (r for r in untracked if not is_pipeline_path(r))),
+            declared=declared,
+            pre_tree=_snapshot_tree(repo_root, sorted(
+                r for r in untracked if not is_pipeline_path(r) and _declared(r, declared))),
         )
     except (OSError, RuntimeError):
         return None
 
 
-def attempt_changes(repo_root: Path, state: TaskState) -> list[str]:
-    """Non-pipeline paths the attempts changed since `state`, content-based."""
-    from dkify.pipeline import gitops
-    from dkify.pipeline.implement import is_pipeline_path
-
-    excluded = set(state.pre_untracked) | set(state.pre_tracked)
-    changed = {r for r in gitops.changed_files(repo_root, state.pre_sha) if r not in excluded}
-    changed |= {r for r in gitops.content_changed(repo_root, state.pre_content)}
-    changed |= set(gitops.dirty_tracked_conflicts(repo_root, state.pre_tracked))
-    return sorted(r for r in changed if not is_pipeline_path(r))
+@dataclass(frozen=True)
+class AttemptSnapshot:
+    ref: str
+    sha: str
+    tree: str
 
 
-def attempt_diff(repo_root: Path, state: TaskState) -> str:
-    """Unified diff of what the attempt changed, against the task's starting revision.
-    Redacted and capped; never raises (a diff is context, not a precondition)."""
-    import difflib
+def snapshot_attempt(repo_root: Path, state: TaskState, run_id: str) -> AttemptSnapshot | None:
+    """Keep the finished attempt's work at `refs/dkd/attempts/<run_id>` before a reset.
 
+    A commit (parent: the current HEAD) of the attempt's tree: tracked files as they are,
+    plus the untracked files the TASK created (and declared pre-existing ones), minus
+    pipeline-owned paths. The user's own pre-existing untracked files are not read.
+    `git cherry-pick <ref>` or `dkify implement recover --adopt-commit <ref>` brings the
+    work back. None when git refuses; a snapshot is retention, never a precondition.
+    """
+    try:
+        from dkify.pipeline import gitops
+        from dkify.pipeline.implement import is_pipeline_path
+
+        from dkd.git.worktree import _attribution
+
+        extra = sorted(
+            r for r in gitops.untracked_files(repo_root)
+            if not is_pipeline_path(r)
+            and (r not in state.pre_untracked or _declared(r, state.declared)))
+        tree = _snapshot_tree(repo_root, extra)
+        head = gitops.head_sha(repo_root)
+        if not tree or not head:
+            return None
+        identity, trailer = _attribution(repo_root)
+        name, _, email = identity.partition("<")
+        env = {**project_env(), "GIT_AUTHOR_NAME": name.strip(), "GIT_COMMITTER_NAME": name.strip(),
+               "GIT_AUTHOR_EMAIL": email.rstrip(">").strip(),
+               "GIT_COMMITTER_EMAIL": email.rstrip(">").strip()}
+        message = (f"dkd: attempt {run_id} (discarded before the next escalation attempt)\n\n"
+                   f"Run-Id: {run_id}\n\n{trailer}\n")
+        commit = _git_env(["git", "commit-tree", tree, "-p", head, "-m", message], repo_root, env)
+        if commit.returncode != 0:
+            return None
+        sha = commit.stdout.strip()
+        ref = ATTEMPT_REF_PREFIX + run_id
+        if _run(["git", "update-ref", ref, sha], cwd=repo_root).returncode != 0:
+            return None
+        return AttemptSnapshot(ref=ref, sha=sha, tree=tree)
+    except (ImportError, OSError, RuntimeError):
+        return None
+
+
+def attempt_diff(repo_root: Path, state: TaskState, attempt_tree: str | None) -> str:
+    """Unified diff of the attempt: the pre-task snapshot tree against the attempt's.
+
+    Both trees leave out the user's undeclared pre-existing untracked files, and the
+    pre-task tree already holds the user's uncommitted tracked edits, so neither can leak
+    into the prompt. Pipeline-owned paths are excluded. Redacted and capped; never raises.
+    """
+    from dkd.git.worktree import _pipeline_paths
     from dkd.telemetry.recorder import redact
 
-    try:
-        paths = attempt_changes(repo_root, state)
-    except Exception:  # context only
+    if not state.pre_tree or not attempt_tree:
         return ""
-    out: list[str] = []
-    root = repo_root.resolve()
-    for rel in paths:
-        path = repo_root / rel
-        if not path.resolve().is_relative_to(root):
-            continue
-        before = b""
-        if rel not in state.pre_untracked and state.pre_sha:
-            proc = subprocess.run(  # noqa: S603
-                ["git", "show", f"{state.pre_sha}:{rel}"], cwd=repo_root,
-                capture_output=True, check=False, env=project_env())
-            before = proc.stdout if proc.returncode == 0 else b""
-        try:
-            after = path.read_bytes() if path.is_file() else b""
-        except OSError:
-            continue
-        if b"\0" in before[:8192] or b"\0" in after[:8192]:
-            out.append(f"Binary file {rel} changed\n")
-            continue
-        out.extend(difflib.unified_diff(
-            before.decode(errors="replace").splitlines(True),
-            after.decode(errors="replace").splitlines(True),
-            fromfile=f"a/{rel}", tofile=f"b/{rel}"))
-        if sum(len(x) for x in out) > ATTEMPT_DIFF_MAX_CHARS:
-            break
-    text = redact("".join(out))
+    excludes = [f":(exclude){p.rstrip('/')}" for p in _pipeline_paths()]
+    proc = _run(["git", "diff", "--no-color", "--no-renames", "--no-ext-diff",
+                 state.pre_tree, attempt_tree, "--", ".", *excludes], cwd=repo_root)
+    if proc.returncode != 0:
+        return ""
+    text = redact(proc.stdout)
     if len(text) > ATTEMPT_DIFF_MAX_CHARS:
         text = text[:ATTEMPT_DIFF_MAX_CHARS] + "\n[diff truncated]\n"
     return text
@@ -173,25 +257,26 @@ def reset_to_task_state(
     telemetry dir when it is not already a pipeline path).
     """
     from dkify.pipeline import gitops
-    from dkify.pipeline.implement import PIPELINE_PATHS, rollback_limits
+    from dkify.pipeline import implement as engine
 
     try:
         if isolated:
             if gitops.head_sha(repo_root) != state.pre_sha:
                 _run(["git", "reset", "--hard", str(state.pre_sha)], cwd=repo_root)
             gitops.rollback_scoped(
-                repo_root, state.pre_sha, keep=set(PIPELINE_PATHS) | set(keep), keep_tracked=set(),
+                repo_root, state.pre_sha, keep=set(engine.PIPELINE_PATHS) | set(keep),
+                keep_tracked=set(),
                 preexisting_untracked=set(state.pre_untracked),
                 preexisting_tracked=set(state.pre_tracked), force=True)
             return None
-        limits = rollback_limits(repo_root)
+        limits = engine.rollback_limits(repo_root)
         gitops.rollback_scoped(
             repo_root, state.pre_sha,
-            keep=set(PIPELINE_PATHS) | limits["protected_paths"] | set(keep),
+            keep=set(engine.PIPELINE_PATHS) | limits["protected_paths"] | set(keep),
             keep_tracked=limits["protected_paths"] | {f".dk/specs/{feature}/memory/blockers.md"},
             preexisting_untracked=set(state.pre_untracked),
             preexisting_tracked=set(state.pre_tracked),
             max_files=limits["max_files"], max_bytes=limits["max_bytes"])
         return None
     except gitops.GitError as exc:  # RollbackRefused is a GitError
-        return f"retry reset not performed ({exc}); the next attempt runs on the tree as-is"
+        return f"reset refused: {exc}"

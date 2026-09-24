@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from dkd.agent.executor import ExecuteResult, execute_task
+from dkd.agent.executor import ExecuteResult, execute_task, patch_ledger_error
 from dkd.config import DistributorConfig
 from dkd.registry import RegistryError
 from dkd.router import resolve_reviewer
@@ -23,13 +23,14 @@ from dkd.telemetry.schema import PriorAttemptSummary
 
 
 def _summarize_attempt(
-    idx: int, result: ExecuteResult, diff: str | None = None
+    idx: int, result: ExecuteResult, between: AttemptReset | None = None
 ) -> PriorAttemptSummary:
     """Distill an ExecuteResult into the feedback the next attempt sees.
 
     Reviewer score, nits, and raw_response_id are intentionally excluded —
-    only blockers survive (per FR-013, D from clarify session). `diff` is what the
-    attempt changed, captured before the tree was reset for the next one.
+    only blockers survive (per FR-013, D from clarify session). `between` is what
+    happened to the attempt's work before the next one: its diff, whether the tree was
+    really reset, and the ref its work was kept at.
     Top error pattern comes from the loop's streak detector when the prior
     attempt halted via stuck_loop or model_error.
     """
@@ -47,7 +48,10 @@ def _summarize_attempt(
         top_error_pattern=(
             "see prior attempt's transcript" if result.outcome == "stuck_loop" else None
         ),
-        diff=diff or None,
+        diff=(between.diff or None) if between else None,
+        tree_reset=between.reset if between else None,
+        reset_note=between.note if between else None,
+        snapshot_ref=between.ref if between else None,
     )
 
 # Outcomes that should trigger a retry up the chain. Other failure modes
@@ -134,7 +138,7 @@ def run_with_escalation(
     `dkd.git.rollback.reset_to_task_state`.
     """
     from dkd.budget import Budget
-    from dkd.git.rollback import attempt_diff, capture_task_state, reset_to_task_state
+    from dkd.git.rollback import capture_task_state
     from dkd.score import load_default_prices
     budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     chain = list(config.escalation_chain.get(task.kind, ()))
@@ -145,7 +149,7 @@ def run_with_escalation(
     isolated = gate_root is not None and Path(gate_root).resolve() != Path(repo_root).resolve()
     # Telemetry and routing evidence live in the MAIN checkout, never a task worktree.
     main_root = Path(gate_root) if gate_root is not None else repo_root
-    diffs: dict[str, str] = {}
+    between: dict[str, AttemptReset] = {}
 
     # Determine the reviewer family up front (used to skip chain entries
     # sharing it). If reviewer resolution fails, escalation cannot proceed
@@ -167,7 +171,12 @@ def run_with_escalation(
         reviewer_family = None  # downstream call will surface a clearer error
 
     # The task's own pre-state: every retry is reset to THIS, not to the last attempt's.
-    task_state = capture_task_state(repo_root)
+    try:
+        from dkify.graph.build import declared_paths
+        declared = tuple(declared_paths(task.description or ""))
+    except ImportError:
+        declared = ()
+    task_state = capture_task_state(repo_root, declared=declared)
 
     # Run the first attempt as-is (honors any explicit [model:...] marker).
     first = execute_task(
@@ -220,13 +229,12 @@ def run_with_escalation(
         attempt_num = len(attempts) + 1
         prior_ids = tuple(a.run_id for a in attempts)
         if task_state is not None:
-            diffs[prior.run_id] = _reset_between_attempts(
+            between[prior.run_id] = _reset_between_attempts(
                 repo_root, task_state, runs_dir=runs_dir, run_id=prior.run_id,
-                feature=feature, isolated=isolated,
-                attempt_diff=attempt_diff, reset=reset_to_task_state)
+                feature=feature, isolated=isolated, main_root=main_root)
         # 003: build prior_attempts for the next attempt's user prompt.
         prior_attempts = tuple(
-            _summarize_attempt(idx + 1, a, diffs.get(a.run_id))
+            _summarize_attempt(idx + 1, a, between.get(a.run_id))
             for idx, a in enumerate(attempts)
         )
         result = execute_task(
@@ -273,17 +281,38 @@ def run_with_escalation(
     )
 
 
+@dataclass(frozen=True)
+class AttemptReset:
+    """What happened to one finished attempt's work before the next attempt ran."""
+
+    diff: str
+    reset: bool            # the tree really is back at the task's pre-state
+    note: str | None       # why not, when it is not
+    ref: str | None        # where the work was kept (`refs/dkd/attempts/<run_id>`)
+
+
+#: The engine's rejection text promises retention; after a reset the retained copy is the
+#: attempt ref, not the tree, so the record is corrected to say where it really is.
+_RETAINED_TEXT = "rejected work retained for `dkify implement recover`"
+
+
 def _reset_between_attempts(
     repo_root: Path, state, *, runs_dir: Path, run_id: str, feature: str, isolated: bool,
-    attempt_diff, reset,
-) -> str:
-    """Save the finished attempt's diff, then reset the tree to the task's pre-state.
+    main_root: Path,
+) -> AttemptReset:
+    """Keep the finished attempt's work, diff it, then reset to the task's pre-state.
 
-    The diff lands beside the attempt's telemetry (`<run_id>.attempt.diff`) — the reset
-    discards the work, so this is the retained copy — and is returned for the next
-    prompt. A refused reset is recorded on the attempt's transcript, never raised.
+    1. `snapshot_attempt` commits the work to `refs/dkd/attempts/<run_id>`.
+    2. `attempt_diff` diffs that against the pre-task snapshot (also written to
+       `<run_id>.attempt.diff` beside the telemetry) for the next prompt.
+    3. `reset_to_task_state` resets; a refusal is reported, never raised, and the next
+       prompt says the tree was NOT reset.
+    4. The attempt's record (telemetry summary, ledger) says where its work now is.
     """
-    diff = attempt_diff(repo_root, state)
+    from dkd.git.rollback import attempt_diff, reset_to_task_state, snapshot_attempt
+
+    snap = snapshot_attempt(repo_root, state, run_id)
+    diff = attempt_diff(repo_root, state, snap.tree if snap else None)
     if diff:
         try:
             runs_dir.mkdir(parents=True, exist_ok=True)
@@ -295,11 +324,43 @@ def _reset_between_attempts(
         keep.add(runs_dir.resolve().relative_to(Path(repo_root).resolve()).as_posix() + "/")
     except ValueError:
         pass  # telemetry outside this tree (a worktree task) needs no protecting here
-    note = reset(repo_root, state, feature=feature, isolated=isolated, keep=keep)
+    note = reset_to_task_state(repo_root, state, feature=feature, isolated=isolated, keep=keep)
+    reset = note is None
+    if snap:
+        where = f"work retained at {snap.ref}"
+    elif reset:
+        where = "work NOT retained (snapshot failed)"
+    else:
+        where = "work left in the tree (reset refused)"
+    retained = f"{where}; the tree was {'reset' if reset else 'NOT reset'} for the next attempt"
+    _patch_attempt_error(runs_dir, run_id, retained,
+                         roots=tuple(dict.fromkeys([Path(repo_root), Path(main_root)])))
     with open_recorder(runs_dir, run_id) as rec:
-        rec.event("retry_reset", isolated=isolated, performed=note is None,
-                  note=note, diff_chars=len(diff))
-    return diff
+        rec.event("retry_reset", isolated=isolated, performed=reset, note=note,
+                  snapshot_ref=snap.ref if snap else None, diff_chars=len(diff))
+    return AttemptReset(diff=diff, reset=reset, note=note, ref=snap.ref if snap else None)
+
+
+def _patch_attempt_error(runs_dir: Path, run_id: str, retained: str, *, roots) -> None:
+    """Replace the engine's "retained for recover" claim with where the work really is."""
+    import json
+
+    def fixed(error: str | None) -> str:
+        error = error or ""
+        if _RETAINED_TEXT in error:
+            return error.replace(_RETAINED_TEXT, "rejected " + retained)
+        return (error + "; " if error else "") + retained
+
+    summary_path = runs_dir / f"{run_id}.json"
+    if summary_path.is_file():
+        try:
+            data = json.loads(summary_path.read_text(encoding="utf-8"))
+            data["error"] = fixed(data.get("error"))
+            summary_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except (OSError, json.JSONDecodeError):
+            pass
+    for root in roots:
+        patch_ledger_error(root, run_id, fixed)
 
 
 def _patch_superseded_by(

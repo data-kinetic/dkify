@@ -539,3 +539,92 @@ def test_in_a_worktree_an_edit_to_a_preexisting_untracked_file_counts(tmp_path):
         invoke=_invoke_editing(wt.path, "tests/test_packaging.py", "def test_wheel(): ...\n"),
         review_config=ReviewConfig(enabled=False))
     assert outcome.status == "done", outcome.detail
+
+
+def test_each_intermediate_attempt_is_snapshotted_to_a_ref(tmp_path, monkeypatch):
+    esc, _seen, wt, _aliases = _run_escalation_in_worktree(tmp_path, monkeypatch)
+    first = esc.attempts[0].run_id
+    ref = f"refs/dkd/attempts/{first}"
+    assert "def test_sdist" in _git(tmp_path, "show", f"{ref}:tests/test_packaging.py")
+    assert ".dk/runs" not in _git(tmp_path, "show", "--name-only", "--format=", ref)
+    summary = json.loads((tmp_path / ".dk/telemetry/runs" / f"{first}.json").read_text())
+    assert ref in summary["error"]
+
+
+def _serial_escalation(tmp_path, monkeypatch, *, first_attempt):
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.escalation import run_with_escalation
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    cfg, _first, _second = _two_step_chain(cfg, task, tmp_path)
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+    prompts = []
+
+    def loop(**kwargs):
+        prompts.append(kwargs["user_prompt"])
+        (tmp_path / "tests").mkdir(exist_ok=True)
+        (tmp_path / "tests/test_packaging.py").write_text(f"def test_{len(prompts)}(): ...\n")
+        if len(prompts) == 1:
+            first_attempt(tmp_path)
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    verdicts = iter([_verdict(False, [BLOCKER]), _verdict(True)])
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", lambda *a, **k: next(verdicts))
+    esc = run_with_escalation(task=task, config=cfg, repo_root=tmp_path,
+                              runs_dir=tmp_path / ".dk/telemetry/runs", feature=FEATURE,
+                              budget=Budget(None, {}))
+    return esc, prompts
+
+
+def test_a_refused_reset_is_not_described_as_a_reset(tmp_path, monkeypatch):
+    def refuse(root):
+        pass
+
+    config = tmp_path / ".dk/config.yaml"
+
+    def before(root):
+        # Over the D022 file limit, so the in-place reset refuses.
+        for i in range(3):
+            (root / f"extra{i}.py").write_text("x = 1\n")
+
+    monkeypatch.setattr("dkify.pipeline.implement.rollback_limits",
+                        lambda root: {"max_files": 1, "max_bytes": 10**9,
+                                      "protected_paths": set()})
+    esc, prompts = _serial_escalation(tmp_path, monkeypatch, first_attempt=before)
+    assert config.exists()
+    retry = prompts[1]
+    assert "DISCARDED" not in retry
+    assert "NOT reset" in retry
+    assert "+def test_1" in retry
+
+
+def test_the_prior_diff_never_carries_the_users_pre_task_content(tmp_path, monkeypatch):
+    def before(root):
+        (root / "notes.txt").write_text("USER EDIT: private notes\nattempt addition\n")
+
+    def setup_and_run():
+        return _serial_escalation(tmp_path, monkeypatch, first_attempt=before)
+
+    # The user's own untracked file and uncommitted tracked edit exist before the task.
+    orig_project = _project
+
+    def project_with_user_work(root, **kw):
+        out = orig_project(root, **kw)
+        (root / "notes.txt").write_text("USER EDIT: private notes\n")
+        (root / "README.md").write_text("base\n")
+        _git(root, "add", "README.md")
+        _git(root, "commit", "-qm", "readme")
+        (root / "README.md").write_text("base\nUSER EDIT: uncommitted\n")
+        return out
+
+    monkeypatch.setitem(globals(), "_project", project_with_user_work)
+    esc, prompts = setup_and_run()
+    retry = prompts[1]
+    assert "+def test_1" in retry
+    assert "USER EDIT" not in retry
+    assert "attempt addition" not in retry  # an undeclared pre-existing file is excluded

@@ -45,11 +45,24 @@ def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
         if diff:
             if len(diff) > PRIOR_DIFF_MAX_CHARS:
                 diff = diff[:PRIOR_DIFF_MAX_CHARS] + "\n[diff truncated]"
-            lines.append(
-                "Diff that attempt produced. It has been DISCARDED: the tree is back at the "
-                "task's starting revision, so re-create what was right and fix what the "
-                "blockers name:"
-            )
+            reset = getattr(p, "tree_reset", None)
+            ref = getattr(p, "snapshot_ref", None)
+            if reset is True:
+                lines.append(
+                    "Diff that attempt produced. It has been DISCARDED: the tree is back at "
+                    "the task's starting state, so re-create what was right and fix what the "
+                    "blockers name" + (f" (a copy is kept at `{ref}`)" if ref else "") + ":"
+                )
+            elif reset is False:
+                note = getattr(p, "reset_note", None)
+                lines.append(
+                    "Diff that attempt produced. The tree was NOT reset"
+                    + (f" ({note})" if note else "")
+                    + ": these changes are STILL in the working tree, so build on or correct "
+                    "them rather than re-creating them:"
+                )
+            else:
+                lines.append("Diff that attempt produced:")
             lines.append("```diff")
             lines.append(diff.rstrip("\n"))
             lines.append("```")

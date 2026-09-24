@@ -131,6 +131,22 @@ def record_retained(main_root: Path, run_id: str, *, worktree: Path, branch: str
         sys.stderr.write(f"dkd: could not record the preserved worktree for {run_id}: {exc}\n")
 
 
+def patch_ledger_error(root: Path, run_id: str, fix) -> None:
+    """Rewrite one ledger record's `error` with `fix(old) -> new`. Best-effort."""
+    try:
+        from dkify.ledger import Ledger
+        from dkify.store.runs import upsert_payload
+
+        record = Ledger(root).load(run_id)
+        if record is None:
+            return
+        record["error"] = fix(record.get("error"))
+        upsert_payload(root, record, source="dkd-escalation")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not update the ledger record of {run_id}: {exc}\n")
+
+
 def clear_retained(main_root: Path, run_id: str) -> None:
     """The worktree was merged and removed: drop the stamped path so `dkify implement
     recover` does not list a worktree that no longer exists. Best-effort."""
