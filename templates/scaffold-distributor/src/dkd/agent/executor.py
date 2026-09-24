@@ -39,7 +39,11 @@ from dkd.telemetry.schema import (
 #: one that just failed. A cause not in this set leaves `status` as the engine's generic
 #: "failed", which `escalation._RETRYABLE_OUTCOMES` also excludes, so the run fails once
 #: instead of burning the whole chain on a problem no model swap fixes.
-_ESCALATING_CAUSES = frozenset({"model_error", "timeout", "stuck_loop"})
+#:
+#: `turn_halt` (max_turns) escalates like `stuck_loop`: the model ran out of turns
+#: without finishing, and a stronger model deserves a shot. `budget_halt` (money) does
+#: NOT — a pricier model only spends more of a budget that is already gone.
+_ESCALATING_CAUSES = frozenset({"model_error", "timeout", "stuck_loop", "turn_halt"})
 
 
 @dataclass(frozen=True)
