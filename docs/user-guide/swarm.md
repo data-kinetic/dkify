@@ -66,7 +66,9 @@ Two rules, both structural:
 - **`conflict`** — a worker's branch could not merge cleanly. The conflict is surfaced,
   not resolved by the model; `git status` in the worktree tells you what is left.
 - **`gate_failed`** — a worker produced work that failed its gates. The work is not merged,
-  and the ledger records the failure with the gate results attached.
+  and the ledger records the failure with the gate results attached. The attempt is saved
+  to a ref before the rollback; `dkify implement recover <worker run id>` can adopt it (see
+  [Saved attempts](implement.md#saved-attempts)).
 - **Budget / turn halts** — `budget_halt` in the ledger; the run stops, work already merged
   stays merged, and the run resumes from the first incomplete wave.
 
