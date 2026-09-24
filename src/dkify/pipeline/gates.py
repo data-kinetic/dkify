@@ -295,7 +295,9 @@ def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -
         combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
         policy_errors = []
         if proc.returncode == gate.must_exit:
-            lowered = combined.lower()
+            # ANSI colour stripped first: under FORCE_COLOR, Vitest and pytest print
+            # `\x1b[32m6 passed`, and `\b` finds no boundary between `m` and `6`.
+            lowered = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", combined).lower()
             for pattern in gate.forbid_output:
                 if pattern.lower() in lowered:
                     policy_errors.append(f"forbidden output: {pattern}")

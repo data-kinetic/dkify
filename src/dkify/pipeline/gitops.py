@@ -350,7 +350,18 @@ def commit(root: Path, message: str, *, author: str, paths: list[str] | None = N
     """Commit and return the sha, or None when there was nothing to commit."""
     if paths == []:
         return None
-    _git(root, "add", "--", *(paths if paths is not None else ["."]))
+    if paths is None:
+        _git(root, "add", "--", ".")
+    else:
+        # `-A` stages a deletion the agent left unstaged. A path that is in neither the
+        # tree nor the index was already `git rm`ed — its deletion is staged — and naming
+        # it to `git add` fails the whole add ("pathspec did not match"), which recorded a
+        # correct "replace X with Y" task as failed (DK-OS-v3 T021). `commit --only`
+        # below still commits that staged deletion.
+        indexed = set(_git(root, "ls-files", "-z", "--", *paths).stdout.split("\0"))
+        present = [p for p in paths if (root / p).exists() or p in indexed]
+        if present:
+            _git(root, "add", "-A", "--", *present)
     if not _git(root, "diff", "--cached", "--name-only", "--", *(paths or [])).stdout.strip():
         return None
     # --only leaves unrelated staged user changes out of this commit and staged.
