@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from dkify.ledger.schema import Run
+from dkify.ledger.schema import Run, wire_outcome
 
 #: The one true verdict — the same rule project.py's `scrub_run` derives `ok`
 #: from: only `done` means the run succeeded, so the root span's status tests
@@ -141,7 +141,7 @@ def _root_attributes(
     _put(attrs, "dk.run_id", data.get("run_id"))
     _put(attrs, "dk.command", data.get("command"))
     _put(attrs, "dk.kind", data.get("kind"))
-    _put(attrs, "dk.outcome", data.get("outcome"))
+    _put(attrs, "dk.outcome", wire_outcome(data.get("outcome")))
     _put(attrs, "dk.agent", data.get("agent"))
     _put(attrs, "dk.model_alias", data.get("model_alias"))
     _put(attrs, "dk.model_id", data.get("model_id"))
@@ -216,7 +216,7 @@ def spans_from_run(
     trace_id = _trace_id(run_id)
     started = _parse_dt(data.get("started_at"))
     ended = _parse_dt(data.get("ended_at"))
-    outcome = data.get("outcome")
+    outcome = wire_outcome(data.get("outcome"))
 
     root = SpanRecord(
         name="dk.run",
