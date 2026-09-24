@@ -398,7 +398,7 @@ def cmd_run(
             tasks_path, config, feature=resolved_feature, repo_root=repo_root, budget=budget, persist=False
         )
         console.print(
-            f"[dim]plan-first ({source}): {sum(1 for c in classifications if c.would_modify)} markers[/dim]"
+            f"[dim]plan-first ({source}): {sum(1 for c in classifications if _persists(c))} markers[/dim]"
         )
     tasks = load_tasks_md(tasks_path, feature=resolved_feature)
     if classifications:
@@ -1026,6 +1026,13 @@ def _replace_marker(task: Task, alias: str) -> Task:
     return replace(task, model_marker=alias)
 
 
+def _persists(c) -> bool:
+    """Whether allocate writes this row to tasks.routing.json: only a rule-matched
+    recommendation is persisted (`allocate_feature`). A bare kind-route fallback is not —
+    the router reaches it through routes.by_task_kind — so it is never shown as "write"."""
+    return bool(c.would_modify and getattr(c, "from_rule", True))
+
+
 @app.command("allocate")
 def cmd_allocate(
     feature: Annotated[str, typer.Argument(help="Feature dir name under .dk/specs/")],
@@ -1060,14 +1067,14 @@ def cmd_allocate(
                     "risk": c.risk,
                     "proposed_alias": c.proposed_alias,
                     "reason": c.reason,
-                    "would_modify": c.would_modify,
+                    "would_modify": _persists(c),
                     "existing_marker": c.existing_marker,
                 }
                 for c in classifications
             ],
             "summary": {
                 "total": len(classifications),
-                "would_modify": sum(1 for c in classifications if c.would_modify),
+                "would_modify": sum(1 for c in classifications if _persists(c)),
                 "preserved": sum(1 for c in classifications if c.existing_marker is not None),
                 "skipped_unclassifiable": sum(
                     1 for c in classifications if c.proposed_alias is None
@@ -1087,7 +1094,12 @@ def cmd_allocate(
     table.add_column("propose")
     table.add_column("reason", overflow="fold")
     for c in classifications:
-        sigil = "[yellow]write[/yellow]" if c.would_modify else "[dim]keep[/dim]"
+        if _persists(c):
+            sigil = "[yellow]write[/yellow]"
+        elif c.would_modify:
+            sigil = "[dim]by kind[/dim]"  # routed via routes.by_task_kind; nothing persisted
+        else:
+            sigil = "[dim]keep[/dim]"
         if c.proposed_alias is None:
             sigil = "[red]skip[/red]"
         table.add_row(
