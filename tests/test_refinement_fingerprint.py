@@ -117,3 +117,151 @@ def test_a_certificate_from_a_newer_dkify_is_refused_not_misread(project):
     ))
     with pytest.raises(RefinementRequired, match="newer dkify"):
         require_refinement(project, "001-x")
+
+
+# --- Fix round 1 -------------------------------------------------------------------------
+
+import shutil  # noqa: E402
+
+from dkify.pipeline import refinement  # noqa: E402
+
+UNPROVEN = r"predates dk\.tasks-fingerprint\.v1 and the certified tasks\.md wasn't found"
+
+
+def _save_legacy_evidence(root, artifacts, feature="001-x"):
+    Ledger(root).save(Run(
+        run_id=make_run_id("dk-refinement-adopt", "dkify"), command="dk-refinement-adopt",
+        kind="phase", feature=feature, started_at=utc_now(), ended_at=utc_now(), outcome="done",
+        result={"refinement": {"schema": "dk.refinement.v1", "mode": "adopt",
+                               "artifacts": artifacts, "clarify_evidence": None,
+                               "phases": list(PHASES)}},
+    ))
+
+
+def _toggle_tick(path):
+    text = path.read_text()
+    path.write_text(text.replace("- [ ] T001", "- [x] T001") if "- [ ] T001" in text
+                    else text.replace("- [x] T001", "- [ ] T001"))
+
+
+def test_a_rescued_legacy_certificate_survives_a_long_implement_run(project):
+    """implement_task commits a tick per task; tick-only revisions must not use up the budget."""
+    _save_legacy(project)
+    path = project / TASKS
+    path.write_text(path.read_text().replace("T001 First", "T001 [model:impl-premium] First"))
+    _commit(project, "allocate")
+    for i in range(60):
+        _toggle_tick(path)
+        _commit(project, f"tick {i}")
+    refinement._LEGACY_MEMO.clear()
+    assert "fingerprint" not in require_refinement(project, "001-x")
+
+
+def test_the_history_budget_counts_content_revisions(project, monkeypatch):
+    monkeypatch.setattr(refinement, "LEGACY_HISTORY_LIMIT", 3)
+    _save_legacy(project)
+    path = project / TASKS
+    original = path.read_text()
+    marked = original.replace("T001 First", "T001 [kind:code] First")  # same content as original
+    for i in range(3):  # three content detours, each undone: 3 counted revisions, within budget
+        path.write_text(original.replace("First thing", f"Detour {i}"))
+        _commit(project, f"detour {i}")
+        path.write_text(marked)
+        _commit(project, f"undo {i}")
+    refinement._LEGACY_MEMO.clear()
+    require_refinement(project, "001-x")
+    path.write_text(original.replace("First thing", "Detour 3"))  # a fourth: beyond the budget
+    _commit(project, "detour 3")
+    path.write_text(marked)
+    refinement._LEGACY_MEMO.clear()
+    with pytest.raises(RefinementRequired, match=UNPROVEN):
+        require_refinement(project, "001-x")
+
+
+def test_a_rescue_is_remembered_for_the_process(project):
+    _save_legacy(project)
+    path = project / TASKS
+    path.write_text(path.read_text().replace("T001 First", "T001 [kind:code] First"))
+    refinement._LEGACY_MEMO.clear()
+    require_refinement(project, "001-x")
+    shutil.rmtree(project / ".git")  # history gone: only the memo can still prove it
+    require_refinement(project, "001-x")
+
+
+def test_uncommitted_legacy_text_says_it_is_unproven_not_changed(project):
+    path = project / TASKS
+    path.write_text(path.read_text() + "- [ ] T004 Fourth — `src/d.txt`\n")
+    _save_legacy(project)
+    path.write_text(path.read_text().replace("T004 Fourth", "T004 [kind:code] Fourth"))
+    with pytest.raises(RefinementRequired, match=UNPROVEN) as caught:
+        require_refinement(project, "001-x")
+    assert "dkify graph adopt --feature 001-x" in str(caught.value)
+    assert "changed since certification" not in str(caught.value)
+
+
+def test_a_legacy_content_edit_found_in_history_reads_as_a_content_change(project):
+    _save_legacy(project)
+    path = project / TASKS
+    path.write_text(path.read_text().replace("First thing", "Different thing"))
+    with pytest.raises(RefinementRequired, match=r"tasks\.md changed since certification"):
+        require_refinement(project, "001-x")
+
+
+def test_a_newer_fingerprint_says_upgrade_not_changed(project):
+    record = Ledger(project).latest(command="dk-refinement-adopt")
+    full = Ledger(project).load(record["run_id"])
+    full["result"]["refinement"]["fingerprint"] = "dk.tasks-fingerprint.v9"
+    Ledger(project).save(Run(
+        run_id=make_run_id("dk-refinement-adopt", "dkify"), command="dk-refinement-adopt",
+        kind="phase", feature="001-x", started_at=utc_now(), ended_at=utc_now(),
+        outcome="done", result=full["result"],
+    ))
+    with pytest.raises(RefinementRequired,
+                       match=r"written by a newer dkify \(fingerprint 'dk\.tasks-fingerprint\.v9'\); upgrade dkify") as caught:
+        require_refinement(project, "001-x")
+    assert "changed since certification" not in str(caught.value)
+
+
+def test_without_git_a_legacy_marker_edit_is_unproven_not_a_crash(project):
+    _save_legacy(project)
+    shutil.rmtree(project / ".git")
+    path = project / TASKS
+    path.write_text(path.read_text().replace("T001 First", "T001 [kind:code] First"))
+    refinement._LEGACY_MEMO.clear()
+    with pytest.raises(RefinementRequired, match=UNPROVEN):
+        require_refinement(project, "001-x")
+
+
+def test_a_shallow_clone_beyond_the_certified_revision_is_unproven(project, tmp_path_factory):
+    evidence = artifact_evidence(project, "001-x", scheme=None)  # of the committed base text
+    path = project / TASKS
+    path.write_text(path.read_text().replace("T001 First", "T001 [kind:code] First"))
+    _commit(project, "allocate")
+    clone = tmp_path_factory.mktemp("shallow") / "clone"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{project}", str(clone)],
+                   check=True, capture_output=True)
+    _save_legacy_evidence(clone, evidence)
+    refinement._LEGACY_MEMO.clear()
+    with pytest.raises(RefinementRequired, match=UNPROVEN):
+        require_refinement(clone, "001-x")
+    _save_legacy_evidence(project, evidence)  # the same certificate, full history: proven
+    require_refinement(project, "001-x")
+
+
+def test_a_project_below_the_repository_top_level_is_rescued(tmp_path, monkeypatch):
+    monkeypatch.setenv("DK_TELEMETRY", "0")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for name, value in (("user.email", "t@example.com"), ("user.name", "T")):
+        subprocess.run(["git", "config", name, value], cwd=tmp_path, check=True)
+    root = tmp_path / "service"
+    feature = root / ".dk/specs/001-x"
+    feature.mkdir(parents=True)
+    (feature / "spec.md").write_text("# F\n## Clarifications\nAccepted.\n")
+    (feature / "plan.md").write_text("# Plan\nDo it.\n")
+    (feature / "tasks.md").write_text("- [ ] T001 First thing — `src/a.txt`\n")
+    _save_legacy_evidence(root, artifact_evidence(root, "001-x", scheme=None))
+    _commit(tmp_path, "base")
+    tasks = feature / "tasks.md"
+    tasks.write_text(tasks.read_text().replace("T001 First", "T001 [kind:code] First"))
+    refinement._LEGACY_MEMO.clear()
+    assert "fingerprint" not in require_refinement(root, "001-x")

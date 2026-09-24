@@ -17,7 +17,8 @@ from dkify.ledger import Ledger, Run, make_run_id, utc_now
 
 PHASES = ("dk-specify", "dk-clarify", "dk-plan", "dk-tasks")
 SCHEMA = "dk.refinement.v1"
-#: How many tasks.md revisions a legacy certificate is searched for (`_legacy_rescued`).
+#: How many CONTENT revisions of tasks.md (v1 fingerprint differs from today's) a legacy
+#: certificate is searched through; tick-only revisions are free (`_legacy_rescued`).
 LEGACY_HISTORY_LIMIT = 50
 
 Reader = Callable[[Path], str]
@@ -189,54 +190,112 @@ def certify_refinement(
     return rid
 
 
-def _legacy_rescued(root: Path, rel: str, stored: str, current: str) -> bool:
+#: `(root, rel, stored legacy digest) -> v1 fingerprint of the certified revision`. Sound
+#: for the process lifetime: the legacy digest fixes the certified text up to checkboxes,
+#: and the fingerprint ignores checkboxes. Never persisted (D7: no ledger writes).
+_LEGACY_MEMO: dict[tuple[str, str, str], str] = {}
+
+#: `_certificate_holds` reasons.
+CONTENT, LEGACY_UNPROVEN, NEWER = "content", "legacy-unproven", "newer"
+
+
+def _history_blobs(root: Path, rel: str):
+    """Yield tasks.md at each revision that touched it, newest first, newline-normalised.
+
+    One `git log` and one `git cat-file --batch` process, whatever the history length.
+    Yields nothing when there is no git, the path is untracked, or history is truncated.
+    """
+    try:
+        prefix = subprocess.run(
+            ["git", "rev-parse", "--show-prefix"], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        log = subprocess.run(
+            ["git", "log", "--format=%H", "--", rel], cwd=root, capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return
+    revisions = log.stdout.split()
+    if not revisions:
+        return
+    batch = subprocess.Popen(
+        ["git", "cat-file", "--batch"], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    )
+    try:
+        for revision in revisions:
+            batch.stdin.write(f"{revision}:{prefix}{rel}\n".encode())
+            batch.stdin.flush()
+            header = batch.stdout.readline().split()
+            if len(header) != 3:  # "<spec> missing" (or a dead process)
+                if not header:
+                    return
+                continue
+            body = batch.stdout.read(int(header[2]) + 1)[:-1]
+            # `read_text()` translated newlines when the legacy digest was taken; git does not.
+            yield body.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    finally:
+        batch.stdin.close()
+        batch.kill()
+        batch.wait()
+
+
+def _legacy_rescued(root: Path, rel: str, stored: str, current: str) -> bool | None:
     """A legacy certificate survives edits the v1 fingerprint ignores — proven, not assumed.
 
     Certificates written before `dk.tasks-fingerprint.v1` normalised only checkboxes, so a
     marker, a `[needs:]` edit or a `/dk-stage defer` voided them (DK-OS item 18). The
     certified text is recoverable when it was committed: find the revision whose legacy
-    digest IS the stored one, then accept iff its v1 fingerprint equals today's.
-    Uncommitted certified text cannot be recovered, and stays stale. Read-only: nothing is
-    written to the ledger, so the next check repeats the (bounded) search.
+    digest IS the stored one; it holds iff that revision's v1 fingerprint equals today's.
+
+    Returns True (proven), False (found, and the content differs) or None (not found:
+    never committed, beyond the budget, a shallow clone, or no git). Only revisions whose
+    v1 fingerprint differs from today's count toward `LEGACY_HISTORY_LIMIT` — the tick
+    `implement_task` commits per task is free, so a long run cannot age a certificate out.
+    Read-only: the proof is memoised per process, never written to the ledger.
     """
-    try:
-        log = subprocess.run(
-            ["git", "log", f"-n{LEGACY_HISTORY_LIMIT}", "--format=%H", "--", rel],
-            cwd=root, capture_output=True, text=True, check=True,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return False
     want = certificate_fingerprint(current)
-    for revision in log.stdout.split():
-        shown = subprocess.run(["git", "show", f"{revision}:{rel}"], cwd=root, capture_output=True)
-        if shown.returncode:
-            continue
-        # `read_text()` translated newlines when the legacy digest was taken; git does not.
-        text = shown.stdout.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    key = (str(Path(root).resolve()), rel, stored)
+    if key in _LEGACY_MEMO:
+        return _LEGACY_MEMO[key] == want
+    budget = LEGACY_HISTORY_LIMIT
+    for text in _history_blobs(root, rel):
+        fingerprint = certificate_fingerprint(text)
+        if fingerprint != want:
+            if budget == 0:
+                break
+            budget -= 1
         if legacy_certificate_digest(text) == stored:
-            return certificate_fingerprint(text) == want
-    return False
+            _LEGACY_MEMO[key] = fingerprint
+            return fingerprint == want
+    return None
 
 
 def _certificate_holds(
     root: Path, feature: str, certificate: dict, read: Reader | None = None
-) -> tuple[bool, list[str]]:
-    """`(holds, changed artifact paths)` for one certificate against the artifacts now."""
+) -> tuple[bool, list[str], str | None]:
+    """`(holds, changed artifact paths, reason)` for one certificate against the artifacts now.
+
+    `reason` is CONTENT (an artifact's content changed), LEGACY_UNPROVEN (an unstamped
+    certificate whose tasks.md differs and whose certified text cannot be found) or NEWER
+    (a fingerprint this dkify does not know).
+    """
     scheme = certificate.get("fingerprint")
     if scheme not in (None, FINGERPRINT):
-        return False, [f"certificate fingerprint {scheme!r} (written by a newer dkify)"]
+        return False, [], NEWER
     stored = certificate.get("artifacts") or {}
     current = artifact_evidence(
         root, feature, certificate.get("clarify_evidence"), scheme=scheme, read=read
     )
     if stored == current:
-        return True, []
+        return True, [], None
     changed = sorted(k for k in set(stored) | set(current) if stored.get(k) != current.get(k))
     if scheme is None and len(changed) == 1 and changed[0].endswith("/tasks.md") and changed[0] in stored:
         rel = changed[0]
-        if _legacy_rescued(root, rel, stored[rel], (read or _read)(root / rel)):
-            return True, []
-    return False, changed
+        rescued = _legacy_rescued(root, rel, stored[rel], (read or _read)(root / rel))
+        if rescued:
+            return True, [], None
+        if rescued is None:
+            return False, changed, LEGACY_UNPROVEN
+    return False, changed, CONTENT
 
 
 def require_refinement(
@@ -261,6 +320,8 @@ def require_refinement(
         )
     ledger = Ledger(evidence_root or root)
     changed: list[str] = []
+    reason: str | None = None
+    newer: str | None = None
     for row in reversed(ledger.index()):
         if row.get("feature") != feature or row.get("command") not in (
             "dk-refinement-adopt", "dk-refinement-certify",
@@ -271,10 +332,25 @@ def require_refinement(
         certificate = (record.get("result") or {}).get("refinement") or {}
         if certificate.get("schema") != SCHEMA or record.get("outcome") != "done":
             continue
-        holds, changed = _certificate_holds(root, feature, certificate, read)
+        holds, changed, reason = _certificate_holds(root, feature, certificate, read)
         if holds:
             return certificate
+        newer = certificate.get("fingerprint")
         break  # never resurrect an older certificate after a more recent adoption changed
+    recertify = (f"re-certify with `dkify graph adopt --feature {feature}` "
+                 "(or let `dkify auto` re-certify)")
+    if reason == NEWER:
+        raise RefinementRequired(
+            f"Refinement certificate is unusable: this certificate was written by a newer "
+            f"dkify (fingerprint {newer!r}); upgrade dkify."
+        )
+    if reason == LEGACY_UNPROVEN:
+        raise RefinementRequired(
+            f"Refinement evidence is stale ({', '.join(changed)}): this certificate predates "
+            f"{FINGERPRINT} and the certified tasks.md wasn't found in its last "
+            f"{LEGACY_HISTORY_LIMIT} content revisions (never committed, shallow clone, or "
+            f"no git), so marker edits can't be told from content changes; {recertify}."
+        )
     where = ""
     if changed:
         # Name the file: checkboxes, /dk-stage deferrals and routing markers never void a

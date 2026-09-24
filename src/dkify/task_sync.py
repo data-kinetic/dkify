@@ -70,7 +70,7 @@ def _revision_reader(root: Path, revision: str):
     """Read certified artifacts from the COMMITTED revision, newline-normalised like `read_text()`."""
     def read(path: Path) -> str:
         rel = Path(path).resolve().relative_to(root).as_posix()
-        shown = subprocess.run(["git", "show", f"{revision}:{rel}"], cwd=root, capture_output=True)
+        shown = subprocess.run(["git", "show", f"{revision}:./{rel}"], cwd=root, capture_output=True)
         if shown.returncode:
             raise ValueError("Commit every certified artifact before publishing its source revision")
         return shown.stdout.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
@@ -94,10 +94,10 @@ def build_payload(root: Path, *, feature: str, repository_id: str, project_id: s
         # are proven from history — applied to the COMMITTED bytes, not the working tree.
         require_refinement(root, feature, read=read)
     except RefinementRequired as exc:
-        raise ValueError("Certified artifacts differ from HEAD; commit them before publication") from exc
+        raise ValueError(f"Certified artifacts differ from HEAD; commit them before publication ({exc})") from exc
     artifacts = []
     for kind, path in paths.items():
-        result = subprocess.run(["git", "show", f"{revision}:{path}"], cwd=root, capture_output=True)
+        result = subprocess.run(["git", "show", f"{revision}:./{path}"], cwd=root, capture_output=True)
         if result.returncode:
             raise ValueError("Commit every certified artifact before publishing its source revision")
         artifacts.append({"kind": kind, "path": path, "sha256": "sha256:" + hashlib.sha256(result.stdout).hexdigest()})
