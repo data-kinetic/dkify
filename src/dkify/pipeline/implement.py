@@ -226,7 +226,9 @@ def mark_pending(
 
 #: The per-row `[docs]` marker: this row is documentation-only, so a pipeline-only diff is
 #: a legitimate completion (G3/FR-007). Explicit and per-task — never a global flag.
-_DOCS_RE = re.compile(r"\[docs\]")
+#: `[docs]`, or `[kind:docs]` — the form `/dk-tasks` writes and dkd routes on. Knowing only
+#: `[docs]` rejected every `[kind:docs]` row whose outputs live under `.dk/` (DK-OS-v3 Stage 0).
+_DOCS_RE = re.compile(r"\[(?:kind:)?docs\]")
 
 #: A blocker identifier, from an agent's note ("blocked by B001") or a line's own heading.
 _BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")
@@ -1002,7 +1004,9 @@ def implement_task(
     # vacuously (build/typecheck/lint/test do not fail when nothing was built). The
     # ledger then carried a false done. Rejection happens before any tick or commit so
     # nothing to undo exists (Q5).
-    is_docs = bool(_DOCS_RE.search(description or ""))
+    # Markers are read outside backtick spans, as dkd reads them: a code task that
+    # merely quotes `[kind:docs]` must not skip the empty-diff check.
+    is_docs = bool(_DOCS_RE.search(re.sub(r"`[^`]*`", "", description or "")))
     intent = task_intent(description or "")
     # #55 defect 2: `touched` must exclude files that were already untracked before the
     # run, or a single stray file in the tree makes `real` non-empty and G3 can never fire.
