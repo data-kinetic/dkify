@@ -4,9 +4,10 @@ DETERMINISTIC, AND COMMITTED. Sorted keys, no timestamps in the body, so the fil
 not churn — and a PR that changes a feature's dependency structure SHOWS that, which is
 the same argument that put `.dk/manifest.json` under version control.
 
-STALENESS IS DETECTED, NOT IGNORED. `built_from` records the sha256 of every input.
-`--strict` refuses to answer from a stale graph; otherwise it warns. Silently answering
-from stale input is precisely how the heuristics this replaces fail.
+STALENESS IS DETECTED, NOT IGNORED. `built_from` records a digest of every input — for
+tasks.md, `graph_fingerprint`, which ignores checkbox and `/dk-stage` state because
+`load_graph` reads that state live. A tick is not a structural change; a `[needs:]` edit
+is. `--strict` refuses to answer from a stale graph; otherwise it warns.
 """
 
 from __future__ import annotations
@@ -16,11 +17,20 @@ import json
 import re
 from pathlib import Path
 
+from dkify.graph.fingerprint import (
+    HELD,
+    TASK_LINE_RE,
+    _CODE_SPAN_RE,
+    _ROUTING_MARKER_RE,
+    graph_fingerprint,
+    match_row,
+    parse_rows,
+)
 from dkify.graph.model import Diagnostic, Edge, Graph, Node
 
 GRAPH_REL = ".dk/graph/graph.json"
 
-_TASK_RE = re.compile(r"^-\s+\[(?P<done>[ xX])\]\s+(?P<rest>.+)$")
+_TASK_RE = TASK_LINE_RE  # kept for importers; the grammar lives in fingerprint.py
 _ID_RE = re.compile(r"^(?P<id>T\d+)\b")
 #: A task id with a letter suffix (T033a). Not a valid id — ids are `T` plus digits —
 #: but worth a distinct diagnostic rather than a silent skip that later surfaces as a
@@ -34,6 +44,9 @@ _INTENT_RE = re.compile(r"\[intent:(?P<intent>change|verify)\]")
 _NEEDS_RE = re.compile(r"\[needs:(?P<ids>[^\]]+)\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
+# `_CODE_SPAN_RE` (imported) is the same span, captured, so `re.split` keeps code spans
+# untouched while markers are stripped from the prose around them: a description that
+# quotes its own marker syntax in backticks, e.g. `` `[kind:docs]` ``, keeps it verbatim.
 _PHASE_RE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–]\s*)?(?P<label>.*)$", re.I)
 
 #: A backtick span that is a shell command or a marker rather than a file. The template
@@ -42,9 +55,23 @@ _PHASE_RE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–]\s*)?(?P<labe
 _NOT_A_PATH = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\.\/)|[\s|;&<>]")
 
 
+#: A leading-dot file name: `.gitignore`, `.env`, `.pre-commit-config.yaml`. Not `.`/`..`.
+_DOTFILE_RE = re.compile(r"^\.[A-Za-z0-9_][\w.\-]*$")
+#: Extensionless names that are files whenever a declaration names them.
+_BARE_FILENAMES = frozenset({
+    "Makefile", "Dockerfile", "Containerfile", "Justfile", "Procfile", "Gemfile",
+    "Rakefile", "LICENSE", "CODEOWNERS", "Pipfile", "Vagrantfile", "README", "CHANGELOG",
+    "NOTICE", "AUTHORS",
+})
+
+
 def _looks_like_path(text: str) -> bool:
     if not text or _NOT_A_PATH.search(text):
         return False
+    # A dotfile has no separator, and `strip(".")` ate its only dot — so `.gitignore` was
+    # dropped, two tasks writing it never conflicted, and the waves were wrong (DK-OS-v3).
+    if _DOTFILE_RE.match(text) or text in _BARE_FILENAMES:
+        return True
     # A path has an extension or a separator. `T001` and `[P]` have neither.
     return "/" in text or "." in text.strip(".")
 
@@ -55,6 +82,18 @@ def _looks_like_path(text: str) -> bool:
 #: one — is not mistaken for the declaration. Both dash characters the templates emit are
 #: accepted; the ASCII forms appear in older, hand-written task files.
 _DECLARATION_RE = re.compile(r"\s+(?:—|–|--)\s+(?=`)")
+
+
+def declaration_clause(text: str) -> str | None:
+    """Everything after the LAST ` — ` that introduces a backtick span, or None.
+
+    Duplicated in vendored dkd as `dkd.tasks._declared_spans` (it cannot import dkify);
+    `tests/test_row_declarations.py` pins the two together.
+    """
+    match = None
+    for match in _DECLARATION_RE.finditer(text):
+        pass  # the LAST separator wins; earlier ones belong to the prose
+    return text[match.end():] if match else None
 
 
 def declared_paths(text: str) -> list[str]:
@@ -75,15 +114,8 @@ def declared_paths(text: str) -> list[str]:
     nothing, which is the correct reading of `[intent:verify]` rows that inspect without
     writing.
     """
-    match = None
-    for match in _DECLARATION_RE.finditer(text):
-        pass  # the LAST separator wins; earlier ones belong to the prose
-    clause = text[match.end():] if match else ""
-    return [
-        raw.strip()
-        for raw in _PATH_RE.findall(clause)
-        if _looks_like_path(raw.strip())
-    ]
+    clause = declaration_clause(text) or ""
+    return [raw.strip() for raw in _PATH_RE.findall(clause) if _looks_like_path(raw.strip())]
 
 
 def task_intent(text: str) -> str:
@@ -92,20 +124,72 @@ def task_intent(text: str) -> str:
 
 
 def task_rows(text: str) -> list[tuple[str, bool, str]]:
-    """Canonical `(id, done, full row)` parser shared by execution and analysis."""
-    rows = []
-    for line in text.splitlines():
-        match = _TASK_RE.match(line.strip())
-        if not match:
-            continue
-        identifier = _ID_RE.match(match.group("rest"))
-        if identifier:
-            rows.append((identifier.group("id"), match.group("done").lower() == "x", line.strip()))
-    return rows
+    """Canonical `(id, done, full row)` parser shared by execution and analysis.
+
+    Held rows (⏸/⛔) ARE returned; a caller that dispatches filters with
+    `parse_rows(text)[i].held`. They used to be dropped by accident — the id regex could
+    not see past the glyph.
+    """
+    return [(r.task_id, r.done, r.line) for r in parse_rows(text)]
 
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def input_digest(rel: str, text: str) -> str:
+    """What `built_from` records for one input."""
+    return graph_fingerprint(text) if rel.endswith("tasks.md") else sha256_text(text)
+
+
+def refresh_task_state(project_root: Path, graph: Graph) -> Graph:
+    """Overlay live checkbox and held state from each tasks.md onto its task nodes.
+
+    The fingerprint deliberately ignores that state (DK-OS item 19: every tick used to
+    stale the graph, so swarm, advise and dkd refused after any run). Ignoring it without
+    reading it live would schedule ticked tasks again.
+
+    An unreadable file — missing, or no longer UTF-8 — is skipped here; `staleness`
+    reports it, so no planner answers from it. A duplicated id takes its FIRST row, the
+    one `parse_tasks` built the node from (it reports the rest as GRAPH-DUP-ID).
+    """
+    root = Path(project_root)
+    index = {n.id: n for n in graph.nodes if n.type == "task"}
+    for rel in graph.built_from:
+        if not rel.endswith("tasks.md"):
+            continue
+        try:
+            text = (root / rel).read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        feature = Path(rel).parent.name
+        seen: set[str] = set()
+        for row in parse_rows(text):
+            if row.task_id in seen:
+                continue
+            seen.add(row.task_id)
+            node = index.get(f"task:{feature}/{row.task_id}")
+            if node is None:
+                continue
+            node.attrs["done"] = row.done
+            if row.held:
+                node.attrs["status"] = row.status
+            else:
+                node.attrs.pop("status", None)
+    return graph
+
+
+def _strip_markers_outside_backticks(text: str, *patterns: re.Pattern) -> str:
+    """Apply each marker-stripping `pattern` to `text`, leaving backtick spans untouched.
+
+    A description legitimately quotes its own marker syntax — `` `[kind:docs]` `` in a
+    task about the marker grammar itself — and that quoted text is not structure.
+    """
+    parts = _CODE_SPAN_RE.split(text)  # odd indexes are backtick spans: content, untouched
+    for i in range(0, len(parts), 2):
+        for pattern in patterns:
+            parts[i] = pattern.sub("", parts[i])
+    return "".join(parts)
 
 
 def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], list[Diagnostic]]:
@@ -125,6 +209,12 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
     writers: dict[str, list[str]] = {}
     seen: set[str] = set()
 
+    # `str.strip()` on a line does not remove a leading byte-order mark, so a `.md` saved
+    # with one would fail to match the FIRST row's `- [ ]` and T001 would silently vanish
+    # (`fingerprint.parse_rows` already strips this; this loop calls `match_row` per line
+    # directly, so it needs its own strip).
+    text = text.lstrip("﻿")
+
     for line in text.splitlines():
         phase_match = _PHASE_RE.match(line)
         if phase_match:
@@ -134,10 +224,10 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
                 phase_tasks[phase] = []
             continue
 
-        m = _TASK_RE.match(line.strip())
-        if not m:
+        hit = match_row(line)
+        if hit is None:
             continue
-        rest = m.group("rest")
+        done, status, rest = hit
         id_match = _ID_RE.match(rest)
         if not id_match:
             # A suffixed id (T033a) is not valid, but the failure should name the row
@@ -195,14 +285,18 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
         # "Add `work_item` table" loses its subject if the inline code goes, and the
         # label is the only thing a human reads in a wave plan. Only the trailing
         # `— path` clause is dropped, because the path is already a node.
-        description = _NEEDS_RE.sub("", rest)
-        description = _PARALLEL_RE.sub("", description)
-        description = _STORY_RE.sub("", description)
-        description = _MODEL_RE.sub("", description)
-        description = _INTENT_RE.sub("", description)
+        # Backtick-guarded: `_ROUTING_MARKER_RE` covers `[needs:]`/`[model:]`/
+        # `[model-auto:]`/`[reviewer:]`/`[kind:]`; `[P]`/`[US…]`/`[intent:]` are dkd's own
+        # markers and stay separate. All are stripped only OUTSIDE backtick spans, so a
+        # description that quotes its own marker syntax keeps it verbatim.
+        description = _strip_markers_outside_backticks(
+            rest, _PARALLEL_RE, _STORY_RE, _INTENT_RE, _ROUTING_MARKER_RE,
+        )
         description = _ID_RE.sub("", description)
         description = re.split(r"\s+[—–]\s+`", description)[0]
-        description = description.strip(" —-–`").strip()
+        # Dashes and spaces only: stripping backticks too ate the OPENING backtick of a
+        # label that starts with code (`` `foo` does x `` became "foo` does x").
+        description = description.strip(" —-–").strip()
 
         nodes.append(Node(
             id=node_id,
@@ -211,12 +305,13 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
             attrs={
                 "feature": feature,
                 "task_id": task_id,
-                "done": m.group("done").lower() == "x",
+                "done": done,
                 "parallel": bool(_PARALLEL_RE.search(markerless)),
                 "phase": phase,
                 "intent": task_intent(rest),
                 **({"story": story.group("story")} if story else {}),
                 **({"model": model.group("alias")} if model else {}),
+                **({"status": status} if status in HELD and not done else {}),
             },
         ))
 
@@ -298,7 +393,7 @@ def build_graph(project_root: Path, *, feature: str | None = None) -> Graph:
         feature_name = tasks_path.parent.name
         text = tasks_path.read_text()
         rel = tasks_path.relative_to(root).as_posix()
-        graph.built_from[rel] = sha256_text(text)
+        graph.built_from[rel] = input_digest(rel, text)
 
         add_node(Node(id=f"feature:{feature_name}", type="feature", label=feature_name))
 
@@ -355,9 +450,10 @@ def save_graph(project_root: Path, graph: Graph) -> Path:
 
 def load_graph(project_root: Path) -> Graph | None:
     try:
-        return Graph.from_dict(json.loads(graph_path(project_root).read_text()))
-    except (OSError, json.JSONDecodeError, KeyError):
+        graph = Graph.from_dict(json.loads(graph_path(project_root).read_text()))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError):
         return None
+    return refresh_task_state(project_root, graph)
 
 
 def staleness(project_root: Path, graph: Graph) -> list[str]:
@@ -367,9 +463,15 @@ def staleness(project_root: Path, graph: Graph) -> list[str]:
     for rel, digest in graph.built_from.items():
         path = root / rel
         try:
-            if sha256_text(path.read_text()) != digest:
-                stale.append(rel)
-        except OSError:
+            text = path.read_text()
+        except (OSError, UnicodeDecodeError):
+            # Missing or no longer UTF-8: either way the graph cannot vouch for it.
+            stale.append(rel)
+            continue
+        # Deliberately NOT accepting the raw sha older graphs recorded: the parser changed
+        # (held rows, dotfile writes — GRAPH_PARSER), so an old graph of identical text is
+        # genuinely out of date. It reads as stale once; `dkify graph build` fixes it.
+        if digest != input_digest(rel, text):
             stale.append(rel)
     # A tasks.md that did not exist when the graph was built is also staleness.
     for path in sorted((root / ".dk" / "specs").glob("*/tasks.md")):

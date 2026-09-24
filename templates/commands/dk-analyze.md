@@ -56,7 +56,7 @@ You are a **consistency auditor**. Your job is to cross-check all specification 
    - Packages referenced in tasks but not in setup tasks
    - Services referenced but not provisioned
 
-5. Assign severity: CRITICAL, HIGH, MEDIUM, LOW.
+5. Assign severity: `critical`, `high`, `medium`, `low` (or `info` for a note that needs no action).
 
 6. For CRITICAL and HIGH issues, suggest specific fixes with file paths and line references.
 
@@ -70,6 +70,7 @@ Analysis Report:
   HIGH:     <count>
   MEDIUM:   <count>
   LOW:      <count>
+  INFO:     <count>
 
   <detailed findings with suggested fixes>
 ```
@@ -80,6 +81,35 @@ Analysis Report:
 - Suggest concrete fixes, not vague recommendations
 - Do not create new requirements — only validate existing ones
 - Re-analyze after applying fixes to verify resolution (max 2 iterations)
+
+## Findings report (machine-readable, required)
+
+`dkify auto` gates on this list, not on the prose report: `loop_until: no_high` passes only
+when `payload.findings` exists and holds no `critical` or `high` item. A missing or malformed
+list counts as unmet — it never passes.
+
+In your result file, set `payload.findings` to a list — `[]` when there are none — of:
+
+```json
+{"id": "A1", "severity": "high", "title": "FR-004 has no task", "location": {"path": ".dk/specs/<feature>/spec.md", "line": 42}, "source": "dk-analyze"}
+```
+
+- `id` (required): unique within this report; keep the same id for the same issue on a re-run.
+- `severity` (required, lowercase): `critical`, `high`, `medium`, `low` or `info` — the same buckets as the counts above.
+- `title`, `location` (`path` required, `line` 1-based) and `source` are optional.
+- The shape is the exported schema `dk.findings.v1` (dkify's `schemas/dk.findings.v1.json`).
+
+Computed findings from external analysers may already be in `.dk/specs/<feature>/findings/*.json`
+(the same schema, one document per tool). Read and cite them in your report, but do not copy
+them into `payload.findings`: the harness merges those documents itself. An external findings
+document stays in force until its tool rewrites it or you delete
+`.dk/specs/<feature>/findings/<tool>.json`.
+
+Findings can block progress but never approve it. A `critical` or `high` item — yours or an
+external tool's — holds the loop. An empty or all-low external document is never an approval:
+it does not replace your own review or your `payload.findings`, and it does not skip any
+review or approval step. Audit the artifacts yourself even when an external tool reports
+nothing.
 
 ---
 

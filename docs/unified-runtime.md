@@ -31,8 +31,16 @@ return a nonzero status. `--json` emits the full recovery report.
 `dkify implement run` and `dkify swarm run` require a verified task sequence before
 spending an agent invocation. The prerequisite includes spec, clarification, plan and
 task artifacts. A successful ordered auto pipeline records a refinement certificate in
-SQLite. The certificate hashes the artifact contents; changing a checkbox does not
-invalidate it, while changing the plan or task description does.
+SQLite.
+
+The certificate hashes artifact *content* (`dk.tasks-fingerprint.v1`). Checkboxes,
+`/dk-stage` deferrals (`- [ ] ⏸ T043 (deferred — …)`) and routing markers (`[model:]`,
+`[model-auto:]`, `[reviewer:]`, `[kind:]`, `[needs:]`) do not invalidate it. Changing the
+spec, the plan, or a task's description, paths, `[P]`, `[US…]`, `[intent:]` or `[docs]`
+does — including an `analyze --fix` run outside `dkify auto` (inside it, the final phase
+re-certifies). Certificates recorded by earlier releases stay valid; if their tasks.md has
+since changed only in those ignored fields, dkify proves it from git history. The error
+names the file that changed.
 
 For existing artifacts that have been reviewed, explicitly adopt them:
 

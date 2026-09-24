@@ -19,8 +19,15 @@ IMPLEMENTER_KINDS: frozenset[str] = frozenset({"setup", "code", "refactor", "doc
 
 _PHASE_RE = re.compile(r"^##\s+Phase\s+\d+", re.IGNORECASE)
 _TASK_RE = re.compile(
-    r"^-\s+\[(?P<done>[ xX])\]\s+(?P<rest>.+)$",
+    r"^-\s+\[(?P<done>[ xX])\]\s+(?:(?P<glyph>[⏸⛔⏳✅])️?\s*)?(?P<rest>.+)$",
 )
+#: `/dk-stage defer` writes `- [ ] ⏸ T043 (deferred — reason) …`; `⛔` marks a blocked row.
+#: Both are HELD: parsed, never scheduled. Mirrors `dkify.graph.fingerprint` — duplicated
+#: because the vendored tree must run without dkify installed.
+_HELD_GLYPHS = frozenset({"⏸", "⛔"})
+#: What a held row's glyph means, for the refusal `dkd run <held task>` prints.
+_HELD_STATUS = {"⏸": "deferred", "⛔": "blocked"}
+_DEFERRAL_NOTE_RE = re.compile(r"^(?P<id>T\d+)\b\s*\(deferred\b[^)\n]*\)")
 _ID_RE = re.compile(r"^(?P<id>T\d+)\b")
 _PARALLEL_RE = re.compile(r"\[P\]")
 _STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
@@ -40,6 +47,19 @@ _INTENT_VERIFY_RE = re.compile(r"\[intent:verify\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
 
+#: The declaration clause: everything after the LAST ` — ` (or ` – `, ` -- `) that introduces
+#: a backtick span. Mirrors `dkify.graph.build.declaration_clause` — duplicated because dkd
+#: must run without dkify; dkify's tests/test_row_declarations.py pins parity.
+_DECLARATION_RE = re.compile(r"\s+(?:—|–|--)\s+(?=`)")
+
+
+def _declared_spans(rest: str) -> tuple[str, ...]:
+    """The spans a row DECLARES; every span when the row has no declaration clause."""
+    match = None
+    for match in _DECLARATION_RE.finditer(rest):
+        pass
+    return tuple(_PATH_RE.findall(rest[match.end():] if match else rest))
+
 
 @dataclass(frozen=True)
 class Task:
@@ -56,6 +76,9 @@ class Task:
     done: bool = False
     model_recommendation: str | None = None
     kind_source: KindSource = "fallback"
+    held: bool = False
+    #: `deferred` (⏸) or `blocked` (⛔) when `held`, else None.
+    hold: str | None = None
 
 
 class TasksParseError(ValueError):
@@ -132,6 +155,10 @@ def infer_kind(
 
 def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
     """Parse tasks.md text into a list of Task rows, in source order."""
+    # `str.strip()` does not remove a leading byte-order mark — a `.md` saved with one
+    # would fail to match the FIRST row's `- [ ]`, silently dropping T001. Mirrors
+    # `dkify.graph.fingerprint`'s BOM handling.
+    text = text.lstrip("﻿")
     tasks: list[Task] = []
     current_phase = ""
     seen_ids: set[str] = set()
@@ -140,10 +167,17 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         if _PHASE_RE.match(raw_line):
             current_phase = raw_line.lstrip("# ").strip()
             continue
-        m = _TASK_RE.match(raw_line)
+        # Matched stripped, like `dkify.graph.fingerprint.match_row`: an indented row
+        # (nested under a list item, or copy-pasted with leading spaces) has `-` past
+        # column 0, and matching `raw_line` directly dropped it rather than parsing it.
+        m = _TASK_RE.match(raw_line.strip())
         if not m:
             continue
+        glyph = m.group("glyph")
         rest = m.group("rest")
+        if glyph == "⏸":
+            rest = _DEFERRAL_NOTE_RE.sub(r"\g<id>", rest, count=1)
+        done = m.group("done").lower() == "x"
         id_match = _ID_RE.match(rest)
         if not id_match:
             continue  # row that looks like a task but lacks Tnnn — ignore
@@ -199,7 +233,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         kind, kind_source = infer_kind(
             current_phase,
             description,
-            file_paths,
+            _declared_spans(rest),
             marker=kind_markers[0] if kind_markers else None,
             docs_flag=bool(_DOCS_FLAG_RE.search(outside_backticks)),
             intent_verify=bool(_INTENT_VERIFY_RE.search(outside_backticks)),
@@ -218,8 +252,10 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 model_marker=model_markers[0] if model_markers else None,
                 reviewer_marker=reviewer_markers[0] if reviewer_markers else None,
                 model_recommendation=auto_markers[0] if auto_markers else None,
-                done=m.group("done").lower() == "x",
+                done=done,
                 kind_source=kind_source,
+                held=glyph in _HELD_GLYPHS and not done,
+                hold=_HELD_STATUS.get(glyph or "") if not done else None,
             )
         )
     return tasks
@@ -250,6 +286,18 @@ def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
                 for t in tasks]
     except (OSError, ValueError, AttributeError):
         return tasks
+
+
+def held_refusal(task: Task) -> str | None:
+    """Why an explicit `dkd run <task>` must not dispatch a held row, or None.
+
+    Mirrors `dkify.graph.fingerprint.refusal_for`'s wording for the row itself.
+    """
+    if not task.held:
+        return None
+    glyph = {"deferred": "⏸", "blocked": "⛔"}.get(task.hold or "", "")
+    undo = "un-defer it first" if task.hold == "deferred" else "unblock it first"
+    return f"{task.task_id} is {task.hold} ({glyph}) — {undo}"
 
 
 @dataclass

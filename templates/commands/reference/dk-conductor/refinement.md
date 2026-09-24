@@ -11,6 +11,8 @@ refinement evidence, and only then makes its task sequence eligible for executio
 For reviewed legacy artifacts, `dkify graph adopt --feature <name>` explicitly records
 adoption; specify clarification evidence with `--clarify-evidence <path>` if separate.
 Missing or stale evidence blocks implement and swarm before any agent dispatch.
+Checkboxes, `⏸` deferrals and routing markers never make it stale; a content edit does,
+and the error names the file.
 
 **Why this role exists.** The pipeline produces a spec, a plan, a task list and a graph —
 then the person driving delivery is left to re-derive "what should happen next" by hand

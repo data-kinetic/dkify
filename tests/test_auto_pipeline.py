@@ -54,10 +54,13 @@ class FakeInvoker:
     orchestrator actually has.
     """
 
-    def __init__(self, outcomes: dict[str, str] | None = None, artifacts: dict[str, list] | None = None):
+    def __init__(self, outcomes=None, artifacts=None, analyze_payloads=None):
         self.outcomes = outcomes or {}
         self.artifacts = artifacts or {}
         self.calls: list[tuple[str, str]] = []
+        #: What each dk-analyze call reports, popped per call. The default is the explicit
+        #: all-clear `loop_until: no_high` requires — an absent list never passes.
+        self.analyze_payloads = list(analyze_payloads or [])
 
     def __call__(self, agent, command, *, project_root, arguments="", model=None,
                  budget_usd=None, parent_run_id=None, **kwargs):
@@ -91,6 +94,9 @@ class FakeInvoker:
             files_touched=files or [],
             error="scripted failure" if outcome not in ("done", "blocked") else None,
         )
+        if command == "dk-analyze":
+            run.result["payload"] = (self.analyze_payloads.pop(0) if self.analyze_payloads
+                                     else {"findings": []})
         Ledger(project_root).save(run)
         return _Completed(run=run)
 
@@ -1269,3 +1275,162 @@ def test_cli_adopt_reports_a_typo_and_exits_nonzero(project):
     assert result.exit_code == 1
     assert "Nothing was adopted" in " ".join(result.output.split())
     assert not (project / ".dk/specs/001-partail").exists()
+
+
+# ---------- loop_until: no_high reads dk.findings.v1 (DK-OS item 20) ----------
+
+def _analyze(outcomes):
+    return next(o for o in outcomes if o.phase.command == "dk-analyze")
+
+
+def test_analyze_without_a_findings_report_never_passes_no_high(project):
+    inv = FakeInvoker(analyze_payloads=[{}, {}])
+    rid, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    calls = [a for c, a in inv.calls if c == "dk-analyze"]
+    assert len(calls) == 2
+    assert not calls[0].endswith("--fix") and calls[1].endswith("--fix")
+    assert _analyze(outcomes).status == "blocked"
+    assert "payload.findings" in _analyze(outcomes).detail
+    assert Ledger(project).load(rid)["outcome"] == "blocked"
+
+
+def test_a_high_finding_loops_once_with_fix_then_passes(project):
+    inv = FakeInvoker(analyze_payloads=[{"findings": [{"id": "A1", "severity": "high"}]},
+                                        {"findings": []}])
+    rid, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    assert _commands(inv).count("dk-analyze") == 2
+    assert _analyze(outcomes).status == "done"
+    assert Ledger(project).load(rid)["outcome"] == "done"
+
+
+def test_medium_findings_pass_as_done_with_findings(project):
+    inv = FakeInvoker(analyze_payloads=[{"findings": [{"id": "A2", "severity": "medium"}]}])
+    rid, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    assert _commands(inv).count("dk-analyze") == 1
+    assert _analyze(outcomes).status == "done_with_findings"
+    record = Ledger(project).load(_analyze(outcomes).run_id)
+    assert record["result"]["loop_until"]["met"] is True
+
+
+def test_an_external_critical_finding_blocks_even_a_clean_model_report(project):
+    class Jev(FakeInvoker):
+        def __call__(self, agent, command, **kwargs):
+            if command == "dk-analyze":
+                d = Path(kwargs["project_root"]) / ".dk/specs/001-auto/findings"
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "jev.json").write_text(json.dumps({
+                    "schema": "dk.findings.v1", "source": "jev",
+                    "findings": [{"id": "TS9", "severity": "critical"}]}))
+            return super().__call__(agent, command, **kwargs)
+
+    _, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=Jev())
+    assert _analyze(outcomes).status == "blocked" and "TS9" in _analyze(outcomes).detail
+
+
+def test_an_agent_reported_done_with_findings_is_still_gated(project):
+    class SelfReported(FakeInvoker):
+        def __call__(self, agent, command, **kwargs):
+            completed = super().__call__(agent, command, **kwargs)
+            if command == "dk-analyze":
+                completed.run.outcome = "done_with_findings"
+            return completed
+
+    inv = SelfReported(analyze_payloads=[{"findings": [{"id": "A1", "severity": "critical"}]}] * 2)
+    _, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    assert _analyze(outcomes).status == "blocked" and "A1" in _analyze(outcomes).detail
+
+
+def test_external_findings_with_nothing_high_never_approve_or_skip_analyze(project):
+    """Findings may BLOCK but never APPROVE (DK-OS-v3 T004: Jev passed what the judge
+    caught). A clean external document written BEFORE analyze runs neither skips the
+    analyze invocation nor stands in for its report: without payload.findings the phase
+    still blocks, and the pipeline's outcome is not approved."""
+    d = project / ".dk/specs/001-auto/findings"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "jev.json").write_text(json.dumps({
+        "schema": "dk.findings.v1", "source": "jev",
+        "findings": [{"id": "TS1", "severity": "low"}]}))
+    inv = FakeInvoker(analyze_payloads=[{}, {}])
+    rid, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    assert _commands(inv).count("dk-analyze") == 2
+    assert _analyze(outcomes).status == "blocked"
+    assert Ledger(project).load(rid)["outcome"] == "blocked"
+
+
+# ---------- a crash between no_high loops must not let resume skip analyze ----------
+
+def test_a_crash_between_no_high_loops_does_not_let_resume_skip_analyze(project):
+    """Loop 1 reports a critical finding and the process dies before loop 2 starts. The
+    unmet loop-1 row must not read as a completed phase, or resume skips analyze and the
+    parent ends `done` with a critical finding outstanding."""
+    critical = {"findings": [{"id": "A1", "severity": "critical"}]}
+
+    class DiesBeforeLoopTwo(FakeInvoker):
+        analyzed = False
+
+        def __call__(self, agent, command, **kwargs):
+            if command == "dk-analyze":
+                if self.analyzed:
+                    raise KeyboardInterrupt()
+                self.analyzed = True
+            return super().__call__(agent, command, **kwargs)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", brief="b.md",
+                     invoke=DiesBeforeLoopTwo(analyze_payloads=[critical]))
+    rid = Ledger(project).latest(command="dk-auto")["run_id"]
+    loop_one = [r for r in Ledger(project).children(rid) if r["command"] == "dk-analyze"][-1]
+    assert loop_one["outcome"] not in ("done", "done_with_findings")
+
+    resumed = FakeInvoker(analyze_payloads=[critical, critical])
+    run_pipeline(project, agent="claude", resume_run_id=rid, invoke=resumed)
+    assert "dk-analyze" in _commands(resumed)
+    assert Ledger(project).load(rid)["outcome"] != "done"
+
+
+def test_completed_never_counts_an_unmet_loop_verdict(project):
+    from dkify.pipeline.auto import _completed
+    ledger = Ledger(project)
+    rid = make_run_id("dk-auto", "claude")
+    ledger.save(Run(run_id=rid, command="dk-auto", outcome="blocked"))
+    ledger.save(Run(run_id=make_run_id("dk-analyze", "claude"), command="dk-analyze",
+                    parent_run_id=rid, outcome="done_with_findings",
+                    result={"loop_until": {"condition": "no_high", "met": False,
+                                           "reason": "A1 (critical, dk-analyze)", "findings": []}}))
+    assert "dk-analyze" not in _completed(ledger, rid)
+
+
+# ---------- M3: final certification leaves a fresh graph behind ----------
+
+class _GraphingInvoker(FakeInvoker):
+    """dk-graph builds the real graph; `dk-analyze --fix` edits tasks.md structurally."""
+
+    def __call__(self, agent, command, *, project_root, arguments="", **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root,
+                                     arguments=arguments, **kwargs)
+        if command == "dk-graph":
+            from dkify.graph import build_graph, save_graph
+            save_graph(project_root, build_graph(project_root))
+        if command == "dk-analyze" and "--fix" in arguments.split():
+            path = Path(project_root) / ".dk/specs/001-auto/tasks.md"
+            path.write_text(path.read_text()
+                            + "- [ ] T002 [needs:T001] Test the feature — `tests/test_app.py`\n")
+        return completed
+
+
+def test_a_fix_loop_does_not_leave_the_graph_stale(project):
+    from dkify.graph import load_graph, staleness
+
+    for name, value in (("user.email", "t@example.com"), ("user.name", "T")):
+        subprocess.run(["git", "config", name, value], cwd=project, capture_output=True)
+    inv = _GraphingInvoker(analyze_payloads=[{"findings": [{"id": "A1", "severity": "high"}]},
+                                             {"findings": []}])
+    rid, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    assert Ledger(project).load(rid)["outcome"] == "done", outcomes
+
+    graph = load_graph(project)
+    assert staleness(project, graph) == [], "the --fix edit must not leave the graph stale"
+    assert graph.node("task:001-auto/T002") is not None
+    dirty = subprocess.run(["git", "status", "--porcelain", ".dk/graph"], cwd=project,
+                           capture_output=True, text=True).stdout.strip()
+    assert not dirty, f"the rebuilt graph is committed with the pipeline artifacts: {dirty}"

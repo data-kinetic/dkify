@@ -224,6 +224,10 @@ class RefiningAgent:
                 run.result["payload"] = {"questions_resolved": 1, "resolved_blockers": [pending["run_id"]]}
                 with (directory / "spec.md").open("a") as spec:
                     spec.write("\nQ: Which authentication contract?\nA: The reviewed project contract.\n")
+        if command == "dk-analyze":
+            # `loop_until: no_high` needs an explicit dk.findings.v1 all-clear; an absent
+            # report fails closed (DK-OS item 20).
+            run.result["payload"] = {"findings": []}
         Ledger(project_root).save(run)
         return SimpleNamespace(run=run)
 

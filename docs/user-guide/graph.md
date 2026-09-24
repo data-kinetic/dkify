@@ -104,16 +104,39 @@ Execution Order" prose section always could. It is documentation that cannot dri
 
 ## Staleness
 
-`graph.json` is derived data, like everything else durable in `.dk/`. The graph is
-considered stale when any task file has a hash newer than the build that produced it:
+`graph.json` is derived data. For each `tasks.md`, `built_from` records a *fingerprint*
+that ignores checkbox and `/dk-stage` state. `dkify` reads that state live from the file
+whenever it loads the graph, so ticking a task never makes the graph stale, while adding,
+removing or re-wiring a task (`[needs:]`, `[model:]`, paths, description) does. Markers
+the graph does not carry — `[kind:]`, `[model-auto:]`, `[reviewer:]` — do not. `⏸`
+deferred and `⛔` blocked rows are **held**: they appear in the graph, are never
+scheduled, and anything that `[needs:]` them, directly or through another open task,
+waits. `dkify implement run` and the MCP `tasks` tool (`pending_only`) leave those
+`[needs:]` dependents out. The graph planners (`graph waves`, swarm, the dkd walk) also
+honour phase order, so they hold later phases behind a held row too, and the `graph waves`
+count of waiting tasks can be larger than what `implement run` withholds. An explicit `--task` on a held row (in
+`dkify implement run` or `dkd run`) refuses and says how to release it. A graph built by an earlier release reads as stale once after
+upgrading, even for unchanged `tasks.md`, because the parser now also extracts held rows
+and dotfile writes (`.gitignore`, `.gitattributes`, `.env`). Run `dkify graph build` once,
+and commit it if you use `graph build --check`.
 
 - `graph build --check` exits non-zero (CI).
 - `graph waves --strict` refuses to answer (a wave plan from a stale graph is a guess).
 - Every other `graph` command reads whatever is on disk and reports the staleness when it
   is relevant; none of them silently rebuild.
+- `dkify conductor run --strategy auto` falls back to `implement` when swarm cannot plan,
+  and prints why (also recorded as `decision_reason` in the run).
 
 The same manifest discipline as every other generated file applies: `graph.json` records
 what produced it, and regeneration never clobbers a manual edit.
+
+**Downgrading** carries the same fail-closed rule in the other direction. A `tasks.md`
+that exercises a rule this dkify's parser or certificate canonicalization added — a held
+row, a dotfile write, a stripped routing marker — gets a different fingerprint from an
+older dkify. That older build reports the graph, or the feature's refinement certificate
+(see [unified-runtime.md](../unified-runtime.md)), as stale rather than trusting a hash it
+cannot reproduce: run `dkify graph build` for the graph, or `dkify graph adopt --feature
+<name>` (or `dkify auto`) to re-certify.
 
 ## Where it sits in the pipeline
 

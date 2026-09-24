@@ -130,6 +130,7 @@ def tasks(project_root: Path, feature: str | None = None,
           pending_only: bool = False) -> dict[str, Any]:
     """The task list as data: id, status, story, dependencies, files."""
     from dkify.graph.build import parse_tasks
+    from dkify.graph.fingerprint import HELD
 
     name, ctx = _resolve(project_root, feature)
     if not name:
@@ -139,11 +140,13 @@ def tasks(project_root: Path, feature: str | None = None,
     if not path.is_file():
         return {"feature": name, "tasks": [], "warning": "no tasks.md — run /dk-tasks"}
 
-    nodes, edges, diags = parse_tasks(path.read_text(), feature=name)
+    text = path.read_text()
+    nodes, edges, diags = parse_tasks(text, feature=name)
     by_id: dict[str, dict[str, Any]] = {}
     for node in nodes:
         if node.type != "task":
             continue
+        status = node.attrs.get("status")
         by_id[node.id] = {
             "id": node.id.split("/")[-1],
             "label": node.label,
@@ -152,6 +155,11 @@ def tasks(project_root: Path, feature: str | None = None,
             "phase": node.attrs.get("phase"),
             "model": node.attrs.get("model"),
             "parallel": bool(node.attrs.get("parallel")),
+            # A deferred/blocked row is visible as such (DK-OS item 18/A), so an MCP agent
+            # can tell it apart from open work rather than dispatching it or re-deriving
+            # `status in HELD` from the row text itself.
+            "status": status,
+            "held": status in HELD,
             "needs": [],
             "writes": [],
         }
@@ -166,7 +174,11 @@ def tasks(project_root: Path, feature: str | None = None,
 
     rows = list(by_id.values())
     if pending_only:
-        rows = [r for r in rows if not r["done"]]
+        # Pending means dispatchable: a held row never runs, and neither does a row whose
+        # `[needs:]` reaches one — the same answer `implement.pending_tasks` gives.
+        from dkify.graph.fingerprint import parse_rows, waiting_on_held
+        waiting = waiting_on_held(parse_rows(text))
+        rows = [r for r in rows if not r["done"] and not r["held"] and r["id"] not in waiting]
     return {
         "feature": name,
         "tasks": rows,

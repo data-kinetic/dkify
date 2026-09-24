@@ -112,7 +112,14 @@ def rollback_limits(project_root: Path) -> dict:
         "protected_paths": {str(p) for p in protected},
     }
 
-_TASK_LINE = re.compile(r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+)(?P<id>T\d+)\b")
+#: The tick path's reading of a row. `mid` admits the optional `/dk-stage` glyph (plus a
+#: U+FE0F variation selector) the way `fingerprint.TASK_LINE_RE` does: `pending_tasks`
+#: dispatches an unticked `⏳` row, and a tick path that could not see past the glyph
+#: returned False, so the same task was dispatched again on the next walk. Only the
+#: `mark` span is ever rewritten (`store.work.render_mark`), so the glyph stays byte-exact.
+_TASK_LINE = re.compile(
+    r"^(?P<lead>-\s+\[)(?P<mark>[ xX])(?P<mid>\]\s+(?:[⏸⛔⏳✅]\ufe0f?\s*)?)(?P<id>T\d+)\b"
+)
 
 
 @dataclass
@@ -130,12 +137,19 @@ class TaskOutcome:
 
 
 def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
-    """`(task_id, description)` for every unchecked row, in file order."""
+    """`(task_id, description)` for every dispatchable unchecked row, in file order.
+
+    Held rows (⏸/⛔) are excluded, and so is every unticked row whose `[needs:]` reaches
+    one, transitively: a held row never runs, so what needs it waits with it.
+    """
     path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
     if not path.exists():
         return []
-    from dkify.graph.build import task_rows
-    return [(task_id, row) for task_id, done, row in task_rows(path.read_text()) if not done]
+    from dkify.graph.fingerprint import parse_rows, waiting_on_held
+    rows = parse_rows(path.read_text())
+    waiting = waiting_on_held(rows)
+    return [(r.task_id, r.line) for r in rows
+            if not r.done and not r.held and r.task_id not in waiting]
 
 
 def mark_done(

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from dkify.ledger import Ledger
@@ -15,8 +16,11 @@ console = Console()
 def _run(feature: str, agent: str, model: str | None, budget: float | None,
          strategy: str, resume: str | None = None) -> None:
     try:
-        run_id, outcome = run_conductor(Path.cwd(), feature=feature, agent=agent, model=model,
-                                        budget_usd=budget, strategy=strategy, resume_run_id=resume)
+        run_id, outcome = run_conductor(
+            Path.cwd(), feature=feature, agent=agent, model=model,
+            budget_usd=budget, strategy=strategy, resume_run_id=resume,
+            on_notice=lambda message: console.print(f"[yellow]warning:[/yellow] {escape(message)}"),
+        )
     except (ConductorError, RuntimeError) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)

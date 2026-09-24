@@ -6,6 +6,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Iterable, Literal
 
+from dkify.graph.fingerprint import HELD
+
 SCHEMA = "dk.graph.v1"
 
 NodeType = Literal[
@@ -151,6 +153,9 @@ class Graph:
         tasks = [
             n.id for n in self.of_type("task")
             if not n.attrs.get("done")
+            # Held (⏸ deferred / ⛔ blocked) rows are neither pending nor satisfied: they
+            # never run, and anything that needs them waits.
+            and n.attrs.get("status") not in HELD
             and (feature is None or n.attrs.get("feature") == feature)
         ]
         pending = set(tasks)

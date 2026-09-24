@@ -679,6 +679,9 @@ class RunEstimate:
     tasks_path: Path
     rows: tuple
     skipped_done: int
+    #: Deferred (⏸) or blocked (⛔) rows — never dispatched, and distinct from "already
+    #: done": a held row is unfinished work someone chose to skip, not work behind you.
+    skipped_held: int
     unpriced_aliases: tuple
     stale_rows: tuple
     routing_mode: str
@@ -815,6 +818,7 @@ def estimate_run(
     unpriced: list[str] = []
     stale: list[str] = []
     skipped_done = 0
+    skipped_held = 0
 
     def _price(alias: str) -> Optional[float]:
         """Cost of one call to `alias` under the assumption, or None when it has no price row."""
@@ -835,6 +839,12 @@ def estimate_run(
         return None if cost is None else cost * assumption.attempts
 
     for task in tasks:
+        # Held (⏸ deferred / ⛔ blocked) first: a held row's `.done` is always False by
+        # construction, but checking held first keeps the two buckets from drifting apart
+        # if that ever stops being true.
+        if getattr(task, "held", False):
+            skipped_held += 1
+            continue
         if task.done:
             skipped_done += 1
             continue
@@ -877,6 +887,7 @@ def estimate_run(
         tasks_path=tasks_path,
         rows=tuple(rows),
         skipped_done=skipped_done,
+        skipped_held=skipped_held,
         unpriced_aliases=tuple(unpriced),
         stale_rows=tuple(stale),
         routing_mode=config.routing.mode,
@@ -924,10 +935,17 @@ def render_estimate(estimate: RunEstimate, project_root: Path) -> None:
         )
     console.print(table)
 
+    # Held rows are unfinished work someone chose to skip, not work already behind you —
+    # folding them into "already done" hid the deferral from the estimate's own summary
+    # line, so a run could look smaller than the outstanding work actually is.
+    skip_parts = []
+    if estimate.skipped_done:
+        skip_parts.append(f"{estimate.skipped_done} already done")
+    if estimate.skipped_held:
+        skip_parts.append(f"{estimate.skipped_held} held (deferred/blocked)")
+    skip_note = f", {', '.join(skip_parts)} and skipped" if skip_parts else ""
     console.print(f"[bold]Estimated total: {_fmt_usd(estimate.total_usd)}[/bold] "
-                  f"over {len(estimate.rows)} task(s)"
-                  + (f", {estimate.skipped_done} already done and skipped"
-                     if estimate.skipped_done else ""))
+                  f"over {len(estimate.rows)} task(s)" + skip_note)
     if estimate.budget_usd is not None:
         verdict = (
             "[green]within[/green]" if estimate.total_usd <= estimate.budget_usd

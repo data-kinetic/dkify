@@ -773,6 +773,43 @@ def test_estimate_prices_undone_rows_through_the_real_router_and_skips_done_ones
     assert est.unpriced_aliases == (), "every routed alias must have a price row"
 
 
+_TASKS_MD_HELD = """# Tasks — demo
+
+## Phase 1 — Setup
+- [x] T001 Create the package skeleton
+- [ ] ⏸ T002 (deferred — operator-sign-off) Wire the CLI entry point
+
+## Phase 2 — Core
+- [ ] ⛔ T003 Rotate keys
+- [ ] T004 Add the loader module
+"""
+
+
+def test_held_rows_are_counted_and_reported_separately_from_done_ones(tmp_path, monkeypatch):
+    """A held row (⏸ deferred / ⛔ blocked) is unfinished work someone chose to skip, not
+    work already behind you — folding it into "already done" hid the deferral."""
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path, _TASKS_MD_HELD)
+
+    est = estimate_run(tmp_path, feature="001-demo")
+
+    assert [r.task_id for r in est.rows] == ["T004"]
+    assert est.skipped_done == 1
+    assert est.skipped_held == 2
+
+
+def test_the_estimate_summary_line_names_held_rows_separately(tmp_path, monkeypatch):
+    _init_with_distributor_on(tmp_path, monkeypatch)
+    _with_tasks(tmp_path, _TASKS_MD_HELD)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--estimate"])
+
+    assert result.exit_code == 0, result.output
+    out = " ".join(result.output.split())
+    assert "1 already done, 2 held (deferred/blocked) and skipped" in out
+
+
 def test_estimate_honours_an_explicit_model_marker_over_the_route_table(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
     _with_tasks(tmp_path)

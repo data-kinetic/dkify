@@ -429,6 +429,12 @@ def cmd_run(
         console.print(f"[red]error:[/red] task {task_id!r} not found in {tasks_path}.")
         raise typer.Exit(2)
     task = matches[0]
+    from dkd.tasks import held_refusal
+    refusal = held_refusal(task)
+    if refusal:
+        # `/dk-stage` parked it on purpose; an explicit id is not a reason to overrule that.
+        console.print(f"[red]error:[/red] {_escape_markup(refusal)}")
+        raise typer.Exit(2)
 
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(
@@ -512,9 +518,16 @@ def _walk_feature(
         )
     from dkify.pipeline.swarm import plan_waves as graph_waves
     by_id = {t.task_id: t for t in tasks}
+    try:
+        planned = graph_waves(repo_root, feature=feature, max_workers=capped)
+    except RuntimeError as exc:
+        # `plan_waves` raises for a stale graph, no graph, a cycle, or an invalid graph —
+        # all operator-actionable, none a reason to dump a Rich traceback (DK-OS item 19).
+        console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
+        raise typer.Exit(1)
     waves = [Wave(phase_label=by_id[ids[0]].phase_label,
                   tasks=tuple(by_id[i] for i in ids), parallel=len(ids) > 1)
-             for ids in graph_waves(repo_root, feature=feature, max_workers=capped)]
+             for ids in planned]
     runs_dir = repo_root / ".dk" / "telemetry" / "runs"
     principles = repo_root / ".dk" / "memory" / "principles.md"
 

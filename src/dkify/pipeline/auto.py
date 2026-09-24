@@ -236,8 +236,14 @@ def _completed(ledger: Ledger, parent_run_id: str) -> set[str]:
     for row in ledger.children(parent_run_id):
         if not row.get("dry_run"):
             latest[canonical_name(str(row.get("command") or ""))] = row
+    # An unmet `loop_until` verdict is never a completed phase, whatever outcome the row
+    # carries: a crash between loops must not let resume walk past outstanding findings.
+    # The index row has no `result`, so the full record is read for the success rows.
+    def _loop_unmet(row: dict) -> bool:
+        record = ledger.load(row["run_id"]) if row.get("run_id") else None
+        return (((record or row).get("result") or {}).get("loop_until") or {}).get("met") is False
     out = {command for command, row in latest.items()
-           if row.get("outcome") in ("done", "done_with_findings")}
+           if row.get("outcome") in ("done", "done_with_findings") and not _loop_unmet(row)}
     if unresolved(ledger, parent_run_id):
         out.discard("dk-clarify")
         # Later artifacts do not authorize skipping past an unresolved predecessor.
@@ -499,6 +505,30 @@ def _commit_pipeline_artifacts(project_root: Path) -> None:
         pass
 
 
+def _refresh_stale_graph(project_root: Path) -> bool:
+    """Rebuild `.dk/graph/graph.json` if a later phase staled it, and commit it. Returns rebuilt.
+
+    The graph phase runs before `dk-analyze`, so a `--fix` re-loop that edits tasks.md
+    structurally leaves the graph describing the old file — and every planner refuses a
+    stale graph. Committed through the same checkpoint that committed tasks.md, so the
+    two land together in history. No graph at all is left alone: that is the graph
+    phase's job, not certification's.
+    """
+    from dkify.graph import build_graph, load_graph, save_graph, staleness
+
+    try:
+        graph = load_graph(project_root)
+        if graph is None or not staleness(project_root, graph):
+            return False
+        save_graph(project_root, build_graph(project_root))
+    except (OSError, UnicodeDecodeError, ValueError):
+        # An unreadable input stays stale and every planner says so; certification
+        # reports its own problems with the same files.
+        return False
+    _commit_pipeline_artifacts(project_root)
+    return True
+
+
 def run_pipeline(
     project_root: Path,
     *,
@@ -634,13 +664,19 @@ def run_pipeline(
         outcome: PhaseOutcome | None = None
 
         for _loop in range(loops):
+            # A re-loop that cannot change anything only doubles the spend: the second and
+            # later `no_high` iterations ask analyze to apply its fixes. The final
+            # certification phase re-certifies what --fix edits.
+            loop_arguments = arguments
+            if _loop and phase.loop_until == "no_high" and "--fix" not in arguments.split():
+                loop_arguments = f"{arguments} --fix".strip()
             for attempt in range(attempts):
                 try:
                     completed = invoke(
                         agent,
                         phase.command,
                         project_root=project_root,
-                        arguments=arguments,
+                        arguments=loop_arguments,
                         model=model,
                         budget_usd=budget_usd,
                         parent_run_id=parent_id,
@@ -673,16 +709,30 @@ def run_pipeline(
                         run.result["clarification_validation"] = {"resolved_run_id": pending["run_id"]}
                         ledger.save(run)
                 if run.outcome in ("done", "done_with_findings", "blocked"):
-                    status = run.outcome if run.outcome != "blocked" else "blocked"
-                    findings = ((run.result or {}).get("payload") or {}).get("findings") or []
-                    severities = {str(item.get("severity", "")).lower() for item in findings if isinstance(item, dict)}
-                    if run.outcome == "done" and phase.loop_until == "no_high" and findings:
-                        if severities & {"critical", "high"}:
-                            status = "blocked" if _loop + 1 >= loops else "failed"
-                            run.outcome = "blocked" if status == "blocked" else "done_with_findings"
+                    status = run.outcome
+                    if run.outcome != "blocked" and phase.loop_until == "no_high":
+                        # dk.findings.v1. An absent or malformed report is UNMET, never a
+                        # pass; the agent's own `done_with_findings` is gated the same way.
+                        from dkify.pipeline.findings import evaluate_no_high
+                        payload = (getattr(getattr(completed, "result", None), "payload", None)
+                                   or (run.result or {}).get("payload"))
+                        verdict = evaluate_no_high(payload, root=project_root, feature=feature)
+                        run.result["loop_until"] = {"condition": "no_high", "met": verdict.met,
+                                                    "reason": verdict.reason,
+                                                    "findings": list(verdict.findings)}
+                        if verdict.met:
+                            status = run.outcome = "done_with_findings" if verdict.findings else "done"
+                        elif _loop + 1 >= loops:
+                            status = run.outcome = "blocked"
+                            run.blockers = [*run.blockers, verdict.reason]
                         else:
-                            status = "done_with_findings"
-                            run.outcome = "done_with_findings"
+                            # NOT a success outcome: if the process dies before the next
+                            # loop saves its row, this is the latest analyze row, and resume
+                            # must re-run analyze rather than read it as completed.
+                            # `gate_failed` is on the wire enum and means what happened.
+                            status, run.outcome = "failed", "gate_failed"
+                            run.result["loop_until"]["retrying"] = True
+                            run.error = verdict.reason
                         ledger.save(run)
                     outcome = PhaseOutcome(phase, run.run_id, status,
                                            detail(run.to_dict()), run.model_id or run.model_alias or "")
@@ -760,6 +810,7 @@ def run_pipeline(
     # artifacts after the first tasks-time certificate.
     if feature and all(o.status in ("done", "done_with_findings", "skipped") for o in outcomes):
         from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+        _refresh_stale_graph(project_root)
         try:
             certify_refinement(project_root, feature, parent_run_id=parent_id)
         except RefinementRequired as exc:

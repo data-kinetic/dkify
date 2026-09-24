@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.findings.v1.json",
+  "title": "dkify findings — an external analyser's document; its items are also the shape of dk-analyze's payload.findings",
+  "description": "One external analyser's findings for a feature, written to .dk/specs/<feature>/findings/<tool>.json and merged by the dkify harness into dk-analyze's `loop_until: no_high` check. Findings may BLOCK progress but never APPROVE it: a critical or high item holds the loop, while an empty or all-low document is never an approval, never skips or replaces dk-analyze's own payload.findings report, and never skips or replaces any review or approval step. Producers MUST emit lowercase severities.",
+  "type": "object",
+  "required": [
+    "schema",
+    "source",
+    "findings"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dk.findings.v1"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "severity"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Ids are unique within one findings list or document (the reader rejects a repeated id; JSON Schema cannot enforce it). Keep the same id for the same issue across runs."
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "info"
+            ],
+            "description": "Producers MUST emit lowercase. critical and high block `loop_until: no_high`; nothing approves."
+          },
+          "title": {
+            "type": "string"
+          },
+          "location": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": false
+}

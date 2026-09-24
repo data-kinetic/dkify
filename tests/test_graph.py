@@ -6,6 +6,7 @@ paragraph; `dk-stage` grouped by heuristic; `stage-status.md` was parsed by eyeb
 of those can be checked. These tests pin a model that can.
 """
 
+import hashlib
 import json
 import subprocess
 
@@ -14,7 +15,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify.graph import build_graph, load_graph, save_graph, staleness
-from dkify.graph.build import parse_tasks
+from dkify.graph.build import declared_paths, parse_tasks
 from dkify.graph.model import Diagnostic, Edge, Graph, Node
 from dkify.graph.render import to_dot, to_mermaid
 
@@ -419,3 +420,244 @@ def test_dk_graph_is_installed_on_a_dev_profile(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
     assert (root / ".dk" / "commands" / "dk-graph.md").is_file()
     assert (root / ".claude" / "skills" / "dk-graph" / "SKILL.md").is_file()
+
+
+# ---------- held rows (⏸ deferred, ⛔ blocked) ----------
+
+def test_a_deferred_row_is_a_held_node_and_its_dependents_wait():
+    """`/dk-stage defer` writes `- [ ] ⏸ T001 (deferred — …)`. The row used to vanish, so
+    T002's `[needs:T001]` became GRAPH-MISSING-DEP and every planner refused the feature."""
+    g = _graph(
+        "- [ ] ⏸ T001 (deferred — operator-sign-off) Base — `a.ts`\n"
+        "- [ ] T002 [needs:T001] Next — `b.ts`\n"
+        "- [ ] T003 Other — `c.ts`\n"
+    )
+    t1 = g.node("task:001-x/T001")
+    assert t1.label == "Base"
+    assert t1.attrs["status"] == "deferred"
+    assert not [d for d in g.diagnostics if d.code == "GRAPH-MISSING-DEP"]
+    assert [_s(w) for w in g.waves()] == [["T003"]]
+
+
+def test_a_ticked_deferral_is_done_not_held():
+    g = _graph("- [x] ⏸ T001 Base — `a.ts`\n- [ ] T002 [needs:T001] Next — `b.ts`\n")
+    assert "status" not in g.node("task:001-x/T001").attrs
+    assert [_s(w) for w in g.waves()] == [["T002"]]
+
+
+def test_waves_says_the_remaining_work_is_held_rather_than_done(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch,
+             "- [x] T001 A — `a.ts`\n- [ ] ⏸ T002 (deferred — hw) B — `b.ts`\n")
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    result = runner.invoke(app, ["graph", "waves"])
+    assert result.exit_code == 0, result.output
+    assert "held" in result.output and "T002" in result.output
+    assert "every task is done" not in result.output
+
+
+def test_waves_counts_the_tasks_waiting_behind_held_rows(tmp_path, monkeypatch):
+    """Parked-but-cheap: the wave table omits tasks behind a held row, so it says so."""
+    _project(tmp_path, monkeypatch, (
+        "- [ ] ⏸ T005 (deferred — hw) Held — `e.ts`\n"
+        "- [ ] T006 Free — `f.ts`\n"
+        "- [ ] T008 [needs:T005] Behind — `h.ts`\n"
+        "- [ ] T009 [needs:T008] Further — `i.ts`\n"
+    ))
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    result = runner.invoke(app, ["graph", "waves"])
+    assert result.exit_code == 0, result.output
+    assert "2 task(s) wait on held rows: T005 ⏸" in " ".join(result.output.split())
+
+
+def test_waves_with_only_held_blocked_work_left_is_not_an_error(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch, (
+        "- [ ] ⛔ T005 Blocked — `e.ts`\n"
+        "- [ ] T008 [needs:T005] Behind — `h.ts`\n"
+    ))
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    result = runner.invoke(app, ["graph", "waves"])
+    assert result.exit_code == 0, result.output
+    assert "1 task(s) wait on held rows: T005 ⛔" in " ".join(result.output.split())
+
+
+def test_waves_without_held_rows_prints_no_held_note(tmp_path, monkeypatch):
+    _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    assert "wait on held" not in runner.invoke(app, ["graph", "waves"]).output
+
+
+def test_an_in_progress_row_is_pending_and_dispatchable_in_a_wave():
+    """`⏳` is decoration, not a hold: only ⏸/⛔ take a row out of the wave plan."""
+    g = _graph("- [ ] ⏳ T001 Base — `a.ts`\n")
+    assert "status" not in g.node("task:001-x/T001").attrs
+    assert [_s(w) for w in g.waves()] == [["T001"]]
+
+
+# ---------- declared writes: dotfiles are files (DK-OS-v3 T002 `.gitignore`, T024 `.gitattributes`) ----------
+
+@pytest.mark.parametrize("path", [
+    ".gitignore", ".gitattributes", ".github/workflows/x.yml", ".env", ".pre-commit-config.yaml",
+    "Makefile", "Dockerfile", "LICENSE",
+    "Pipfile", "Vagrantfile", "README", "CHANGELOG", "NOTICE", "AUTHORS",
+])
+def test_dotfiles_and_well_known_bare_files_are_declared_writes(path):
+    assert declared_paths(f"T001 Add it — `{path}`") == [path]
+
+
+@pytest.mark.parametrize("span", ["./run.sh", "make test", "-x", "T001", ".", "..", "...", "$HOME", "pytest"])
+def test_commands_ids_and_dots_are_still_not_paths(span):
+    assert declared_paths(f"T001 Run it — `{span}`") == []
+
+
+def test_two_tasks_writing_gitignore_conflict_and_every_dotfile_is_a_node():
+    g = _graph(
+        "- [ ] T002 [P] Ignore build output — `.gitignore`\n"
+        "- [ ] T024 [P] Ignore caches and pin eol — `.gitignore`, `.gitattributes`\n"
+    )
+    assert _s(g.conflicts("task:001-x/T002")) == ["T024"]
+    assert {e.to for e in g.out("task:001-x/T024", "touches-file")} == {
+        "file:.gitignore", "file:.gitattributes"}
+    assert len(g.waves()) == 2, "two writers of .gitignore shared a wave"
+
+
+# ---------- fingerprinted staleness + live state (DK-OS item 19) ----------
+
+TICKABLE = "- [ ] T001 A — `a.ts`\n- [ ] T002 B — `b.ts`\n- [ ] T003 [needs:T001] C — `c.ts`\n"
+
+
+def test_a_tick_does_not_stale_the_graph_and_the_tick_is_read_live(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, TICKABLE)
+    save_graph(root, build_graph(root))
+    path = root / ".dk/specs/001-x/tasks.md"
+    path.write_text(path.read_text().replace("- [ ] T001", "- [x] T001"))
+    g = load_graph(root)
+    assert staleness(root, g) == []
+    assert g.node("task:001-x/T001").attrs["done"] is True
+    assert [_s(w) for w in g.waves()] == [["T002", "T003"]]
+
+
+def test_swarm_plan_still_answers_after_a_tick(tmp_path, monkeypatch):
+    from dkify.pipeline.swarm import plan_waves
+    root = _project(tmp_path, monkeypatch, TICKABLE)
+    save_graph(root, build_graph(root))
+    path = root / ".dk/specs/001-x/tasks.md"
+    path.write_text(path.read_text().replace("- [ ] T001", "- [x] T001"))
+    assert plan_waves(root, feature="001-x", max_workers=4) == [["T002", "T003"]]
+
+
+def test_graph_check_passes_after_a_tick(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, TICKABLE)
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    path = root / ".dk/specs/001-x/tasks.md"
+    path.write_text(path.read_text().replace("- [ ] T002", "- [x] T002"))
+    result = runner.invoke(app, ["graph", "build", "--check"])
+    assert result.exit_code == 0, result.output
+
+
+def test_a_needs_edit_still_stales_the_graph(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n- [ ] T002 B — `b.ts`\n")
+    save_graph(root, build_graph(root))
+    (root / ".dk/specs/001-x/tasks.md").write_text(
+        "- [ ] T001 A — `a.ts`\n- [ ] T002 [needs:T001] B — `b.ts`\n")
+    assert staleness(root, load_graph(root)) == [".dk/specs/001-x/tasks.md"]
+
+
+def test_a_graph_built_by_the_old_parser_is_stale_once_then_fresh(tmp_path, monkeypatch):
+    """A pre-PR5 graph recorded a raw sha and missed `.gitignore` writes and held rows.
+    Identical tasks.md, different graph: it must read as stale, not fresh."""
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 Ignore build output — `.gitignore`\n")
+    g = build_graph(root)
+    rel = ".dk/specs/001-x/tasks.md"
+    g.built_from[rel] = hashlib.sha256((root / rel).read_text().encode()).hexdigest()
+    save_graph(root, g)
+    assert staleness(root, load_graph(root)) == [rel]
+    save_graph(root, build_graph(root))
+    assert staleness(root, load_graph(root)) == []
+
+
+def test_a_deferral_is_state_the_overlay_reads_and_check_agrees(tmp_path, monkeypatch):
+    text = "- [ ] T001 A — `a.ts`\n- [ ] T002 [needs:T001] B — `b.ts`\n- [ ] T003 C — `c.ts`\n"
+    root = _project(tmp_path, monkeypatch, text)
+    save_graph(root, build_graph(root))
+    (root / ".dk/specs/001-x/tasks.md").write_text(
+        text.replace("- [ ] T001 A", "- [ ] ⏸ T001 (deferred — operator-sign-off) A"))
+    g = load_graph(root)
+    assert staleness(root, g) == []
+    assert g.node("task:001-x/T001").attrs["status"] == "deferred"
+    assert [_s(w) for w in g.waves()] == [["T003"]]
+    assert g.to_dict() == build_graph(root).to_dict()  # what `graph build --check` compares
+
+
+def test_the_live_overlay_treats_a_ticked_deferral_as_done(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, "- [ ] ⏸ T001 A — `a.ts`\n- [ ] T002 [needs:T001] B — `b.ts`\n")
+    save_graph(root, build_graph(root))
+    (root / ".dk/specs/001-x/tasks.md").write_text(
+        "- [x] ⏸ T001 A — `a.ts`\n- [ ] T002 [needs:T001] B — `b.ts`\n")
+    g = load_graph(root)
+    assert "status" not in g.node("task:001-x/T001").attrs
+    assert [_s(w) for w in g.waves()] == [["T002"]]
+
+
+# ---------- BOM (controller ruling B) ----------
+
+def test_a_bom_prefixed_tasks_file_does_not_lose_its_first_row():
+    """`fingerprint.parse_rows` already strips a leading BOM; `parse_tasks` called
+    `match_row` per line directly and missed it, so a BOM-prefixed T001 vanished."""
+    g = _graph("﻿- [ ] T001 A — `a.ts`\n- [ ] T002 B — `b.ts`\n")
+    assert _s([n.id for n in g.of_type("task")]) == ["T001", "T002"]
+
+
+# ---------- routing markers stripped from labels (controller ruling C) ----------
+
+def test_kind_model_auto_and_reviewer_markers_are_stripped_from_the_label():
+    g = _graph("- [ ] T001 [kind:docs] [reviewer:judge] Write docs — `README.md`\n")
+    assert g.node("task:001-x/T001").label == "Write docs"
+
+
+def test_a_routing_marker_inside_backticks_in_the_description_is_preserved():
+    g = _graph("- [ ] T001 Show `[kind:docs]` example — `README.md`\n")
+    assert g.node("task:001-x/T001").label == "Show `[kind:docs]` example"
+
+
+# ---------- PR5 final wave: overlay robustness and label edges ----------
+
+def test_the_overlay_takes_the_first_row_of_a_duplicated_id(tmp_path, monkeypatch):
+    """F3(a). `parse_tasks` built the node from the FIRST row (the rest are GRAPH-DUP-ID);
+    the live overlay must read that same row, not whichever came last."""
+    from dkify.graph import build_graph, load_graph, save_graph
+
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n- [x] T001 Again — `b.ts`\n")
+    save_graph(root, build_graph(root))
+    assert load_graph(root).node("task:001-x/T001").attrs["done"] is False
+
+
+def test_an_undecodable_tasks_md_is_stale_not_a_crash(tmp_path, monkeypatch):
+    """F3(b). A tasks.md that is no longer UTF-8 reads as unreadable: the overlay skips it,
+    `staleness` reports it, and `plan_waves` refuses through its RuntimeError path."""
+    from dkify.graph import build_graph, load_graph, save_graph, staleness
+    from dkify.pipeline.swarm import plan_waves
+
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
+    save_graph(root, build_graph(root))
+    (root / ".dk/specs/001-x/tasks.md").write_bytes(b"- [ ] T001 A \xff\xfe\n")
+    graph = load_graph(root)
+    assert graph is not None
+    assert staleness(root, graph) == [".dk/specs/001-x/tasks.md"]
+    with pytest.raises(RuntimeError, match="stale"):
+        plan_waves(root, feature="001-x", max_workers=2)
+
+
+def test_an_undecodable_graph_file_is_no_graph(tmp_path, monkeypatch):
+    from dkify.graph import load_graph
+
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n")
+    (root / ".dk/graph").mkdir(parents=True, exist_ok=True)
+    (root / ".dk/graph/graph.json").write_bytes(b"\xff\xfe{}")
+    assert load_graph(root) is None
+
+
+def test_a_label_that_starts_with_code_keeps_its_opening_backtick():
+    """F3(d). Stripping backticks from the label's ends turned "`foo` does x" into
+    "foo` does x"."""
+    g = _graph("- [ ] T001 `parse_rows` learns glyphs — `src/a.py`\n")
+    assert g.node("task:001-x/T001").label == "`parse_rows` learns glyphs"

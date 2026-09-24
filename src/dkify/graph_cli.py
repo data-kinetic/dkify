@@ -12,9 +12,11 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from dkify.graph import build_graph, load_graph, save_graph, staleness
+from dkify.graph.fingerprint import HELD, HELD_GLYPHS
 from dkify.graph.render import to_dot, to_mermaid, waves_table
 from dkify.output import emit_json
 
@@ -91,6 +93,45 @@ def cmd_build(
         _report_diagnostics(graph)
 
 
+def _held_note(graph, waves: list[list[str]], feature: str | None) -> tuple[int, str] | None:
+    """`(n, "N task(s) wait on held rows: T005 ⏸")` for unscheduled tasks behind a held row.
+
+    Read over every depends-on edge, as `Graph.waves` is: a task the table leaves out
+    because a held row sits somewhere under it should be counted, not silently missing.
+    """
+    scheduled = {t for wave in waves for t in wave}
+    waiting = 0
+    roots: set[str] = set()
+    for node in graph.of_type("task"):
+        if (node.attrs.get("done") or node.attrs.get("status") in HELD or node.id in scheduled
+                or (feature is not None and node.attrs.get("feature") != feature)):
+            continue
+        found: set[str] = set()
+        seen = {node.id}
+        frontier = [node.id]
+        while frontier:
+            current = frontier.pop()
+            for dep in graph.dependencies(current):
+                target = graph.node(dep)
+                if dep in seen or target is None or target.attrs.get("done"):
+                    continue
+                seen.add(dep)
+                if target.attrs.get("status") in HELD:
+                    found.add(dep)
+                else:
+                    frontier.append(dep)
+        if found:
+            waiting += 1
+            roots |= found
+    if not waiting:
+        return None
+    names = ", ".join(
+        f"{_short(r)} {HELD_GLYPHS.get(graph.node(r).attrs.get('status'), '')}".rstrip()
+        for r in sorted(roots)
+    )
+    return waiting, f"{waiting} task(s) wait on held rows: {names}"
+
+
 @graph_app.command("waves")
 def cmd_waves(
     feature: str = typer.Option(None, "--feature", "-f"),
@@ -112,10 +153,24 @@ def cmd_waves(
             console.print("[red]No wave plan: the dependency graph has a cycle.[/red]\n")
             _report_diagnostics(graph)
             raise typer.Exit(1)
-        if any(not n.attrs.get("done") for n in graph.of_type("task")
-               if feature is None or n.attrs.get("feature") == feature):
+        remaining = [n for n in graph.of_type("task")
+                     if not n.attrs.get("done")
+                     and (feature is None or n.attrs.get("feature") == feature)]
+        unheld = [n for n in remaining if n.attrs.get("status") not in HELD]
+        note = _held_note(graph, [], feature)
+        if unheld and (note is None or note[0] < len(unheld)):
             console.print("[yellow]Pending tasks have unresolved prerequisites; no executable wave.[/yellow]")
+            if note:
+                console.print(f"[dim]{escape(note[1])}[/dim]")
             raise typer.Exit(1)
+        if unheld:
+            # Every pending task waits on a held row: nothing is broken, somebody parked it.
+            console.print(f"[dim]Nothing to schedule — {escape(note[1])}.[/dim]")
+            return
+        if remaining:
+            console.print("[dim]Nothing to schedule — the remaining task(s) are held "
+                          f"(deferred/blocked): {', '.join(_short(n.id) for n in remaining)}.[/dim]")
+            return
         console.print("[dim]Nothing to schedule — every task is done.[/dim]")
         return
 
@@ -130,7 +185,11 @@ def cmd_waves(
     for row in waves_table(graph, waves):
         table.add_row(*row)
     console.print(table)
-    console.print(f"\n  [dim]{sum(len(w) for w in waves)} task(s) in {len(waves)} wave(s)[/dim]\n")
+    console.print(f"\n  [dim]{sum(len(w) for w in waves)} task(s) in {len(waves)} wave(s)[/dim]")
+    note = _held_note(graph, waves, feature)
+    if note:
+        console.print(f"  [dim]{escape(note[1])}[/dim]")
+    console.print()
 
 
 @graph_app.command("cycles")

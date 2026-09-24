@@ -258,6 +258,25 @@ def test_tasks_are_returned_as_data(tmp_path, monkeypatch):
     assert [t["id"] for t in tools.tasks(tmp_path, pending_only=True)["tasks"]] == ["T002"]
 
 
+def test_a_held_row_is_visible_to_an_mcp_agent_as_deferred_not_open(tmp_path, monkeypatch):
+    """An agent asking `tasks` must be able to tell a deferred/blocked row from open work
+    without re-parsing the row itself (controller ruling A)."""
+    _project(tmp_path, monkeypatch)
+    _feature(
+        tmp_path, "001-x",
+        tasks=(
+            "- [ ] ⏸ T001 (deferred — operator-sign-off) A — `src/a.ts`\n"
+            "- [ ] T002 [needs:T001] B — `src/b.ts`\n"
+        ),
+    )
+    out = tools.tasks(tmp_path)
+    by_id = {t["id"]: t for t in out["tasks"]}
+    assert by_id["T001"]["status"] == "deferred"
+    assert by_id["T001"]["held"] is True
+    assert by_id["T002"]["status"] is None
+    assert by_id["T002"]["held"] is False
+
+
 def test_the_graph_refuses_to_answer_from_a_stale_build(tmp_path, monkeypatch):
     """Every planner used to re-derive its own dependency model from prose, badly and
     differently. A graph that answered from inputs that have since changed would be the
@@ -425,3 +444,20 @@ def test_doctor_is_quiet_once_every_agent_has_it(tmp_path, monkeypatch):
 
     _project(tmp_path, monkeypatch, ai="claude,cursor")
     assert not [f for f in collect(tmp_path) if f.code == "DK027"]
+
+
+def test_pending_only_excludes_held_rows_and_rows_behind_them(tmp_path, monkeypatch):
+    """M4. `pending_only` means dispatchable, the same answer `pending_tasks` gives."""
+    _project(tmp_path, monkeypatch)
+    _feature(
+        tmp_path, "001-x",
+        tasks=(
+            "- [ ] ⏸ T001 (deferred — sign-off) A — `src/a.ts`\n"
+            "- [ ] T002 [needs:T001] B — `src/b.ts`\n"
+            "- [ ] T003 [needs:T002] C — `src/c.ts`\n"
+            "- [ ] ⛔ T004 D — `src/d.ts`\n"
+            "- [ ] T005 E — `src/e.ts`\n"
+        ),
+    )
+    assert [t["id"] for t in tools.tasks(tmp_path, pending_only=True)["tasks"]] == ["T005"]
+    assert len(tools.tasks(tmp_path)["tasks"]) == 5, "the full list still shows every row"

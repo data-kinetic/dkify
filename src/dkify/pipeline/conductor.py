@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline.implement import implement_feature, pending_tasks
@@ -15,7 +16,8 @@ class ConductorError(RuntimeError):
 
 def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = None,
                   budget_usd: float | None = None, strategy: str = "auto",
-                  resume_run_id: str | None = None) -> tuple[str, str]:
+                  resume_run_id: str | None = None,
+                  on_notice: Callable[[str], None] | None = None) -> tuple[str, str]:
     root = Path(root)
     ledger = Ledger(root)
     if resume_run_id:
@@ -40,12 +42,20 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
         return run_id, "done"
 
     decision = strategy
+    decision_reason: str | None = None
     if strategy == "auto":
         try:
             waves = plan_waves(root, feature=feature, max_workers=4)
             decision = "swarm" if any(len(wave) > 1 for wave in waves) else "implement"
-        except RuntimeError:
+            decision_reason = ("the graph proves a parallel wave" if decision == "swarm"
+                               else "every graph wave holds one task")
+        except RuntimeError as exc:
+            # Still a fallback, but never a silent one: say why swarm was not possible, in
+            # the ledger and to the operator (DK-OS item 19).
             decision = "implement"
+            decision_reason = f"swarm unavailable ({exc}); running implement sequentially instead"
+            if on_notice:
+                on_notice(decision_reason)
     if decision not in ("implement", "swarm"):
         raise ConductorError("strategy must be auto, implement, or swarm")
 
@@ -53,6 +63,7 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
         run_id, "dk-conductor", agent=agent, model_alias=model, feature=feature,
         budget_usd=budget_usd, started_at=started, outcome="no_result",
         result={**(current.get("result") or {}), "decision": decision,
+                "decision_reason": decision_reason,
                 "checkpointed_at": utc_now().isoformat(), "remaining_before": len(remaining)},
     )
     ledger.save(checkpoint)

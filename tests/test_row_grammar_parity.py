@@ -1,0 +1,81 @@
+"""dkd duplicates the row grammar itself (checkbox, glyph, deferral note, id) because it
+cannot import dkify at runtime (`templates/scaffold-distributor/src/dkd/tasks.py`). This
+pins the two copies of `TASK_LINE_RE`/`_TASK_RE` together: a case dkify reads one way must
+read the same way in dkd, or a graph and a scheduler built from the same file disagree
+about what it says."""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+from dkify.graph.fingerprint import parse_rows
+
+SRC = Path(__file__).resolve().parents[1] / "templates" / "scaffold-distributor" / "src"
+if importlib.util.find_spec("dkd") is None:
+    sys.path.insert(0, str(SRC))
+dkd_tasks = pytest.importorskip("dkd.tasks")
+
+CASES = [
+    pytest.param("- [ ] ⏸️ T001 Deferred with a variation selector", id="glyph-with-vs16"),
+    pytest.param("- [ ] ⏸ T002 Deferred without a variation selector", id="glyph-no-vs16"),
+    pytest.param("- [x] ⏸ T003 Ticked deferral is done, not held", id="ticked-held-row"),
+    pytest.param(
+        "- [ ] ⏸ T004 (deferred — waiting on ops) Wire RBAC", id="deferral-note-after-glyph"
+    ),
+    pytest.param(
+        "- [ ] T005 (deferred rendering) Lazy images is content, not a note",
+        id="deferral-note-without-glyph",
+    ),
+    pytest.param("- [ ]\tT006 A tab after the checkbox", id="tab-after-checkbox"),
+    pytest.param("  - [ ] ⏸ T007 An indented row", id="indented-row"),
+    pytest.param("- [X] T008 Uppercase ticked box", id="uppercase-x"),
+    pytest.param("- [ ] ⏳ T009 In progress is not held", id="in-progress-glyph"),
+    pytest.param("- [ ] ⛔ T010 Blocked without a note", id="blocked-glyph"),
+]
+
+
+def _dkify_row(line: str):
+    rows = parse_rows(line)
+    if not rows:
+        return None
+    r = rows[0]
+    return r.task_id, r.done, r.held, r.rest
+
+
+def _dkd_row(line: str):
+    m = dkd_tasks._TASK_RE.match(line.strip())
+    if m is None:
+        return None
+    glyph = m.group("glyph")
+    rest = m.group("rest")
+    if glyph == "⏸":
+        rest = dkd_tasks._DEFERRAL_NOTE_RE.sub(r"\g<id>", rest, count=1)
+    done = m.group("done").lower() == "x"
+    id_match = dkd_tasks._ID_RE.match(rest)
+    if id_match is None:
+        return None
+    task_id = id_match.group("id")
+    held = glyph in dkd_tasks._HELD_GLYPHS and not done
+    return task_id, done, held, rest
+
+
+@pytest.mark.parametrize("line", CASES)
+def test_dkd_and_dkify_agree_on_task_id_done_held_and_rest(line):
+    assert _dkd_row(line) == _dkify_row(line)
+
+
+@pytest.mark.parametrize("line", [
+    "- [ ] ⏸ T005 (deferred — hw) Held",
+    "- [ ] ⏸️ T005 Held with a variation selector",
+    "- [ ] ⛔ T005 Blocked",
+    "- [x] ⏸ T005 Ticked, so not held",
+    "- [ ] ⏳ T005 In progress, not held",
+])
+def test_dkd_and_dkify_refuse_an_explicit_held_task_in_the_same_words(line):
+    """M1 is duplicated (dkd cannot import dkify); the refusal must read the same."""
+    from dkify.graph.fingerprint import refusal_for
+
+    task = dkd_tasks.parse_tasks_md(line + "\n", feature="x")[0]
+    assert dkd_tasks.held_refusal(task) == refusal_for(parse_rows(line), "T005")

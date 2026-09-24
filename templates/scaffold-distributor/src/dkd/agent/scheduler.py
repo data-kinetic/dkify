@@ -23,12 +23,13 @@ class Wave:
 
 
 def group_by_phase(tasks: Iterable[Task]) -> list[tuple[str, list[Task]]]:
-    """Group tasks by phase_label preserving source order. Skips done tasks."""
+    """Group tasks by phase_label preserving source order. Skips done and held
+    (deferred/blocked) tasks."""
     out: list[tuple[str, list[Task]]] = []
     cur_label: str | None = None
     cur_bucket: list[Task] = []
     for t in tasks:
-        if t.done:
+        if t.done or t.held:
             continue
         if t.phase_label != cur_label:
             if cur_bucket:

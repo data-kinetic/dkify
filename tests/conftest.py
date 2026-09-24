@@ -30,6 +30,17 @@ os.environ["TERM"] = "dumb"
 #: so the default is off for the whole suite. `tests/test_init_runtime.py` clears it per test.
 os.environ["DKIFY_SKIP_RUNTIME_SETUP"] = "1"
 
+#: No background git housekeeping in test repos. A test that makes dozens of commits crosses
+#: git's auto-gc threshold, gc detaches, and pytest's tmp_path teardown then races it —
+#: `FileNotFoundError: maintenance.lock` / `bitmap-ref-tips_*` in rmtree, on whichever Python
+#: job happens to be slowest. Set through git's env config so subprocesses inherit it too.
+_git_config = {"gc.auto": "0", "gc.autoDetach": "false", "maintenance.auto": "false"}
+_base = int(os.environ.get("GIT_CONFIG_COUNT", "0") or 0)
+for _i, (_key, _value) in enumerate(_git_config.items(), start=_base):
+    os.environ[f"GIT_CONFIG_KEY_{_i}"] = _key
+    os.environ[f"GIT_CONFIG_VALUE_{_i}"] = _value
+os.environ["GIT_CONFIG_COUNT"] = str(_base + len(_git_config))
+
 
 def make_fake_venv(root: Path, tools: tuple[str, ...] = ("ruff", "mypy", "pytest")) -> Path:
     """Stand in for a built `.dk/.venv` — the shared replacement for what used to be 15

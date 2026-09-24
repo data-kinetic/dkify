@@ -376,6 +376,14 @@ def triage_schema() -> dict:
     return JSON_SCHEMA
 
 
+def findings_schema() -> dict:
+    from dkify.pipeline.findings import DOCUMENT_SCHEMA
+    return {"$schema": DIALECT, "$id": f"{BASE_URI}/dk.findings.v1.json",
+            "title": "dkify findings — an external analyser's document; its items are "
+                     "also the shape of dk-analyze's payload.findings",
+            **DOCUMENT_SCHEMA}
+
+
 from dkify.execution.contract import event_schema, request_schema, result_schema
 
 
@@ -392,6 +400,7 @@ EXPORTS = {
     "dk.execution.result.v1": result_schema,
     "dk.reviewer.v1": reviewer_schema,
     "dk.triage.v1": triage_schema,
+    "dk.findings.v1": findings_schema,
     "dk.pack.v1": pack_schema,
     "dk.plugin.registration.v1": registration_schema,
     "dk.run.v1": run_schema,

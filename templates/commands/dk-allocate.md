@@ -1,6 +1,6 @@
 ---
 name: dk-allocate
-summary: "Auto-allocate `[model:alias]` markers across an unmarked tasks.md by classifying each row (kind/complexity/risk) against the configurable rule table. Idempotent; never overwrites existing markers."
+summary: "Classify each row of an unmarked tasks.md (kind/complexity/risk) against the configurable rule table and write the recommended `[model:alias]` for each into a routing sidecar, never into tasks.md itself. Idempotent; never overwrites an existing `[model:]` marker's row."
 profiles: [dev, full]
 ---
 
@@ -10,7 +10,7 @@ Read `.dk/memory/principles.md` before acting. Honor `simple, complete, senior`.
 
 ## Overview
 
-You are an **allocator driver**. Your job is to invoke `dkify distributor allocate` so unmarked rows in a `tasks.md` get filled in with sensible model markers. You do not edit tasks.md directly; the dispatcher's classifier does.
+You are an **allocator driver**. Your job is to invoke `dkify distributor allocate` so unmarked rows in a `tasks.md` get a classified model recommendation. Allocate never edits `tasks.md`: it writes recommendations to a routing sidecar (`<tasks-stem>.routing.json`, next to the tasks file) that the router consults. Nobody, including the classifier, writes `[model:]` markers into `tasks.md` — those are still hand-authored or written by `/dk-tasks`.
 
 ## Prerequisites
 
@@ -35,7 +35,7 @@ You are an **allocator driver**. Your job is to invoke `dkify distributor alloca
    dkify distributor allocate --feature <name>
    ```
 
-4. Inspect the resulting tasks.md and confirm the markers match the heuristic table in `.dk/distributor.yaml > allocator.rules`.
+4. Inspect the resulting routing sidecar (`<tasks-stem>.routing.json`) and confirm the recommendations match the heuristic table in `.dk/distributor.yaml > allocator.rules`. `tasks.md` itself is unchanged.
 
 5. To overwrite existing markers (rare, intentional re-allocation), edit the file and remove the markers manually, then re-run allocate.
 

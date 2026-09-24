@@ -222,3 +222,114 @@ def test_reviewer_verdict_schema_is_strict():
     jsonschema.validate({"score": 4, "approved": True, "blockers": [], "nits": []}, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"score": True, "approved": True, "blockers": [], "nits": []}, schema)
+
+
+def test_findings_schema_and_reader_agree():
+    from dkify.pipeline.findings import FindingsError, parse_findings
+    schema = load("dk.findings.v1")
+    doc = {"schema": "dk.findings.v1", "source": "jev", "findings": [
+        {"id": "TS001", "severity": "high", "title": "t", "location": {"path": "a.ts", "line": 1},
+         "source": "jev", "rule": "no-any"}]}
+    jsonschema.validate(doc, schema)
+    parse_findings(doc["findings"], where="findings")
+    bad = {**doc, "findings": [{"id": "X", "severity": "major"}]}
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad, schema)
+    with pytest.raises(FindingsError):
+        parse_findings(bad["findings"], where="findings")
+
+
+# --- dk.findings.v1: the exported schema and the reader agree, case by case ---
+#
+# A schema-only producer (Jev/TypeSafe) validates against the exported file and never
+# runs dkify's reader. Every document one accepts, the other must accept too, except for
+# the gaps listed in _FINDINGS_INTENDED_GAPS, each of which is deliberate.
+
+def _findings_doc(findings=None, **over):
+    doc = {"schema": "dk.findings.v1", "source": "jev",
+           "findings": [{"id": "A1", "severity": "low"}] if findings is None else findings}
+    doc.update(over)
+    return doc
+
+
+_FINDINGS_CASES = {
+    # well-formed
+    "empty": _findings_doc([]),
+    "full item with tool keys": _findings_doc([{"id": "TS1", "severity": "high", "title": "t",
+                                                "location": {"path": "a.ts", "line": 3},
+                                                "source": "jev", "rule": "no-any"}]),
+    "padded id": _findings_doc([{"id": " A1 ", "severity": "low"}]),
+    "line 1.0 is the integer 1 in JSON": _findings_doc(
+        [{"id": "A1", "severity": "low", "location": {"path": "a.py", "line": 1.0}}]),
+    # every malformed item in tests/test_findings.py
+    "findings not a list": _findings_doc("none"),
+    "missing id": _findings_doc([{"severity": "high"}]),
+    "unknown severity": _findings_doc([{"id": "A1", "severity": "major"}]),
+    "location without path": _findings_doc([{"id": "A1", "severity": "low", "location": {"line": 3}}]),
+    "line 0": _findings_doc([{"id": "A1", "severity": "low", "location": {"path": "a.py", "line": 0}}]),
+    "location extra key": _findings_doc([{"id": "A1", "severity": "low",
+                                          "location": {"path": "a.py", "col": 2}}]),
+    "title not a string": _findings_doc([{"id": "A1", "severity": "low", "title": 3}]),
+    "item not an object": _findings_doc(["A1: high"]),
+    # and the edges the review named
+    "duplicate ids": _findings_doc([{"id": "A1", "severity": "low"}, {"id": "A1", "severity": "low"}]),
+    "whitespace-only id": _findings_doc([{"id": "  ", "severity": "low"}]),
+    "empty id": _findings_doc([{"id": "", "severity": "low"}]),
+    "whitespace-only item source": _findings_doc([{"id": "A1", "severity": "low", "source": " "}]),
+    "whitespace-only document source": _findings_doc(source="  "),
+    "line 1.5": _findings_doc([{"id": "A1", "severity": "low", "location": {"path": "a.py", "line": 1.5}}]),
+    "line true": _findings_doc([{"id": "A1", "severity": "low", "location": {"path": "a.py", "line": True}}]),
+    "location null": _findings_doc([{"id": "A1", "severity": "low", "location": None}]),
+    "title null": _findings_doc([{"id": "A1", "severity": "low", "title": None}]),
+    "empty path": _findings_doc([{"id": "A1", "severity": "low", "location": {"path": ""}}]),
+    "mixed-case severity": _findings_doc([{"id": "A1", "severity": "High"}]),
+    "padded severity": _findings_doc([{"id": "A1", "severity": " high"}]),
+    "wrong schema id": _findings_doc(schema="dk.findings.v0"),
+    "missing source": {"schema": "dk.findings.v1", "findings": []},
+    "missing findings": {"schema": "dk.findings.v1", "source": "jev"},
+    "extra document key": _findings_doc(extra=1),
+    "document not an object": [],
+}
+
+#: Where the two deliberately disagree, and which side accepts.
+_FINDINGS_INTENDED_GAPS = {
+    # JSON Schema cannot state uniqueness of a key across array objects; the `id`
+    # description says it, and the reader enforces it.
+    "duplicate ids": "reader rejects",
+    # D13: producers MUST emit lowercase (the schema's enum), but the reader normalises
+    # case so a sloppy producer's `HIGH` still blocks rather than being thrown away.
+    "mixed-case severity": "reader accepts",
+}
+
+
+@pytest.mark.parametrize("case", sorted(_FINDINGS_CASES))
+def test_findings_schema_and_reader_agree_case_by_case(case, tmp_path):
+    from dkify.pipeline.findings import FindingsError, load_external_findings
+    doc = _FINDINGS_CASES[case]
+    try:
+        jsonschema.validate(doc, load("dk.findings.v1"))
+        schema_ok = True
+    except jsonschema.ValidationError:
+        schema_ok = False
+    target = tmp_path / ".dk/specs/001-x/findings/jev.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps(doc))
+    try:
+        load_external_findings(tmp_path, "001-x")
+        reader_ok = True
+    except FindingsError:
+        reader_ok = False
+    gap = _FINDINGS_INTENDED_GAPS.get(case)
+    if gap == "reader rejects":
+        assert schema_ok and not reader_ok
+    elif gap == "reader accepts":
+        assert reader_ok and not schema_ok
+    else:
+        assert schema_ok == reader_ok, f"schema={'accepts' if schema_ok else 'rejects'}, " \
+                                       f"reader={'accepts' if reader_ok else 'rejects'}"
+
+
+def test_the_findings_schema_documents_what_it_cannot_enforce():
+    item = load("dk.findings.v1")["properties"]["findings"]["items"]
+    assert "unique" in item["properties"]["id"]["description"]
+    assert "lowercase" in item["properties"]["severity"]["description"]
