@@ -505,6 +505,30 @@ def _commit_pipeline_artifacts(project_root: Path) -> None:
         pass
 
 
+def _refresh_stale_graph(project_root: Path) -> bool:
+    """Rebuild `.dk/graph/graph.json` if a later phase staled it, and commit it. Returns rebuilt.
+
+    The graph phase runs before `dk-analyze`, so a `--fix` re-loop that edits tasks.md
+    structurally leaves the graph describing the old file — and every planner refuses a
+    stale graph. Committed through the same checkpoint that committed tasks.md, so the
+    two land together in history. No graph at all is left alone: that is the graph
+    phase's job, not certification's.
+    """
+    from dkify.graph import build_graph, load_graph, save_graph, staleness
+
+    try:
+        graph = load_graph(project_root)
+        if graph is None or not staleness(project_root, graph):
+            return False
+        save_graph(project_root, build_graph(project_root))
+    except (OSError, UnicodeDecodeError, ValueError):
+        # An unreadable input stays stale and every planner says so; certification
+        # reports its own problems with the same files.
+        return False
+    _commit_pipeline_artifacts(project_root)
+    return True
+
+
 def run_pipeline(
     project_root: Path,
     *,
@@ -786,6 +810,7 @@ def run_pipeline(
     # artifacts after the first tasks-time certificate.
     if feature and all(o.status in ("done", "done_with_findings", "skipped") for o in outcomes):
         from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+        _refresh_stale_graph(project_root)
         try:
             certify_refinement(project_root, feature, parent_run_id=parent_id)
         except RefinementRequired as exc:

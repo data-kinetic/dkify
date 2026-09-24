@@ -1398,3 +1398,39 @@ def test_completed_never_counts_an_unmet_loop_verdict(project):
                     result={"loop_until": {"condition": "no_high", "met": False,
                                            "reason": "A1 (critical, dk-analyze)", "findings": []}}))
     assert "dk-analyze" not in _completed(ledger, rid)
+
+
+# ---------- M3: final certification leaves a fresh graph behind ----------
+
+class _GraphingInvoker(FakeInvoker):
+    """dk-graph builds the real graph; `dk-analyze --fix` edits tasks.md structurally."""
+
+    def __call__(self, agent, command, *, project_root, arguments="", **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root,
+                                     arguments=arguments, **kwargs)
+        if command == "dk-graph":
+            from dkify.graph import build_graph, save_graph
+            save_graph(project_root, build_graph(project_root))
+        if command == "dk-analyze" and "--fix" in arguments.split():
+            path = Path(project_root) / ".dk/specs/001-auto/tasks.md"
+            path.write_text(path.read_text()
+                            + "- [ ] T002 [needs:T001] Test the feature — `tests/test_app.py`\n")
+        return completed
+
+
+def test_a_fix_loop_does_not_leave_the_graph_stale(project):
+    from dkify.graph import load_graph, staleness
+
+    for name, value in (("user.email", "t@example.com"), ("user.name", "T")):
+        subprocess.run(["git", "config", name, value], cwd=project, capture_output=True)
+    inv = _GraphingInvoker(analyze_payloads=[{"findings": [{"id": "A1", "severity": "high"}]},
+                                             {"findings": []}])
+    rid, outcomes = run_pipeline(project, agent="claude", brief="b.md", invoke=inv)
+    assert Ledger(project).load(rid)["outcome"] == "done", outcomes
+
+    graph = load_graph(project)
+    assert staleness(project, graph) == [], "the --fix edit must not leave the graph stale"
+    assert graph.node("task:001-auto/T002") is not None
+    dirty = subprocess.run(["git", "status", "--porcelain", ".dk/graph"], cwd=project,
+                           capture_output=True, text=True).stdout.strip()
+    assert not dirty, f"the rebuilt graph is committed with the pipeline artifacts: {dirty}"

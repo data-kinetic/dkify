@@ -69,9 +69,11 @@ dk-analyze must report `payload.findings`, a `dk.findings.v1` list
 `critical`/`high` finding remains, including findings from external analysers dropped at
 `.dk/specs/<feature>/findings/<tool>.json` as `{schema: "dk.findings.v1", source,
 findings}`. A missing or malformed report never passes: it re-runs with `--fix`, and after
-`max_loops` the phase is `blocked` with the reason. A locally modified `dk-analyze.md`
-without the "Findings report" section will block here until `dkify upgrade` refreshes it
-or the section is added.
+`max_loops` the phase is `blocked` with the reason. If a `--fix` pass changed tasks.md
+after the graph phase, the final certification rebuilds `.dk/graph/graph.json` and
+commits it with the other pipeline artifacts, so the run never ends on a stale graph.
+A locally modified `dk-analyze.md` without the "Findings report" section will block
+here until `dkify upgrade` refreshes it or the section is added.
 
 An external findings document (Jev, TypeSafe, or your own tool) stays in force until its
 tool rewrites it or you delete the file — it is never cleared automatically. Findings may
