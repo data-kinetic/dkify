@@ -132,3 +132,52 @@ def test_the_phase_scheduler_never_schedules_a_held_row() -> None:
     text = "## Phase 1 — Core\n- [ ] ⏸ T001 (deferred — hw) A — `a.py`.\n- [ ] T002 B — `b.py`.\n"
     waves = plan_waves(parse_tasks_md(text, feature="x"), max_parallel=2)
     assert [t.task_id for w in waves for t in w.tasks] == ["T002"]
+
+
+def test_kind_comes_from_declared_paths_not_quoted_commands() -> None:
+    """The spans BEFORE the em dash are prose — commands and symbols the row mentions.
+    Only the declaration clause names what the task writes (tasks-template convention)."""
+    text = (
+        "## Phase 3 — Docs\n"
+        "- [ ] T010 Write CONTRIBUTING.md: run `setup-runtime.sh`, then `mypy --strict` "
+        "— `CONTRIBUTING.md`\n"
+    )
+    t = parse_tasks_md(text, feature="x")[0]
+    assert (t.kind, t.kind_source) == ("docs", "paths")
+    assert t.file_paths == ("setup-runtime.sh", "mypy --strict", "CONTRIBUTING.md")
+
+
+def test_without_a_declaration_every_span_still_counts() -> None:
+    text = "## Phase 3 — Core\n- [ ] T011 Refresh `docs/a.md` and `docs/b.md`\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert (t.kind, t.kind_source) == ("docs", "paths")
+
+
+def test_an_indented_row_is_parsed_not_dropped() -> None:
+    """`_TASK_RE` matched `raw_line` without stripping leading whitespace, so a row
+    indented under a list item (or pasted with leading spaces) silently vanished."""
+    text = "## Phase 1 — Setup\n  - [ ] ⏸ T006 Deferred and indented — `a.py`.\n"
+    tasks = parse_tasks_md(text, feature="x")
+    assert [t.task_id for t in tasks] == ["T006"]
+    assert tasks[0].held is True
+
+
+def test_a_leading_bom_does_not_swallow_the_first_row() -> None:
+    text = "﻿## Phase 1 — Setup\n- [ ] T001 Do a thing — `src/foo.py`.\n"
+    tasks = parse_tasks_md(text, feature="x")
+    assert [t.task_id for t in tasks] == ["T001"]
+
+
+def test_an_unticked_in_progress_row_is_not_held() -> None:
+    """`⏳` is decoration; only ⏸/⛔ hold a row out of scheduling."""
+    text = "## Phase 1 — Core\n- [ ] ⏳ T001 In flight — `a.py`.\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.held is False
+
+
+def test_the_phase_scheduler_still_dispatches_an_in_progress_row() -> None:
+    from dkd.agent.scheduler import plan_waves
+
+    text = "## Phase 1 — Core\n- [ ] ⏳ T001 A — `a.py`.\n"
+    waves = plan_waves(parse_tasks_md(text, feature="x"), max_parallel=2)
+    assert [t.task_id for w in waves for t in w.tasks] == ["T001"]

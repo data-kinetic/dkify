@@ -74,6 +74,9 @@ def match_row(line: str) -> tuple[bool, str | None, str] | None:
 
 
 def parse_rows(text: str) -> list[TaskRow]:
+    # `str.strip()` on a line does not remove a leading byte-order mark, so a `.md` saved
+    # with one would fail to match the FIRST row's `- [ ]` and T001 would silently vanish.
+    text = text.lstrip("﻿")
     rows = []
     for line in text.splitlines():
         hit = match_row(line)
@@ -93,6 +96,7 @@ def _strip_routing_markers(rest: str) -> str:
 
 def _canonical(text: str, *, strip_markers: bool) -> str:
     out = []
+    text = text.lstrip("﻿")
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = line.rstrip()
         hit = match_row(line)

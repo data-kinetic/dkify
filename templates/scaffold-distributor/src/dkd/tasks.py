@@ -45,6 +45,19 @@ _INTENT_VERIFY_RE = re.compile(r"\[intent:verify\]")
 _PATH_RE = re.compile(r"`([^`\n]+)`")
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
 
+#: The declaration clause: everything after the LAST ` — ` (or ` – `, ` -- `) that introduces
+#: a backtick span. Mirrors `dkify.graph.build.declaration_clause` — duplicated because dkd
+#: must run without dkify; dkify's tests/test_row_declarations.py pins parity.
+_DECLARATION_RE = re.compile(r"\s+(?:—|–|--)\s+(?=`)")
+
+
+def _declared_spans(rest: str) -> tuple[str, ...]:
+    """The spans a row DECLARES; every span when the row has no declaration clause."""
+    match = None
+    for match in _DECLARATION_RE.finditer(rest):
+        pass
+    return tuple(_PATH_RE.findall(rest[match.end():] if match else rest))
+
 
 @dataclass(frozen=True)
 class Task:
@@ -138,6 +151,10 @@ def infer_kind(
 
 def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
     """Parse tasks.md text into a list of Task rows, in source order."""
+    # `str.strip()` does not remove a leading byte-order mark — a `.md` saved with one
+    # would fail to match the FIRST row's `- [ ]`, silently dropping T001. Mirrors
+    # `dkify.graph.fingerprint`'s BOM handling.
+    text = text.lstrip("﻿")
     tasks: list[Task] = []
     current_phase = ""
     seen_ids: set[str] = set()
@@ -146,7 +163,10 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         if _PHASE_RE.match(raw_line):
             current_phase = raw_line.lstrip("# ").strip()
             continue
-        m = _TASK_RE.match(raw_line)
+        # Matched stripped, like `dkify.graph.fingerprint.match_row`: an indented row
+        # (nested under a list item, or copy-pasted with leading spaces) has `-` past
+        # column 0, and matching `raw_line` directly dropped it rather than parsing it.
+        m = _TASK_RE.match(raw_line.strip())
         if not m:
             continue
         glyph = m.group("glyph")
@@ -209,7 +229,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         kind, kind_source = infer_kind(
             current_phase,
             description,
-            file_paths,
+            _declared_spans(rest),
             marker=kind_markers[0] if kind_markers else None,
             docs_flag=bool(_DOCS_FLAG_RE.search(outside_backticks)),
             intent_verify=bool(_INTENT_VERIFY_RE.search(outside_backticks)),

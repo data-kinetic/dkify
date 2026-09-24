@@ -43,9 +43,22 @@ _PHASE_RE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–]\s*)?(?P<labe
 _NOT_A_PATH = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\.\/)|[\s|;&<>]")
 
 
+#: A leading-dot file name: `.gitignore`, `.env`, `.pre-commit-config.yaml`. Not `.`/`..`.
+_DOTFILE_RE = re.compile(r"^\.[A-Za-z0-9_][\w.\-]*$")
+#: Extensionless names that are files whenever a declaration names them.
+_BARE_FILENAMES = frozenset({
+    "Makefile", "Dockerfile", "Containerfile", "Justfile", "Procfile", "Gemfile",
+    "Rakefile", "LICENSE", "CODEOWNERS",
+})
+
+
 def _looks_like_path(text: str) -> bool:
     if not text or _NOT_A_PATH.search(text):
         return False
+    # A dotfile has no separator, and `strip(".")` ate its only dot — so `.gitignore` was
+    # dropped, two tasks writing it never conflicted, and the waves were wrong (DK-OS-v3).
+    if _DOTFILE_RE.match(text) or text in _BARE_FILENAMES:
+        return True
     # A path has an extension or a separator. `T001` and `[P]` have neither.
     return "/" in text or "." in text.strip(".")
 
@@ -56,6 +69,18 @@ def _looks_like_path(text: str) -> bool:
 #: one — is not mistaken for the declaration. Both dash characters the templates emit are
 #: accepted; the ASCII forms appear in older, hand-written task files.
 _DECLARATION_RE = re.compile(r"\s+(?:—|–|--)\s+(?=`)")
+
+
+def declaration_clause(text: str) -> str | None:
+    """Everything after the LAST ` — ` that introduces a backtick span, or None.
+
+    Duplicated in vendored dkd as `dkd.tasks._declared_spans` (it cannot import dkify);
+    `tests/test_row_declarations.py` pins the two together.
+    """
+    match = None
+    for match in _DECLARATION_RE.finditer(text):
+        pass  # the LAST separator wins; earlier ones belong to the prose
+    return text[match.end():] if match else None
 
 
 def declared_paths(text: str) -> list[str]:
@@ -76,15 +101,8 @@ def declared_paths(text: str) -> list[str]:
     nothing, which is the correct reading of `[intent:verify]` rows that inspect without
     writing.
     """
-    match = None
-    for match in _DECLARATION_RE.finditer(text):
-        pass  # the LAST separator wins; earlier ones belong to the prose
-    clause = text[match.end():] if match else ""
-    return [
-        raw.strip()
-        for raw in _PATH_RE.findall(clause)
-        if _looks_like_path(raw.strip())
-    ]
+    clause = declaration_clause(text) or ""
+    return [raw.strip() for raw in _PATH_RE.findall(clause) if _looks_like_path(raw.strip())]
 
 
 def task_intent(text: str) -> str:

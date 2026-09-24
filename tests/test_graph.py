@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify.graph import build_graph, load_graph, save_graph, staleness
-from dkify.graph.build import parse_tasks
+from dkify.graph.build import declared_paths, parse_tasks
 from dkify.graph.model import Diagnostic, Edge, Graph, Node
 from dkify.graph.render import to_dot, to_mermaid
 
@@ -452,3 +452,36 @@ def test_waves_says_the_remaining_work_is_held_rather_than_done(tmp_path, monkey
     assert result.exit_code == 0, result.output
     assert "held" in result.output and "T002" in result.output
     assert "every task is done" not in result.output
+
+
+def test_an_in_progress_row_is_pending_and_dispatchable_in_a_wave():
+    """`⏳` is decoration, not a hold: only ⏸/⛔ take a row out of the wave plan."""
+    g = _graph("- [ ] ⏳ T001 Base — `a.ts`\n")
+    assert "status" not in g.node("task:001-x/T001").attrs
+    assert [_s(w) for w in g.waves()] == [["T001"]]
+
+
+# ---------- declared writes: dotfiles are files (DK-OS-v3 T002 `.gitignore`, T024 `.gitattributes`) ----------
+
+@pytest.mark.parametrize("path", [
+    ".gitignore", ".gitattributes", ".github/workflows/x.yml", ".env", ".pre-commit-config.yaml",
+    "Makefile", "Dockerfile", "LICENSE",
+])
+def test_dotfiles_and_well_known_bare_files_are_declared_writes(path):
+    assert declared_paths(f"T001 Add it — `{path}`") == [path]
+
+
+@pytest.mark.parametrize("span", ["./run.sh", "make test", "-x", "T001", ".", "..", "...", "$HOME", "pytest"])
+def test_commands_ids_and_dots_are_still_not_paths(span):
+    assert declared_paths(f"T001 Run it — `{span}`") == []
+
+
+def test_two_tasks_writing_gitignore_conflict_and_every_dotfile_is_a_node():
+    g = _graph(
+        "- [ ] T002 [P] Ignore build output — `.gitignore`\n"
+        "- [ ] T024 [P] Ignore caches and pin eol — `.gitignore`, `.gitattributes`\n"
+    )
+    assert _s(g.conflicts("task:001-x/T002")) == ["T024"]
+    assert {e.to for e in g.out("task:001-x/T024", "touches-file")} == {
+        "file:.gitignore", "file:.gitattributes"}
+    assert len(g.waves()) == 2, "two writers of .gitignore shared a wave"

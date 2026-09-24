@@ -125,6 +125,17 @@ def test_task_rows_now_sees_a_deferred_row():
     assert [r[0] for r in task_rows(text)] == ["T001", "T002"]
 
 
+def test_a_leading_bom_does_not_swallow_the_first_row():
+    """`str.strip()` does not remove U+FEFF, so a `.md` saved with a BOM had its first row
+    fail to match `- [ ]` and T001 silently vanished."""
+    bommed_row = "﻿- [ ] T001 [P] Build API — `src/api.py`\n"
+    plain_row = "- [ ] T001 [P] Build API — `src/api.py`\n"
+    assert parse_rows(bommed_row)[0].task_id == "T001"
+    assert parse_rows(bommed_row) == parse_rows(plain_row)
+    assert graph_fingerprint(bommed_row) == graph_fingerprint(plain_row)
+    assert certificate_fingerprint(bommed_row) == certificate_fingerprint(plain_row)
+
+
 def test_held_rows_are_never_pending(tmp_path):
     d = tmp_path / ".dk/specs/001-x"
     d.mkdir(parents=True)
