@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import difflib
 import io
+import json
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -216,8 +217,95 @@ def _assign(target: Any, key: Any, old: Any, value: Any) -> None:
         for index, item in enumerate(value):
             if not _same(old[index], item):
                 _assign(here, index, old[index], item)
+    elif (
+        isinstance(value, list)
+        and isinstance(old, list)
+        and isinstance(here, list)
+        and len(old) == len(here)
+    ):
+        _edit_sequence(here, old, value)
     else:
         target[key] = value
+
+
+def _identity(item: Any) -> str:
+    """A hashable, type-strict stand-in for one list item, for diffing two lists."""
+    return json.dumps(item, sort_keys=True, default=repr)
+
+
+def _drop_item(seq: Any, index: int) -> None:
+    """Delete `seq[index]`, keeping the standalone comment that trailed it.
+
+    In a list of mappings, ruamel hangs the comment lines that follow an item on that
+    item's LAST key. Deleting the item would delete them too — in `gates.yaml` that is
+    the commented TypeScript/Go stubs and the Jev header — so they move onto the last key
+    of the item before it, which is where they would be attached had the item never
+    existed. Same rule as `_drop` for a mapping key.
+    """
+    item = seq[index]
+    token = None
+    if hasattr(item, "ca") and isinstance(item, dict) and item:
+        comment = item.ca.items.get(list(item)[-1])
+        if comment is not None and len(comment) > 2 and comment[2] is not None:
+            standalone = _standalone_comment(comment[2].value)
+            if standalone is not None:
+                token = comment[2]
+                token.value = standalone
+    del seq[index]
+    if index == 0 and hasattr(seq, "ca"):
+        # ruamel emits a list's first item without the comment lines stored ahead of it
+        # (`ca.items[0]`); they go in the list's own leading comment instead. Deleting the
+        # first item moves the next one into that slot, so its lines are moved with it —
+        # this is how `gates.yaml`'s commented stubs survive the Python gates going away.
+        slot = seq.ca.items.get(0)
+        if slot and isinstance(slot[0], list) and slot[0]:
+            ahead = slot[0]
+            slot[0] = None
+            if not any(slot):
+                seq.ca.items.pop(0)
+            if seq.ca.comment is None:
+                seq.ca.comment = [None, ahead]
+            elif seq.ca.comment[1] is None:
+                seq.ca.comment[1] = ahead
+            else:
+                seq.ca.comment[1].extend(ahead)
+    if token is None or index == 0:
+        return
+    before = seq[index - 1]
+    if not (hasattr(before, "ca") and isinstance(before, dict) and before):
+        return
+    last = list(before)[-1]
+    if isinstance(before[last], (dict, list)):
+        return  # the comment would belong deeper than this; dropping it is the safe side
+    slot = before.ca.items.setdefault(last, [None, None, None, None])
+    if slot[2] is None:
+        slot[2] = token
+    else:
+        slot[2].value = slot[2].value.rstrip("\n") + "\n" + token.value.lstrip("\n")
+
+
+def _edit_sequence(here: Any, old: list, new: list) -> None:
+    """Make ruamel list `here` (which reads as `old`) hold `new`, editing in place.
+
+    A list whose length changes used to be replaced wholesale, which took every comment
+    between its items with it. Diffing the items instead keeps each unchanged item — and
+    what is attached to it — exactly as written, rewrites paired items key by key, and
+    only inserts or deletes the rest.
+    """
+    matcher = difflib.SequenceMatcher(
+        None, [_identity(x) for x in old], [_identity(x) for x in new], autojunk=False
+    )
+    # Back to front, so the indices of every opcode not yet applied stay valid.
+    for tag, i1, i2, j1, j2 in reversed(matcher.get_opcodes()):
+        if tag == "equal":
+            continue
+        paired = min(i2 - i1, j2 - j1)
+        for offset in range(j2 - j1 - 1, paired - 1, -1):
+            here.insert(i1 + paired, new[j1 + offset])
+        for index in range(i2 - 1, i1 + paired - 1, -1):
+            _drop_item(here, index)
+        for offset in range(paired):
+            _assign(here, i1 + offset, old[i1 + offset], new[j1 + offset])
 
 
 def _splice(original: str, echo: str, edited: str) -> str:

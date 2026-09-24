@@ -449,3 +449,31 @@ def test_write_config_on_a_fresh_project_writes_what_it_always_wrote(tmp_path):
     path = write_config(tmp_path, data)
 
     assert path.read_text() == yaml.dump(data, default_flow_style=False, sort_keys=False)
+
+
+# ---------- a list that changes length is edited in place, not replaced ----------
+
+def test_removing_list_items_keeps_the_comments_around_the_ones_that_stay():
+    """`config set gates.preset none`: the Python gates go, the stubs and Jev stay."""
+    before = GATES_TEMPLATE.read_text()
+    data = yaml.safe_load(before)
+    data["gates"] = [g for g in data["gates"] if g["name"] == "jev"]
+
+    after = render_yaml(data, before)
+
+    assert yaml.safe_load(after) == data
+    removed = before.count("\n") - after.count("\n")
+    assert removed == 17  # the three python rows and nothing else
+    assert "# --- TypeScript / Node" in after
+    assert "# --- Jev (TypeSafe semantic gate)" in after
+    assert after.endswith(before[before.index("  - name: jev"):])
+
+
+def test_appending_and_inserting_list_items_keeps_every_comment():
+    before = "items:\n  # first\n  - a\n  # second\n  - b\n# tail\nother: 1\n"
+    data = {"items": ["z", "a", "b", "c"], "other": 1}
+
+    after = render_yaml(data, before)
+
+    assert yaml.safe_load(after) == data
+    assert _comments(after) == _comments(before)
