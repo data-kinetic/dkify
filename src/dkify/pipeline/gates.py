@@ -148,7 +148,7 @@ def project_environment(base: Mapping[str, str]) -> dict[str, str]:
     def _key(entry: str) -> str:
         try:
             return str(Path(entry).resolve())
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError, ValueError):  # ValueError: an embedded NUL
             return entry
 
     engine = {_key(p) for p in listed if isinstance(p, str) and p}

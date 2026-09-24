@@ -68,7 +68,7 @@ def test_worktree_prepend_applies_on_top_of_the_scrubbed_value(tmp_path):
     base = {"DKIFY_ENGINE_PATHS": _engine(a), "PYTHONPATH": f"{a}{os.pathsep}/user"}
     env = gate_environment(wt, main, base=base)
     assert env["PYTHONPATH"].split(os.pathsep) == [str((wt / "src").resolve()), str(wt.resolve()), "/user"]
-    assert env["MYPYPATH"].split(os.pathsep) == [str((wt / "src").resolve()), str(wt.resolve())]
+    assert env["MYPYPATH"].split(os.pathsep) == [str((wt / "src").resolve())]
 
 
 def test_without_engine_paths_the_environment_is_unchanged(tmp_path):
@@ -125,7 +125,7 @@ def test_engine_env_does_not_export_the_interpreters_stdlib():
     assert not any(p.endswith("lib-dynload") for p in paths)
     import dkify
     assert str(Path(dkify.__file__).resolve().parent.parent) in paths
-    assert _engine_env()["PYTHONPATH"].split(os.pathsep) == paths
+    assert _engine_env()["PYTHONPATH"].split(os.pathsep)[: len(paths)] == paths
 
 
 def test_a_greenfield_gate_imports_the_uninstalled_project(tmp_path):
@@ -137,3 +137,46 @@ def test_a_greenfield_gate_imports_the_uninstalled_project(tmp_path):
     spec = gates_mod.GateSpec(name="imports", command=f"'{sys.executable}' -c 'import probe'")
     results = gates_mod.run_all([spec], project, env=gate_environment(project, base=base))
     assert gates_mod.passed([spec], results), results[0].stderr_tail
+
+
+def test_engine_env_does_not_claim_the_callers_own_pythonpath(tmp_path, monkeypatch):
+    """A user's PYTHONPATH entry is on the engine's sys.path too — but it is THEIRS, and a
+    gate must keep it. So it stays on dkd's PYTHONPATH and stays OUT of DKIFY_ENGINE_PATHS."""
+    from dkify.distributor import _engine_env
+
+    user = tmp_path / "user-lib"
+    user.mkdir()
+    monkeypatch.setenv("PYTHONPATH", str(user))
+    monkeypatch.setattr(sys, "path", [*sys.path, str(user)])
+    env = _engine_env()
+    assert str(user.resolve()) not in json.loads(env["DKIFY_ENGINE_PATHS"])
+    assert str(user.resolve()) in env["PYTHONPATH"].split(os.pathsep)
+    assert str(user.resolve()) in gate_environment(tmp_path, base=env)["PYTHONPATH"].split(os.pathsep)
+
+
+def test_an_unresolvable_entry_does_not_crash_the_scrub():
+    """An embedded NUL makes Path.resolve() raise ValueError; compare such entries verbatim."""
+    base = {"DKIFY_ENGINE_PATHS": json.dumps(["/a\0b", "/engine"]),
+            "PYTHONPATH": os.pathsep.join(["/a\0b", "/engine", "/keep"])}
+    assert gates_mod.project_environment(base)["PYTHONPATH"] == "/keep"
+
+
+def test_the_engines_own_git_calls_run_with_the_scrubbed_env(tmp_path, monkeypatch):
+    """gitops._git is the live commit/worktree/merge path under dkd: its hooks run project tools."""
+    from dkify.pipeline import gitops
+
+    engine = tmp_path / "engine"
+    monkeypatch.setenv("DKIFY_ENGINE_PATHS", _engine(engine))
+    monkeypatch.setenv("PYTHONPATH", f"{engine}{os.pathsep}/user")
+    monkeypatch.setenv("PYTHONHOME", "/engine-home")
+    seen: dict = {}
+
+    def fake_run(*args, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(gitops.subprocess, "run", fake_run)
+    gitops._git(tmp_path, "status")
+    assert seen.get("env") is not None
+    assert seen["env"]["PYTHONPATH"] == "/user"
+    assert "PYTHONHOME" not in seen["env"]

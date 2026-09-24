@@ -309,8 +309,8 @@ def gate_environment(
     That venv holds the project installed EDITABLE — pointing at the main checkout — so
     `import pkg` in a worktree gate would test the main copy, and a task that broke its
     own module would pass green and merge (C1). So the gate's own `src/` (if present) and
-    root go first on PYTHONPATH, and on MYPYPATH so the mypy gate type-checks that package.
-    Any existing value is kept after them. This applies in EVERY gate, not only a
+    root go first on PYTHONPATH, and `src/` (only) first on MYPYPATH so the mypy gate
+    type-checks that package. Any existing value is kept after them. This applies in EVERY gate, not only a
     worktree's: a greenfield project has no editable install yet (`setup-runtime.sh` skips
     it until a `pyproject.toml` exists), so the very task that creates the package could
     never pass its own `python -m pkg` test. Where an editable install does exist it points
@@ -331,12 +331,14 @@ def gate_environment(
         env["PATH"] = f"{venv / 'bin'}:{env.get('PATH', '')}"
     # AFTER the engine scrub, so the project's own paths are never scrubbed and never
     # follow an engine entry.
+    # MYPYPATH gets `src/` only: mypy already searches the gate's cwd, and adding the
+    # root there only adds shadowing risk. No `src/` → MYPYPATH is left as the user had it.
     here = Path(root).resolve()
-    first = [str(here / "src")] if (here / "src").is_dir() else []
-    first.append(str(here))
-    for var in ("PYTHONPATH", "MYPYPATH"):
+    src = [str(here / "src")] if (here / "src").is_dir() else []
+    for var, first in (("PYTHONPATH", [*src, str(here)]), ("MYPYPATH", src)):
         existing = env.get(var)
-        env[var] = os.pathsep.join(first + ([existing] if existing else []))
+        if first:
+            env[var] = os.pathsep.join(first + ([existing] if existing else []))
     return env
 
 

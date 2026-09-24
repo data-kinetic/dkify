@@ -37,8 +37,15 @@ class RollbackRefused(GitError):
 
 
 def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    # Under dkd this is the live commit / worktree-add / merge path, and git runs the
+    # project's hooks (pre-commit, commit-msg, post-checkout) — project tools that must
+    # not inherit the engine's PYTHONPATH. Imported here: gates is a sibling module and a
+    # top-level import is one refactor away from a cycle.
+    from dkify.pipeline.gates import project_environment
+
     proc = subprocess.run(
-        ["git", *args], cwd=str(root), capture_output=True, text=True, check=False
+        ["git", *args], cwd=str(root), capture_output=True, text=True, check=False,
+        env=project_environment(os.environ),
     )
     if check and proc.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {(proc.stderr or proc.stdout).strip()}")

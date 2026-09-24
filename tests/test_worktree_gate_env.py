@@ -30,8 +30,10 @@ def test_worktree_gate_env_prepends_worktree_src_then_root(tmp_path):
     (main / ".dk" / ".venv" / "bin").mkdir(parents=True)
     (wt / "src").mkdir(parents=True)
     env = gate_environment(wt, main, base={"PYTHONPATH": "/keep/me", "MYPYPATH": "/keep/types"})
-    for var, kept in (("PYTHONPATH", "/keep/me"), ("MYPYPATH", "/keep/types")):
-        assert _entries(env[var]) == [str((wt / "src").resolve()), str(wt.resolve()), kept]
+    assert _entries(env["PYTHONPATH"]) == [str((wt / "src").resolve()), str(wt.resolve()), "/keep/me"]
+    # MYPYPATH gets `src/` only: mypy already searches the gate's cwd, and the root would
+    # only add shadowing risk.
+    assert _entries(env["MYPYPATH"]) == [str((wt / "src").resolve()), "/keep/types"]
     assert env["DK_VENV"] == str(main / ".dk" / ".venv")
 
 
@@ -42,7 +44,9 @@ def test_worktree_gate_env_skips_a_missing_src_and_adds_no_empty_entry(tmp_path)
     wt.mkdir()
     env = gate_environment(wt, main, base={})
     assert env["PYTHONPATH"] == str(wt.resolve())
-    assert env["MYPYPATH"] == str(wt.resolve())
+    assert "MYPYPATH" not in env
+    # ...but a user's own MYPYPATH is kept untouched.
+    assert gate_environment(wt, main, base={"MYPYPATH": "/types"})["MYPYPATH"] == "/types"
 
 
 def test_gate_env_prepends_its_own_root_when_gate_root_is_the_root(tmp_path):
@@ -53,7 +57,7 @@ def test_gate_env_prepends_its_own_root_when_gate_root_is_the_root(tmp_path):
     for gate_root in (tmp_path, None):
         env = gate_environment(tmp_path, gate_root, base=base)
         assert _entries(env["PYTHONPATH"]) == [*first, "/keep/me"]
-        assert _entries(env["MYPYPATH"]) == first
+        assert _entries(env["MYPYPATH"]) == first[:1]
         assert {k: v for k, v in env.items() if k not in ("PYTHONPATH", "MYPYPATH")} == {"OTHER": "x"}
 
 

@@ -516,10 +516,20 @@ def _engine_env() -> dict[str, str]:
             return False
         return any(path == b or path.startswith(b + os.sep) for b in bases)
 
-    resolved = [str(Path(p).resolve()) for p in sys.path if p and Path(p).is_dir()]
+    def _resolve(p: str) -> str:
+        try:
+            return str(Path(p).resolve())
+        except (OSError, RuntimeError, ValueError):
+            return p
+
+    resolved = [_resolve(p) for p in sys.path if p and Path(p).is_dir()]
     paths = list(dict.fromkeys([engine, *[p for p in resolved if not _interpreter_stdlib(p)]]))
+    # The caller's own PYTHONPATH is on sys.path too, but it is THEIRS: dkd still gets it,
+    # and it stays out of DKIFY_ENGINE_PATHS so a gate's scrub keeps it.
+    user = {_resolve(p) for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p}
+    engine_only = [p for p in paths if p == engine or p not in user]
     return {**os.environ, "DKIFY_PYTHON": sys.executable,
-            "DKIFY_ENGINE_PATHS": json.dumps(paths),
+            "DKIFY_ENGINE_PATHS": json.dumps(engine_only),
             "PYTHONPATH": os.pathsep.join(paths)}
 
 
