@@ -100,3 +100,15 @@ def test_a_conflicted_restore_says_to_verify_before_dropping(repo):
     with pytest.raises(gitops.GitError) as exc:
         gitops.restore_stash(repo, ours)
     assert "git stash show --include-untracked --name-only" in str(exc.value)
+
+
+def test_an_untracked_collision_with_a_non_ascii_name_is_refused(repo):
+    """#356 review: without -z, git C-quotes the name and the collision went unseen."""
+    (repo / "a.txt").write_text("mine\n")
+    (repo / "résumé.txt").write_text("my new file\n")
+    ours = gitops.stash_working_tree(repo, "dkify swarm pre-flight R6")
+    (repo / "résumé.txt").write_text("someone else's\n")
+    with pytest.raises(gitops.GitError) as exc:
+        gitops.restore_stash(repo, ours)
+    assert "résumé.txt" in str(exc.value)
+    assert (repo / "a.txt").read_text() == "base\n"

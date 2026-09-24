@@ -285,7 +285,8 @@ def restore_stash(root: Path, stash: Stash | None) -> None:
     # anything is written instead.
     has_untracked = _git(root, "rev-parse", "--verify", "--quiet", f"{sha}^3", check=False).returncode == 0
     if has_untracked:
-        stashed = _git(root, "ls-tree", "-r", "--name-only", f"{sha}^3", check=False).stdout.split("\n")
+        # -z: without it git C-quotes non-ASCII and unusual names, which then never match.
+        stashed = _git(root, "ls-tree", "-r", "-z", "--name-only", f"{sha}^3", check=False).stdout.split("\0")
         collide = [p for p in stashed if p and (root / p).exists()]
         if collide:
             raise GitError(
