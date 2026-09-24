@@ -181,3 +181,23 @@ def test_the_phase_scheduler_still_dispatches_an_in_progress_row() -> None:
     text = "## Phase 1 — Core\n- [ ] ⏳ T001 A — `a.py`.\n"
     waves = plan_waves(parse_tasks_md(text, feature="x"), max_parallel=2)
     assert [t.task_id for w in waves for t in w.tasks] == ["T001"]
+
+
+def test_intent_verify_marker_sets_task_intent() -> None:
+    """`Task.intent` is how the implementer prompt (`dkd.agent.prompts.system_prompt`)
+    decides whether a task may touch code — it must reach `verify`, not just `kind`."""
+    text = "## Phase 2 — Foundational\n- [ ] T001 [intent:verify] Check the thing\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.intent == "verify"
+
+
+def test_intent_defaults_to_change() -> None:
+    text = "## Phase 2 — Foundational\n- [ ] T001 Do a thing — `a.py`.\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.intent == "change"
+
+
+def test_intent_change_marker_is_change_not_verify() -> None:
+    text = "## Phase 2 — Foundational\n- [ ] T001 [intent:change] Refactor the loader\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.intent == "change"

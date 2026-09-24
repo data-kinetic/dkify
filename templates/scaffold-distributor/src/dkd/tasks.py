@@ -79,6 +79,11 @@ class Task:
     held: bool = False
     #: `deferred` (⏸) or `blocked` (⛔) when `held`, else None.
     hold: str | None = None
+    #: `"change"` (default) or `"verify"` — mirrors `dkify.graph.build.task_intent` (which
+    #: the engine's own G3 rejection reads); duplicated here because dkd must run without
+    #: dkify. The implementer prompt (`dkd.agent.prompts.system_prompt`) reads this to
+    #: decide whether the task may touch code at all.
+    intent: Literal["change", "verify"] = "change"
 
 
 class TasksParseError(ValueError):
@@ -230,13 +235,14 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         description = cleaned.strip(" -—")
 
         file_paths = tuple(_PATH_RE.findall(rest))
+        is_intent_verify = bool(_INTENT_VERIFY_RE.search(outside_backticks))
         kind, kind_source = infer_kind(
             current_phase,
             description,
             _declared_spans(rest),
             marker=kind_markers[0] if kind_markers else None,
             docs_flag=bool(_DOCS_FLAG_RE.search(outside_backticks)),
-            intent_verify=bool(_INTENT_VERIFY_RE.search(outside_backticks)),
+            intent_verify=is_intent_verify,
         )
 
         tasks.append(
@@ -256,6 +262,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 kind_source=kind_source,
                 held=glyph in _HELD_GLYPHS and not done,
                 hold=_HELD_STATUS.get(glyph or "") if not done else None,
+                intent="verify" if is_intent_verify else "change",
             )
         )
     return tasks
