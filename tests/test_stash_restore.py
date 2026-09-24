@@ -112,3 +112,19 @@ def test_an_untracked_collision_with_a_non_ascii_name_is_refused(repo):
         gitops.restore_stash(repo, ours)
     assert "résumé.txt" in str(exc.value)
     assert (repo / "a.txt").read_text() == "base\n"
+
+
+def test_a_configured_log_date_never_makes_the_drop_hit_another_entry(repo):
+    """#356 review: `%gd` honours `log.date`, turning `stash@{0}` into a timestamp
+    selector such as `stash@{2 minutes ago}`; the drop must target our entry by position."""
+    _git(repo, "config", "log.date", "relative")
+    (repo / "a.txt").write_text("mine\n")
+    ours = gitops.stash_working_tree(repo, "dkify swarm pre-flight R7")
+    (repo / "b.txt").write_text("someone else's\n")
+    _git(repo, "stash", "push", "-u", "-m", "another session")
+
+    gitops.restore_stash(repo, ours)
+
+    listing = _git(repo, "stash", "list")
+    assert "another session" in listing and "pre-flight R7" not in listing
+    assert (repo / "a.txt").read_text() == "mine\n"

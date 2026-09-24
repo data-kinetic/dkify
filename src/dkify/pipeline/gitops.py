@@ -249,11 +249,14 @@ def stash_working_tree(root: Path, message: str) -> Stash | None:
 def _stash_entry(root: Path, stash: Stash) -> tuple[str, str] | None:
     """`(sha, stash@{n})` of `stash` on the stack right now, or None. By sha first: the
     stack is shared across worktrees and sessions, so position alone proves nothing."""
-    proc = _git(root, "stash", "list", "--format=%H%x09%gd%x09%gs", check=False)
+    # The selector is built from the entry's POSITION, never `%gd`: that format honours
+    # date options (`stash@{2 minutes ago}`), and dropping a date selector can remove a
+    # different session's entry.
+    proc = _git(root, "stash", "list", "--format=%H%x09%gs", check=False)
     by_message = None
-    for line in proc.stdout.splitlines():
-        sha, _, rest = line.partition("\t")
-        selector, _, subject = rest.partition("\t")
+    for index, line in enumerate(proc.stdout.splitlines()):
+        sha, _, subject = line.partition("\t")
+        selector = f"stash@{{{index}}}"
         if sha == stash.ref:
             return sha, selector
         if by_message is None and stash.message in subject:
