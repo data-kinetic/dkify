@@ -98,12 +98,15 @@ class TasksParseError(ValueError):
 #: "setup" merely appears somewhere in a longer title ("## Phase 3 — Account setup (P1)").
 #: `re.search(r"\bset\s?up\b")` matched the whole label, so any phase whose title
 #: mentioned "setup" anywhere sent every row in that phase to the setup (flash) route.
-_SETUP_PHASE_RE = re.compile(r"^Phase\s+\d+\s*[—:-]\s*Set\s?up\b", re.IGNORECASE)
+_SETUP_PHASE_RE = re.compile(r"^Phase\s+\d+\s*[—–:-]\s*Set\s?up\b", re.IGNORECASE)
 _SETUP_VERB_RE = re.compile(r"^(?:initiali[sz]e|scaffold|bootstrap|set\s?up)\b", re.IGNORECASE)
 _REFACTOR_RE = re.compile(
     r"^(?:refactor|restructure|rename|reorgani[sz]e|consolidate)\b",
     re.IGNORECASE,
 )
+#: An explicit "make this work" verb. Where markdown IS code (templates, prompt libraries,
+#: dkify's own `templates/commands`), it outranks an all-markdown path list (#276).
+_IMPLEMENT_RE = re.compile(r"^(?:implement|build|wire|develop|code)\b", re.IGNORECASE)
 _TEST_RE = re.compile(
     r"^(?:test\b|(?:write|add|create|extend|expand|update)\b(?:\s+\w+){0,3}?\s+tests?\b)",
     re.IGNORECASE,
@@ -147,6 +150,13 @@ def infer_kind(
     if _SETUP_PHASE_RE.match(phase_label):
         return "setup", "phase"
     if file_paths and all(_DOC_PATH_RE.search(p) for p in file_paths):
+        # An explicit implement or test verb beats markdown paths (#276): "Implement
+        # `src/templates/email.md` renderer" is code, not a job for the docs model.
+        lead = _LEADING_MARKERS_RE.sub("", _BACKTICK_RE.sub("", description)).strip()
+        if _TEST_RE.search(lead):
+            return "test", "description"
+        if _IMPLEMENT_RE.search(lead):
+            return "code", "description"
         return "docs", "paths"
     if file_paths and all(_TEST_PATH_RE.search(p) for p in file_paths):
         return "test", "paths"

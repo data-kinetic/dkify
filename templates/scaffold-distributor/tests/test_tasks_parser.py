@@ -96,9 +96,34 @@ def test_phase_title_must_be_setup_not_merely_contain_it() -> None:
 
 
 def test_phase_titled_setup_is_still_setup() -> None:
-    text = "## Phase 1 — Setup\n- [ ] T001 Scaffold the package — `pyproject.toml`.\n"
+    # A neutral verb, so the phase heading — not the leading-verb rule — decides (#277).
+    text = "## Phase 1 — Setup\n- [ ] T001 Wire the package — `pyproject.toml`.\n"
     tasks = parse_tasks_md(text, feature="x")
     assert tasks[0].kind == "setup"
+    assert tasks[0].kind_source == "phase"
+
+
+@pytest.mark.parametrize("dash", ["—", "–", "-", ":"])
+def test_a_setup_phase_heading_accepts_every_dash(dash) -> None:
+    """LLM-written tasks.md often uses an en dash: "Phase 1 – Setup" was routed as code (#277)."""
+    text = f"## Phase 1 {dash} Setup\n- [ ] T001 Wire the package — `pyproject.toml`.\n"
+    tasks = parse_tasks_md(text, feature="x")
+    assert (tasks[0].kind, tasks[0].kind_source) == ("setup", "phase")
+
+
+@pytest.mark.parametrize("row, kind", [
+    ("Implement `src/templates/email.md` renderer", "code"),
+    ("Build the prompt library in `templates/commands/dk-plan.md`", "code"),
+    ("Write tests for `templates/x.md`", "test"),
+    ("Update `docs/guide.md` for the new flag", "docs"),
+    ("Fix typos in `README.md`", "docs"),
+])
+def test_an_explicit_implement_or_test_verb_beats_markdown_paths(row, kind) -> None:
+    """#276. Where markdown is code (templates, prompt libraries), "Implement … .md" was
+    classed docs by its paths and sent to the cheap docs model. An explicit implement or
+    test verb now wins; a docs-only path list with no such verb is still docs."""
+    tasks = parse_tasks_md(f"## Phase 2 — Core\n- [ ] T001 {row}.\n", feature="x")
+    assert tasks[0].kind == kind
 
 
 def test_kind_marker_with_a_space_is_rejected_not_silently_ignored() -> None:

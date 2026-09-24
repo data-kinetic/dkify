@@ -21,7 +21,7 @@
 Resolution order on every dispatched task:
 
 1. **`[model:<alias>]` pin** — an explicit marker on the task row always wins.
-2. **Allocator-rule recommendation** — what `/dk-allocate` wrote to `tasks.routing.json`, but *only* when an `allocator.rules` entry actually matched that row. A row with no matching rule gets nothing written for it, so step 3 keeps deciding it (see below).
+2. **Recommendation** — what `/dk-allocate` wrote to `tasks.routing.json` (*only* when an `allocator.rules` entry actually matched that row; a row with no matching rule gets nothing written for it, so step 3 keeps deciding it — see below), or an inline `[model-auto:<alias>]` on the row. When both exist, the sidecar wins.
 3. **`routes.by_task_kind`** — exact match on the task's kind: `[kind:<kind>]` on the row, else `[docs]` → docs, `[intent:verify]` → test, a `Setup` phase → setup, all-docs paths → docs, all-test paths → test, then the leading verb ("Refactor…", "Write tests…", "Document…"), else `code`. `review` is never a task kind; it names the reviewer.
 4. **`routes.default`** — fallback when the kind has no route.
 
@@ -86,8 +86,9 @@ still wants. A model can also turn an individual provider-level key back off, e.
 it on. Keys: `order`, `only`, `ignore`, `quantizations`, `sort`
 (`price|throughput|latency`), `allow_fallbacks`, `require_parameters`, `data_collection`
 (`allow|deny`), `zdr`, `max_price` (a mapping of `prompt`/`completion`/`request`/`image` to a
-non-negative per-unit ceiling). An unknown key, a non-empty-list-shaped value in the wrong
-shape, or an empty `quantizations: []` (omit the key instead, for no filter) fails at load.
+non-negative per-unit ceiling). An unknown key, a value of the wrong shape (a string where
+a list is expected, say), or an empty `quantizations: []` (omit the key instead, for no
+filter) fails at load.
 
 ### Reasoning effort
 

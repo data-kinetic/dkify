@@ -175,3 +175,20 @@ def test_reviewer_skip_message_keeps_the_marker_bracket_literal(
 
     assert result.exit_code == 0, result.output
     assert "[reviewer:" in result.stdout
+
+
+def test_allocate_does_not_label_a_fallback_row_as_written(project: Path) -> None:
+    """#277. Only rule-matched recommendations are persisted; a bare kind-route fallback
+    is not. The table and the JSON used to call those fallback rows "write" and count
+    them in `would_modify` anyway. With `allocator.rules: []`, nothing is written."""
+    from dkd.cli import app
+
+    result = CliRunner().invoke(app, ["allocate", "sample", "--dry-run", "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["summary"]["would_modify"] == 0
+    assert not any(p["would_modify"] for p in payload["proposals"])
+
+    table = CliRunner().invoke(app, ["allocate", "sample", "--dry-run"])
+    assert table.exit_code == 0, table.output
+    assert "write" not in table.output
