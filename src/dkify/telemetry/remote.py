@@ -44,7 +44,23 @@ PREFIX = "sha256:"
 
 #: The one git command this module ever runs. Read-only by construction: it
 #: reads the `[remote "origin"]` section of `.git/config` and does nothing else.
-_REMOTE_GET_URL = ["git", "remote", "get-url", "origin"]
+#: `git config --get`, NOT `git remote get-url`, and the difference is the whole
+#: point of this constant having a comment.
+#:
+#: `get-url` applies the reader's `url.<base>.insteadOf` rewrites. Those are a local
+#: preference — a corporate mirror, or a proxy that rewrites `git@github.com:` to
+#: `https://github.com/` so a credential helper can work — and they are common. Under
+#: one, `get-url` reports a URL the repository does not contain.
+#:
+#: That matters here more than anywhere else in the tree, because `remote_hash` of
+#: this value is "the only repository identity that egresses". With `get-url`, two
+#: people on the SAME repository report DIFFERENT identities purely because one of
+#: them has a rewrite rule configured — telemetry for one repo silently splits in
+#: two, and nothing anywhere says why.
+#:
+#: `git config --get remote.origin.url` returns what the repository stores. The
+#: identity of a repo is a property of the repo, not of who is reading it.
+_REMOTE_GET_URL = ["git", "config", "--get", "remote.origin.url"]
 
 
 def repo_remote(project_root: Path) -> str | None:
