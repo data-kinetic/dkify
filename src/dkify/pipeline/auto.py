@@ -567,17 +567,28 @@ def run_pipeline(project_root: Path, *, agent: str, model: str | None = None,
     parent still `no_result`/`ended_at=null`, which `auto status` then offered to resume
     while the orphaned agent was still writing.
     """
-    from dkify.runtime.agent_process import interrupts
+    from dkify.runtime.agent_process import Interrupted, interrupts, shielded
     state: dict = {}
-    try:
-        with interrupts():
+    # The close runs INSIDE `interrupts()`, so the handlers stay ours until it is done,
+    # and all of it — load, rebuild, save — under `shielded()`: a second signal can
+    # neither kill the process nor skip the close (Bugbot on #363). A second signal that
+    # lands before the shield is up raises here instead; the close is idempotent, so it
+    # simply runs again.
+    with interrupts():
+        try:
             return _run_pipeline(project_root, agent=agent, model=model, budget_usd=budget_usd,
                                  state=state, **kwargs)
-    except BaseException as exc:
-        if state.get("parent_id"):
-            _close_stopped_pipeline(Ledger(project_root), state, agent=agent, model=model,
-                                    budget_usd=budget_usd, exc=exc)
-        raise
+        except BaseException as exc:
+            if state.get("parent_id") and not state.get("closed"):
+                while True:
+                    try:
+                        with shielded():
+                            _close_stopped_pipeline(Ledger(project_root), state, agent=agent,
+                                                    model=model, budget_usd=budget_usd, exc=exc)
+                        break
+                    except (KeyboardInterrupt, Interrupted):
+                        continue
+            raise
 
 
 def _close_stopped_pipeline(ledger: Ledger, state: dict, *, agent: str, model: str | None,
@@ -588,9 +599,10 @@ def _close_stopped_pipeline(ledger: Ledger, state: dict, *, agent: str, model: s
     outcome = "interrupted" if is_interrupt(exc) else "failed"
     reason = describe(exc)
     try:
+        # Written whatever the record says already: this process owns the attempt that
+        # stopped, and a resume's stop must replace the first run's (Bugbot on #363).
+        # The caller skips this once the pipeline has closed itself.
         record = ledger.load(parent_id) or {}
-        if record.get("ended_at"):
-            return  # the pipeline had already closed itself; what raised came after
         from dkify.execution.worker import retained_run
         parent = retained_run(record) if record else Run(
             run_id=parent_id, command="dk-auto", agent=agent, model_alias=model,
@@ -608,9 +620,7 @@ def _close_stopped_pipeline(ledger: Ledger, state: dict, *, agent: str, model: s
         parent.feature = parent.feature or state.get("feature")
         parent.blockers = [*parent.blockers, f"{current.command if current else 'dk-auto'}: {reason}"]
         parent.result = {**parent.result, "phases": phases}
-        from dkify.runtime.agent_process import shielded
-        with shielded():  # a second signal must not cut the write that records the first
-            ledger.save(parent)
+        ledger.save(parent)
     except Exception as failure:  # never mask why the pipeline stopped
         exc.add_note(f"dkify auto: could not close pipeline run {parent_id}: {failure}")
 
@@ -664,8 +674,21 @@ def _run_pipeline(
         already = _completed(ledger, parent_id)
         if model is None:
             model = (saved or {}).get("model") or record.get("model_alias")
+        # This process now owns the pipeline's current attempt. Reopen the parent, so
+        # `auto status` does not read a live resume as the first run's ended one, and so
+        # a stop from here on is recorded over it (Bugbot on #363).
+        state["parent_id"] = parent_id
+        from dkify.execution.worker import retained_run
+        reopened = retained_run(record)
+        reopened.ended_at = None
+        reopened.outcome = "no_result"
+        reopened.error = None
+        ledger.save(reopened)
     else:
         parent_id = make_run_id("dk-auto", agent)
+        # Owned before it is written: a signal in the snapshot, git probe or input write
+        # below must still close it (Bugbot on #363).
+        state["parent_id"] = parent_id
         parent = Run(
             run_id=parent_id,
             command="dk-auto",
@@ -702,7 +725,7 @@ def _run_pipeline(
 
     outcomes: list[PhaseOutcome] = []
     feature = _feature_from(ledger, parent_id)
-    state.update(parent_id=parent_id, outcomes=outcomes, feature=feature)
+    state.update(outcomes=outcomes, feature=feature)
 
     for phase in pipeline.phases:
         state["current"] = phase
@@ -953,5 +976,6 @@ def _run_pipeline(
 
         parent.started_at = datetime.fromisoformat(parent_record["started_at"])
     ledger.save(parent)
+    state["closed"] = True
 
     return parent_id, outcomes

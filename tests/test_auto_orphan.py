@@ -393,3 +393,94 @@ def test_failed_phase_details_stay_on_stdout_and_stderr_names_the_reason(monkeyp
     assert "dk-plan: the plan detail" in result.stdout
     # stderr carries only the one-line reason, not the table or its detail lines.
     assert result.stderr.strip().splitlines() == ["dkify auto: failed: dk-plan: the plan detail"]
+
+
+# ---------- fix round 2 (Bugbot on PR #363) ----------
+
+def test_an_interrupt_right_after_the_parent_is_written_still_closes_it(project, monkeypatch):
+    """The parent is on disk before the input snapshot, the git probe and the atomic
+    write; a signal in that window must still close it, not leave it resumable-looking."""
+    from dkify.pipeline import gitops
+
+    def interrupted_probe(*_a, **_k):
+        raise KeyboardInterrupt()
+    monkeypatch.setattr(gitops, "current_branch", interrupted_probe)
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", brief="b.md", invoke=FakeInvoker())
+    record, children = _records(project)
+    assert children == []
+    assert record["ended_at"] is not None
+    assert record["outcome"] == "interrupted"
+
+
+def test_a_stopped_resume_records_its_own_stop_on_the_parent(project):
+    """A first run that closed its parent must not make a later resume's stop invisible."""
+    first = FakeInvoker(outcomes={"dk-plan": ["failed", "failed"]})
+    rid, _ = run_pipeline(project, agent="claude", brief="b.md", invoke=first)
+    closed = Ledger(project).load(rid)
+    assert closed["ended_at"] is not None
+
+    seen_open = []
+
+    class StopsInPlan(FakeInvoker):
+        def __call__(self, agent, command, **kwargs):
+            if command == "dk-plan":
+                seen_open.append(Ledger(kwargs["project_root"]).load(rid)["ended_at"])
+                raise KeyboardInterrupt()
+            return super().__call__(agent, command, **kwargs)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", resume_run_id=rid, invoke=StopsInPlan())
+    assert seen_open == [None], "a running resume must not read as ended"
+    record = Ledger(project).load(rid)
+    assert record["ended_at"] is not None and record["ended_at"] > closed["ended_at"]
+    assert record["outcome"] == "interrupted"
+    assert record["error"] == "interrupted by SIGINT"
+    assert any(b.startswith("dk-plan: interrupted by SIGINT") for b in record["blockers"])
+
+
+@pytest.mark.parametrize("second", [signal.SIGINT, signal.SIGTERM])
+def test_a_second_signal_during_the_whole_close_cannot_skip_it(project, monkeypatch, second):
+    """Load, rebuild and save are one shielded close; a second signal anywhere in it is
+    ignored, and the handlers are restored afterwards."""
+    from dkify.ledger.store import Ledger as StoreLedger
+    real_load = StoreLedger.load
+    stopping = []
+
+    def load(self, run_id):
+        if stopping and stopping[0] == run_id:
+            stopping.clear()
+            os.kill(os.getpid(), second)
+        return real_load(self, run_id)
+
+    monkeypatch.setattr(StoreLedger, "load", load)
+
+    def interrupted(agent, command, *, project_root, parent_run_id=None, **kwargs):
+        stopping.append(parent_run_id)
+        raise KeyboardInterrupt()
+    before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", brief="b.md", invoke=interrupted)
+    assert not stopping, "the close never reloaded the parent"
+    assert {s: signal.getsignal(s) for s in before} == before
+    record, _children = _records(project)
+    assert record["ended_at"] is not None and record["outcome"] == "interrupted"
+
+
+def test_a_cancelled_agent_is_interrupted_even_when_its_output_cannot_be_parsed(project, monkeypatch):
+    from dkify.agents import INTEGRATIONS
+    from dkify.runtime import agent_process, invoke
+
+    monkeypatch.setattr(agent_process, "run", lambda *a, **k: agent_process.AgentExit(
+        "not json {", "", -signal.SIGTERM, True))
+
+    def unparseable(self, *args, **kwargs):
+        raise ValueError("envelope is garbage")
+    monkeypatch.setattr(INTEGRATIONS["claude"], "parse_envelope", unparseable)
+    monkeypatch.setattr(invoke, "read_result", lambda *a, **k: (_ for _ in ()).throw(OSError("unreadable")))
+
+    done = invoke.run_headless("claude", "dk-plan", project_root=project)
+    assert done.run.outcome == "interrupted"
+    stored = Ledger(project).load(done.run.run_id)
+    assert stored["outcome"] == "interrupted" and stored["ended_at"] is not None
+    assert "interrupted" in stored["error"]

@@ -346,6 +346,14 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
         tx.event("exception", error=run.error)
         return Completed(run=run, result=Result(run_id=run.run_id, command=command), argv=argv.argv)
 
+    if cancelled:
+        # `terminate_all` stopped it because the process running it was interrupted — a
+        # dkd wave or swarm lane whose main thread took the Ctrl-C (#349 fix round 1).
+        # Recorded before anything reads its output: a half-written envelope or result
+        # from an agent stopped mid-run must not turn the stop into an agent failure.
+        return _cancelled(run, tx, ledger, stdout, stderr, rc, command=command, argv=argv,
+                          finalize_export=finalize_export)
+
     envelope = integration.parse_envelope(stdout, stderr, rc)
     result = read_result(
         spec.result_path,
@@ -380,11 +388,6 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
         run.outcome = "model_error"
     if run.error is None and rc != 0:
         run.error = (stderr or "").strip()[:2000] or f"exit {rc}"
-    if cancelled:
-        # `terminate_all` stopped it because the process running it was interrupted — a
-        # dkd wave or swarm lane whose main thread took the Ctrl-C (#349 fix round 1).
-        run.outcome = "interrupted"
-        run.error = "agent stopped: the process running it was interrupted"
 
     from dkify.ledger.store import redact_text as redact
     tail_limit = 16_384 if run.outcome in ("no_result", "model_error", "timeout") else 2_048
@@ -401,6 +404,23 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     ledger.save(run, export=finalize_export)
 
     return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr, exit_code=rc)
+
+
+def _cancelled(run, tx, ledger, stdout, stderr, rc, *, command, argv, finalize_export) -> Completed:
+    """Close the record of an agent `terminate_all` stopped, without parsing its output."""
+    from dkify.ledger.store import redact_text as redact
+    run.outcome = "interrupted"
+    run.error = "agent stopped: the process running it was interrupted"
+    run.ended_at = utc_now()
+    run.result["diagnostics"] = {
+        "stdout_tail": redact((stdout or "")[-2_048:]),
+        "stderr_tail": redact((stderr or "")[-2_048:]),
+        "retention": "normal",
+    }
+    tx.event("interrupted", error=run.error, exit_code=rc)
+    ledger.save(run, export=finalize_export)
+    return Completed(run=run, result=Result(run_id=run.run_id, command=command), argv=argv.argv,
+                     stdout=stdout, stderr=stderr, exit_code=rc)
 
 
 def apply_run_context(run: Run, context: dict) -> None:
