@@ -246,20 +246,51 @@ def stash_working_tree(root: Path, message: str) -> Stash | None:
     return Stash(ref=ref, message=message)
 
 
+def _stash_entry(root: Path, stash: Stash) -> tuple[str, str] | None:
+    """`(sha, stash@{n})` of `stash` on the stack right now, or None. By sha first: the
+    stack is shared across worktrees and sessions, so position alone proves nothing."""
+    proc = _git(root, "stash", "list", "--format=%H%x09%gd%x09%gs", check=False)
+    by_message = None
+    for line in proc.stdout.splitlines():
+        sha, _, rest = line.partition("\t")
+        selector, _, subject = rest.partition("\t")
+        if sha == stash.ref:
+            return sha, selector
+        if by_message is None and stash.message in subject:
+            by_message = (sha, selector)
+    return by_message
+
+
 def restore_stash(root: Path, stash: Stash | None) -> None:
-    """Put it back. Refuses quietly rather than clobbering if the ref is gone."""
+    """Put it back exactly, or raise and leave it on the stack (#355).
+
+    Applied BY SHA and checked: a bare `git stash pop` pops `stash@{0}`, which may be
+    another session's stash, and an unchecked pop that conflicted used to be reported as
+    "working tree restored" while the user's work sat unapplied. Only a clean apply drops
+    the entry, and the entry is looked up again first so a stash pushed in between is
+    never the one dropped.
+    """
     if stash is None:
         return
-    proc = _git(root, "stash", "list", "--format=%H %gs", check=False)
-    for line in proc.stdout.splitlines():
-        sha, _, subject = line.partition(" ")
-        if sha == stash.ref or stash.message in subject:
-            _git(root, "stash", "pop", check=False)
-            return
-    raise GitError(
-        f"the pre-flight stash is gone — recover by hand:\n"
-        f"  git stash list   # look for: {stash.message}"
-    )
+    entry = _stash_entry(root, stash)
+    if entry is None:
+        raise GitError(
+            f"the pre-flight stash is gone — recover by hand:\n"
+            f"  git stash list   # look for: {stash.message}"
+        )
+    sha = entry[0]
+    applied = _git(root, "stash", "apply", sha, check=False)
+    if applied.returncode != 0:
+        detail = (applied.stderr or applied.stdout).strip().splitlines()
+        raise GitError(
+            f"could not restore the pre-flight stash {sha[:12]} ({stash.message}); it is kept.\n"
+            + (f"  git said: {detail[-1]}\n" if detail else "")
+            + "  resolve the conflicting files, then: git stash apply " + sha + "\n"
+            + "  and once your work is back: git stash list, then git stash drop the entry"
+        )
+    current = _stash_entry(root, stash)
+    if current is not None:
+        _git(root, "stash", "drop", current[1], check=False)
 
 
 def commit(root: Path, message: str, *, author: str, paths: list[str] | None = None) -> str | None:
