@@ -26,6 +26,9 @@ Outcome = Literal[
     "blocked",
     "deferred",          # deliberately stopped on an external gate; work may be half-done
     "interrupted",       # the batch was stopped between tasks (KeyboardInterrupt)
+    "discarded",         # the operator discarded the task's retained work (`implement
+                         # recover --discard`); not landed, so the task is pending again
+                         # (#256). Not in run_sync.WIRE_OUTCOMES: projected onto "cancelled".
     "rejected",          # "done" with no real implementation — refused before tick/commit
     "gate_failed",
     "gate_unavailable",  # a gate could NOT run (exit 127 / missing tool) — an environment

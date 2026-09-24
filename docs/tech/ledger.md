@@ -93,5 +93,7 @@ estimate — so a report can say "this number is a guess" instead of pretending.
 ```
 
 `dkify auto status` reads these to reconstruct a pipeline run; `dkify implement status`
-reads them for recent task attempts; `dkify distributor report` aggregates them into the
+reads them for recent task attempts, and it decides what is pending with the same
+latest-record rule `dkify implement run` uses (a task's latest record is `done`,
+`deferred` or `blocked` → landed; anything else, including `discarded` → pending); `dkify distributor report` aggregates them into the
 telemetry leaderboard and cost summary.
