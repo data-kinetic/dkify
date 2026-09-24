@@ -40,6 +40,13 @@ def main():
     # Load only the test fixture by absolute file; do not add the source checkout
     # (or its src directory) to sys.path/PYTHONPATH.
     fixture_path = args.repo_root.resolve() / 'tests/test_execution_worker.py'
+    # The fixture imports `tests.conftest`. Register `tests` as a package rooted at the
+    # checkout's tests/ directory rather than putting the checkout on sys.path: that would
+    # also be the one way an uninstalled `src/` could shadow the wheel under test.
+    import types
+    tests_pkg = types.ModuleType('tests')
+    tests_pkg.__path__ = [str(args.repo_root.resolve() / 'tests')]
+    sys.modules.setdefault('tests', tests_pkg)
     spec = importlib.util.spec_from_file_location('standalone_acceptance_fixture', fixture_path)
     assert spec and spec.loader, 'Controlled execution fixture is unavailable'
     fixture = importlib.util.module_from_spec(spec)
