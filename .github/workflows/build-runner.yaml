@@ -98,7 +98,7 @@ jobs:
           python scripts/stamp-build.py
           python -m build --wheel
           pip install dist/*.whl
-          pip install pytest 'SQLAlchemy>=2.0' 'jsonschema>=4.22'
+          pip install pytest pytest-xdist 'SQLAlchemy>=2.0' 'jsonschema>=4.22'
           pip install -e 'templates/scaffold-distributor[dev]'
       - name: The packaged templates resolve from site-packages
         run: |
@@ -111,7 +111,7 @@ jobs:
           print(f"packaged templates OK: {d}")
           PY
       - name: Test against the installed wheel
-        run: pytest tests/ -q
+        run: pytest tests/ -q -n auto -p no:cacheprovider
 
   publish:
     name: publish verified main image
