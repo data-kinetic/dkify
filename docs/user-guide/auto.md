@@ -62,6 +62,23 @@ phases:
 | `continue` | record it and go on |
 | `retry` | try again up to `max_retries`, then apply the fallback (the `on_fail` key above it resolves to `abort`) |
 
+### `loop_until: no_high`
+
+dk-analyze must report `payload.findings`, a `dk.findings.v1` list
+(`schemas/dk.findings.v1.json`); `[]` means no findings. The phase passes when no
+`critical`/`high` finding remains, including findings from external analysers dropped at
+`.dk/specs/<feature>/findings/<tool>.json` as `{schema: "dk.findings.v1", source,
+findings}`. A missing or malformed report never passes: it re-runs with `--fix`, and after
+`max_loops` the phase is `blocked` with the reason. A locally modified `dk-analyze.md`
+without the "Findings report" section will block here until `dkify upgrade` refreshes it
+or the section is added.
+
+An external findings document (Jev, TypeSafe, or your own tool) stays in force until its
+tool rewrites it or you delete the file — it is never cleared automatically. Findings may
+**block** a loop; they never **approve** one: an empty or all-low findings list is not an
+approval, and findings never skip `dk-analyze` itself or replace a human/reviewer
+approval step.
+
 `guard: feature_absent` is what stops a **resume** from re-running `/dk-specify`: that
 phase creates a numbered feature directory and a branch, and its `guard` is checked
 against the ledger. The old prompt's answer to "run this exactly once" was a comment;

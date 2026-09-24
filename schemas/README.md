@@ -1,6 +1,6 @@
 # Exported contracts
 
-Three shapes leave this repository and are consumed elsewhere:
+Four shapes leave this repository and are consumed elsewhere:
 
 | Schema | What it describes | Written by | Read by |
 |---|---|---|---|
