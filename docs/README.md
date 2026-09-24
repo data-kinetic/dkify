@@ -8,6 +8,7 @@ architecture** (design, protocols, internals).
 | doc | what it covers |
 |---|---|
 | [install.md](user-guide/install.md) | accepted immutable installation and explicit pilot wheels |
+| [upgrading-to-3.0.md](user-guide/upgrading-to-3.0.md) | coming from dkify 2.x: install, `dkify upgrade`, config changes, opt-outs ([release notes](releases-3.0.md)) |
 | [migrating.md](user-guide/migrating.md) | coming from `dk-cli` 0.6.x: `dkify migrate --from dk-cli` |
 | [commands.md](user-guide/commands.md) | the pipeline, profiles, and what each command reads and writes |
 | [arc-worker.md](user-guide/arc-worker.md) | authenticated ARC service, atomic admission and execution budgets |
