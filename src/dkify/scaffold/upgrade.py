@@ -1072,7 +1072,10 @@ def run_upgrade(
 
     if check_only:
         # Non-zero when there is anything to do, so this is usable as a CI gate.
-        if report.has_drift or blocked or config_changed or stale_paths:
+        # `added` is the summary list: vendored-tree refreshes and `_install_if_missing`
+        # land here without going through `report.has_drift` (#285). `extras_updated`
+        # is the same for scaffold_extras whose recorded hash moved.
+        if report.has_drift or blocked or config_changed or stale_paths or added or extras_updated:
             console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)
         console.print("\n[green]Up to date.[/green]")

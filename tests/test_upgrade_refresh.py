@@ -253,6 +253,19 @@ def test_check_reports_the_missing_session_hooks_rather_than_up_to_date(project)
         assert Path(rel).name in result.output, f"{rel} not reported as pending\n{result.output}"
 
 
+def test_check_exits_nonzero_when_settings_json_needs_a_merge(project):
+    """MERGED used to land in `added` but not in DRIFT, so --check printed
+    `+ .claude/settings.json` then 'Up to date.' and exited 0."""
+    settings = project / ".claude" / "settings.json"
+    data = json.loads(settings.read_text())
+    data["hooks"]["PreToolUse"] = []
+    settings.write_text(json.dumps(data, indent=2) + "\n")
+
+    result = runner.invoke(app, ["upgrade", "--check", "--verbose"])
+    assert result.exit_code != 0, result.output
+    assert ".claude/settings.json" in result.output
+
+
 def test_the_refresh_is_reported_as_updated_not_added(project, templates):
     _move_template(templates)
     result = runner.invoke(app, ["upgrade"])
@@ -647,7 +660,12 @@ def test_upgrade_preserves_installed_pack_commands(tmp_path, templates, monkeypa
     }
     assert pack_commands
     result = runner.invoke(app, ["upgrade", *arguments])
-    assert result.exit_code == 0, result.output
+    if arguments == ["--check"]:
+        # Fresh init still has a pending merge (settings.json). --check must
+        # report it, not write, and must not treat an omitted pack plan as drop.
+        assert result.exit_code == 1, result.output
+    else:
+        assert result.exit_code == 0, result.output
     after = mf.load(tmp_path).entries
     for rel, (content, entry) in pack_commands.items():
         assert (tmp_path / rel).is_file(), rel

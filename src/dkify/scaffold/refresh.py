@@ -68,7 +68,9 @@ class Status(str, Enum):
 #: whether "already up to date" is an honest thing to print.
 WROTE = {Status.ADD, Status.UPDATE, Status.MERGED}
 #: Statuses that should make `--check` exit non-zero: work is pending or attention is needed.
-DRIFT = {Status.ADD, Status.UPDATE, Status.CONFLICT, Status.UNTRACKED, Status.BLOCKED}
+#: MERGED is a write (settings.json hooks, MCP servers). Leaving it out of DRIFT is how
+#: `upgrade --check` printed `+ .claude/settings.json` then "Up to date." and exited 0.
+DRIFT = {Status.ADD, Status.UPDATE, Status.MERGED, Status.CONFLICT, Status.UNTRACKED, Status.BLOCKED}
 
 
 class Mode(str, Enum):
