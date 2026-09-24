@@ -266,6 +266,34 @@ def test_check_exits_nonzero_when_settings_json_needs_a_merge(project):
     assert ".claude/settings.json" in result.output
 
 
+def test_a_hook_in_another_group_with_the_same_matcher_is_not_added_twice():
+    """Two `.*` SessionStart groups (dkify's own and the distributor brief) made the merge
+    look only at the last one, append `session-name.sh` to it, and run it twice. A fresh
+    `init` then always read as a pending settings.json merge."""
+    from dkify.scaffold.upgrade import _merge_settings_json
+
+    hook = {"type": "command", "command": "bash .claude/hooks/session-name.sh"}
+    brief = {"type": "command", "command": "bash .dk/scripts/bash/distributor-status-brief.sh"}
+    existing = {"hooks": {"SessionStart": [
+        {"matcher": ".*", "hooks": [hook]},
+        {"matcher": ".*", "hooks": [brief]},
+    ]}}
+    merged, added = _merge_settings_json(existing, {"hooks": {"SessionStart": [
+        {"matcher": ".*", "hooks": [hook]},
+    ]}})
+    assert added == 0
+    assert merged == existing
+
+
+def test_a_fresh_init_is_up_to_date(tmp_path, templates, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--no-runtime"])
+    assert result.exit_code == 0, result.output
+    result = runner.invoke(app, ["upgrade", "--check", "--verbose"])
+    assert result.exit_code == 0, result.output
+    assert "Up to date" in result.output
+
+
 def test_the_refresh_is_reported_as_updated_not_added(project, templates):
     _move_template(templates)
     result = runner.invoke(app, ["upgrade"])
@@ -660,12 +688,7 @@ def test_upgrade_preserves_installed_pack_commands(tmp_path, templates, monkeypa
     }
     assert pack_commands
     result = runner.invoke(app, ["upgrade", *arguments])
-    if arguments == ["--check"]:
-        # Fresh init still has a pending merge (settings.json). --check must
-        # report it, not write, and must not treat an omitted pack plan as drop.
-        assert result.exit_code == 1, result.output
-    else:
-        assert result.exit_code == 0, result.output
+    assert result.exit_code == 0, result.output
     after = mf.load(tmp_path).entries
     for rel, (content, entry) in pack_commands.items():
         assert (tmp_path / rel).is_file(), rel

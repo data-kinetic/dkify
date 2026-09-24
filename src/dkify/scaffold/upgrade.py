@@ -79,19 +79,33 @@ def _merge_settings_json(existing: dict, new: dict) -> tuple[dict, int]:
     for category, entries_new in hooks_new.items():
         entries_old = hooks_old.setdefault(category, [])
         by_matcher = {e.get("matcher"): e for e in entries_old if isinstance(e, dict)}
+        # Present anywhere under this event, not just in the entry `by_matcher` picked: two
+        # `.*` SessionStart groups (dkify's and the distributor brief) kept only the last,
+        # so `session-name.sh` was appended to it again and ran twice.
+        present = {
+            h.get("command")
+            for e in entries_old if isinstance(e, dict) and isinstance(e.get("hooks"), list)
+            for h in e["hooks"] if isinstance(h, dict)
+        }
         for entry in entries_new:
+            missing = [
+                h for h in entry.get("hooks", [])
+                if isinstance(h, dict) and h.get("command") not in present
+            ]
+            if not missing:
+                continue
             current = by_matcher.get(entry.get("matcher"))
             if current is None:
-                entries_old.append(copy.deepcopy(entry))
+                entries_old.append({**copy.deepcopy(entry), "hooks": copy.deepcopy(missing)})
                 by_matcher[entry.get("matcher")] = entries_old[-1]
+                present.update(h.get("command") for h in missing)
                 added += 1
                 continue
             commands = current.setdefault("hooks", [])
             if not isinstance(commands, list):
                 continue
-            present = {h.get("command") for h in commands if isinstance(h, dict)}
-            for hook in entry.get("hooks", []):
-                if isinstance(hook, dict) and hook.get("command") not in present:
+            for hook in missing:
+                if hook.get("command") not in present:
                     commands.append(copy.deepcopy(hook))
                     present.add(hook.get("command"))
                     added += 1
