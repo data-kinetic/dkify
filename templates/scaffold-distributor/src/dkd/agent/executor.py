@@ -114,15 +114,39 @@ def mirror_worktree_ledger(worktree: Path, main_root: Path, run_id: str) -> None
         sys.stderr.write(f"dkd: could not copy worktree ledger for {run_id}: {exc}\n")
 
 
-def record_retained(main_root: Path, run_id: str, *, worktree: Path, branch: str) -> None:
+def record_retained(main_root: Path, run_id: str, *, worktree: Path, branch: str,
+                    task_id: str | None = None) -> None:
     """Point the main ledger's record of `run_id` at its preserved worktree, so
-    `dkify implement recover <run_id>` can adopt from it or discard it. Best-effort."""
+    `dkify implement recover <run_id>` can adopt from it or discard it. Best-effort.
+
+    An interrupted or crashed task often has no row in the MAIN ledger yet: the engine
+    writes its record into the worktree's own ledger, and only at the end, and
+    `mirror_worktree_ledger` copies it over only after that. So, when the main ledger has
+    no row: first mirror whatever the preserved worktree's own ledger has, then — if
+    there is still nothing and `task_id` is known — write a minimal `dk-implement` task
+    row for it (outcome `interrupted`), so `recover` has something to list. That is also
+    how a task whose run never started is recorded: callers pass its task id as
+    `run_id` (`dkd.git.worktree.ledger_ids`)."""
     try:
         from dkify.ledger import Ledger
         from dkify.store.runs import upsert_payload
 
         ledger = Ledger(main_root)
         record = ledger.load(run_id)
+        if record is None and (Path(worktree) / ".dk" / "dkify.sqlite").exists():
+            mirror_worktree_ledger(Path(worktree), main_root, run_id)
+            record = ledger.load(run_id)
+        if record is None and task_id:
+            from dkify.ledger import utc_now as ledger_now
+
+            now = ledger_now().isoformat()
+            record = {
+                "run_id": run_id, "command": "dk-implement", "kind": "task",
+                "task_id": task_id, "outcome": "interrupted",
+                "started_at": now, "ended_at": now,
+                "error": "interrupted before the run recorded itself; work retained "
+                         "for `dkify implement recover`",
+            }
         if record is None:
             return
         record["worktree"] = str(worktree)
@@ -246,7 +270,20 @@ def execute_task(
                               finalize_export=False, **kwargs)
         adapter.last_run = result.run
         return result
+    # In a task worktree, name the run up front and record it in the worktree's admin dir
+    # BEFORE anything runs: if this process is then interrupted or killed, whoever
+    # preserves the worktree (`_per_task`'s except, the next walk's orphan prune) points
+    # the ledger at this real id rather than the branch's placeholder (dkify #312).
+    in_worktree = main_root.resolve() != Path(repo_root).resolve()
+    run_kwargs = {}
+    if in_worktree:
+        from dkify.ledger import make_run_id as ledger_run_id
+        from dkd.git.worktree import record_worktree_run_id
+
+        run_kwargs["run_id"] = ledger_run_id("dk-implement", impl.agent)
+        record_worktree_run_id(Path(repo_root), run_kwargs["run_id"])
     outcome = implement_task(repo_root, agent=impl.agent, feature=feature, task_id=task.task_id,
+        **run_kwargs,
         gate_root=gate_root, model=impl.alias, invoke=invoke, budget_usd=config.policy.budget_usd_per_run,
         commit_on_green=config.policy.auto_commit and do_commit,
         # No gate_specs: the engine loads `.dk/gates.yaml` itself, exactly as it does for

@@ -41,6 +41,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, replace
@@ -591,6 +592,35 @@ def ensure_dkd(
     return binary
 
 
+def _is_foreground_process_group() -> bool:
+    """True only when we have a controlling terminal AND are its foreground process group
+    — the ordinary interactive case, where a Ctrl-C the user types is delivered by the
+    terminal driver to every process in our group, us and a same-group child alike,
+    without either of us doing anything.
+
+    Asks the CONTROLLING TERMINAL (`/dev/tty`), never fd 0. Round 3 asked `isatty(0)`:
+    with stdin redirected (`</dev/null`, a pipe) but the wrapper still the terminal's
+    foreground group, that read "no terminal", so the wrapper forwarded — and the child
+    also got the terminal's own SIGINT. Two interrupts for one keypress (dkify #312
+    round 4). `O_NOCTTY` so the probe can never make a terminal ours.
+
+    False covers everything else a same-group child cannot count on: no controlling
+    terminal at all (`/dev/tty` fails to open: a supervisor, CI, `setsid`), or a
+    terminal whose foreground is some other group (we're a background job) — in both,
+    `kill -INT <wrapper pid>` is the only SIGINT either process will ever see, and it
+    reaches only us; `_passthrough` must then forward it (dkify #312 round 3)."""
+    try:
+        fd = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
+    except OSError:
+        return False  # no controlling terminal: nobody else will deliver a SIGINT
+    try:
+        return os.tcgetpgrp(fd) == os.getpgrp()
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
 def _passthrough(
     args: list[str],
     project_root: Optional[Path] = None,
@@ -605,8 +635,64 @@ def _passthrough(
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         return 1
-    proc = subprocess.run([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
-    return proc.returncode
+    # Spawn FIRST, before touching our own SIGINT disposition. POSIX exec() resets any
+    # handler that is not SIG_IGN to SIG_DFL in the new image, so as long as *we* haven't
+    # gone to SIG_IGN yet, the child starts at SIG_DFL and Python installs its own default
+    # KeyboardInterrupt handler there — same as if we'd done nothing at all. Getting this
+    # order backwards (SIG_IGN before spawning) is exactly the fix-round-1 bug: SIG_IGN is
+    # the one disposition exec() PRESERVES across exec, so the child would inherit it and
+    # never see Ctrl-C again — confirmed with a real child that survived
+    # `os.kill(self, SIGINT)` while ignoring it inherited from an already-SIG_IGN parent.
+    #
+    # (There is still a tiny window here, between the child existing and our handler
+    # being installed below, where a signal would fall through to whatever handler we
+    # had before this function ran. Accepted: closing it needs blocking the signal at
+    # the OS level around the fork/exec itself, and the exposure is a few microseconds
+    # of an already rare race, for a CLI wrapper's SIGINT handling.)
+    proc = subprocess.Popen([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
+    try:
+        same_group = os.getpgid(proc.pid) == os.getpgrp()
+    except OSError:  # the child raced us and already exited; nothing left to signal
+        same_group = True
+    prev_handler = None
+    try:
+        # Known trade-off (#312 round 4): while we are the terminal's foreground group,
+        # a `kill -INT <wrapper pid>` sent from ANOTHER shell is swallowed here — it
+        # reaches only us, and we ignore it, because nothing distinguishes it from our
+        # copy of a terminal Ctrl-C that the child already got on its own. Forwarding it
+        # would double every real Ctrl-C, the bug #312 is about. To stop a foreground
+        # walk from elsewhere, signal the `dkd` child (or the whole group) instead.
+        if same_group and _is_foreground_process_group():
+            # `binary` shares our process group AND we are the terminal's foreground
+            # group, so the terminal's Ctrl-C reaches the child directly too and it is
+            # responsible for handling its own interrupt (dkify #312). Left alone we
+            # would get that SAME Ctrl-C: the default handler would raise
+            # KeyboardInterrupt here, and whatever we did about that would pile a second
+            # interrupt on top of what the child is already doing about its own.
+            # Ignoring SIGINT for the duration of the wait avoids that pile-on.
+            prev_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        else:
+            # Either a different process group (spawned under setsid, or a `kill -INT`
+            # aimed only at us), or we share the child's group but are NOT the
+            # terminal's foreground one (backgrounded, piped, driven by a supervisor
+            # with no controlling terminal on stdin at all) — a same-group child is not
+            # exempt from this: `kill -INT <wrapper pid>` alone, the normal way a
+            # supervisor stops a background job, delivers to nobody else. Either way the
+            # child never gets the terminal's own delivery on its own — forward ours.
+            def _forward_sigint(signum: int, frame: object) -> None:
+                try:
+                    proc.send_signal(signal.SIGINT)
+                except ProcessLookupError:
+                    pass
+
+            prev_handler = signal.signal(signal.SIGINT, _forward_sigint)
+        returncode = proc.wait()
+    finally:
+        if prev_handler is not None:
+            signal.signal(signal.SIGINT, prev_handler)
+    if returncode < 0:  # killed by a signal (e.g. its own SIGINT): shell convention, 128+N
+        return 128 - returncode
+    return returncode
 
 
 #: Shared by every command that forwards to the venv, so the flag reads the same everywhere.

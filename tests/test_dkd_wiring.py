@@ -8,6 +8,7 @@ in flight at once. Only the model call, the worktrees and the merge are stubbed.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -85,7 +86,32 @@ def _dkd_in_process(monkeypatch) -> list[list[str]]:
             raise result.exception
         return subprocess.CompletedProcess(argv, result.exit_code)
 
+    real_popen = subprocess.Popen
+
+    class _InProcess:
+        """What the wrapper's `Popen` gets back for dkd: the walk has already run, in
+        this process, by the time it asks — `pid` is ours, so it reads as same-group."""
+
+        def __init__(self, argv: list[str]) -> None:
+            self.pid = os.getpid()
+            self.returncode = run(argv).returncode
+
+        def wait(self) -> int:
+            return self.returncode
+
+        def send_signal(self, signum: int) -> None:
+            pass
+
+    def popen(cmd, *args, **kwargs):
+        argv = [str(c) for c in cmd]
+        if Path(argv[0]).name != "dkd":
+            return real_popen(cmd, *args, **kwargs)
+        return _InProcess(argv)
+
+    # The wrapper spawns dkd with `Popen` so it can manage SIGINT while it waits (#312);
+    # `subprocess.run` stays patched for anything else that shells out to dkd.
     monkeypatch.setattr(dist.subprocess, "run", run)
+    monkeypatch.setattr(dist.subprocess, "Popen", popen)
     binary = Path.cwd() / ".dk" / "distributor" / ".venv" / "bin" / "dkd"
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_text("#!/bin/sh\n")
@@ -117,7 +143,9 @@ def _stub_the_model_and_the_worktrees(monkeypatch, root: Path) -> dict:
         return SimpleNamespace(final=final, attempts=[final], exhausted=False)
 
     monkeypatch.setattr(escalation, "run_with_escalation", run_with_escalation)
-    monkeypatch.setattr(dkd_cli, "create_worktree", lambda repo, run_id: SimpleNamespace(path=root))
+    monkeypatch.setattr(
+        dkd_cli, "create_worktree", lambda repo, run_id, task_id=None: SimpleNamespace(path=root)
+    )
     monkeypatch.setattr(dkd_cli, "merge_back", lambda repo, wt: None)
     monkeypatch.setattr(dkd_cli, "remove_worktree", lambda repo, wt, force=False: None)
     monkeypatch.setattr(dkd_cli, "preserve_rejected", lambda repo, wt, run_id: None)
