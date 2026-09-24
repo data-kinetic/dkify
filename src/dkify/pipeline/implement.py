@@ -410,6 +410,7 @@ def record_discard(
     previous_outcome: str | None = None,
     branch: str | None = None,
     worktree: str | None = None,
+    ref: str | None = None,
 ) -> str:
     """Append a `discarded` record for `task_id`, so its latest outcome is no longer a
     landed one and the task reads as pending again (#256). Returns the new run id.
@@ -428,6 +429,7 @@ def record_discard(
         result={"discard": {
             "actor": actor, "reason": reason, "at": now.isoformat(),
             "previous_outcome": previous_outcome, "branch": branch, "worktree": worktree,
+            "ref": ref,
         }},
     )
     Ledger(project_root).save(run, export=False)
@@ -631,8 +633,51 @@ def implement_task(
     limits = rollback_limits(root)
     keep_paths = PIPELINE_PATHS | limits["protected_paths"]
 
-    def _rollback(reason: str) -> str:
-        """Scoped rollback with the D022 guard. Returns text to append to `run.error`."""
+    def _save_attempt(run: Run) -> str:
+        """Commit the attempt's work to `refs/dkify/attempts/<run_id>/<task>` and record
+        it under `result.recovery`, BEFORE any rollback. Returns text for `run.error`.
+
+        #259: a gate that failed for the environment's reason rolled back finished work,
+        and `recover` had nothing to adopt. The rollback guarantee is about the tree, not
+        about destroying the attempt; so the attempt is saved first, to a ref, and the
+        scoped rollback then runs exactly as before. The ref is written before the record
+        that names it. Pipeline state is left out, as in every task commit. Nothing
+        changed → no commit and no ref, and the record says so.
+        """
+        recovery: dict = {"commit": None, "ref": None}
+        paths = [rel for rel in task_changes() if not is_pipeline_path(rel)]
+        ref = f"refs/dkify/attempts/{run.run_id}/{task_id}"
+        try:
+            sha = gitops.save_attempt(
+                root, pre_sha, ref,
+                f"{task_id}: preserve {run.outcome} attempt\n\n"
+                f"Work retained for `dkify implement recover`; never merged.\n\n"
+                f"Run-Id: {run.run_id}\n\n{attribution.trailer(root)}\n",
+                identity=attribution.identity(root), paths=paths,
+            ) if paths else None
+        except gitops.GitError as exc:
+            recovery["error"] = f"attempt not saved: {exc}"
+            run.result = {**(run.result or {}), "recovery": recovery}
+            return f" — ATTEMPT NOT SAVED ({exc})"
+        if sha:
+            recovery.update(commit=sha, ref=ref)
+        else:
+            recovery["note"] = "nothing to save: the attempt changed nothing outside pipeline state"
+        run.result = {**(run.result or {}), "recovery": recovery}
+        return ""
+
+    def _rollback(reason: str, run: Run) -> str:
+        """Save the attempt, then the scoped rollback with the D022 guard. Returns text to
+        append to `run.error`. An attempt that could not be saved is NOT rolled back: the
+        rollback would destroy its only copy (#259)."""
+        if pre_sha is None:
+            return ""
+        unsaved = _save_attempt(run)
+        if unsaved:
+            return (
+                f"{unsaved}; rollback skipped, the working tree was left as-is. "
+                f"Recover or discard by hand, then re-run. Reason: {reason}"
+            )
         try:
             gitops.rollback_scoped(
                 root, pre_sha,
@@ -774,7 +819,7 @@ def implement_task(
         return TaskOutcome(task_id, run.run_id, run.outcome, detail=run.error or run.outcome)
 
     if run.outcome not in ("done", "blocked", "deferred"):
-        refused = _rollback(run.error or run.outcome)
+        refused = _rollback(run.error or run.outcome, run)
         run.error = (run.error or run.outcome) + refused
         ledger.save(run, export=finalize_export)
         return TaskOutcome(task_id, run.run_id, "failed", detail=run.error, cause=run.outcome)
@@ -908,7 +953,7 @@ def implement_task(
         # the blanket `clean -fd` destroyed it in the feature-002 rollout (SEV-1).
         run.outcome = "gate_failed"
         reason = f"{failed.name}: exit {failed.exit_code}" if failed else "gates failed"
-        run.error = reason + _rollback(reason)
+        run.error = reason + _rollback(reason, run)
         ledger.save(run, export=finalize_export)
         return TaskOutcome(
             task_id, run.run_id, "gate_failed", gates=results,
@@ -1156,7 +1201,11 @@ def implement_feature(
                 worker = worker_ledger.load(outcome.run_id)
                 if worker is not None:
                     worker["worktree"] = str(wt_path)
-                    worker.setdefault("result", {})["recovery"] = {
+                    worker["result"] = worker.get("result") or {}
+                    # Merged, not replaced: the engine may already have recorded the
+                    # attempt it saved before a rollback (#259).
+                    worker["result"]["recovery"] = {
+                        **(worker["result"].get("recovery") or {}),
                         "branch": branch, "worktree": str(wt_path),
                     }
                     if task_id in requested:

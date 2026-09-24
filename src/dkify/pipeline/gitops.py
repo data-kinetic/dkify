@@ -36,7 +36,9 @@ class RollbackRefused(GitError):
         )
 
 
-def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+def _git(
+    root: Path, *args: str, check: bool = True, env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
     # Under dkd this is the live commit / worktree-add / merge path, and git runs the
     # project's hooks (pre-commit, commit-msg, post-checkout) — project tools that must
     # not inherit the engine's PYTHONPATH. Imported here: gates is a sibling module and a
@@ -45,7 +47,7 @@ def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProc
 
     proc = subprocess.run(
         ["git", *args], cwd=str(root), capture_output=True, text=True, check=False,
-        env=project_environment(os.environ),
+        env={**project_environment(os.environ), **(env or {})},
     )
     if check and proc.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {(proc.stderr or proc.stdout).strip()}")
@@ -270,6 +272,54 @@ def commit(root: Path, message: str, *, author: str, paths: list[str] | None = N
     scope = ["--only", "--", *paths] if paths is not None else []
     _git(root, "commit", f"--author={author}", "-m", message, *scope)
     return head_sha(root)
+
+
+def save_attempt(
+    root: Path, base: str, ref: str, message: str, *, identity: str, paths: list[str],
+) -> str | None:
+    """Commit `paths` as they are on disk now, on top of `base`, to `ref`. Returns the sha,
+    or None when they do not differ from `base` (no empty commit, no ref).
+
+    The copy a rollback cannot destroy (#259). It touches nothing the rollback relies on:
+    HEAD, the branch and the real index stay where they are, because the commit is built
+    in a throwaway index (`GIT_INDEX_FILE`) and written with `commit-tree`. So it works
+    the same in a task worktree and in place, and a scoped rollback that follows still
+    finds HEAD at `base`. Untracked paths are included; `paths` come from `git ls-files
+    --exclude-standard`, so ignored files are never in it. Author AND committer are
+    `identity`, like dkd's preserved attempts: a repo without a configured user still
+    saves, and the local user is never named as the author of the pipeline's snapshot.
+    Refs under `refs/` are shared by every worktree, so the main checkout can adopt it.
+    """
+    import re
+    import tempfile
+
+    m = re.fullmatch(r"\s*(?P<name>.*?)\s*<(?P<email>[^>]*)>\s*", identity)
+    name, email = (m.group("name"), m.group("email")) if m else (identity, "")
+    who = {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email,
+           "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email}
+    with tempfile.TemporaryDirectory(prefix="dkify-attempt-") as tmp:
+        index = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        _git(root, "read-tree", base, env=index)
+        known = set(_git(root, "ls-files", "-z", env=index).stdout.split("\0"))
+        # A path that is neither on disk nor in `base` (added, then deleted) has nothing
+        # to record, and naming it would fail the whole `git add`.
+        present = [p for p in paths if p in known or os.path.lexists(Path(root) / p)]
+        if present:
+            _git(root, "add", "-A", "--", *present, env=index)
+        tree = _git(root, "write-tree", env=index).stdout.strip()
+    if tree == _git(root, "rev-parse", f"{base}^{{tree}}").stdout.strip():
+        return None
+    sha = _git(root, "commit-tree", tree, "-p", base, "-m", message, env=who).stdout.strip()
+    _git(root, "update-ref", ref, sha)
+    return sha
+
+
+def ref_exists(root: Path, ref: str) -> bool:
+    return _git(root, "rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
+
+
+def ref_delete(root: Path, ref: str) -> None:
+    _git(root, "update-ref", "-d", ref)
 
 
 def rollback_to(root: Path, sha: str | None) -> None:

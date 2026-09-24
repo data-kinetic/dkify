@@ -305,30 +305,44 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
     console.print()
 
 
-def _remove_retained(root: Path, task_id: str, worktree: Path, branch: str) -> None:
-    """Remove a task's retained worktree and branch, or exit 1 saying what is left.
+def _remove_retained(root: Path, task_id: str, worktree: Path | None, branch: str | None,
+                     ref: str | None = None) -> None:
+    """Remove a task's retained worktree, branch and saved-attempt ref, or exit 1 saying
+    what is left.
 
-    Retryable (#256): a worktree or branch that is already gone counts as removed, which
-    is where every discard made before the ledger learned about discards now stands.
+    Retryable (#256): a worktree, branch or ref that is already gone counts as removed,
+    which is where every discard made before the ledger learned about discards now stands.
     `git worktree remove` reports nothing we check, so the path is checked afterwards; a
     locked worktree survives it, and its branch cannot be deleted while checked out there.
+    The ref goes last, so a discard that stops early still leaves the saved attempt (#259).
+    An in-place task has no worktree or branch, only the ref.
     """
     already = []
-    if worktree.exists():
-        gitops.worktree_remove(root, worktree, force=True)
-    else:
-        already.append(f"worktree {worktree}")
-    gitops.worktree_prune(root)
     left: list[str] = []
-    if worktree.exists():
-        left.append(f"worktree {worktree} — if it is locked: git worktree unlock {worktree}")
-    elif gitops.branch_exists(root, branch):
-        try:
-            gitops.branch_delete(root, branch)
-        except gitops.GitError as exc:
-            left.append(f"branch {branch} — {exc}")
-    else:
-        already.append(f"branch {branch}")
+    if worktree is not None:
+        if worktree.exists():
+            gitops.worktree_remove(root, worktree, force=True)
+        else:
+            already.append(f"worktree {worktree}")
+        gitops.worktree_prune(root)
+        if worktree.exists():
+            left.append(f"worktree {worktree} — if it is locked: git worktree unlock {worktree}")
+    if branch and not left:
+        if gitops.branch_exists(root, branch):
+            try:
+                gitops.branch_delete(root, branch)
+            except gitops.GitError as exc:
+                left.append(f"branch {branch} — {exc}")
+        else:
+            already.append(f"branch {branch}")
+    if ref and not left:
+        if gitops.ref_exists(root, ref):
+            try:
+                gitops.ref_delete(root, ref)
+            except gitops.GitError as exc:
+                left.append(f"saved attempt {ref} — {exc}")
+        else:
+            already.append(f"saved attempt {ref}")
     if left:
         console.print(f"[red]Could not discard {task_id}; still present:[/red]")
         for item in left:
@@ -337,6 +351,13 @@ def _remove_retained(root: Path, task_id: str, worktree: Path, branch: str) -> N
         raise typer.Exit(1)
     if already:
         console.print(f"  [dim]{task_id}: already removed: {escape(', '.join(already))}[/dim]")
+
+
+def _saved_attempt(record: dict | None) -> dict:
+    """A record's `result.recovery`: where its work was retained, and the attempt the
+    engine saved before a rollback (#259). Empty when there is none."""
+    result = (record or {}).get("result") or {}
+    return (result.get("recovery") or {}) if isinstance(result, dict) else {}
 
 
 @implement_app.command("recover")
@@ -351,7 +372,9 @@ def cmd_implement_recover(
 ) -> None:
     """Inspect retained task worktrees; selectively adopt or explicitly discard work."""
     import shutil
-    from dkify.pipeline.implement import latest_task_run_id, operator, record_discard
+    from dkify.pipeline.implement import (
+        DISCARDED, latest_task_run_id, operator, record_discard,
+    )
     root = _root()
     ledger = Ledger(root)
     parent = ledger.load(run_id)
@@ -359,17 +382,24 @@ def cmd_implement_recover(
         console.print(f"[red]No implement run {run_id}.[/red]")
         raise typer.Exit(1)
     records = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)]
-    if parent.get("kind") == "task":
-        # A single task run (a `dkd run --parallel` worktree task) is its own recovery
-        # unit: its record carries the retained worktree and branch.
+    if parent.get("kind") in ("task", "worker"):
+        # A single task run (a `dkd run --parallel` worktree task, a swarm worker) is its
+        # own recovery unit: its record carries the retained worktree and branch, or the
+        # attempt the engine saved before a rollback (#259).
         records.insert(0, parent)
-    by_task = {str(record.get("task_id")): record for record in records if record.get("task_id")}
+    # A `discarded` record is a child of this run too, and it retains nothing: listed
+    # here it would shadow the attempt it discarded, and a retried discard would fail.
+    by_task = {str(record.get("task_id")): record for record in records
+               if record.get("task_id") and record.get("outcome") != DISCARDED}
     mutated = False
     for value in adopt_commit or []:
         # The table lists task ids, so a user passes one: resolve it to that task's
         # commit. Anything else must name a real commit — never a raw git traceback.
         record = by_task.get(value)
-        commit = str(record.get("commit_sha") or "") if record else value
+        # A task that did not land has no commit of its own; the attempt the engine saved
+        # before rolling it back stands in for it (#259).
+        commit = str(record.get("commit_sha") or _saved_attempt(record).get("commit") or "") \
+            if record else value
         if record and not commit:
             console.print(f"[red]{value} has no commit to adopt; use --adopt-file "
                           f"{value}:<path> for its retained work.[/red]")
@@ -406,18 +436,23 @@ def cmd_implement_recover(
         mutated = True
     for task_id in discard or []:
         record = by_task.get(task_id)
-        recovery = (record or {}).get("result", {}).get("recovery", {})
-        if not record or not record.get("worktree") or not recovery.get("branch"):
-            console.print(f"[red]No retained worktree for {task_id}.[/red]")
+        recovery = _saved_attempt(record)
+        retained = bool(record and record.get("worktree") and recovery.get("branch"))
+        if not record or not (retained or recovery.get("ref")):
+            console.print(f"[red]No retained worktree or saved attempt for {task_id}.[/red]")
             raise typer.Exit(1)
-        _remove_retained(root, task_id, Path(record["worktree"]), recovery["branch"])
+        _remove_retained(root, task_id,
+                         Path(record["worktree"]) if retained else None,
+                         recovery.get("branch") if retained else None,
+                         recovery.get("ref"))
+        what = recovery.get("branch") if retained else recovery.get("ref")
         feature = record.get("feature") or parent.get("feature")
         if feature and latest_task_run_id(root, feature, task_id) != record.get("run_id"):
             # Latest-wins makes a discard the task's state. This run's record is no longer
             # the latest (the task was re-run since), so its leftovers are cleaned up but
             # the ledger is left alone — otherwise a later landing would be re-opened.
             console.print(f"[yellow]discarded[/yellow] {task_id}'s retained work from this run "
-                          f"({recovery['branch']}); the task has a newer ledger record, so its "
+                          f"({what}); the task has a newer ledger record, so its "
                           "state is unchanged")
             mutated = True
             continue
@@ -429,9 +464,11 @@ def cmd_implement_recover(
             actor=operator(),
             reason=(reason or "").strip() or "retained work discarded with `dkify implement recover --discard`",
             parent_run_id=run_id, previous_outcome=record.get("outcome"),
-            branch=recovery["branch"], worktree=str(record["worktree"]),
+            branch=recovery.get("branch"),
+            worktree=str(record["worktree"]) if record.get("worktree") else None,
+            ref=recovery.get("ref"),
         )
-        console.print(f"[yellow]discarded[/yellow] {task_id} ({recovery['branch']}); "
+        console.print(f"[yellow]discarded[/yellow] {task_id} ({what}); "
                       "the ledger now reads it as pending")
         mutated = True
     if not mutated:
@@ -441,9 +478,11 @@ def cmd_implement_recover(
         table.add_column("commit")
         table.add_column("retained worktree")
         for task_id, record in by_task.items():
-            if record.get("worktree"):
-                table.add_row(task_id, str(record.get("outcome")),
-                              str(record.get("commit_sha") or "—"), str(record["worktree"]))
+            saved = _saved_attempt(record).get("commit")
+            if record.get("worktree") or saved:
+                commit = record.get("commit_sha") or (f"{saved[:12]} (saved)" if saved else "—")
+                table.add_row(task_id, str(record.get("outcome")), str(commit),
+                              str(record.get("worktree") or "— (in place)"))
         console.print(table)
 
 
