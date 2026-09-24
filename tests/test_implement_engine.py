@@ -809,6 +809,7 @@ def test_docs_marked_row_is_allowed(project):
     ("[kind:docs]", "done"),   # the form /dk-tasks and dkd write (DK-OS-v3 Stage 0)
     ("[docs]", "done"),
     ("", "rejected"),          # an unmarked change task still needs a real change
+    ("Document the `[kind:docs]` marker:", "rejected"),  # quoted, not a marker (#353 review)
 ])
 def test_a_kind_docs_row_writing_only_pipeline_files_lands(project, marker, expected):
     """DK-OS-v3 Stage 0. `/dk-tasks` writes `[kind:docs]`, which dkd reads as docs, but
