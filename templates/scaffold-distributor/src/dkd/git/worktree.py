@@ -89,6 +89,32 @@ def remove_worktree(repo_root: Path, wt: Worktree, *, force: bool = False) -> No
             _run(["git", "worktree", "prune"], cwd=repo_root)
 
 
+def discard_worktree(repo_root: Path, wt: Worktree) -> None:
+    """Drop an unfinished worktree that carries nothing worth keeping: remove its
+    directory/admin entry (forced — an interrupted attempt may have left git mid-op)
+    and delete its throwaway `dkd/wt/*` branch. Never raises for the branch delete: the
+    worktree is already gone either way, and a stray branch is a much smaller problem
+    than turning cleanup into a crash."""
+    remove_worktree(repo_root, wt, force=True)
+    with _ADMIN_LOCK:
+        _run(["git", "branch", "-D", wt.branch], cwd=repo_root)
+
+
+def worktree_has_changes(wt: Worktree) -> bool:
+    """True if `wt`'s working tree has anything beyond dkd's own pipeline-owned paths
+    (`.dk/runs/`, `.dk/telemetry/`, …) — the same exclusion `commit_attempt` applies
+    before deciding whether there is anything worth preserving."""
+    status = _run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=wt.path)
+    owned = [p.rstrip("/") for p in _pipeline_paths()]
+    for line in status.stdout.splitlines():
+        path = line[3:].strip().strip('"')
+        if " -> " in path:  # rename: "R  old -> new"
+            path = path.split(" -> ", 1)[1]
+        if not any(path == p or path.startswith(p + "/") for p in owned):
+            return True
+    return False
+
+
 def merge_back(
     repo_root: Path, wt: Worktree, *, allow_ff_only: bool = True
 ) -> str:

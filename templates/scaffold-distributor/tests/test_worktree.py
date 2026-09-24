@@ -10,9 +10,11 @@ import pytest
 
 from dkd.git.worktree import (
     create_worktree,
+    discard_worktree,
     merge_back,
     preserve_rejected,
     remove_worktree,
+    worktree_has_changes,
 )
 
 
@@ -207,3 +209,53 @@ def test_a_failed_worktree_add_carries_gits_whole_answer(tmp_path: Path) -> None
     assert re.match(r"git worktree add failed \(exit \d+\): fatal: ", head)
     assert "already exists" in head
     assert "Preparing worktree (new branch 'dkd/wt/rid-dup')" in rest
+
+
+# --- in-flight worktree cleanup after an interrupted wave (#312) ----------------------------
+
+
+def test_worktree_has_changes_is_false_for_a_pristine_worktree(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-008")
+    assert worktree_has_changes(wt) is False
+    remove_worktree(repo, wt, force=True)
+
+
+def test_worktree_has_changes_is_true_for_uncommitted_work(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-009")
+    (wt.path / "work.py").write_text("x = 1\n", encoding="utf-8")
+    assert worktree_has_changes(wt) is True
+    remove_worktree(repo, wt, force=True)
+
+
+def test_worktree_has_changes_is_true_for_a_committed_task_branch(tmp_path: Path) -> None:
+    """Changes committed onto the task branch (not just the working tree) still count."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-010")
+    (wt.path / "work.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=wt.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "wt commit"], cwd=wt.path, check=True)
+    assert worktree_has_changes(wt) is False  # committed, nothing left uncommitted
+    remove_worktree(repo, wt, force=True)
+
+
+def test_worktree_has_changes_ignores_pipeline_owned_paths(tmp_path: Path) -> None:
+    """A worktree that only carries dkd's own `.dk/runs/` telemetry — no task work —
+    must not read as having changes worth preserving."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-011")
+    (wt.path / ".dk" / "runs" / "r1").mkdir(parents=True)
+    (wt.path / ".dk" / "runs" / "r1" / "result.json").write_text("{}", encoding="utf-8")
+    assert worktree_has_changes(wt) is False
+    remove_worktree(repo, wt, force=True)
+
+
+def test_discard_worktree_removes_directory_and_branch(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-012")
+    discard_worktree(repo, wt)
+    assert not wt.path.exists()
+    branches = subprocess.run(["git", "branch", "--list", wt.branch], cwd=repo,
+                              capture_output=True, text=True, check=True).stdout
+    assert branches.strip() == ""
