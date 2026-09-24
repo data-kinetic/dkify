@@ -246,22 +246,35 @@ def stash_working_tree(root: Path, message: str) -> Stash | None:
     return Stash(ref=ref, message=message)
 
 
+def _stash_shas(root: Path) -> list[str]:
+    """The stash stack as shas, top first, read with `rev-parse` one slot at a time.
+
+    Never parsed from `git stash list`: that is log output, and pretty-printer settings
+    (`log.date`, `log.showSignature`, …) can reshape or add lines, so a line index or a
+    `%gd` selector need not name the slot it appears to (#356 review).
+    """
+    shas: list[str] = []
+    while True:
+        sha = _git(root, "rev-parse", "--verify", "--quiet", f"refs/stash@{{{len(shas)}}}",
+                   check=False).stdout.strip()
+        if not sha:
+            return shas
+        shas.append(sha)
+
+
 def _stash_entry(root: Path, stash: Stash) -> tuple[str, str] | None:
     """`(sha, stash@{n})` of `stash` on the stack right now, or None. By sha first: the
     stack is shared across worktrees and sessions, so position alone proves nothing."""
-    # The selector is built from the entry's POSITION, never `%gd`: that format honours
-    # date options (`stash@{2 minutes ago}`), and dropping a date selector can remove a
-    # different session's entry.
-    proc = _git(root, "stash", "list", "--format=%H%x09%gs", check=False)
-    by_message = None
-    for index, line in enumerate(proc.stdout.splitlines()):
-        sha, _, subject = line.partition("\t")
-        selector = f"stash@{{{index}}}"
+    shas = _stash_shas(root)
+    for index, sha in enumerate(shas):
         if sha == stash.ref:
-            return sha, selector
-        if by_message is None and stash.message in subject:
-            by_message = (sha, selector)
-    return by_message
+            return sha, f"stash@{{{index}}}"
+    for index, sha in enumerate(shas):
+        subject = _git(root, "log", "-1", "--no-show-signature", "--format=%s", sha,
+                       check=False).stdout.strip()
+        if stash.message in subject:
+            return sha, f"stash@{{{index}}}"
+    return None
 
 
 def restore_stash(root: Path, stash: Stash | None) -> None:
@@ -327,7 +340,10 @@ def restore_stash(root: Path, stash: Stash | None) -> None:
         )
     current = _stash_entry(root, stash)
     if current is not None:
-        _git(root, "stash", "drop", current[1], check=False)
+        # Drop only if the slot still holds exactly our stash at this instant.
+        at = _git(root, "rev-parse", "--verify", "--quiet", f"refs/{current[1]}", check=False).stdout.strip()
+        if at == current[0]:
+            _git(root, "stash", "drop", current[1], check=False)
 
 
 def commit(root: Path, message: str, *, author: str, paths: list[str] | None = None) -> str | None:

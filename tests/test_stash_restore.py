@@ -128,3 +128,21 @@ def test_a_configured_log_date_never_makes_the_drop_hit_another_entry(repo):
     listing = _git(repo, "stash", "list")
     assert "another session" in listing and "pre-flight R7" not in listing
     assert (repo / "a.txt").read_text() == "mine\n"
+
+
+def test_signature_or_date_log_config_never_misdirects_the_drop(repo):
+    """#356 review: pretty-printer settings reshape `git stash list`; the stack is read
+    with rev-parse instead, so the drop always names our own entry."""
+    _git(repo, "config", "log.showSignature", "true")
+    _git(repo, "config", "log.date", "iso")
+    (repo / "a.txt").write_text("mine\n")
+    ours = gitops.stash_working_tree(repo, "dkify swarm pre-flight R8")
+    for i in range(2):
+        (repo / f"o{i}.txt").write_text("other\n")
+        _git(repo, "stash", "push", "-u", "-m", f"other session {i}")
+
+    gitops.restore_stash(repo, ours)
+
+    listing = _git(repo, "stash", "list")
+    assert "other session 0" in listing and "other session 1" in listing
+    assert "pre-flight R8" not in listing
