@@ -10,6 +10,13 @@ from dkd.telemetry.schema import PriorAttemptSummary
 
 SENTINEL = "<<DKD_COMPLETE>>"
 
+#: Kept word-for-word with `dkify.pipeline.reviewer.GREEN_GATES_NIT_RULE` (the prompt the
+#: live dkd judge receives); duplicated because dkd must import without dkify.
+GREEN_GATES_NIT_RULE = (
+    "When every gate is green, inability to verify something from the diff alone is a "
+    "nit, not a blocker; block only on concrete defects you can point to."
+)
+
 
 def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
     """Render the 'What went wrong on prior attempts' section. Empty string
@@ -127,7 +134,7 @@ def reviewer_prompt(
         "principles. Reject if the work is incomplete, introduces regressions, or "
         "violates principles. Return STRICT JSON only with fields: model, score "
         "(1-5), approved (bool), blockers (array of strings), nits (array of strings). "
-        "Approved=true requires no blockers AND score>=3.",
+        "Approved=true requires no blockers AND score>=3. " + GREEN_GATES_NIT_RULE,
         "",
         f"## Project principles (verbatim)\n{project_principles or '(none)'}",
         "",

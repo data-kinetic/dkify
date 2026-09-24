@@ -269,6 +269,42 @@ def record_blockers(project_root: Path, feature: str, blockers: list[str]) -> in
     return len(lines)
 
 
+#: Requirement / success-criterion / story ids a task row may cite, e.g. `FR-002`, `SC-3`,
+#: `US1`. Only rows that cite one get spec lines; a spec is never searched by prose.
+_REQ_ID_RE = re.compile(r"\b(?:FR|NFR|SC|AC|US)-?\d+\b")
+
+#: The acceptance block stays small: it is context for a judge, not a second spec.
+ACCEPTANCE_MAX_LINES = 20
+ACCEPTANCE_MAX_CHARS = 4_000
+
+
+def acceptance_text(project_root: Path, feature: str, task_id: str, description: str) -> str:
+    """The acceptance criteria a reviewer judges against.
+
+    The task row, in full, and the feature; plus every `spec.md` line that names an id the
+    row cites (`FR-002`, `SC-3`, …) — cheap, exact, and never a guess. A row that cites
+    nothing gets the row and the feature alone. Capped, so a huge spec cannot crowd out the
+    diff.
+    """
+    parts = [f"Feature: {feature}", f"Task row ({task_id}): {description.strip()}"]
+    ids = sorted(set(_REQ_ID_RE.findall(description or "")))
+    spec = Path(project_root) / ".dk" / "specs" / feature / "spec.md"
+    if ids and spec.is_file():
+        try:
+            lines = spec.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        pattern = re.compile(r"\b(?:" + "|".join(re.escape(i) for i in ids) + r")\b")
+        matched = [line.strip() for line in lines if pattern.search(line)]
+        if matched:
+            parts.append("Matching spec.md lines:")
+            parts.extend(matched[:ACCEPTANCE_MAX_LINES])
+    text = "\n".join(parts)
+    if len(text) > ACCEPTANCE_MAX_CHARS:
+        text = text[:ACCEPTANCE_MAX_CHARS] + "\n[acceptance text truncated]"
+    return text
+
+
 #: Outcomes that mean a task has LANDED — the ledger's answer to "did this task finish",
 #: tick or no tick. A deferred task is never ticked, so a resume that filtered on `[x]`
 #: would re-execute it (G5/Q3); the ledger does not have that blind spot.
@@ -736,7 +772,9 @@ def implement_task(
         reviewed = review_task(root, review_config, feature=feature, task_id=task_id,
                                description=description, pre_sha=pre_sha, files=touched,
                                parent_run_id=run.run_id, invoke=review_invoke,
-                               budget_usd=budget_usd)
+                               budget_usd=budget_usd, gates=results,
+                               acceptance=acceptance_text(bookkeeping_root, feature,
+                                                          task_id, description))
         run.result = {**(run.result or {}), "reviewer": {
             "run_id": reviewed.run_id, "agent": reviewed.agent,
             "outcome": reviewed.status, "verdict": reviewed.verdict,

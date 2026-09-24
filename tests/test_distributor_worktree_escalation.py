@@ -201,4 +201,70 @@ def test_pipeline_owned_paths_are_excluded_from_the_conflict_check(tmp_path):
 # --- (3) the judge sees the gates and the acceptance criteria ------------------------------
 
 
+def test_the_judge_prompt_carries_gate_results_acceptance_and_the_nit_rule(tmp_path, monkeypatch):
+    from dkd.agent.executor import execute_task
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path, gate_command="echo '4 passed in 0.1s'")
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+    prompts = []
+
+    def loop(**kwargs):
+        (tmp_path / "tests").mkdir(exist_ok=True)
+        (tmp_path / "tests/test_packaging.py").write_text("def test_wheel(): ...\n")
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    def review(*args, prompt, **kwargs):
+        prompts.append(prompt)
+        return _verdict(True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", review)
+    result = execute_task(task=task, config=cfg, repo_root=tmp_path,
+                          runs_dir=tmp_path / ".dk/telemetry/runs", feature=FEATURE,
+                          budget=Budget(None, {}))
+    assert result.outcome == "done"
+    (prompt,) = prompts
+    assert "unit" in prompt and "exit 0" in prompt and "passed" in prompt
+    assert "4 passed in 0.1s" in prompt
+    assert ROW.lstrip("- [ ]") in prompt
+    assert "FR-002: A packaging test proves the wheel imports." in prompt
+    assert "FR-001" not in prompt  # only the lines the task row references
+    assert NIT_RULE in prompt
+    # The structured context the dkd adapter parses is intact and still last.
+    context = json.loads(prompt.split("\n\nTask context:\n", 1)[1].split("\nObserved task-owned diff:\n")[0])
+    assert context["task_id"] == "T001"
+
+
+def test_the_engine_review_body_trims_and_redacts_gate_output(tmp_path):
+    from dkify.ledger.schema import GateResult
+    from dkify.pipeline.reviewer import ReviewConfig, review_task
+
+    _project(tmp_path)
+    bodies = []
+
+    def invoke(agent, command, **kwargs):
+        bodies.append(kwargs["body"])
+        raise RuntimeError("stop after capturing the body")
+
+    noisy = "x" * 10_000 + "\nAuthorization: Bearer abcdefghijklmnopqrstuvwxyz0123\nTAIL-MARKER\n"
+    gates = [GateResult(name="lint", command="ruff", exit_code=0, stdout_tail="ok"),
+             GateResult(name="unit", command="pytest", exit_code=0, stdout_tail=noisy)]
+    review_task(tmp_path, ReviewConfig(enabled=True, agent="rev"), feature=FEATURE,
+                task_id="T001", description=ROW, pre_sha=None, files=[], parent_run_id="p",
+                invoke=invoke, gates=gates, acceptance="Task row: " + ROW)
+    (body,) = bodies
+    assert "lint" in body and "unit" in body
+    assert "TAIL-MARKER" in body            # trimmed from the head, keeping the end
+    assert "x" * 5_000 not in body          # ~2 KB per gate, not the whole log
+    assert "abcdefghijklmnopqrstuvwxyz0123" not in body
+    assert NIT_RULE in body
+    assert "Task row: " + ROW in body
+    json.loads(body.split("\n\nTask context:\n", 1)[1])
+
+
 # --- (4) + (5) a preserved worktree is a working checkout; telemetry is in main ----------
