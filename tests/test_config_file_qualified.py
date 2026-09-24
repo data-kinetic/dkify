@@ -8,7 +8,9 @@ config.yaml siblings stay where they are — the routing rule is by the SECOND s
 
 from __future__ import annotations
 
+import importlib
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,6 +27,23 @@ runner = CliRunner()
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
+
+
+def _dkd_modules() -> dict:
+    return {n: m for n, m in sys.modules.items() if n == "dkd" or n.startswith("dkd.")}
+
+
+@pytest.fixture(autouse=True)
+def _restore_dkd_imports():
+    """Several tests here plant a vendored dkd (stripped, or broken) and import it in
+    process. Whatever `dkd` and `sys.path` looked like before the test is what the next
+    test in this worker sees — `test_openrouter_roster` imports `dkd.config` directly."""
+    modules, path = _dkd_modules(), list(sys.path)
+    yield
+    for name in _dkd_modules():
+        del sys.modules[name]
+    sys.modules.update(modules)
+    sys.path[:] = path
 
 
 def _init(tmp_path, monkeypatch, distributor: str) -> Path:
@@ -537,3 +556,47 @@ def test_when_no_dkd_loads_at_all_validate_reports_a_fail_row(project, monkeypat
     assert result.exit_code == 1
     assert result.exception is None or isinstance(result.exception, SystemExit), result.exception
     assert "FAIL  .dk/distributor.yaml" in result.output
+
+
+def test_a_failed_load_leaves_dkd_and_sys_path_as_it_found_them(project, monkeypatch, tmp_path_factory):
+    """The both-broken case must not leave the tmp tree importable: a partial `dkd` in
+    sys.modules, or the tree on sys.path, and the next `import dkd.config` in this
+    process would be the broken copy."""
+    config = _vendored(project, "config.py")
+    config.write_text(config.read_text() + "\ndef (:\n")
+    monkeypatch.setenv("DK_TEMPLATES_DIR", str(tmp_path_factory.mktemp("no-templates")))
+    modules, path = _dkd_modules(), list(sys.path)
+
+    assert _invoke("validate").exit_code == 1
+
+    assert _dkd_modules() == modules
+    assert sys.path == path
+    tmp_tree = str(project / ".dk" / "distributor")
+    assert not any(p.startswith(tmp_tree) for p in sys.path)
+
+    # And a plain import now resolves to the copy dkify ships, not the tmp tree.
+    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR
+
+    monkeypatch.delenv("DK_TEMPLATES_DIR")
+    from dkify.scaffold.init import _find_templates_dir
+
+    shipped = (_find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src").resolve()
+    for name in _dkd_modules():
+        del sys.modules[name]
+    if importlib.util.find_spec("dkd") is None:
+        sys.path.insert(0, str(shipped))
+    loaded = importlib.import_module("dkd.config")
+    assert Path(loaded.__file__).resolve().is_relative_to(shipped)
+
+
+def test_a_successful_fallback_holds_no_module_from_the_broken_tree(project):
+    config = _vendored(project, "config.py")
+    config.write_text(config.read_text() + "\ndef (:\n")
+    from dkify.distributor import dkd_config_modules
+
+    modules = dkd_config_modules(project)
+    assert modules.note
+    tmp_tree = (project / ".dk" / "distributor").resolve()
+    for name, module in _dkd_modules().items():
+        file = getattr(module, "__file__", None)
+        assert not (file and Path(file).resolve().is_relative_to(tmp_tree)), name
