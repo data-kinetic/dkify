@@ -1,0 +1,406 @@
+# Upgrading from 2.x to 3.0
+
+> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.4.0.
+
+dkify 3.0 changes the default model roster, the routing rules, where gates are
+configured, and the vendored dkd tree. It also adds a network-backed review gate that is
+on by default. Most projects upgrade with two commands and a short review. This page
+covers what changes, what is kept, and how to opt back out. The full change list is in
+the [3.0 release notes](../releases-3.0.md).
+
+The steps below were rehearsed on projects scaffolded by dkify 2.5.1: an untouched one,
+and one with an edited `distributor.yaml` or `gates.yaml`.
+
+## 1. Install the new CLI
+
+There is one `dkify` per machine, and every session on it shares that binary. Install
+from `main`:
+
+```bash
+gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
+```
+
+To pin a tag or an exact commit, set `DKIFY_REF` for `bash`. A commit must be given as
+its full 40-character sha:
+
+```bash
+gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | DKIFY_REF=v3.0.0 bash
+gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | DKIFY_REF=<full-sha> bash
+```
+
+The installer needs `uv`. It stamps the build with its commit and warns if `PATH`
+resolves `dkify` to some other install. See [install.md](install.md) for the certified
+`DKIFY_MANIFEST` channel.
+
+> Until the version bump lands, a build from `main` still reports `dkify v2.5.1`. The
+> stamped commit in the installed `_build.json` tells you which build you have.
+
+## 2. Upgrade each project
+
+Start from a clean working tree, so the upgrade is one reviewable diff:
+
+```bash
+git status                  # commit or stash first
+dkify upgrade --check       # report only; exits 1 while anything is pending
+dkify upgrade               # apply
+dkify upgrade --check       # now exits 0 ("Up to date")
+dkify check                 # validate the result
+```
+
+Then finish the one-time steps that apply to you:
+
+```bash
+bash .dk/scripts/bash/setup-runtime.sh     # build .dk/.venv (dkify check FAILs without it)
+dkify distributor bootstrap --force        # if the distributor is on: rebuild the dkd venv
+dkify graph build                          # existing graphs read as stale once
+```
+
+- `setup-runtime.sh` is needed when `.dk/gates.yaml` uses the default ruff, mypy and
+  pytest gates. They resolve their tools through `.dk/.venv`, and `dkify check` now
+  FAILs until that venv exists. Gates that run something else, such as `uv run …`
+  against your own venv, are unaffected.
+- `distributor bootstrap --force` replaces an old `dkify-engine.pth` that put the
+  engine's stdlib on dkd's path (#294).
+- `graph build` is needed because the graph fingerprint changed (#303). Rebuild once and
+  commit the result.
+
+Commit the upgrade, including the new `.gitattributes`. The union-merge rule for
+`blockers.md` works only once that file is committed.
+
+## 3. What `dkify upgrade` changes, and what it keeps
+
+`dkify upgrade` never overwrites a seed or generated file you have edited. The vendored
+dkd tree is the exception (see the table). For the seeds below, dkify refreshes a file only when both are true: its bytes match the manifest, and they match a
+version that dkify actually shipped. Otherwise it keeps your file and says so:
+
+```
+kept your .dk/distributor.yaml; dkify ships an updated one — compare with <installed template>
+```
+
+| file | untouched | edited |
+|---|---|---|
+| `.dk/distributor.yaml` | replaced by the OpenRouter roster | kept; upgrade warns about a `gates:` block, dkd about `by_phase_label` |
+| `.dk/prices.yaml` | replaced (five OpenRouter rows) | kept |
+| `.dk/models.yaml` | kept for a 2.5.1 render (see below); missing bands (`bulk-mechanical`) are appended | kept; missing bands are appended |
+| `.dk/gates.yaml` | replaced; gains the `jev` gate | kept; a hint shows how to add the `jev` gate |
+| `.dk/config.yaml` | never replaced: `execution:` and `jev:` are backfilled, the dead `distributor.gates_path` and `distributor.last_bootstrapped` keys are removed, comments are kept | same |
+| `.dk/extensions.yml` | deleted (nothing ever read it) | kept as an orphan |
+| `.dk/distributor/` (vendored dkd) | refreshed; `verify/gates.py` and `tests/test_gates.py` deleted | edits to shipped files are **overwritten**. A file the template doesn't carry, or an edited `verify/gates.py`, blocks the refresh. The venv inside the tree is kept. |
+| commands, skills, hooks, scripts | refreshed | kept, reported as conflicts |
+
+If you have patched the vendored dkd, save the patch first (`git diff -- .dk/distributor/`).
+The refresh replaces those files with no conflict report.
+
+It also adds files. `.dk/scripts/typesafe/` holds the Jev gate, its tests and its
+calibration cases. `/dk-nudge` is rendered for every configured agent. Claude projects
+also get the session hooks `session-name.sh`, `session-end.sh` and `cross-repo-edit.sh`,
+merged into `.claude/settings.json` without removing your own hooks. The new
+`.gitattributes` line is `.dk/specs/*/memory/blockers.md merge=union`. `.gitignore`
+gains `.goose/slash-commands.yaml`, `.claude/scheduled_tasks.lock` and `*.egg-info/`.
+Pre-2.5.1 dotted command spellings in `.dk/pipelines/auto.yaml` (`dk.specify`) are
+rewritten in place.
+
+In the rehearsal, an untouched 2.5.1 `models.yaml` was reported as `kept`. Only the
+`bulk-mechanical` band was appended. The 3.0 goose, cursor and opencode rows didn't
+reach it, so compare it with a fresh `dkify init` if you use those agents.
+
+## 4. Config keys: added, changed, removed
+
+`dkify configure --list` shows every option, where its value comes from, and the command
+that changes it. `dkify config validate` checks every file.
+
+### `.dk/config.yaml`
+
+Added: `execution:` and `jev:`. Removed: two distributor keys that nothing read.
+
+```yaml
+# 2.5.1
+distributor:
+  mode: 'on'
+  config_path: .dk/distributor.yaml
+  prices_path: .dk/prices.yaml
+  gates_path: .dk/gates.yaml        # removed in 3.0
+  telemetry_dir: .dk/telemetry
+  venv_path: .dk/distributor/.venv
+  last_bootstrapped: null           # removed in 3.0
+```
+
+```yaml
+# 3.0
+distributor:
+  mode: 'on'
+  config_path: .dk/distributor.yaml
+  prices_path: .dk/prices.yaml
+  telemetry_dir: .dk/telemetry
+  venv_path: .dk/distributor/.venv
+execution:
+  mode: headless                    # headless | interactive
+jev:
+  mode: shadow                      # off | shadow | enforce
+  model: ~typesafe/jev-latest
+  fallback_model: typesafe/jev-1.13
+  on_error: open                    # open | block
+```
+
+Changed:
+
+- **Keys are typed.** A key dkify does not declare makes `config validate` fail, makes
+  `config get` fail for every key in the file, and is a `DK006` FAIL in `dkify doctor`.
+  Remove your own keys from `.dk/config.yaml`, or keep them in a file of your own.
+- `mesh.mode` accepts `on-local`, `on-git`, `on-sqlite`, `on-gh-default` and
+  `on-gh-custom`. `mesh.api_base`, `mesh.org_id` and `goose` are declared.
+- `dkify config set jev.mode off` (and `mesh.mode off`) now works. Before, YAML read
+  `off` as `false` and the write was refused.
+
+### `.dk/gates.yaml`
+
+Added: the `jev` gate, which must stay last. The header now documents the variables
+every gate sees: `DK_TASK_ID`, `DK_FEATURE`, `DK_PRE_SHA`, `DK_RUN_ID` and `DK_VENV`.
+
+```yaml
+  - name: jev
+    command: "python3 .dk/scripts/typesafe/jev_gate.py"
+    must_exit: 0
+    timeout_s: 90
+```
+
+This file is now the only gate definition. dkd, `dkify implement` and swarm all run it.
+Two keys you can address through `dkify config` are new. `gates.reviewer.enabled` and
+`gates.reviewer.agent` are stored in the file. `gates.preset` (`python`, `ts`, `go`,
+`none`) is derived from the `gates:` list. Changing the preset rewrites gate rows, so it
+needs `--force`.
+
+### `.dk/distributor.yaml`
+
+Removed: `routes.by_phase_label`, the `gates:` block, the NVIDIA and OpenAI providers
+from the default, and `routes.planner` from the default.
+
+```yaml
+# 2.5.1
+providers: {nvidia: …, openai: …, openrouter: …}
+routes:
+  default: deepseek-flash
+  planner: plan-premium
+  by_task_kind: {setup: deepseek-flash, code: deepseek-flash, refactor: claude-sonnet-impl,
+                 docs: gemini-flash-lite, test: deepseek-flash, review: gpt-codex-reviewer}
+  by_phase_label: {"User Story": claude-sonnet-impl, "Polish": gemini-flash-lite}
+policy:
+  budget_usd_per_run: 5.00
+gates:
+  - {name: ruff, command: "ruff check .", must_exit: 0, timeout_s: 60}
+allocator:
+  rules: []
+```
+
+```yaml
+# 3.0
+providers:
+  openrouter: {base_url: https://openrouter.ai/api/v1, api_key_env: OPENROUTER_API_KEY, …}
+  # nvidia / openai: commented out, opt-in
+models:
+  flash:  {provider: openrouter, id: deepseek/deepseek-v4.1-flash, ctx: 1048576, …}
+  sonnet: {provider: openrouter, id: anthropic/claude-sonnet-5,    ctx: 1000000, …}
+  opus:   {provider: openrouter, id: anthropic/claude-opus-5.5,    ctx: 1000000, …}
+  docs:   {provider: openrouter, id: google/gemini-3.5-flash-lite, ctx: 1048576, …}
+  judge:  {provider: openrouter, id: openai/gpt-6-sol,             ctx: 1050000, …}
+routes:
+  default: sonnet
+  by_task_kind: {setup: flash, test: flash, code: sonnet, refactor: opus, docs: docs, review: judge}
+policy:
+  budget_usd_per_run: 15.00
+# gates: live in .dk/gates.yaml; a gates: block here is ignored, with a warning
+allocator:
+  rules:                       # mirrors by_task_kind; complexity and risk come first
+    - {alias: opus,   when: {complexity: high}}
+    - {alias: opus,   when: {risk: high}}
+    - {alias: flash,  when: {kind: setup}}
+    …
+escalation_chain:
+  setup: [flash, sonnet]
+  test:  [flash, sonnet]
+  code:  [sonnet, opus]
+  docs:  [docs, sonnet]
+  refactor: [opus]
+```
+
+Changed and added:
+
+- `models.<alias>.ctx` is **required**, as a positive integer.
+- `models.<alias>.reasoning_effort` (`low`, `medium` or `high`; default `medium`) is new.
+- `provider_preferences` is new. You can set it on the `openrouter` provider or on
+  one model. The default is `{quantizations: [fp8, fp16, bf16, fp32, unknown],
+  require_parameters: false, allow_fallbacks: true}`. Setting it on a non-OpenRouter
+  provider is a load error.
+- `policy.retry.on:` now takes effect. YAML read the key `on` as `True`, so retries never
+  ran before. Unknown values warn, and `max_attempts` is clamped to 1–10.
+- `routes.planner` still works if you set it. `--plan-first` without it uses the
+  heuristic allocator.
+- `dkify config set` reaches `distributor.routing.mode`, `distributor.policy.*`,
+  `distributor.routes.by_task_kind.<kind>` and `distributor.escalation_chain.<kind>`.
+
+If you keep a 2.5.1 file, move its gates into `.dk/gates.yaml` and delete the `gates:`
+block. Also delete `by_phase_label`, and check that every model has `ctx`. Several 2.5.1
+ids were retired by the provider (#176). `dkify distributor drift` lists them.
+
+### `.dk/prices.yaml` and `.dk/models.yaml`
+
+`prices.yaml` has one row per roster alias, and `thinking_per_mtok` equals
+`completion_per_mtok`. `_meta.last_synced` ships `null`. `models.yaml` gains the `bulk`
+tier (`bulk-mechanical`), and goose's default rows move to `provider: openrouter`, so a
+goose project needs `OPENROUTER_API_KEY`. `dkify doctor` reports a missing key as
+`DK007`.
+
+### tasks.md markers
+
+```markdown
+- [ ] T004 [model:claude-sonnet-impl] Implement the parser — `src/parse.py`   <!-- 2.5.1 alias: now "unknown alias" -->
+- [ ] T004 [model:sonnet] Implement the parser — `src/parse.py`              <!-- 3.0 -->
+- [ ] T005 [kind:code] Update the email template — `src/templates/email.md`  <!-- new: pin the kind -->
+- [ ] T006 [kind: code] …      <!-- 3.0: parse error (near miss); 2.5.1 ignored it -->
+- [ ] T007 [kind:review] …     <!-- 3.0: rejected; review is the reviewer's route -->
+```
+
+Re-run `/dk-allocate` (or `dkify distributor allocate`) after upgrading. Allocation
+sidecars written by 2.5.1 (schema v1) are ignored.
+
+## 5. Behaviour changes you will notice
+
+**Jev shadow logging, and the `OPENROUTER_API_KEY` warning.** Every task runs the `jev`
+gate last. In `shadow` mode it logs to `.dk/telemetry/jev/gate.jsonl` and always exits 0.
+The first run fetches `typesafe-sdk` through `uv`, and each run calls OpenRouter, which
+can add up to the gate's 90-second timeout per task. Without a key, the gate prints
+`jev: OPENROUTER_API_KEY not set; failing open`. `dkify check` prints one line:
+`WARN env var unset: OPENROUTER_API_KEY (needed by the distributor and Jev)`. With the
+distributor off, the line reads `(needed by Jev, jev.mode=shadow) — the gate fails open
+without it`. With `jev.mode: off` and the distributor off, it goes away.
+
+**Routing.** Tasks go to the model for their kind: setup and test to `flash`, code to
+`sonnet`, refactor to `opus`, docs to `docs`, and review to `judge`. A task that names
+an implement or test verb is routed as `code` or `test`, even when every path it
+declares is markdown. Allocate never routes below the kind's route, and escalation
+only climbs the chain. To see where a task's kind came from, run dkd from its venv:
+
+```bash
+.dk/distributor/.venv/bin/dkd route --feature 001-name --explain T012
+```
+
+```
+T001  (Phase 1 – Setup)
+  implementer: flash → deepseek/deepseek-v4.1-flash (provider: openrouter)
+    via by_task_kind['setup'] = flash (kind from phase)
+```
+
+dkd prints load warnings, such as a leftover `by_phase_label`, on stderr. `dkify check`
+doesn't show them yet (#274).
+
+**The ledger: latest record wins.** A task's newest ledger record decides whether it
+has landed. `done`, `deferred` and `blocked` count as landed. `interrupted`,
+`discarded` and `dependency_unmet` read as pending. A plain run still skips deferred and
+blocked tasks, so bring one back explicitly:
+
+```bash
+dkify implement run --task T012 --rerun                      # re-attempt a deferred/blocked task
+dkify implement recover <run> --discard T012 --reason "…"   # drop retained work; T012 is pending again
+```
+
+`--task T` on a deferred or blocked task without `--rerun` exits 2 and names the flag.
+On a `done` task, it warns and skips.
+
+**`--keep-going` skips unmet dependencies.** A task whose `[needs:]` dependency did not
+land is recorded as `dependency_unmet` instead of running on a HEAD without that code.
+The summary lists the skipped tasks, the order to retry them in, and the command to
+resume. Without `--keep-going`, the run still stops at the first failure.
+
+**Saved attempts.** Before rolling a failed task back, `dkify implement` commits its work
+to `refs/dkify/attempts/<run_id>/<task>`, and dkd uses `refs/dkd/attempts/<run_id>`.
+`dkify implement recover <run>` lists them, and `--adopt-commit <task>` cherry-picks one
+back. Nothing prunes these refs yet (#333, #296).
+
+**`create-new-feature.sh --no-branch`.** Creating a feature used to ignore a branch it
+couldn't reach and write the spec wherever you were. It now stops before writing
+anything, with a message that names `--no-branch`. `--no-branch` keeps the spec on the
+current branch. `/dk-specify` passes it when asked.
+
+**Also:**
+
+- `dkify implement next` and `begin` with no `--agent` refuse in a project with
+  several agents. Rendered `/dk-implement` bodies pass the flag.
+- `upgrade --check` exits 1 on any pending change, including a vendored-tree refresh or
+  a settings merge, so it works as a CI gate.
+- `dkify init` builds `.dk/.venv` (network, capped at 15 minutes). Use `--no-runtime` or
+  `DKIFY_SKIP_RUNTIME_SETUP=1` to skip it.
+- `init --interactive` walks the `dkify configure` steps and then packs. Scripts that
+  pipe answers into it need new answers. Prefer
+  `dkify init … --no-interactive` followed by `dkify configure --non-interactive key=value …`.
+
+## 6. Opting back out
+
+**Turn Jev off**, or make it blocking:
+
+```bash
+dkify config set jev.mode off         # no uv, no network, no API call; the gate exits 0
+dkify config set jev.mode enforce     # block a confident fail
+dkify config set jev.on_error block   # treat "Jev unreachable" as a failure
+```
+
+`dkify init <name> --jev off` scaffolds a project with the gate off. `DK_JEV_MODE=off`
+overrides the file for one shell. To remove the gate entirely, delete the `jev` row
+from `.dk/gates.yaml`.
+
+**Add NVIDIA or OpenAI back.** The 3.0 `distributor.yaml` carries both as commented-out
+blocks:
+
+1. Uncomment the provider under `providers:`, and set `NVIDIA_API_KEY` or `OPENAI_API_KEY`
+   in your shell or `.env.local`.
+2. Add a model with `provider: nvidia` (or `openai`), a fixed `id`, `ctx`, and exactly
+   one `family:<name>` tag. The file has a commented `deepseek-pro` example.
+3. Add its row to `.dk/prices.yaml`.
+4. Name the alias in a route or an escalation chain, for example with
+   `dkify config set distributor.escalation_chain.code "[sonnet, deepseek-pro]"`.
+
+`dkify check` then WARNs if the key is missing. Keep the reviewer's family out of your
+implementer routes, or `[FAMLY]` refuses the task. The default judge is `family:openai`,
+so an OpenAI implementer needs a different judge. On the direct `openai` provider,
+reasoning models reject the `max_tokens` dkd sends (#282). Use the OpenRouter id until
+that is fixed.
+
+**Keep your own roster.** An edited `distributor.yaml` is never replaced. If the upgrade
+replaced an untouched one and you want the old roster back, restore it from your
+pre-upgrade commit (`git checkout <pre-upgrade-commit> -- .dk/distributor.yaml`). Then
+make the edits from section 4: add `ctx`, drop `gates:` and `by_phase_label`, and swap
+retired ids for ones `dkify distributor drift` accepts.
+
+**Other defaults:** `dkify config set execution.mode interactive`, `dkify config set
+distributor.policy.budget_usd_per_run 5`, and `dkify configure` for the rest.
+
+## Known gaps
+
+These are the open issues in the GitHub milestone
+[`3.0.0`](https://github.com/data-kinetic/dkify/milestone/3), as of this release:
+
+| issue | gap |
+|---|---|
+| #335 | `implement run --task T` (without `--keep-going`) and `dkd run <task>` still launch T when its `[needs:]` dependency hasn't landed. |
+| #330 | `implement next` and the conductor read tasks.md, not the ledger, so they count deferred tasks as pending. |
+| #311 | The engine's worktree landing makes a `dkify: merge` commit; dkd's path is linear. |
+| #260 | Task and merge commits from `dkify implement` skip the attribution trailer, and merges use the local git user. |
+| #326 | `kept your X; dkify ships an updated one` doesn't say what changed. It also fires after `config set` edits, and on every run. |
+| #297 | `upgrade --check` skips goose `scaffold_extras`, so their pending writes don't show. |
+| #287 | `upgrade --adopt` says it writes nothing, but writes the whole upgrade on a project with no manifest. |
+| #323 | Small Jev gaps: quoted `"no"`/`"false"` modes are read differently by `dkify check`, the parse note prints twice, and early signals aren't handled. |
+| #269 | `init` ships active Python gates and a `make test` CI workflow, even in a non-Python project. |
+| #261 | dkify's own gate can't go green, and the `DK_VENV` the gate sets breaks one of its tests. |
+| #273 | `setup-runtime.sh` builds `.dk/.venv` with pip, not uv. |
+| #248 | Goose on macOS: the config path is fixed (#251), but the error still suggests `config set goose.provider`, which `config set` refuses. |
+| #245 | There's no project default for staying on the current branch (`feature_branch: new \| current`), so `dkify auto` can't do it without a flag. `--no-branch` shipped (#339). |
+| #243 | `dkify auto` can't run with a human answering clarify questions. |
+| #299 | `CLAUDE.md` is still generated in full; `AGENTS.md` isn't yet the one complete context file. |
+| #290 | Command-kind tags ignore scope, so plan-activated tags can block edits before their targets exist. |
+| #225 | The tag check walks build output and tool caches. |
+| #224 | `command` tags can't run in a stack-neutral CI job (exit 127). |
+| #332 | The exported `dk.pack.v1` schema says `requires.mcp_servers` is a string list; the validator requires a mapping. |
+
+Related follow-ups tracked in the `3.x backlog` milestone include pruning saved attempt
+refs and preserved worktrees (#333, #296), and showing dkd load warnings in
+`dkify check` (#274). They also include the ledger's text-ordered timestamps (#329) and
+the direct OpenAI `max_tokens` issue (#282).
