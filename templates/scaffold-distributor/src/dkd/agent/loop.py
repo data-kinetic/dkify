@@ -16,7 +16,7 @@ from dkd.agent.streaming import (
     loop_should_terminate,
 )
 from dkd.agent.thinking import kwargs_for
-from dkd.agent.tools import TOOL_SCHEMAS, ToolContext, dispatch
+from dkd.agent.tools import TOOL_SCHEMAS, ToolContext, cap_tool_result, dispatch
 from dkd.providers.preferences import with_provider_preferences
 from dkd.registry import ModelAlias
 from dkd.telemetry.recorder import TelemetryRecorder
@@ -220,7 +220,13 @@ def run_loop(
                     f"signature={streak.top_pattern()!r}",
                 )
             if accum.turns > cfg.max_turns:
-                raise LoopHalt("budget_halt", f"exceeded max_turns={cfg.max_turns}")
+                # Not `budget_halt` — that outcome means money (`dkd.budget`'s own
+                # LoopHalt raises). Running out of turns is a distinct, pre-existing
+                # outcome in the engine's vocabulary (`dkify.ledger.schema.Outcome`:
+                # "turn_halt — ran out of turns, which is NOT the same thing") and is
+                # already valid on the wire enum. Mislabeling this as `budget_halt` is
+                # what made a live max_turns halt read as a spend problem it never was.
+                raise LoopHalt("turn_halt", f"exceeded max_turns={cfg.max_turns}")
             if time.monotonic() > deadline:
                 raise LoopHalt("timeout", f"exceeded timeout_s={cfg.timeout_s}")
 
@@ -293,6 +299,13 @@ def run_loop(
                         tool_result = f"TOOL_ERROR: {type(e).__name__}: {e}"
                         ok = False
                     elapsed_ms = int((time.monotonic() - started) * 1000)
+                    # Cap HERE, where the tool's result is returned to the loop: the
+                    # capped text is both what re-enters the conversation (so it isn't
+                    # re-sent at full size on every later turn) and what the streak
+                    # detector and telemetry see. `result_size` records the PRE-cap
+                    # length, so a truncation still shows how big the real result was.
+                    result_size = len(tool_result)
+                    tool_result, truncated = cap_tool_result(tool_result)
                     accum.tool_calls.append(ToolCallRecord(name=tc.name, ms=elapsed_ms, ok=ok))
                     recorder.event(
                         "tool_call" if ok else "tool_error",
@@ -300,6 +313,8 @@ def run_loop(
                         arguments=tc.arguments,
                         result=tool_result[:4096],
                         elapsed_ms=elapsed_ms,
+                        result_size=result_size,
+                        truncated=truncated,
                     )
                     # 003: feed the streak detector when this tool call is a failure.
                     if streak is not None and _is_failure_result(tool_result, ok):

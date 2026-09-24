@@ -125,7 +125,10 @@ class ProviderInvocation:
                                               prior_attempts=self.prior_attempts)
                 prompt += ('\nDo not commit or tick tasks. Before the completion sentinel, write '
                            f'{result_path} as JSON with schema="dk.result.v1", ok boolean, '
-                           'outcome="done" or "blocked", summary string, blockers string array. '
+                           'outcome="done" or "blocked", summary string, blockers string array, '
+                           'artifacts array (files your work produced or verified), and payload '
+                           'object (structured detail — for a verify task, this is where your '
+                           'evidence goes; see your instructions above). '
                            'Report blocked work honestly; never infer success from partial work.')
                 # The MAIN checkout's telemetry, even for a worktree task: written under
                 # the worktree, transcripts vanished with it and left 0-line stubs here.

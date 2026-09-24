@@ -14,6 +14,8 @@ Outcome = Literal[
     "gate_failed",
     "reviewer_rejected",
     "budget_halt",
+    "turn_halt",  # ran out of turns — NOT the same as budget_halt (money); mirrors
+                  # dkify.ledger.schema.Outcome
     "timeout",
     "reviewer_unavailable",
     "model_error",

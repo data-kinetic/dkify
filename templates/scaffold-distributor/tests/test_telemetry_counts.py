@@ -76,7 +76,7 @@ def test_a_max_turns_halt_carries_the_turns_taken(tmp_path: Path) -> None:
                      tool_ctx=_ctx(tmp_path),
                      recorder=recorder,
                      config=LoopConfig(max_turns=2, timeout_s=30, stuck_loop_streak_threshold=0))
-    assert info.value.outcome == "budget_halt"
+    assert info.value.outcome == "turn_halt"
     assert info.value.turns == 2
 
 

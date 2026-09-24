@@ -181,3 +181,37 @@ def test_the_phase_scheduler_still_dispatches_an_in_progress_row() -> None:
     text = "## Phase 1 — Core\n- [ ] ⏳ T001 A — `a.py`.\n"
     waves = plan_waves(parse_tasks_md(text, feature="x"), max_parallel=2)
     assert [t.task_id for w in waves for t in w.tasks] == ["T001"]
+
+
+def test_intent_verify_marker_sets_task_intent() -> None:
+    """`Task.intent` is how the implementer prompt (`dkd.agent.prompts.system_prompt`)
+    decides whether a task may touch code — it must reach `verify`, not just `kind`."""
+    text = "## Phase 2 — Foundational\n- [ ] T001 [intent:verify] Check the thing\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.intent == "verify"
+
+
+def test_intent_defaults_to_change() -> None:
+    text = "## Phase 2 — Foundational\n- [ ] T001 Do a thing — `a.py`.\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.intent == "change"
+
+
+def test_intent_change_marker_is_change_not_verify() -> None:
+    text = "## Phase 2 — Foundational\n- [ ] T001 [intent:change] Refactor the loader\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.intent == "change"
+
+
+def test_both_intent_markers_present_the_first_one_wins() -> None:
+    """Mirrors `dkify.graph.build.task_intent`'s `.search()` — FIRST match outside
+    backticks wins. A row carrying both markers must resolve the same way here as it
+    does for the engine's own G3 rejection check."""
+    phase = "## Phase 2 — Foundational\n"
+    text = phase + "- [ ] T001 [intent:change] [intent:verify] Refactor and check\n"
+    t = parse_tasks_md(text, feature="x")[0]
+    assert t.intent == "change"
+
+    text2 = phase + "- [ ] T001 [intent:verify] [intent:change] Check and refactor\n"
+    t2 = parse_tasks_md(text2, feature="x")[0]
+    assert t2.intent == "verify"

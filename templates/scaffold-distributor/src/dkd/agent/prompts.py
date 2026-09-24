@@ -113,6 +113,38 @@ Operating rules:
    missing, report that as a blocker instead of installing it globally.
 """
 
+#: A verify-intent task (`[intent:verify]`) is an inspection, not an implementation. The
+#: engine's own G3 gate (`dkify.pipeline.implement`) rejects it before commit unless the
+#: result's `artifacts` or `payload` is non-empty — a good prose `summary` is not evidence.
+#: Every dkd verify task was rejected before this existed: the implementer prompt never
+#: asked for evidence, so the model wrote a summary and nothing else. This is worded to
+#: match the contract the engine itself enforces.
+_VERIFY_INSTRUCTIONS = """\
+## This is a verify task — prove it, do not build it
+
+This task's intent is `verify`, not `change`. Your job is to check whether each claim in
+the task's description already holds, using the EXISTING code and tests:
+- run the relevant tests, or a targeted command that exercises the claim;
+- grep for the behavior, config, or guard the claim depends on;
+- read the file and line that implements it.
+
+Do NOT add or change code or tests. A verify task that edits the tree is doing a change
+task's job, not this one.
+
+Before the completion sentinel, write your evidence into the result file's `payload`
+and/or `artifacts` — this is REQUIRED, not optional:
+- `payload`: an object mapping each claim you checked to the evidence for it — the
+  command you ran and its trimmed output, or a path:line reference. For example, a key
+  naming the claim ("the CLI rejects a missing --task") mapped to a value naming the
+  command and its trimmed output ("ran dkify implement run --task bogus; exit 2, stderr:
+  unknown task bogus").
+- `artifacts`: any file(s) your evidence points at, if that reads more naturally than a
+  payload entry.
+
+A `done` result with an empty `payload` and no `artifacts` is rejected outright — narration
+in `summary` alone does not count as evidence.
+"""
+
 
 def system_prompt(task: Task, *, principles_path: Path | str | None = None) -> str:
     project_principles = ""
@@ -139,6 +171,8 @@ def system_prompt(task: Task, *, principles_path: Path | str | None = None) -> s
     if task.file_paths:
         parts.append("files referenced: " + ", ".join(task.file_paths))
     parts += ["", "## Description", task.description]
+    if task.intent == "verify":
+        parts += ["", _VERIFY_INSTRUCTIONS.rstrip()]
     return "\n".join(parts) + "\n"
 
 
