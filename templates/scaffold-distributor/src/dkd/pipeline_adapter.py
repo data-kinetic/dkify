@@ -10,10 +10,41 @@ from types import SimpleNamespace
 from dkd.agent.loop import LoopConfig, LoopHalt, assemble_user_prompt, run_loop
 from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import ToolContext
-from dkd.errors import classify_outcome, describe_error
+from dkd.errors import MAX_ERROR_CHARS, classify_outcome, describe_error
 from dkd.retry import with_retry
-from dkd.telemetry.recorder import open_recorder
-from dkd.verify.reviewer import review
+from dkd.telemetry.recorder import open_recorder, redact
+from dkd.verify.reviewer import ReviewerContractError, ReviewTrace, review
+
+#: The saved reviewer reply is model output, not a secret, but it is still redacted and
+#: capped: a judge that echoes the whole diff back must not grow `.dk/runs` unbounded.
+#: Capped per attempt, not over the joined body, so a long first reply cannot push the
+#: final one out of the file entirely. Two attempts stay within about 16 KB.
+RAW_ATTEMPT_CAP = 8_192
+RAW_RESPONSE_NAME = 'reviewer-response.txt'
+
+
+def _save_raw_responses(root: Path, rid: str, trace: ReviewTrace) -> tuple[str | None, str | None]:
+    """Write every raw reviewer reply to the review run's directory.
+
+    Returns `(project-relative path, None)` on success, `(None, None)` when there was no
+    reply, and `(None, reason)` when the write failed: a full disk must not turn a
+    reviewer's answer into an exception escaping the adapter."""
+    if not trace.raw_responses:
+        return None, None
+    parts = []
+    contract = [a for a in trace.attempts if a.get('kind') == 'contract']
+    for i, text in enumerate(trace.raw_responses, 1):
+        mode = contract[i - 1]['mode'] if i <= len(contract) else 'unknown'
+        body = redact(text)
+        if len(body) > RAW_ATTEMPT_CAP:
+            body = body[:RAW_ATTEMPT_CAP] + f'\n[attempt truncated to {RAW_ATTEMPT_CAP} chars]'
+        parts.append(f'--- attempt {i} ({mode}) ---\n{body}\n')
+    rel = f'.dk/runs/{rid}/{RAW_RESPONSE_NAME}'
+    try:
+        (root / rel).write_text(''.join(parts), encoding='utf-8')
+    except OSError as exc:
+        return None, f'could not save {rel}: ' + describe_error(exc)
+    return rel, None
 
 
 def _record_progress(run, exc, token_usage) -> None:
@@ -64,6 +95,8 @@ class ProviderInvocation:
         # all). This box lets `_on_retry` find whichever recorder is live when a retry
         # actually fires, without forcing recorder-open earlier than it is today.
         recorder_box = SimpleNamespace(recorder=None)
+        trace = ReviewTrace() if is_review else None
+        cause = None
 
         def _on_retry(kind: str, attempt: int, error_text: str) -> None:
             if recorder_box.recorder is not None:
@@ -79,7 +112,7 @@ class ProviderInvocation:
             if is_review:
                 body = kwargs.get('body', '')
                 context = json.loads(body.split('\n\nTask context:\n', 1)[1])
-                self.verdict = review(client, reviewer_model=model,
+                self.verdict = review(client, reviewer_model=model, trace=trace,
                     prompt=body + '\nObserved task-owned diff:\n' + _diff_since(root, context['base_revision'], context['files']))
                 result = Result(run_id=rid, command=command, ok=True, outcome='done',
                                 payload={k:v for k,v in asdict(self.verdict).items()
@@ -114,6 +147,15 @@ class ProviderInvocation:
             run.outcome, run.error = exc.outcome, str(exc)
             result = Result(run_id=rid, command=command, ok=False, outcome=exc.outcome,
                             summary=f"Provider execution stopped: {exc.outcome}", channel="file")
+        except ReviewerContractError as exc:
+            # The reviewer answered, but not with a usable verdict (twice). That is not a
+            # provider outage, so it is not `model_error`: the run reports `no_result`
+            # ("ran, reported nothing recognisable") and the cause says why.
+            cause = exc.cause
+            run.outcome = 'no_result'
+            run.error = f'{cause}: ' + redact(' '.join(str(exc).split()))[:MAX_ERROR_CHARS]
+            result = Result(run_id=rid, command=command, ok=False, outcome='no_result',
+                            summary=f'Reviewer contract error: {run.error}', channel='file')
         except Exception as exc:
             _record_progress(run, exc, TokenUsage)
             detail = describe_error(exc)
@@ -129,7 +171,20 @@ class ProviderInvocation:
             run.cost_actual_usd = client.accounting.cost_usd if client.accounting.complete else None
             run.cost_estimate_usd = client.accounting.cost_usd if not client.accounting.complete else None
         run.ended_at = utc_now()
+        review_record = None
+        if trace is not None:
+            if cause is None and run.outcome != 'done':
+                cause = run.outcome
+            raw_path, raw_error = _save_raw_responses(root, rid, trace)
+            review_record = {**trace.to_dict(), 'cause': cause, 'message': run.error,
+                             'raw_response_path': raw_path}
+            if raw_error:
+                review_record['raw_response_error'] = raw_error
+            if not result.ok:
+                result.payload = {'reviewer_failure': review_record}
         run.result = asdict(result)
+        if review_record is not None:
+            run.result['review'] = review_record
         result_path.write_text(result.to_json())
         if not is_review:
             self.last_run = run

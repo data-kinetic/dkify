@@ -284,3 +284,124 @@ def test_budget_halt_still_does_not_escalate(tmp_path, monkeypatch):
                               budget=Budget(None, {}))
     assert used == [first]
     assert len(esc.attempts) == 1
+
+
+# --- The judge's contract failures (live run on 6d0953b: `KeyError: 'score'`) ---------
+
+
+def _review_client(*replies):
+    """One scripted client for implementer and reviewer. The implementer loop is
+    replaced, so every create() here is a reviewer call."""
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        item = replies[len(calls) - 1]
+        if isinstance(item, BaseException):
+            raise item
+        return SimpleNamespace(id=f"resp_{len(calls)}",
+                               usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+                               choices=[SimpleNamespace(message=SimpleNamespace(content=item))])
+
+    return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))), calls
+
+
+def _run_with_reviewer(tmp_path, monkeypatch, *replies):
+    from dkd.agent.executor import execute_task
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    client, calls = _review_client(*replies)
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: client)
+    monkeypatch.setattr("dkd.retry.time.sleep", lambda s: None)
+
+    def loop(**kwargs):
+        _write_done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    result = execute_task(task=task, config=cfg, repo_root=tmp_path,
+                          runs_dir=tmp_path / ".dk/telemetry/runs", feature="001-x",
+                          budget=Budget(None, {}))
+    return result, calls
+
+
+NO_SCORE = json.dumps({"approved": True, "blockers": [], "nits": []})
+
+
+def test_a_verdict_missing_score_is_retried_once_and_then_lands(tmp_path, monkeypatch):
+    from dkify.ledger import Ledger
+
+    good = json.dumps({"score": 4, "approved": True, "blockers": [], "nits": []})
+    result, calls = _run_with_reviewer(tmp_path, monkeypatch, NO_SCORE, good)
+    assert result.outcome == "done"
+    assert len(calls) == 2
+    record = Ledger(tmp_path).load(result.run_id)
+    reviewer = record["result"]["reviewer"]
+    assert reviewer["outcome"] == "done"
+    assert reviewer["trace"]["retried"] is True
+
+
+def test_two_contract_failures_are_recorded_on_the_implement_run(tmp_path, monkeypatch):
+    from dkify.ledger import Ledger
+
+    result, calls = _run_with_reviewer(tmp_path, monkeypatch, NO_SCORE, "not json at all")
+    assert len(calls) == 2
+    assert result.outcome == "reviewer_unavailable"
+    record = Ledger(tmp_path).load(result.run_id)
+    reviewer = record["result"]["reviewer"]
+    assert reviewer["cause"] == "reviewer_contract_error"
+    assert reviewer["run_id"]
+    assert "score" in reviewer["detail"] or "JSON" in reviewer["detail"]
+    assert reviewer["trace"]["retried"] is True
+    assert reviewer["trace"]["fallback"] is None
+    # The implement run's own error names the cause and the review run, not only
+    # "Reviewer returned model_error".
+    assert "reviewer_contract_error" in record["error"]
+    assert reviewer["run_id"] in record["error"]
+    # The review run is on the ledger with an honest outcome and the raw text on disk.
+    review_run = Ledger(tmp_path).load(reviewer["run_id"])
+    assert review_run["outcome"] == "no_result"
+    raw_path = tmp_path / reviewer["trace"]["raw_response_path"]
+    raw = raw_path.read_text()
+    assert NO_SCORE in raw and "not json at all" in raw
+
+
+def test_a_no_endpoints_fallback_is_recorded_on_the_implement_run(tmp_path, monkeypatch):
+    from dkify.ledger import Ledger
+
+    result, _calls = _run_with_reviewer(
+        tmp_path, monkeypatch,
+        _StatusError(404, "No endpoints found that can handle the requested parameters."),
+        _StatusError(503, "upstream down"), _StatusError(503, "upstream down"),
+        _StatusError(503, "upstream down"),
+    )
+    assert result.outcome == "reviewer_unavailable"
+    reviewer = Ledger(tmp_path).load(result.run_id)["result"]["reviewer"]
+    assert reviewer["cause"] == "model_error"
+    assert "No endpoints found" in reviewer["trace"]["fallback"]
+    assert "HTTP 503" in reviewer["detail"]
+
+
+def test_a_failed_raw_response_write_does_not_escape_the_adapter(tmp_path, monkeypatch):
+    from pathlib import Path as _Path
+
+    from dkify.ledger import Ledger
+
+    real = _Path.write_text
+
+    def flaky(self, *args, **kwargs):
+        if self.name == "reviewer-response.txt":
+            raise OSError("disk full")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(_Path, "write_text", flaky)
+    result, _calls = _run_with_reviewer(tmp_path, monkeypatch, NO_SCORE, "not json at all")
+    assert result.outcome == "reviewer_unavailable"
+    reviewer = Ledger(tmp_path).load(result.run_id)["result"]["reviewer"]
+    assert reviewer["cause"] == "reviewer_contract_error"
+    assert reviewer["trace"]["raw_response_path"] is None
+    assert "disk full" in reviewer["trace"]["raw_response_error"]
