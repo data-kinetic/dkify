@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from dkd import project_env
 from dkd.config import Sandbox
 
 # OpenAI-style tool schemas — the literal `tools` array passed to chat.completions.create.
@@ -229,6 +230,7 @@ class ToolContext:
             cwd=self.repo_root,
             timeout=timeout,
             check=False,
+            env=project_env(),
         )
         combined = (proc.stdout + proc.stderr)[-8192:]
         return f"EXIT {proc.returncode}\n{combined}"

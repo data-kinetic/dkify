@@ -40,9 +40,14 @@ def _git(
     root: Path, *args: str, check: bool = True, env: dict[str, str] | None = None,
     input: str | None = None,
 ) -> subprocess.CompletedProcess:
+    # Under dkd this is the live commit / worktree / merge path, and git runs the project's
+    # hooks (pre-commit, commit-msg, post-checkout): project tools that must not inherit the
+    # engine's import paths (#294). Imported here: gates is a sibling module.
+    from dkify.pipeline.gates import project_environment
+
     proc = subprocess.run(
         ["git", *args], cwd=str(root), capture_output=True, text=True, check=False,
-        env={**os.environ, **env} if env else None, input=input,
+        env={**project_environment(os.environ), **(env or {})}, input=input,
     )
     if check and proc.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {(proc.stderr or proc.stdout).strip()}")
