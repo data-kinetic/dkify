@@ -58,19 +58,49 @@ class Worktree:
     parent_branch: str
 
 
+#: `ps` prints `lstart` in the CALLER's time zone and locale. Round 3 captured it in the
+#: owner's environment and compared it in the walk's, so a live concurrent walk started
+#: under a different TZ or LC_ALL read as "pid reused" and was pruned out from under
+#: itself. Every `ps` call here runs pinned to one zone and the C locale, when WRITING a
+#: lock reason and when CHECKING one, so the same process always reads the same.
+def _ps_env() -> dict[str, str]:
+    return {**project_env(), "LC_ALL": "C", "TZ": "UTC0"}
+
+
 def _process_start_time(pid: int) -> str:
-    """`ps -o lstart=` for `pid`, spaces turned into `_` so the whole thing survives as
-    one space-delimited field of a `git worktree lock` reason (see `_lock_reason`).
-    `""` when it cannot be read — the process already exited, `ps` is unavailable, or the
-    pid belongs to someone else on a locked-down host — and liveness then falls back to
-    the pid and host alone (`_worktree_owner_alive`)."""
+    """A start-time token for `pid` that does not depend on anyone's TZ or locale, or
+    `""` when it cannot be read (the process already exited, `ps` is unavailable, the pid
+    belongs to someone else on a locked-down host). Liveness then falls back to the pid
+    and host alone (`_worktree_owner_alive`).
+
+    One path per platform, each prefixed so a reader knows which it is:
+    - Linux: `ticks:<n>`, field 22 of `/proc/<pid>/stat` (starttime, in clock ticks since
+      boot) — a plain integer, no formatting at all.
+    - elsewhere (macOS, the BSDs): `utc:<lstart>`, `ps -o lstart=` under `_ps_env()`,
+      spaces turned into `_` so it survives as one field of a lock reason (`_lock_reason`).
+
+    A recorded start WITHOUT one of these prefixes was written by round 3's code, in
+    whatever TZ/locale that process had: not comparable, so `_worktree_owner_alive` skips
+    the comparison for it rather than guess."""
+    stat = Path(f"/proc/{pid}/stat")
+    if stat.exists():
+        try:
+            text = stat.read_text()
+        except OSError:
+            return ""
+        # `comm` (field 2) is parenthesised and may itself contain spaces or `)`; every
+        # field after the LAST `)` is plain. Field 3 is the first of those, so field 22
+        # (starttime) is index 22 - 3 = 19.
+        fields = text[text.rfind(")") + 1:].split()
+        return f"ticks:{fields[19]}" if len(fields) > 19 else ""
     proc = subprocess.run(  # noqa: S603, S607
         ["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False,
-        env=project_env(),
+        env=_ps_env(),
     )
-    if proc.returncode != 0:
+    out = proc.stdout.strip()
+    if proc.returncode != 0 or not out:
         return ""
-    return proc.stdout.strip().replace(" ", "_")
+    return "utc:" + "_".join(out.split())
 
 
 def _lock_reason() -> str:
@@ -83,10 +113,21 @@ def _lock_reason() -> str:
 
 
 def _worktree_owner_alive(reason: str) -> bool:
-    """True if a `git worktree lock` reason written by `_lock_reason` names a process
-    that is still alive, on THIS host, and — where a start time could be captured —
-    still the very same process (not a different one that reused the pid since). Empty
-    or unparseable, a different host, a dead pid, or a reused one: all read as orphaned.
+    """True unless a `git worktree lock` reason written by `_lock_reason` PROVES its owner
+    is gone. Pruning a live walk's worktree destroys work in progress; leaving a dead
+    one's for a later walk costs nothing, so every doubt resolves to "alive":
+
+    - a DIFFERENT host (compared case-insensitively — macOS reports its own name with
+      varying case, and renames itself on network changes): alive. Its pid means nothing
+      here, so nothing here can prove it dead. The cost: a worktree whose owner died
+      before this machine was renamed is never swept automatically; `git worktree
+      unlock` it by hand.
+    - this host, pid alive, start time comparable and equal, unknown, or from round 3's
+      locale-dependent format (no `ticks:`/`utc:` prefix): alive.
+    - this host, pid alive, but a comparable start time that differs: the pid was reused
+      by a different process — dead.
+    - this host, pid gone: dead.
+    - empty or unparseable (no `pid=`): not a lock this code wrote — orphan, as round 3.
     """
     if not reason:
         return False
@@ -95,8 +136,8 @@ def _worktree_owner_alive(reason: str) -> bool:
         return False
     pid = int(pid_m.group(1))
     host_m = re.search(r"\bhost=(\S+)", reason)
-    if host_m and host_m.group(1) != socket.gethostname():
-        return False  # a different machine: liveness is not ours to determine here
+    if host_m and host_m.group(1).casefold() != socket.gethostname().casefold():
+        return True  # another machine's pid: not ours to judge, so never ours to prune
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -106,8 +147,11 @@ def _worktree_owner_alive(reason: str) -> bool:
     except OSError:
         return False
     start_m = re.search(r"\bstart=(\S*)", reason)
-    recorded_start = start_m.group(1) if start_m else ""
-    if recorded_start and _process_start_time(pid) not in ("", recorded_start):
+    recorded = start_m.group(1) if start_m else ""
+    if not recorded.startswith(("ticks:", "utc:")):
+        return True  # none recorded, or round 3's TZ/locale-dependent one: can't compare
+    current = _process_start_time(pid)
+    if current and current.split(":", 1)[0] == recorded.split(":", 1)[0] and current != recorded:
         return False  # same pid, but a different process now — the owner is gone
     return True
 
@@ -415,10 +459,12 @@ def prune_orphan_task_worktrees(repo_root: Path) -> list[Path]:
     than the directory name, fixes both at once.
 
     Ownership: `create_worktree` locks every worktree it makes with this process's pid,
-    start time (best-effort) and hostname (`_lock_reason`). A worktree here that is
-    unlocked, or locked by a pid that is provably dead — or, where a start time was
-    captured, has since been reused by a different process — is treated as an orphan;
-    a live lock is left alone, including a CONCURRENT walk's own in-progress worktree.
+    start time (best-effort, TZ/locale-independent) and hostname (`_lock_reason`). A
+    worktree here that is unlocked, or locked on THIS host by a pid that is provably dead
+    — or, where a comparable start time was captured, has since been reused by a
+    different process — is treated as an orphan. Anything else is left alone: a live
+    lock, including a CONCURRENT walk's own in-progress worktree, and any lock from a
+    different host, whose liveness can't be judged from here (`_worktree_owner_alive`).
 
     Each orphan is triaged exactly like an interrupted in-flight task
     (`worktree_has_changes`, against its OWN recorded parent branch where that can be
@@ -430,6 +476,9 @@ def prune_orphan_task_worktrees(repo_root: Path) -> list[Path]:
     `.git/worktrees/`. Never raises: a leftover from a hard kill is not worth crashing a
     walk's start over.
     """
+    # git reports every worktree path fully resolved; a root reached through a symlink
+    # (macOS's /tmp → /private/tmp) would otherwise match none of them.
+    repo_root = Path(repo_root).resolve()
     live_root = repo_root / ".dk" / "telemetry" / "worktrees"
     with _ADMIN_LOCK:
         listing = _run(["git", "worktree", "list", "--porcelain"], cwd=repo_root).stdout

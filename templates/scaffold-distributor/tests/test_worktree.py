@@ -453,3 +453,114 @@ def test_prune_orphan_task_worktrees_leaves_the_main_worktree_and_other_branches
 def test_prune_orphan_task_worktrees_is_a_no_op_with_nothing_to_prune(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
     assert prune_orphan_task_worktrees(repo) == []
+
+
+# --- round 4: the liveness check must never misjudge a LIVE owner as dead (#312) -----------
+#
+# `ps -o lstart=` prints the start time in the CALLER's TZ and locale. Round 3 captured it
+# in the owner's environment and compared it in the walk's, so a live concurrent walk
+# started under a different TZ or LC_ALL read as "pid reused" — and its in-progress
+# worktree was pruned out from under it (the reviewer's `xproc.py`). These use real,
+# separately-launched owner processes, each in its own TZ/locale.
+
+_OWNER = (
+    "import sys, time\n"
+    "from pathlib import Path\n"
+    "from dkd.git.worktree import create_worktree\n"
+    "wt = create_worktree(Path(sys.argv[1]), run_id=sys.argv[2])\n"
+    "(wt.path / 'wip.py').write_text('w = 1\\n')\n"
+    "print('ready', flush=True)\n"
+    "time.sleep(60)\n"
+)
+
+
+def _spawn_owner(repo: Path, run_id: str, extra_env: dict[str, str]):
+    import os
+    import sys
+
+    proc = subprocess.Popen([sys.executable, "-c", _OWNER, str(repo), run_id],
+                            env={**os.environ, **extra_env}, stdout=subprocess.PIPE, text=True)
+    assert proc.stdout is not None
+    assert proc.stdout.readline().strip() == "ready"
+    return proc
+
+
+def test_prune_skips_live_owners_whose_tz_and_locale_differ_from_the_walk(
+    tmp_path: Path, monkeypatch
+) -> None:
+    repo = _init_repo(tmp_path)
+    owners = [
+        _spawn_owner(repo, "owner-tz", {"TZ": "America/Los_Angeles"}),
+        _spawn_owner(repo, "owner-lc", {"LC_ALL": "fr_FR.ISO8859-1", "LANG": "fr_FR.ISO8859-1",
+                                        "TZ": "Asia/Kolkata"}),
+    ]
+    try:
+        # And the walk itself runs in yet another zone and locale.
+        monkeypatch.setenv("TZ", "Pacific/Auckland")
+        monkeypatch.setenv("LC_ALL", "de_DE.ISO8859-1")
+
+        handled = prune_orphan_task_worktrees(repo)
+
+        assert handled == []
+        for rid in ("owner-tz", "owner-lc"):
+            live = repo / ".dk" / "telemetry" / "worktrees" / rid
+            assert (live / "wip.py").exists()
+            assert not (repo / ".dk" / "telemetry" / "runs" / rid).exists()
+    finally:
+        for p in owners:
+            p.kill()
+            p.wait()
+
+
+def test_process_start_time_does_not_depend_on_the_callers_tz_or_locale(monkeypatch) -> None:
+    import os
+
+    from dkd.git.worktree import _process_start_time
+
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    a = _process_start_time(os.getpid())
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    monkeypatch.setenv("LC_ALL", "fr_FR.ISO8859-1")
+    b = _process_start_time(os.getpid())
+    assert a and a == b
+
+
+def test_a_lock_from_a_different_host_counts_as_alive(tmp_path: Path) -> None:
+    """A lock naming another machine's pid can't be checked from here — the safe answer
+    is "alive", never "orphan", even when that pid happens to be dead HERE."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-foreign")
+    (wt.path / "wip.py").write_text("w = 1\n", encoding="utf-8")
+    _relock(repo, wt, pid=_dead_pid(), host="some-other-box")
+
+    handled = prune_orphan_task_worktrees(repo)
+
+    assert handled == []
+    assert (wt.path / "wip.py").exists()
+
+
+def test_the_host_comparison_is_case_insensitive(tmp_path: Path) -> None:
+    """macOS reports the same machine's name with different casing depending on where it
+    came from; a dead owner on THIS host must still read as dead."""
+    import socket
+
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-case")
+    _relock(repo, wt, pid=_dead_pid(), host=socket.gethostname().swapcase())
+
+    assert prune_orphan_task_worktrees(repo) == [wt.path]
+
+
+def test_prune_resolves_a_symlinked_repo_root(tmp_path: Path) -> None:
+    """git reports worktree paths fully resolved; a caller's root through a symlink
+    (macOS's /tmp → /private/tmp) must still find its orphans."""
+    real = tmp_path / "real"
+    real.mkdir()
+    repo = _init_repo(real)
+    alias = tmp_path / "alias"
+    alias.symlink_to(real, target_is_directory=True)
+    wt = create_worktree(repo, run_id="rid-alias")
+    _relock(repo, wt, pid=_dead_pid())
+
+    assert prune_orphan_task_worktrees(alias) == [wt.path]
+    assert not wt.path.exists()
