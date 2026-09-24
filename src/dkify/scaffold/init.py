@@ -18,6 +18,8 @@ from dkify.agents import INTEGRATIONS
 # consumed by `consent.py`, `init` and `upgrade` alike — a scaffolded block and
 # the gate's in-memory defaults can never drift (see `default_telemetry_block`).
 from dkify.config import default_store_block, default_telemetry_block
+# One list of mesh modes, declared with the schema that validates `mesh.mode`.
+from dkify.config.registry import MESH_MODES as VALID_MESH_MODES
 from dkify.jev import default_jev_block
 # Shipped mesh defaults live in `dkify.mesh` and are imported, never restated. `mesh_config()`
 # defaults every key it reads, so a config that omits them behaves identically — but the whole
@@ -30,15 +32,6 @@ console = Console()
 
 # Command template metadata: (name, description)
 
-VALID_MESH_MODES = (
-    "off",
-    "on-local",
-    "on-git",
-    "on-http",
-    "on-sqlite",
-    "on-gh-default",
-    "on-gh-custom",
-)
 VALID_DISTRIBUTOR_MODES = ("off", "on")
 
 # Scaffold files routed into .dk/ root (alongside config.yaml). These ride
@@ -704,7 +697,7 @@ def init_command(
         "--github-ci/--no-github-ci",
         help="Install .github/workflows/ci.yml (runs `make test` + a secret scan). Default: on when the build system was installed and no workflow exists.",
     ),
-    interactive: bool = typer.Option(None, "--interactive/--no-interactive", help="Prompt for mesh/distributor/jev/pack settings (defaults to auto: TTY=yes, non-TTY=no)"),
+    interactive: bool = typer.Option(None, "--interactive/--no-interactive", help="Walk the `dkify configure` steps (agents, execution, reviewer, gate preset, distributor, jev, mesh, plane, telemetry, CI) and packs (defaults to auto: TTY=yes, non-TTY=no)"),
     runtime: bool = typer.Option(
         None,
         "--runtime/--no-runtime",
@@ -798,82 +791,78 @@ def init_command(
     if interactive is None:
         interactive = sys.stdin.isatty()
 
+    # The interactive walk is `dkify configure`'s, step for step (`dkify.configure_steps`):
+    # the defaults are this command's flags and the shipped templates, and the answers
+    # become the scaffold. Keys whose files do not exist yet (gates.yaml, distributor.yaml)
+    # are applied once they are written, through the same batch `configure` writes with.
+    from dkify import configure_steps as steps
+    from dkify.config.registry import DEFAULT_EXECUTION_MODE
+    from dkify.jev import DEFAULT_JEV_ON_ERROR
+
+    execution_mode = DEFAULT_EXECUTION_MODE
+    jev_on_error = DEFAULT_JEV_ON_ERROR
+    telemetry_wanted = False
+    scaffold_changes: list[tuple[str, str]] = []
+    force_preset = False
     if interactive:
-        console.print(
-            "\n[bold]Cross-project mesh setup[/bold] "
-            "(dk-mesh — coordinates status/handoffs/decisions across DK repos)"
+        shipped = steps.template_defaults(templates_dir)
+        defaults = {
+            "ai": agents,
+            "profile": profile,
+            "branch_numbering": branch_numbering,
+            "execution.mode": execution_mode,
+            **{k: v for k, v in shipped.items() if not k.startswith("_")},
+            "distributor.mode": distributor,
+            "jev.mode": jev,
+            "jev.on_error": jev_on_error,
+            "mesh.mode": mesh_mode,
+            "mesh.tag": mesh_tag,
+            "mesh.remote": mesh_remote or None,
+            "plane.enabled": plane,
+            "plane.driver.agent": plane_agent,
+            "telemetry.enabled": False,
+            # What init does unasked: the workflow lands unless one exists already.
+            "github_ci": github_ci if github_ci is not None
+            else not (project_root / steps.CI_REL).exists(),
+            "packs": selected_packs,
+        }
+        walk = steps.Walk(
+            values=dict(defaults),
+            prompter=steps.TyperPrompter(),
+            mode="init",
+            gate_rows=shipped["_gate_rows"],
+            known_agents=tuple(INTEGRATIONS),
+            distributor_file=True,
+            mesh_default_remote=mesh_default_remote or None,
+            pack_choices=pack_choices if pack_registry else [],
         )
-        # The `on-gh-default` line used to name `data-kinetic-projects/dk-mesh-coordinator`
-        # outright — one organisation's private repo, hardcoded into the prompt every user of
-        # this tool reads. `mesh.py` already turned that remote into data (`mesh.default_remote`);
-        # a prompt that kept quoting the literal would send anyone who overrode it to the wrong
-        # repository, and would go stale the moment the shipped default moved.
-        effective_default_remote = mesh_default_remote or DEFAULT_GH_REMOTE
-        default_remote_line = (
-            f"  [dim]on-gh-default[/dim]  — clone of the configured default remote "
-            f"(shipped: {DEFAULT_GH_REMOTE})"
-            if effective_default_remote == DEFAULT_GH_REMOTE
-            else f"  [dim]on-gh-default[/dim]  — clone of the configured default remote "
-            f"({effective_default_remote}; shipped: {DEFAULT_GH_REMOTE})"
-        )
-        console.print(
-            "  [dim]off[/dim]            — disable the mesh (default; enable later)\n"
-            "  [dim]on-local[/dim]       — ~/.dk-mesh/ on this machine only\n"
-            "  [dim]on-sqlite[/dim]     — this checkout's .dk/dkify.sqlite (Tailscale-queryable)\n"
-            "  [dim]on-git[/dim]         — clone of a shared git remote (alias: on-gh-*)\n"
-            "  [dim]on-http[/dim]        — Carbon hosted mesh\n"
-            f"{default_remote_line}\n"
-            "  [dim]on-gh-custom[/dim]   — clone of a custom git remote"
-        )
-        mesh_mode = typer.prompt("mesh mode", default=mesh_mode, show_default=True).strip()
-        if mesh_mode not in VALID_MESH_MODES:
-            console.print(f"[red]Invalid mode: {mesh_mode}.[/red]")
+        answers = steps.walk(walk, steps.INIT_STEPS)
+        agents = list(answers["ai"])
+        profile = answers["profile"]
+        branch_numbering = answers["branch_numbering"]
+        execution_mode = answers["execution.mode"]
+        distributor = answers["distributor.mode"]
+        jev = answers["jev.mode"]
+        jev_on_error = answers.get("jev.on_error", jev_on_error)
+        mesh_mode = answers["mesh.mode"]
+        mesh_tag = answers.get("mesh.tag") or mesh_tag
+        mesh_remote = answers.get("mesh.remote") or mesh_remote
+        plane = answers["plane.enabled"]
+        plane_agent = answers.get("plane.driver.agent") if plane else plane_agent
+        telemetry_wanted = bool(answers["telemetry.enabled"])
+        if answers["github_ci"] != defaults["github_ci"]:
+            github_ci = answers["github_ci"]
+        selected_packs = list(answers.get("packs") or [])
+        scaffold_changes = [
+            (key, steps.as_text(key, answers[key]))
+            for key in steps.SCAFFOLD_FILE_KEYS
+            if key in answers and answers[key] != defaults.get(key)
+            and (distributor == "on" or not key.startswith("distributor."))
+        ]
+        force_preset = walk.force_preset
+        if plane and plane_agent not in agents:
+            console.print("[red]The Plane delivery agent must also be one of the agents.[/red]")
             raise typer.Exit(1)
-        if mesh_mode != "off":
-            mesh_tag = typer.prompt("mesh tag (path-prefix scope)", default=mesh_tag, show_default=True).strip()
-            if mesh_mode == "on-gh-custom" and not mesh_remote:
-                mesh_remote = typer.prompt("git remote URL").strip()
-
-        console.print(
-            "\n[bold]Multi-model distributor[/bold] "
-            "(dkd — routes tasks to NVIDIA/OpenAI/OpenRouter, gates with lint+type+test+review)"
-        )
-        console.print(
-            "  [dim]on[/dim]   — vendor .dk/distributor/ runtime + config (recommended)\n"
-            "  [dim]off[/dim]  — skip; enable later with `dkify upgrade --distributor`"
-        )
-        distributor = typer.prompt("distributor mode", default=distributor, show_default=True).strip()
-        if distributor not in VALID_DISTRIBUTOR_MODES:
-            console.print(f"[red]Invalid distributor mode: {distributor}.[/red]")
-            raise typer.Exit(1)
-
-        console.print(
-            "\n[bold]Jev semantic gate[/bold] "
-            "(TypeSafe Jev via OpenRouter — the last gate; a negative filter, never an approver)"
-        )
-        console.print(
-            "  [dim]off[/dim]      — no API call; the gate exits 0 at once\n"
-            "  [dim]shadow[/dim]   — log verdicts only, never block (default)\n"
-            "  [dim]enforce[/dim]  — block a task Jev confidently fails"
-        )
-        jev = typer.prompt("jev mode", default=jev, show_default=True).strip()
-        if jev not in JEV_MODES:
-            console.print(f"[red]Invalid jev mode: {jev}.[/red]")
-            raise typer.Exit(1)
-
-        if pack_registry and not selected_packs:
-            from dkify.scaffold.prompts import PromptAborted, select_many
-
-            try:
-                selected_packs = select_many(pack_choices)
-            except PromptAborted:
-                # Deliberately not fatal. `init` has already resolved everything else; throwing
-                # away a scaffold because pack selection could not be read would be a strange
-                # thing to do to someone piping input, and packs retrofit cleanly afterwards.
-                console.print(
-                    "[dim]No packs selected — add them later with [cyan]dkify pack add[/cyan].[/dim]"
-                )
-                selected_packs = []
 
     if mesh_mode == "on-gh-custom" and not mesh_remote:
         console.print("[red]--mesh-remote URL is required for on-gh-custom[/red]")
@@ -997,7 +986,10 @@ def init_command(
         "plane": default_plane_block(enabled=plane, agent=plane_agent, model=plane_model),
         # Written in full, defaults included, so every Jev option is visible in the file
         # people edit. `upgrade` backfills the same keys (`dkify.jev.ensure_jev_block`).
-        "jev": default_jev_block(jev),
+        # Written at its schema default, like every block below, so the option is visible
+        # in the file people edit. `upgrade` backfills it on older projects.
+        "execution": {"mode": execution_mode},
+        "jev": {**default_jev_block(jev), "on_error": jev_on_error},
         "telemetry": default_telemetry_block(),
         "store": default_store_block(),
     }
@@ -1098,6 +1090,20 @@ def init_command(
             lifecycle_src = scaffold_src / "plane-lifecycle-template.yaml"
             if lifecycle_src.is_file():
                 shutil.copy2(lifecycle_src, dk_dir / "templates" / "plane-lifecycle-template.yaml")
+
+    # The walk's answers for gates.yaml and distributor.yaml, now that both exist. The
+    # same batch `dkify configure` writes with, so a value one accepts the other does.
+    if scaffold_changes:
+        from dkify.config import batch
+
+        try:
+            batch.apply(project_root, scaffold_changes, force=force_preset)
+        except batch.BatchError as exc:
+            console.print(
+                f"[yellow]Could not apply {exc.key}: {exc.cause}[/yellow]\n"
+                "  [dim]The scaffold keeps the shipped value; change it with `dkify configure`.[/dim]",
+                soft_wrap=True,
+            )
 
     # Brand asset — Dkify avatar/logo, agent-agnostic copy at .dk/dk-blk.png
     asset_src = templates_dir / "assets" / "dk-blk.png"
@@ -1288,15 +1294,14 @@ def init_command(
     # for it to run: a workflow that lands and immediately fails because `make test` does not
     # exist is worse than no workflow. Never overwrites an existing one — someone else's CI is
     # not ours to replace.
-    ci_src = templates_dir / "scaffold" / "github-ci.yml"
-    ci_dst = project_root / ".github" / "workflows" / "ci.yml"
+    ci_dst = project_root / steps.CI_REL
     want_ci = github_ci
     if want_ci is None:
         want_ci = (project_root / ".dk" / "make" / "common.mk").exists() and not ci_dst.exists()
-    if want_ci and ci_src.exists() and not ci_dst.exists():
-        ci_dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ci_src, ci_dst)
-        files_created.append(str(ci_dst.relative_to(project_root)))
+    if want_ci:
+        installed_ci = steps.install_github_ci(project_root, templates_dir)
+        if installed_ci:
+            files_created.append(installed_ci)
 
     # Step 6a: record what we just wrote, so the project is born with a manifest.
     #
@@ -1347,6 +1352,7 @@ def init_command(
     table.add_row("Branch Numbering", branch_numbering)
     table.add_row("Mesh", mesh_mode)
     table.add_row("Distributor", distributor)
+    table.add_row("Execution", execution_mode)
     table.add_row("Jev", jev)
     table.add_row("Plane", "on" if plane else "off (dormant)")
     table.add_row("Packs", ", ".join(selected_packs) if selected_packs else "(none)")
@@ -1370,6 +1376,12 @@ def init_command(
         )
         for slug in needs_services:
             console.print(f"  [cyan]dkify services provision {name} {slug}[/cyan]")
+
+    if telemetry_wanted:
+        console.print(
+            "\n[dim]Telemetry stays off until you consent, with the payload in front of you:[/dim]"
+            "\n  [cyan]dkify telemetry enable[/cyan]  [dim](after your first run)[/dim]"
+        )
 
     if distributor_on:
         console.print(

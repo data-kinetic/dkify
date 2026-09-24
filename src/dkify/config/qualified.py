@@ -190,14 +190,15 @@ def current_preset(root: Path) -> str:
     return _current(_gates_rows(root))
 
 
-def set_preset(root: Path, preset: str, *, force: bool) -> tuple[str, str, str] | None:
-    """Swap the preset gates in gates.yaml. Returns `(rel, previous, new)`, or `None` when
-    the file already holds `preset` and nothing was written.
+def stage_preset(root: Path, raw: dict, preset: str, *, force: bool) -> tuple[str, list, list] | None:
+    """Check a swap to `preset` against gates.yaml's `raw`. Writes nothing.
 
-    Refuses without `force` when the swap would remove or rewrite a gate.
+    Returns `(previous, rows with the new preset inserted, final rows)`, or `None` when the
+    file already holds `preset`. Refuses without `force` when the swap would remove or
+    rewrite a gate, and checks the result through the schema `load_gates` uses.
     """
-    from dkify.config.yaml_write import render_yaml
     from dkify.pipeline.gate_presets import PRESET_NAMES, plan, removals
+    from dkify.pipeline.gate_presets import current_preset as _current
 
     entry = gates_entry()
     if preset not in PRESET_NAMES:
@@ -206,9 +207,8 @@ def set_preset(root: Path, preset: str, *, force: bool) -> tuple[str, str, str] 
             f"{preset!r} is not one of {', '.join(PRESET_NAMES)}",
             suggestion=_closest(preset, PRESET_NAMES),
         )
-    raw = read_raw(entry, root)
     rows = raw.get("gates") if isinstance(raw.get("gates"), list) else []
-    previous = current_preset(root)
+    previous = _current(rows)
     if previous == preset:
         return None
     dropped = removals(rows, preset)
@@ -222,14 +222,38 @@ def set_preset(root: Path, preset: str, *, force: bool) -> tuple[str, str, str] 
     with_new, final = plan(rows, preset)
     # Through the same schema load_gates uses, before anything is written.
     entry.schema.coerce({**raw, "gates": final}, Where(entry.rel, ""), Context(project_root=root))
-    # Two renders, one write: insert the new rows, then delete the old ones, so the writer
-    # sees pure inserts and deletes (`gate_presets.plan` says why), and the file on disk
-    # only ever holds the finished result.
+    return previous, with_new, final
+
+
+def write_preset(entry: ConfigFile, root: Path, raw: dict, with_new: list, final: list) -> None:
+    """Write a staged preset swap (and whatever else `raw` holds).
+
+    Two renders, one write: insert the new rows, then delete the old ones, so the writer
+    sees pure inserts and deletes (`gate_presets.plan` says why), and the file on disk
+    only ever holds the finished result.
+    """
+    from dkify.config.yaml_write import render_yaml
+
     path = entry.path(root)
     original = path.read_text() if path.is_file() else None
     halfway = render_yaml({**raw, "gates": with_new}, original)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render_yaml({**raw, "gates": final}, halfway), encoding="utf-8")
+
+
+def set_preset(root: Path, preset: str, *, force: bool) -> tuple[str, str, str] | None:
+    """Swap the preset gates in gates.yaml. Returns `(rel, previous, new)`, or `None` when
+    the file already holds `preset` and nothing was written.
+
+    Refuses without `force` when the swap would remove or rewrite a gate.
+    """
+    entry = gates_entry()
+    raw = read_raw(entry, root)
+    staged = stage_preset(root, raw, preset, force=force)
+    if staged is None:
+        return None
+    previous, with_new, final = staged
+    write_preset(entry, root, raw, with_new, final)
     return entry.rel, previous, preset
 
 
@@ -313,6 +337,16 @@ def _pattern(r: Route, verb: str = "set") -> tuple[str, str | None]:
         f"{', '.join('distributor.' + k for k in DISTRIBUTOR_KEYS)}; "
         f"edit the distributor.yaml for anything else"
     )
+
+
+def pattern_of(r: Route, verb: str = "set") -> tuple[str, str | None]:
+    """(the DISTRIBUTOR_KEYS pattern `r` matches, the `<kind>` it names); refuses others."""
+    return _pattern(r, verb)
+
+
+def require_file(entry: ConfigFile, root: Path) -> Path:
+    """distributor.yaml's path, or a `ConfigError` saying how to get one."""
+    return _require_file(entry, root)
 
 
 def _require_file(entry: ConfigFile, root: Path) -> Path:
@@ -420,14 +454,14 @@ def dkd_verdict(raw: dict, root: Path) -> tuple[str | None, tuple[str, ...]]:
     return None, tuple(getattr(config, "load_warnings", ()) or ())
 
 
-def set_distributor(r: Route, parsed: Any, root: Path) -> tuple[str, Any, Any]:
-    """Validate and write one distributor.yaml key. Returns `(rel, previous, new)`."""
-    entry = distributor_entry(root)
-    _pattern(r)  # refuse an unsupported key before anything else
-    _require_file(entry, root)
-    raw = read_raw(entry, root)
-    value = _check_distributor_value(r, parsed, raw, root, entry.rel)
+def stage_distributor(r: Route, parsed: Any, raw: dict, root: Path) -> tuple[Any, Any]:
+    """Check one distributor.yaml key and apply it to `raw`. Returns `(previous, new)`.
 
+    Key by key only: dkd's loader over the whole edited file (`dkd_verdict`) is the
+    caller's, once every key of a batch is in.
+    """
+    entry = distributor_entry(root)
+    value = _check_distributor_value(r, parsed, raw, root, entry.rel)
     parts = r.key.split(".")
     cursor = raw
     for part in parts[:-1]:
@@ -436,7 +470,16 @@ def set_distributor(r: Route, parsed: Any, root: Path) -> tuple[str, Any, Any]:
         cursor = cursor[part]
     previous = cursor.get(parts[-1])
     cursor[parts[-1]] = value
+    return previous, value
 
+
+def set_distributor(r: Route, parsed: Any, root: Path) -> tuple[str, Any, Any]:
+    """Validate and write one distributor.yaml key. Returns `(rel, previous, new)`."""
+    entry = distributor_entry(root)
+    _pattern(r)  # refuse an unsupported key before anything else
+    _require_file(entry, root)
+    raw = read_raw(entry, root)
+    previous, value = stage_distributor(r, parsed, raw, root)
     error, _warnings = dkd_verdict(raw, root)
     if error is not None:
         raise ConfigError(f"{entry.rel}: {r.key}: dkd would refuse this file: {error}")

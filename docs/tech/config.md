@@ -159,6 +159,77 @@ names the gates it would replace and writes nothing.
 Every one of these writes counts as a user edit, like a hand edit, so `dkify
 upgrade` keeps the file and reports `kept your …`.
 
+## `dkify configure`
+
+One command for every option a project has, across `config.yaml`, `gates.yaml`,
+distributor.yaml and the CI workflow:
+
+```bash
+dkify configure --list [--json]                 # every option, where it comes from, how to change it
+dkify configure                                 # a re-runnable walk, current values as defaults
+dkify configure --non-interactive k=v [k=v …]   # several keys at once, all or nothing
+```
+
+**`--list`** prints one row per option: the current value, the file and line it
+comes from, the allowed values, and the exact command that changes it. It
+resolves every key the way `config get` does (`config.load().explain()` for
+config.yaml, `config/qualified.py` for the file-qualified keys), so the two can't
+disagree. The rows are the inventory the DK-OS-v3 brief lists: `ai`, `profile`,
+`branch_numbering`, `packs`, `mesh.mode`, `distributor.mode`, `plane.enabled`,
+`telemetry.enabled`, `execution.mode`; `github_ci` (whether
+`.github/workflows/ci.yml` exists); `gates.reviewer.enabled`,
+`gates.reviewer.agent`, `gates.preset`; `distributor.routing.mode`, the budget,
+`max_parallel`, one row per task kind's route and per implementer kind's escalation
+chain; and the four `jev.*` keys. `--json` emits the same rows as
+`{"options": [{key, group, value, file, line, source, allowed, change}]}`.
+
+**The walk** asks about these groups, in order: agents and profile, execution
+mode, reviewer, gate preset, distributor (mode, routing, budget, parallel), Jev,
+mesh, Plane, telemetry, GitHub CI. Each prompt's default is the current value. It
+writes only answers that differ, so accepting every default leaves every file
+byte-identical. A gate-preset change that would remove or rewrite a gate asks
+first, and a yes is the interactive `--force`.
+
+Some options are not a key flip. Turning the distributor or Plane on vendors a
+runtime, and telemetry needs typed consent with the payload on screen. For these
+the walk writes nothing and names the command that does the work instead:
+`dkify upgrade --distributor on|off`, `dkify upgrade --plane on --plane-agent <agent>`,
+`dkify telemetry enable|disable`. The walk installs a missing CI workflow the way
+`init` does. It never deletes an existing one. A change to `ai` or `profile` is
+written, and the walk tells you to run `dkify upgrade` to render the commands.
+
+**`--non-interactive`** takes the keys `config set` takes. Every key is validated
+against one in-memory copy of each file before anything is written. If one key is
+refused, the command names it, prints `config set`'s message for it, and writes
+nothing. `--force` allows a destructive `gates.preset`.
+
+**One write path.** `config set`, `configure --non-interactive` and the walk all
+stage through `config/batch.py`. It validates each key, and then the whole file:
+the schema for config.yaml and gates.yaml, and dkd's loader for distributor.yaml.
+It writes each file once, through the comment-preserving writer. A key that
+already holds the value writes nothing.
+
+**`init --interactive` runs the same steps.** `dkify.configure_steps` holds the
+step functions. `init` runs them with its flags and the shipped templates as
+defaults, and then a pack picker. It applies the `gates.yaml` and
+`distributor.yaml` answers through the same batch once the files are written, so
+init and configure can't drift apart. Without a terminal, init doesn't prompt,
+and the flags behave as before.
+
+### Explicit defaults, and `upgrade`
+
+`init` writes an `execution:` block (`mode: headless`, its schema default) and the
+full `jev:` block, so every option is visible in the file. `upgrade` backfills
+both on older projects, and only adds keys that are missing: `mode: interactive` or
+`jev.mode: enforce` stays as the project set it. `upgrade` writes config.yaml
+through the comment-preserving writer, so a backfill keeps the file's comments
+and key order (#321). Before, it rewrote the file with a plain `yaml.dump`.
+
+`mesh.mode` is validated against the modes dkify actually writes (`off`,
+`on-local`, `on-git`, `on-http`, `on-sqlite`, and the `on-gh-default`/`on-gh-custom`
+aliases). The schema used to list `on-fs` and `on`, so a project on any real
+mesh failed `config validate`, and `config get`/`set` on config.yaml failed with it.
+
 ## What the build enforces
 
 - **One reader per file** — `tests/test_no_adhoc_config_reads.py`. A registered

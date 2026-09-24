@@ -43,6 +43,7 @@ from dkify.context_cli import context_app  # noqa: E402
 from dkify.graph_cli import graph_app  # noqa: E402
 from dkify.profile import profile_app  # noqa: E402
 from dkify.config_cli import config_app  # noqa: E402
+from dkify.configure_cli import configure_command  # noqa: E402
 from dkify.doctor import doctor_command  # noqa: E402
 from dkify.namespace_cli import namespace_app  # noqa: E402
 from dkify.mcp import mcp_app  # noqa: E402
@@ -77,6 +78,7 @@ app.add_typer(namespace_app, name="namespace")
 app.add_typer(graph_app, name="graph")
 app.add_typer(profile_app, name="profile")
 app.add_typer(config_app, name="config")
+app.command(name="configure")(configure_command)
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(mesh_app, name="mesh")
 app.add_typer(distributor_app, name="distributor")

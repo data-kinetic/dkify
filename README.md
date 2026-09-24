@@ -49,6 +49,14 @@ which runs your project's build backend. The build is capped at 15 minutes and n
 `bash .dk/scripts/bash/setup-runtime.sh`. Set `DK_SKIP_PROJECT_INSTALL=1` to skip installing
 the project itself.
 
+Every option `init` sets, and the ones it doesn't (reviewer, gate preset, routing,
+Jev), can be listed and changed later:
+
+```bash
+dkify configure --list            # every option: value, file:line, allowed, how to change it
+dkify configure                   # walk through them; Enter keeps the current value
+```
+
 Then, in your agent of choice:
 
 ```
