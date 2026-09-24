@@ -209,6 +209,7 @@ def test_distributor_keys_without_a_distributor_yaml_say_how_to_get_one(project_
         ("distributor.policy.auto_commit", "false", "config set supports"),
         ("gates.reviewer.enabled", "maybe", "true or false"),
         ("gates.nope", "1", "config set supports"),
+        ("distributor.routes.by_task_kind.plan", "flash", "not a task kind"),
     ],
 )
 def test_a_bad_value_is_refused_and_nothing_is_written(project, key, value, needle):
@@ -285,10 +286,11 @@ def test_a_preset_keeps_jev_last_and_the_users_own_gates(project):
     assert _gate_names(project) == ["lint-docs", "jev"]
     assert _invoke("get", "gates.preset").output.strip() == "none"
 
-    # Nothing to remove, so no --force needed.
+    # Nothing to remove, so no --force needed. With no preset rows to replace, the new
+    # ones go just ahead of `jev`.
     result = _invoke("set", "gates.preset", "go")
     assert result.exit_code == 0, result.output
-    assert _gate_names(project) == ["vet", "gotest", "lint-docs", "jev"]
+    assert _gate_names(project) == ["lint-docs", "vet", "gotest", "jev"]
 
 
 def test_a_preset_change_keeps_the_reviewer_block_and_its_comments(project):
@@ -360,3 +362,178 @@ def test_a_set_file_is_kept_by_upgrade(project):
     assert result.exit_code == 0, result.output
     assert "kept your .dk/gates.yaml" in " ".join(result.output.split())
     assert gates.read_bytes() == after_set
+
+
+# ---------- fix round 1: presets edit in place ----------
+
+USER_GATES = """\
+# header
+gates:
+  # my own gate
+  - name: pre
+    command: make pre
+  - name: ruff
+    command: "bash .dk/scripts/bash/gate-changed.sh ruff check"
+    must_exit: 0
+    timeout_s: 60
+  - name: mypy
+    command: "bash .dk/scripts/bash/gate-changed.sh mypy --strict"
+    must_exit: 0
+    timeout_s: 120
+  # Unscoped on purpose: about pytest only.
+  - name: pytest
+    command: '"${DK_VENV:-.dk/.venv}/bin/pytest" -x -q'
+    must_exit: 0
+    timeout_s: 180
+    min_tests: 1
+    max_skips: 0  # raise explicitly
+    forbid_output: ["no tests ran", "collected 0 items"]
+  # jev comes last
+  - name: jev
+    command: "python3 .dk/scripts/typesafe/jev_gate.py"
+    must_exit: 0
+    timeout_s: 90
+  # after jev, on purpose
+  - name: post
+    command: make post
+"""
+
+
+@pytest.mark.parametrize("user_file", [False, True])
+def test_setting_the_current_preset_writes_nothing(project, user_file):
+    gates = project / ".dk" / "gates.yaml"
+    if user_file:
+        gates.write_text(USER_GATES)
+    before = gates.read_bytes()
+    result = _invoke("set", "gates.preset", "python")
+    assert result.exit_code == 0, result.output
+    assert "already" in result.output
+    assert gates.read_bytes() == before
+
+
+def test_a_swap_on_the_scaffold_file_replaces_the_rows_where_they_sit(project):
+    gates = project / ".dk" / "gates.yaml"
+    before = gates.read_text()
+    result = _invoke("set", "gates.preset", "go", "--force")
+    assert result.exit_code == 0, result.output
+    after = gates.read_text()
+    assert _gate_names(project) == ["vet", "gotest", "jev"]
+    # The python-only comment went with the python rows.
+    assert "Unscoped on purpose" not in after
+    # Everything from the TS stubs down — Jev header, jev row, reviewer block — is untouched.
+    tail = before[before.index("\n  # --- TypeScript"):]
+    assert after.endswith(tail)
+    assert after.startswith(before[:before.index("  - name: ruff")])
+    assert _invoke("validate", ".dk/gates.yaml").exit_code == 0
+
+
+def test_a_swap_keeps_user_gates_where_they_are_with_their_comments(project):
+    gates = project / ".dk" / "gates.yaml"
+    gates.write_text(USER_GATES)
+    result = _invoke("set", "gates.preset", "ts", "--force")
+    assert result.exit_code == 0, result.output
+    after = gates.read_text()
+    assert _gate_names(project) == ["pre", "eslint", "tsc", "vitest", "jev", "post"]
+    assert "  # my own gate\n  - name: pre\n    command: make pre\n" in after
+    assert after.endswith(USER_GATES[USER_GATES.index("  # jev comes last"):])
+    assert "Unscoped on purpose" not in after
+    assert after.startswith("# header\ngates:\n")
+
+
+def test_a_swap_into_no_preset_rows_lands_ahead_of_jev_not_after_a_trailing_gate(project):
+    gates = project / ".dk" / "gates.yaml"
+    gates.write_text(USER_GATES)
+    assert _invoke("set", "gates.preset", "none", "--force").exit_code == 0
+    assert _gate_names(project) == ["pre", "jev", "post"]
+    assert _invoke("set", "gates.preset", "go").exit_code == 0
+    assert _gate_names(project) == ["pre", "vet", "gotest", "jev", "post"]
+
+
+def test_a_swap_still_needs_force_for_a_customised_row(project):
+    gates = project / ".dk" / "gates.yaml"
+    before = gates.read_bytes()
+    result = _invoke("set", "gates.preset", "go")
+    assert result.exit_code == 1
+    flat = " ".join(result.output.split())
+    assert "--force" in flat
+    assert "are not kept" not in flat
+    assert gates.read_bytes() == before
+
+
+# ---------- fix round 1: get refuses what set refuses ----------
+
+@pytest.mark.parametrize(
+    "key, needle",
+    [
+        ("distributor.routes.by_task_kind.plan", "not a task kind"),
+        ("distributor.escalation_chain.bogus", "not an implementer kind"),
+        ("distributor.policy.auto_commit", "config get supports"),
+        ("gates.nope", "config get supports"),
+    ],
+)
+def test_get_refuses_an_unknown_kind_or_key(project, key, needle):
+    result = _invoke("get", key)
+    assert result.exit_code == 1
+    assert needle in " ".join(result.output.split())
+
+
+def test_explain_names_its_own_verb(project):
+    result = _invoke("explain", "distributor.policy.auto_commit")
+    assert result.exit_code == 1
+    assert "config explain supports" in " ".join(result.output.split())
+
+
+# ---------- fix round 1: an old or broken vendored dkd ----------
+
+def _vendored(root: Path, name: str) -> Path:
+    return root / ".dk" / "distributor" / "src" / "dkd" / name
+
+
+def _strip_to_pre_278(root: Path) -> None:
+    """The vendored dkd before #278: no IMPLEMENTER_KINDS, no load_warnings."""
+    tasks = _vendored(root, "tasks.py")
+    text = tasks.read_text()
+    text = "\n".join(l for l in text.splitlines() if not l.startswith("IMPLEMENTER_KINDS"))
+    tasks.write_text(text + "\n")
+    config = _vendored(root, "config.py")
+    config.write_text("\n".join(
+        l for l in config.read_text().splitlines()
+        if "load_warnings: tuple" not in l and "load_warnings=tuple(" not in l
+    ) + "\n")
+
+
+def test_an_old_vendored_dkd_does_not_crash_validate_or_the_distributor_keys(project):
+    _strip_to_pre_278(project)
+    result = _invoke("validate")
+    assert result.exit_code == 0, result.output
+    assert "ok    .dk/distributor.yaml" in result.output
+    result = _invoke("set", "distributor.escalation_chain.code", "[sonnet, opus]")
+    assert result.exit_code == 0, result.output
+    result = _invoke("explain", "distributor.escalation_chain.code")
+    assert result.exit_code == 0, result.output
+    assert "refactor" in result.output
+    result = _invoke("set", "distributor.escalation_chain.review", "[flash]")
+    assert result.exit_code == 1
+    assert "not an implementer kind" in " ".join(result.output.split())
+
+
+def test_a_broken_vendored_dkd_falls_back_to_the_packaged_copy_and_says_so(project):
+    config = _vendored(project, "config.py")
+    config.write_text(config.read_text() + "\ndef (:\n")
+    result = _invoke("validate")
+    assert result.exit_code == 0, result.output
+    assert "Traceback" not in result.output
+    assert "ok    .dk/distributor.yaml" in result.output
+    assert "packaged" in result.output
+    assert _invoke("get", "distributor.policy.max_parallel").exit_code == 0
+
+
+def test_when_no_dkd_loads_at_all_validate_reports_a_fail_row(project, monkeypatch, tmp_path_factory):
+    config = _vendored(project, "config.py")
+    config.write_text(config.read_text() + "\ndef (:\n")
+    empty = tmp_path_factory.mktemp("no-templates")
+    monkeypatch.setenv("DK_TEMPLATES_DIR", str(empty))
+    result = _invoke("validate")
+    assert result.exit_code == 1
+    assert result.exception is None or isinstance(result.exception, SystemExit), result.exception
+    assert "FAIL  .dk/distributor.yaml" in result.output

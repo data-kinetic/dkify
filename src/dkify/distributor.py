@@ -825,8 +825,12 @@ def _import_dkd(src: Path, names: tuple[str, ...]) -> SimpleNamespace:
             for name in [n for n in sys.modules if n == "dkd" or n.startswith("dkd.")]:
                 del sys.modules[name]
 
-    if str(src) not in sys.path:
-        sys.path.insert(0, str(src))
+    # FRONT of sys.path, even if it is already further back: after a failed import from a
+    # vendored tree, that tree's path is still on sys.path, and a fallback that merely
+    # appended would import the broken copy again.
+    while str(src) in sys.path:
+        sys.path.remove(str(src))
+    sys.path.insert(0, str(src))
     from importlib import import_module
 
     return SimpleNamespace(**{name: import_module(_DKD_MODULES[name]) for name in names})
@@ -840,18 +844,31 @@ def dkd_config_modules(project_root: Path) -> SimpleNamespace:
     `distributor.yaml`; `dkify config set/validate` call it rather than restate it. The
     vendored copy wins because it is the one that will read the file at run time; the packaged
     one covers a project whose vendored tree is missing, so validation never silently skips.
+
+    A vendored tree that fails to import FOR ANY REASON (a SyntaxError, a half-copied
+    package, a module an older dkd never had) falls back to the packaged copy, and the
+    returned namespace carries a one-line `note` saying so. Whatever the packaged import
+    raises propagates; the caller turns it into a reported failure.
     """
     names = ("config", "registry", "tasks")
     vendored = (project_root / VENDORED_SRC_REL).resolve()
+    note = None
     if (vendored / "dkd" / "config.py").is_file():
         try:
             return _import_dkd(vendored, names)
-        except ImportError:
-            pass
+        except Exception as exc:  # noqa: BLE001 — any broken vendored tree falls back
+            for name in [n for n in sys.modules if n == "dkd" or n.startswith("dkd.")]:
+                del sys.modules[name]
+            note = (
+                f"the vendored dkd in {VENDORED_SRC_REL} does not import "
+                f"({type(exc).__name__}: {exc}); checked with the packaged copy dkify ships instead"
+            )
     from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
 
     packaged = (_find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src").resolve()
-    return _import_dkd(packaged, names)
+    modules = _import_dkd(packaged, names)
+    modules.note = note
+    return modules
 
 
 def _resolve_tasks_file(

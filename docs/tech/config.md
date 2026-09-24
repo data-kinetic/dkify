@@ -149,9 +149,12 @@ is `python`, `ts` or `go` when the file holds exactly that preset's gates, `none
 when it holds none of them, and `custom` otherwise. Setting it replaces the
 preset-owned gates (`ruff`, `mypy`, `pytest`, `eslint`, `tsc`, `vitest`, `vet`,
 `gotest`) with the chosen preset's rows. These rows are the scaffold's own stubs, and
-a test pins them to the template. The `jev` gate is kept last, and gates the
-project added itself are kept. A change that would remove or rewrite a gate needs
-`--force`; without it, `set` names the gates it would replace and writes nothing.
+a test pins them to the template. The new rows go where the first old preset row
+was, or just ahead of `jev` when there was none. The `jev` gate and the project's
+own gates keep their places and comments, and comments that belong to the removed
+rows go with them. Setting the preset the file already holds writes nothing. A
+change that would remove or rewrite a gate needs `--force`; without it, `set`
+names the gates it would replace and writes nothing.
 
 Every one of these writes counts as a user edit, like a hand edit, so `dkify
 upgrade` keeps the file and reports `kept your …`.

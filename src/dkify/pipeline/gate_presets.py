@@ -7,10 +7,11 @@ commented stubs. `dkify config get gates.preset` reads which set the file curren
 file instead would give it a second authority that goes stale the first time someone edits
 a gate by hand — the list of gates is the fact, the preset is a reading of it.
 
-WHAT A SWAP TOUCHES. Only rows whose name belongs to some preset. The `jev` gate is kept and
-stays LAST (`dkify.jev`), and any gate the project added itself is kept in its order. A swap
+WHAT A SWAP TOUCHES. Only rows whose name belongs to some preset. The `jev` gate is kept where
+it is (LAST, `dkify.jev`), and any gate the project added itself keeps its place. A swap
 that would remove a gate is destructive, so `config set` refuses it without `--force` and
-names what would go (`removals`).
+names what would go (`removals`). Setting the preset the file already holds writes nothing.
+The new rows take the place of the old ones rather than moving to the top (`plan`).
 
 `tests/test_config_file_qualified.py` pins these rows against the template's own text, so
 the stubs a new project reads and the rows a preset writes cannot drift apart.
@@ -76,14 +77,37 @@ def current_preset(gates: list[Any]) -> str:
     return "custom"
 
 
-def apply_preset(gates: list[Any], preset: str) -> list[Any]:
-    """`gates` with its preset rows replaced by `preset`'s: preset first, then the project's
-    own gates in their order, then `jev`."""
+def plan(gates: list[Any], preset: str) -> tuple[list[Any], list[Any]]:
+    """The swap to `preset`, as two lists: `gates` with the new rows INSERTED, and then the
+    final list with the old preset rows removed.
+
+    IN PLACE, NOT REBUILT. The new rows go where the first old preset row was, or just
+    ahead of `jev` when there is none, or at the end when there is no `jev` either. Every
+    other row keeps its position, so run order does not change underneath the project
+    and a gate after `jev` stays after it.
+
+    Two lists rather than one because the writer diffs lists item by item. Inserting and
+    then deleting keeps the diff to pure inserts and deletes; going straight to the final
+    list would let it pair `ruff` with `vet` and rewrite one into the other, which is how
+    a comment about pytest ended up next to `gotest`.
+    """
     if preset not in PRESETS:
         raise KeyError(preset)
-    own = [row for row in gates if not _is_preset_row(row) and not _is_jev(row)]
-    jev = [row for row in gates if _is_jev(row)]
-    return [dict(row) for row in PRESETS[preset]] + own + jev
+    old_rows = [i for i, row in enumerate(gates) if _is_preset_row(row)]
+    if old_rows:
+        at = old_rows[0]
+    else:
+        at = next((i for i, row in enumerate(gates) if _is_jev(row)), len(gates))
+    new_rows = [dict(row) for row in PRESETS[preset]]
+    with_new = list(gates[:at]) + new_rows + list(gates[at:])
+    fresh = {id(row) for row in new_rows}
+    final = [row for row in with_new if id(row) in fresh or not _is_preset_row(row)]
+    return with_new, final
+
+
+def apply_preset(gates: list[Any], preset: str) -> list[Any]:
+    """`gates` with its preset rows swapped for `preset`'s, in place (see `plan`)."""
+    return plan(gates, preset)[1]
 
 
 def removals(gates: list[Any], preset: str) -> list[str]:

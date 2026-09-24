@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
+import sys
 import typing
 from dataclasses import dataclass
 from pathlib import Path
@@ -139,13 +140,13 @@ def gates_supported() -> list[str]:
     return [f"gates.reviewer.{name}" for name in _reviewer_fields()] + ["gates.preset"]
 
 
-def check_gates_key(r: Route) -> None:
+def check_gates_key(r: Route, verb: str = "set") -> None:
     """Refuse a gates.yaml key `config` does not reach; the typed `set` does the rest."""
     head, _, leaf = r.key.partition(".")
     if r.key == "preset" or (head == "reviewer" and leaf in _reviewer_fields()):
         return
     raise UnsupportedKey(
-        f"{r.qualified}: config set supports {', '.join(gates_supported())}; "
+        f"{r.qualified}: config {verb} supports {', '.join(gates_supported())}; "
         f"edit {gates_entry().rel} for anything else"
     )
 
@@ -189,12 +190,14 @@ def current_preset(root: Path) -> str:
     return _current(_gates_rows(root))
 
 
-def set_preset(root: Path, preset: str, *, force: bool) -> tuple[str, str, str]:
-    """Swap the preset gates in gates.yaml. Returns `(rel, previous, new)`.
+def set_preset(root: Path, preset: str, *, force: bool) -> tuple[str, str, str] | None:
+    """Swap the preset gates in gates.yaml. Returns `(rel, previous, new)`, or `None` when
+    the file already holds `preset` and nothing was written.
 
     Refuses without `force` when the swap would remove or rewrite a gate.
     """
-    from dkify.pipeline.gate_presets import PRESET_NAMES, apply_preset, removals
+    from dkify.config.yaml_write import render_yaml
+    from dkify.pipeline.gate_presets import PRESET_NAMES, plan, removals
 
     entry = gates_entry()
     if preset not in PRESET_NAMES:
@@ -206,37 +209,97 @@ def set_preset(root: Path, preset: str, *, force: bool) -> tuple[str, str, str]:
     raw = read_raw(entry, root)
     rows = raw.get("gates") if isinstance(raw.get("gates"), list) else []
     previous = current_preset(root)
+    if previous == preset:
+        return None
     dropped = removals(rows, preset)
     if dropped and not force:
         raise UnsupportedKey(
-            f"gates.preset {preset}: would replace {', '.join(dropped)} in {entry.rel}; "
-            "comments inside its `gates:` list are not kept either. "
-            "Re-run with --force to do it (the `jev` gate and your own gates are kept)."
+            f"gates.preset {preset}: would replace {', '.join(dropped)} in {entry.rel}, "
+            "and the comments that belong to them. "
+            "Re-run with --force to do it (the `jev` gate and your own gates keep their "
+            "places and comments)."
         )
-    raw["gates"] = apply_preset(rows, preset)
+    with_new, final = plan(rows, preset)
     # Through the same schema load_gates uses, before anything is written.
-    entry.schema.coerce(raw, Where(entry.rel, ""), Context(project_root=root))
-    write_raw(entry, root, raw)
+    entry.schema.coerce({**raw, "gates": final}, Where(entry.rel, ""), Context(project_root=root))
+    # Two renders, one write: insert the new rows, then delete the old ones, so the writer
+    # sees pure inserts and deletes (`gate_presets.plan` says why), and the file on disk
+    # only ever holds the finished result.
+    path = entry.path(root)
+    original = path.read_text() if path.is_file() else None
+    halfway = render_yaml({**raw, "gates": with_new}, original)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render_yaml({**raw, "gates": final}, halfway), encoding="utf-8")
     return entry.rel, previous, preset
 
 
 # ---------- distributor.yaml ----------
 
 
+#: Fallback notes already printed, so one command says it once, not once per lookup.
+_NOTED: set[str] = set()
+
+
 def _dkd(root: Path):
+    """dkd's config/registry/tasks modules; a `ConfigError` when no copy loads at all."""
     from dkify.distributor import dkd_config_modules
 
-    return dkd_config_modules(root)
+    try:
+        modules = dkd_config_modules(root)
+    except Exception as exc:  # any failure is reported, never a traceback
+        raise ConfigError(
+            f"could not load dkd to check the distributor config ({type(exc).__name__}: {exc})"
+        ) from exc
+    note = getattr(modules, "note", None)
+    if note and note not in _NOTED:
+        _NOTED.add(note)
+        sys.stderr.write(f"dkify: {note}\n")
+    return modules
+
+
+def _packaged_tasks():
+    """The `dkd.tasks` dkify ships, loaded under a private name so it can sit beside an
+    older vendored `dkd.tasks` in `sys.modules`. It imports only the standard library."""
+    import importlib.util
+
+    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
+
+    path = _find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src" / "dkd" / "tasks.py"
+    name = "_dkify_packaged_dkd_tasks"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    # Registered before it runs: its dataclasses look their module up in sys.modules.
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[name]
+        raise
+    return module
 
 
 def task_kinds(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """(every task kind, the implementer kinds), from dkd itself."""
+    """(every task kind, the implementer kinds), from dkd itself.
+
+    A vendored dkd from before #278 has no `IMPLEMENTER_KINDS`; the packaged copy's
+    vocabulary stands in for whatever the vendored one does not declare.
+    """
     tasks = _dkd(root).tasks
-    every = tuple(typing.get_args(tasks.TaskKind))
-    return every, tuple(k for k in every if k in tasks.IMPLEMENTER_KINDS)
+    every = tuple(typing.get_args(getattr(tasks, "TaskKind", None)))
+    implementer = getattr(tasks, "IMPLEMENTER_KINDS", None)
+    if not every or implementer is None:
+        try:
+            packaged = _packaged_tasks()
+        except Exception as exc:  # reported, never a traceback
+            raise ConfigError(f"could not read dkd's task kinds ({type(exc).__name__}: {exc})") from exc
+        every = every or tuple(typing.get_args(packaged.TaskKind))
+        implementer = implementer if implementer is not None else packaged.IMPLEMENTER_KINDS
+    return every, tuple(k for k in every if k in implementer)
 
 
-def _pattern(r: Route) -> tuple[str, str | None]:
+def _pattern(r: Route, verb: str = "set") -> tuple[str, str | None]:
     """(the DISTRIBUTOR_KEYS pattern `r` matches, the `<kind>` it names)."""
     parts = r.key.split(".")
     if r.key in DISTRIBUTOR_KEYS:
@@ -246,7 +309,7 @@ def _pattern(r: Route) -> tuple[str, str | None]:
     if len(parts) == 2 and parts[0] == "escalation_chain":
         return "escalation_chain.<kind>", parts[1]
     raise UnsupportedKey(
-        f"{r.qualified}: config set supports "
+        f"{r.qualified}: config {verb} supports "
         f"{', '.join('distributor.' + k for k in DISTRIBUTOR_KEYS)}; "
         f"edit the distributor.yaml for anything else"
     )
@@ -303,6 +366,26 @@ def _check_alias(alias: Any, roster: list[str], where: Where) -> str:
     return alias
 
 
+def _check_kind(pattern: str, kind: str | None, root: Path, where: Where) -> None:
+    """Refuse a `<kind>` dkd does not know: any task kind for a route, an implementer
+    kind for a chain."""
+    if kind is None:
+        return
+    every, implementer = task_kinds(root)
+    if pattern == "routes.by_task_kind.<kind>":
+        if kind not in every:
+            raise FieldError(where, f"{kind!r} is not a task kind; kinds: {', '.join(every)}",
+                             suggestion=_closest(str(kind), every))
+        return
+    if kind not in implementer:
+        hint = " (`review` is the reviewer's route, not a chain)" if kind in every else ""
+        raise FieldError(
+            where,
+            f"{kind!r} is not an implementer kind{hint}; kinds: {', '.join(implementer)}",
+            suggestion=_closest(str(kind), implementer),
+        )
+
+
 def _check_distributor_value(r: Route, parsed: Any, raw: dict, root: Path, rel: str) -> Any:
     pattern, kind = _pattern(r)
     where = Where(rel, r.key)
@@ -311,21 +394,10 @@ def _check_distributor_value(r: Route, parsed: Any, raw: dict, root: Path, rel: 
     if spec is not None:
         return spec.coerce(parsed, where, ctx)
 
-    every, implementer = task_kinds(root)
+    _check_kind(pattern, kind, root, where)
     roster = _roster(raw)
     if pattern == "routes.by_task_kind.<kind>":
-        if kind not in every:
-            raise FieldError(where, f"{kind!r} is not a task kind; kinds: {', '.join(every)}",
-                             suggestion=_closest(str(kind), every))
         return _check_alias(parsed, roster, where)
-
-    if kind not in implementer:
-        hint = " (`review` is the reviewer's route, not a chain)" if kind in every else ""
-        raise FieldError(
-            where,
-            f"{kind!r} is not an implementer kind{hint}; kinds: {', '.join(implementer)}",
-            suggestion=_closest(str(kind), implementer),
-        )
     chain = [a.strip() for a in parsed.split(",")] if isinstance(parsed, str) else parsed
     if not isinstance(chain, list) or not chain:
         raise FieldError(where, "expected a non-empty list of aliases, e.g. [sonnet, opus]")
@@ -334,14 +406,18 @@ def _check_distributor_value(r: Route, parsed: Any, raw: dict, root: Path, rel: 
 
 def dkd_verdict(raw: dict, root: Path) -> tuple[str | None, tuple[str, ...]]:
     """(the error dkd's own loader raises for `raw`, or None; its load warnings)."""
-    dkd = _dkd(root)
+    try:
+        dkd = _dkd(root)
+    except ConfigError as exc:
+        return str(exc), ()
     try:
         config = dkd.config.DistributorConfig.from_dict(raw)
     except dkd.registry.RegistryError as exc:
         return str(exc), ()
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+    except Exception as exc:  # noqa: BLE001 — a loader crash is a FAIL row, not a traceback
         return f"{type(exc).__name__}: {exc}", ()
-    return None, tuple(config.load_warnings)
+    # `load_warnings` arrived with #278; an older vendored dkd has none to give.
+    return None, tuple(getattr(config, "load_warnings", ()) or ())
 
 
 def set_distributor(r: Route, parsed: Any, root: Path) -> tuple[str, Any, Any]:
@@ -387,11 +463,11 @@ def _source(path: Path, text: str, key: str) -> str | None:
     return f"{path}:{line}" if line else None
 
 
-def lookup(r: Route, root: Path) -> Lookup:
+def lookup(r: Route, root: Path, verb: str = "get") -> Lookup:
     """The value a file-qualified key resolves to, where it came from, what it may be."""
     ctx = Context(project_root=root)
     if r.target == "gates":
-        check_gates_key(r)
+        check_gates_key(r, verb)
         entry = gates_entry()
         path = entry.path(root)
         text = path.read_text() if path.is_file() else ""
@@ -410,8 +486,9 @@ def lookup(r: Route, root: Path) -> Lookup:
         return Lookup(r, entry.rel, value, "packaged default", "default", gates_allowed(r, ctx))
 
     entry = distributor_entry(root)
-    pattern, _ = _pattern(r)
+    pattern, kind = _pattern(r, verb)
     path = _require_file(entry, root)
+    _check_kind(pattern, kind, root, Where(entry.rel, r.key))
     text = path.read_text()
     raw = read_raw(entry, root)
     allowed = distributor_allowed(r, root)

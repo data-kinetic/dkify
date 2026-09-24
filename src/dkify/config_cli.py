@@ -117,7 +117,7 @@ def get_command(
     """Print one resolved value, and nothing else."""
     qualified_route = _qualified(key, file)
     if qualified_route is not None:
-        _print_value(_lookup(qualified_route).value)
+        _print_value(_lookup(qualified_route, "get").value)
         return
     _resolve_entry(file)
     _refuse_secret(file, "get")
@@ -151,9 +151,9 @@ def _fail(exc: ConfigError, code: int = 1):
     raise typer.Exit(code) from None
 
 
-def _lookup(route):
+def _lookup(route, verb: str):
     try:
-        return qualified.lookup(route, _root())
+        return qualified.lookup(route, _root(), verb)
     except ConfigError as exc:
         _fail(exc)
 
@@ -166,7 +166,7 @@ def explain_command(
     """Show a value with the layer, scope, file and line that produced it (FR-005)."""
     qualified_route = _qualified(key, file)
     if qualified_route is not None:
-        found = _lookup(qualified_route)
+        found = _lookup(qualified_route, "explain")
         console.print(f"value    [bold]{found.value!r}[/bold]")
         console.print(f"from     {found.source}", overflow="ignore", crop=False)
         console.print(f"layer    {found.layer}")
@@ -316,7 +316,14 @@ def _set_qualified(route, value: str, root: Path, *, force: bool) -> None:
         if route.target == "gates":
             qualified.check_gates_key(route)
             if route.key == "preset":
-                rel, previous, new = qualified.set_preset(root, value.strip(), force=force)
+                done = qualified.set_preset(root, value.strip(), force=force)
+                if done is None:
+                    console.print(
+                        f"[dim]{qualified.gates_entry().rel} already holds the "
+                        f"{value.strip()} preset; nothing written.[/dim]"
+                    )
+                    return
+                rel, previous, new = done
                 console.print(f"[green]{rel}[/green]  {route.qualified}: {previous!r} -> {new!r}")
                 return
             _set_typed(qualified.gates_entry(), route.key, value, root, label=route.qualified)
