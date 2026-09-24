@@ -54,6 +54,9 @@ else
     for dir in "$SPECS_DIR"/*/; do
       if [[ -d "$dir" ]]; then
         NUM=$(basename "$dir" | grep -oE '^[0-9]+' || echo "0")
+        # 10#: bash reads a leading zero as octal, and inside `if` "value too great for
+        # base" on 008/009 is just false — the next feature was silently numbered 001.
+        NUM=$((10#$NUM))
         if [[ "$NUM" -gt "$LAST_NUM" ]]; then
           LAST_NUM="$NUM"
         fi
