@@ -216,6 +216,7 @@ class AgentIntegration(ABC):
         if command_name == "dk-auto":
             body = body.replace("dkify auto run ", f"dkify auto run --agent {self.key} ")
             body = body.replace("dkify auto resume ", f"dkify auto resume --agent {self.key} ")
+            body = body.replace("dkify auto next ", f"dkify auto next --agent {self.key} ")
         if command_name == "dk-implement":
             body = body.replace("dkify implement run ", f"dkify implement run --agent {self.key} ")
             # The interactive verbs spawn nothing, but `--agent` is still what the ledger

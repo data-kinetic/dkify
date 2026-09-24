@@ -11,8 +11,10 @@ from rich.table import Table
 from dkify.ledger import Ledger
 from dkify.agents.runtime import UnsupportedInvocation
 from dkify.agents.models import UnknownAlias
+from dkify.config import execution_mode
 from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
 from dkify.pipeline.auto import adopt_feature, reconcile_phase
+from dkify.pipeline.auto_interactive import AutoInteractiveError
 
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
 console = Console()
@@ -44,6 +46,16 @@ def _render(outcomes) -> None:
             console.print(f"{o.phase.command}: {o.detail}", markup=False)
 
 
+def _refuse_headless_in_interactive(verb: str) -> None:
+    console.print("[yellow]execution.mode is `interactive`.[/yellow] "
+                  f"`auto {verb}` spawns an agent per phase, which is the slow path here "
+                  "and, for Cursor, a CLI that does not share the IDE login.")
+    console.print("  Interactive loop:  [bold]dkify auto next[/bold] -> do the phase -> "
+                  "[bold]dkify auto verify[/bold]")
+    console.print("  Force this anyway:  [bold]--headless[/bold]")
+    raise typer.Exit(2)
+
+
 @auto_app.command("run")
 def cmd_run(
     brief: str = typer.Argument("", help="A brief file or a description. Passed to /dk-specify."),
@@ -52,9 +64,13 @@ def cmd_run(
     budget: float = typer.Option(None, "--budget", help="USD ceiling for the whole run."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show the phases and spend nothing."),
     execution_profile: str = typer.Option(None, "--execution-profile", help="Hosted Carbon profile UUID; local auto does not select hosted runners."),
+    force_headless: bool = typer.Option(False, "--headless",
+        help="Spawn an agent per phase even when execution.mode is interactive."),
 ) -> None:
     """specify → clarify → plan → tasks → graph → analyze, each a real invocation."""
     root = _root()
+    if not dry_run and execution_mode(root) == "interactive" and not force_headless:
+        _refuse_headless_in_interactive("run")
     if execution_profile:
         console.print("[red]--execution-profile is for hosted Carbon dispatch; local auto remains explicit.[/red]")
         raise typer.Exit(1)
@@ -95,6 +111,8 @@ def cmd_resume(
     agent: str = typer.Option(..., "--agent", help="Agent adapter to launch (required)."),
     model: str = typer.Option(None, "--model", "-m"),
     budget: float = typer.Option(None, "--budget"),
+    force_headless: bool = typer.Option(False, "--headless",
+        help="Spawn an agent per phase even when execution.mode is interactive."),
 ) -> None:
     """Continue a pipeline from the first phase that has no successful record.
 
@@ -103,6 +121,8 @@ def cmd_resume(
     had produced four phases of artifacts and no record of having done so.
     """
     root = _root()
+    if execution_mode(root) == "interactive" and not force_headless:
+        _refuse_headless_in_interactive("resume")
     try:
         _rid, outcomes = run_pipeline(
             root, agent=agent, brief=brief, model=model, answer=answer, budget_usd=budget, resume_run_id=run_id,
@@ -227,6 +247,103 @@ def cmd_adopt(
         )
     if result:
         console.print(f"  Next:  dkify auto resume {run_id} --agent <agent>", markup=False)
+
+
+@auto_app.command("next")
+def cmd_next(
+    brief: str = typer.Argument("", help="A brief file or a description. Required to start a new pipeline."),
+    agent: str = typer.Option(None, "--agent", help="The agent doing the work. Defaults to the project's only configured agent."),
+    parent: str = typer.Option(None, "--run", help="Continue this pipeline run. Default: the open one."),
+    model: str = typer.Option(None, "--model", "-m"),
+) -> None:
+    """Open the next pipeline phase for INTERACTIVE execution.
+
+    `auto run` strings phases together headlessly. Interactive cannot do that in one
+    process — the caller IS the agent. The loop is: next, do the named /dk-* command
+    from its canonical body, verify, repeat.
+    """
+    from dkify.implement_cli import _interactive_agent
+    from dkify.pipeline.auto_interactive import begin_phase, open_phase_runs
+
+    root = _root()
+    agent = _interactive_agent(root, agent)
+    already = open_phase_runs(root)
+    if already:
+        rec = already[0]
+        console.print(f"[yellow]{rec.get('command')} is already open[/yellow] "
+                      f"(run [cyan]{rec.get('run_id')}[/cyan]).")
+        console.print("  Finish it: [bold]dkify auto verify[/bold]")
+        raise typer.Exit(1)
+    try:
+        opened = begin_phase(root, agent=agent, brief=brief, parent_run_id=parent, model=model)
+    except AutoInteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]opened[/green] {opened.command}  run [cyan]{opened.run_id}[/cyan]")
+    console.print(f"  pipeline [cyan]{opened.parent_run_id}[/cyan]")
+    if opened.arguments:
+        console.print(f"  arguments: {opened.arguments}", markup=False)
+    console.print(
+        f"\n  In this session, execute {opened.slash} from `.dk/commands/{opened.command}.md`.\n"
+        f"  Then: [bold]dkify auto verify[/bold]"
+    )
+
+
+@auto_app.command("verify")
+def cmd_verify(
+    run: str = typer.Option(None, "--run", help="Phase run id. Omit to resolve the one open phase."),
+    feature: str = typer.Option(None, "--feature", "-f"),
+    note: str = typer.Option(None, "--note", help="One line: what this phase established. Required for analyze if analysis.md is absent."),
+) -> None:
+    """Record the phase the caller just ran, from its artifact. Does not spawn an agent."""
+    from dkify.pipeline.auto_interactive import verify_phase
+
+    root = _root()
+    try:
+        result = verify_phase(root, run, feature=feature, note=note)
+    except AutoInteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]{result['outcome']}[/green] {result['command']}  run [cyan]{result['run_id']}[/cyan]")
+    if result.get("feature"):
+        console.print(f"  feature {result['feature']}")
+    if result.get("artifact"):
+        console.print(f"  artifact {result['artifact']}")
+    if result["outcome"] == "blocked":
+        raise typer.Exit(1)
+    if result.get("next_command"):
+        console.print(f"\n  Next: [bold]dkify auto next[/bold]  ({result['next_command']})")
+    else:
+        console.print("\n  Next:  /dk-stage init   or   /dk-implement")
+
+
+@auto_app.command("abandon")
+def cmd_abandon(
+    run: str = typer.Option(None, "--run", help="Phase run id. Omit to abandon the one open phase."),
+    reason: str = typer.Option(None, "--reason"),
+) -> None:
+    """Close an open interactive phase without verifying it. Leaves the working tree alone."""
+    from dkify.pipeline.auto_interactive import abandon_phase, open_phase_runs
+
+    root = _root()
+    if not run:
+        candidates = open_phase_runs(root)
+        if not candidates:
+            console.print("[dim]No open interactive phase.[/dim]")
+            return
+        if len(candidates) > 1:
+            console.print("[red]more than one open phase; name it with --run:[/red]")
+            for rec in candidates:
+                console.print(f"  {rec.get('command')}  {rec.get('run_id')}")
+            raise typer.Exit(1)
+        run = candidates[0]["run_id"]
+    try:
+        state = abandon_phase(root, run, reason=reason)
+    except AutoInteractiveError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[yellow]abandoned[/yellow] {state.get('command')}  ({run})")
+    console.print("  The working tree was not touched — inspect or discard it yourself.")
 
 
 @auto_app.command("show")

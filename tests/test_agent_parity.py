@@ -204,3 +204,14 @@ def test_each_agents_dk_implement_names_itself_on_the_interactive_verbs(agent, t
     for other in AGENTS:
         if other != agent:
             assert f"--agent {other} " not in body, f"{agent}'s body names {other}"
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_each_agents_dk_auto_names_itself_on_the_interactive_verb(agent, tmp_path, monkeypatch):
+    """Same #233 hole as implement: interactive auto next must record the calling agent."""
+    _init(tmp_path, monkeypatch, agent)
+    integration = INTEGRATIONS[agent]()
+    body = integration.command_path(tmp_path, "dk-auto").read_text()
+
+    assert f"dkify auto next --agent {agent}" in body, agent
+    assert f"dkify auto run --agent {agent}" in body, agent

@@ -39,6 +39,21 @@ that shape, none of them fixable by editing the prompt:
    `--budget <usd>` only when the user asked for them.
    `--dry-run` prints the phase list and spends nothing.
 
+   If `dkify config get execution.mode` is `interactive`, `auto run` refuses
+   (the same way `implement run` does). Use the in-session loop instead:
+
+   ```bash
+   dkify auto next "<the brief from ## User Input>"
+   # execute the named /dk-* command from `.dk/commands/<command>.md` in THIS session
+   dkify auto verify
+   ```
+
+   `next` allocates the pipeline run and names the phase. You run that phase's
+   canonical body — including `create-new-feature.sh` when the phase is
+   `/dk-specify`. `verify` records the artifact. Repeat until the table is done.
+   `--headless` forces the spawned-agent path, which for Cursor requires
+   `cursor-agent login` or `CURSOR_API_KEY`.
+
 2. **Read the phase table.** Each row is a real run with a ledger id. Report it as given;
    do not restate outcomes in your own words.
 

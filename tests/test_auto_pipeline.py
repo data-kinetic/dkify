@@ -1434,3 +1434,83 @@ def test_a_fix_loop_does_not_leave_the_graph_stale(project):
     dirty = subprocess.run(["git", "status", "--porcelain", ".dk/graph"], cwd=project,
                            capture_output=True, text=True).stdout.strip()
     assert not dirty, f"the rebuilt graph is committed with the pipeline artifacts: {dirty}"
+
+
+def _set_interactive(project):
+    cfg = project / ".dk" / "config.yaml"
+    body = yaml.safe_load(cfg.read_text()) or {}
+    body["execution"] = {"mode": "interactive"}
+    cfg.write_text(yaml.safe_dump(body))
+
+
+def test_auto_run_refuses_the_slow_path_in_interactive_mode(project):
+    """Cursor-in-the-IDE is the calling session. Spawning cursor-agent does not share
+    that login, and is the same wrong verb implement already refused."""
+    _set_interactive(project)
+    result = runner.invoke(app, ["auto", "run", "brief.md", "--agent", "claude"],
+                           terminal_width=160)
+    assert result.exit_code == 2
+    assert "dkify auto next" in result.stdout
+    dry = runner.invoke(app, ["auto", "run", "brief.md", "--agent", "claude", "--dry-run"],
+                        terminal_width=160)
+    assert dry.exit_code == 0
+    assert "dkify auto next" not in dry.stdout
+
+
+def test_auto_next_then_verify_records_specify_from_the_calling_session(project):
+    _set_interactive(project)
+    opened = runner.invoke(app, ["auto", "next", "phase-1-mcp-reads.md", "--agent", "claude"],
+                           terminal_width=160)
+    assert opened.exit_code == 0, opened.stdout
+    assert "dk-specify" in opened.stdout
+    assert "dkify auto verify" in opened.stdout
+
+    twice = runner.invoke(app, ["auto", "next", "--agent", "claude"], terminal_width=160)
+    assert twice.exit_code == 1
+    assert "already open" in twice.stdout
+
+    bare = runner.invoke(app, ["auto", "verify"], terminal_width=160)
+    assert bare.exit_code == 1
+    assert "create-new-feature.sh stub" in bare.stdout or "feature directory" in bare.stdout
+
+    feature = project / ".dk" / "specs" / "001-mcp-reads"
+    feature.mkdir(parents=True)
+    (feature / "spec.md").write_text("# MCP reads\n\nTwo principals see the same revision.\n")
+    verified = runner.invoke(app, ["auto", "verify"], terminal_width=160)
+    assert verified.exit_code == 0, verified.stdout
+    assert "dk-specify" in verified.stdout
+    assert "001-mcp-reads" in verified.stdout
+    assert "dk-clarify" in verified.stdout
+
+
+def test_auto_verify_graph_reads_dk_graph_not_the_feature_dir(project):
+    from dkify.pipeline.auto_interactive import begin_phase, verify_phase
+
+    _set_interactive(project)
+    first = begin_phase(project, agent="claude", brief="brief.md")
+    feature = project / ".dk" / "specs" / "001-x"
+    feature.mkdir(parents=True)
+    (feature / "spec.md").write_text("# Spec\n\nReal specification text.\n")
+    verify_phase(project, first.run_id)
+
+    for command, name, text in (
+        ("dk-clarify", "spec.md", "# Spec\n\n## Clarifications\n\nSession 2026-09-23: none.\n"),
+        ("dk-plan", "plan.md", "# Plan\n\nBuild the reads.\n"),
+        ("dk-tasks", "tasks.md", "- [ ] T001 Stand the server — `src/server.py`\n"),
+    ):
+        opened = begin_phase(project, agent="claude")
+        assert opened.command == command
+        (feature / name).write_text(text)
+        verify_phase(project, opened.run_id)
+
+    opened = begin_phase(project, agent="claude")
+    assert opened.command == "dk-graph"
+    (feature / "graph.json").write_text("{}\n")
+    with pytest.raises(Exception, match=r"\.dk/graph/graph.json"):
+        verify_phase(project, opened.run_id)
+    graph = project / ".dk" / "graph"
+    graph.mkdir(parents=True)
+    (graph / "graph.json").write_text("{}\n")
+    result = verify_phase(project, opened.run_id)
+    assert result["outcome"] == "done"
+    assert result["artifact"] == ".dk/graph/graph.json"

@@ -15,6 +15,19 @@ dkify auto adopt <run_id> --feature .dk/specs/<dir> --reason '<why>'   # keep a 
 dkify auto show                     # the declared pipeline
 ```
 
+When `execution.mode` is `interactive`, `auto run` and `auto resume` refuse the same
+way `implement run` does. The caller already holds a session; spawning `cursor-agent`
+does not share the IDE login. The loop is:
+
+```bash
+dkify auto next --agent cursor brief.md   # opens the next phase; does not spawn
+# execute /dk-specify (or whichever phase next named) from .dk/commands/ in this session
+dkify auto verify                         # records the artifact
+```
+
+`--headless` forces the spawned-agent path. Cursor needs `cursor-agent login` or
+`CURSOR_API_KEY` for that path.
+
 ## Why it is shaped this way
 
 `/dk-auto` used to be a **12KB prompt with copies of `/dk-specify`, `/dk-clarify`,
