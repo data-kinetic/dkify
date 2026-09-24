@@ -28,7 +28,7 @@ For accepted stable installation, set `DKIFY_MANIFEST=/path/to/accepted.json`
 and run the reviewed `install.sh`. Installation verifies immutable artifacts;
 it never falls back to moving GitHub main. A pilot is not a certified stable release.
 See [installation](docs/user-guide/install.md), [connected/local worker modes](docs/user-guide/local-worker.md),
-and [2.2 release evidence](docs/releases-2.2.md).
+and [2.2 release evidence](docs/releases-2.2.md). [2.6 release notes](docs/releases-2.6.md): the last 2.x release.
 
 ## Quickstart
 
