@@ -48,6 +48,10 @@ dk = "dkify.compat:main"
 # connection-resolution path is unimportable and its tests skip rather than run.
 dev = [
     "pytest>=8.0",
+    # Parallelises `pytest tests/ -q` across workers (`-n auto`) to cut CI wall time.
+    # A handful of tests that can't be made worker-safe cheaply are marked `serial`
+    # and run in a second, single-process pass — see the `serial` marker below.
+    "pytest-xdist>=3.5",
     "SQLAlchemy>=2.0",
     # Only tests/test_schemas.py needs this, to validate real records against the
     # exported JSON Schemas. dkify.schemas itself builds plain dicts and imports
@@ -96,4 +100,5 @@ include = [
 testpaths = ["tests"]
 markers = [
     "live: needs Docker + DK_LIVE_SERVICES=1 (real shared Postgres); skipped by default",
+    "serial: not safe under pytest-xdist (shared global state, fixed resource); run single-process",
 ]
