@@ -130,6 +130,7 @@ def tasks(project_root: Path, feature: str | None = None,
           pending_only: bool = False) -> dict[str, Any]:
     """The task list as data: id, status, story, dependencies, files."""
     from dkify.graph.build import parse_tasks
+    from dkify.graph.fingerprint import HELD
 
     name, ctx = _resolve(project_root, feature)
     if not name:
@@ -144,6 +145,7 @@ def tasks(project_root: Path, feature: str | None = None,
     for node in nodes:
         if node.type != "task":
             continue
+        status = node.attrs.get("status")
         by_id[node.id] = {
             "id": node.id.split("/")[-1],
             "label": node.label,
@@ -152,6 +154,11 @@ def tasks(project_root: Path, feature: str | None = None,
             "phase": node.attrs.get("phase"),
             "model": node.attrs.get("model"),
             "parallel": bool(node.attrs.get("parallel")),
+            # A deferred/blocked row is visible as such (DK-OS item 18/A), so an MCP agent
+            # can tell it apart from open work rather than dispatching it or re-deriving
+            # `status in HELD` from the row text itself.
+            "status": status,
+            "held": status in HELD,
             "needs": [],
             "writes": [],
         }

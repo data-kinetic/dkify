@@ -258,6 +258,25 @@ def test_tasks_are_returned_as_data(tmp_path, monkeypatch):
     assert [t["id"] for t in tools.tasks(tmp_path, pending_only=True)["tasks"]] == ["T002"]
 
 
+def test_a_held_row_is_visible_to_an_mcp_agent_as_deferred_not_open(tmp_path, monkeypatch):
+    """An agent asking `tasks` must be able to tell a deferred/blocked row from open work
+    without re-parsing the row itself (controller ruling A)."""
+    _project(tmp_path, monkeypatch)
+    _feature(
+        tmp_path, "001-x",
+        tasks=(
+            "- [ ] ⏸ T001 (deferred — operator-sign-off) A — `src/a.ts`\n"
+            "- [ ] T002 [needs:T001] B — `src/b.ts`\n"
+        ),
+    )
+    out = tools.tasks(tmp_path)
+    by_id = {t["id"]: t for t in out["tasks"]}
+    assert by_id["T001"]["status"] == "deferred"
+    assert by_id["T001"]["held"] is True
+    assert by_id["T002"]["status"] is None
+    assert by_id["T002"]["held"] is False
+
+
 def test_the_graph_refuses_to_answer_from_a_stale_build(tmp_path, monkeypatch):
     """Every planner used to re-derive its own dependency model from prose, badly and
     differently. A graph that answered from inputs that have since changed would be the
