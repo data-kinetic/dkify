@@ -47,6 +47,9 @@ def config() -> DistributorConfig:
         "the graph is stale (.dk/specs/x/tasks.md) — run `dkify graph build` first",
         "the dependency graph has a cycle; `dkify graph cycles` names it",
         "invalid dependency graph: T001 needs T999, which is not in x",
+        # Escaped, not interpreted: markup in the message prints verbatim (F3 f).
+        "the graph is stale ([bold]x[/bold]/tasks.md) — run `dkify graph build` first",
+        "unbalanced [/red] closing tag",
     ],
 )
 def test_walk_feature_reports_a_graph_error_cleanly(
@@ -76,4 +79,38 @@ def test_walk_feature_reports_a_graph_error_cleanly(
     assert exc_info.value.exit_code == 1
     out = capsys.readouterr().out
     assert "Traceback" not in out
-    assert message in out
+    assert message in " ".join(out.split()), "printed literally, not read as markup"
+
+
+def test_walk_feature_on_an_undecodable_tasks_md_reports_a_stale_graph(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: DistributorConfig,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """F3(b): a tasks.md that is no longer UTF-8 reads as stale through the real
+    `plan_waves`, so the walk takes its RuntimeError path instead of a traceback."""
+    from dkify.graph import build_graph, save_graph
+
+    tasks = tmp_path / ".dk" / "specs" / "x" / "tasks.md"
+    tasks.parent.mkdir(parents=True)
+    tasks.write_text("- [ ] T001 do a thing — `src/a.py`\n", encoding="utf-8")
+    save_graph(tmp_path, build_graph(tmp_path))
+    tasks.write_bytes(b"- [ ] T001 do a thing \xff\xfe \n")
+
+    with pytest.raises(typer.Exit) as exc_info:
+        cli._walk_feature(
+            repo_root=tmp_path,
+            config=config,
+            feature="x",
+            tasks=[_task("T001")],
+            parallel=1,
+            allow_self_review=False,
+            no_commit=False,
+            dry_run=True,
+        )
+
+    assert exc_info.value.exit_code == 1
+    out = capsys.readouterr().out
+    assert "Traceback" not in out
+    assert "stale" in out

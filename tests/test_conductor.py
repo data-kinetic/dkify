@@ -112,3 +112,18 @@ def test_auto_strategy_keeps_swarm_after_a_tick(tmp_path, monkeypatch):
     notices = []
     run_conductor(tmp_path, feature="001-x", agent="codex", on_notice=notices.append)
     assert calls and notices == []
+
+
+def test_the_cli_prints_a_fallback_reason_containing_markup_literally(tmp_path, monkeypatch):
+    """F3(f). The notice is escaped: a reason that looks like Rich markup prints verbatim
+    rather than being eaten (or raising a MarkupError on an unbalanced tag)."""
+    _feature(tmp_path, "- [ ] T001 a — `src/a.py`\n")
+    monkeypatch.setattr("dkify.pipeline.conductor.implement_feature", _implemented)
+
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError("graph says [bold]x[/bold] and [/red]")
+
+    monkeypatch.setattr("dkify.pipeline.conductor.plan_waves", _raise)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["conductor", "run", "--feature", "001-x", "--agent", "codex"])
+    assert "graph says [bold]x[/bold] and [/red]" in result.output, result.output

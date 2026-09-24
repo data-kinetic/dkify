@@ -64,3 +64,18 @@ def _dkd_row(line: str):
 @pytest.mark.parametrize("line", CASES)
 def test_dkd_and_dkify_agree_on_task_id_done_held_and_rest(line):
     assert _dkd_row(line) == _dkify_row(line)
+
+
+@pytest.mark.parametrize("line", [
+    "- [ ] ⏸ T005 (deferred — hw) Held",
+    "- [ ] ⏸️ T005 Held with a variation selector",
+    "- [ ] ⛔ T005 Blocked",
+    "- [x] ⏸ T005 Ticked, so not held",
+    "- [ ] ⏳ T005 In progress, not held",
+])
+def test_dkd_and_dkify_refuse_an_explicit_held_task_in_the_same_words(line):
+    """M1 is duplicated (dkd cannot import dkify); the refusal must read the same."""
+    from dkify.graph.fingerprint import refusal_for
+
+    task = dkd_tasks.parse_tasks_md(line + "\n", feature="x")[0]
+    assert dkd_tasks.held_refusal(task) == refusal_for(parse_rows(line), "T005")

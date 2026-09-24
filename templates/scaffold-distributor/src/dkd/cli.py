@@ -429,6 +429,12 @@ def cmd_run(
         console.print(f"[red]error:[/red] task {task_id!r} not found in {tasks_path}.")
         raise typer.Exit(2)
     task = matches[0]
+    from dkd.tasks import held_refusal
+    refusal = held_refusal(task)
+    if refusal:
+        # `/dk-stage` parked it on purpose; an explicit id is not a reason to overrule that.
+        console.print(f"[red]error:[/red] {_escape_markup(refusal)}")
+        raise typer.Exit(2)
 
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(

@@ -25,6 +25,8 @@ _TASK_RE = re.compile(
 #: Both are HELD: parsed, never scheduled. Mirrors `dkify.graph.fingerprint` — duplicated
 #: because the vendored tree must run without dkify installed.
 _HELD_GLYPHS = frozenset({"⏸", "⛔"})
+#: What a held row's glyph means, for the refusal `dkd run <held task>` prints.
+_HELD_STATUS = {"⏸": "deferred", "⛔": "blocked"}
 _DEFERRAL_NOTE_RE = re.compile(r"^(?P<id>T\d+)\b\s*\(deferred\b[^)\n]*\)")
 _ID_RE = re.compile(r"^(?P<id>T\d+)\b")
 _PARALLEL_RE = re.compile(r"\[P\]")
@@ -75,6 +77,8 @@ class Task:
     model_recommendation: str | None = None
     kind_source: KindSource = "fallback"
     held: bool = False
+    #: `deferred` (⏸) or `blocked` (⛔) when `held`, else None.
+    hold: str | None = None
 
 
 class TasksParseError(ValueError):
@@ -251,6 +255,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 done=done,
                 kind_source=kind_source,
                 held=glyph in _HELD_GLYPHS and not done,
+                hold=_HELD_STATUS.get(glyph or "") if not done else None,
             )
         )
     return tasks
@@ -281,6 +286,18 @@ def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
                 for t in tasks]
     except (OSError, ValueError, AttributeError):
         return tasks
+
+
+def held_refusal(task: Task) -> str | None:
+    """Why an explicit `dkd run <task>` must not dispatch a held row, or None.
+
+    Mirrors `dkify.graph.fingerprint.refusal_for`'s wording for the row itself.
+    """
+    if not task.held:
+        return None
+    glyph = {"deferred": "⏸", "blocked": "⛔"}.get(task.hold or "", "")
+    undo = "un-defer it first" if task.hold == "deferred" else "unblock it first"
+    return f"{task.task_id} is {task.hold} ({glyph}) — {undo}"
 
 
 @dataclass
