@@ -361,3 +361,54 @@ def test_worktree_telemetry_is_written_under_the_main_root(tmp_path, monkeypatch
         assert transcript.read_text().strip(), f"{transcript.name} is a 0-line stub"
         assert (runs / f"{attempt.run_id}.json").is_file()
     assert not (wt.path / ".dk/telemetry/runs").exists()
+
+
+def test_a_rejected_parallel_task_is_preserved_as_a_valid_recoverable_worktree(
+        tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from dkd.agent.loop import LoopResult
+    from dkd.agent.scheduler import Wave
+    from dkd.budget import Budget
+    from dkd.cli import _run_wave_parallel
+    from dkd.telemetry.schema import TokenUsage
+    from dkify.implement_cli import implement_app
+    from dkify.ledger import Ledger
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    cfg = replace(cfg, escalation_chain={})
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+
+    def loop(**kwargs):
+        root = kwargs["tool_ctx"].repo_root
+        (root / "tests").mkdir(exist_ok=True)
+        (root / "tests/test_packaging.py").write_text("def test_wheel(): ...\n")
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", lambda *a, **k: _verdict(False, [BLOCKER]))
+    (res,) = _run_wave_parallel(
+        Wave(phase_label="P", tasks=(task,), parallel=True), repo_root=tmp_path, config=cfg,
+        feature=FEATURE, runs_dir=tmp_path / ".dk/telemetry/runs",
+        principles=tmp_path / ".dk/memory/principles.md", allow_self_review=False,
+        no_commit=False, budget=Budget(None, {}))
+    assert res.outcome == "reviewer_rejected"
+
+    record = Ledger(tmp_path).load(res.run_id)
+    assert record is not None, "the worktree task's ledger record must reach the main root"
+    preserved = Path(record["worktree"])
+    branch = record["result"]["recovery"]["branch"]
+    assert preserved.is_dir()
+    assert subprocess.run(["git", "-C", str(preserved), "status"],
+                          capture_output=True).returncode == 0
+    log = _git(preserved, "log", "-1", "--format=%an <%ae>%n%s", branch)
+    assert log.startswith("Dkify by Data Kinetic <dkify@datakinetic.com>")
+    assert "tests/test_packaging.py" in _git(preserved, "show", "--name-only", "--format=", branch)
+
+    monkeypatch.chdir(tmp_path)
+    out = CliRunner().invoke(implement_app, ["recover", res.run_id, "--adopt-file",
+                                             "T001:tests/test_packaging.py"])
+    assert out.exit_code == 0, out.output
+    assert (tmp_path / "tests/test_packaging.py").read_text() == "def test_wheel(): ...\n"

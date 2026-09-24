@@ -645,6 +645,16 @@ def _run_wave_parallel(
     """Per-task git worktree + parallel execution + serialized merge-back."""
     from dkd.telemetry.schema import make_run_id
 
+    def _preserve(wt, run_id: str) -> None:
+        """Commit the attempt onto its branch, keep the worktree valid, and point the
+        main ledger at it (see `preserve_rejected`, `record_retained`)."""
+        from dkd.agent.executor import record_retained
+
+        kept = preserve_rejected(repo_root, wt, run_id)
+        record_retained(repo_root, run_id, worktree=kept, branch=wt.branch)
+        console.print(f"    [dim]work preserved: {_escape_markup(str(kept))} "
+                      f"({_escape_markup(wt.branch)})[/dim]")
+
     def _per_task(task: Task) -> ExecuteResult:
         run_id = make_run_id(task.task_id, "wt")  # placeholder; executor makes its own
         wt = create_worktree(repo_root, run_id=run_id)
@@ -673,7 +683,7 @@ def _run_wave_parallel(
                         remove_worktree(repo_root, wt, force=True)
                     except RuntimeError:
                         # Conflict on merge — preserve worktree for forensics.
-                        preserve_rejected(repo_root, wt, res.run_id)
+                        _preserve(wt, res.run_id)
                         # Demote to "conflict" so the wave halt path catches it.
                         return ExecuteResult(
                             run_id=res.run_id,
@@ -685,10 +695,10 @@ def _run_wave_parallel(
                         )
             else:
                 # Preserve deferred, failed and uncommitted work for recovery.
-                preserve_rejected(repo_root, wt, res.run_id)
+                _preserve(wt, res.run_id)
             return res
         except Exception:
-            preserve_rejected(repo_root, wt, run_id)
+            _preserve(wt, run_id)
             raise
 
     # Same import-error tolerance as `_run_one_inplace`: `_per_task` calls

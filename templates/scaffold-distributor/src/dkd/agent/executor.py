@@ -77,6 +77,60 @@ def _diff_since(repo_root: Path, sha: str, files: list[str]) -> str:
     return "".join(output)
 
 
+def mirror_worktree_ledger(worktree: Path, main_root: Path, run_id: str) -> None:
+    """Copy a worktree task's ledger records (the task run and its reviewer runs) into the
+    MAIN checkout's store, with where the work lives.
+
+    The engine's ledger follows `project_root`, which for a parallel task is its worktree:
+    on success the worktree is removed and the records went with it; on failure they were
+    only reachable inside a preserved directory. `dkify implement` does the same for its
+    own worktrees. Best-effort: bookkeeping must never fail a task that has finished.
+    """
+    try:
+        from dkify.ledger import Ledger
+        from dkify.pipeline import gitops
+        from dkify.store.runs import upsert_payload
+
+        ledger = Ledger(worktree)
+        record = ledger.load(run_id)
+        if record is None:
+            return
+        branch = gitops.current_branch(worktree)
+        record["worktree"] = str(worktree)
+        record.setdefault("result", {})
+        if isinstance(record["result"], dict):
+            record["result"]["recovery"] = {"branch": branch, "worktree": str(worktree)}
+        upsert_payload(main_root, record, source="dkd-worktree")
+        for row in ledger.index():
+            child = ledger.load(row["run_id"])
+            if child and child.get("parent_run_id") == run_id:
+                upsert_payload(main_root, child, source="dkd-worktree-child")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not copy worktree ledger for {run_id}: {exc}\n")
+
+
+def record_retained(main_root: Path, run_id: str, *, worktree: Path, branch: str) -> None:
+    """Point the main ledger's record of `run_id` at its preserved worktree, so
+    `dkify implement recover <run_id>` can adopt from it or discard it. Best-effort."""
+    try:
+        from dkify.ledger import Ledger
+        from dkify.store.runs import upsert_payload
+
+        ledger = Ledger(main_root)
+        record = ledger.load(run_id)
+        if record is None:
+            return
+        record["worktree"] = str(worktree)
+        record.setdefault("result", {})
+        if isinstance(record["result"], dict):
+            record["result"]["recovery"] = {"branch": branch, "worktree": str(worktree)}
+        upsert_payload(main_root, record, source="dkd-preserve")
+    except Exception as exc:
+        import sys
+        sys.stderr.write(f"dkd: could not record the preserved worktree for {run_id}: {exc}\n")
+
+
 def execute_task(
     *,
     task: Task,
@@ -128,6 +182,8 @@ def execute_task(
         # DK_TASK_ID/DK_FEATURE/DK_PRE_SHA/DK_RUN_ID/DK_VENV environment.
         review_config=ReviewConfig(enabled=True, agent="dkd-review"))
     saved = Ledger(repo_root).load(outcome.run_id) or {}
+    if main_root.resolve() != Path(repo_root).resolve() and outcome.run_id:
+        mirror_worktree_ledger(repo_root, main_root, outcome.run_id)
     status = outcome.status
     if status == "failed" and getattr(outcome, "cause", None) in _ESCALATING_CAUSES:
         status = outcome.cause
