@@ -73,15 +73,17 @@ def test_init_refuses_an_unknown_jev_mode(tmp_path, monkeypatch):
 
 
 def test_init_interactive_asks_for_the_jev_mode(tmp_path, monkeypatch):
-    """Next to the mesh and distributor prompts. `enforce` typed at the prompt lands."""
+    """In the shared walk, after the distributor step. `enforce` typed at the prompt lands."""
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     monkeypatch.chdir(tmp_path)
-    # mesh mode, distributor mode, jev mode, packs — defaults except jev.
+    # The `dkify configure` walk with the distributor off — agents, profile, branch
+    # numbering, execution, reviewer, preset, distributor — then jev, then on_error, mesh,
+    # plane, telemetry, CI and packs. Defaults except jev.
     result = runner.invoke(
         app,
         ["init", "demo", "--ai", "claude", "--no-git", "--interactive", "--no-runtime",
          "--profile", "full", "--distributor", "off"],
-        input="\n\nenforce\nnone\n",
+        input="\n" * 7 + "enforce\n" + "\n" * 5 + "none\n",
     )
     assert result.exit_code == 0, result.output
     assert "jev mode" in result.output

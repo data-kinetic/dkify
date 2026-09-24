@@ -769,7 +769,8 @@ def test_interactive_prompt_names_the_configured_default_remote_not_one_org(tmp_
         app,
         ["init", "my-app", "--ai", "claude", "--profile", "full", "--no-git", "--interactive",
          "--mesh-default-remote", "https://example.invalid/team/coordinator.git"],
-        input="off\noff\n\n",
+        # Every step's default (the `dkify configure` walk), then no packs.
+        input="\n" * 16 + "none\n",
     )
     assert "configured default remote" in result.output
     assert "https://example.invalid/team/coordinator.git" in result.output

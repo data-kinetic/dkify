@@ -31,7 +31,13 @@ import yaml
 from rich.console import Console
 
 from dkify.agents import INTEGRATIONS
-from dkify.config import default_store_block, default_telemetry_block, read_config
+from dkify.config import (
+    default_execution_block,
+    default_store_block,
+    default_telemetry_block,
+    read_config,
+    write_config,
+)
 from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK, VESTIGIAL_DISTRIBUTOR_KEYS
 from dkify.jev import ensure_jev_block, migrate_legacy_jev_yaml
 from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
@@ -301,6 +307,24 @@ def _ensure_telemetry_block(config: dict) -> bool:
                         changed = True
         return changed
     config["telemetry"] = default
+    return True
+
+
+def _ensure_execution_block(config: dict) -> bool:
+    """Add the `execution:` block at its default, or backfill `mode` into an existing one.
+
+    Backfill, not replace: `mode: interactive` is a decision somebody made. Written so the
+    option is visible in the file (brief item 5); `execution_mode()` already defaults it.
+    """
+    default = default_execution_block()
+    block = config.get("execution")
+    if isinstance(block, dict):
+        missing = {k: v for k, v in default.items() if k not in block}
+        block.update(missing)
+        return bool(missing)
+    if block is not None:
+        return False  # not a mapping: `config validate` reports it; upgrade does not guess
+    config["execution"] = default
     return True
 
 
@@ -888,6 +912,9 @@ def run_upgrade(
     ):
         config_changed = True
 
+    if _ensure_execution_block(config):
+        config_changed = True
+
     if ensure_jev_block(config):
         config_changed = True
     # The prototype's interim `.dk/jev.yaml`, folded in where config.yaml made no choice.
@@ -920,7 +947,10 @@ def run_upgrade(
     # and it stops being usable in CI, where the whole value is that running it changes nothing.
     if not check_only:
         if config_changed:
-            config_path.write_text(yaml.dump(config, default_flow_style=False, sort_keys=False))
+            # The comment-preserving writer `config set` uses (#321): a plain `yaml.dump`
+            # here dropped every comment in the file and could reorder its keys, on every
+            # upgrade that backfilled a block.
+            write_config(project_root, config)
             added.append(".dk/config.yaml (merged)")
 
         # Ignore rules. Not gated on git: `.gitignore` is where the pack-secrets and credential

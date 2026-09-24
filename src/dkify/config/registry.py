@@ -197,8 +197,14 @@ AUTO_SCHEMA = Mapping({
 #: `config.py` reads. US-2's worked example of `dkify config explain` is written
 #: against `distributor.gates_path` in the spec; T042 deleted that key as unread, so
 #: the example is `distributor.venv_path` now — a sibling the distributor resolves.
+MESH_MODES = ("off", "on-local", "on-git", "on-http", "on-sqlite", "on-gh-default", "on-gh-custom")
+
 _MESH = Mapping({
-    "mode": Field(Enum(("off", "on-http", "on-fs", "on")), default="off"),
+    # The modes `dkify init --mesh-mode` and `dkify mesh init` write (`init.VALID_MESH_MODES`,
+    # `mesh.backends.VALID_MODES` plus its 0.6.x aliases). It listed `on-fs` and `on`, which
+    # nothing writes, so a project on any real mesh failed `config validate`, and every
+    # `config get`/`set` on config.yaml with it. `test_configure` pins the two lists together.
+    "mode": Field(Enum(MESH_MODES, false_means="off"), default="off"),
     "tag": Field(Str(), default=None),
     "remote": Field(Str(), default=None),
     "default_remote": Field(Str(), default=None),
@@ -339,9 +345,10 @@ MODELS_SCHEMA = Mapping({
 #: not recognise; declaring it here is what makes that fallback REPORTED rather
 #: than silent.
 EXECUTION_MODES = ("headless", "interactive")
+DEFAULT_EXECUTION_MODE = "headless"
 
 _EXECUTION = Mapping({
-    "mode": Field(Enum(EXECUTION_MODES), default="headless",
+    "mode": Field(Enum(EXECUTION_MODES), default=DEFAULT_EXECUTION_MODE,
                   doc="headless spawns the agent CLI; interactive runs in the caller's session"),
 })
 

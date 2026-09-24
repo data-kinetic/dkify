@@ -119,6 +119,17 @@ def default_telemetry_block() -> dict[str, Any]:
     }
 
 
+def default_execution_block() -> dict[str, Any]:
+    """Canonical `execution:` block — the transport a phase runs on, at its schema default.
+
+    Written by `init` and backfilled by `upgrade` so the option is visible in the file
+    people edit; `execution_mode()` applies the same default when the block is absent.
+    """
+    from dkify.config.registry import DEFAULT_EXECUTION_MODE
+
+    return {"mode": DEFAULT_EXECUTION_MODE}
+
+
 def default_store_block() -> dict[str, Any]:
     """Canonical `store:` block — per-repo sqlite path and serve settings.
 
@@ -170,14 +181,14 @@ def execution_mode(project_root_or_config) -> str:
     declaration in `registry.CONFIG_SCHEMA` is what makes `dkify config validate` and
     `doctor` REPORT the typo; this function only declines to die on it.
     """
-    from dkify.config.registry import EXECUTION_MODES
+    from dkify.config.registry import DEFAULT_EXECUTION_MODE, EXECUTION_MODES
 
     config = (project_root_or_config if isinstance(project_root_or_config, dict)
               else read_config(project_root_or_config))
     block = config.get("execution")
     mode = (block or {}).get("mode") if isinstance(block, dict) else None
     mode = str(mode or "headless").strip().lower()
-    return mode if mode in EXECUTION_MODES else "headless"
+    return mode if mode in EXECUTION_MODES else DEFAULT_EXECUTION_MODE
 
 
 # ---------- the registry (FR-001..FR-006) ----------

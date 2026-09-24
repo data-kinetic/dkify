@@ -44,7 +44,6 @@ import json
 from pathlib import Path
 
 import typer
-import yaml
 from rich.console import Console
 
 from dkify.config import (
@@ -55,10 +54,8 @@ from dkify.config import (
     entry_for,
     env_name,
     load as config_load,
-    read_raw,
-    write_raw,
 )
-from dkify.config import qualified
+from dkify.config import batch, qualified
 from dkify.config.registry import UnknownConfigFile
 
 console = Console()
@@ -293,117 +290,36 @@ def set_command(
     """
     root = _root()
     qualified_route = _qualified(key, file)
-    if qualified_route is not None:
-        _set_qualified(qualified_route, value, root, force=force)
-        return
-    entry = _resolve_entry(file)
-    if entry.scope != "project":
-        console.print(
-            f"[red]{file} is machine-scoped.[/red]  "
-            f"[dim]`set` writes only project config; edit it directly, or use "
-            f"{entry.path_env or 'its own command'}.[/dim]"
-        )
-        raise typer.Exit(2)
-    if entry.schema is None:
-        console.print(f"[red]{file} is registered but not yet typed; `set` needs a schema.[/red]")
-        raise typer.Exit(2)
+    entry = None
+    if qualified_route is None:
+        entry = _resolve_entry(file)
+        if entry.scope != "project":
+            console.print(
+                f"[red]{file} is machine-scoped.[/red]  "
+                f"[dim]`set` writes only project config; edit it directly, or use "
+                f"{entry.path_env or 'its own command'}.[/dim]"
+            )
+            raise typer.Exit(2)
+        if entry.schema is None:
+            console.print(f"[red]{file} is registered but not yet typed; `set` needs a schema.[/red]")
+            raise typer.Exit(2)
 
-    _set_typed(entry, key, value, root)
-
-
-def _set_qualified(route, value: str, root: Path, *, force: bool) -> None:
+    # One path for every write: `config set` is a batch of one, the same staging
+    # `dkify configure` uses for many (`config/batch.py`).
     try:
-        if route.target == "gates":
-            qualified.check_gates_key(route)
-            if route.key == "preset":
-                done = qualified.set_preset(root, value.strip(), force=force)
-                if done is None:
-                    console.print(
-                        f"[dim]{qualified.gates_entry().rel} already holds the "
-                        f"{value.strip()} preset; nothing written.[/dim]"
-                    )
-                    return
-                rel, previous, new = done
-                console.print(f"[green]{rel}[/green]  {route.qualified}: {previous!r} -> {new!r}")
-                return
-            _set_typed(qualified.gates_entry(), route.key, value, root, label=route.qualified)
+        done = batch.apply(root, [(key, value)], force=force,
+                           entry=None if file == DEFAULT_REL else entry)
+    except batch.BatchError as exc:
+        _fail(exc.cause)
+    for change in done.unchanged:
+        if qualified_route is not None and qualified_route.key == "preset":
+            console.print(
+                f"[dim]{qualified.gates_entry().rel} already holds the "
+                f"{change.new} preset; nothing written.[/dim]"
+            )
             return
-        rel, previous, new = qualified.set_distributor(route, yaml.safe_load(value), root)
-    except ConfigError as exc:
-        _fail(exc)
-    console.print(f"[green]{rel}[/green]  {route.qualified}: {previous!r} -> {new!r}")
-
-
-def _set_typed(entry, key: str, value: str, root: Path, *, label: str | None = None) -> None:
-    """The typed `set`: `key` is checked against `entry.schema` and the whole file with it."""
-    from dkify.config.resolve import _declared_keys
-
-    # Load first: refuse to write into a file that does not currently resolve,
-    # rather than layering one edit on top of an existing problem and reporting
-    # the second one next time.
-    document = _document(entry, root)
-    if document.explain(key) is None and key not in _declared_keys(entry.schema):
-        console.print(f"[red]{entry.rel} declares no key {key!r}.[/red]")
-        raise typer.Exit(1)
-
-    parsed = yaml.safe_load(value)
-    # `read_raw`, not `load`: a validated-and-defaulted document round-tripped
-    # back to disk would materialise every default into the file and drop
-    # anything the schema does not declare. The registry owns both halves, which
-    # is also why this does not trip the Phase 2 gate.
-    raw = read_raw(entry, root)
-    cursor = raw
-    parts = key.split(".")
-    for part in parts[:-1]:
-        nxt = cursor.get(part)
-        cursor[part] = nxt if isinstance(nxt, dict) else {}
-        cursor = cursor[part]
-    previous = cursor.get(parts[-1])
-    cursor[parts[-1]] = parsed
-
-    # Check the whole file as it would be on disk, not just the one field: a
-    # value can be individually valid and still contradict the rest.
-    try:
-        try:
-            coerced = entry.schema.coerce(raw, _where(entry), _context(root))
-        except FieldError:
-            # YAML 1.1 reads `off`/`on`/`yes`/`no` as booleans, so `config set jev.mode
-            # off` parsed to False and was refused by the very enum that lists `off`.
-            # When the parsed value is rejected but the literal text is what the user
-            # typed, try it as the string it looks like; `write_raw` quotes it on disk.
-            if isinstance(parsed, str):
-                raise
-            cursor[parts[-1]] = value
-            coerced = entry.schema.coerce(raw, _where(entry), _context(root))
-            parsed = value
-    except FieldError as exc:
-        console.print(f"[red]{entry.rel}: {exc.where.key}: {exc.message}[/red]")
-        if exc.suggestion:
-            console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
-        raise typer.Exit(1) from None
-
-    # A field that reads a YAML boolean as one of its strings (`jev.mode: off` is False to
-    # PyYAML, and `Enum(false_means="off")` accepts it) gets the string written, not the bool.
-    leaf = coerced
-    for part in parts:
-        leaf = leaf.get(part) if isinstance(leaf, dict) else None
-    if isinstance(leaf, str) and not isinstance(parsed, str):
-        cursor[parts[-1]] = parsed = leaf
-
-    write_raw(entry, root, raw)
-    console.print(f"[green]{entry.rel}[/green]  {label or key}: {previous!r} -> {parsed!r}")
-
-
-def _where(entry):
-    from dkify.config import Where
-
-    return Where(entry.rel, "")
-
-
-def _context(root: Path):
-    from dkify.config import Context
-
-    return Context(project_root=root)
+    for change in done.changes + done.unchanged:
+        console.print(f"[green]{change.rel}[/green]  {change.key}: {change.previous!r} -> {change.new!r}")
 
 
 #: `cli.py` imports sub-apps by their own name, not as `app`.

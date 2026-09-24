@@ -32,7 +32,6 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
-import yaml
 
 DEFAULT_MESH_DIR = Path.home() / ".dk-mesh"
 
@@ -60,9 +59,10 @@ def _read_project_config(project_root: Path) -> dict:
 
 
 def _write_project_config(project_root: Path, config: dict) -> None:
-    path = project_root / ".dk" / "config.yaml"
-    with open(path, "w") as f:
-        yaml.dump(config, f, default_flow_style=False, sort_keys=False)
+    # The comment-preserving writer (#255), not `yaml.dump`, which dropped every comment.
+    from dkify.config import write_config
+
+    write_config(project_root, config)
 
 
 def mesh_root() -> Path:

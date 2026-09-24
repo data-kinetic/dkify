@@ -343,7 +343,9 @@ def test_set_a_nested_key_the_file_does_not_have_yet_keeps_the_comments(project)
 
 def test_set_a_new_block_in_config_yaml_keeps_a_comment_the_user_added(project):
     config = project / ".dk" / "config.yaml"
-    config.write_text("# owned by the platform team\n" + config.read_text())
+    # `init` writes `execution:` now; this is about a block the file does not have yet.
+    without = config.read_text().replace("execution:\n  mode: headless\n", "")
+    config.write_text("# owned by the platform team\n" + without)
     before = config.read_text()
 
     result = runner.invoke(app, ["config", "set", "execution.mode", "interactive"])
