@@ -125,7 +125,11 @@ def test_engine_env_does_not_export_the_interpreters_stdlib():
     assert not any(p.endswith("lib-dynload") for p in paths)
     import dkify
     assert str(Path(dkify.__file__).resolve().parent.parent) in paths
-    assert _engine_env()["PYTHONPATH"].split(os.pathsep)[: len(paths)] == paths
+    # The caller's own PYTHONPATH entries are exported too, interleaved in sys.path order —
+    # so compare the engine paths as a subsequence, not a prefix.
+    pp = _engine_env()["PYTHONPATH"].split(os.pathsep)
+    listed = set(paths)
+    assert [p for p in pp if p in listed] == paths
 
 
 def test_a_greenfield_gate_imports_the_uninstalled_project(tmp_path):
