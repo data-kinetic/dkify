@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from dkd import project_env
 from dkd.agent.loop import LoopConfig, LoopHalt, run_loop
 from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import SandboxViolation, ToolContext
@@ -85,6 +86,7 @@ def _run_checks(
                 text=True,
                 timeout=c.timeout_s,
                 check=False,
+                env=project_env(),
             )
         except subprocess.TimeoutExpired:
             detail_lines.append(f"{c.cmd}: TIMEOUT")

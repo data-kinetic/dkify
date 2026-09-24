@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
+from dkd import project_env
 from dkd.config import CommitIdentity
 
 # Trailers we strip if any tool inserts them. The substitution is case-insensitive.
@@ -110,6 +111,7 @@ def commit(
         subprocess.run(  # noqa: S603
             ["git", "add", "--", *add_paths],
             cwd=repo_root,
+            env=project_env(),
             check=True,
             capture_output=True,
             text=True,
@@ -117,6 +119,7 @@ def commit(
     proc = subprocess.run(  # noqa: S603
         ["git", "commit", "--author", identity.author, "-m", message],
         cwd=repo_root,
+        env=project_env(),  # the project's commit hooks run under it (#294)
         capture_output=True,
         text=True,
         check=False,

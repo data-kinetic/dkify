@@ -7,9 +7,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from dkd import project_env
+
 
 def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+    # git runs the project's hooks here; they must not inherit the engine's paths (#294).
+    return subprocess.run(  # noqa: S603
+        args, cwd=cwd, capture_output=True, text=True, check=False, env=project_env()
+    )
 
 
 def head_sha(repo_root: Path) -> str:

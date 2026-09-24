@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -79,6 +80,61 @@ def load_gates(project_root: Path) -> list[GateSpec]:
             raise GateConfigError("Gate timeout must be positive")
         out.append(gate)
     return out
+
+
+#: The import-path variables a child running PROJECT code must not inherit from the engine.
+_ENGINE_PATH_VARS = ("PYTHONPATH", "MYPYPATH")
+
+
+def project_environment(base: Mapping[str, str]) -> dict[str, str]:
+    """`base` without the engine's import paths: the env for a child that runs PROJECT code.
+
+    `dkify distributor run` launches dkd with `PYTHONPATH` = the engine package plus the
+    engine's `sys.path`, and lists those entries as JSON in `DKIFY_ENGINE_PATHS` (see
+    `distributor._engine_env`). dkd needs them, since it imports the engine in-process. A
+    gate, a git hook or an agent's shell is the project's own toolchain: inheriting them put
+    the engine's stdlib and site-packages ahead of `.dk/.venv`'s own, so a 3.13 mypy died on
+    the engine's 3.12 stdlib (`SRE module mismatch`) and a same-version gate could import the
+    engine's copy of a library instead of the project's (#294).
+
+    Exactly the listed entries leave `PYTHONPATH`/`MYPYPATH` (compared resolved); every
+    other entry the user or project set stays, and a variable left empty is deleted.
+    `PYTHONHOME` goes too. With no (or an unparseable) `DKIFY_ENGINE_PATHS` the environment
+    is returned unchanged: nothing here guesses which entries are the engine's.
+
+    Mirrored, without importing dkify, by the vendored dkd's `dkd.project_env`. Keep the
+    two in step. (2.x-only port of #294's scrub.)
+    """
+    import json
+
+    env = dict(base)
+    raw = env.get("DKIFY_ENGINE_PATHS")
+    if not raw:
+        return env
+    try:
+        listed = json.loads(raw)
+    except ValueError:
+        return env
+    if not isinstance(listed, list):
+        return env
+
+    def _key(entry: str) -> str:
+        try:
+            return str(Path(entry).resolve())
+        except (OSError, RuntimeError, ValueError):  # ValueError: an embedded NUL
+            return entry
+
+    engine = {_key(p) for p in listed if isinstance(p, str) and p}
+    env.pop("PYTHONHOME", None)
+    for var in _ENGINE_PATH_VARS:
+        if var not in env:
+            continue
+        kept = [p for p in env[var].split(os.pathsep) if p and _key(p) not in engine]
+        if kept:
+            env[var] = os.pathsep.join(kept)
+        else:
+            del env[var]
+    return env
 
 
 #: Exit code meaning "the tool/command was not found" (shell). A gate that resolves a

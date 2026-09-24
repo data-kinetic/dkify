@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -481,6 +482,26 @@ def task_state_summary(
     return "\n".join(f"{tid} {latest[tid]}" for tid in sorted(latest))
 
 
+def gate_environment(
+    root: Path, gate_root: Path | None = None, *, base: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """The environment a task's gates run in.
+
+    The engine's own import paths come out first (`gates.project_environment`): under
+    `dkify distributor run` the base env carries dkd's `PYTHONPATH` (the engine package and
+    its whole `sys.path`), and a gate is the project's toolchain, not the engine's (#294).
+    The user's own `PYTHONPATH`/`MYPYPATH` entries stay. Then the gate venv
+    (`<gate_root or root>/.dk/.venv`), when present, becomes `DK_VENV` and goes first on
+    `PATH`, exactly as before.
+    """
+    env = gates_mod.project_environment(os.environ if base is None else base)
+    venv = (gate_root or root) / ".dk" / ".venv"
+    if venv.is_dir():
+        env["DK_VENV"] = str(venv)
+        env["PATH"] = f"{venv / 'bin'}:{env.get('PATH', '')}"
+    return env
+
+
 def implement_task(
     project_root: Path,
     *,
@@ -638,11 +659,7 @@ def implement_task(
     # committing to in #55/#58. The venv env is built here too; the "done" path below
     # reuses it instead of re-deriving it.
     specs = gates_mod.load_gates(root) if gate_specs is None else gate_specs
-    venv = (gate_root or root) / ".dk" / ".venv"
-    gate_env = dict(os.environ)
-    if venv.is_dir():
-        gate_env["DK_VENV"] = str(venv)
-        gate_env["PATH"] = f"{venv / 'bin'}:{gate_env.get('PATH', '')}"
+    gate_env = gate_environment(root, gate_root)
     if specs:
         unresolved = gates_mod.preflight(specs, root, env=gate_env)
         if unresolved:

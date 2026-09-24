@@ -6,6 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from dkd import project_env
 from dkd.config import GateSpec
 from dkd.telemetry.schema import GateResult
 
@@ -21,6 +22,7 @@ def run_gate(gate: GateSpec, repo_root: Path) -> GateResult:
             text=True,
             timeout=gate.timeout_s,
             check=False,
+            env=project_env(),
         )
     except subprocess.TimeoutExpired as e:
         elapsed_ms = int((time.monotonic() - start) * 1000)
