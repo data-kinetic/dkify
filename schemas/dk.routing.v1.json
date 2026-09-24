@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.routing.v1.json",
+  "title": "dkify routing policy (.dk/routing.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dk.routing.v1"
+    },
+    "mode": {
+      "enum": [
+        "shadow",
+        "active"
+      ],
+      "default": "shadow"
+    },
+    "output_tokens": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 4096
+    },
+    "pass_rate_floor": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "default": 0.9
+    },
+    "min_samples": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 20
+    },
+    "default_alias": {
+      "type": "string",
+      "minLength": 1
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "agent -> default alias for that agent."
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "agent",
+          "alias"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A registered agent integration, or `dkd`."
+          },
+          "alias": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A model alias from models.yaml (or distributor.yaml for dkd)."
+          },
+          "reasoning": {
+            "type": "null",
+            "description": "Not supported by routing execution."
+          },
+          "provider": {
+            "type": "string"
+          },
+          "billing": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "family": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "context_window": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "samples": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "pass_rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "input_per_million": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "output_per_million": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "mean_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "retry_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "review_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "quota_remaining": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365,
+          "default": 30
+        }
+      }
+    },
+    "promotion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "matrix"
+      ],
+      "properties": {
+        "matrix": {
+          "type": "string",
+          "minLength": 1
+        },
+        "baseline": {
+          "type": "string"
+        },
+        "candidate": {
+          "type": "string"
+        },
+        "min_cases": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_latency_ratio": {
+          "type": "number",
+          "minimum": 1
+        }
+      }
+    },
+    "reviewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "agent",
+        "alias"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "alias": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

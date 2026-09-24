@@ -384,6 +384,68 @@ def findings_schema() -> dict:
             **DOCUMENT_SCHEMA}
 
 
+
+# --- dk.routing.v1 -----------------------------------------------------------
+
+def routing_schema() -> dict:
+    """`.dk/routing.yaml` — the routing policy `dkify.routing.project_decision` reads, and
+    the document DK-OS serves an enrolled checkout (FR-055). Written from that loader's
+    own rules; `tests/test_routing_schema.py` holds the two to each other. Strict, as a
+    frozen contract should be: an unknown key is a typo here, even though the loader
+    ignores it."""
+    # Observations may be null: the loader reads null as "unknown", and the published
+    # example writes null so an unknown is never stored as zero.
+    nonneg = {"type": ["number", "null"], "minimum": 0}
+    nonneg_int = {"type": ["integer", "null"], "minimum": 0}
+    candidate = {
+        "type": "object", "additionalProperties": False,
+        "required": ["agent", "alias"],
+        "properties": {
+            "agent": {"type": "string", "minLength": 1,
+                      "description": "A registered agent integration, or `dkd`."},
+            "alias": {"type": "string", "minLength": 1,
+                      "description": "A model alias from models.yaml (or distributor.yaml for dkd)."},
+            "reasoning": {"type": "null", "description": "Not supported by routing execution."},
+            "provider": {"type": "string"}, "billing": {"type": "string"},
+            "tier": {"type": "string"}, "family": {"type": ["string", "null"]},
+            "available": {"type": "boolean"},
+            "tools": {"type": "array", "items": {"type": "string"}},
+            "context_window": nonneg_int, "samples": nonneg_int,
+            "pass_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+            **{k: nonneg for k in ("input_per_million", "output_per_million", "mean_cost_usd",
+                                   "retry_cost_usd", "review_cost_usd", "quota_remaining")},
+        },
+    }
+    return {
+        "$schema": DIALECT, "$id": f"{BASE_URI}/dk.routing.v1.json",
+        "title": "dkify routing policy (.dk/routing.yaml)",
+        "type": "object", "additionalProperties": False,
+        "required": ["schema"],
+        "properties": {
+            "schema": {"const": "dk.routing.v1"},
+            "mode": {"enum": ["shadow", "active"], "default": "shadow"},
+            "output_tokens": {"type": "integer", "minimum": 1, "default": 4096},
+            "pass_rate_floor": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.9},
+            "min_samples": {"type": "integer", "minimum": 1, "default": 20},
+            "default_alias": {"type": "string", "minLength": 1},
+            "defaults": {"type": "object", "additionalProperties": {"type": "string"},
+                         "description": "agent -> default alias for that agent."},
+            "candidates": {"type": "array", "items": candidate},
+            "history": {"type": "object", "additionalProperties": False,
+                        "properties": {"days": {"type": "integer", "minimum": 1, "maximum": 365,
+                                                "default": 30}}},
+            "promotion": {"type": "object", "additionalProperties": False, "required": ["matrix"],
+                          "properties": {"matrix": {"type": "string", "minLength": 1},
+                                         "baseline": {"type": "string"}, "candidate": {"type": "string"},
+                                         "min_cases": {"type": "integer", "minimum": 1},
+                                         "max_latency_ratio": {"type": "number", "minimum": 1}}},
+            "reviewer": {"type": "object", "additionalProperties": False,
+                         "required": ["agent", "alias"],
+                         "properties": {"agent": {"type": "string"}, "alias": {"type": "string"}}},
+        },
+    }
+
+
 from dkify.execution.contract import event_schema, request_schema, result_schema
 
 
@@ -405,6 +467,7 @@ EXPORTS = {
     "dk.plugin.registration.v1": registration_schema,
     "dk.run.v1": run_schema,
     "dk.mesh.v1": mesh_schema,
+    "dk.routing.v1": routing_schema,
     **{
         name: (lambda contract=name: _exported_contract(contract))
         for name in (
