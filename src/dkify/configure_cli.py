@@ -346,6 +346,14 @@ def _interactive(root: Path) -> None:
             handoffs.append(f"dkify upgrade --plane on --plane-agent {answers['plane.driver.agent']}")
         else:
             handoffs.append("dkify upgrade --plane off")
+    if "mesh.mode" in changed and answers["mesh.mode"] != "off":
+        # The key records the choice; `mesh init` is what joins (clones, registers) it.
+        mesh_init = f"dkify mesh init --mode {answers['mesh.mode']}"
+        if answers.get("mesh.remote"):
+            mesh_init += f" --remote {answers['mesh.remote']}"
+        if answers.get("mesh.tag"):
+            mesh_init += f" --tag {answers['mesh.tag']}"
+        handoffs.append(mesh_init)
     if "telemetry.enabled" in changed:
         handoffs.append("dkify telemetry enable" if answers["telemetry.enabled"] else "dkify telemetry disable")
 

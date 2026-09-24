@@ -356,6 +356,23 @@ def test_the_walk_installs_the_ci_workflow_the_way_init_does(project):
     assert ci.is_file()
 
 
+def test_a_custom_mesh_remote_is_required_and_the_walk_names_mesh_init(project):
+    """A blank remote for on-gh-custom re-asks (as init always did) instead of writing a
+    mesh with no remote; and since the key alone sets nothing up, the walk names the
+    `dkify mesh init` that does."""
+    remote = "git@example.com:org/mesh.git"
+    # 12 answers before mesh (agents … jev on_error), then mode, tag, a blank remote, the
+    # remote, and plane, telemetry, CI.
+    answers = [""] * 12 + ["on-gh-custom", "", "", remote, "", "", ""]
+    result = runner.invoke(app, ["configure"], input="\n".join(answers) + "\n")
+    assert result.exit_code == 0, result.output
+    assert "needs a git remote URL" in result.output
+    mesh = _config(project)["mesh"]
+    assert mesh["mode"] == "on-gh-custom" and mesh["remote"] == remote
+    flat = " ".join(result.output.split())
+    assert f"dkify mesh init --mode on-gh-custom --remote {remote}" in flat
+
+
 # ---------- init runs the same steps ----------
 
 def test_init_runs_the_configure_steps_then_packs():

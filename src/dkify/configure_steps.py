@@ -292,7 +292,14 @@ def step_mesh(w: Walk) -> None:
     # Enter on the offered "default" keeps an unset tag unset (it means the same thing).
     w.values["mesh.tag"] = current_tag if (not current_tag and tag == "default") else tag
     if mode == "on-gh-custom" and not w.values.get("mesh.remote"):
-        w.values["mesh.remote"] = w.prompter.ask("git remote URL", "").strip() or None
+        # Required, as init always asked it: a custom-remote mesh with no remote is a mesh
+        # that can never clone. Ask until there is one.
+        remote = ""
+        while not remote:
+            remote = w.prompter.ask("git remote URL", "").strip()
+            if not remote:
+                w.prompter.say("[red]on-gh-custom needs a git remote URL.[/red]")
+        w.values["mesh.remote"] = remote
 
 
 def step_plane(w: Walk) -> None:
