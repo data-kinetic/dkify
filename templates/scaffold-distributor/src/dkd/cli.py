@@ -472,6 +472,8 @@ def cmd_run(
     except GateConfigError as exc:
         console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
         raise typer.Exit(2) from exc
+    if not no_commit:
+        _commit_inplace_blockers(repo_root, resolved_feature, task.task_id)
     n_attempts = len(esc.attempts)
     if esc.final.outcome == "done":
         suffix = f" (after {n_attempts} attempts)" if n_attempts > 1 else ""
@@ -726,6 +728,36 @@ def _walk_feature(
         raise typer.Exit(1)
 
 
+def _commit_inplace_blockers(repo_root: Path, feature: str, task_id: str) -> None:
+    """After an in-place run (`dkd run --task`, a sequential wave), commit the blockers it
+    recorded in main, pathspec-only, like the wave path does. Without this a rejection left
+    blockers.md modified and the next walk refused with "working tree has uncommitted
+    changes". A no-op when blockers.md is unchanged or dkify isn't importable."""
+    try:
+        from dkify import attribution
+        from dkify.pipeline import gitops
+    except ImportError:
+        return
+    memory = f".dk/specs/{feature}/memory/blockers.md"
+    if not (repo_root / memory).exists():
+        return
+    from dkd.git.worktree import _run as _git
+
+    with _MERGE_LOCK:
+        if not _git(["git", "status", "--porcelain", "--", memory], cwd=repo_root).stdout.strip():
+            return
+        try:
+            gitops.commit(
+                repo_root,
+                f"dkd: {feature} blockers ({task_id})\n\n" + attribution.trailer(repo_root),
+                author=attribution.identity(repo_root),
+                paths=[memory],
+            )
+        except Exception as exc:  # bookkeeping must never fail the run it describes
+            err_console.print(f"[yellow]warn:[/yellow] could not commit {memory}: "
+                              f"{_escape_markup(str(exc))}")
+
+
 def _run_one_inplace(
     task: Task,
     *,
@@ -764,6 +796,8 @@ def _run_one_inplace(
         console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
         raise typer.Exit(2) from exc
     res = esc.final
+    if not no_commit:
+        _commit_inplace_blockers(repo_root, feature, task.task_id)
     sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
     console.print(f"  {sigil} {task.task_id} {res.outcome}  {res.commit_sha or ''}")
     if esc.exhausted and esc.stopped_reason:
