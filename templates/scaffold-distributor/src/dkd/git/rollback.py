@@ -168,6 +168,33 @@ class AttemptSnapshot:
     ref: str
     sha: str
     tree: str
+    #: Untracked files left out because they exceed the D022 limits (count / bytes).
+    skipped: tuple[str, ...] = ()
+
+
+def _within_limits(repo_root: Path, paths: list[str]) -> tuple[list[str], list[str]]:
+    """Split untracked `paths` into (kept, skipped) under the D022 rollback limits, so a
+    snapshot never hashes a multi-GB file the task happened to write into the object
+    store. Smallest first, so one huge file does not crowd out the task's real work."""
+    from dkify.pipeline import implement as engine
+
+    limits = engine.rollback_limits(repo_root)
+    sized = []
+    for rel in paths:
+        try:
+            sized.append(((repo_root / rel).lstat().st_size, rel))
+        except OSError:
+            continue
+    kept: list[str] = []
+    skipped: list[str] = []
+    total = 0
+    for size, rel in sorted(sized):
+        if len(kept) >= limits["max_files"] or total + size > limits["max_bytes"]:
+            skipped.append(rel)
+            continue
+        kept.append(rel)
+        total += size
+    return sorted(kept), sorted(skipped)
 
 
 def snapshot_attempt(repo_root: Path, state: TaskState, run_id: str) -> AttemptSnapshot | None:
@@ -189,6 +216,7 @@ def snapshot_attempt(repo_root: Path, state: TaskState, run_id: str) -> AttemptS
             r for r in gitops.untracked_files(repo_root)
             if not is_pipeline_path(r)
             and (r not in state.pre_untracked or _declared(r, state.declared)))
+        extra, skipped = _within_limits(repo_root, extra)
         tree = _snapshot_tree(repo_root, extra)
         head = gitops.head_sha(repo_root)
         if not tree or not head:
@@ -207,7 +235,7 @@ def snapshot_attempt(repo_root: Path, state: TaskState, run_id: str) -> AttemptS
         ref = ATTEMPT_REF_PREFIX + run_id
         if _run(["git", "update-ref", ref, sha], cwd=repo_root).returncode != 0:
             return None
-        return AttemptSnapshot(ref=ref, sha=sha, tree=tree)
+        return AttemptSnapshot(ref=ref, sha=sha, tree=tree, skipped=tuple(skipped))
     except (ImportError, OSError, RuntimeError):
         return None
 
@@ -233,6 +261,23 @@ def attempt_diff(repo_root: Path, state: TaskState, attempt_tree: str | None) ->
     if len(text) > ATTEMPT_DIFF_MAX_CHARS:
         text = text[:ATTEMPT_DIFF_MAX_CHARS] + "\n[diff truncated]\n"
     return text
+
+
+def unreverted_after_reset(repo_root: Path, state: TaskState) -> list[str]:
+    """Files the scoped reset deliberately left alone although they changed during the
+    attempt: pre-existing dirty tracked files and pre-existing untracked files whose
+    content changed. In place, these may hold the attempt's edits on top of the user's
+    own; the next prompt names them rather than claiming everything was discarded."""
+    try:
+        from dkify.pipeline import gitops
+        from dkify.pipeline.implement import is_pipeline_path
+
+        changed = set(gitops.dirty_tracked_conflicts(repo_root, state.pre_tracked))
+        changed |= {r for r in gitops.content_changed(repo_root, state.pre_content)
+                    if (repo_root / r).exists()}
+        return sorted(r for r in changed if not is_pipeline_path(r))
+    except (ImportError, OSError, RuntimeError):
+        return []
 
 
 def reset_to_task_state(

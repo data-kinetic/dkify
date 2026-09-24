@@ -52,6 +52,7 @@ def _summarize_attempt(
         tree_reset=between.reset if between else None,
         reset_note=between.note if between else None,
         snapshot_ref=between.ref if between else None,
+        unreverted=between.unreverted if between else (),
     )
 
 # Outcomes that should trigger a retry up the chain. Other failure modes
@@ -289,6 +290,8 @@ class AttemptReset:
     reset: bool            # the tree really is back at the task's pre-state
     note: str | None       # why not, when it is not
     ref: str | None        # where the work was kept (`refs/dkd/attempts/<run_id>`)
+    #: Files the reset left alone although they changed (pre-existing, in place).
+    unreverted: tuple[str, ...] = ()
 
 
 #: The engine's rejection text promises retention; after a reset the retained copy is the
@@ -309,7 +312,12 @@ def _reset_between_attempts(
        prompt says the tree was NOT reset.
     4. The attempt's record (telemetry summary, ledger) says where its work now is.
     """
-    from dkd.git.rollback import attempt_diff, reset_to_task_state, snapshot_attempt
+    from dkd.git.rollback import (
+        attempt_diff,
+        reset_to_task_state,
+        snapshot_attempt,
+        unreverted_after_reset,
+    )
 
     snap = snapshot_attempt(repo_root, state, run_id)
     diff = attempt_diff(repo_root, state, snap.tree if snap else None)
@@ -326,8 +334,12 @@ def _reset_between_attempts(
         pass  # telemetry outside this tree (a worktree task) needs no protecting here
     note = reset_to_task_state(repo_root, state, feature=feature, isolated=isolated, keep=keep)
     reset = note is None
+    unreverted = tuple(unreverted_after_reset(repo_root, state)) if reset else ()
     if snap:
         where = f"work retained at {snap.ref}"
+        if snap.skipped:
+            where += (" (untracked file(s) over the D022 limits not snapshotted: "
+                      + ", ".join(snap.skipped) + ")")
     elif reset:
         where = "work NOT retained (snapshot failed)"
     else:
@@ -338,7 +350,8 @@ def _reset_between_attempts(
     with open_recorder(runs_dir, run_id) as rec:
         rec.event("retry_reset", isolated=isolated, performed=reset, note=note,
                   snapshot_ref=snap.ref if snap else None, diff_chars=len(diff))
-    return AttemptReset(diff=diff, reset=reset, note=note, ref=snap.ref if snap else None)
+    return AttemptReset(diff=diff, reset=reset, note=note, ref=snap.ref if snap else None,
+                        unreverted=unreverted)
 
 
 def _patch_attempt_error(runs_dir: Path, run_id: str, retained: str, *, roots) -> None:

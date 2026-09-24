@@ -175,3 +175,5 @@ class PriorAttemptSummary:
     reset_note: str | None = None
     #: Where the attempt's work was kept (`refs/dkd/attempts/<run_id>`), if it was.
     snapshot_ref: str | None = None
+    #: Pre-existing files the in-place reset left alone although they changed.
+    unreverted: tuple[str, ...] = ()

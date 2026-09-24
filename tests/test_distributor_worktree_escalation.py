@@ -589,8 +589,9 @@ def test_a_refused_reset_is_not_described_as_a_reset(tmp_path, monkeypatch):
 
     def before(root):
         # Over the D022 file limit, so the in-place reset refuses.
+        # (Bigger than the task file, so the snapshot's own D022 cap keeps the task file.)
         for i in range(3):
-            (root / f"extra{i}.py").write_text("x = 1\n")
+            (root / f"extra{i}.py").write_text("x = 1\n" * 20)
 
     monkeypatch.setattr("dkify.pipeline.implement.rollback_limits",
                         lambda root: {"max_files": 1, "max_bytes": 10**9,
@@ -822,3 +823,38 @@ def test_a_users_unrelated_staged_change_survives_a_parallel_wave(tmp_path, monk
     assert _git(tmp_path, "diff", "--cached", "--name-only").split() == ["notes.txt"]
     tree = _git(tmp_path, "ls-tree", "-r", "--name-only", "HEAD")
     assert "src/a.py" in tree and "src/b.py" in tree and "notes.txt" not in tree
+
+
+def test_in_place_the_retry_prompt_names_files_the_reset_left_alone(tmp_path, monkeypatch):
+    orig_project = _project
+
+    def project_with_notes(root, **kw):
+        out = orig_project(root, **kw)
+        (root / "notes.txt").write_text("the user's notes\n")
+        return out
+
+    def before(root):
+        (root / "notes.txt").write_text("the user's notes\nedited by the attempt\n")
+
+    monkeypatch.setitem(globals(), "_project", project_with_notes)
+    _esc, prompts = _serial_escalation(tmp_path, monkeypatch, first_attempt=before)
+    retry = prompts[1]
+    assert "NOT reverted" in retry
+    assert "notes.txt" in retry.split("NOT reverted", 1)[1].split("\n", 2)[0] + retry
+    assert "edited by the attempt" not in retry
+
+
+def test_the_attempt_snapshot_skips_untracked_files_over_the_d022_limits(tmp_path, monkeypatch):
+    def before(root):
+        (root / "big.bin").write_bytes(b"x" * 5_000)
+
+    monkeypatch.setattr("dkify.pipeline.implement.rollback_limits",
+                        lambda root: {"max_files": 100, "max_bytes": 1_000,
+                                      "protected_paths": set()})
+    esc, _prompts = _serial_escalation(tmp_path, monkeypatch, first_attempt=before)
+    first = esc.attempts[0].run_id
+    names = _git(tmp_path, "show", "--name-only", "--format=", f"refs/dkd/attempts/{first}")
+    assert "tests/test_packaging.py" in names
+    assert "big.bin" not in names
+    summary = json.loads((tmp_path / ".dk/telemetry/runs" / f"{first}.json").read_text())
+    assert "big.bin" in summary["error"]

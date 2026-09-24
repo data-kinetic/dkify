@@ -47,7 +47,16 @@ def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
                 diff = diff[:PRIOR_DIFF_MAX_CHARS] + "\n[diff truncated]"
             reset = getattr(p, "tree_reset", None)
             ref = getattr(p, "snapshot_ref", None)
-            if reset is True:
+            kept = tuple(getattr(p, "unreverted", ()) or ())
+            if reset is True and kept:
+                lines.append(
+                    "Diff that attempt produced. It has been discarded EXCEPT in these files, "
+                    "which existed before the task and were NOT reverted (they still hold "
+                    "whatever the attempt did to them): " + ", ".join(f"`{k}`" for k in kept)
+                    + ". Everything else is back at the task's starting state"
+                    + (f" (a copy is kept at `{ref}`)" if ref else "") + ":"
+                )
+            elif reset is True:
                 lines.append(
                     "Diff that attempt produced. It has been DISCARDED: the tree is back at "
                     "the task's starting state, so re-create what was right and fix what the "
