@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -739,3 +740,37 @@ def test_prune_recovers_the_task_id_from_a_legacy_placeholder_branch(
     prune_orphan_task_worktrees(repo)
 
     assert [(c[0], c[3]) for c in calls] == [("T022", "T022")]
+
+
+# --- a malformed or unreadable lock is a doubt, and every doubt resolves to alive (#312) ---
+
+
+def test_an_out_of_range_pid_in_a_lock_counts_as_alive_and_does_not_raise(tmp_path: Path) -> None:
+    """`os.kill` raises OverflowError, not OSError, for a pid past the platform's range. A
+    hand-edited or corrupt lock must not stop every walk from starting."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-overflow")
+    _relock(repo, wt, pid=99999999999999999999)
+
+    assert prune_orphan_task_worktrees(repo) == []
+    assert wt.path.is_dir()
+
+
+def test_an_unreadable_lock_counts_as_alive(tmp_path: Path) -> None:
+    """A lock that exists but can't be read is a doubt about its owner, not proof of death."""
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="rid-unreadable")
+    (wt.path / "wip.py").write_text("w = 1\n", encoding="utf-8")
+    common = subprocess.run(
+        ["git", "rev-parse", "--git-common-dir"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    locked = next((repo / common / "worktrees").glob("*/locked"))
+    locked.chmod(0o000)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("running as a user who can read a mode-000 file")
+        assert prune_orphan_task_worktrees(repo) == []
+        assert (wt.path / "wip.py").exists()
+    finally:
+        locked.chmod(0o644)

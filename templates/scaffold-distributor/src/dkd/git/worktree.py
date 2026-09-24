@@ -128,8 +128,11 @@ def _worktree_owner_alive(reason: str) -> bool:
     - this host, pid alive, but a comparable start time that differs: the pid was reused
       by a different process — dead.
     - this host, pid gone: dead.
+    - unreadable, or a pid no process can have: alive — a doubt, not a death.
     - empty or unparseable (no `pid=`): not a lock this code wrote — orphan, as round 3.
     """
+    if reason == _UNREADABLE_LOCK:
+        return True  # locked, but we can't see by whom: a doubt, so alive
     if not reason:
         return False
     pid_m = re.search(r"\bpid=(\d+)", reason)
@@ -145,6 +148,8 @@ def _worktree_owner_alive(reason: str) -> bool:
         return False
     except PermissionError:
         pass  # exists, just not ours to signal — still alive
+    except (OverflowError, ValueError):
+        return True  # a pid no process can have: a corrupt lock is a doubt, not a death
     except OSError:
         return False
     start_m = re.search(r"\bstart=(\S*)", reason)
@@ -155,6 +160,11 @@ def _worktree_owner_alive(reason: str) -> bool:
     if current and current.split(":", 1)[0] == recorded.split(":", 1)[0] and current != recorded:
         return False  # same pid, but a different process now — the owner is gone
     return True
+
+
+#: `_admin_lock_reasons` records a `locked` file it could not read as this, so the prune
+#: treats the owner as alive instead of mistaking the lock for an empty one.
+_UNREADABLE_LOCK = "\0unreadable"
 
 
 #: Files in a worktree's git ADMIN dir (`<git-common-dir>/worktrees/<id>/`), never in its
@@ -574,7 +584,7 @@ def _admin_lock_reasons(repo_root: Path) -> dict[Path, str | None]:
         try:
             reason: str | None = locked.read_text().strip() if locked.exists() else None
         except OSError:
-            reason = ""  # locked, reason unreadable
+            reason = _UNREADABLE_LOCK
         reasons[gitdir.parent.resolve()] = reason
     return reasons
 
