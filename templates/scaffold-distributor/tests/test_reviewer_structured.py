@@ -104,6 +104,7 @@ def test_no_endpoints_falls_back_to_the_json_block_once() -> None:
     assert "response_format" not in fallback_call
     assert "<json>" in fallback_call["messages"][-1]["content"]
     assert fallback_call["extra_body"]["provider"]["require_parameters"] is False
+    assert fallback_call["temperature"] == 0.0
     assert trace.fallback and "No endpoints found" in trace.fallback
     assert trace.to_dict()["fallback"] == trace.fallback
 
@@ -164,7 +165,7 @@ def test_two_contract_failures_raise_a_contract_error_with_the_raw_text() -> Non
     ({"score": 4, "approved": "yes", "blockers": [], "nits": []}, "approved"),
     ({"score": 4, "approved": False, "blockers": "none", "nits": []}, "blockers"),
     ({"score": 4, "approved": False, "blockers": []}, "nits"),
-    ({"score": 4, "approved": True, "blockers": ["broken"], "nits": []}, "contradicts"),
+    ({"score": 4, "approved": True, "blockers": ["broken"], "nits": []}, "blockers"),
     ([1, 2, 3], "object"),
 ])
 def test_strict_validation_never_crashes(payload: Any, needle: str) -> None:
@@ -193,3 +194,53 @@ def test_nvidia_path_retries_a_contract_error_on_the_json_block_path() -> None:
     verdict = review(client, reviewer_model=model, prompt="diff")
     assert verdict.score == 3
     assert all("response_format" not in c for c in client.calls)
+
+
+# --- Fix round 1 ------------------------------------------------------------------
+
+KEY = "sk-or-v1-" + "a1b2c3d4e5f6g7h8i9j0" * 2
+
+
+def test_an_approval_with_a_low_score_is_accepted_as_given() -> None:
+    reply = json.dumps({"score": 2, "approved": True, "blockers": [], "nits": []})
+    client = Scripted(reply)
+    verdict = review(client, reviewer_model=_judge(), prompt="diff")
+    assert verdict.approved is True and verdict.score == 2
+    assert len(client.calls) == 1
+
+
+def test_trace_errors_never_carry_a_key_shaped_string() -> None:
+    reply = f"no verdict here, but {KEY} leaked"
+    trace = ReviewTrace()
+    with pytest.raises(ReviewerContractError) as info:
+        review(Scripted(reply, reply), reviewer_model=_judge(), prompt="diff", trace=trace)
+    blob = json.dumps(trace.to_dict()) + str(info.value)
+    assert KEY not in blob
+    assert "REDACTED" in blob
+
+
+def test_each_saved_attempt_is_capped_so_the_last_reply_survives(tmp_path) -> None:
+    from dkd.pipeline_adapter import RAW_ATTEMPT_CAP, _save_raw_responses
+
+    trace = ReviewTrace(
+        attempts=[{"mode": "structured", "kind": "contract", "error": "x"},
+                  {"mode": "structured", "kind": "contract", "error": "y"}],
+        raw_responses=["A" * 50_000, "FINAL-REPLY"],
+    )
+    (tmp_path / ".dk/runs/rid").mkdir(parents=True)
+    rel, err = _save_raw_responses(tmp_path, "rid", trace)
+    assert err is None
+    body = (tmp_path / rel).read_text()
+    assert "FINAL-REPLY" in body
+    assert body.count("A") <= RAW_ATTEMPT_CAP + 100
+
+
+def test_a_failed_raw_write_is_reported_not_raised(tmp_path) -> None:
+    from dkd.pipeline_adapter import _save_raw_responses
+
+    trace = ReviewTrace(attempts=[{"mode": "structured", "kind": "contract", "error": None}],
+                        raw_responses=["reply"])
+    # No `.dk/runs/rid` directory: the write fails with FileNotFoundError (an OSError).
+    rel, err = _save_raw_responses(tmp_path, "rid", trace)
+    assert rel is None
+    assert err and "could not save" in err and "reviewer-response.txt" in err

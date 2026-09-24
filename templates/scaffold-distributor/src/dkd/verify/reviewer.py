@@ -23,6 +23,7 @@ from typing import Any, Protocol
 from dkd.errors import describe_error
 from dkd.providers.preferences import with_provider_preferences
 from dkd.registry import ModelAlias
+from dkd.telemetry.recorder import redact
 from dkd.telemetry.schema import ReviewerVerdict
 
 REVIEWER_JSON_SCHEMA: dict[str, Any] = {
@@ -66,7 +67,9 @@ class ReviewerContractError(ReviewerError):
     cause = REVIEWER_CONTRACT_ERROR
 
     def __init__(self, message: str, *, trace: ReviewTrace | None = None) -> None:
-        super().__init__(message)
+        # Messages can quote model output; they land in run.error, result.json and the
+        # trace, so they are redacted once, here.
+        super().__init__(redact(message))
         self.trace = trace
 
 
@@ -141,8 +144,10 @@ def validate_verdict(data: Any, model_alias: str, raw_id: str | None) -> Reviewe
         value = data[key]
         if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
             raise ReviewerContractError(f"reviewer {key} must be a list of strings")
-    if data["approved"] and (data["blockers"] or score <= 2):
-        raise ReviewerContractError("reviewer approval contradicts its score or blockers")
+    # An approval with open blockers is self-contradictory. A low score with approval is
+    # the model's call to make and is accepted as given.
+    if data["approved"] and data["blockers"]:
+        raise ReviewerContractError("reviewer approval contradicts its blockers")
     return ReviewerVerdict(
         model=model_alias,
         score=score,

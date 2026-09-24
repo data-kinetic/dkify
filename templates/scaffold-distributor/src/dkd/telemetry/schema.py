@@ -67,8 +67,10 @@ class ReviewerVerdict:
     def __post_init__(self) -> None:
         if not 1 <= self.score <= 5:
             raise ValueError(f"score must be 1..5, got {self.score}")
-        if self.approved and (self.blockers or self.score <= 2):
-            raise ValueError("approved=True requires no blockers and score>=3")
+        # A low score with approval is the reviewer's call; only open blockers contradict
+        # an approval.
+        if self.approved and self.blockers:
+            raise ValueError("approved=True requires no blockers")
 
 
 @dataclass

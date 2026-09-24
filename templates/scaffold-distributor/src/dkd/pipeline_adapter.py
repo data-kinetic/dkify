@@ -17,26 +17,34 @@ from dkd.verify.reviewer import ReviewerContractError, ReviewTrace, review
 
 #: The saved reviewer reply is model output, not a secret, but it is still redacted and
 #: capped: a judge that echoes the whole diff back must not grow `.dk/runs` unbounded.
-RAW_RESPONSE_CAP = 16_384
+#: Capped per attempt, not over the joined body, so a long first reply cannot push the
+#: final one out of the file entirely. Two attempts stay within about 16 KB.
+RAW_ATTEMPT_CAP = 8_192
 RAW_RESPONSE_NAME = 'reviewer-response.txt'
 
 
-def _save_raw_responses(root: Path, rid: str, trace: ReviewTrace) -> str | None:
-    """Write every raw reviewer reply to the review run's directory; return its
-    project-relative path, or None when there was no reply to save."""
+def _save_raw_responses(root: Path, rid: str, trace: ReviewTrace) -> tuple[str | None, str | None]:
+    """Write every raw reviewer reply to the review run's directory.
+
+    Returns `(project-relative path, None)` on success, `(None, None)` when there was no
+    reply, and `(None, reason)` when the write failed: a full disk must not turn a
+    reviewer's answer into an exception escaping the adapter."""
     if not trace.raw_responses:
-        return None
+        return None, None
     parts = []
     contract = [a for a in trace.attempts if a.get('kind') == 'contract']
     for i, text in enumerate(trace.raw_responses, 1):
         mode = contract[i - 1]['mode'] if i <= len(contract) else 'unknown'
-        parts.append(f'--- attempt {i} ({mode}) ---\n{text}\n')
-    body = redact(''.join(parts))
-    if len(body) > RAW_RESPONSE_CAP:
-        body = body[:RAW_RESPONSE_CAP] + f'\n[truncated to {RAW_RESPONSE_CAP} chars]\n'
+        body = redact(text)
+        if len(body) > RAW_ATTEMPT_CAP:
+            body = body[:RAW_ATTEMPT_CAP] + f'\n[attempt truncated to {RAW_ATTEMPT_CAP} chars]'
+        parts.append(f'--- attempt {i} ({mode}) ---\n{body}\n')
     rel = f'.dk/runs/{rid}/{RAW_RESPONSE_NAME}'
-    (root / rel).write_text(body, encoding='utf-8')
-    return rel
+    try:
+        (root / rel).write_text(''.join(parts), encoding='utf-8')
+    except OSError as exc:
+        return None, f'could not save {rel}: ' + describe_error(exc)
+    return rel, None
 
 
 class ProviderInvocation:
@@ -142,8 +150,11 @@ class ProviderInvocation:
         if trace is not None:
             if cause is None and run.outcome != 'done':
                 cause = run.outcome
+            raw_path, raw_error = _save_raw_responses(root, rid, trace)
             review_record = {**trace.to_dict(), 'cause': cause, 'message': run.error,
-                             'raw_response_path': _save_raw_responses(root, rid, trace)}
+                             'raw_response_path': raw_path}
+            if raw_error:
+                review_record['raw_response_error'] = raw_error
             if not result.ok:
                 result.payload = {'reviewer_failure': review_record}
         run.result = asdict(result)

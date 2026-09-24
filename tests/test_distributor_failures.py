@@ -384,3 +384,24 @@ def test_a_no_endpoints_fallback_is_recorded_on_the_implement_run(tmp_path, monk
     assert reviewer["cause"] == "model_error"
     assert "No endpoints found" in reviewer["trace"]["fallback"]
     assert "HTTP 503" in reviewer["detail"]
+
+
+def test_a_failed_raw_response_write_does_not_escape_the_adapter(tmp_path, monkeypatch):
+    from pathlib import Path as _Path
+
+    from dkify.ledger import Ledger
+
+    real = _Path.write_text
+
+    def flaky(self, *args, **kwargs):
+        if self.name == "reviewer-response.txt":
+            raise OSError("disk full")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(_Path, "write_text", flaky)
+    result, _calls = _run_with_reviewer(tmp_path, monkeypatch, NO_SCORE, "not json at all")
+    assert result.outcome == "reviewer_unavailable"
+    reviewer = Ledger(tmp_path).load(result.run_id)["result"]["reviewer"]
+    assert reviewer["cause"] == "reviewer_contract_error"
+    assert reviewer["trace"]["raw_response_path"] is None
+    assert "disk full" in reviewer["trace"]["raw_response_error"]
