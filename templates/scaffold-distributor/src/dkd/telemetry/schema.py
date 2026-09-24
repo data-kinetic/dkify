@@ -166,3 +166,6 @@ class PriorAttemptSummary:
     outcome: Outcome
     blockers: tuple[str, ...] = ()
     top_error_pattern: str | None = None
+    #: What the attempt changed (a unified diff against the task's starting revision),
+    #: captured before the tree was reset for the next attempt. None when unknown.
+    diff: str | None = None

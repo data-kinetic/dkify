@@ -145,6 +145,27 @@ def _run_escalation_in_worktree(tmp_path, monkeypatch, *, second_attempt=None):
 # --- (1) the retry starts clean, sees what went wrong, and its edits count -----------------
 
 
+def test_the_escalated_retry_in_a_worktree_lands_instead_of_no_changes(tmp_path, monkeypatch):
+    esc, seen, _wt, (first, second) = _run_escalation_in_worktree(tmp_path, monkeypatch)
+    assert [s["alias"] for s in seen] == [first, second]
+    assert [a.outcome for a in esc.attempts] == ["reviewer_rejected", "done"], esc.final.run.error
+    assert esc.final.commit_sha
+    assert "tests/test_packaging.py" in esc.final.run.files_touched
+
+
+def test_the_retry_starts_from_the_task_pre_state_with_the_prior_diff_and_blockers(
+        tmp_path, monkeypatch):
+    _esc, seen, _wt, _aliases = _run_escalation_in_worktree(tmp_path, monkeypatch)
+    retry = seen[1]
+    # Clean: attempt 1's untracked file was cleaned away before attempt 2 began.
+    assert retry["preexisting"] is False
+    assert "tests/test_packaging.py" not in retry["status"]
+    # Context: the reviewer's blocker AND what attempt 1 actually wrote.
+    assert BLOCKER in retry["prompt"]
+    assert "+def test_sdist():" in retry["prompt"]
+    assert "tests/test_packaging.py" in retry["prompt"]
+
+
 def test_an_edit_to_a_file_already_untracked_at_start_counts_as_a_change(tmp_path):
     """(1b) defence in depth: the change detector compares contents, not git's diff."""
     from dkify.ledger import Run, utc_now
@@ -170,7 +191,68 @@ def test_an_edit_to_a_file_already_untracked_at_start_counts_as_a_change(tmp_pat
     assert "no changes outside pipeline files" not in outcome.detail
 
 
+def test_the_serial_retry_reset_never_discards_preexisting_user_work(tmp_path, monkeypatch):
+    """(1) in place: the reset is scoped to what the task itself touched."""
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.escalation import run_with_escalation
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path)
+    cfg, _first, _second = _two_step_chain(cfg, task, tmp_path)
+    (tmp_path / "notes.txt").write_text("the user's own untracked notes\n")
+    (tmp_path / "README.md").write_text("tracked\n")
+    _git(tmp_path, "add", "README.md")
+    _git(tmp_path, "commit", "-qm", "readme")
+    (tmp_path / "README.md").write_text("tracked, with the user's uncommitted edit\n")
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+    seen = []
+
+    def loop(**kwargs):
+        target = tmp_path / "tests/test_packaging.py"
+        seen.append(target.exists())
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(f"def test_{len(seen)}(): ...\n")
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    verdicts = iter([_verdict(False, [BLOCKER]), _verdict(True)])
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", lambda *a, **k: next(verdicts))
+    esc = run_with_escalation(task=task, config=cfg, repo_root=tmp_path,
+                              runs_dir=tmp_path / ".dk/telemetry/runs", feature=FEATURE,
+                              budget=Budget(None, {}))
+    assert seen == [False, False]
+    assert esc.final.outcome == "done", esc.final.run.error
+    assert (tmp_path / "notes.txt").read_text() == "the user's own untracked notes\n"
+    assert (tmp_path / "README.md").read_text() == "tracked, with the user's uncommitted edit\n"
+
+
 # --- (2) pipeline bookkeeping never lands in the task worktree -----------------------------
+
+
+def test_a_rejection_blocker_lands_in_the_main_tree_not_the_worktree(tmp_path, monkeypatch):
+    esc, _seen, wt, _aliases = _run_escalation_in_worktree(tmp_path, monkeypatch)
+    main_blockers = (tmp_path / ".dk/specs" / FEATURE / "memory/blockers.md").read_text()
+    wt_blockers = (wt.path / ".dk/specs" / FEATURE / "memory/blockers.md").read_text()
+    assert BLOCKER in main_blockers
+    assert BLOCKER not in wt_blockers
+    assert esc.final.outcome == "done"
+
+
+def test_a_retry_that_reverts_pipeline_bookkeeping_is_not_a_conflict(tmp_path, monkeypatch):
+    """The incident: the retry reverted blockers.md as noise and the engine failed with
+    `preexisting tracked work conflict`. Pipeline-owned paths are not user work."""
+    blockers = Path(".dk/specs") / FEATURE / "memory/blockers.md"
+
+    def revert(root):
+        (root / blockers).write_text("# Blockers\n\n(cleaned up)\n")
+
+    esc, _seen, _wt, _aliases = _run_escalation_in_worktree(
+        tmp_path, monkeypatch, second_attempt=revert)
+    assert esc.final.outcome == "done", esc.final.run.error
+    assert "conflict" not in (esc.final.run.error or "")
 
 
 def test_pipeline_owned_paths_are_excluded_from_the_conflict_check(tmp_path):
@@ -268,3 +350,14 @@ def test_the_engine_review_body_trims_and_redacts_gate_output(tmp_path):
 
 
 # --- (4) + (5) a preserved worktree is a working checkout; telemetry is in main ----------
+
+
+def test_worktree_telemetry_is_written_under_the_main_root(tmp_path, monkeypatch):
+    esc, _seen, wt, _aliases = _run_escalation_in_worktree(tmp_path, monkeypatch)
+    runs = tmp_path / ".dk/telemetry/runs"
+    for attempt in esc.attempts:
+        transcript = runs / f"{attempt.run_id}.transcript.jsonl"
+        assert transcript.is_file()
+        assert transcript.read_text().strip(), f"{transcript.name} is a 0-line stub"
+        assert (runs / f"{attempt.run_id}.json").is_file()
+    assert not (wt.path / ".dk/telemetry/runs").exists()

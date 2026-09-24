@@ -22,11 +22,14 @@ from dkd.telemetry.recorder import open_recorder
 from dkd.telemetry.schema import PriorAttemptSummary
 
 
-def _summarize_attempt(idx: int, result: ExecuteResult) -> PriorAttemptSummary:
+def _summarize_attempt(
+    idx: int, result: ExecuteResult, diff: str | None = None
+) -> PriorAttemptSummary:
     """Distill an ExecuteResult into the feedback the next attempt sees.
 
     Reviewer score, nits, and raw_response_id are intentionally excluded —
-    only blockers survive (per FR-013, D from clarify session).
+    only blockers survive (per FR-013, D from clarify session). `diff` is what the
+    attempt changed, captured before the tree was reset for the next one.
     Top error pattern comes from the loop's streak detector when the prior
     attempt halted via stuck_loop or model_error.
     """
@@ -44,6 +47,7 @@ def _summarize_attempt(idx: int, result: ExecuteResult) -> PriorAttemptSummary:
         top_error_pattern=(
             "see prior attempt's transcript" if result.outcome == "stuck_loop" else None
         ),
+        diff=diff or None,
     )
 
 # Outcomes that should trigger a retry up the chain. Other failure modes
@@ -121,8 +125,16 @@ def run_with_escalation(
     Each successful retry updates each prior attempt's `Run.superseded_by`
     file in `runs_dir/<prior_run_id>.json` so the audit trail is reachable
     from telemetry alone.
+
+    Every retry starts from the TASK's pre-state, captured once before attempt 1: the
+    previous attempt's diff is saved (to `runs_dir/<run_id>.attempt.diff` and into the
+    next prompt, beside the reviewer's blockers) and the tree is reset. A task in its own
+    worktree (`gate_root` set and different from `repo_root`) is reset fully; in place,
+    the reset only touches what the task itself created or modified — see
+    `dkd.git.rollback.reset_to_task_state`.
     """
     from dkd.budget import Budget
+    from dkd.git.rollback import attempt_diff, capture_task_state, reset_to_task_state
     from dkd.score import load_default_prices
     budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     chain = list(config.escalation_chain.get(task.kind, ()))
@@ -130,6 +142,10 @@ def run_with_escalation(
     skipped: list[str] = []
     seen: set[str] = set()
     current_task = task
+    isolated = gate_root is not None and Path(gate_root).resolve() != Path(repo_root).resolve()
+    # Telemetry and routing evidence live in the MAIN checkout, never a task worktree.
+    main_root = Path(gate_root) if gate_root is not None else repo_root
+    diffs: dict[str, str] = {}
 
     # Determine the reviewer family up front (used to skip chain entries
     # sharing it). If reviewer resolution fails, escalation cannot proceed
@@ -142,13 +158,16 @@ def run_with_escalation(
         # (Reviewer chain is reserved for v2 per D010.)
         from dkd.router import resolve_for_project as resolve_impl
 
-        impl_decision = resolve_impl(task, config, repo_root)
+        impl_decision = resolve_impl(task, config, main_root)
         rev = resolve_reviewer(
             task, impl_decision, config, allow_self_review=allow_self_review
         )
         reviewer_family = config.registry.get(rev.alias).family
     except RegistryError:
         reviewer_family = None  # downstream call will surface a clearer error
+
+    # The task's own pre-state: every retry is reset to THIS, not to the last attempt's.
+    task_state = capture_task_state(repo_root)
 
     # Run the first attempt as-is (honors any explicit [model:...] marker).
     first = execute_task(
@@ -200,9 +219,15 @@ def run_with_escalation(
         next_task = _replace_marker(task, next_alias)
         attempt_num = len(attempts) + 1
         prior_ids = tuple(a.run_id for a in attempts)
+        if task_state is not None:
+            diffs[prior.run_id] = _reset_between_attempts(
+                repo_root, task_state, runs_dir=runs_dir, run_id=prior.run_id,
+                feature=feature, isolated=isolated,
+                attempt_diff=attempt_diff, reset=reset_to_task_state)
         # 003: build prior_attempts for the next attempt's user prompt.
         prior_attempts = tuple(
-            _summarize_attempt(idx + 1, a) for idx, a in enumerate(attempts)
+            _summarize_attempt(idx + 1, a, diffs.get(a.run_id))
+            for idx, a in enumerate(attempts)
         )
         result = execute_task(
             task=next_task,
@@ -246,6 +271,35 @@ def run_with_escalation(
         skipped_aliases=tuple(skipped),
         stopped_reason=stopped_reason,
     )
+
+
+def _reset_between_attempts(
+    repo_root: Path, state, *, runs_dir: Path, run_id: str, feature: str, isolated: bool,
+    attempt_diff, reset,
+) -> str:
+    """Save the finished attempt's diff, then reset the tree to the task's pre-state.
+
+    The diff lands beside the attempt's telemetry (`<run_id>.attempt.diff`) — the reset
+    discards the work, so this is the retained copy — and is returned for the next
+    prompt. A refused reset is recorded on the attempt's transcript, never raised.
+    """
+    diff = attempt_diff(repo_root, state)
+    if diff:
+        try:
+            runs_dir.mkdir(parents=True, exist_ok=True)
+            (runs_dir / f"{run_id}.attempt.diff").write_text(diff, encoding="utf-8")
+        except OSError:
+            pass
+    keep: set[str] = set()
+    try:
+        keep.add(runs_dir.resolve().relative_to(Path(repo_root).resolve()).as_posix() + "/")
+    except ValueError:
+        pass  # telemetry outside this tree (a worktree task) needs no protecting here
+    note = reset(repo_root, state, feature=feature, isolated=isolated, keep=keep)
+    with open_recorder(runs_dir, run_id) as rec:
+        rec.event("retry_reset", isolated=isolated, performed=note is None,
+                  note=note, diff_chars=len(diff))
+    return diff
 
 
 def _patch_superseded_by(

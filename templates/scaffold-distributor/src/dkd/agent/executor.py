@@ -102,7 +102,9 @@ def execute_task(
     from dkd.score import load_default_prices
     from dkd.pipeline_adapter import ProviderInvocation
 
-    impl = resolve_for_project(task, config, repo_root)
+    # Routing evidence (`.dk/telemetry/runs`) lives in the main checkout, not a worktree.
+    main_root = Path(gate_root) if gate_root is not None else Path(repo_root)
+    impl = resolve_for_project(task, config, main_root)
     reviewer_decision = resolve_reviewer(task, impl, config, allow_self_review=allow_self_review)
     budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     adapter = ProviderInvocation(config, task, budget, impl, reviewer_decision, prior_attempts,

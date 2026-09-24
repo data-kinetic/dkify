@@ -124,7 +124,10 @@ class ProviderInvocation:
                            f'{result_path} as JSON with schema="dk.result.v1", ok boolean, '
                            'outcome="done" or "blocked", summary string, blockers string array. '
                            'Report blocked work honestly; never infer success from partial work.')
-                with open_recorder(root / '.dk/telemetry/runs', rid) as recorder:
+                # The MAIN checkout's telemetry, even for a worktree task: written under
+                # the worktree, transcripts vanished with it and left 0-line stubs here.
+                telemetry_root = Path(self.gate_root) if self.gate_root else root
+                with open_recorder(telemetry_root / '.dk/telemetry/runs', rid) as recorder:
                     recorder_box.recorder = recorder
                     lr = run_loop(client=client, model=model,
                         system_prompt=system_prompt(self.task, principles_path=root/'.dk/memory/principles.md'),

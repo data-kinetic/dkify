@@ -17,6 +17,9 @@ GREEN_GATES_NIT_RULE = (
     "nit, not a blocker; block only on concrete defects you can point to."
 )
 
+#: Each prior attempt's diff is capped: context for the next model, not a transcript.
+PRIOR_DIFF_MAX_CHARS = 8_000
+
 
 def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
     """Render the 'What went wrong on prior attempts' section. Empty string
@@ -38,6 +41,18 @@ def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
             lines.append(f"Top tool-error pattern: `{p.top_error_pattern}`")
         else:
             lines.append("(no specific blockers; reviewer simply rejected)")
+        diff = getattr(p, "diff", None)
+        if diff:
+            if len(diff) > PRIOR_DIFF_MAX_CHARS:
+                diff = diff[:PRIOR_DIFF_MAX_CHARS] + "\n[diff truncated]"
+            lines.append(
+                "Diff that attempt produced. It has been DISCARDED: the tree is back at the "
+                "task's starting revision, so re-create what was right and fix what the "
+                "blockers name:"
+            )
+            lines.append("```diff")
+            lines.append(diff.rstrip("\n"))
+            lines.append("```")
         lines.append("")
     lines.append(
         "Address these issues directly. If a prior attempt was stuck on a tool, "
