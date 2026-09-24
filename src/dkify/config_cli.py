@@ -253,7 +253,18 @@ def set_command(
     # Check the whole file as it would be on disk, not just the one field: a
     # value can be individually valid and still contradict the rest.
     try:
-        entry.schema.coerce(raw, _where(entry), _context(root))
+        try:
+            entry.schema.coerce(raw, _where(entry), _context(root))
+        except FieldError:
+            # YAML 1.1 reads `off`/`on`/`yes`/`no` as booleans, so `config set jev.mode
+            # off` parsed to False and was refused by the very enum that lists `off`.
+            # When the parsed value is rejected but the literal text is what the user
+            # typed, try it as the string it looks like; `write_raw` quotes it on disk.
+            if isinstance(parsed, str):
+                raise
+            cursor[parts[-1]] = value
+            entry.schema.coerce(raw, _where(entry), _context(root))
+            parsed = value
     except FieldError as exc:
         console.print(f"[red]{entry.rel}: {exc.where.key}: {exc.message}[/red]")
         if exc.suggestion:

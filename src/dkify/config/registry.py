@@ -345,6 +345,25 @@ _EXECUTION = Mapping({
                   doc="headless spawns the agent CLI; interactive runs in the caller's session"),
 })
 
+#: `jev:` — the TypeSafe Jev semantic gate (`.dk/scripts/typesafe/dk_jev.py`, the LAST gate
+#: in `.dk/gates.yaml`). The script reads this block straight out of `.dk/config.yaml` — it
+#: runs under `uv run --script` with no dkify import — and `dkify.jev.jev_settings` is the
+#: in-process reader (`dkify check`). Jev is a negative filter and never approves: `shadow`
+#: logs only, `enforce` blocks a confident fail, `off` makes no API call at all.
+JEV_MODES = ("off", "shadow", "enforce")
+JEV_ON_ERROR = ("open", "block")
+
+_JEV = Mapping({
+    "mode": Field(Enum(JEV_MODES), default="shadow",
+                  doc="off: no API call; shadow: log only, exit 0; enforce: exit 1 on a confident fail"),
+    "model": Field(Str(), default="~typesafe/jev-latest",
+                   doc="the Jev model asked first (OpenRouter id)"),
+    "fallback_model": Field(Str(), default="typesafe/jev-1.13",
+                            doc="asked when `model` is not found"),
+    "on_error": Field(Enum(JEV_ON_ERROR), default="open",
+                      doc="Jev unreachable: open exits 0, block exits 1"),
+})
+
 CONFIG_SCHEMA = Mapping({
     "name": Field(Str(), required=True),
     "ai": Field(Sequence(AgentId()), default=["claude"]),
@@ -366,6 +385,7 @@ CONFIG_SCHEMA = Mapping({
     "mesh": Field(_MESH, default=None),
     "distributor": Field(_DISTRIBUTOR, default=None),
     "execution": Field(_EXECUTION, default=None),
+    "jev": Field(_JEV, default=None),
     # `plane`, `telemetry` and `store` are built by their owner modules'
     # `default_*_block()` helpers and round-tripped by `upgrade`. Typing them
     # belongs with the loader that owns each (T027), not here.

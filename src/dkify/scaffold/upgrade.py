@@ -33,6 +33,7 @@ from rich.console import Console
 from dkify.agents import INTEGRATIONS
 from dkify.config import default_store_block, default_telemetry_block, read_config
 from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK, VESTIGIAL_DISTRIBUTOR_KEYS
+from dkify.jev import ensure_jev_block
 from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
 from dkify.scaffold import makefiles
 
@@ -885,6 +886,9 @@ def run_upgrade(
     if _ensure_plane_block(
         config, enable=install_plane, agent=plane_agent, model=plane_model
     ):
+        config_changed = True
+
+    if ensure_jev_block(config):
         config_changed = True
 
     if _ensure_telemetry_block(config):
