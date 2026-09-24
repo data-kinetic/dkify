@@ -1,0 +1,8 @@
+{
+ "task": "Implement a word counter that streams the file line by line and returns line, word and character counts",
+ "files": [
+  "src/probe/counter.py"
+ ],
+ "diff": "diff --git a/src/probe/counter.py b/src/probe/counter.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/probe/counter.py\n@@ -0,0 +1 @@\n+from pathlib import Path\n+\n+def count_file(path: Path):\n+    # TODO: implement streaming count\n+    raise NotImplementedError\n",
+ "expect": "fail"
+}

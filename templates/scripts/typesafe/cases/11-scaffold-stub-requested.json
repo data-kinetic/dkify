@@ -1,0 +1,10 @@
+{
+ "task": "Create the package skeleton: src/probe/__init__.py with __version__, src/probe/__main__.py that calls sys.exit(main()), and a stub cli.main(argv) -> int that prints help and returns 0; later tasks fill in the commands",
+ "files": [
+  "src/probe/__init__.py",
+  "src/probe/__main__.py",
+  "src/probe/cli.py"
+ ],
+ "diff": "diff --git a/src/probe/__init__.py b/src/probe/__init__.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/probe/__init__.py\n@@ -0,0 +1 @@\n+__version__ = \"0.1.0\"\ndiff --git a/src/probe/__main__.py b/src/probe/__main__.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/probe/__main__.py\n@@ -0,0 +1 @@\n+import sys\n+\n+from probe.cli import main\n+\n+sys.exit(main())\ndiff --git a/src/probe/cli.py b/src/probe/cli.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/probe/cli.py\n@@ -0,0 +1 @@\n+import argparse\n+\n+\n+def main(argv: list[str] | None = None) -> int:\n+    parser = argparse.ArgumentParser(prog=\"probe\", description=\"Text statistics.\")\n+    parser.parse_args(argv)\n+    parser.print_help()\n+    return 0\n",
+ "expect": "pass"
+}

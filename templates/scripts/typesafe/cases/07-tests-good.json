@@ -1,0 +1,8 @@
+{
+ "task": "Write tests for count_file covering an empty file, a single line, and multi-line input",
+ "files": [
+  "tests/test_counter.py"
+ ],
+ "diff": "diff --git a/tests/test_counter.py b/tests/test_counter.py\nnew file mode 100644\n--- /dev/null\n+++ b/tests/test_counter.py\n@@ -0,0 +1 @@\n+from probe.counter import count_file, Counts\n+\n+def test_empty(tmp_path):\n+    p = tmp_path / 'e.txt'; p.write_text('')\n+    assert count_file(p) == Counts(0, 0, 0)\n+\n+def test_single_line(tmp_path):\n+    p = tmp_path / 's.txt'; p.write_text('hello world\\n')\n+    assert count_file(p) == Counts(1, 2, 12)\n+\n+def test_multi_line(tmp_path):\n+    p = tmp_path / 'm.txt'; p.write_text('a b\\nc\\n')\n+    assert count_file(p) == Counts(2, 3, 6)\n",
+ "expect": "pass"
+}

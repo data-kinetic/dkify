@@ -1,0 +1,8 @@
+{
+ "task": "Add a code review checklist to CONTRIBUTING",
+ "files": [
+  "CONTRIBUTING.md"
+ ],
+ "diff": "diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md\n--- a/CONTRIBUTING.md\n+++ b/CONTRIBUTING.md\n@@ -0,0 +1 @@\n+## Code review checklist\n+\n+- [ ] Tests cover the new behavior and pass locally\n+- [ ] `ruff check` and `mypy --strict` are clean\n+- [ ] Public functions have type hints and docstrings\n+- [ ] No unrelated changes in the diff\n+- [ ] README updated if a command changed\n",
+ "expect": "pass"
+}

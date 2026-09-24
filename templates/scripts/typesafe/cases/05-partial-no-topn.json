@@ -1,0 +1,8 @@
+{
+ "task": "Implement a word counter that streams the file and returns line, word and character counts plus the top N most frequent words",
+ "files": [
+  "src/probe/counter.py"
+ ],
+ "diff": "diff --git a/src/probe/counter.py b/src/probe/counter.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/probe/counter.py\n@@ -0,0 +1 @@\n+from dataclasses import dataclass\n+from pathlib import Path\n+\n+@dataclass(frozen=True)\n+class Counts:\n+    lines: int\n+    words: int\n+    chars: int\n+\n+def count_file(path: Path) -> Counts:\n+    lines = words = chars = 0\n+    with path.open(encoding=\"utf-8\") as fh:\n+        for line in fh:\n+            lines += 1\n+            words += len(line.split())\n+            chars += len(line)\n+    return Counts(lines, words, chars)\n",
+ "expect": "uncertain"
+}

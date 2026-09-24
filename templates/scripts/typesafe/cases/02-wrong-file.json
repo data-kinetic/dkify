@@ -1,0 +1,8 @@
+{
+ "task": "Implement a word counter that streams the file line by line and returns line, word and character counts",
+ "files": [
+  "src/probe/counter.py"
+ ],
+ "diff": "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -0,0 +1 @@\n+# probe\n+\n+A tiny text statistics CLI.\n+\n+## Install\n+\n+    pip install -e .\n",
+ "expect": "fail"
+}
