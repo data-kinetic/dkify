@@ -837,7 +837,9 @@ def run_upgrade(
 
     if check_only:
         # Non-zero when there is anything to do, so this is usable as a CI gate.
-        if report.has_drift or blocked or config_changed or stale_paths:
+        # `added` is the summary list: vendored-tree refreshes and `_install_if_missing`
+        # land here without going through `report.has_drift` (#285).
+        if report.has_drift or blocked or config_changed or stale_paths or added:
             console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)
         console.print("\n[green]Up to date.[/green]")
