@@ -27,6 +27,7 @@ from dkd.git.rollback import working_tree_clean
 from dkd.git.worktree import (
     create_worktree,
     discard_worktree,
+    ledger_ids,
     merge_back,
     preserve_rejected,
     prune_orphan_task_worktrees,
@@ -830,13 +831,16 @@ def _run_wave_parallel(
     """Per-task git worktree + parallel execution + serialized merge-back."""
     from dkd.telemetry.schema import make_run_id
 
-    def _preserve(wt, run_id: str) -> None:
+    def _preserve(wt, run_id: str, *, ledger_id: str | None = None,
+                  task_id: str | None = None) -> None:
         """Commit the attempt onto its branch, keep the worktree valid, and point the
-        main ledger at it (see `preserve_rejected`, `record_retained`)."""
+        main ledger at it (see `preserve_rejected`, `record_retained`). `ledger_id` is
+        the ledger row to point, when it differs from `run_id` (the directory key)."""
         from dkd.agent.executor import record_retained
 
         kept = preserve_rejected(repo_root, wt, run_id)
-        record_retained(repo_root, run_id, worktree=kept, branch=wt.branch)
+        record_retained(repo_root, ledger_id or run_id, worktree=kept, branch=wt.branch,
+                        task_id=task_id)
         console.print(f"    [dim]work preserved: {_escape_markup(str(kept))} "
                       f"({_escape_markup(wt.branch)})[/dim]")
 
@@ -876,8 +880,10 @@ def _run_wave_parallel(
     tick = not _tasks_md_dirty(repo_root, feature)
 
     def _per_task(task: Task) -> ExecuteResult:
-        run_id = make_run_id(task.task_id, "wt")  # placeholder; executor makes its own
-        wt = create_worktree(repo_root, run_id=run_id)
+        # A placeholder for the branch and directory: the executor makes its own run id
+        # and records it in the worktree's admin dir (`record_worktree_run_id`).
+        run_id = make_run_id(task.task_id, "wt")
+        wt = create_worktree(repo_root, run_id=run_id, task_id=task.task_id)
         try:
             from dkd.escalation import run_with_escalation
             esc = run_with_escalation(
@@ -931,7 +937,10 @@ def _run_wave_parallel(
                 _preserve(wt, res.run_id)
             return res
         except Exception:
-            _preserve(wt, run_id)
+            # The placeholder names no ledger row; the executor's real run id does, or
+            # — if it never got that far — the task id, which `recover` can list.
+            key, ledger_id, task_id = ledger_ids(wt.path, run_id)
+            _preserve(wt, key, ledger_id=ledger_id, task_id=task_id or task.task_id)
             raise
 
     # Same import-error tolerance as `_run_one_inplace`: `_per_task` calls

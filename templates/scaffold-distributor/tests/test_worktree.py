@@ -645,3 +645,97 @@ def test_create_worktree_falls_back_to_add_then_lock_on_an_older_git(tmp_path: P
     assert [c[2] for c in calls] == ["add", "lock"]
     assert "--lock" not in calls[0]
     assert (_locked_reason(repo, wt) or "").startswith("dkd pid=")
+
+
+# --- round 4, Minor 1: a worktree carries the REAL ledger run id (#312) ---------------------
+#
+# The branch is named after a placeholder (`make_run_id(task_id, "wt")`), made before the
+# executor exists; the ledger knows only the executor's own run id. Passing the placeholder
+# to `record_retained` found no row, so `dkify implement recover` never saw an orphan.
+
+
+def _capture_record_retained(monkeypatch) -> list[tuple]:
+    import dkd.agent.executor as executor
+
+    calls: list[tuple] = []
+    monkeypatch.setattr(executor, "record_retained",
+                        lambda root, rid, *, worktree, branch, task_id=None:
+                        calls.append((rid, Path(worktree), branch, task_id)))
+    return calls
+
+
+def _commit_in(wt, name: str) -> None:
+    (wt.path / name).write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=wt.path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", name], cwd=wt.path, check=True)
+
+
+def test_the_real_run_id_and_task_id_round_trip_through_the_admin_dir(tmp_path: Path) -> None:
+    from dkd.git.worktree import record_worktree_run_id, worktree_run_id, worktree_task_id
+
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="placeholder-1", task_id="T020")
+    assert worktree_task_id(wt.path) == "T020"
+    assert worktree_run_id(wt.path) is None
+    record_worktree_run_id(wt.path, "2026-09-24T10-00-00Z-dk-implement-abc")
+    assert worktree_run_id(wt.path) == "2026-09-24T10-00-00Z-dk-implement-abc"
+    # Never inside the working tree, so it can't be committed or read as task work.
+    assert worktree_has_changes(wt) is False
+    # And it survives `preserve_rejected`'s `worktree move`.
+    _commit_in(wt, "a.py")
+    kept = preserve_rejected(repo, wt, "placeholder-1")
+    assert worktree_run_id(kept) == "2026-09-24T10-00-00Z-dk-implement-abc"
+
+
+def test_prune_records_an_orphan_under_its_real_run_id(tmp_path: Path, monkeypatch) -> None:
+    from dkd.git.worktree import record_worktree_run_id
+
+    calls = _capture_record_retained(monkeypatch)
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="placeholder-2", task_id="T020")
+    record_worktree_run_id(wt.path, "REAL-RUN-2")
+    _commit_in(wt, "a.py")
+    _relock(repo, wt, pid=_dead_pid())
+
+    assert prune_orphan_task_worktrees(repo) == [wt.path]
+
+    target = repo / ".dk" / "telemetry" / "runs" / "REAL-RUN-2" / "rejected"
+    assert calls == [("REAL-RUN-2", target, wt.branch, "T020")]
+    assert (target / "a.py").exists()
+
+
+def test_prune_records_an_orphan_under_its_task_id_when_no_run_ever_started(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A crash before the executor made its run: the task id is all there is, and it is
+    what `dkify implement recover <task id>` can then find. The preserved directory keeps
+    the (unique) placeholder, so two such orphans of one task never collide on disk."""
+    calls = _capture_record_retained(monkeypatch)
+    repo = _init_repo(tmp_path)
+    wt = create_worktree(repo, run_id="placeholder-3", task_id="T021")
+    _commit_in(wt, "b.py")
+    _relock(repo, wt, pid=_dead_pid())
+
+    assert prune_orphan_task_worktrees(repo) == [wt.path]
+
+    target = repo / ".dk" / "telemetry" / "runs" / "placeholder-3" / "rejected"
+    assert calls == [("T021", target, wt.branch, "T021")]
+
+
+def test_prune_recovers_the_task_id_from_a_legacy_placeholder_branch(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A worktree made before `.dk-task-id` existed: its branch is still named after
+    `make_run_id(task_id, "wt")`, which spells the task id out."""
+    from dkd.telemetry.schema import make_run_id
+
+    calls = _capture_record_retained(monkeypatch)
+    repo = _init_repo(tmp_path)
+    placeholder = make_run_id("T022", "wt")
+    wt = create_worktree(repo, run_id=placeholder)
+    _commit_in(wt, "c.py")
+    _relock(repo, wt, pid=_dead_pid())
+
+    prune_orphan_task_worktrees(repo)
+
+    assert [(c[0], c[3]) for c in calls] == [("T022", "T022")]

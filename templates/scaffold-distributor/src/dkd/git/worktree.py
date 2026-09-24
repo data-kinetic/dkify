@@ -157,6 +157,91 @@ def _worktree_owner_alive(reason: str) -> bool:
     return True
 
 
+#: Files in a worktree's git ADMIN dir (`<git-common-dir>/worktrees/<id>/`), never in its
+#: working tree — so they can't be committed, can't read as task work, and follow the
+#: worktree through `git worktree move` (`preserve_rejected`). The branch is named after
+#: a placeholder made before the executor exists (`make_run_id(task_id, "wt")`); the
+#: ledger only knows the executor's own run id, so that id is written here the moment
+#: the executor has one (`record_worktree_run_id`), and the task id at creation.
+_RUN_ID_FILE = ".dk-run-id"
+_TASK_ID_FILE = ".dk-task-id"
+
+
+def _worktree_admin_dir(path: Path) -> Path | None:
+    """`<git-common-dir>/worktrees/<id>` for a linked worktree, from its `.git` file
+    (`gitdir: <admin dir>`). No subprocess: this is called from inside the executor."""
+    try:
+        text = (Path(path) / ".git").read_text()
+    except OSError:
+        return None  # not a linked worktree (a main checkout's `.git` is a directory)
+    m = re.match(r"gitdir:\s*(.+)", text.strip())
+    if not m:
+        return None
+    admin = Path(m.group(1).strip())
+    return admin if admin.is_absolute() else (Path(path) / admin).resolve()
+
+
+def _write_admin_file(path: Path, name: str, value: str) -> None:
+    admin = _worktree_admin_dir(path)
+    if admin is not None and admin.is_dir():
+        (admin / name).write_text(value + "\n")
+
+
+def _read_admin_file(path: Path, name: str) -> str | None:
+    admin = _worktree_admin_dir(path)
+    if admin is None:
+        return None
+    try:
+        return (admin / name).read_text().strip() or None
+    except OSError:
+        return None
+
+
+def record_worktree_run_id(path: Path, run_id: str) -> None:
+    """Record the ledger run id now working in the worktree at `path` (the latest wins: an
+    escalation's later attempt replaces an earlier one's). A no-op outside a linked
+    worktree. Best-effort: never fails the run it is bookkeeping for."""
+    try:
+        _write_admin_file(path, _RUN_ID_FILE, run_id)
+    except OSError:
+        pass
+
+
+def worktree_run_id(path: Path) -> str | None:
+    """The run id `record_worktree_run_id` left for this worktree, or None if no run got
+    that far (a crash before the executor started)."""
+    return _read_admin_file(path, _RUN_ID_FILE)
+
+
+def worktree_task_id(path: Path) -> str | None:
+    return _read_admin_file(path, _TASK_ID_FILE)
+
+
+_PLACEHOLDER = re.compile(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ-(?P<task>.+)-[0-9a-f]{8}")
+
+
+def ledger_ids(path: Path, placeholder: str) -> tuple[str, str, str | None]:
+    """`(preserve_key, ledger_id, task_id)` for a worktree whose branch carries
+    `placeholder`, for preserving it and pointing the ledger at it:
+
+    - the executor's real run id, when one was recorded: preserved under
+      `runs/<run id>/rejected`, recorded on that run's own ledger row;
+    - otherwise (no run ever started) the ledger row is the TASK id, what
+      `dkify implement recover <task id>` can find, while the directory keeps the unique
+      placeholder so two such orphans of one task never collide on disk.
+
+    The task id comes from `.dk-task-id`, or — for a worktree made before that file
+    existed — from the placeholder itself (`<ts>-<task id>-<hash>`)."""
+    real = worktree_run_id(path)
+    task = worktree_task_id(path)
+    if task is None:
+        m = _PLACEHOLDER.fullmatch(placeholder)
+        task = m.group("task") if m else None
+    if real:
+        return real, real, task
+    return placeholder, task or placeholder, task
+
+
 @functools.lru_cache(maxsize=1)
 def _git_version() -> tuple[int, ...]:
     proc = subprocess.run(["git", "--version"], capture_output=True, text=True,  # noqa: S603, S607
@@ -172,7 +257,8 @@ def _add_supports_lock_reason() -> bool:
 
 
 def create_worktree(
-    repo_root: Path, *, run_id: str, parent_branch: str | None = None
+    repo_root: Path, *, run_id: str, parent_branch: str | None = None,
+    task_id: str | None = None,
 ) -> Worktree:
     """Create a new worktree at .dk/telemetry/worktrees/<run_id>/ on a fresh branch, and
     `git worktree lock` it with this process's identity (`_lock_reason`) so
@@ -212,6 +298,11 @@ def create_worktree(
                 import sys
                 sys.stderr.write(f"dkd: could not lock worktree {base}: "
                                  f"{lock.stdout.strip()} {lock.stderr.strip()}\n")
+    if task_id:
+        try:
+            _write_admin_file(base, _TASK_ID_FILE, task_id)
+        except OSError:
+            pass
     return Worktree(path=base, branch=branch, parent_branch=parent)
 
 
@@ -530,7 +621,8 @@ def prune_orphan_task_worktrees(repo_root: Path) -> list[Path]:
     (`worktree_has_changes`, against its OWN recorded parent branch where that can be
     recovered — `_branch_parent` — falling back to this walk's current branch only when
     it can't): real work is preserved (`preserve_rejected`) and pointed at from the main
-    ledger (`record_retained`, so `dkify implement recover` can find it); an empty one is
+    ledger (`record_retained`, under the executor's REAL run id where one was recorded,
+    else the task id — `ledger_ids` — so `dkify implement recover` can find it); an empty one is
     removed along with its throwaway branch (`discard_worktree`). Finishes with
     `git worktree prune` so a worktree whose directory already vanished doesn't linger in
     `.git/worktrees/`. Never raises: a leftover from a hard kill is not worth crashing a
@@ -554,7 +646,8 @@ def prune_orphan_task_worktrees(repo_root: Path) -> list[Path]:
             continue  # already gone; `worktree prune` below clears its admin entry
         if w.locked_reason is not None and _worktree_owner_alive(w.locked_reason):
             continue  # a live process — this walk or a concurrent one — owns it
-        run_id = w.branch.removeprefix("dkd/wt/")  # type: ignore[union-attr]
+        placeholder = w.branch.removeprefix("dkd/wt/")  # type: ignore[union-attr]
+        run_id, ledger_id, task_id = ledger_ids(w.path, placeholder)
         parent = _branch_parent(repo_root, w.branch) or _current_branch(repo_root)  # type: ignore[arg-type]
         wt = Worktree(path=w.path, branch=w.branch, parent_branch=parent)  # type: ignore[arg-type]
         with _ADMIN_LOCK:
@@ -565,7 +658,8 @@ def prune_orphan_task_worktrees(repo_root: Path) -> list[Path]:
                 try:
                     from dkd.agent.executor import record_retained
 
-                    record_retained(repo_root, run_id, worktree=target, branch=wt.branch)
+                    record_retained(repo_root, ledger_id, worktree=target,
+                                    branch=wt.branch, task_id=task_id)
                 except ImportError:
                     pass
             else:

@@ -308,3 +308,57 @@ def test_a_worker_merges_normally_when_the_wave_was_never_cancelled(tmp_path, mo
 
     assert results[0].outcome == "done"
     assert (repo / "work.py").exists()  # landed on main
+
+
+# ---------- round 4, Minor 1: a raising task is recorded under its REAL run id ----------
+
+
+def test_a_task_that_raises_is_preserved_under_the_executors_real_run_id(tmp_path, monkeypatch):
+    """`_per_task`'s `except` used to preserve under the branch's placeholder id, which no
+    ledger row carries — `record_retained` found nothing and `recover` never saw it. The
+    executor records its real run id in the worktree's admin dir as soon as it has one."""
+    import dkd.agent.executor as executor
+    from dkd.git.worktree import record_worktree_run_id
+
+    repo = _init_repo(tmp_path)
+    recorded: list[tuple] = []
+    monkeypatch.setattr(executor, "record_retained",
+                        lambda root, rid, *, worktree, branch, task_id=None:
+                        recorded.append((rid, task_id)))
+
+    def explode(**kw):
+        wt = kw["repo_root"]
+        record_worktree_run_id(wt, "REAL-EXEC-RUN")
+        (wt / "half.py").write_text("x = 1\n")
+        raise RuntimeError("agent crashed")
+
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", explode)
+
+    with pytest.raises(RuntimeError, match="agent crashed"):
+        _run_wave(repo, "T950")
+
+    assert recorded == [("REAL-EXEC-RUN", "T950")]
+    assert (repo / ".dk" / "telemetry" / "runs" / "REAL-EXEC-RUN" / "rejected" / "half.py").exists()
+
+
+def test_a_task_that_raises_before_any_run_exists_is_recorded_under_its_task_id(
+    tmp_path, monkeypatch
+):
+    import dkd.agent.executor as executor
+
+    repo = _init_repo(tmp_path)
+    recorded: list[tuple] = []
+    monkeypatch.setattr(executor, "record_retained",
+                        lambda root, rid, *, worktree, branch, task_id=None:
+                        recorded.append((rid, task_id)))
+
+    def explode(**kw):
+        (kw["repo_root"] / "half.py").write_text("x = 1\n")
+        raise RuntimeError("died before the executor ran")
+
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", explode)
+
+    with pytest.raises(RuntimeError):
+        _run_wave(repo, "T951")
+
+    assert recorded == [("T951", "T951")]

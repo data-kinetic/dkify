@@ -1007,3 +1007,119 @@ def test_an_in_place_rejection_commits_its_blockers_so_the_next_walk_can_start(
     # the pipeline's bookkeeping must not be left behind with it.
     assert "blockers.md" not in _git(tmp_path, "status", "--porcelain")
     assert BLOCKER in _git(tmp_path, "show", f"HEAD:.dk/specs/{FEATURE}/memory/blockers.md")
+
+
+# --- dkify #312 round 4, Minor 1: an interrupted worktree reaches the ledger by its REAL id --
+
+
+def test_record_retained_updates_an_existing_ledger_row(tmp_path):
+    from dkd.agent.executor import record_retained
+    from dkify.ledger import Ledger
+    from dkify.store.runs import upsert_payload
+
+    upsert_payload(tmp_path, {"run_id": "R-1", "command": "dk-implement", "kind": "task",
+                              "task_id": "T001", "outcome": "failed"}, source="test")
+    kept = tmp_path / ".dk/telemetry/runs/R-1/rejected"
+
+    record_retained(tmp_path, "R-1", worktree=kept, branch="dkd/wt/p-1")
+
+    record = Ledger(tmp_path).load("R-1")
+    assert record["worktree"] == str(kept)
+    assert record["result"]["recovery"] == {"branch": "dkd/wt/p-1", "worktree": str(kept)}
+    assert record["outcome"] == "failed"  # updated in place, not replaced
+
+
+def test_record_retained_writes_a_row_recover_can_list_when_none_exists(tmp_path, monkeypatch):
+    """A task that never got as far as a ledger row of its own: `record_retained` used to
+    return silently, leaving `recover` nothing to find."""
+    from typer.testing import CliRunner
+
+    from dkd.agent.executor import record_retained
+    from dkify.implement_cli import implement_app
+    from dkify.ledger import Ledger
+
+    _git(tmp_path, "init", "-q", "-b", "main")
+    kept = tmp_path / ".dk/telemetry/runs/p-2/rejected"
+
+    record_retained(tmp_path, "T007", worktree=kept, branch="dkd/wt/p-2", task_id="T007")
+
+    record = Ledger(tmp_path).load("T007")
+    assert record["command"] == "dk-implement" and record["kind"] == "task"
+    assert record["task_id"] == "T007" and record["outcome"] == "interrupted"
+    assert record["result"]["recovery"]["branch"] == "dkd/wt/p-2"
+    monkeypatch.chdir(tmp_path)
+    out = CliRunner(env={"COLUMNS": "400"}).invoke(implement_app, ["recover", "T007"])
+    assert out.exit_code == 0, out.output
+    assert "T007" in out.output and "rejected" in out.output
+
+
+def test_a_parallel_task_that_crashes_is_recoverable_by_its_real_run_id(tmp_path, monkeypatch):
+    """The agent crashes mid-task in its worktree: `_per_task`'s `except` preserves it —
+    and now records it under the executor's real run id (the one it wrote into the
+    worktree's admin dir before running anything), not the branch's placeholder, which
+    no ledger row carries."""
+    from typer.testing import CliRunner
+
+    from dkd.agent.scheduler import Wave
+    from dkd.budget import Budget
+    from dkd.cli import _run_wave_parallel
+    from dkd.git.worktree import worktree_run_id
+    from dkify.implement_cli import implement_app
+    from dkify.ledger import Ledger
+
+    cfg, task = _project(tmp_path)
+    cfg = replace(cfg, escalation_chain={})
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+
+    seen: dict[str, object] = {}
+
+    def crashing_engine(project_root, **kwargs):
+        # The engine got as far as the agent writing work, then died — no ledger row yet.
+        seen["run_id"] = kwargs.get("run_id")
+        (project_root / "tests").mkdir(exist_ok=True)
+        (project_root / "tests/test_packaging.py").write_text("def test_wheel(): ...\n")
+        raise RuntimeError("the agent process died")
+
+    monkeypatch.setattr("dkify.pipeline.implement.implement_task", crashing_engine)
+    with pytest.raises(RuntimeError, match="the agent process died"):
+        _run_wave_parallel(
+            Wave(phase_label="P", tasks=(task,), parallel=True), repo_root=tmp_path, config=cfg,
+            feature=FEATURE, runs_dir=tmp_path / ".dk/telemetry/runs",
+            principles=tmp_path / ".dk/memory/principles.md", allow_self_review=False,
+            no_commit=False, budget=Budget(None, {}))
+
+    (preserved,) = (tmp_path / ".dk/telemetry/runs").glob("*/rejected")
+    run_id = worktree_run_id(preserved)
+    assert run_id and preserved.parent.name == run_id
+    assert seen["run_id"] == run_id  # the engine ran under the very id recorded up front
+    assert "dk-implement" in run_id  # the ledger's id, not `make_run_id(task, "wt")`
+    record = Ledger(tmp_path).load(run_id)
+    assert record is not None and record["worktree"] == str(preserved)
+    assert record["task_id"] == "T001"
+
+    monkeypatch.chdir(tmp_path)
+    out = CliRunner().invoke(implement_app, ["recover", run_id, "--adopt-file",
+                                             "T001:tests/test_packaging.py"])
+    assert out.exit_code == 0, out.output
+    assert (tmp_path / "tests/test_packaging.py").read_text() == "def test_wheel(): ...\n"
+
+
+def test_a_hard_killed_orphan_is_pruned_into_the_ledger_under_its_real_run_id(tmp_path):
+    from dkd.git.worktree import create_worktree, prune_orphan_task_worktrees, record_worktree_run_id
+    from dkify.ledger import Ledger
+
+    _project(tmp_path)
+    wt = create_worktree(tmp_path, run_id="placeholder-k", task_id="T001")
+    record_worktree_run_id(wt.path, "2026-09-24T10-00-00Z-dk-implement-0123abcd")
+    (wt.path / "work.py").write_text("x = 1\n")
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    _git(tmp_path, "worktree", "unlock", str(wt.path))
+    _git(tmp_path, "worktree", "lock", str(wt.path), "--reason", f"dkd pid={dead.pid} start= host=")
+
+    assert prune_orphan_task_worktrees(tmp_path) == [wt.path]
+
+    record = Ledger(tmp_path).load("2026-09-24T10-00-00Z-dk-implement-0123abcd")
+    assert record is not None and record["task_id"] == "T001"
+    kept = Path(record["worktree"])
+    assert kept.name == "rejected" and (kept / "work.py").exists()
