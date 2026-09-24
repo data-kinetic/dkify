@@ -206,16 +206,27 @@ def goose_config_path() -> Path:
     the resolver never looks, the selection came back unresolved, and the test
     failed for a reason that had nothing to do with the behaviour under test.
     """
+    candidates = _goose_config_candidates()
+    return next((path for path in candidates if path.exists()), candidates[0])
+
+
+def _goose_config_candidates() -> list[Path]:
+    """Every place goose may keep its config, most authoritative first.
+
+    goose 1.x writes `~/.config/goose/config.yaml` on macOS as well as Linux. Reading only
+    `~/Library/Application Support/Block/goose` on macOS left every headless goose run
+    "provider/model could not be resolved" while `goose run` worked on the same machine
+    (#248). The Library path stays as a fallback for installs that still use it.
+    """
     path_root = Path(os.environ.get("GOOSE_PATH_ROOT", "."))
     if path_root.is_absolute():
-        config_dir = path_root / "config"
-    elif sys.platform == "darwin":
-        config_dir = Path.home() / "Library/Application Support/Block/goose"
-    elif sys.platform == "win32":
-        config_dir = Path(os.environ.get("APPDATA", str(Path.home()))) / "Block/goose/config"
-    else:
-        config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "goose"
-    return config_dir / "config.yaml"
+        return [path_root / "config" / "config.yaml"]
+    if sys.platform == "win32":
+        return [Path(os.environ.get("APPDATA", str(Path.home()))) / "Block/goose/config/config.yaml"]
+    xdg = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "goose/config.yaml"
+    if sys.platform == "darwin":
+        return [xdg, Path.home() / "Library/Application Support/Block/goose/config.yaml"]
+    return [xdg]
 
 
 def resolve_goose_selection(alias, project_root):
