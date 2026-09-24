@@ -65,6 +65,36 @@ while IFS= read -r _f; do
   [ -n "$_f" ] && CHANGED+=("$_f")
 done < <(sort -u "$_tmp")
 
+# Vendored code is filtered out BEFORE the tool runs. Upstream Python filed byte-identical
+# (with sha256 provenance) is code the task may not edit, so a gate over it can never go
+# green — and ruff's `exclude` does not apply to explicit paths (only with --force-exclude),
+# while mypy's never does. Defaults cover the usual homes for it; a project lists its own
+# in `.dk/gate-exclude` (one glob per line, relative to the repo root, `#` comments). That
+# file is the project's own: `dkify upgrade` never writes it. In a `case` pattern `*` also
+# matches `/`, so `vendor/*` covers every depth.
+EXCLUDES=("vendor/*" "third_party/*" ".dk/briefs/*")
+if [ -f .dk/gate-exclude ]; then
+  while IFS= read -r _pat || [ -n "$_pat" ]; do
+    _pat="${_pat%%#*}"
+    _pat="$(printf '%s' "$_pat" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [ -n "$_pat" ] && EXCLUDES+=("$_pat")
+  done < .dk/gate-exclude
+fi
+KEPT=()
+SKIPPED=0
+for _f in ${CHANGED[@]+"${CHANGED[@]}"}; do
+  _skip=0
+  for _pat in "${EXCLUDES[@]}"; do
+    # shellcheck disable=SC2254 — the pattern is meant to glob
+    case "$_f" in $_pat) _skip=1; break ;; esac
+  done
+  if [ "$_skip" -eq 1 ]; then SKIPPED=$((SKIPPED + 1)); else KEPT+=("$_f"); fi
+done
+if [ "$SKIPPED" -gt 0 ]; then
+  echo "gate-changed($TOOL): $SKIPPED changed file(s) excluded as vendored (see .dk/gate-exclude)"
+fi
+CHANGED=(${KEPT[@]+"${KEPT[@]}"})
+
 # `${#CHANGED[@]}` on an unset array trips `set -u` in bash 3.2, so the array is always
 # initialised above and expanded with the `+` guard below.
 if [ "${#CHANGED[@]}" -eq 0 ]; then
