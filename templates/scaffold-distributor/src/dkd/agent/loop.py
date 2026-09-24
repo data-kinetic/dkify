@@ -220,7 +220,13 @@ def run_loop(
                     f"signature={streak.top_pattern()!r}",
                 )
             if accum.turns > cfg.max_turns:
-                raise LoopHalt("budget_halt", f"exceeded max_turns={cfg.max_turns}")
+                # Not `budget_halt` — that outcome means money (`dkd.budget`'s own
+                # LoopHalt raises). Running out of turns is a distinct, pre-existing
+                # outcome in the engine's vocabulary (`dkify.ledger.schema.Outcome`:
+                # "turn_halt — ran out of turns, which is NOT the same thing") and is
+                # already valid on the wire enum. Mislabeling this as `budget_halt` is
+                # what made a live max_turns halt read as a spend problem it never was.
+                raise LoopHalt("turn_halt", f"exceeded max_turns={cfg.max_turns}")
             if time.monotonic() > deadline:
                 raise LoopHalt("timeout", f"exceeded timeout_s={cfg.timeout_s}")
 
