@@ -262,6 +262,8 @@ GITIGNORE_ENTRIES: list[str] = [
     ".dk/dkify.sqlite",
     ".dk/dkify.sqlite-wal",
     ".dk/dkify.sqlite-shm",
+    # Claude Code's `/loop` lock. Untracked, it fails dkd's clean-tree check before a walk.
+    ".claude/scheduled_tasks.lock",
     "\n# DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);",
     "# it does not match .envrc, which is commonly committed.",
     ".env",
