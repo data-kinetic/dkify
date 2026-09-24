@@ -187,6 +187,11 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
     # were before Minor 8 introduced the finer-grained local distinction.
     if result.get("outcome") in ("config_error", "auth_error"):
         result["outcome"] = "failed"
+    # #256: `discarded` is a local operator verdict on retained work, also newer than the
+    # frozen enum. "cancelled" is the wire value that already means "stopped on purpose,
+    # nothing landed".
+    if result.get("outcome") == "discarded":
+        result["outcome"] = "cancelled"
     result.update(schema=_WIRE[version]["run"], dry_run=data.get("dry_run", False),
                   revision=data.get("revision", 1), attempt=data.get("attempt", 1),
                   files_touched_count=len(data.get("files_touched") or []))

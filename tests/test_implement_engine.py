@@ -2534,3 +2534,330 @@ def test_recover_adopt_commit_bad_value_is_a_clear_error(project):
     assert result.exit_code == 1
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert "pass a task id from the table or a commit sha" in " ".join(result.output.split())
+
+
+# ---------- #256: deferred work can come back; `recover --discard` really discards ----------
+
+
+def _task_record(project, task_id: str, outcome: str, *, feature: str = "001-x",
+                 at=None) -> str:
+    """One `task` ledger row for `task_id`, written the way the engine writes one."""
+    when = at or utc_now()
+    run_id = make_run_id("dk-implement", "claude")
+    Ledger(project).save(Run(
+        run_id=run_id, command="dk-implement", kind="task", agent="claude",
+        feature=feature, task_id=task_id, outcome=outcome,
+        started_at=when, ended_at=when,
+    ), export=False)
+    return run_id
+
+
+def _in_order(project, task_id: str, *outcomes: str) -> None:
+    """Rows for `task_id`, one per outcome, each a second after the last."""
+    from datetime import timedelta
+    start = utc_now()
+    for i, outcome in enumerate(outcomes):
+        _task_record(project, task_id, outcome, at=start + timedelta(seconds=i))
+
+
+@pytest.mark.parametrize("history, landed", [
+    (("done",), True),
+    (("deferred",), True),
+    (("blocked",), True),
+    (("done", "discarded"), False),
+    (("deferred", "discarded"), False),
+    (("deferred", "done"), True),
+    (("discarded", "deferred"), True),
+    # dkd's `record_retained` writes `interrupted` for a preserved worktree (#324).
+    (("deferred", "interrupted"), False),
+    (("done", "gate_failed"), False),
+])
+def test_the_landed_filter_reads_the_latest_outcome(project, history, landed):
+    """#256. The filter matched ANY row, so a `done` later discarded stayed landed forever.
+    The latest record is the task's state."""
+    from dkify.pipeline.implement import landed_task_ids
+
+    _in_order(project, "T002", *history)
+    assert ("T002" in landed_task_ids(project, "001-x")) is landed
+
+
+def test_an_outcome_this_version_does_not_know_reads_as_not_landed(project):
+    """A newer engine may write an outcome an older reader has never heard of. It must read
+    as "not landed", never raise (see #300 for the version-skew risk)."""
+    from dkify.pipeline.implement import landed_task_ids, latest_task_outcomes
+    from dkify.store.runs import upsert_payload
+
+    _task_record(project, "T002", "deferred")
+    upsert_payload(project, {
+        "run_id": "2099-01-01T00-00-00Z-dk-implement-ffffffffffff", "command": "dk-implement",
+        "kind": "task", "feature": "001-x", "task_id": "T002",
+        "outcome": "some_future_outcome",
+        "started_at": "2099-01-01T00:00:00+00:00", "ended_at": "2099-01-01T00:00:00+00:00",
+    }, source="test")
+    assert latest_task_outcomes(project, "001-x")["T002"] == "some_future_outcome"
+    assert "T002" not in landed_task_ids(project, "001-x")
+
+
+def test_a_plain_resume_still_skips_deferred_and_blocked_tasks(project):
+    """G5 is kept: deferring was the agent's decision, so a plain resume does not undo it."""
+    _gates(project, "true")
+    _task_record(project, "T001", "deferred")
+    _task_record(project, "T002", "blocked")
+    agent = FakeAgent(writes={"src/z.txt": "should not run\n"})
+    skipped: list[str] = []
+    implement_feature(project, agent="claude", feature="001-x", invoke=agent, skipped=skipped)
+    assert agent.calls == []
+    assert sorted(skipped) == ["T001", "T002"]
+
+
+def test_rerun_reattempts_a_deferred_task_and_records_that_the_operator_asked(project):
+    """#256 Expected 2. `rerun` re-attempts a named deferred task, and the ledger says the
+    operator asked for it — on the batch and on the task's own record."""
+    _gates(project, "true")
+    _task_record(project, "T001", "deferred")
+    agent = FakeAgent(writes={"src/a.txt": "now it lands\n"})
+    parent_id, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"], rerun=["T001"], invoke=agent,
+    )
+    assert len(agent.calls) == 1, "the named deferred task was not re-attempted"
+    assert [o.status for o in outcomes] == ["done"]
+
+    ledger = Ledger(project)
+    requested = (ledger.load(parent_id) or {})["result"]["rerun"]
+    assert [r["task_id"] for r in requested] == ["T001"]
+    assert requested[0]["previous_outcome"] == "deferred"
+    assert requested[0]["actor"]
+    task = ledger.load(outcomes[0].run_id) or {}
+    assert task["result"]["rerun"]["previous_outcome"] == "deferred"
+
+    from dkify.pipeline.implement import landed_task_ids, latest_task_outcomes
+    assert latest_task_outcomes(project, "001-x")["T001"] == "done"
+    assert "T001" in landed_task_ids(project, "001-x")
+
+
+def test_rerun_does_not_reopen_landed_work(project):
+    """Re-running a task that is `done` is out of scope: `rerun` re-attempts deferred and
+    blocked tasks only, and a done task is still skipped."""
+    _gates(project, "true")
+    _task_record(project, "T001", "done")
+    agent = FakeAgent(writes={"src/a.txt": "again\n"})
+    skipped: list[str] = []
+    implement_feature(project, agent="claude", feature="001-x", only=["T001"], rerun=["T001"],
+                      invoke=agent, skipped=skipped)
+    assert agent.calls == []
+    assert skipped == ["T001"]
+
+
+def _captured_run(monkeypatch):
+    received: list[dict] = []
+    monkeypatch.setattr(
+        "dkify.implement_cli.implement_feature",
+        lambda *a, **kw: received.append(kw) or ("parent", []),
+    )
+    return received
+
+
+@pytest.mark.parametrize("outcome", ["deferred", "blocked"])
+def test_naming_a_deferred_task_refuses_and_names_the_flag(project, monkeypatch, outcome):
+    """#256/#268. `--task T011` on a deferred task used to be skipped with a dim aside.
+    Now it refuses, says why, and names `--rerun`. Nothing is dispatched."""
+    _task_record(project, "T002", outcome)
+    received = _captured_run(monkeypatch)
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--task", "T002"])
+    assert result.exit_code == 2, result.output
+    text = " ".join(result.output.split())
+    assert "T002" in text and outcome in text and "--rerun" in text
+    assert received == []
+
+
+def test_rerun_passes_the_named_tasks_to_the_engine(project, monkeypatch):
+    _task_record(project, "T002", "deferred")
+    received = _captured_run(monkeypatch)
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude",
+                                 "--task", "T002", "--rerun"])
+    assert result.exit_code == 0, result.output
+    assert received and received[0]["rerun"] == ["T002"]
+    assert received[0]["only"] == ["T002"]
+
+
+def test_rerun_without_a_named_task_is_refused(project, monkeypatch):
+    """A plain resume never re-opens deferrals (G5); `--rerun` needs the tasks named."""
+    received = _captured_run(monkeypatch)
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--rerun"])
+    assert result.exit_code == 2
+    assert "--task" in result.output
+    assert received == []
+
+
+def test_naming_a_landed_task_warns_visibly(project, monkeypatch):
+    """A `done` task named with `--task` is still skipped — re-running landed work is out
+    of scope — but the skip is a warning now, not a dim aside."""
+    _task_record(project, "T002", "done")
+    _captured_run(monkeypatch)
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--task", "T002"])
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert "warning" in text.lower()
+    assert "T002" in text and "already landed" in text
+
+
+def test_recover_discard_records_the_discard_and_the_task_is_pending_again(project):
+    """#256 Expected 1. `recover --discard` removed the worktree and the branch but left the
+    ledger saying `deferred`, so the task counted as landed with no code on the branch and
+    no way back. It now appends a `discarded` record with actor and reason."""
+    from dkify.pipeline.implement import landed_task_ids, latest_task_outcomes
+
+    parent_id, _sha = _deferred_with_commit(project)
+    assert "T001" in landed_task_ids(project, "001-x")
+    before = Ledger(project).load(
+        next(r["run_id"] for r in Ledger(project).children(parent_id)
+             if r.get("task_id") == "T001")) or {}
+    worktree, branch = Path(before["worktree"]), before["result"]["recovery"]["branch"]
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001",
+                                 "--reason", "the gate will never open"])
+    assert result.exit_code == 0, result.output
+
+    assert not worktree.exists()
+    assert not subprocess.run(["git", "branch", "--list", branch], cwd=project,
+                              capture_output=True, text=True).stdout.strip()
+    assert latest_task_outcomes(project, "001-x")["T001"] == "discarded"
+    assert "T001" not in landed_task_ids(project, "001-x")
+    row = [r for r in Ledger(project).index()
+           if r.get("task_id") == "T001" and r.get("outcome") == "discarded"]
+    assert len(row) == 1
+    record = Ledger(project).load(row[0]["run_id"]) or {}
+    discard = record["result"]["discard"]
+    assert discard["actor"] and discard["reason"] == "the gate will never open"
+    assert discard["previous_outcome"] == "deferred"
+    assert discard["branch"] == branch
+
+    # ...and a plain resume now runs it.
+    agent = FakeAgent(writes={"src/a.txt": "done properly\n"})
+    skipped: list[str] = []
+    implement_feature(project, agent="claude", feature="001-x", only=["T001"], invoke=agent,
+                      skipped=skipped)
+    assert skipped == [] and len(agent.calls) == 1
+
+
+def test_recover_discard_without_a_reason_still_records_one(project):
+    parent_id, _sha = _deferred_with_commit(project)
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert result.exit_code == 0, result.output
+    row = [r for r in Ledger(project).index() if r.get("outcome") == "discarded"]
+    record = Ledger(project).load(row[0]["run_id"]) or {}
+    assert record["result"]["discard"]["reason"]
+
+
+def test_a_discard_is_not_recorded_as_an_error(project):
+    """A deliberate operator action is not a failure: the reason lives in the result, and
+    the store logs no error event for it."""
+    from dkify.store.runs import error_rows
+
+    parent_id, _sha = _deferred_with_commit(project)
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001",
+                                 "--reason", "not needed"])
+    assert result.exit_code == 0, result.output
+    row = [r for r in Ledger(project).index() if r.get("outcome") == "discarded"][0]
+    record = Ledger(project).load(row["run_id"]) or {}
+    assert not record.get("error")
+    assert record["result"]["discard"]["reason"] == "not needed"
+    assert not [e for e in error_rows(project) if e.get("run_id") == row["run_id"]]
+
+
+def _retained(project, parent_id: str) -> tuple[Path, str]:
+    record = Ledger(project).load(
+        next(r["run_id"] for r in Ledger(project).children(parent_id)
+             if r.get("task_id") == "T001")) or {}
+    return Path(record["worktree"]), record["result"]["recovery"]["branch"]
+
+
+def _discarded_rows(project) -> list[dict]:
+    return [r for r in Ledger(project).index() if r.get("outcome") == "discarded"]
+
+
+def test_a_discard_whose_work_is_already_gone_still_records_it(project):
+    """#256 review. The reporter's worktree and branch were removed by the old `--discard`,
+    which wrote no ledger row. Re-running it must not fail on the missing branch: work that
+    is already gone counts as removed, and the `discarded` row is written."""
+    parent_id, _sha = _deferred_with_commit(project)
+    worktree, branch = _retained(project, parent_id)
+    gitops.worktree_remove(project, worktree, force=True)
+    gitops.branch_delete(project, branch)
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert result.exit_code == 0, result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "already" in result.output
+    assert len(_discarded_rows(project)) == 1
+
+
+def test_a_discard_that_cannot_remove_the_work_records_nothing_and_can_be_retried(project):
+    """A locked worktree survives `git worktree remove --force` (once), and its branch
+    cannot be deleted while it is checked out there. The discard must say what is left and
+    how to clear it, exit 1 without a traceback, and write no row. After unlocking, the
+    same command succeeds."""
+    parent_id, _sha = _deferred_with_commit(project)
+    worktree, branch = _retained(project, parent_id)
+    subprocess.run(["git", "worktree", "lock", str(worktree)], cwd=project, check=True,
+                   capture_output=True)
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert result.exit_code == 1, result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    text = " ".join(result.output.split())
+    assert str(worktree.name) in text and "git worktree unlock" in text
+    assert worktree.exists()
+    assert _discarded_rows(project) == []
+
+    subprocess.run(["git", "worktree", "unlock", str(worktree)], cwd=project, check=True,
+                   capture_output=True)
+    retry = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert retry.exit_code == 0, retry.output
+    assert not worktree.exists()
+    assert not subprocess.run(["git", "branch", "--list", branch], cwd=project,
+                              capture_output=True, text=True).stdout.strip()
+    assert len(_discarded_rows(project)) == 1
+
+
+def test_status_and_the_landed_filter_agree(project):
+    """#256 Expected 3. `implement status` counted a deferred-but-unticked task as pending
+    while the run skipped it as landed. Both now read one function."""
+    from dkify.pipeline.implement import runnable_tasks
+
+    _task_record(project, "T002", "deferred")
+    runnable, held = runnable_tasks(project, "001-x", pending_tasks(project, "001-x"))
+    assert [tid for tid, _ in runnable] == ["T001"]
+    assert held == {"T002": "deferred"}
+
+    result = runner.invoke(app, ["implement", "status"])
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert "1 pending task(s)" in text
+    assert "T002" in text and "deferred" in text and "--rerun" in text
+
+    _task_record(project, "T002", "discarded")
+    text = " ".join(runner.invoke(app, ["implement", "status"]).output.split())
+    assert "2 pending task(s)" in text
+
+
+def test_discarding_an_old_runs_work_does_not_reopen_a_task_that_moved_on(project):
+    """PR #331 review (Bugbot). Latest-wins makes a discard the task's state, so discarding
+    an OLD run's retained worktree after the task was re-run and landed would re-open it
+    and a plain run would do the work again. The old worktree is still cleaned up, but the
+    ledger is only moved when this run's record is still the task's latest."""
+    from datetime import timedelta
+
+    from dkify.pipeline.implement import landed_task_ids, latest_task_outcomes
+
+    parent_id, _sha = _deferred_with_commit(project)
+    worktree, branch = _retained(project, parent_id)
+    _task_record(project, "T001", "done", at=utc_now() + timedelta(seconds=5))
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert result.exit_code == 0, result.output
+    assert not worktree.exists()
+    assert _discarded_rows(project) == []
+    assert latest_task_outcomes(project, "001-x")["T001"] == "done"
+    assert "T001" in landed_task_ids(project, "001-x")
+    assert "newer" in " ".join(result.output.split())

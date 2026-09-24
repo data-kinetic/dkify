@@ -78,6 +78,8 @@ def test_projection_keeps_outcomes_lineage_dry_run_and_unknown_metrics():
             expected = "done"
         elif outcome in ("config_error", "auth_error"):
             expected = "failed"
+        elif outcome == "discarded":  # #256: an operator verdict, projected like the above
+            expected = "cancelled"
         else:
             expected = outcome
         assert projected["dry_run"] is True and projected["outcome"] == expected
