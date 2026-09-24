@@ -131,7 +131,7 @@ deferred and blocked tasks a plain run skips.
 
 Every outcome that rolls a task back (`gate_failed`, and an agent failure such as
 `model_error` or `timeout`) first commits the attempt's changes, tracked and untracked
-(ignored files excluded, `.dk/` pipeline state left out), to
+(ignored files, `.dk/` pipeline state and `rollback.protected_paths` left out), to
 `refs/dkify/attempts/<run_id>/<task>`. The commit's parent is the task's pre-sha, and its
 author and committer are the project's attribution identity. HEAD, the branch and the
 index are not moved, so the scoped rollback that follows leaves the tree exactly as it
@@ -141,11 +141,15 @@ path.
 The task's ledger record names the attempt under `result.recovery` (`commit`, `ref`). An
 attempt that changed nothing gets no commit and no ref; `result.recovery.note` says so.
 If the attempt cannot be saved, the rollback is skipped and the work is left in the tree,
-with `ATTEMPT NOT SAVED` in the record's error.
+with `ATTEMPT NOT SAVED` in the record's error. The save follows the same D022 limits as
+the rollback (`rollback.max_files`, `rollback.max_bytes`): when the rollback would refuse,
+nothing is saved either, the work stays in the tree, and the record says `ROLLBACK
+REFUSED`.
 
 `dkify implement recover <run_id>` lists the task with its saved commit, and
 `--adopt-commit <task>` cherry-picks it onto the current branch once the gate is fixed.
-`--discard <task>` deletes the ref.
+`--discard <task>` deletes the ref. After a discard, `recover` no longer lists the task
+and `--adopt-commit` refuses it, even while git still holds the commit.
 
 ## Relationship to `dkify swarm`
 

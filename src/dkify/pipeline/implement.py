@@ -641,11 +641,14 @@ def implement_task(
         and `recover` had nothing to adopt. The rollback guarantee is about the tree, not
         about destroying the attempt; so the attempt is saved first, to a ref, and the
         scoped rollback then runs exactly as before. The ref is written before the record
-        that names it. Pipeline state is left out, as in every task commit. Nothing
-        changed → no commit and no ref, and the record says so.
+        that names it. Pipeline state is left out, as in every task commit, and so are
+        `rollback.protected_paths`: the rollback never removes them, and a corpus there
+        must not be copied into `.git/objects` and pinned by a ref. Nothing changed → no
+        commit and no ref, and the record says so.
         """
         recovery: dict = {"commit": None, "ref": None}
-        paths = [rel for rel in task_changes() if not is_pipeline_path(rel)]
+        paths = [rel for rel in task_changes() if not is_pipeline_path(rel)
+                 and not gitops.under(rel, limits["protected_paths"])]
         ref = f"refs/dkify/attempts/{run.run_id}/{task_id}"
         try:
             sha = gitops.save_attempt(
@@ -653,9 +656,11 @@ def implement_task(
                 f"{task_id}: preserve {run.outcome} attempt\n\n"
                 f"Work retained for `dkify implement recover`; never merged.\n\n"
                 f"Run-Id: {run.run_id}\n\n{attribution.trailer(root)}\n",
-                identity=attribution.identity(root), paths=paths,
+                identity=attribution.name_email(root), paths=paths,
             ) if paths else None
-        except gitops.GitError as exc:
+        except (gitops.GitError, OSError) as exc:
+            # OSError too: a git that cannot even be started must not crash the engine
+            # before the ledger row is written.
             recovery["error"] = f"attempt not saved: {exc}"
             run.result = {**(run.result or {}), "recovery": recovery}
             return f" — ATTEMPT NOT SAVED ({exc})"
@@ -672,6 +677,20 @@ def implement_task(
         rollback would destroy its only copy (#259)."""
         if pre_sha is None:
             return ""
+        # D022 decides once, for the save and the rollback alike. A rollback that will
+        # refuse leaves the work where it is, so there is nothing to save — and saving an
+        # oversized tree is the very thing the limits exist to stop.
+        refusal = gitops.rollback_would_refuse(
+            root, keep=keep_paths, preexisting_untracked=pre_untracked,
+            max_files=limits["max_files"], max_bytes=limits["max_bytes"],
+        )
+        if refusal is not None:
+            run.result = {**(run.result or {}), "recovery": {
+                "commit": None, "ref": None,
+                "note": f"not saved: the rollback refused ({refusal}); the work was left "
+                        "in the tree",
+            }}
+            return _refused(refusal, reason)
         unsaved = _save_attempt(run)
         if unsaved:
             return (
@@ -693,15 +712,18 @@ def implement_task(
             )
             return ""
         except gitops.RollbackRefused as exc:
-            # The tree is untouched. Say so loudly: the work is still there to recover,
-            # which is the entire point of refusing rather than deleting.
-            return (
-                f" — ROLLBACK REFUSED ({exc}); the working tree was left as-is. "
-                f"Recover or discard by hand, add the path to `rollback.protected_paths` "
-                f"in .dk/config.yaml or to .gitignore, then re-run. Reason: {reason}"
-            )
+            return _refused(exc, reason)
         except gitops.GitError as exc:
             return f" — ROLLBACK NOT COMPLETED ({exc}); inspect and reconcile by hand"
+
+    def _refused(exc: gitops.RollbackRefused, reason: str) -> str:
+        # The tree is untouched. Say so loudly: the work is still there to recover,
+        # which is the entire point of refusing rather than deleting.
+        return (
+            f" — ROLLBACK REFUSED ({exc}); the working tree was left as-is. "
+            f"Recover or discard by hand, add the path to `rollback.protected_paths` "
+            f"in .dk/config.yaml or to .gitignore, then re-run. Reason: {reason}"
+        )
 
     # #63: a gate that cannot run is an environment fault, never a code fault. Resolve
     # every gate's tool BEFORE the first dispatch — an agent run spent just to roll its

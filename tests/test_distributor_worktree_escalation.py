@@ -1060,6 +1060,7 @@ def test_record_retained_writes_a_row_recover_can_list_when_none_exists(tmp_path
     _git(tmp_path, "init", "-q", "-b", "main")
     kept = tmp_path / ".dk/telemetry/runs/p-2/rejected"
 
+    kept.mkdir(parents=True)  # recover lists only work that still exists (#259)
     record_retained(tmp_path, "T007", worktree=kept, branch="dkd/wt/p-2", task_id="T007")
 
     record = Ledger(tmp_path).load("T007")
