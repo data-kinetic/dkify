@@ -220,3 +220,12 @@ def test_the_editable_install_metadata_is_covered(tmp_path, monkeypatch):
     _init(tmp_path)
     written = (tmp_path / ".gitignore").read_text().split()
     assert "*.egg-info/" in written
+
+
+def test_the_claude_loop_lock_is_covered(tmp_path, monkeypatch):
+    """Claude Code's `/loop` writes `.claude/scheduled_tasks.lock`; untracked, it fails dkd's
+    clean-tree check before every walk."""
+    monkeypatch.chdir(tmp_path)
+    _init(tmp_path)
+    written = (tmp_path / ".gitignore").read_text().split()
+    assert ".claude/scheduled_tasks.lock" in written
