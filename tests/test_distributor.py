@@ -1108,7 +1108,7 @@ def test_plan_first_is_forwarded_to_dkd(tmp_path, monkeypatch):
 
 
 def test_plan_first_without_key_writes_markers_and_does_not_call_workers(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, request
 ):
     """Offline fallback: heuristic allocate writes [model:] and never hits the executor."""
     import sys
@@ -1121,8 +1121,23 @@ def test_plan_first_without_key_writes_markers_and_does_not_call_workers(
         feature="001-demo",
     )
     src = (tmp_path / ".dk" / "distributor" / "src").resolve()
-    cached = [n for n in list(sys.modules) if n == "dkd" or n.startswith("dkd.")]
-    for name in cached:
+
+    def _dkd_modules():
+        return [n for n in list(sys.modules) if n == "dkd" or n.startswith("dkd.")]
+
+    saved = {n: sys.modules[n] for n in _dkd_modules()}
+
+    def _restore():
+        # `syspath_prepend` is undone, but modules imported from THIS test's vendored copy
+        # stayed in sys.modules: every later test ran dkd from this tmp dir (CI tracebacks
+        # through `test_plan_first_without_key_wr0/.dk/distributor/src/dkd/…`), mixed with
+        # classes imported at collection from the checkout. Put the checkout's back.
+        for name in _dkd_modules():
+            del sys.modules[name]
+        sys.modules.update(saved)
+
+    request.addfinalizer(_restore)
+    for name in saved:
         del sys.modules[name]
     monkeypatch.syspath_prepend(str(src))
     from dkd.config import DistributorConfig

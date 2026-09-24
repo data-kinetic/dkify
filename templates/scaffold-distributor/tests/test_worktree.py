@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -140,3 +141,69 @@ def test_merge_back_merges_when_the_parent_moved_without_conflict(tmp_path: Path
                             capture_output=True, text=True, check=True).stdout
     assert status.strip() == "" or all(".dk/" in line for line in status.splitlines())
     remove_worktree(repo, wt, force=True)
+
+
+# --- concurrent worktree admin (the #305 wave flake) ----------------------------------------
+
+
+def test_a_parallel_waves_worktree_adds_never_overlap(tmp_path: Path, monkeypatch) -> None:
+    """`--parallel` creates every task's worktree at once, one per thread. Two overlapping
+    `git worktree add`s race: the second lists the first's half-built admin dir and dies
+    with "failed to read .git/worktrees/<id>/commondir". CI hit it twice after #305.
+    Deterministic: each worktree command is slowed so unserialized calls WOULD overlap."""
+    import threading
+    import time
+
+    import dkd.git.worktree as worktree
+
+    repo = _init_repo(tmp_path)
+    real = worktree._run
+    guard = threading.Lock()
+    state = {"in_flight": 0, "max": 0}
+
+    def slow_run(args, cwd):
+        if args[1] != "worktree":
+            return real(args, cwd)
+        with guard:
+            state["in_flight"] += 1
+            state["max"] = max(state["max"], state["in_flight"])
+        try:
+            time.sleep(0.05)
+            return real(args, cwd)
+        finally:
+            with guard:
+                state["in_flight"] -= 1
+
+    monkeypatch.setattr(worktree, "_run", slow_run)
+    start = threading.Barrier(4)
+    made, errors = [], []
+
+    def add(i: int) -> None:
+        start.wait()
+        try:
+            made.append(create_worktree(repo, run_id=f"rid-par-{i}"))
+        except RuntimeError as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=add, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert len(made) == 4 and all(wt.path.is_dir() for wt in made)
+    assert state["max"] == 1
+
+
+def test_a_failed_worktree_add_carries_gits_whole_answer(tmp_path: Path) -> None:
+    """git prints "Preparing worktree (new branch …)" on stderr BEFORE the fatal line, and
+    a one-line summary (pytest's, a log's) showed only that. The first line now carries the
+    fatal line; everything git said follows. The branch already exists here."""
+    repo = _init_repo(tmp_path)
+    subprocess.run(["git", "branch", "dkd/wt/rid-dup"], cwd=repo, check=True)
+    with pytest.raises(RuntimeError) as info:
+        create_worktree(repo, run_id="rid-dup")
+    head, _, rest = str(info.value).partition("\n")
+    assert re.match(r"git worktree add failed \(exit \d+\): fatal: ", head)
+    assert "already exists" in head
+    assert "Preparing worktree (new branch 'dkd/wt/rid-dup')" in rest
