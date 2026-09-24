@@ -227,10 +227,13 @@ def _second_alias(cfg, task, tmp_path):
     [
         ("timeout", "timeout"),
         ("stuck_loop", "stuck_loop"),
+        # max_turns: a stronger model deserves a shot, like stuck_loop. Live T024
+        # (dkify 9f08d41) died on the first link instead of moving up the chain.
+        ("turn_halt", "turn_halt"),
         ("http_400", "model_error"),
     ],
 )
-def test_model_error_timeout_and_stuck_loop_escalate(tmp_path, monkeypatch, failure, cause):
+def test_model_error_timeout_stuck_loop_and_turn_halt_escalate(tmp_path, monkeypatch, failure, cause):
     from dkd.agent.loop import LoopHalt, LoopResult
     from dkd.budget import Budget
     from dkd.escalation import run_with_escalation

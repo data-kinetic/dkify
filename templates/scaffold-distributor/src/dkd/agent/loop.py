@@ -122,15 +122,35 @@ def _tool_call_to_message(tc: AccumulatedToolCall) -> dict[str, Any]:
     }
 
 
+def _is_unsigned_gemini_text(item: dict[str, Any]) -> bool:
+    return (
+        item.get("format") == "google-gemini-v1"
+        and item.get("type") == "reasoning.text"
+        and not item.get("signature")
+    )
+
+
+def echo_reasoning_details(details: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The `reasoning_details` to send back: every item unchanged and in order, EXCEPT
+    unsigned Gemini thought text (`google-gemini-v1` + `reasoning.text` + no signature),
+    which is dropped. OpenRouter's own SDK strips exactly these on the way back
+    (@openrouter/ai-sdk-provider #418 / PR #468): sent back, they cause "Corrupted thought
+    signature". Gemini's continuity lives in its `reasoning.encrypted` items, which are
+    always kept. Returns a NEW list; the accumulated one (telemetry) is never mutated."""
+    return [d for d in details if not _is_unsigned_gemini_text(d)]
+
+
 def _serialize_assistant(resp: DrainedResponse) -> dict[str, Any]:
     msg: dict[str, Any] = {"role": "assistant", "content": resp.content or ""}
     if resp.tool_calls:
         msg["tool_calls"] = [_tool_call_to_message(tc) for tc in resp.tool_calls]
-    if resp.reasoning_details:
-        # Echoed back UNCHANGED on the next turn's request: Gemini needs its function-call
-        # thought signatures, DeepSeek needs thinking-mode continuity, and Anthropic drops
-        # thinking without it. The key is omitted entirely when there's nothing to carry.
-        msg["reasoning_details"] = resp.reasoning_details
+    echoed = echo_reasoning_details(resp.reasoning_details)
+    if echoed:
+        # Echoed back on the next turn's request, unchanged apart from the Gemini rule in
+        # `echo_reasoning_details`: Gemini needs its function-call thought signatures,
+        # DeepSeek needs thinking-mode continuity, and Anthropic drops thinking without
+        # it. The key is omitted entirely when there's nothing to carry.
+        msg["reasoning_details"] = echoed
     return msg
 
 

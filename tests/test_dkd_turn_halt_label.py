@@ -69,8 +69,9 @@ def test_a_max_turns_halt_is_labeled_turn_halt_not_budget_halt(
 ) -> None:
     """The engine's own `implement_task` surfaces a provider halt as
     `TaskOutcome(status="failed", cause=run.outcome)`, so the fix must show up in
-    `cause`, not `status` — `turn_halt`, like `budget_halt`, is a non-retryable
-    task/infra outcome either way, which `status="failed"` already correctly says.
+    `cause`, not `status`. Unlike `budget_halt` (money, never escalated), `turn_halt`
+    escalates up the chain like `stuck_loop` — see
+    `tests/test_distributor_failures.py::test_model_error_timeout_stuck_loop_and_turn_halt_escalate`.
 
     Drives `implement_task` directly (rather than through
     `dkd.agent.executor.execute_task`) so `.cause` is visible —

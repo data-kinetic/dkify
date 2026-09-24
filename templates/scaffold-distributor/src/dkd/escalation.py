@@ -58,8 +58,11 @@ def _summarize_attempt(
 # Outcomes that should trigger a retry up the chain. Other failure modes
 # (sandbox_violation, conflict, budget_halt, reviewer_unavailable) indicate
 # the task itself or infrastructure is the issue, not the model.
+# `turn_halt` (ran out of max_turns) is the model's failure, like `stuck_loop`: a
+# stronger model deserves a shot. `budget_halt` is money and never escalates.
+# Keep `executor._ESCALATING_CAUSES` a subset of this set.
 _RETRYABLE_OUTCOMES = frozenset(
-    {"gate_failed", "reviewer_rejected", "model_error", "timeout", "stuck_loop"}
+    {"gate_failed", "reviewer_rejected", "model_error", "timeout", "stuck_loop", "turn_halt"}
 )
 
 
