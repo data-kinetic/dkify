@@ -191,3 +191,30 @@ def test_ensure_jev_block_reports_whether_it_changed():
     assert ensure_jev_block(config) is True
     assert config["jev"] == DEFAULTS
     assert ensure_jev_block(config) is False
+
+
+# ---------- M6: a hand-typed bare `mode: off` ----------
+
+@pytest.mark.parametrize("spelling", ["off", "Off", "no", "false"])
+def test_a_bare_yaml_false_mode_validates_and_reads_as_off(project, spelling):
+    """PyYAML reads a bare `off`/`no`/`false` as False. For jev.mode that can only mean off."""
+    config = project / ".dk" / "config.yaml"
+    text = config.read_text().replace("  mode: shadow\n", f"  mode: {spelling}\n")
+    assert f"  mode: {spelling}\n" in text
+    config.write_text(text)
+    assert runner.invoke(app, ["config", "validate"]).exit_code == 0
+    got = runner.invoke(app, ["config", "get", "jev.mode"])
+    assert got.exit_code == 0, got.output
+    assert got.output.strip() == "off"
+
+
+def test_a_bare_true_mode_is_still_refused(project):
+    config = project / ".dk" / "config.yaml"
+    config.write_text(config.read_text().replace("  mode: shadow\n", "  mode: on\n"))
+    assert runner.invoke(app, ["config", "validate"]).exit_code != 0
+
+
+def test_config_set_off_writes_the_string_not_false(project):
+    assert runner.invoke(app, ["config", "set", "jev.mode", "off"]).exit_code == 0
+    text = (project / ".dk" / "config.yaml").read_text()
+    assert "mode: 'off'" in text and "mode: false" not in text

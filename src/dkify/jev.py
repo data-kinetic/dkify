@@ -154,6 +154,32 @@ def has_jev_gate(project_root: Path) -> bool | None:
     return any(is_jev_gate(g.name, g.command) for g in gates)
 
 
+DIRECT_GATE_HINT = (
+    f"jev gate runs dk_jev.py directly; change its command to `{JEV_GATE_COMMAND}` "
+    "(no uv or network in off mode, never exits 127)"
+)
+
+
+def runs_dk_jev_directly(project_root: Path) -> bool:
+    """A Jev gate whose command runs `dk_jev.py` itself rather than through the launcher —
+    the prototype's `uv run --quiet --script …/dk_jev.py gate`, kept in a project's own
+    gates.yaml. It still works, but keeps every direct-uv failure mode (127 without uv,
+    a blocked task when uv cannot resolve its dependency)."""
+    if not (Path(project_root) / ".dk" / "gates.yaml").is_file():
+        return False
+    from dkify.pipeline.gates import load_gates
+
+    try:
+        gates = load_gates(Path(project_root))
+    except Exception:  # noqa: BLE001 — bookkeeping; an invalid file is reported elsewhere
+        return False
+    return any(
+        is_jev_gate(g.name, g.command) and "dk_jev.py" in g.command
+        and "jev_gate.py" not in g.command
+        for g in gates
+    )
+
+
 def missing_gate_hint() -> str:
     return (
         "jev: .dk/gates.yaml has no `jev` gate — to enable it, add as the LAST gate: "

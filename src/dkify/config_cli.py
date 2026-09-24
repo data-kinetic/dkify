@@ -254,7 +254,7 @@ def set_command(
     # value can be individually valid and still contradict the rest.
     try:
         try:
-            entry.schema.coerce(raw, _where(entry), _context(root))
+            coerced = entry.schema.coerce(raw, _where(entry), _context(root))
         except FieldError:
             # YAML 1.1 reads `off`/`on`/`yes`/`no` as booleans, so `config set jev.mode
             # off` parsed to False and was refused by the very enum that lists `off`.
@@ -263,13 +263,21 @@ def set_command(
             if isinstance(parsed, str):
                 raise
             cursor[parts[-1]] = value
-            entry.schema.coerce(raw, _where(entry), _context(root))
+            coerced = entry.schema.coerce(raw, _where(entry), _context(root))
             parsed = value
     except FieldError as exc:
         console.print(f"[red]{entry.rel}: {exc.where.key}: {exc.message}[/red]")
         if exc.suggestion:
             console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
         raise typer.Exit(1) from None
+
+    # A field that reads a YAML boolean as one of its strings (`jev.mode: off` is False to
+    # PyYAML, and `Enum(false_means="off")` accepts it) gets the string written, not the bool.
+    leaf = coerced
+    for part in parts:
+        leaf = leaf.get(part) if isinstance(leaf, dict) else None
+    if isinstance(leaf, str) and not isinstance(parsed, str):
+        cursor[parts[-1]] = parsed = leaf
 
     write_raw(entry, root, raw)
     console.print(f"[green]{entry.rel}[/green]  {key}: {previous!r} -> {parsed!r}")

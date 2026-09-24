@@ -102,6 +102,35 @@ def test_no_hint_when_gates_yaml_is_unreadable(project):
     assert HINT not in result.output
 
 
+# ---------- I2: a prototype gate line that runs dk_jev.py directly ----------
+
+DIRECT = "jev gate runs dk_jev.py directly"
+PROTOTYPE_ROW = {"name": "jev", "command": "uv run --quiet --script .dk/scripts/typesafe/dk_jev.py gate",
+                 "timeout_s": 90}
+
+
+def test_upgrade_hints_once_about_a_direct_dk_jev_gate_and_keeps_the_file(project):
+    mine = _gates(project, [{"name": "pytest", "command": "pytest -q"}, PROTOTYPE_ROW])
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert result.output.count(DIRECT) == 1
+    assert "python3 .dk/scripts/typesafe/jev_gate.py" in result.output
+    assert HINT not in result.output
+    assert (project / ".dk" / "gates.yaml").read_bytes() == mine
+
+
+def test_check_hints_once_about_a_direct_dk_jev_gate(project):
+    _gates(project, [{"name": "pytest", "command": '"${DK_VENV:-.dk/.venv}/bin/pytest" -q'},
+                     PROTOTYPE_ROW])
+    output = _check(project)
+    assert output.count(DIRECT) == 1
+
+
+def test_no_direct_hint_for_the_launcher(project):
+    assert DIRECT not in runner.invoke(app, ["upgrade"]).output
+    assert DIRECT not in _check(project)
+
+
 # ---------- an untouched gates.yaml is refreshed instead ----------
 
 OLD_GATES = Path(__file__).resolve().parent / "fixtures" / "gates-6d0953b.yaml"

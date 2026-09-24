@@ -1111,10 +1111,12 @@ def run_upgrade(
     # file, or one `load_gates` rejects) says nothing rather than guess.
     try:
         from dkify.jev import (
+            DIRECT_GATE_HINT,
             LEGACY_JEV_YAML_REL,
             MIGRATED_NOTE,
             has_jev_gate,
             missing_gate_hint,
+            runs_dk_jev_directly,
         )
 
         if jev_migrated:
@@ -1139,6 +1141,8 @@ def run_upgrade(
         )
         if not gates_refresh_pending and has_jev_gate(project_root) is False:
             console.print(f"\n[yellow]{missing_gate_hint()}[/yellow]", highlight=False, soft_wrap=True)
+        if not gates_refresh_pending and runs_dk_jev_directly(project_root):
+            console.print(f"\n[yellow]{DIRECT_GATE_HINT}[/yellow]", highlight=False, soft_wrap=True)
     except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
         pass
 

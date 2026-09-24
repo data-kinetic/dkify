@@ -396,6 +396,12 @@ def check_command(
             except Exception as e:  # noqa: BLE001 — non-fatal diagnostic
                 console.print(f"  [yellow]WARN[/yellow]  distributor.yaml unreadable: {e}")
 
+    from dkify.jev import DIRECT_GATE_HINT, runs_dk_jev_directly
+
+    if runs_dk_jev_directly(project_root):
+        console.print()
+        console.print(f"  [yellow]WARN[/yellow]  {DIRECT_GATE_HINT}", soft_wrap=True, highlight=False)
+
     if jev_needs_key and not jev_key_reported:
         console.print()
         console.print(

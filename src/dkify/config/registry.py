@@ -354,7 +354,7 @@ JEV_MODES = ("off", "shadow", "enforce")
 JEV_ON_ERROR = ("open", "block")
 
 _JEV = Mapping({
-    "mode": Field(Enum(JEV_MODES), default="shadow",
+    "mode": Field(Enum(JEV_MODES, false_means="off"), default="shadow",
                   doc="off: no API call; shadow: log only, exit 0; enforce: exit 1 on a confident fail"),
     "model": Field(Str(), default="~typesafe/jev-latest",
                    doc="the Jev model asked first (OpenRouter id)"),
