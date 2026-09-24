@@ -804,6 +804,31 @@ def test_docs_marked_row_is_allowed(project):
     assert outcomes[0].status == "done"
 
 
+
+@pytest.mark.parametrize("marker, expected", [
+    ("[kind:docs]", "done"),   # the form /dk-tasks and dkd write (DK-OS-v3 Stage 0)
+    ("[docs]", "done"),
+    ("", "rejected"),          # an unmarked change task still needs a real change
+])
+def test_a_kind_docs_row_writing_only_pipeline_files_lands(project, marker, expected):
+    """DK-OS-v3 Stage 0. `/dk-tasks` writes `[kind:docs]`, which dkd reads as docs, but
+    implement only knew `[docs]`: a docs task whose outputs live under `.dk/plans/` was
+    rejected as "no changes outside pipeline files"."""
+    project_dir = Path(project)
+    d = project_dir / ".dk" / "specs" / "004-kdocs"
+    d.mkdir(parents=True)
+    (d / "tasks.md").write_text(f"- [ ] T001 {marker} Write the port manifest — `.dk/plans/x.md`\n")
+    (d / "spec.md").write_text("# Docs\n## Clarifications\nA port manifest.\n")
+    (d / "plan.md").write_text("Write the manifest.\n")
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project_dir, "004-kdocs", adopted=True)
+    _gates(project_dir, "true")
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="004-kdocs", only=["T001"],
+        invoke=FakeAgent(writes={".dk/plans/x.md": "# manifest\n"}),
+    )
+    assert outcomes[0].status == expected, outcomes[0].detail
+
 def test_missing_declared_output_is_rejected(project):
     """G3/FR-006. The task declares `src/controller.py` but the agent touched something
     else — a lie the old gates could not see (they pass when nothing was built)."""

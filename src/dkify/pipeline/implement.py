@@ -226,7 +226,9 @@ def mark_pending(
 
 #: The per-row `[docs]` marker: this row is documentation-only, so a pipeline-only diff is
 #: a legitimate completion (G3/FR-007). Explicit and per-task — never a global flag.
-_DOCS_RE = re.compile(r"\[docs\]")
+#: `[docs]`, or `[kind:docs]` — the form `/dk-tasks` writes and dkd routes on. Knowing only
+#: `[docs]` rejected every `[kind:docs]` row whose outputs live under `.dk/` (DK-OS-v3 Stage 0).
+_DOCS_RE = re.compile(r"\[(?:kind:)?docs\]")
 
 #: A blocker identifier, from an agent's note ("blocked by B001") or a line's own heading.
 _BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")

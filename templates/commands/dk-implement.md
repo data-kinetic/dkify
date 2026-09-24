@@ -196,7 +196,7 @@ an oracle that cannot be argued with is one people route around.
   and what is blocking the rest.
 - **A code task that reports `done` must have touched a real file.** `done` with changes
   only to `tasks.md`/`memory/` is rejected by the engine before anything is recorded.
-  Documentation-only rows carry the `[docs]` marker in `tasks.md`; if yours does not,
+  Documentation-only rows carry `[kind:docs]` (or the older `[docs]`) in `tasks.md`; if yours does not,
   touch the file the task names.
 - **Interrupted batches resume.** If the run is stopped between tasks, re-running the
   same command skips tasks whose latest ledger record is `done`, `deferred` or `blocked`,
