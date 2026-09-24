@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -492,11 +493,32 @@ def test_dk_distribute_and_dk_allocate_commands_registered(tmp_path, monkeypatch
 # silently spends two minutes building a venv is worse than an error.
 
 
+class _FakeProc:
+    """Stands in for the `Popen` object `_passthrough` now waits on (round 2 of dkify
+    #312 switched it from `subprocess.run` to `Popen` so the SIGINT handling around the
+    wait could change without touching how the child itself is spawned). `pid` is this
+    test process's own, so `_passthrough`'s `os.getpgid(pid) == os.getpgrp()` check reads
+    the ordinary same-group case, same as a real same-group child would."""
+
+    def __init__(self, returncode: int):
+        self.pid = os.getpid()
+        self._returncode = returncode
+
+    def wait(self) -> int:
+        return self._returncode
+
+    def send_signal(self, sig: int) -> None:  # pragma: no cover - not exercised here
+        pass
+
+
 class _FakeRun:
     """Records every subprocess the distributor sub-app launches.
 
     `bootstrap_code` is what the bash script "returns"; on 0 it materialises the dkd binary the
     way a real bootstrap would, so the retry-after-bootstrap path is exercised for real.
+    Doubles as both the `subprocess.run` stand-in (the bootstrap script) and, via `.popen`,
+    the `subprocess.Popen` stand-in (`_passthrough`'s dkd invocation) — same call log either
+    way, so `fake.calls[-1]` reads the same as before this split.
     """
 
     def __init__(self, *, bootstrap_code: int = 0, dkd_code: int = 0):
@@ -517,6 +539,10 @@ class _FakeRun:
             return subprocess.CompletedProcess(cmd, self.bootstrap_code)
         return subprocess.CompletedProcess(cmd, self.dkd_code)
 
+    def popen(self, cmd, **kwargs) -> _FakeProc:
+        self.calls.append([str(c) for c in cmd])
+        return _FakeProc(self.dkd_code)
+
     @property
     def bootstraps(self) -> list[list[str]]:
         return [c for c in self.calls if c[0] == "bash"]
@@ -525,6 +551,7 @@ class _FakeRun:
 def _fake_subprocess(monkeypatch, **kw) -> _FakeRun:
     fake = _FakeRun(**kw)
     monkeypatch.setattr(dist.subprocess, "run", fake)
+    monkeypatch.setattr(dist.subprocess, "Popen", fake.popen)
     # Bootstrap scenarios must not find the test runner's globally installed dkd.
     # Keep actual project-venv discovery and all other executable lookup intact.
     system_which = dist.shutil.which
@@ -1450,50 +1477,143 @@ def test_legacy_gates_detection_fires_on_a_populated_gates_block(tmp_path, monke
 
 
 # --- `_passthrough` must not double-interrupt its `dkd` child (dkify #312) ------------------
+#
+# Fix round 1 used `subprocess.run` and set SIG_IGN in US before spawning — which a real
+# child proved wrong: POSIX exec() is the one place that PRESERVES a SIG_IGN disposition
+# rather than resetting it to SIG_DFL, so the child inherited "SIGINT ignored" and never
+# installed Python's own KeyboardInterrupt handler at all. A real child, sent SIGINT while
+# started that way, just kept sleeping. These tests use real subprocesses and real signal
+# delivery — a mock of `subprocess.run` cannot see this class of bug.
 
 
 def _stub_ensure_dkd(monkeypatch, binary: Path) -> None:
     """`_passthrough` calls `ensure_dkd` then `validate_runtime_abi` before ever touching
-    `subprocess.run`; stub both so a test reaches the SIGINT handling without a real venv."""
+    `subprocess.Popen`; stub both so a test reaches the SIGINT handling without a real venv."""
     monkeypatch.setattr(dist, "ensure_dkd", lambda *a, **k: binary)
     monkeypatch.setattr(dist, "validate_runtime_abi", lambda *a, **k: None)
 
 
-def test_passthrough_ignores_sigint_while_the_child_runs(tmp_path, monkeypatch):
-    """The child shares our process group and gets the terminal's Ctrl-C directly. If we
-    don't ignore SIGINT too, the default handler raises KeyboardInterrupt in us as well,
-    and subprocess.run's own kill-and-reraise on that lands on top of whatever the child
-    is already doing about its own delivery — a second, more forceful interrupt."""
+def test_a_sig_ign_parent_before_spawning_mutes_sigint_in_its_child(tmp_path):
+    """Fix-round-1 regression check, isolated from `_passthrough`: if the PARENT sets
+    SIG_IGN before calling Popen, the child inherits it through exec (the one disposition
+    exec() preserves) and never sees Ctrl-C — real process, real signal, real proof of the
+    bug fix-round-1 shipped."""
     import signal
 
-    _stub_ensure_dkd(monkeypatch, tmp_path / "dkd")
-    seen = {}
+    prev = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(2); print('still alive')"],
+            stdout=subprocess.PIPE, text=True,
+        )
+        time.sleep(0.3)
+        os.kill(proc.pid, signal.SIGINT)
+        out, _ = proc.communicate(timeout=5)
+    finally:
+        signal.signal(signal.SIGINT, prev)
 
-    def fake_run(args, cwd=None, env=None):
-        seen["handler_during_run"] = signal.getsignal(signal.SIGINT)
-        return SimpleNamespace(returncode=0)
+    assert proc.returncode == 0
+    assert "still alive" in out
 
-    monkeypatch.setattr(dist.subprocess, "run", fake_run)
+
+def test_passthrough_lets_a_same_group_child_handle_its_own_sigint_and_reports_130(
+    tmp_path, monkeypatch
+):
+    """The common case: `binary` shares our process group, so a terminal Ctrl-C reaches
+    it directly too. `_passthrough` must only avoid piling a second interrupt on top —
+    not mute the child's own. A plain script left to Python's default SIGINT handling
+    dies with an uncaught KeyboardInterrupt, which the OS reports as killed-by-signal
+    (returncode -2); `_passthrough` maps that to the shell convention, 128+2 = 130."""
+    import signal
+    import threading
+
+    _stub_ensure_dkd(monkeypatch, Path(sys.executable))
+    spawned: dict[str, subprocess.Popen] = {}
+    real_popen = subprocess.Popen
+
+    def capturing_popen(*a, **k):
+        proc = real_popen(*a, **k)
+        spawned["proc"] = proc
+        return proc
+
+    monkeypatch.setattr(dist.subprocess, "Popen", capturing_popen)
+
+    def fire_sigint() -> None:
+        while "proc" not in spawned:
+            time.sleep(0.01)
+        time.sleep(0.3)  # let `_passthrough` install its own SIG_IGN before either fires
+        os.kill(os.getpid(), signal.SIGINT)       # "the wrapper" — this process
+        os.kill(spawned["proc"].pid, signal.SIGINT)  # "the child" — same group, own copy
 
     prev_handler = signal.getsignal(signal.SIGINT)
-    code = dist._passthrough(["run"], project_root=tmp_path)
+    t = threading.Thread(target=fire_sigint)
+    t.start()
+    try:
+        code = dist._passthrough(["-c", "import time; time.sleep(10)"], project_root=tmp_path)
+    finally:
+        t.join(timeout=5)
 
-    assert code == 0
-    assert seen["handler_during_run"] is signal.SIG_IGN
+    assert code == 130
+    assert signal.getsignal(signal.SIGINT) is prev_handler  # restored, not left SIG_IGN
+
+
+def test_passthrough_forwards_sigint_to_a_differently_grouped_child(tmp_path, monkeypatch):
+    """A child that ends up in a different process group (spawned under setsid, or a
+    `kill -INT` aimed only at the wrapper) never receives the terminal's delivery on its
+    own — `_passthrough` must forward what it gets instead of just ignoring it."""
+    import signal
+    import threading
+
+    _stub_ensure_dkd(monkeypatch, Path(sys.executable))
+    real_popen = subprocess.Popen
+
+    def new_session_popen(*a, **k):
+        k["start_new_session"] = True  # forces a different pgid, standing in for #312's cases
+        return real_popen(*a, **k)
+
+    monkeypatch.setattr(dist.subprocess, "Popen", new_session_popen)
+
+    marker = tmp_path / "child-got-sigint"
+    child_script = (
+        "import signal, sys\n"
+        "def h(signum, frame):\n"
+        f"    open({str(marker)!r}, 'w').close()\n"
+        "    sys.exit(130)\n"
+        "signal.signal(signal.SIGINT, h)\n"
+        "import time; time.sleep(10)\n"
+    )
+
+    def fire_sigint() -> None:
+        time.sleep(0.5)  # give the child time to install its handler and us to be waiting
+        os.kill(os.getpid(), signal.SIGINT)  # only the wrapper — the child is a new group
+
+    prev_handler = signal.getsignal(signal.SIGINT)
+    t = threading.Thread(target=fire_sigint)
+    t.start()
+    try:
+        code = dist._passthrough(["-c", child_script], project_root=tmp_path)
+    finally:
+        t.join(timeout=5)
+
+    assert marker.exists()  # the forward reached the child
+    assert code == 130
     assert signal.getsignal(signal.SIGINT) is prev_handler
 
 
-def test_passthrough_restores_sigint_handler_even_if_the_child_run_raises(tmp_path, monkeypatch):
-    """The restore must happen no matter how the child's run ends — a crash in
-    subprocess.run itself must not leave SIGINT permanently ignored in the wrapper."""
+def test_passthrough_restores_sigint_handler_even_if_the_child_wait_raises(tmp_path, monkeypatch):
+    """The restore must happen no matter how the wait ends — a crash in `Popen.wait()`
+    itself must not leave SIGINT permanently ignored (or forwarding) in the wrapper."""
     import signal
 
     _stub_ensure_dkd(monkeypatch, tmp_path / "dkd")
 
-    def fake_run(args, cwd=None, env=None):
-        raise RuntimeError("boom")
+    class _FakeProc:
+        pid = 999999  # unlikely to exist: os.getpgid raises, same_group defaults True
 
-    monkeypatch.setattr(dist.subprocess, "run", fake_run)
+        def wait(self):
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(dist.subprocess, "Popen", lambda *a, **k: _FakeProc())
 
     prev_handler = signal.getsignal(signal.SIGINT)
     with pytest.raises(RuntimeError):

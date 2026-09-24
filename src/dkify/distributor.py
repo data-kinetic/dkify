@@ -606,20 +606,46 @@ def _passthrough(
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         return 1
-    # `binary` runs in our process group, so a terminal Ctrl-C reaches it directly and it
-    # is responsible for handling its own interrupt (dkify #312). Left alone, we would
-    # get that SAME Ctrl-C too: the default SIGINT handler raises KeyboardInterrupt here,
-    # and subprocess.run's cleanup on that (kill-and-reraise) lands on top of whatever the
-    # child is already doing about the terminal's own delivery — effectively a second,
-    # more forceful interrupt racing the child's graceful one. Ignoring SIGINT for the
-    # duration of the child's run avoids that pile-on; the previous handler is restored
-    # once it exits, whatever the outcome, so Ctrl-C works normally again afterwards.
-    prev_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    # Spawn FIRST, before touching our own SIGINT disposition. POSIX exec() resets any
+    # handler that is not SIG_IGN to SIG_DFL in the new image, so as long as *we* haven't
+    # gone to SIG_IGN yet, the child starts at SIG_DFL and Python installs its own default
+    # KeyboardInterrupt handler there — same as if we'd done nothing at all. Getting this
+    # order backwards (SIG_IGN before spawning) is exactly the fix-round-1 bug: SIG_IGN is
+    # the one disposition exec() PRESERVES across exec, so the child would inherit it and
+    # never see Ctrl-C again — confirmed with a real child that survived
+    # `os.kill(self, SIGINT)` while ignoring it inherited from an already-SIG_IGN parent.
+    proc = subprocess.Popen([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
     try:
-        proc = subprocess.run([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
+        same_group = os.getpgid(proc.pid) == os.getpgrp()
+    except OSError:  # the child raced us and already exited; nothing left to signal
+        same_group = True
+    prev_handler = None
+    try:
+        if same_group:
+            # `binary` shares our process group, so the terminal's Ctrl-C reaches it
+            # directly too and it is responsible for handling its own interrupt (dkify
+            # #312). Left alone we would get that SAME Ctrl-C: the default handler would
+            # raise KeyboardInterrupt here, and whatever we did about that would pile a
+            # second interrupt on top of what the child is already doing about its own.
+            # Ignoring SIGINT for the duration of the wait avoids that pile-on.
+            prev_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        else:
+            # A differently-grouped child (spawned under setsid, or a `kill -INT` aimed
+            # only at us) never gets the terminal's delivery on its own — forward ours.
+            def _forward_sigint(signum: int, frame: object) -> None:
+                try:
+                    proc.send_signal(signal.SIGINT)
+                except ProcessLookupError:
+                    pass
+
+            prev_handler = signal.signal(signal.SIGINT, _forward_sigint)
+        returncode = proc.wait()
     finally:
-        signal.signal(signal.SIGINT, prev_handler)
-    return proc.returncode
+        if prev_handler is not None:
+            signal.signal(signal.SIGINT, prev_handler)
+    if returncode < 0:  # killed by a signal (e.g. its own SIGINT): shell convention, 128+N
+        return 128 - returncode
+    return returncode
 
 
 #: Shared by every command that forwards to the venv, so the flag reads the same everywhere.
