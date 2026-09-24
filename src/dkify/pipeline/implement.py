@@ -691,6 +691,9 @@ def implement_task(
         run.result = {**(run.result or {}), "reviewer": {
             "run_id": reviewed.run_id, "agent": reviewed.agent,
             "outcome": reviewed.status, "verdict": reviewed.verdict,
+            # Why a review produced no verdict, and what the reviewer tried (fallback,
+            # retry, raw reply path) — visible on the implement run itself.
+            "cause": reviewed.cause, "detail": reviewed.detail, "trace": reviewed.trace,
         }}
         conflict = conflict_outcome()
         if conflict:

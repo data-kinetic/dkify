@@ -45,6 +45,14 @@ class ReviewConfig:
     unavailable: str = ""
 
 
+#: The cause recorded when a reviewer ran but its verdict broke the contract (missing
+#: keys, wrong types, unparseable, self-contradictory). Distinct from the reviewer being
+#: unreachable. Carried in run detail, never as a new ledger outcome: the task outcome
+#: stays `reviewer_unavailable` (work preserved, no usable review), which the frozen
+#: wire enum already has.
+REVIEWER_CONTRACT_ERROR = "reviewer_contract_error"
+
+
 @dataclass(frozen=True)
 class ReviewOutcome:
     status: str
@@ -52,6 +60,18 @@ class ReviewOutcome:
     run_id: str | None = None
     verdict: dict | None = None
     detail: str = ""
+    #: Why no usable verdict came back: `reviewer_contract_error`, or the review run's
+    #: own outcome (`model_error`, `auth_error`, `timeout`, ...). None on a verdict.
+    cause: str | None = None
+    #: What the reviewer adapter reported doing (fallback, retry, raw reply path), when
+    #: it reports it. Copied onto the implement run so the failure is visible there.
+    trace: dict | None = None
+
+
+def _review_record(run) -> dict | None:
+    """The adapter's `review` block from the review run, if it wrote one."""
+    record = (run.result or {}).get("review") if isinstance(run.result, dict) else None
+    return dict(record) if isinstance(record, dict) else None
 
 
 def select_reviewer(
@@ -251,24 +271,40 @@ def review_task(
         and run.error is None
         and all(gate.passed for gate in run.gates)
     )
+    trace = _review_record(run)
     if run.outcome != "done" and not normalized_completion and not explicit_rejection:
+        cause = (trace or {}).get("cause") or run.outcome
+        # Carry the review run's own failure onto the implement run: cause, message and
+        # where to look. "Reviewer returned model_error" alone left nothing to act on.
+        detail = f"Reviewer returned {run.outcome}"
+        if cause != run.outcome:
+            detail += f" ({cause})"
+        if run.error:
+            detail += f": {run.error}"
+        detail += f"; review run {run.run_id}; work preserved"
+        # The adapter path never saved the review run; persist it so the run id named
+        # above resolves to a record.
+        Ledger(root).save(run)
         return ReviewOutcome(
             "reviewer_unavailable", config.agent, run.run_id,
-            detail=f"Reviewer returned {run.outcome}; work preserved",
+            detail=detail, cause=cause, trace=trace,
         )
     try:
         verdict = validate_verdict(getattr(result, "payload", None))
     except ValueError as exc:
         run.outcome = "reviewer_unavailable"
-        run.error = str(exc)
+        run.error = f"{REVIEWER_CONTRACT_ERROR}: {exc}"
         Ledger(root).save(run)
         return ReviewOutcome(
-            "reviewer_unavailable", config.agent, run.run_id, detail=str(exc)
+            "reviewer_unavailable", config.agent, run.run_id,
+            detail=f"{run.error}; review run {run.run_id}; work preserved",
+            cause=REVIEWER_CONTRACT_ERROR, trace=trace,
         )
     if (normalized_completion or explicit_rejection) and verdict["approved"]:
         return ReviewOutcome(
             "reviewer_unavailable", config.agent, run.run_id,
             detail="Reviewer approval contradicts its envelope blockers; work preserved",
+            cause=REVIEWER_CONTRACT_ERROR, trace=trace,
         )
     status = "done" if verdict["approved"] else "reviewer_rejected"
     run.outcome = status
@@ -281,4 +317,5 @@ def review_task(
         verdict,
         "; ".join(verdict["blockers"])
         or ("" if verdict["approved"] else "Reviewer rejected the task"),
+        trace=trace,
     )

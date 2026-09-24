@@ -172,6 +172,43 @@ def test_unavailable_or_malformed_review_preserves_work(ready, outcome, verdict)
     assert outcomes[0].commit_sha is None
 
 
+class FailingReviewAgent(ReviewingAgent):
+    """A reviewer whose run fails with its own error text, as a provider would."""
+
+    def __call__(self, agent, command, *, project_root, **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root, **kwargs)
+        if command == "dk.review":
+            completed.run.error = "RateLimitError (HTTP 429): slow down"
+        return completed
+
+
+def test_the_implement_run_carries_the_review_run_failure(ready):
+    enable(ready)
+    agent = FailingReviewAgent(review_outcome="model_error")
+    _, outcomes = implement_feature(
+        ready, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert outcomes[0].status == "reviewer_unavailable"
+    record = Ledger(ready).load(outcomes[0].run_id)
+    reviewer = record["result"]["reviewer"]
+    assert reviewer["cause"] == "model_error"
+    assert "HTTP 429" in reviewer["detail"] and reviewer["run_id"] in reviewer["detail"]
+    assert "HTTP 429" in record["error"]
+    assert Ledger(ready).load(reviewer["run_id"])["error"].startswith("RateLimitError")
+
+
+def test_a_malformed_verdict_is_a_contract_error_on_the_implement_run(ready):
+    enable(ready)
+    agent = ReviewingAgent({"approved": False, "blockers": [], "nits": []})
+    _, outcomes = implement_feature(
+        ready, agent="claude", feature="001-x", only=["T001"], invoke=agent
+    )
+    assert outcomes[0].status == "reviewer_unavailable"
+    reviewer = Ledger(ready).load(outcomes[0].run_id)["result"]["reviewer"]
+    assert reviewer["cause"] == "reviewer_contract_error"
+    assert "complete verdict" in reviewer["detail"]
+
+
 def test_missing_reviewer_stops_before_any_dispatch(ready, monkeypatch):
     enable(ready)
     monkeypatch.setattr("dkify.pipeline.reviewer.shutil.which", lambda name: None)

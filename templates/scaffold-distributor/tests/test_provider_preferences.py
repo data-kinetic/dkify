@@ -142,7 +142,11 @@ def test_the_reviewer_sends_them() -> None:
     client = MockClient([])
     client.queue_non_stream('<json>{"score":4,"approved":true,"blockers":[],"nits":[]}</json>')
     review(client, reviewer_model=roster().registry.get("judge"), prompt="diff")
-    assert client.completions_obj.calls[0]["extra_body"]["provider"] == DEFAULT_OPENROUTER_PREFERENCES
+    # The judge's structured-output call alone overrides require_parameters; every other
+    # preference is the model's own.
+    assert client.completions_obj.calls[0]["extra_body"]["provider"] == {
+        **DEFAULT_OPENROUTER_PREFERENCES, "require_parameters": True,
+    }
 
 
 def test_a_provider_block_pointing_at_openrouter_under_another_name_gets_the_default() -> None:
