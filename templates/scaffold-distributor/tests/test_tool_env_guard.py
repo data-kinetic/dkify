@@ -148,3 +148,94 @@ def test_the_implementer_prompt_states_the_toolchain_rule() -> None:
     assert ".dk/.venv" in prompt and "$DK_VENV" in prompt
     assert "never install packages or change interpreters outside it" in prompt.lower()
     assert "blocker" in prompt.lower()
+
+
+# --- Worktree tasks (`--parallel`): the shell borrows the MAIN checkout's venv, like gates ---
+
+
+def _main_and_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    main, wt = tmp_path / "main", tmp_path / "wt"
+    (main / ".dk" / ".venv" / "bin").mkdir(parents=True)
+    (wt / "src").mkdir(parents=True)
+    return main, wt
+
+
+def test_a_worktree_tool_env_borrows_the_main_venv_and_prepends_the_worktree(
+    tmp_path: Path,
+) -> None:
+    main, wt = _main_and_worktree(tmp_path)
+    env = agent_tool_env(wt, {"PATH": "/usr/bin", "PYTHONPATH": "/user"}, gate_root=main)
+    venv = main / ".dk" / ".venv"
+    assert env["VIRTUAL_ENV"] == str(venv)
+    assert env["PATH"].split(os.pathsep)[0] == str(venv / "bin")
+    # C1, as in gate_environment: main's venv has the project installed editable pointing at
+    # MAIN, so the worktree's own code goes first for an ad-hoc `pytest` in the worktree.
+    assert env["PYTHONPATH"].split(os.pathsep) == [str((wt / "src").resolve()), str(wt.resolve()),
+                                                   "/user"]
+
+
+def test_a_worktree_tool_env_resolves_dk_venv_against_the_main_root(tmp_path: Path) -> None:
+    main, wt = _main_and_worktree(tmp_path)
+    (main / "custom" / "bin").mkdir(parents=True)
+    env = agent_tool_env(wt, {"PATH": "/usr/bin", "DK_VENV": "custom"}, gate_root=main)
+    assert env["VIRTUAL_ENV"] == str(main / "custom")
+
+
+def test_no_worktree_prepend_when_the_venv_is_the_tasks_own(tmp_path: Path) -> None:
+    (tmp_path / ".dk" / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / "src").mkdir()
+    for gate_root in (None, tmp_path):
+        env = agent_tool_env(tmp_path, {"PATH": "/usr/bin"}, gate_root=gate_root)
+        assert "PYTHONPATH" not in env
+
+
+def test_a_worktree_task_run_bash_gets_the_main_venv_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """execute_task(repo_root=wt, gate_root=main) — what `_per_task` does — down to run_bash."""
+    pytest.importorskip("dkify")
+    import json
+    from types import SimpleNamespace
+
+    from dkd.agent.executor import execute_task
+    from dkd.budget import Budget
+    from tests._mock_openai import MockClient, text_chunk, tool_call_chunk, usage_chunk
+    from tests._roster import roster
+
+    main, wt = _main_and_worktree(tmp_path)
+    streams = [
+        [tool_call_chunk(index=0, id="t0", name="run_bash", args=json.dumps({"cmd": "pytest -q"})),
+         usage_chunk(prompt=1, completion=1)],
+        [text_chunk("done\n<<DKD_COMPLETE>>", finish="stop"), usage_chunk(prompt=1, completion=1)],
+    ]
+    client = MockClient(streams)
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda config, provider: client)
+    seen: list[dict] = []
+    real_run = subprocess.run
+
+    def spy(*args, **kwargs):
+        if kwargs.get("shell"):
+            seen.append(kwargs["env"])
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr("dkd.agent.tools.subprocess.run", spy)
+
+    def fake_implement_task(repo_root, *, invoke, agent, gate_root, **_):
+        assert gate_root == main
+        completed = invoke(agent, "dk-implement", project_root=repo_root, body="Do it.",
+                           run_id="2026-09-23T00-00-00Z-dk-implement-abcdef")
+        return SimpleNamespace(run_id=completed.run.run_id, status="done", cause=None)
+
+    monkeypatch.setattr("dkify.pipeline.implement.implement_task", fake_implement_task)
+    task = Task(task_id="T1", feature="x", kind="code", phase_label="P", parallelizable=True,
+                description="d")
+    execute_task(task=task, config=roster(), repo_root=wt, runs_dir=tmp_path / "runs",
+                 feature="x", budget=Budget(limit=None, prices={}), gate_root=main)
+    assert seen, "run_bash never ran"
+    env = seen[0]
+    venv = main / ".dk" / ".venv"
+    assert env["VIRTUAL_ENV"] == str(venv)
+    assert env["PATH"].startswith(str(venv / "bin") + os.pathsep)
+    first = [str((wt / "src").resolve()), str(wt.resolve())]
+    assert env["PYTHONPATH"].split(os.pathsep)[:2] == first

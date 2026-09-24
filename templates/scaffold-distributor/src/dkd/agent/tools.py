@@ -150,6 +150,9 @@ GLOBAL_INSTALL_PATTERNS: tuple[str, ...] = (
 class ToolContext:
     repo_root: Path
     sandbox: Sandbox
+    #: The checkout whose venv this task's tools borrow — the MAIN repo for a `--parallel`
+    #: worktree task (the same `gate_root` its gates use). None: the task's own root.
+    gate_root: Path | None = None
 
     def _resolve(self, path: str) -> Path:
         p = (self.repo_root / path).resolve()
@@ -263,7 +266,7 @@ class ToolContext:
             check=False,
             # The project's own toolchain (pytest, mypy, …): never the engine's import paths,
             # and never a global install (`agent_tool_env`).
-            env=agent_tool_env(self.repo_root),
+            env=agent_tool_env(self.repo_root, gate_root=self.gate_root),
         )
         combined = (proc.stdout + proc.stderr)[-8192:]
         return f"EXIT {proc.returncode}\n{combined}"

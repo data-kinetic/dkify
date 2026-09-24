@@ -105,7 +105,8 @@ def execute_task(
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(task, impl, config, allow_self_review=allow_self_review)
     budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
-    adapter = ProviderInvocation(config, task, budget, impl, reviewer_decision, prior_attempts)
+    adapter = ProviderInvocation(config, task, budget, impl, reviewer_decision, prior_attempts,
+                                 gate_root=gate_root)
     def invoke(agent, command, **kwargs):
         if impl.agent == "dkd" or command == "dk.review":
             result = adapter(agent, command, **kwargs)

@@ -33,7 +33,10 @@ def _record_progress(run, exc, token_usage) -> None:
 
 
 class ProviderInvocation:
-    def __init__(self, config, task, budget, impl_decision, reviewer_decision, prior_attempts=()):
+    def __init__(self, config, task, budget, impl_decision, reviewer_decision, prior_attempts=(),
+                 gate_root=None):
+        # A worktree task's tools borrow the main checkout's venv, as its gates do.
+        self.gate_root = gate_root
         self.config, self.task, self.budget = config, task, budget
         self.impl_decision, self.reviewer_decision = impl_decision, reviewer_decision
         self.prior_attempts = prior_attempts
@@ -92,7 +95,8 @@ class ProviderInvocation:
                     recorder_box.recorder = recorder
                     lr = run_loop(client=client, model=model,
                         system_prompt=system_prompt(self.task, principles_path=root/'.dk/memory/principles.md'),
-                        user_prompt=prompt, tool_ctx=ToolContext(repo_root=root, sandbox=self.config.sandbox),
+                        user_prompt=prompt, tool_ctx=ToolContext(repo_root=root, sandbox=self.config.sandbox,
+                                                             gate_root=self.gate_root),
                         recorder=recorder, config=LoopConfig(timeout_s=self.config.policy.per_task_timeout_s,
                             stuck_loop_streak_threshold=self.config.policy.stuck_loop_streak_threshold))
                 # Recorded BEFORE the result is read: the loop's turns and tokens are real

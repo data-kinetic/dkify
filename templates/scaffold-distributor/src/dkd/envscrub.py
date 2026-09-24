@@ -59,7 +59,9 @@ def project_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def agent_tool_env(repo_root: Path, base: Mapping[str, str] | None = None) -> dict[str, str]:
+def agent_tool_env(
+    repo_root: Path, base: Mapping[str, str] | None = None, *, gate_root: Path | None = None
+) -> dict[str, str]:
     """`project_env`, hardened for the AGENT's shell tool (`run_bash`) only.
 
     Live transcripts: with a gate failing for an environmental reason, the implementer
@@ -73,6 +75,13 @@ def agent_tool_env(repo_root: Path, base: Mapping[str, str] | None = None) -> di
       `<repo>/.dk/.venv`, the rule `dkify.pipeline.gates.gate_venv_dir` uses — it becomes
       `VIRTUAL_ENV` and its `bin/` goes FIRST on PATH, so a bare `pip`/`python` is the
       project's.
+    * A task WORKTREE (`--parallel`: `_per_task` runs with `repo_root=<wt>`,
+      `gate_root=<main>`) has no venv of its own; like the gates, it borrows the main
+      checkout's — `$DK_VENV` resolved against `gate_root`, else `<gate_root>/.dk/.venv`.
+      That venv has the project installed editable pointing at MAIN, so, exactly as
+      `dkify.pipeline.implement.gate_environment` does (C1), the worktree's `src/` (if
+      present) and root go first on PYTHONPATH: an ad-hoc `pytest` in the worktree tests
+      the worktree's code.
 
     Git and the other project-side children keep plain `project_env`.
     """
@@ -83,9 +92,15 @@ def agent_tool_env(repo_root: Path, base: Mapping[str, str] | None = None) -> di
     configured = env.get("DK_VENV")
     venv = Path(configured) if configured else Path(".dk") / ".venv"
     if not venv.is_absolute():
-        venv = Path(repo_root) / venv
+        venv = Path(gate_root or repo_root) / venv
     if venv.is_dir():
         env["VIRTUAL_ENV"] = str(venv)
         path = env.get("PATH", "")
         env["PATH"] = os.pathsep.join([str(venv / "bin"), *([path] if path else [])])
+    if gate_root is not None and Path(gate_root).resolve() != Path(repo_root).resolve():
+        here = Path(repo_root).resolve()
+        first = [str(here / "src")] if (here / "src").is_dir() else []
+        first.append(str(here))
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = os.pathsep.join(first + ([existing] if existing else []))
     return env
