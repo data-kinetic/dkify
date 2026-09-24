@@ -60,12 +60,35 @@ class ChatClient(Protocol):
     def chat(self) -> Any: ...
 
 
+@dataclass(frozen=True)
+class LoopProgress:
+    """What a loop had used when it stopped: turns started and tokens billed."""
+
+    turns: int
+    tokens: TokenUsage
+
+
 class LoopHalt(RuntimeError):
-    """Raised when the loop must abort cleanly (budget, timeout, sandbox)."""
+    """Raised when the loop must abort cleanly (budget, timeout, sandbox).
+
+    `run_loop` attaches `loop_progress` to ANY exception leaving it — a halt or a provider
+    error alike — so a record of a run that did not finish still says how many turns and
+    tokens it took. Without it every stuck_loop record read `turns: 0` (the detector had
+    fired at turn 17).
+    """
 
     def __init__(self, outcome: str, message: str) -> None:
         super().__init__(message)
         self.outcome = outcome
+        self.loop_progress: LoopProgress | None = None
+
+    @property
+    def turns(self) -> int:
+        return self.loop_progress.turns if self.loop_progress else 0
+
+    @property
+    def tokens(self) -> TokenUsage:
+        return self.loop_progress.tokens if self.loop_progress else TokenUsage()
 
 
 @dataclass
@@ -181,107 +204,120 @@ def run_loop(
         else None
     )
 
-    while True:
-        accum.turns += 1
-        # 003: stuck-loop check FIRST (per R4). A stuck loop is a stronger
-        # failure signal than running out of turns or time.
-        if streak is not None and streak.is_stuck():
-            raise LoopHalt(
-                "stuck_loop",
-                f"streak detector fired at turn {accum.turns - 1}: "
-                f"signature={streak.top_pattern()!r}",
-            )
-        if accum.turns > cfg.max_turns:
-            raise LoopHalt("budget_halt", f"exceeded max_turns={cfg.max_turns}")
-        if time.monotonic() > deadline:
-            raise LoopHalt("timeout", f"exceeded timeout_s={cfg.timeout_s}")
-
-        recorder.event("turn_start", turn=accum.turns)
-
-        create_kwargs: dict[str, Any] = {
-            "model": model.id,
-            "messages": messages,
-            "tools": TOOL_SCHEMAS,
-            "tool_choice": "auto",
-            "max_tokens": max_tokens,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-            **extra,
-        }
-        if not reasoning_enabled:
-            create_kwargs["temperature"] = cfg.temperature
-        try:
-            stream = client.chat.completions.create(**create_kwargs)
-        except LoopHalt as halt:
-            if max_tokens_raised_for_reasoning and halt.outcome == "model_error":
+    # Turns actually STARTED (a `turn_start` was recorded). A halt checked at the top of
+    # an iteration fires after `accum.turns` was bumped for a turn that never ran, so this
+    # — not `accum.turns` — is what a halted run reports.
+    turns_started = 0
+    try:
+        while True:
+            accum.turns += 1
+            # 003: stuck-loop check FIRST (per R4). A stuck loop is a stronger
+            # failure signal than running out of turns or time.
+            if streak is not None and streak.is_stuck():
                 raise LoopHalt(
-                    halt.outcome, f"{halt} (max_tokens raised to 16384 for reasoning)"
-                ) from halt
-            raise
-
-        def _on_delta(text: str) -> None:
-            recorder.event("assistant_delta", text=text)
-
-        def _on_thinking(text: str) -> None:
-            recorder.event("thinking_delta", text=text)
-
-        resp = drain_stream(stream, on_delta=_on_delta, on_thinking=_on_thinking)
-        accum.tokens = _add_usage(accum.tokens, resp.usage)
-        last_resp = resp
-
-        recorder.event(
-            "assistant_message",
-            content=resp.content,
-            tool_calls=[
-                {"id": tc.id, "name": tc.name, "arguments": tc.arguments}
-                for tc in resp.tool_calls
-            ],
-            finish_reason=resp.finish_reason,
-        )
-
-        messages.append(_serialize_assistant(resp))
-
-        if loop_should_terminate(resp):
-            recorder.event(
-                "loop_termination",
-                reason="sentinel" if resp.sentinel_seen else "finish_stop",
-            )
-            break
-
-        # Execute each tool call sequentially.
-        for tc in resp.tool_calls:
-            try:
-                args = json.loads(tc.arguments) if tc.arguments else {}
-            except json.JSONDecodeError as e:
-                tool_result = f"TOOL_ARG_PARSE_ERROR: {e}"
-                ok = False
-            else:
-                started = time.monotonic()
-                try:
-                    tool_result = dispatch(tool_ctx, tc.name, args)
-                    ok = True
-                except Exception as e:
-                    tool_result = f"TOOL_ERROR: {type(e).__name__}: {e}"
-                    ok = False
-                elapsed_ms = int((time.monotonic() - started) * 1000)
-                accum.tool_calls.append(ToolCallRecord(name=tc.name, ms=elapsed_ms, ok=ok))
-                recorder.event(
-                    "tool_call" if ok else "tool_error",
-                    name=tc.name,
-                    arguments=tc.arguments,
-                    result=tool_result[:4096],
-                    elapsed_ms=elapsed_ms,
+                    "stuck_loop",
+                    f"streak detector fired at turn {accum.turns - 1}: "
+                    f"signature={streak.top_pattern()!r}",
                 )
-                # 003: feed the streak detector when this tool call is a failure.
-                if streak is not None and _is_failure_result(tool_result, ok):
-                    streak.record(tc.name, tool_result)
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": tool_result,
-                }
+            if accum.turns > cfg.max_turns:
+                raise LoopHalt("budget_halt", f"exceeded max_turns={cfg.max_turns}")
+            if time.monotonic() > deadline:
+                raise LoopHalt("timeout", f"exceeded timeout_s={cfg.timeout_s}")
+
+            recorder.event("turn_start", turn=accum.turns)
+            turns_started = accum.turns
+
+            create_kwargs: dict[str, Any] = {
+                "model": model.id,
+                "messages": messages,
+                "tools": TOOL_SCHEMAS,
+                "tool_choice": "auto",
+                "max_tokens": max_tokens,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+                **extra,
+            }
+            if not reasoning_enabled:
+                create_kwargs["temperature"] = cfg.temperature
+            try:
+                stream = client.chat.completions.create(**create_kwargs)
+            except LoopHalt as halt:
+                if max_tokens_raised_for_reasoning and halt.outcome == "model_error":
+                    raise LoopHalt(
+                        halt.outcome, f"{halt} (max_tokens raised to 16384 for reasoning)"
+                    ) from halt
+                raise
+
+            def _on_delta(text: str) -> None:
+                recorder.event("assistant_delta", text=text)
+
+            def _on_thinking(text: str) -> None:
+                recorder.event("thinking_delta", text=text)
+
+            resp = drain_stream(stream, on_delta=_on_delta, on_thinking=_on_thinking)
+            accum.tokens = _add_usage(accum.tokens, resp.usage)
+            last_resp = resp
+
+            recorder.event(
+                "assistant_message",
+                content=resp.content,
+                tool_calls=[
+                    {"id": tc.id, "name": tc.name, "arguments": tc.arguments}
+                    for tc in resp.tool_calls
+                ],
+                finish_reason=resp.finish_reason,
             )
+
+            messages.append(_serialize_assistant(resp))
+
+            if loop_should_terminate(resp):
+                recorder.event(
+                    "loop_termination",
+                    reason="sentinel" if resp.sentinel_seen else "finish_stop",
+                )
+                break
+
+            # Execute each tool call sequentially.
+            for tc in resp.tool_calls:
+                try:
+                    args = json.loads(tc.arguments) if tc.arguments else {}
+                except json.JSONDecodeError as e:
+                    tool_result = f"TOOL_ARG_PARSE_ERROR: {e}"
+                    ok = False
+                else:
+                    started = time.monotonic()
+                    try:
+                        tool_result = dispatch(tool_ctx, tc.name, args)
+                        ok = True
+                    except Exception as e:
+                        tool_result = f"TOOL_ERROR: {type(e).__name__}: {e}"
+                        ok = False
+                    elapsed_ms = int((time.monotonic() - started) * 1000)
+                    accum.tool_calls.append(ToolCallRecord(name=tc.name, ms=elapsed_ms, ok=ok))
+                    recorder.event(
+                        "tool_call" if ok else "tool_error",
+                        name=tc.name,
+                        arguments=tc.arguments,
+                        result=tool_result[:4096],
+                        elapsed_ms=elapsed_ms,
+                    )
+                    # 003: feed the streak detector when this tool call is a failure.
+                    if streak is not None and _is_failure_result(tool_result, ok):
+                        streak.record(tc.name, tool_result)
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": tool_result,
+                    }
+                )
+    except Exception as exc:
+        if getattr(exc, "loop_progress", None) is None:
+            try:
+                exc.loop_progress = LoopProgress(turns=turns_started, tokens=accum.tokens)  # type: ignore[attr-defined]
+            except AttributeError:  # pragma: no cover — an exception type without a __dict__
+                pass
+        raise
 
     return LoopResult(
         turns=accum.turns,

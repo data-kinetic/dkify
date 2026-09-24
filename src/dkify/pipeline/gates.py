@@ -112,6 +112,56 @@ def _tool_name(cmd: str) -> str | None:
     return (m.group(1) if m else None) or (m2.group(1) if m2 else None)
 
 
+def project_environment(base: Mapping[str, str]) -> dict[str, str]:
+    """`base` without the engine's import paths: the env for a child that runs PROJECT code.
+
+    `dkify distributor run` launches dkd with `PYTHONPATH` = the engine package plus the
+    engine's `sys.path`, and lists those same entries as JSON in `DKIFY_ENGINE_PATHS` (see
+    `distributor._engine_env`). dkd needs them — it imports the engine in-process — but a
+    gate, or an agent's shell tool, is the project's own toolchain: inheriting them put the
+    engine's stdlib and site-packages AHEAD of `.dk/.venv`'s own, so a 3.13 mypy died on the
+    engine's 3.12 stdlib (`SRE module mismatch`) and a same-version gate could import the
+    engine's copy of a library instead of the project's.
+
+    Exactly the listed entries go (compared resolved); any other entry the user had stays,
+    and `PYTHONPATH` is deleted when nothing remains. `PYTHONHOME` goes too. With no (or an
+    unparseable) `DKIFY_ENGINE_PATHS` the environment is returned unchanged — nothing here
+    guesses which entries are the engine's. `DKIFY_ENGINE_PATHS`/`DKIFY_PYTHON` themselves
+    are kept, so a descendant that DOES run engine code can rebuild its path from them.
+
+    Mirrored, without importing dkify, by the vendored dkd's `dkd/envscrub.py:project_env`.
+    Keep the two in step.
+    """
+    import json
+
+    env = dict(base)
+    raw = env.get("DKIFY_ENGINE_PATHS")
+    if not raw:
+        return env
+    try:
+        listed = json.loads(raw)
+    except ValueError:
+        return env
+    if not isinstance(listed, list):
+        return env
+
+    def _key(entry: str) -> str:
+        try:
+            return str(Path(entry).resolve())
+        except (OSError, RuntimeError, ValueError):  # ValueError: an embedded NUL
+            return entry
+
+    engine = {_key(p) for p in listed if isinstance(p, str) and p}
+    env.pop("PYTHONHOME", None)
+    if "PYTHONPATH" in env:
+        kept = [p for p in env["PYTHONPATH"].split(os.pathsep) if p and _key(p) not in engine]
+        if kept:
+            env["PYTHONPATH"] = os.pathsep.join(kept)
+        else:
+            del env["PYTHONPATH"]
+    return env
+
+
 def gate_venv_dir(root: Path, environment: Mapping[str, str]) -> Path:
     """The venv the gates resolve through: `$DK_VENV` if set, else `<root>/.dk/.venv`.
 

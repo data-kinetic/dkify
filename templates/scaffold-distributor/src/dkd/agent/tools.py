@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from dkd.config import Sandbox
+from dkd.envscrub import agent_tool_env, project_env
 
 # OpenAI-style tool schemas — the literal `tools` array passed to chat.completions.create.
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -119,10 +120,77 @@ class SandboxViolation(RuntimeError):
     pass
 
 
+_TEXT_MATCH_HINT = (
+    "if this was only text inside a quoted string or a search pattern, use the "
+    "grep/read_file tools instead"
+)
+
+GLOBAL_INSTALL_REFUSAL = (
+    "global package installs and interpreter changes are not allowed; the gate toolchain "
+    "is the venv on your PATH (.dk/.venv or $DK_VENV); if a tool or dependency is "
+    "missing, report it as a blocker instead. " + _TEXT_MATCH_HINT
+)
+
+#: Always enforced by `run_bash`, on top of the project's configurable denylist: a
+#: project's `distributor.yaml` predates these and can drop any of its own patterns.
+#: Live transcripts show the agent reaching for exactly these when a gate failed for an
+#: environmental reason. Word-bounded and conservative, and deliberately NOT a shell
+#: parser: quoting is not understood, so the refusal says what to do if the match was only
+#: text. A plain `pip install` inside the task's OWN venv is not refused —
+#: `PIP_REQUIRE_VIRTUALENV` and the venv-first PATH (`envscrub.agent_tool_env`) handle it.
+_CMD_START = r"(?:^|[;&|(`\n]|\$\()\s*"
+#: Wrappers that run their argument as the command: `env sudo`, `xargs sudo`, `time sudo`.
+_WRAPPERS = r"(?:(?:env|command|exec|nohup|time|xargs)(?:\s+-\S+)*\s+)*"
+GLOBAL_INSTALL_PATTERNS: tuple[str, ...] = (
+    r"--break-system-packages\b",
+    r"\bpip(?:3(?:\.\d+)?)?\s+install\b[^;&|\n]*\s--user\b",
+    r"\bpyenv\s+(?:local|global|install)\b",
+    r"\bbrew\s+(?:install|upgrade|uninstall)\b",
+    r"\buv\s+tool\s+install\b",
+    r"\buv\s+pip\s+install\b[^;&|\n]*\s--system\b",
+    r"\bpipx\s+install\b",
+    # The npm family, globally.
+    r"\bnpm\s+(?:-g|--global)\s+(?:i|install|add)\b",
+    r"\bnpm\s+(?:i|install|add)\b[^;&|\n]*\s(?:-g|--global)\b",
+    r"\b(?:pnpm|bun)\s+add\b[^;&|\n]*\s(?:-g|--global)\b",
+    r"\byarn\s+global\s+add\b",
+    # Privilege escalation, bare, path-prefixed (`/usr/bin/sudo`) or behind a wrapper.
+    _CMD_START + _WRAPPERS + r"(?:\S*/)?(?:sudo|doas)\b",
+    _CMD_START + _WRAPPERS + r"(?:\S*/)?su\s+(?:-\S+\s+)*-c\b",
+    # Tampering with the tool env's pip guard.
+    r"\bPIP_(?:REQUIRE_VIRTUALENV|BREAK_SYSTEM_PACKAGES|USER)\s*=",
+    r"\bunset\s+PIP_",
+    r"(?:^|\s)-u\s+PIP_",
+    r"\bpip\b[^\n]*--isolated\b",
+)
+
+WORKTREE_INSTALL_REFUSAL = (
+    "this task runs in a worktree that shares the main checkout's venv; installing would "
+    "change it for every task. The gates already import this worktree's code (src is on "
+    "PYTHONPATH). If a dependency is missing, report it as a blocker. " + _TEXT_MATCH_HINT
+)
+
+#: Refused only when the venv is BORROWED (a `--parallel` worktree task, `gate_root` set
+#: and not the task's own root). `pip install -e .` there repointed MAIN's editable install
+#: at the worktree, which `remove_worktree(force=True)` then deleted — leaving the user's
+#: venv importing from a missing path — and parallel tasks could pip into it at once.
+BORROWED_VENV_INSTALL_PATTERNS: tuple[str, ...] = (
+    r"\bpip(?:3(?:\.\d+)?)?\s+install\b",
+    r"\buv\s+(?:pip\s+install|sync|add)\b",
+)
+
+
 @dataclass
 class ToolContext:
     repo_root: Path
     sandbox: Sandbox
+    #: The checkout whose venv this task's tools borrow — the MAIN repo for a `--parallel`
+    #: worktree task (the same `gate_root` its gates use). None: the task's own root.
+    gate_root: Path | None = None
+
+    def _venv_is_borrowed(self) -> bool:
+        return (self.gate_root is not None
+                and Path(self.gate_root).resolve() != Path(self.repo_root).resolve())
 
     def _resolve(self, path: str) -> Path:
         p = (self.repo_root / path).resolve()
@@ -154,7 +222,8 @@ class ToolContext:
             cmd.extend(["--include", glob])
         cmd.append(str(self._resolve(path)))
         proc = subprocess.run(  # noqa: S603 — args are list, no shell
-            cmd, capture_output=True, text=True, cwd=self.repo_root, timeout=30, check=False
+            cmd, capture_output=True, text=True, cwd=self.repo_root, timeout=30, check=False,
+            env=project_env(),
         )
         out = proc.stdout.splitlines()[:200]
         return "\n".join(out) if out else "(no matches)"
@@ -182,6 +251,7 @@ class ToolContext:
             cwd=self.repo_root,
             timeout=60,
             check=False,
+            env=project_env(),  # `git apply` is harmless, but the rule is one rule
         )
         if proc.returncode != 0:
             return f"PATCH_FAILED exit={proc.returncode}\n{proc.stderr}"
@@ -220,6 +290,13 @@ class ToolContext:
         for pat in self.sandbox.denylist_patterns:
             if re.search(pat, cmd):
                 raise SandboxViolation(f"command matched denylist /{pat}/: {cmd!r}")
+        for pat in GLOBAL_INSTALL_PATTERNS:
+            if re.search(pat, cmd):
+                raise SandboxViolation(f"{GLOBAL_INSTALL_REFUSAL} (refused: {cmd!r})")
+        if self._venv_is_borrowed():
+            for pat in BORROWED_VENV_INSTALL_PATTERNS:
+                if re.search(pat, cmd):
+                    raise SandboxViolation(f"{WORKTREE_INSTALL_REFUSAL} (refused: {cmd!r})")
         timeout = timeout_s or 60
         proc = subprocess.run(  # noqa: S602 — shell=True needed for user-provided cmd
             cmd,
@@ -229,6 +306,9 @@ class ToolContext:
             cwd=self.repo_root,
             timeout=timeout,
             check=False,
+            # The project's own toolchain (pytest, mypy, …): never the engine's import paths,
+            # and never a global install (`agent_tool_env`).
+            env=agent_tool_env(self.repo_root, gate_root=self.gate_root),
         )
         combined = (proc.stdout + proc.stderr)[-8192:]
         return f"EXIT {proc.returncode}\n{combined}"

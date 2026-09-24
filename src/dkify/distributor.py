@@ -496,13 +496,40 @@ def bootstrap_command(force: bool = typer.Option(False, "--force")) -> None:
 
 
 def _engine_env() -> dict[str, str]:
-    """Run the vendored provider libraries with this exact installed engine. [NOLOG]"""
+    """Run the vendored provider libraries with this exact installed engine. [NOLOG]
+
+    The interpreter's own stdlib and `lib-dynload` (anything under `sys.base_prefix` /
+    `sys.base_exec_prefix` that is not a site-packages dir) are NOT exported. Every consumer
+    already has them: the bootstrap builds the dkd venv with `DKIFY_PYTHON -m venv` and
+    refuses a different ABI, and the direct runtime runs that same venv's python — so the
+    entries were redundant there, and poison everywhere else (a 3.13 gate tool loading this
+    3.12 stdlib dies with `SRE module mismatch`). Children that run project code also scrub
+    whatever is exported here (`gates.project_environment`, dkd's `envscrub.project_env`).
+    """
     import json
     import dkify
     engine = str(Path(dkify.__file__).resolve().parent.parent)
-    paths = list(dict.fromkeys([engine, *[str(Path(p).resolve()) for p in sys.path if p and Path(p).is_dir()]]))
+    bases = {str(Path(b).resolve()) for b in (sys.base_prefix, sys.base_exec_prefix)}
+
+    def _interpreter_stdlib(path: str) -> bool:
+        if "site-packages" in path or "dist-packages" in path:
+            return False
+        return any(path == b or path.startswith(b + os.sep) for b in bases)
+
+    def _resolve(p: str) -> str:
+        try:
+            return str(Path(p).resolve())
+        except (OSError, RuntimeError, ValueError):
+            return p
+
+    resolved = [_resolve(p) for p in sys.path if p and Path(p).is_dir()]
+    paths = list(dict.fromkeys([engine, *[p for p in resolved if not _interpreter_stdlib(p)]]))
+    # The caller's own PYTHONPATH is on sys.path too, but it is THEIRS: dkd still gets it,
+    # and it stays out of DKIFY_ENGINE_PATHS so a gate's scrub keeps it.
+    user = {_resolve(p) for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p}
+    engine_only = [p for p in paths if p == engine or p not in user]
     return {**os.environ, "DKIFY_PYTHON": sys.executable,
-            "DKIFY_ENGINE_PATHS": json.dumps(paths),
+            "DKIFY_ENGINE_PATHS": json.dumps(engine_only),
             "PYTHONPATH": os.pathsep.join(paths)}
 
 

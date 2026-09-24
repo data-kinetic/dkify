@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from dkd.config import CommitIdentity
+from dkd.envscrub import project_env
 
 # Trailers we strip if any tool inserts them. The substitution is case-insensitive.
 _BANNED_TRAILER_PATTERNS = [
@@ -113,6 +114,7 @@ def commit(
             check=True,
             capture_output=True,
             text=True,
+            env=project_env(),
         )
     proc = subprocess.run(  # noqa: S603
         ["git", "commit", "--author", identity.author, "-m", message],
@@ -120,6 +122,7 @@ def commit(
         capture_output=True,
         text=True,
         check=False,
+        env=project_env(),  # pre-commit/commit-msg hooks run the project's tools
     )
     if proc.returncode != 0:
         raise RuntimeError(
@@ -131,5 +134,6 @@ def commit(
         capture_output=True,
         text=True,
         check=True,
+        env=project_env(),
     )
     return sha_proc.stdout.strip()

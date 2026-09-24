@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from dkd.config import DistributorConfig
+from dkd.envscrub import project_env
 from dkd.providers import nvidia as nvidia_provider
 from dkd.providers import openai as openai_provider
 from dkd.providers import openrouter as openrouter_provider
@@ -69,7 +70,7 @@ def _diff_since(repo_root: Path, sha: str, files: list[str]) -> str:
         if not path.resolve().is_relative_to(repo_root.resolve()):
             raise ValueError("review path escapes repository")
         before = subprocess.run(["git", "show", f"{sha}:{name}"], cwd=repo_root,
-                                capture_output=True, check=False).stdout
+                                capture_output=True, check=False, env=project_env()).stdout
         after = path.read_bytes() if path.is_file() else b""
         output.extend(difflib.unified_diff(before.decode(errors="replace").splitlines(True),
             after.decode(errors="replace").splitlines(True), fromfile=f"a/{name}", tofile=f"b/{name}"))
@@ -104,7 +105,8 @@ def execute_task(
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(task, impl, config, allow_self_review=allow_self_review)
     budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
-    adapter = ProviderInvocation(config, task, budget, impl, reviewer_decision, prior_attempts)
+    adapter = ProviderInvocation(config, task, budget, impl, reviewer_decision, prior_attempts,
+                                 gate_root=gate_root)
     def invoke(agent, command, **kwargs):
         if impl.agent == "dkd" or command == "dk.review":
             result = adapter(agent, command, **kwargs)

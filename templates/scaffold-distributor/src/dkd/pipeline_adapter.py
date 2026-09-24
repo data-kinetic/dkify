@@ -47,8 +47,27 @@ def _save_raw_responses(root: Path, rid: str, trace: ReviewTrace) -> tuple[str |
     return rel, None
 
 
+def _record_progress(run, exc, token_usage) -> None:
+    """A run that ended in a halt or an error still records the turns and tokens it used.
+
+    `run_loop` attaches `loop_progress` to whatever leaves it; before, only a completed
+    loop set `run.turns`/`run.tokens`, so every stuck_loop, budget_halt, timeout and
+    model_error record read `turns: 0` and no tokens. An error raised before the loop
+    started (client creation, the review path) carries none and is left as it was.
+    """
+    progress = getattr(exc, "loop_progress", None)
+    if progress is None:
+        return
+    run.turns = progress.turns
+    run.tokens = token_usage(prompt=progress.tokens.prompt, completion=progress.tokens.completion,
+                             thinking=progress.tokens.thinking)
+
+
 class ProviderInvocation:
-    def __init__(self, config, task, budget, impl_decision, reviewer_decision, prior_attempts=()):
+    def __init__(self, config, task, budget, impl_decision, reviewer_decision, prior_attempts=(),
+                 gate_root=None):
+        # A worktree task's tools borrow the main checkout's venv, as its gates do.
+        self.gate_root = gate_root
         self.config, self.task, self.budget = config, task, budget
         self.impl_decision, self.reviewer_decision = impl_decision, reviewer_decision
         self.prior_attempts = prior_attempts
@@ -109,17 +128,22 @@ class ProviderInvocation:
                     recorder_box.recorder = recorder
                     lr = run_loop(client=client, model=model,
                         system_prompt=system_prompt(self.task, principles_path=root/'.dk/memory/principles.md'),
-                        user_prompt=prompt, tool_ctx=ToolContext(repo_root=root, sandbox=self.config.sandbox),
+                        user_prompt=prompt, tool_ctx=ToolContext(repo_root=root, sandbox=self.config.sandbox,
+                                                             gate_root=self.gate_root),
                         recorder=recorder, config=LoopConfig(timeout_s=self.config.policy.per_task_timeout_s,
                             stuck_loop_streak_threshold=self.config.policy.stuck_loop_streak_threshold))
-                result = read_result(result_path, lr.final_message, run_id=rid, command=command)
-                run.tokens = TokenUsage(prompt=lr.tokens.prompt, completion=lr.tokens.completion, thinking=lr.tokens.thinking)
+                # Recorded BEFORE the result is read: the loop's turns and tokens are real
+                # even when reading or coercing its result then fails.
+                run.tokens = TokenUsage(prompt=lr.tokens.prompt, completion=lr.tokens.completion,
+                                        thinking=lr.tokens.thinking)
                 run.turns = lr.turns
+                result = read_result(result_path, lr.final_message, run_id=rid, command=command)
             else:
                 raise ValueError(f'Unsupported provider command: {command}')
             run.outcome = result.outcome
             run.blockers = result.blockers
         except LoopHalt as exc:
+            _record_progress(run, exc, TokenUsage)
             run.outcome, run.error = exc.outcome, str(exc)
             result = Result(run_id=rid, command=command, ok=False, outcome=exc.outcome,
                             summary=f"Provider execution stopped: {exc.outcome}", channel="file")
@@ -133,6 +157,7 @@ class ProviderInvocation:
             result = Result(run_id=rid, command=command, ok=False, outcome='no_result',
                             summary=f'Reviewer contract error: {run.error}', channel='file')
         except Exception as exc:
+            _record_progress(run, exc, TokenUsage)
             detail = describe_error(exc)
             # Minor 8: a missing credential or a 401/402/403 is a config/auth problem, not
             # the model's — `classify_outcome` keeps those out of `model_error` so escalation

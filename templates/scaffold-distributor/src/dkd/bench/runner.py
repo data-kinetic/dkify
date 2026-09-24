@@ -21,6 +21,7 @@ from dkd.agent.prompts import system_prompt
 from dkd.agent.tools import SandboxViolation, ToolContext
 from dkd.bench.suite import BenchCase, SuccessCheck
 from dkd.config import DistributorConfig, Sandbox
+from dkd.envscrub import project_env
 from dkd.providers import nvidia as nvidia_provider
 from dkd.providers import openai as openai_provider
 from dkd.providers import openrouter as openrouter_provider
@@ -86,6 +87,7 @@ def _run_checks(
                 text=True,
                 timeout=c.timeout_s,
                 check=False,
+                env=project_env(),  # a success check is project code
             )
         except subprocess.TimeoutExpired:
             detail_lines.append(f"{c.cmd}: TIMEOUT")
