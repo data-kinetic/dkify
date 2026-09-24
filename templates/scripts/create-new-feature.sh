@@ -3,8 +3,9 @@ set -euo pipefail
 
 # create-new-feature.sh — Create a feature branch and spec directory
 #
-# Usage: create-new-feature.sh "<brief_or_description>" [--json] [--short-name "<name>"] [--timestamp] "<description>"
+# Usage: create-new-feature.sh "<brief_or_description>" [--json] [--short-name "<name>"] [--timestamp] [--no-branch] "<description>"
 #
+# --no-branch keeps the spec on the current branch instead of creating feature/<n>-<name>.
 # Creates:
 #   - A new git branch: feature/<number>-<short-name>
 #   - A spec directory: .dk/specs/<number>-<short-name>/
@@ -19,6 +20,7 @@ CONFIG_FILE="$DK_DIR/config.yaml"
 JSON_OUTPUT=false
 SHORT_NAME=""
 TIMESTAMP_MODE=false
+NO_BRANCH=false
 DESCRIPTION=""
 BRIEF_PATH=""
 
@@ -28,6 +30,7 @@ while [[ $# -gt 0 ]]; do
     --json) JSON_OUTPUT=true; shift ;;
     --short-name) SHORT_NAME="$2"; shift 2 ;;
     --timestamp) TIMESTAMP_MODE=true; shift ;;
+    --no-branch) NO_BRANCH=true; shift ;;
     *)
       if [[ -z "$BRIEF_PATH" ]]; then
         BRIEF_PATH="$1"
@@ -70,6 +73,23 @@ FEATURE_NAME="${FEATURE_NUM}-${SHORT_NAME}"
 FEATURE_DIR="$SPECS_DIR/$FEATURE_NAME"
 BRANCH_NAME="feature/$FEATURE_NAME"
 SPEC_FILE="$FEATURE_DIR/spec.md"
+
+# Reach the feature branch BEFORE writing anything (#245). `checkout -b || checkout || true`
+# ignored a branch that could be neither created nor switched to (it is checked out in another
+# worktree, or uncommitted changes conflict) and wrote the spec onto whatever branch was
+# checked out, silently. Outside a git work tree there is no branch to reach.
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if [[ "$NO_BRANCH" == true ]]; then
+    BRANCH_NAME=$(git branch --show-current 2>/dev/null || true)
+  elif ! { git checkout -b "$BRANCH_NAME" 2>/dev/null || git checkout "$BRANCH_NAME" 2>/dev/null; }; then
+    echo "Error: cannot create or switch to branch '$BRANCH_NAME'. Is it checked out in another" >&2
+    echo "worktree, or do uncommitted changes conflict? Resolve that, or pass --no-branch to" >&2
+    echo "keep the spec on the current branch. Nothing was written." >&2
+    exit 1
+  fi
+elif [[ "$NO_BRANCH" == true ]]; then
+  BRANCH_NAME=""
+fi
 
 # Create directories
 mkdir -p "$FEATURE_DIR/checklists"
@@ -120,9 +140,6 @@ first ranked option list._
 **Next action**: \`Run /dk-conductor status\`
 CONEOF
 fi
-
-# Create branch
-git checkout -b "$BRANCH_NAME" 2>/dev/null || git checkout "$BRANCH_NAME" 2>/dev/null || true
 
 # Create initial spec file
 cat > "$SPEC_FILE" << EOF
