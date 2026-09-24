@@ -324,3 +324,18 @@ def test_gemini_history_echo_keeps_each_turns_signature_and_drops_its_unsigned_t
     assert a1["reasoning_details"] == [expected1[1]]
     assert a2["reasoning_details"] == [expected2[1]]
 
+
+def test_a_typeless_fragment_after_an_encrypted_item_joins_the_text_before_it() -> None:
+    """A signature-only (typeless) fragment arriving after the encrypted item at the same
+    index belongs to the preceding text block, not to a new orphan item."""
+    resp = drain_stream([
+        _chunk(reasoning_details=[{"type": "reasoning.text", "text": "a", "index": 0}]),
+        _chunk(reasoning_details=[
+            {"type": "reasoning.encrypted", "data": "S1", "id": "tool_1", "index": 0}]),
+        _chunk(reasoning_details=[{"index": 0, "signature": "TEXT-SIG"}]),
+        _chunk(finish_reason="stop"),
+    ])
+    assert resp.reasoning_details == [
+        {"type": "reasoning.text", "text": "a", "index": 0, "signature": "TEXT-SIG"},
+        {"type": "reasoning.encrypted", "data": "S1", "id": "tool_1", "index": 0},
+    ]

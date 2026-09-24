@@ -120,7 +120,8 @@ def _accumulate_reasoning_details(
     - no `index` → always its own item;
     - `reasoning.encrypted` → always its own item (whole, opaque; never merged);
     - same `type` as the latest item at that index (or no `type`, i.e. a bare
-      continuation such as a signature-only fragment) → merged into it;
+      continuation such as a signature-only fragment) → merged into it; a typeless
+      fragment after an encrypted item joins the latest NON-encrypted item there;
     - otherwise → a new item, which becomes the latest at that index.
     """
     for raw in items:
@@ -131,6 +132,11 @@ def _accumulate_reasoning_details(
             reasoning_details.append(item)
             continue
         existing = index_buf.get(idx)
+        if (kind is None and existing is not None
+                and existing.get("type") in _REASONING_DETAIL_WHOLE_TYPES):
+            # A typeless continuation (e.g. a signature-only fragment) that lands after an
+            # encrypted item belongs to the mergeable block before it at this index.
+            existing = index_buf.get(("mergeable", idx), existing)
         continues = (
             existing is not None
             and kind not in _REASONING_DETAIL_WHOLE_TYPES
@@ -141,6 +147,8 @@ def _accumulate_reasoning_details(
             _merge_reasoning_detail_into(existing, item)  # type: ignore[arg-type]
         else:
             index_buf[idx] = item
+            if kind not in _REASONING_DETAIL_WHOLE_TYPES:
+                index_buf[("mergeable", idx)] = item
             reasoning_details.append(item)
 
 
