@@ -246,20 +246,104 @@ def stash_working_tree(root: Path, message: str) -> Stash | None:
     return Stash(ref=ref, message=message)
 
 
+def _stash_shas(root: Path) -> list[str]:
+    """The stash stack as shas, top first, read with `rev-parse` one slot at a time.
+
+    Never parsed from `git stash list`: that is log output, and pretty-printer settings
+    (`log.date`, `log.showSignature`, …) can reshape or add lines, so a line index or a
+    `%gd` selector need not name the slot it appears to (#356 review).
+    """
+    shas: list[str] = []
+    while True:
+        sha = _git(root, "rev-parse", "--verify", "--quiet", f"refs/stash@{{{len(shas)}}}",
+                   check=False).stdout.strip()
+        if not sha:
+            return shas
+        shas.append(sha)
+
+
+def _stash_entry(root: Path, stash: Stash) -> tuple[str, str] | None:
+    """`(sha, stash@{n})` of `stash` on the stack right now, or None. By sha first: the
+    stack is shared across worktrees and sessions, so position alone proves nothing."""
+    shas = _stash_shas(root)
+    for index, sha in enumerate(shas):
+        if sha == stash.ref:
+            return sha, f"stash@{{{index}}}"
+    for index, sha in enumerate(shas):
+        subject = _git(root, "log", "-1", "--no-show-signature", "--format=%s", sha,
+                       check=False).stdout.strip()
+        if stash.message in subject:
+            return sha, f"stash@{{{index}}}"
+    return None
+
+
 def restore_stash(root: Path, stash: Stash | None) -> None:
-    """Put it back. Refuses quietly rather than clobbering if the ref is gone."""
+    """Put it back exactly, or raise and leave it on the stack (#355).
+
+    Applied BY SHA and checked: a bare `git stash pop` pops `stash@{0}`, which may be
+    another session's stash, and an unchecked pop that conflicted used to be reported as
+    "working tree restored" while the user's work sat unapplied. Only a clean apply drops
+    the entry, and the entry is looked up again first so a stash pushed in between is
+    never the one dropped.
+    """
     if stash is None:
         return
-    proc = _git(root, "stash", "list", "--format=%H %gs", check=False)
-    for line in proc.stdout.splitlines():
-        sha, _, subject = line.partition(" ")
-        if sha == stash.ref or stash.message in subject:
-            _git(root, "stash", "pop", check=False)
-            return
-    raise GitError(
-        f"the pre-flight stash is gone — recover by hand:\n"
-        f"  git stash list   # look for: {stash.message}"
-    )
+    entry = _stash_entry(root, stash)
+    if entry is None:
+        raise GitError(
+            f"the pre-flight stash is gone — recover by hand:\n"
+            f"  git stash list   # look for: {stash.message}"
+        )
+    sha = entry[0]
+    # The stash carries untracked files (`push -u`) as a third parent. git applies tracked
+    # changes before untracked ones, so an untracked file that already exists makes the
+    # apply fail HALF-WAY (tracked edits written, untracked not restored). Refuse before
+    # anything is written instead.
+    has_untracked = _git(root, "rev-parse", "--verify", "--quiet", f"{sha}^3", check=False).returncode == 0
+    if has_untracked:
+        # -z: without it git C-quotes non-ASCII and unusual names, which then never match.
+        stashed = _git(root, "ls-tree", "-r", "-z", "--name-only", f"{sha}^3", check=False).stdout.split("\0")
+        collide = [p for p in stashed if p and (root / p).exists()]
+        if collide:
+            raise GitError(
+                f"could not restore the pre-flight stash {sha[:12]} ({stash.message}); nothing "
+                "was applied and it is kept.\n"
+                f"  these untracked files it would restore already exist: {', '.join(collide)}\n"
+                "  move them aside, then: git stash apply " + sha + "\n"
+                "  and once your work is back: git stash list, then git stash drop the entry"
+            )
+    applied = _git(root, "stash", "apply", sha, check=False)
+    if applied.returncode != 0:
+        detail = (applied.stderr or applied.stdout).strip().splitlines()
+        said = f"  git said: {detail[-1]}\n" if detail else ""
+        unmerged = _git(root, "diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
+        if unmerged:
+            # The apply went through with conflicts: markers are in the tree and the entry
+            # is still on the stack. Applying it again would stack a second apply on this
+            # one — finish this one, then drop the kept entry.
+            raise GitError(
+                f"the pre-flight stash {sha[:12]} ({stash.message}) was applied WITH CONFLICTS "
+                f"and is kept on the stack.\n{said}"
+                f"  resolve the conflict markers in: {', '.join(unmerged)}\n"
+                "  then `git add` them (or `git restore --staged` them).\n"
+                "  do NOT run `git stash apply` again — it is already applied. Before dropping the\n"
+                f"  kept entry, check every stashed file is back: git stash show --include-untracked --name-only {sha}\n"
+                f"  (an untracked one can be restored with: git checkout {sha}^3 -- <path>),\n"
+                f"  then: git stash list   # find {sha[:12]}, then: git stash drop stash@{{n}}"
+            )
+        # Refused before touching the tree (local changes would be overwritten).
+        raise GitError(
+            f"could not restore the pre-flight stash {sha[:12]} ({stash.message}); nothing was "
+            f"applied and it is kept.\n{said}"
+            "  move the conflicting changes aside, then: git stash apply " + sha + "\n"
+            "  and once your work is back: git stash list, then git stash drop the entry"
+        )
+    current = _stash_entry(root, stash)
+    if current is not None:
+        # Drop only if the slot still holds exactly our stash at this instant.
+        at = _git(root, "rev-parse", "--verify", "--quiet", f"refs/{current[1]}", check=False).stdout.strip()
+        if at == current[0]:
+            _git(root, "stash", "drop", current[1], check=False)
 
 
 def commit(root: Path, message: str, *, author: str, paths: list[str] | None = None) -> str | None:
