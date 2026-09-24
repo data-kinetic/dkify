@@ -8,9 +8,11 @@ left beside a tick in `tasks.md`.
 dkify implement run                 # every pending task
 dkify implement run --feature <n>   # one feature
 dkify implement run -t T004 -t T007 # specific tasks (repeatable)
+dkify implement run -t T011 --rerun # re-attempt a deferred or blocked task
 dkify implement run --stage         # only the current stage, per stage-status.md
 dkify implement run --keep-going    # don't stop at the first failure
 dkify implement status              # what's pending, and what the ledger says about attempts
+dkify implement recover <run_id>    # list retained worktrees; --adopt-commit, --adopt-file, --discard
 ```
 
 ## The loop
@@ -74,6 +76,12 @@ touched, gate results, and outcome. `dkify implement status` reads those records
 what is pending and what the recent attempts did — so a task that failed three times
 *shows* the three attempts and their gate output, rather than a single red row.
 
+A task's state is its **latest** record. It has landed when that record is `done`,
+`deferred` or `blocked`; any other outcome, including one this version does not know,
+means pending. `implement status` and `implement run` compute this with the same function,
+so what `status` calls pending is what `run` will dispatch. `status` also lists the
+deferred and blocked tasks a plain run skips.
+
 ## Failure modes
 
 - **`gate_failed`** — work removed, ledger records which gate refused it.
@@ -90,15 +98,30 @@ what is pending and what the recent attempts did — so a task that failed three
   possibly with a **code half already written**. The engine preserves that half: a real
   diff (anything outside `.dk/` pipeline state) is committed with a `(deferred)` subject
   and the run id, the row is **not** ticked, and the agent's blockers are appended to
-  `memory/blockers.md` (idempotently, by `B\d+` id). No diff → no commit. Re-running the
-  task once the gate opens starts from the preserved half.
+  `memory/blockers.md` (idempotently, by `B\d+` id). No diff → no commit.
+
+  Deferring was the agent's decision, so a plain `implement run` skips the task from then
+  on. Naming it with `--task` alone is refused, with a message that names the flag to use.
+  Once the gate opens, re-attempt it with `dkify implement run --task <id> --rerun`. The
+  batch and the task records both note that you asked, who you are, and what the previous
+  outcome was. `--rerun` applies to deferred and blocked tasks only. A `done` task named
+  with `--task` is still skipped, with a warning. dkify has no command to re-run
+  landed work.
+
+  dkify does not re-attempt a task on its own when its blocker's `Status:` changes: a
+  deferred task's ledger record does not reliably identify its `blockers.md` entry.
 - **`rejected`** — the agent reported `done` with no real implementation: only pipeline
   files touched, or a declared output path missing. Rejected **before** any tick or
   commit; the ledger records it, and nothing is left to undo. Documentation-only rows
   carry the `[docs]` marker in `tasks.md` to be allowed this.
 - **`interrupted`** — the batch was stopped between tasks (Ctrl-C). The parent record is
-  finalized `interrupted`, and re-running the **same command** resumes: tasks the ledger
-  already shows landed (`done`/`deferred`/`blocked`) are skipped — tick or no tick.
+  finalized `interrupted`, and re-running the **same command** resumes: tasks whose latest
+  ledger record is `done`, `deferred` or `blocked` are skipped, tick or no tick.
+- **`discarded`**: you threw a task's retained work away with
+  `dkify implement recover <run_id> --discard <task> [--reason "…"]`. The worktree and its
+  branch are removed, and a `discarded` record with your user name and the reason is
+  appended to the ledger. That is now the task's latest record, so the task is pending
+  again and the next plain run dispatches it.
 
 ## Relationship to `dkify swarm`
 

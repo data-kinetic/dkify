@@ -13,7 +13,14 @@ from dkify.config import execution_mode
 from dkify.ledger import Ledger
 from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
-from dkify.pipeline.implement import implement_feature, pending_tasks
+from dkify.pipeline.implement import (
+    HELD_OUTCOMES,
+    LANDED_OUTCOMES,
+    implement_feature,
+    latest_task_outcomes,
+    pending_tasks,
+    runnable_tasks,
+)
 from dkify.pipeline.swarm import DEFAULT_MAX_WORKERS, plan_waves, run_swarm
 
 implement_app = typer.Typer(help="Execute tasks with verification gates.", no_args_is_help=True)
@@ -124,6 +131,37 @@ def _refuse_held_tasks(root: Path, feature: str, task_ids: list[str] | None) -> 
         raise typer.Exit(2)
 
 
+def _check_named_tasks(root: Path, feature: str, task_ids: list[str] | None,
+                       rerun: bool) -> None:
+    """#256/#268: a task named with `--task` is never skipped silently.
+
+    Deferred or blocked (the agent's decision, per the ledger's latest record): refuse
+    and name `--rerun`. Done: it is still skipped, since re-running landed work is out of
+    scope, but with a warning a person will see.
+    """
+    if rerun and not task_ids:
+        console.print("[red]error:[/red] --rerun re-attempts the tasks you name; "
+                      "pass them with --task <id>. A plain run never re-opens a deferral.")
+        raise typer.Exit(2)
+    if not task_ids:
+        return
+    latest = latest_task_outcomes(root, feature)
+    held = [(t, latest[t]) for t in task_ids if latest.get(t) in HELD_OUTCOMES]
+    if held and not rerun:
+        for tid, outcome in held:
+            console.print(
+                f"[red]error:[/red] {tid} is {outcome} (the ledger's latest record), and a "
+                f"plain run skips it. To re-attempt it: "
+                f"dkify implement run --task {tid} --rerun")
+        raise typer.Exit(2)
+    for tid in task_ids:
+        outcome = latest.get(tid)
+        if outcome in LANDED_OUTCOMES and outcome not in HELD_OUTCOMES:
+            console.print(
+                f"[yellow]warning:[/yellow] {tid} already landed (ledger: {outcome}); "
+                f"skipping it. Re-running landed work is not supported.")
+
+
 @implement_app.command("run")
 def cmd_implement(
     feature: str = typer.Option(None, "--feature", "-f"),
@@ -136,6 +174,9 @@ def cmd_implement(
     no_review: bool = typer.Option(False, "--no-review", help="Disable the optional reviewer for this run."),
     keep_going: bool = typer.Option(False, "--keep-going", help="Do not stop at the first failure."),
     stage: bool = typer.Option(False, "--stage", help="Only the current stage's tasks, per stage-status.md."),
+    rerun: bool = typer.Option(False, "--rerun",
+        help="Re-attempt the --task ids even though the ledger says deferred or blocked. "
+             "Recorded as your request."),
     force_headless: bool = typer.Option(False, "--headless",
         help="Spawn an agent per task even when execution.mode is interactive."),
 ) -> None:
@@ -148,6 +189,7 @@ def cmd_implement(
     root = _root()
     name = _feature(root, feature)
     _refuse_held_tasks(root, name, task)
+    _check_named_tasks(root, name, task, rerun)
 
     # `run` is the HEADLESS transport: it spawns the configured agent CLI per task. In a
     # project set to interactive that is almost never what was wanted — measured on a real
@@ -182,6 +224,7 @@ def cmd_implement(
             model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
             on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}") if s == "start" else None,
             skipped=skipped,
+            **({"rerun": list(task)} if rerun else {}),
         )
     except KeyboardInterrupt:
         # G5: the batch was stopped between tasks. The parent record is `interrupted`
@@ -200,8 +243,12 @@ def cmd_implement(
         raise typer.Exit(1)
 
     if skipped:
-        console.print(f"  [dim]{len(skipped)} already-landed task(s) skipped (ledger): "
-                      f"{', '.join(skipped)}[/dim]")
+        latest = latest_task_outcomes(root, name)
+        console.print(f"  {len(skipped)} task(s) skipped, per the ledger: "
+                      + ", ".join(f"{t} ({latest.get(t, 'landed')})" for t in skipped))
+        if any(latest.get(t) in HELD_OUTCOMES for t in skipped):
+            console.print("  Re-attempt a deferred or blocked one with "
+                          "[bold]--task <id> --rerun[/bold].")
     console.print()
     table = Table(show_header=True, header_style="dim")
     table.add_column("", width=2)
@@ -234,8 +281,17 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
     """Pending tasks, and what the ledger says about recent attempts."""
     root = _root()
     name = _feature(root, feature)
-    pending = pending_tasks(root, name)
+    # The same split `implement run` applies (#256), so the two cannot disagree.
+    pending, landed = runnable_tasks(root, name, pending_tasks(root, name))
     console.print(f"\n  [bold]{name}[/bold] — {len(pending)} pending task(s)\n")
+    held = {tid: outcome for tid, outcome in landed.items() if outcome in HELD_OUTCOMES}
+    done = [tid for tid in landed if tid not in held]
+    if held:
+        console.print("  Skipped by a plain run (the agent's call, per the ledger): "
+                      + ", ".join(f"{tid} {outcome}" for tid, outcome in held.items()))
+        console.print("  Re-attempt one: [bold]dkify implement run --task <id> --rerun[/bold]\n")
+    if done:
+        console.print(f"  Landed per the ledger, not yet ticked: {', '.join(done)}\n")
 
     ledger = Ledger(root)
     recent = [r for r in ledger.index() if r.get("kind") in ("task", "worker")][-10:]
@@ -256,9 +312,12 @@ def cmd_implement_recover(
         None, "--adopt-commit", help="Task id from the table (its commit), or a commit sha."),
     adopt_file: list[str] = typer.Option(None, "--adopt-file", help="TASK_ID:path"),
     discard: list[str] = typer.Option(None, "--discard", help="Task id to explicitly discard."),
+    reason: str = typer.Option(
+        None, "--reason", help="Why the work is discarded. Recorded in the ledger with your user name."),
 ) -> None:
     """Inspect retained task worktrees; selectively adopt or explicitly discard work."""
     import shutil
+    from dkify.pipeline.implement import operator, record_discard
     root = _root()
     ledger = Ledger(root)
     parent = ledger.load(run_id)
@@ -319,7 +378,17 @@ def cmd_implement_recover(
             raise typer.Exit(1)
         gitops.worktree_remove(root, Path(record["worktree"]), force=True)
         gitops.branch_delete(root, recovery["branch"])
-        console.print(f"[yellow]discarded[/yellow] {task_id} ({recovery['branch']})")
+        # #256: the ledger must say so too. Without this record the task's latest
+        # outcome stayed `deferred`, it counted as landed, and nothing brought it back.
+        record_discard(
+            root, record.get("feature") or parent.get("feature"), task_id,
+            actor=operator(),
+            reason=(reason or "").strip() or "retained work discarded with `dkify implement recover --discard`",
+            parent_run_id=run_id, previous_outcome=record.get("outcome"),
+            branch=recovery["branch"], worktree=str(record["worktree"]),
+        )
+        console.print(f"[yellow]discarded[/yellow] {task_id} ({recovery['branch']}); "
+                      "the ledger now reads it as pending")
         mutated = True
     if not mutated:
         table = Table(show_header=True, header_style="dim")

@@ -75,6 +75,16 @@ def test_config_and_auth_error_project_onto_failed_on_the_wire(outcome):
     assert projected["outcome"] == "failed"
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_discarded_projects_onto_cancelled_on_the_wire(version):
+    """#256: `discarded` (`implement recover --discard`) is a local outcome newer than the
+    frozen wire enum. It goes out as "cancelled", never as a validation error."""
+    from dkify.run_sync import WIRE_OUTCOMES, project_sync_run
+
+    assert "discarded" not in WIRE_OUTCOMES
+    assert project_sync_run(_run(outcome="discarded"), version=version)["outcome"] == "cancelled"
+
+
 def test_the_v2_schema_itself_refuses_a_dotted_command():
     """Normalisation is a convenience; the pattern is the guarantee. If anything ever
     hands the validator a dotted command under v2, it must not pass — that is what was

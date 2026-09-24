@@ -198,8 +198,10 @@ an oracle that cannot be argued with is one people route around.
   Documentation-only rows carry the `[docs]` marker in `tasks.md`; if yours does not,
   touch the file the task names.
 - **Interrupted batches resume.** If the run is stopped between tasks, re-running the
-  same command skips tasks the ledger already shows landed (`done`/`deferred`/`blocked`) —
-  tick or no tick.
+  same command skips tasks whose latest ledger record is `done`, `deferred` or `blocked`,
+  tick or no tick. A deferred task comes back only when the operator runs
+  `dkify implement run --task <id> --rerun`, or discards its retained work with
+  `dkify implement recover <run_id> --discard <id>`.
 
 ## Output
 
