@@ -1344,6 +1344,24 @@ def cmd_allocate(
     raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
 
 
+def vendored_dkd_is_stale(project_root: Path) -> bool:
+    """Whether the project's vendored dkd source differs from the copy this dkify ships.
+
+    The dkify ENGINE plans the graph and the vendored dkd parses tasks.md; an engine newer
+    than the vendored copy can plan rows that copy never reads (#300). Only `src/` is
+    compared — the code that runs — and byte-for-byte, as `dkify upgrade` does. A project
+    with no vendored dkd, or a dkify with no template, is not stale.
+    """
+    from dkify.packs import _tree_differs
+    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
+
+    vendored = project_root / VENDORED_SRC_REL
+    shipped = _find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src"
+    if not vendored.is_dir() or not shipped.is_dir():
+        return False
+    return _tree_differs(shipped, vendored)
+
+
 @distributor_app.command("run")
 def cmd_run(
     task_id: Optional[str] = typer.Option(None, "--task", "-t", help="Single task ID (e.g. T0042)"),
@@ -1456,6 +1474,12 @@ def cmd_run(
         args.append("--allow-dirty")
     if allow_self_review:
         args.append("--allow-self-review")
+    if vendored_dkd_is_stale(Path.cwd()):
+        console.print(
+            "[yellow]warning:[/yellow] the vendored dkd (.dk/distributor/src) differs from "
+            "the copy this dkify ships. An older dkd can fail on rows this engine plans — "
+            "run `dkify upgrade` to update it."
+        )
     raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
 
 

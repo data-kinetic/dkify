@@ -678,6 +678,17 @@ def _walk_feature(
         # all operator-actionable, none a reason to dump a Rich traceback (DK-OS item 19).
         console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
         raise typer.Exit(1)
+    unknown = sorted({i for ids in planned for i in ids if i not in by_id})
+    if unknown:
+        # The graph is planned by the dkify ENGINE; the rows by THIS vendored parser. An
+        # engine newer than this copy of dkd plans rows it never produced (⏳ and
+        # indented rows, say). Indexing `by_id` with one was a raw KeyError (#300).
+        console.print(
+            f"[red]error:[/red] the graph plans {_escape_markup(', '.join(unknown))}, which "
+            "this vendored dkd does not read in tasks.md — it is older than the dkify "
+            "engine. Run `dkify upgrade` to update it, then retry."
+        )
+        raise typer.Exit(1)
     waves = [Wave(phase_label=by_id[ids[0]].phase_label,
                   tasks=tuple(by_id[i] for i in ids), parallel=len(ids) > 1)
              for ids in planned]
