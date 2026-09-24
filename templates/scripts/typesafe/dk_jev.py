@@ -64,6 +64,13 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 PRICE_PER_INPUT_TOKEN = 0.042 / 1_000_000  # jev-1.13: $0.042/Mtok input, output free
 # jev-1.13 allows 32k tokens for state + longest question; leave headroom (~3.5 chars/token).
 MAX_DIFF_CHARS = 80_000
+#: Bounds on one Jev call, so the gate finishes inside jev_gate.py's 80s deadline (and the
+#: gate's 90s timeout): each HTTP request gives up after HTTP_TIMEOUT_S, and the SDK stops
+#: retrying once RETRY_BUDGET_S has passed. The fallback model is only asked after a fast
+#: NotFound, so one slow call is the worst case: about RETRY_BUDGET_S + HTTP_TIMEOUT_S.
+HTTP_TIMEOUT_S = 25.0
+RETRY_BUDGET_S = 30.0
+
 #: Last line of every run that got as far as a subcommand. See `main` and `jev_gate.py`.
 SENTINEL = "jev: done"
 TRUNCATION_NOTE = "\n… [diff truncated for the Jev context budget]"
@@ -255,49 +262,135 @@ _ENV_KEYS = {"mode": "DK_JEV_MODE", "on_error": "DK_JEV_ON_ERROR",
 _ALLOWED = {"mode": MODES, "on_error": ON_ERROR}
 
 
-CONFIG_REL = Path(".dk") / "config.yaml"
+# --- the `jev:` block parser: IDENTICAL in dk_jev.py and jev_gate.py (a test compares) ---
+
+PARSE_NOTE = "jev: could not parse the `jev:` block in .dk/config.yaml; using the defaults"
 
 
-def _scalar(raw: str) -> str:
+def _strip_comment(text):
+    """`text` without a trailing `# comment`. A `#` opens a comment at the start or after
+    whitespace, and never inside quotes (`model: 'a#b'` keeps its `#`)."""
+    quote = None
+    for i, ch in enumerate(text):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (i == 0 or text[i - 1] in " \t"):
+            return text[:i].rstrip()
+    return text.rstrip()
+
+
+def _scalar(raw):
     """One YAML scalar as text: comment dropped, surrounding quotes removed."""
-    raw = raw.strip()
-    if raw[:1] in ("'", '"'):
-        quote = raw[0]
-        closing = raw.find(quote, 1)
-        return raw[1:closing] if closing > 0 else raw[1:]
-    return raw.split(" #", 1)[0].strip()
+    raw = _strip_comment(raw).strip()
+    if len(raw) >= 2 and raw[0] in ("'", '"') and raw[-1] == raw[0]:
+        return raw[1:-1]
+    return raw
 
 
-def read_config_block(root: Path) -> dict[str, str]:
-    """The `jev:` block of `.dk/config.yaml`, as flat strings; {} when there is none.
+def _flow_mapping(text):
+    """`{mode: off, on_error: block}` as a dict of strings; None when it is not one flat,
+    single-line flow mapping of scalars."""
+    if not (text.startswith("{") and text.endswith("}")):
+        return None
+    inner = text[1:-1]
+    pieces, current, quote = [], "", None
+    for ch in inner:
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch in "{}[]":
+            return None
+        elif ch == ",":
+            pieces.append(current)
+            current = ""
+            continue
+        current += ch
+    if quote:
+        return None
+    pieces.append(current)
+    values = {}
+    for piece in pieces:
+        if not piece.strip():
+            continue
+        key, sep, value = piece.partition(":")
+        if not sep or not key.strip():
+            return None
+        values[key.strip()] = _scalar(value)
+    return values
 
-    Read by hand rather than through PyYAML or dkify: this script runs under
-    `uv run --script` with one dependency, and the block is flat `key: value` lines —
-    what `dkify init`, `dkify upgrade` and `dkify config set` all write. A bare
-    `mode: off`/`false` (YAML 1.1's boolean spelling of off) still means off.
+
+def _parse_jev_block(lines):
+    """(values, unparseable) for the top-level `jev:` key of config.yaml's lines.
+
+    Handles what dkify writes and what a person plausibly types: a block of flat
+    `key: value` lines, a comment after `jev:`, a one-line flow mapping, `null`/`{}`.
+    Keys of a nested sub-mapping are skipped, never mistaken for the block's own.
+    Anything else under `jev:` (a list, a bare scalar, a broken flow) is unparseable.
     """
-    path = root / CONFIG_REL
+    for index, line in enumerate(lines):
+        if not line.strip() or line[:1] in (" ", "\t") or line.lstrip().startswith("#"):
+            continue
+        key, sep, rest = line.partition(":")
+        if key.strip() != "jev" or not sep:
+            continue
+        rest = _strip_comment(rest).strip()
+        if rest in ("null", "~", "{}"):
+            return {}, False
+        if rest:
+            flow = _flow_mapping(rest)
+            return ({}, True) if flow is None else (flow, False)
+        values, child = {}, None
+        for sub in lines[index + 1:]:
+            if not sub.strip() or sub.lstrip().startswith("#"):
+                continue
+            indent = len(sub) - len(sub.lstrip(" \t"))
+            if indent == 0:
+                break
+            if child is None:
+                child = indent
+            if indent > child:
+                continue  # inside a nested sub-mapping
+            if indent < child:
+                return {}, True
+            sub_key, sub_sep, value = sub.strip().partition(":")
+            if not sub_sep or not sub_key.strip() or sub_key.startswith("-"):
+                return {}, True
+            value = _scalar(value)
+            if value:  # an empty value opens a nested sub-mapping: not a key of ours
+                values[sub_key.strip()] = value
+        return values, False
+    return {}, False
+
+
+def _normalise(values):
+    """Case-insensitive `mode`/`on_error`; YAML 1.1's false spellings of mode mean off."""
+    out = dict(values)
+    for key in ("mode", "on_error"):
+        if out.get(key):
+            out[key] = out[key].strip().lower()
+    if out.get("mode") in ("false", "no"):
+        out["mode"] = "off"
+    return out
+
+
+def read_config_block(root):
+    """The `jev:` block of `root/.dk/config.yaml` as flat, normalised strings; {} when
+    there is none. Prints PARSE_NOTE (and returns {}) when it is present but unreadable."""
     try:
-        lines = path.read_text().splitlines()
+        text = (root / ".dk" / "config.yaml").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return {}
-    values: dict[str, str] = {}
-    in_block = False
-    for line in lines:
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        indented = line[:1] in (" ", "\t")
-        if not indented:
-            key, sep, rest = line.partition(":")
-            in_block = key.strip() == "jev" and sep == ":" and not _scalar(rest)
-            continue
-        if in_block:
-            key, sep, rest = line.strip().partition(":")
-            if sep and key:
-                values[key.strip()] = _scalar(rest)
-    if values.get("mode", "").lower() in ("false", "no"):
-        values["mode"] = "off"
-    return values
+    values, unparseable = _parse_jev_block(text.splitlines())
+    if unparseable:
+        print(PARSE_NOTE)
+        return {}
+    return _normalise(values)
+
+# --- end of the shared parser ---
 
 
 def resolve_settings(root: Path, *, env: Mapping[str, str] | None = None) -> Settings:
@@ -308,9 +401,10 @@ def resolve_settings(root: Path, *, env: Mapping[str, str] | None = None) -> Set
     """
     env = os.environ if env is None else env
     config = read_config_block(root)
+    overrides = _normalise({key: env.get(env_key) or "" for key, env_key in _ENV_KEYS.items()})
     chosen: dict[str, str] = {}
-    for key, env_key in _ENV_KEYS.items():
-        for candidate in (env.get(env_key), config.get(key)):
+    for key in _ENV_KEYS:
+        for candidate in (overrides.get(key), config.get(key)):
             if not candidate:
                 continue
             if key in _ALLOWED and candidate not in _ALLOWED[key]:
@@ -351,10 +445,12 @@ class OpenRouterJev:
         self.api_key, self.model, self.fallback_model = api_key, model, fallback_model
 
     def ask(self, state: dict[str, Any], questions: dict[str, dict[str, Any]]) -> JevResult:
-        from typesafe_sdk import TypeSafeClient, TypeSafeNotFoundError
+        from typesafe_sdk import RetryPolicy, TypeSafeClient, TypeSafeNotFoundError
 
         started = time.monotonic()
-        with TypeSafeClient(api_key=self.api_key, base_url=OPENROUTER_BASE_URL) as client:
+        with TypeSafeClient(api_key=self.api_key, base_url=OPENROUTER_BASE_URL,
+                            timeout=HTTP_TIMEOUT_S,
+                            retry=RetryPolicy(timeout=RETRY_BUDGET_S)) as client:
             try:
                 resp = client.system_one(state, questions, model=self.model)
             except TypeSafeNotFoundError:
@@ -366,12 +462,17 @@ class OpenRouterJev:
                          int((time.monotonic() - started) * 1000))
 
 
-def load_api_key(root: Path) -> str | None:
+def load_api_key(root: Path | None = None) -> str | None:
+    """OPENROUTER_API_KEY from the environment, else `.env.local` in the MAIN checkout.
+
+    `.env.local` is gitignored, so a dkd worktree (where the gate runs under --parallel)
+    never has one; reading it from the worktree made every parallel task keyless.
+    """
     if key := os.environ.get("OPENROUTER_API_KEY"):
         return key
-    env_file = root / ".env.local"
+    env_file = (log_root() if root is None else root) / ".env.local"
     if env_file.is_file():
-        for line in env_file.read_text().splitlines():
+        for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
             name, _, value = line.partition("=")
             if name.strip() == "OPENROUTER_API_KEY" and value.strip():
                 return value.strip().strip("'\"")
@@ -477,7 +578,7 @@ def _gate(args: argparse.Namespace, settings: Settings) -> int:
         print(f"jev: skipped — {task.task_id} has no reviewable diff")
         return 0
 
-    key = load_api_key(root)
+    key = load_api_key()
     if not key:
         print("jev: OPENROUTER_API_KEY not set; " + ("blocking" if on_error == "block" else "failing open"))
         return 1 if on_error == "block" else 0
@@ -490,7 +591,7 @@ def _gate(args: argparse.Namespace, settings: Settings) -> int:
 def _cmd_calibrate(args: argparse.Namespace) -> int:
     """Run labelled cases (case.json: {task, diff, expect}) and report agreement."""
     root = work_root()
-    key = load_api_key(root)
+    key = load_api_key()
     if not key:
         print("OPENROUTER_API_KEY not set", file=sys.stderr)
         return 2

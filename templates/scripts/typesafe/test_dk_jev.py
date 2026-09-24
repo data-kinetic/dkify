@@ -353,8 +353,13 @@ def test_openrouter_client_falls_back_when_the_model_is_not_found(
             return self.data
 
     class Client:
-        def __init__(self, api_key: str, base_url: str) -> None:
+        def __init__(self, api_key: str, base_url: str, timeout: float, retry: object) -> None:
             assert api_key == "sk-test" and base_url == dk_jev.OPENROUTER_BASE_URL
+            # Bounded: an HTTP timeout per request and a retry budget per call, so two calls
+            # (model, then fallback) finish inside jev_gate.py's 80s deadline.
+            assert timeout == dk_jev.HTTP_TIMEOUT_S
+            assert retry.timeout == dk_jev.RETRY_BUDGET_S
+            assert dk_jev.RETRY_BUDGET_S + dk_jev.HTTP_TIMEOUT_S < 80
 
         def __enter__(self) -> "Client":
             return self
@@ -372,7 +377,12 @@ def test_openrouter_client_falls_back_when_the_model_is_not_found(
                 usage=types.SimpleNamespace(input_tokens=321),
             )
 
+    class RetryPolicy:
+        def __init__(self, timeout: float) -> None:
+            self.timeout = timeout
+
     fake = types.ModuleType("typesafe_sdk")
+    fake.RetryPolicy = RetryPolicy  # type: ignore[attr-defined]
     fake.TypeSafeClient = Client  # type: ignore[attr-defined]
     fake.TypeSafeNotFoundError = NotFound  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "typesafe_sdk", fake)
@@ -400,3 +410,21 @@ def test_calibration_case_is_well_formed(case_file: Path) -> None:
     assert isinstance(case.get("files", []), list)
     diff_text, _ = dk_jev.truncate(dk_jev.filter_diff(case["diff"]))
     assert diff_text.strip(), "a case whose whole diff is filtered out judges nothing"
+
+
+def test_the_api_key_comes_from_the_main_checkouts_env_local(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`.env.local` is gitignored, so a dkd worktree never has one; the main checkout does."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
+    wt = tmp_path / "wt"
+    git("worktree", "add", "-q", "-b", "task", str(wt))
+    (repo / ".env.local").write_text("OPENROUTER_API_KEY=sk-main\n")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.chdir(wt)
+    assert dk_jev.load_api_key() == "sk-main"

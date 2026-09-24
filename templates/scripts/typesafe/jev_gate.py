@@ -12,120 +12,320 @@ nothing but python3 >= 3.9 and turns every such case into an `on_error` decision
 Exit codes are 0 or 1, always:
   * mode off (DK_JEV_MODE, else `jev.mode` in .dk/config.yaml)   -> 0, no uv, no network
   * uv not on PATH                                              -> on_error (open 0 / block 1)
-  * uv ran the script (it printed dk_jev.SENTINEL)              -> the script's code (0/1)
+  * uv ran the script (it printed dk_jev.SENTINEL)              -> the code the sentinel reports
   * uv failed before the script ran (no sentinel)               -> on_error
+  * past the deadline (DK_JEV_TIMEOUT_S, default 80s)           -> on_error
+  * SIGTERM / SIGINT, or the launcher itself breaking           -> on_error
+
+THE DEADLINE sits below the gate's `timeout_s: 90` on purpose. dkify's gate runner kills
+only the process it started, so a gate that ran out its 90s left uv and dk_jev.py orphaned
+and reported a failure (exit -1) that blocked the task even in shadow. uv runs in its own
+session here, and the deadline, a signal or any error takes the whole process group down.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "dk_jev.py"
 SENTINEL = "jev: done"  # dk_jev.SENTINEL; kept literal so this file imports nothing local
 MODES = ("off", "shadow", "enforce")
 ON_ERROR = ("open", "block")
+DEFAULT_DEADLINE_S = 80.0
+KILL_GRACE_S = 2.0
 
 
-def _scalar(raw: str) -> str:
-    raw = raw.strip()
-    if raw[:1] in ("'", '"'):
-        quote = raw[0]
-        closing = raw.find(quote, 1)
-        return raw[1:closing] if closing > 0 else raw[1:]
-    return raw.split(" #", 1)[0].strip()
+# --- the `jev:` block parser: IDENTICAL in dk_jev.py and jev_gate.py (a test compares) ---
+
+PARSE_NOTE = "jev: could not parse the `jev:` block in .dk/config.yaml; using the defaults"
 
 
-def read_config_block(root: Path) -> dict:
-    """The flat `jev:` block of `.dk/config.yaml` — the same reading as dk_jev.py's."""
-    try:
-        lines = (root / ".dk" / "config.yaml").read_text().splitlines()
-    except OSError:
-        return {}
-    values: dict = {}
-    in_block = False
-    for line in lines:
-        if not line.strip() or line.lstrip().startswith("#"):
+def _strip_comment(text):
+    """`text` without a trailing `# comment`. A `#` opens a comment at the start or after
+    whitespace, and never inside quotes (`model: 'a#b'` keeps its `#`)."""
+    quote = None
+    for i, ch in enumerate(text):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (i == 0 or text[i - 1] in " \t"):
+            return text[:i].rstrip()
+    return text.rstrip()
+
+
+def _scalar(raw):
+    """One YAML scalar as text: comment dropped, surrounding quotes removed."""
+    raw = _strip_comment(raw).strip()
+    if len(raw) >= 2 and raw[0] in ("'", '"') and raw[-1] == raw[0]:
+        return raw[1:-1]
+    return raw
+
+
+def _flow_mapping(text):
+    """`{mode: off, on_error: block}` as a dict of strings; None when it is not one flat,
+    single-line flow mapping of scalars."""
+    if not (text.startswith("{") and text.endswith("}")):
+        return None
+    inner = text[1:-1]
+    pieces, current, quote = [], "", None
+    for ch in inner:
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch in "{}[]":
+            return None
+        elif ch == ",":
+            pieces.append(current)
+            current = ""
             continue
-        if line[:1] not in (" ", "\t"):
-            key, sep, rest = line.partition(":")
-            in_block = key.strip() == "jev" and sep == ":" and not _scalar(rest)
+        current += ch
+    if quote:
+        return None
+    pieces.append(current)
+    values = {}
+    for piece in pieces:
+        if not piece.strip():
             continue
-        if in_block:
-            key, sep, rest = line.strip().partition(":")
-            if sep and key:
-                values[key.strip()] = _scalar(rest)
-    if values.get("mode", "").lower() in ("false", "no"):
-        values["mode"] = "off"
+        key, sep, value = piece.partition(":")
+        if not sep or not key.strip():
+            return None
+        values[key.strip()] = _scalar(value)
     return values
 
 
-def resolve(root: Path, env=None) -> tuple:
+def _parse_jev_block(lines):
+    """(values, unparseable) for the top-level `jev:` key of config.yaml's lines.
+
+    Handles what dkify writes and what a person plausibly types: a block of flat
+    `key: value` lines, a comment after `jev:`, a one-line flow mapping, `null`/`{}`.
+    Keys of a nested sub-mapping are skipped, never mistaken for the block's own.
+    Anything else under `jev:` (a list, a bare scalar, a broken flow) is unparseable.
+    """
+    for index, line in enumerate(lines):
+        if not line.strip() or line[:1] in (" ", "\t") or line.lstrip().startswith("#"):
+            continue
+        key, sep, rest = line.partition(":")
+        if key.strip() != "jev" or not sep:
+            continue
+        rest = _strip_comment(rest).strip()
+        if rest in ("null", "~", "{}"):
+            return {}, False
+        if rest:
+            flow = _flow_mapping(rest)
+            return ({}, True) if flow is None else (flow, False)
+        values, child = {}, None
+        for sub in lines[index + 1:]:
+            if not sub.strip() or sub.lstrip().startswith("#"):
+                continue
+            indent = len(sub) - len(sub.lstrip(" \t"))
+            if indent == 0:
+                break
+            if child is None:
+                child = indent
+            if indent > child:
+                continue  # inside a nested sub-mapping
+            if indent < child:
+                return {}, True
+            sub_key, sub_sep, value = sub.strip().partition(":")
+            if not sub_sep or not sub_key.strip() or sub_key.startswith("-"):
+                return {}, True
+            value = _scalar(value)
+            if value:  # an empty value opens a nested sub-mapping: not a key of ours
+                values[sub_key.strip()] = value
+        return values, False
+    return {}, False
+
+
+def _normalise(values):
+    """Case-insensitive `mode`/`on_error`; YAML 1.1's false spellings of mode mean off."""
+    out = dict(values)
+    for key in ("mode", "on_error"):
+        if out.get(key):
+            out[key] = out[key].strip().lower()
+    if out.get("mode") in ("false", "no"):
+        out["mode"] = "off"
+    return out
+
+
+def read_config_block(root):
+    """The `jev:` block of `root/.dk/config.yaml` as flat, normalised strings; {} when
+    there is none. Prints PARSE_NOTE (and returns {}) when it is present but unreadable."""
+    try:
+        text = (root / ".dk" / "config.yaml").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    values, unparseable = _parse_jev_block(text.splitlines())
+    if unparseable:
+        print(PARSE_NOTE)
+        return {}
+    return _normalise(values)
+
+# --- end of the shared parser ---
+
+
+
+def resolve(root, env=None):
     """(mode, on_error): DK_JEV_* env > `jev:` in .dk/config.yaml > shadow / open."""
     env = os.environ if env is None else env
     config = read_config_block(root)
+    overrides = _normalise({"mode": env.get("DK_JEV_MODE") or "",
+                            "on_error": env.get("DK_JEV_ON_ERROR") or ""})
 
-    def pick(key: str, env_key: str, allowed: tuple, default: str) -> str:
-        for candidate in (env.get(env_key), config.get(key)):
+    def pick(key, allowed, default):
+        for candidate in (overrides.get(key), config.get(key)):
             if candidate and candidate in allowed:
                 return candidate
         return default
 
-    return (pick("mode", "DK_JEV_MODE", MODES, "shadow"),
-            pick("on_error", "DK_JEV_ON_ERROR", ON_ERROR, "open"))
+    return pick("mode", MODES, "shadow"), pick("on_error", ON_ERROR, "open")
 
 
-def config_root() -> Path:
+def deadline_s():
+    """DK_JEV_TIMEOUT_S when it is a positive number, else 80 (below the gate's 90)."""
+    try:
+        value = float(os.environ.get("DK_JEV_TIMEOUT_S", ""))
+    except ValueError:
+        return DEFAULT_DEADLINE_S
+    return value if 0 < value < float("inf") else DEFAULT_DEADLINE_S
+
+
+def config_root():
     """The main checkout (where dk_jev.py reads settings too), else the cwd."""
     try:
         out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
                              capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.SubprocessError):
         return Path.cwd()
-    return Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else Path.cwd()
+    if out.returncode == 0 and out.stdout.strip():
+        return Path(out.stdout.strip()).parent
+    return Path.cwd()
 
 
-def _on_error(on_error: str) -> int:
+def _on_error(on_error):
     return 1 if on_error == "block" else 0
 
 
-def main(argv=None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
-    mode, on_error = resolve(config_root())
-    if mode == "off":
-        print("jev: off (set jev.mode to shadow or enforce to enable)")
-        return 0
-    if shutil.which("uv") is None:
-        print(f"jev: uv not found; skipping (on_error={on_error})")
-        return _on_error(on_error)
+def _kill_group(proc):
+    """SIGTERM the child's whole process group, then SIGKILL after a grace period."""
+    if proc is None or not getattr(proc, "pid", 0):
+        return
+    if not hasattr(os, "killpg"):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        return
+    for sig, grace in ((signal.SIGTERM, KILL_GRACE_S), (signal.SIGKILL, KILL_GRACE_S)):
+        try:
+            os.killpg(proc.pid, sig)
+        except OSError:  # the group is already gone
+            pass
+        try:
+            proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
 
-    cmd = ["uv", "run", "--quiet", "--script", str(SCRIPT), "gate", *argv]
-    ran, first = False, ""
-    try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, bufsize=1)
-        for line in proc.stdout:
-            sys.stdout.write(line)
+
+_SENTINEL_CODE = re.compile(r"\(exit (-?\d+)\)")
+
+
+def _launch(argv, on_error, state):
+    cmd = ["uv", "run", "--quiet", "--script", str(SCRIPT), "gate"] + list(argv)
+    extra = {"start_new_session": True} if hasattr(os, "killpg") else {}
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **extra)
+    state["proc"] = proc
+    seen = {"ran": False, "reported": None, "first": ""}
+
+    def pump():
+        for raw in iter(proc.stdout.readline, b""):
+            line = raw.decode("utf-8", errors="replace")
+            sys.stdout.write(line if line.endswith("\n") else line + "\n")
             sys.stdout.flush()
             text = line.strip()
             if text.startswith(SENTINEL):
-                ran = True
-            elif text and not first:
-                first = text
-        code = proc.wait()
-    except OSError as exc:
-        ran, code, first = False, -1, f"{type(exc).__name__}: {exc}"
+                seen["ran"] = True
+                match = _SENTINEL_CODE.search(text)
+                seen["reported"] = int(match.group(1)) if match else None
+            elif text and not seen["first"]:
+                seen["first"] = text
 
-    if ran and code in (0, 1):
-        return code
-    if ran:  # the script ran and still returned something odd: not a verdict
-        print(f"jev: dk_jev.py exited {code}; treating as an error (on_error={on_error})")
-    else:
-        print(f"jev: could not start (uv): {first or f'exit {code}'}")
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    limit = deadline_s()
+    try:
+        code = proc.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        reader.join(timeout=1)
+        print(f"jev: timed out after {limit:g}s (on_error={on_error})", flush=True)
+        return _on_error(on_error)
+    reader.join(timeout=5)
+    if reader.is_alive():  # something in the group still holds the pipe open
+        _kill_group(proc)
+
+    if seen["ran"]:
+        # The sentinel reports the script's own exit code; trust it over uv's.
+        reported = code if seen["reported"] is None else seen["reported"]
+        if reported in (0, 1):
+            return reported
+        print(f"jev: dk_jev.py exited {reported}; treating it as an error (on_error={on_error})")
+        return _on_error(on_error)
+    print(f"jev: could not start (uv): {seen['first'] or f'exit {code}'}")
     return _on_error(on_error)
+
+
+def _install_handlers(state, on_error):
+    """SIGTERM/SIGINT take the child's group down and exit per on_error — never 130/143."""
+
+    def handler(signum, _frame):
+        _kill_group(state.get("proc"))
+        print(f"jev: interrupted (signal {signum}); on_error={on_error}", flush=True)
+        os._exit(_on_error(on_error))
+
+    previous = {}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            previous[sig] = signal.signal(sig, handler)
+        except (ValueError, OSError):  # not the main thread: nothing to install
+            pass
+    return previous
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    on_error = "open"
+    state = {"proc": None}
+    previous = {}
+    try:
+        mode, on_error = resolve(config_root())
+        if mode == "off":
+            print("jev: off (set jev.mode to shadow or enforce to enable)")
+            return 0
+        if shutil.which("uv") is None:
+            print(f"jev: uv not found; skipping (on_error={on_error})")
+            return _on_error(on_error)
+        previous = _install_handlers(state, on_error)
+        return _launch(argv, on_error, state)
+    except Exception as exc:  # the launcher itself broke: an outage, decided by on_error
+        _kill_group(state["proc"])
+        print(f"jev: launcher error ({type(exc).__name__}: {exc}); on_error={on_error}")
+        return _on_error(on_error)
+    finally:
+        for sig, handler in previous.items():
+            try:
+                signal.signal(sig, handler)
+            except (ValueError, OSError):
+                pass
 
 
 if __name__ == "__main__":

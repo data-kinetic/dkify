@@ -7,7 +7,10 @@ test is the exit code — only ever 0 or 1, never 127 — for every way the laun
 from __future__ import annotations
 
 import io
+import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -21,15 +24,20 @@ class FakePopen:
 
     calls: list[list[str]] = []
 
-    def __init__(self, lines: list[str], returncode: int) -> None:
+    def __init__(self, lines: list, returncode: int) -> None:
         self.lines, self.code = lines, returncode
 
     def __call__(self, cmd: list[str], **kwargs: object) -> "FakePopen":
         FakePopen.calls.append(cmd)
-        self.stdout = io.StringIO("".join(f"{line}\n" for line in self.lines))
+        self.pid = 0
+        self.stdout = io.BytesIO(b"".join(
+            (line if isinstance(line, bytes) else line.encode()) + b"\n" for line in self.lines))
         return self
 
-    def wait(self) -> int:
+    def wait(self, timeout: float | None = None) -> int:
+        return self.code
+
+    def poll(self) -> int:
         return self.code
 
 
@@ -133,18 +141,71 @@ def test_the_script_prints_the_sentinel_on_every_path(tmp_path, monkeypatch, cap
     assert capsys.readouterr().out.splitlines()[-1] == f"{dk_jev.SENTINEL} (exit 0)"
 
 
-@pytest.mark.parametrize("text", [
-    "",
-    "name: x\n",
-    "jev:\n  mode: 'off'\n  on_error: block\n",
-    "jev:\n  mode: \"enforce\"  # set by config set\n  on_error: 'open'\n",
-    "mesh:\n  mode: 'off'\njev:\n  mode: false\ntelemetry:\n  mode: on\n",
-    "jev: {}\n",
-])
-def test_launcher_and_script_read_config_alike(tmp_path: Path, text: str) -> None:
+#: (config.yaml text, expected (mode, on_error), a "could not parse" note expected?)
+CONFIG_TABLE = [
+    ("", ("shadow", "open"), False),
+    ("name: x\n", ("shadow", "open"), False),
+    ("jev:\n  mode: 'off'\n  on_error: block\n", ("off", "block"), False),
+    ("jev:\n  mode: \"enforce\"  # set by config set\n  on_error: 'open'\n", ("enforce", "open"), False),
+    ("mesh:\n  mode: 'off'\njev:\n  mode: false\ntelemetry:\n  mode: on\n", ("off", "open"), False),
+    ("jev: {}\n", ("shadow", "open"), False),
+    ("jev: null\n", ("shadow", "open"), False),
+    # a comment after the key opens the block, it is not a scalar value
+    ("jev:   # the gate\n  mode: enforce\n", ("enforce", "open"), False),
+    ("jev:# tight\n  mode: enforce\n", ("enforce", "open"), False),
+    # one-line flow mappings
+    ("jev: {mode: off, on_error: block}\n", ("off", "block"), False),
+    ("jev: {mode: 'enforce', model: \"a/b\"}  # flow\n", ("enforce", "open"), False),
+    # case-insensitive values, YAML-false spellings of off
+    ("jev:\n  mode: Off\n  on_error: BLOCK\n", ("off", "block"), False),
+    ("jev:\n  mode: OFF\n", ("off", "open"), False),
+    ("jev:\n  mode: no\n", ("off", "open"), False),
+    ("jev:\n  mode: False\n", ("off", "open"), False),
+    ("jev:\n  mode: Enforce\n", ("enforce", "open"), False),
+    # nested sub-mappings never overwrite the block's own keys
+    ("jev:\n  mode: enforce\n  extra:\n    mode: off\n", ("enforce", "open"), False),
+    ("jev:\n  extra:\n    mode: off\n    on_error: block\n  on_error: block\n", ("shadow", "block"), False),
+    # quoted '#' is a value, not a comment; CRLF files
+    ("jev:\n  model: 'a#b'\n  mode: enforce\n", ("enforce", "open"), False),
+    ("jev:\r\n  mode: enforce\r\n  on_error: block\r\n", ("enforce", "block"), False),
+    # invalid values fall back per key
+    ("jev:\n  mode: loud\n  on_error: block\n", ("shadow", "block"), False),
+    # present but unparseable: one note, then the defaults
+    ("jev: off\n", ("shadow", "open"), True),
+    ("jev:\n  - mode\n", ("shadow", "open"), True),
+    ("jev: {mode off}\n", ("shadow", "open"), True),
+    ("jev: {mode: off\n", ("shadow", "open"), True),
+]
+
+
+@pytest.mark.parametrize(("text", "expected", "noted"), CONFIG_TABLE)
+def test_launcher_and_script_read_config_alike(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, expected: tuple, noted: bool
+) -> None:
     _config(tmp_path, text)
+    assert jev_gate.resolve(tmp_path, env={}) == expected
+    launcher_out = capsys.readouterr().out
     script = dk_jev.resolve_settings(tmp_path, env={})
-    assert jev_gate.resolve(tmp_path, env={}) == (script.mode, script.on_error)
+    script_out = capsys.readouterr().out
+    assert (script.mode, script.on_error) == expected
+    for out in (launcher_out, script_out):
+        assert ("could not parse the `jev:` block" in out) is noted, out
+
+
+def test_the_two_parsers_are_the_same_code() -> None:
+    """jev_gate.py cannot import dk_jev.py (3.9 floor, no local imports), so the parser is
+    duplicated — and must stay identical."""
+    import inspect
+
+    for name in ("_strip_comment", "_scalar", "_flow_mapping", "_parse_jev_block", "_normalise"):
+        assert inspect.getsource(getattr(jev_gate, name)) == inspect.getsource(getattr(dk_jev, name)), name
+
+
+def test_config_is_read_with_undecodable_bytes(tmp_path: Path) -> None:
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.yaml").write_bytes(b"name: \xff\xfe\njev:\n  mode: enforce\n")
+    assert jev_gate.resolve(tmp_path, env={})[0] == "enforce"
+    assert dk_jev.resolve_settings(tmp_path, env={}).mode == "enforce"
 
 
 def test_the_launcher_is_stdlib_only() -> None:
@@ -153,7 +214,8 @@ def test_the_launcher_is_stdlib_only() -> None:
 
     source = Path(jev_gate.__file__).read_text()
     stdlib = set(getattr(sys, "stdlib_module_names", ())) or {
-        "__future__", "os", "shutil", "subprocess", "sys", "pathlib"}
+        "__future__", "os", "re", "shutil", "signal", "subprocess", "sys", "threading",
+        "pathlib"}  # Python 3.9 has no sys.stdlib_module_names
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
@@ -163,3 +225,118 @@ def test_the_launcher_is_stdlib_only() -> None:
             continue
         for name in names:
             assert name.split(".")[0] in stdlib | {"__future__"}, name
+
+
+# --- M5: the sentinel's code is the verdict -----------------------------------------
+
+@pytest.mark.parametrize(("reported", "uv_code", "expected"), [(1, 0, 1), (0, 1, 0)])
+def test_the_sentinel_code_wins_over_uvs(launcher, reported, uv_code, expected) -> None:
+    assert launcher([f"{dk_jev.SENTINEL} (exit {reported})"], uv_code) == expected
+
+
+def test_an_unexpected_launcher_error_applies_on_error(launcher, monkeypatch) -> None:
+    def broken(*a: object, **k: object) -> None:
+        raise ValueError("boom")
+
+    monkeypatch.setattr(jev_gate.subprocess, "Popen", broken)
+    monkeypatch.setenv("DK_JEV_ON_ERROR", "block")
+    assert launcher() == 1
+    monkeypatch.setenv("DK_JEV_ON_ERROR", "open")
+    assert launcher() == 0
+
+
+def test_undecodable_child_output_is_replaced_not_fatal(launcher, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(jev_gate.subprocess, "Popen",
+                        FakePopen([b"\xff\xfe bad", dk_jev.SENTINEL.encode() + b" (exit 0)"], 0))
+    assert launcher() == 0
+    assert "bad" in capsys.readouterr().out
+
+
+# --- I1: the deadline, the process group, signals (real processes, fake uv) ---------
+
+posix_only = pytest.mark.skipif(not hasattr(os, "killpg"), reason="process groups are POSIX")
+
+
+def _fake_uv(bin_dir: Path, pids: Path, body: str = "sleep 60 &\necho $! >> {pids}\nwait\n") -> None:
+    bin_dir.mkdir(exist_ok=True)
+    uv = bin_dir / "uv"
+    uv.write_text("#!/bin/sh\necho $$ >> {pids}\n".format(pids=pids) + body.format(pids=pids))
+    uv.chmod(0o755)
+
+
+def _gone(pid: int, within: float = 5.0) -> bool:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        # A zombie still answers kill(0); ask ps whether it is really alive.
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+        if not state.stdout.strip() or state.stdout.strip().startswith("Z"):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+@posix_only
+@pytest.mark.parametrize(("on_error", "code"), [("open", 0), ("block", 1)])
+def test_the_deadline_kills_the_whole_group_and_applies_on_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    on_error: str, code: int,
+) -> None:
+    pids = tmp_path / "pids"
+    _fake_uv(tmp_path / "bin", pids)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(jev_gate, "config_root", lambda: tmp_path)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("DK_JEV_TIMEOUT_S", "1")
+    monkeypatch.setenv("DK_JEV_ON_ERROR", on_error)
+    monkeypatch.delenv("DK_JEV_MODE", raising=False)
+
+    started = time.monotonic()
+    assert jev_gate.main([]) == code
+    assert time.monotonic() - started < 6
+    assert "jev: timed out after 1s" in capsys.readouterr().out
+    for pid in map(int, pids.read_text().split()):
+        assert _gone(pid), f"pid {pid} (uv or its child) survived the deadline"
+
+
+def test_the_default_deadline_sits_below_the_gate_timeout(monkeypatch) -> None:
+    monkeypatch.delenv("DK_JEV_TIMEOUT_S", raising=False)
+    assert jev_gate.deadline_s() == 80
+    for bad in ("0", "-5", "soon", ""):
+        monkeypatch.setenv("DK_JEV_TIMEOUT_S", bad)
+        assert jev_gate.deadline_s() == 80
+    monkeypatch.setenv("DK_JEV_TIMEOUT_S", "12.5")
+    assert jev_gate.deadline_s() == 12.5
+
+
+@posix_only
+@pytest.mark.parametrize(("sig", "on_error", "code"), [
+    ("SIGTERM", "open", 0), ("SIGTERM", "block", 1), ("SIGINT", "open", 0),
+])
+def test_a_signal_to_the_launcher_kills_the_child_and_exits_0_or_1(
+    tmp_path: Path, sig: str, on_error: str, code: int
+) -> None:
+    import signal
+
+    pids = tmp_path / "pids"
+    _fake_uv(tmp_path / "bin", pids)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+           "DK_JEV_ON_ERROR": on_error, "DK_JEV_TIMEOUT_S": "30"}
+    env.pop("DK_JEV_MODE", None)
+    proc = subprocess.Popen([sys.executable, jev_gate.__file__], cwd=tmp_path, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    deadline = time.monotonic() + 10
+    while (not pids.exists() or len(pids.read_text().split()) < 2) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert pids.exists(), "the fake uv never started"
+    proc.send_signal(getattr(signal, sig))
+    out, _ = proc.communicate(timeout=10)
+    assert proc.returncode == code, out
+    assert "jev: interrupted" in out
+    for pid in map(int, pids.read_text().split()):
+        assert _gone(pid), f"pid {pid} survived the launcher's {sig}"
