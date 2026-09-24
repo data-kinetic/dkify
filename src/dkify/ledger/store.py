@@ -73,9 +73,14 @@ def _looks_like_env_secret(name: str, value: str) -> bool:
     v = value.strip()
     if len(v) < _SECRET_ENV_MIN_LEN or re.fullmatch(r"[-+]?[0-9][0-9_.,]*", v):
         return False  # short, or a number: replacing it would corrupt unrelated numbers
-    # A path: replacing it would rewrite stored paths.
-    return not (v.startswith(("/", "~"))
-                or ("/" in v and not any(p.search(v) for p in _SECRET_PATTERNS)))
+    # A path: replacing it would rewrite stored paths. Only an explicit path prefix or a
+    # path that exists counts — a base64 secret (AWS's secret keys) contains `/` too.
+    if v.startswith(("/", "~", "./")):
+        return False
+    try:
+        return not os.path.exists(v)
+    except (OSError, ValueError):
+        return True
 
 
 def _secret_env_values() -> list[str]:
@@ -104,6 +109,18 @@ def redact_text(text: str) -> str:
             out = out.replace(value, "REDACTED")
     return out
 
+
+
+def redact_leaves(obj: Any) -> Any:
+    """`redact_text` on every string leaf of a JSON-shaped value — the safe way to apply
+    the env-value scrub to structured data (never to the serialized document)."""
+    if isinstance(obj, str):
+        return redact_text(obj)
+    if isinstance(obj, list):
+        return [redact_leaves(v) for v in obj]
+    if isinstance(obj, dict):
+        return {k: redact_leaves(v) for k, v in obj.items()}
+    return obj
 
 def _default(obj: Any) -> Any:
     if isinstance(obj, datetime):
@@ -369,8 +386,11 @@ class Transcript:
         self._fh = fh
 
     def event(self, type_: str, **data: Any) -> None:
+        # Secret env VALUES come out of string leaves first; `redact` then scrubs shapes
+        # from the line. Never the env scrub on the serialized line (see `redact_text`).
+        leaves = redact_leaves(json.loads(json.dumps(data, default=_default)))
         line = json.dumps(
-            {"ts": utc_now().isoformat(), "type": type_, "data": data}, default=_default
+            {"ts": utc_now().isoformat(), "type": type_, "data": leaves}, default=_default
         )
         self._fh.write(redact(line) + "\n")
         self._fh.flush()

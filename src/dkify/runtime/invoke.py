@@ -359,7 +359,7 @@ def _execute_headless(spec, argv, run, *, command, project_root, writes, finaliz
         if run.error is None and rc != 0:
             run.error = (stderr or "").strip()[:2000] or f"exit {rc}"
 
-        from dkify.ledger.store import redact
+        from dkify.ledger.store import redact_text as redact
         tail_limit = 16_384 if run.outcome in ("no_result", "model_error", "timeout") else 2_048
         run.result["diagnostics"] = {
             "stdout_tail": redact((stdout or "")[-tail_limit:]),

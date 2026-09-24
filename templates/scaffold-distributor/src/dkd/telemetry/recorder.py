@@ -62,9 +62,14 @@ def _looks_like_env_secret(name: str, value: str) -> bool:
     v = value.strip()
     if len(v) < _SECRET_ENV_MIN_LEN or re.fullmatch(r"[-+]?[0-9][0-9_.,]*", v):
         return False  # short, or a number: replacing it would corrupt unrelated numbers
-    # A path: replacing it would rewrite stored paths.
-    return not (v.startswith(("/", "~"))
-                or ("/" in v and not any(p.search(v) for p in _SECRET_PATTERNS)))
+    # A path: replacing it would rewrite stored paths. Only an explicit path prefix or a
+    # path that exists counts — a base64 secret (AWS's secret keys) contains `/` too.
+    if v.startswith(("/", "~", "./")):
+        return False
+    try:
+        return not os.path.exists(v)
+    except (OSError, ValueError):
+        return True
 
 
 def _secret_env_values() -> list[str]:

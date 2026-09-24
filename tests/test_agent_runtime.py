@@ -602,3 +602,31 @@ def test_an_unparsable_models_file_is_left_alone(tmp_path):
 
     assert ensure_model_aliases(tmp_path) == []
     assert (dk / "models.yaml").read_text() == broken
+
+
+SECRET_ENV_VALUE = "dk3-Deploy-Secret-Value-99"
+
+
+def test_a_secret_env_value_never_reaches_the_agent_tails_transcript_or_run_json(
+        project, monkeypatch):
+    """Hotfix 3 N1: env-value scrubbing on the engine's free-text sinks."""
+    monkeypatch.setenv("DEPLOY_API_KEY", SECRET_ENV_VALUE)
+    stub = _stub_agent(project, f'''
+import sys
+print("stdout mentions {SECRET_ENV_VALUE}")
+sys.stderr.write("stderr mentions {SECRET_ENV_VALUE}\\n")
+sys.exit(3)
+''')
+    monkeypatch.setattr(
+        INTEGRATIONS["claude"], "cli_binary", property(lambda self: str(stub))
+    )
+    done = run_headless("claude", "dk-plan", project_root=project)
+    L = Ledger(project)
+    with L.transcript(done.run.run_id) as tx:
+        tx.event("tool_call", output=f"echo {SECRET_ENV_VALUE}", nested={"o": [SECRET_ENV_VALUE]})
+    diag = done.run.result["diagnostics"]
+    assert "stdout mentions" in diag["stdout_tail"]
+    assert SECRET_ENV_VALUE not in diag["stdout_tail"] + diag["stderr_tail"]
+    assert SECRET_ENV_VALUE not in L.transcript_path(done.run.run_id).read_text()
+    assert SECRET_ENV_VALUE not in L.run_path(done.run.run_id).read_text()
+    assert SECRET_ENV_VALUE not in json.dumps(L.load(done.run.run_id))

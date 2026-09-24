@@ -8,7 +8,7 @@ from typing import Any
 
 from dkify.commands import canonical_name
 from dkify.ledger.schema import GateResult, Run
-from dkify.ledger.store import redact, redact_text
+from dkify.ledger.store import redact, redact_leaves, redact_text
 from dkify.store.db import dumps, open_store, utc_now_iso
 
 
@@ -68,7 +68,8 @@ def _normalized(row: Any) -> dict | None:
 
 def upsert_run(project_root: Path, run: Run, *, source: str = "ledger") -> None:
     """Persist a Run as sqlite source of truth. Also records gates and error events."""
-    payload = _detail_payload(json.loads(redact(json.dumps(run.to_dict(), default=str))))
+    # Shapes over the document, env values over its string leaves only.
+    payload = _detail_payload(redact_leaves(json.loads(redact(json.dumps(run.to_dict(), default=str)))))
     error = redact_text(run.error) if run.error else None
     with open_store(project_root) as con:
         con.execute(

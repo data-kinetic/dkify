@@ -858,3 +858,42 @@ def test_the_attempt_snapshot_skips_untracked_files_over_the_d022_limits(tmp_pat
     assert "big.bin" not in names
     summary = json.loads((tmp_path / ".dk/telemetry/runs" / f"{first}.json").read_text())
     assert "big.bin" in summary["error"]
+
+
+# --- Fix round 3 ----------------------------------------------------------------------------
+
+
+def test_a_secret_env_value_never_reaches_the_gate_tails(tmp_path, monkeypatch):
+    from dkify.pipeline.gates import GateSpec, run_gate
+
+    monkeypatch.setenv("DEPLOY_API_KEY", "dk3-Gate-Secret-Value-42")
+    result = run_gate(GateSpec(name="unit", command="echo dk3-Gate-Secret-Value-42; "
+                               "echo dk3-Gate-Secret-Value-42 >&2", must_exit=0,
+                               timeout_s=30), tmp_path)
+    assert result.exit_code == 0
+    assert "dk3-Gate-Secret-Value-42" not in result.stdout_tail + result.stderr_tail
+
+
+def test_an_aws_shaped_secret_with_slashes_is_scrubbed(monkeypatch):
+    from dkd.telemetry.recorder import redact_text as dkd_redact
+    from dkify.ledger.store import redact_text as redact
+
+    aws = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", aws)
+    for fn in (redact, dkd_redact):
+        assert aws not in fn(f"export {aws}")
+
+
+def test_numeric_and_path_env_values_are_still_skipped(tmp_path, monkeypatch):
+    from dkd.telemetry.recorder import redact_text as dkd_redact
+    from dkify.ledger.store import redact_text as redact
+
+    (tmp_path / "keys").mkdir()
+    monkeypatch.setenv("A_API_TOKEN", "123456789")
+    monkeypatch.setenv("B_SECRET", "/opt/secrets/dir")
+    monkeypatch.setenv("C_SECRET", "~/private/thing")
+    monkeypatch.setenv("D_SECRET", "./relative/thing")
+    monkeypatch.setenv("E_SECRET", str(tmp_path / "keys"))
+    text = f"123456789 /opt/secrets/dir ~/private/thing ./relative/thing {tmp_path / 'keys'}"
+    for fn in (redact, dkd_redact):
+        assert fn(text) == text

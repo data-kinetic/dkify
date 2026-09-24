@@ -307,13 +307,17 @@ def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -
                 policy_errors.append(f"{sum(skipped_counts)} skipped test(s); maximum is {gate.max_skips}")
         exit_code = proc.returncode if not policy_errors else 3
         stderr = proc.stderr + (("\n" if proc.stderr else "") + "; ".join(policy_errors) if policy_errors else "")
+        # The tails are stored (ledger, telemetry) and shown to the judge: free text, so
+        # secret env values come out too. Verdicts above were taken on the raw output.
+        from dkify.ledger.store import redact_text
+
         return GateResult(
             name=gate.name,
             command=gate.command,
             exit_code=exit_code,
             elapsed_ms=int((time.monotonic() - start) * 1000),
-            stdout_tail=proc.stdout[-4096:],
-            stderr_tail=stderr[-4096:],
+            stdout_tail=redact_text(proc.stdout[-4096:]),
+            stderr_tail=redact_text(stderr[-4096:]),
         )
     except subprocess.TimeoutExpired:
         return GateResult(
