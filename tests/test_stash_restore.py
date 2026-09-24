@@ -72,3 +72,31 @@ def test_an_apply_that_wrote_conflicts_says_not_to_apply_again(repo):
     assert "WITH CONFLICTS" in message and "a.txt" in message
     assert "do NOT run `git stash apply` again" in message
     assert "pre-flight R3" in _git(repo, "stash", "list")
+
+
+def test_an_untracked_collision_is_refused_before_anything_is_written(repo):
+    """#356 review. git applies tracked changes before untracked ones, so a stashed
+    untracked file that now exists made the apply fail half-way: tracked edits written,
+    untracked ones not restored. It is refused up front, with nothing applied."""
+    (repo / "a.txt").write_text("mine\n")
+    (repo / "new.txt").write_text("my new file\n")
+    ours = gitops.stash_working_tree(repo, "dkify swarm pre-flight R4")
+    (repo / "new.txt").write_text("someone else's new file\n")  # collides, untracked
+
+    with pytest.raises(gitops.GitError) as exc:
+        gitops.restore_stash(repo, ours)
+
+    assert "new.txt" in str(exc.value) and "nothing was applied" in str(exc.value)
+    assert (repo / "a.txt").read_text() == "base\n"            # tracked edit NOT written
+    assert (repo / "new.txt").read_text() == "someone else's new file\n"
+    assert "pre-flight R4" in _git(repo, "stash", "list")
+
+
+def test_a_conflicted_restore_says_to_verify_before_dropping(repo):
+    (repo / "a.txt").write_text("mine\n")
+    ours = gitops.stash_working_tree(repo, "dkify swarm pre-flight R5")
+    (repo / "a.txt").write_text("committed mid-swarm\n")
+    _git(repo, "commit", "-qam", "mid-swarm")
+    with pytest.raises(gitops.GitError) as exc:
+        gitops.restore_stash(repo, ours)
+    assert "git stash show --include-untracked --name-only" in str(exc.value)

@@ -279,6 +279,22 @@ def restore_stash(root: Path, stash: Stash | None) -> None:
             f"  git stash list   # look for: {stash.message}"
         )
     sha = entry[0]
+    # The stash carries untracked files (`push -u`) as a third parent. git applies tracked
+    # changes before untracked ones, so an untracked file that already exists makes the
+    # apply fail HALF-WAY (tracked edits written, untracked not restored). Refuse before
+    # anything is written instead.
+    has_untracked = _git(root, "rev-parse", "--verify", "--quiet", f"{sha}^3", check=False).returncode == 0
+    if has_untracked:
+        stashed = _git(root, "ls-tree", "-r", "--name-only", f"{sha}^3", check=False).stdout.split("\n")
+        collide = [p for p in stashed if p and (root / p).exists()]
+        if collide:
+            raise GitError(
+                f"could not restore the pre-flight stash {sha[:12]} ({stash.message}); nothing "
+                "was applied and it is kept.\n"
+                f"  these untracked files it would restore already exist: {', '.join(collide)}\n"
+                "  move them aside, then: git stash apply " + sha + "\n"
+                "  and once your work is back: git stash list, then git stash drop the entry"
+            )
     applied = _git(root, "stash", "apply", sha, check=False)
     if applied.returncode != 0:
         detail = (applied.stderr or applied.stdout).strip().splitlines()
@@ -292,9 +308,11 @@ def restore_stash(root: Path, stash: Stash | None) -> None:
                 f"the pre-flight stash {sha[:12]} ({stash.message}) was applied WITH CONFLICTS "
                 f"and is kept on the stack.\n{said}"
                 f"  resolve the conflict markers in: {', '.join(unmerged)}\n"
-                "  then `git add` them (or `git restore --staged` them), and drop the kept entry:\n"
-                f"  git stash list   # find {sha[:12]}, then: git stash drop stash@{{n}}\n"
-                "  do NOT run `git stash apply` again — it is already applied"
+                "  then `git add` them (or `git restore --staged` them).\n"
+                "  do NOT run `git stash apply` again — it is already applied. Before dropping the\n"
+                f"  kept entry, check every stashed file is back: git stash show --include-untracked --name-only {sha}\n"
+                f"  (an untracked one can be restored with: git checkout {sha}^3 -- <path>),\n"
+                f"  then: git stash list   # find {sha[:12]}, then: git stash drop stash@{{n}}"
             )
         # Refused before touching the tree (local changes would be overwritten).
         raise GitError(
