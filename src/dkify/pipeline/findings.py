@@ -8,7 +8,16 @@ passes on an absent or malformed report — that silent pass is what DK-OS item 
 Validation is hand-rolled on purpose: dkify has no runtime `jsonschema` (see
 `dkify/schemas/__init__.py`). `ITEM_SCHEMA`/`DOCUMENT_SCHEMA` are exported as
 `schemas/dk.findings.v1.json` so producers can validate with their own tooling, and
-`tests/test_schemas.py` pins that the schema and this reader agree.
+`tests/test_schemas.py` pins that the schema and this reader agree, case by case. They
+differ in exactly two places, both deliberate:
+
+  * ids unique within a list — JSON Schema cannot state uniqueness of one key across array
+    objects, so the schema's `id` description says it and this reader enforces it;
+  * severity case (D13) — producers MUST emit lowercase (the schema's enum), but this reader
+    lowercases what it gets, so a sloppy `HIGH` still blocks instead of being discarded.
+    Case is the only normalisation: a padded `" high"` is rejected by both.
+
+`location: null` is rejected by both: the key is optional, so omit it.
 """
 
 from __future__ import annotations
@@ -26,8 +35,17 @@ ITEM_SCHEMA = {
     "type": "object",
     "required": ["id", "severity"],
     "properties": {
-        "id": {"type": "string", "minLength": 1},
-        "severity": {"enum": list(SEVERITIES)},
+        "id": {
+            "type": "string", "minLength": 1, "pattern": r"\S",
+            "description": "Ids are unique within one findings list or document (the reader rejects a "
+                           "repeated id; JSON Schema cannot enforce it). Keep the same id for "
+                           "the same issue across runs.",
+        },
+        "severity": {
+            "enum": list(SEVERITIES),
+            "description": "Producers MUST emit lowercase. critical and high block "
+                           "`loop_until: no_high`; nothing approves.",
+        },
         "title": {"type": "string"},
         "location": {
             "type": "object",
@@ -38,7 +56,7 @@ ITEM_SCHEMA = {
             },
             "additionalProperties": False,
         },
-        "source": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1, "pattern": r"\S"},
     },
     # Tools attach their own keys (a rule id, a fix hint); the reader ignores them.
     "additionalProperties": True,
@@ -58,7 +76,7 @@ DOCUMENT_SCHEMA = {
     "required": ["schema", "source", "findings"],
     "properties": {
         "schema": {"const": SCHEMA_ID},
-        "source": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1, "pattern": r"\S"},
         "findings": {"type": "array", "items": ITEM_SCHEMA},
     },
     "additionalProperties": False,
@@ -86,21 +104,30 @@ def parse_findings(value: object, *, where: str, source: str | None = None) -> l
             raise FindingsError(f"{at}.id {ident!r} is repeated")
         seen.add(ident)
         severity = item.get("severity")
-        if not isinstance(severity, str) or severity.strip().lower() not in SEVERITIES:
+        if not isinstance(severity, str) or severity.lower() not in SEVERITIES:
             raise FindingsError(f"{at}.severity must be one of {', '.join(SEVERITIES)}; got {severity!r}")
         if "title" in item and not isinstance(item["title"], str):
             raise FindingsError(f"{at}.title must be a string")
         if "source" in item and (not isinstance(item["source"], str) or not item["source"].strip()):
             raise FindingsError(f"{at}.source must be a non-empty string")
-        location = item.get("location")
-        if location is not None:
+        if "location" in item:
+            location = item["location"]
             if (not isinstance(location, dict) or not isinstance(location.get("path"), str)
                     or not location["path"] or set(location) - {"path", "line"}):
                 raise FindingsError(f"{at}.location must be {{path, line?}} with a non-empty path")
-            line = location.get("line")
-            if line is not None and (type(line) is not int or line < 1):
-                raise FindingsError(f"{at}.location.line must be an integer >= 1")
-        finding = {**item, "severity": severity.strip().lower()}
+            if "line" in location:
+                line = location["line"]
+                # JSON has one number type: `1.0` IS the integer 1 to a JSON Schema
+                # validator, so it is to this reader too. `true` is not a number.
+                if (type(line) is float and line.is_integer()):
+                    line = int(line)
+                if type(line) is not int or line < 1:
+                    raise FindingsError(f"{at}.location.line must be an integer >= 1")
+                item = {**item, "location": {**location, "line": line}}
+        # `_file` is the harness's own provenance mark for external documents; a producer
+        # cannot set it.
+        finding = {k: v for k, v in item.items() if k != "_file"}
+        finding["severity"] = severity.lower()
         if source and "source" not in item:
             finding["source"] = source
         out.append(finding)
@@ -127,7 +154,8 @@ def load_external_findings(root: Path, feature: str | None) -> list[dict]:
         extra = set(doc) - {"schema", "source", "findings"}
         if extra:
             raise FindingsError(f"{rel}: unexpected keys {sorted(extra)}")
-        out.extend(parse_findings(doc.get("findings"), where=f"{rel}: findings", source=source))
+        items = parse_findings(doc.get("findings"), where=f"{rel}: findings", source=source)
+        out.extend({**item, "_file": rel} for item in items)
     return out
 
 
@@ -146,6 +174,19 @@ _MISSING = (
 )
 
 
+#: Said in the dk-analyze template and in any blocked reason an external item is part of.
+IN_FORCE = ("An external findings document stays in force until its tool rewrites it or you "
+            "delete `.dk/specs/<feature>/findings/<tool>.json`.")
+
+
+def _name(finding: dict) -> str:
+    """`TS9 (critical, jev: .dk/specs/<f>/findings/jev.json)` / `A1 (high, dk-analyze)`."""
+    origin = finding.get("source") or "unknown source"
+    if "_file" in finding:
+        origin = f"{origin}: {finding['_file']}"
+    return f"{finding['id']} ({finding['severity']}, {origin})"
+
+
 def evaluate_no_high(payload: object, *, root: Path, feature: str | None) -> LoopVerdict:
     """Met iff a well-formed report exists and nothing in it, or in an external document,
     is critical or high."""
@@ -158,9 +199,11 @@ def evaluate_no_high(payload: object, *, root: Path, feature: str | None) -> Loo
         return LoopVerdict(False, f"malformed findings, so `loop_until: no_high` does not pass: {exc}")
     blocking = [f for f in findings if f["severity"] in BLOCKING]
     if blocking:
-        named = ", ".join(f"{f['id']} ({f['severity']})" for f in blocking[:5])
+        named = ", ".join(_name(f) for f in blocking[:5])
         more = f" and {len(blocking) - 5} more" if len(blocking) > 5 else ""
-        return LoopVerdict(False, f"{len(blocking)} critical/high finding(s) remain: {named}{more}",
-                           tuple(findings))
+        reason = f"{len(blocking)} critical/high finding(s) remain: {named}{more}"
+        if any("_file" in f for f in blocking):
+            reason += f". {IN_FORCE}"
+        return LoopVerdict(False, reason, tuple(findings))
     return LoopVerdict(True, f"no critical/high findings ({len(findings)} lower-severity)",
                        tuple(findings))

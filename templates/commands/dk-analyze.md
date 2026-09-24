@@ -101,7 +101,9 @@ In your result file, set `payload.findings` to a list — `[]` when there are no
 
 Computed findings from external analysers may already be in `.dk/specs/<feature>/findings/*.json`
 (the same schema, one document per tool). Read and cite them in your report, but do not copy
-them into `payload.findings`: the harness merges those documents itself.
+them into `payload.findings`: the harness merges those documents itself. An external findings
+document stays in force until its tool rewrites it or you delete
+`.dk/specs/<feature>/findings/<tool>.json`.
 
 Findings can block progress but never approve it. A `critical` or `high` item — yours or an
 external tool's — holds the loop. An empty or all-low external document is never an approval:

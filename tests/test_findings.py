@@ -47,7 +47,7 @@ def test_high_or_critical_blocks_and_names_only_those_ids(tmp_path):
         {"findings": [{"id": "A1", "severity": "HIGH"}, {"id": "A2", "severity": "low"}]},
         root=tmp_path, feature="001-x")
     assert not verdict.met
-    assert "A1 (high)" in verdict.reason and "A2" not in verdict.reason
+    assert "A1 (high, dk-analyze)" in verdict.reason and "A2" not in verdict.reason
 
 
 def test_medium_and_below_meet_the_condition_and_are_recorded(tmp_path):
@@ -63,7 +63,8 @@ def test_an_external_analyser_document_is_merged_with_its_source(tmp_path):
         {"id": "TS001", "severity": "critical", "location": {"path": "src/a.ts", "line": 4},
          "rule": "no-implicit-any"}]})
     verdict = evaluate_no_high({"findings": []}, root=tmp_path, feature="001-x")
-    assert not verdict.met and "TS001 (critical)" in verdict.reason
+    assert not verdict.met
+    assert "TS001 (critical, jev: .dk/specs/001-x/findings/jev.json)" in verdict.reason
     assert load_external_findings(tmp_path, "001-x")[0]["source"] == "jev"
 
 
@@ -109,7 +110,7 @@ def test_external_low_findings_cannot_clear_a_high_from_the_analyser(tmp_path):
         {"id": "A1", "severity": "low"}]})
     verdict = evaluate_no_high({"findings": [{"id": "A1", "severity": "high"}]},
                                root=tmp_path, feature="001-x")
-    assert not verdict.met and "A1 (high)" in verdict.reason
+    assert not verdict.met and "A1 (high, dk-analyze)" in verdict.reason
 
 
 def test_the_contract_says_findings_block_but_never_approve():
@@ -119,3 +120,36 @@ def test_the_contract_says_findings_block_but_never_approve():
     body = (_find_templates_dir() / "commands" / "dk-analyze.md").read_text()
     head = body[: body.index("## User Input")]
     assert "never an approval" in head
+
+
+# ---------- a blocking reason names its source and file (fix round 1) ----------
+
+def test_an_external_blocker_says_how_to_clear_it(tmp_path):
+    _external(tmp_path, "jev.json", {"schema": SCHEMA_ID, "source": "jev", "findings": [
+        {"id": "TS9", "severity": "critical"}]})
+    verdict = evaluate_no_high({"findings": [{"id": "A1", "severity": "high"}]},
+                               root=tmp_path, feature="001-x")
+    assert "A1 (high, dk-analyze)" in verdict.reason
+    assert "TS9 (critical, jev: .dk/specs/001-x/findings/jev.json)" in verdict.reason
+    assert "stays in force until its tool rewrites it" in verdict.reason
+
+
+def test_a_model_only_blocker_does_not_mention_external_documents(tmp_path):
+    verdict = evaluate_no_high({"findings": [{"id": "A1", "severity": "high"}]},
+                               root=tmp_path, feature="001-x")
+    assert "stays in force" not in verdict.reason
+
+
+def test_a_model_cannot_pose_as_an_external_document(tmp_path):
+    verdict = evaluate_no_high(
+        {"findings": [{"id": "A1", "severity": "high", "_file": ".dk/specs/001-x/findings/x.json"}]},
+        root=tmp_path, feature="001-x")
+    assert "A1 (high, dk-analyze)" in verdict.reason and "stays in force" not in verdict.reason
+
+
+def test_dk_analyze_says_an_external_document_stays_in_force():
+    from dkify.scaffold.init import _find_templates_dir
+    body = (_find_templates_dir() / "commands" / "dk-analyze.md").read_text()
+    head = body[: body.index("## User Input")]
+    assert "stays in force until its tool rewrites it" in head
+    assert "`.dk/specs/<feature>/findings/<tool>.json`" in head

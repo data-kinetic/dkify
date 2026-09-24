@@ -15,7 +15,8 @@
     },
     "source": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "\\S"
     },
     "findings": {
       "type": "array",
@@ -28,7 +29,9 @@
         "properties": {
           "id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Ids are unique within one findings list or document (the reader rejects a repeated id; JSON Schema cannot enforce it). Keep the same id for the same issue across runs."
           },
           "severity": {
             "enum": [
@@ -37,7 +40,8 @@
               "medium",
               "low",
               "info"
-            ]
+            ],
+            "description": "Producers MUST emit lowercase. critical and high block `loop_until: no_high`; nothing approves."
           },
           "title": {
             "type": "string"
@@ -61,7 +65,8 @@
           },
           "source": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "\\S"
           }
         },
         "additionalProperties": true
