@@ -73,7 +73,7 @@ def test_projection_keeps_outcomes_lineage_dry_run_and_unknown_metrics():
         jsonschema.validate(envelope(projected), sync_schema())
         if outcome == "done_with_findings":
             expected = "done"
-        elif outcome == "discarded":  # #256: an operator verdict, projected like the above
+        elif outcome in ("discarded", "dependency_unmet"):  # #256, #252: nothing landed
             expected = "cancelled"
         else:
             expected = outcome

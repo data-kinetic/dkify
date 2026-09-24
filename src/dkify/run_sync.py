@@ -183,7 +183,9 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
     # #256 (backport of #331): `discarded` is a local operator verdict on retained work,
     # newer than the frozen wire enum. "cancelled" is the wire value that already means
     # "stopped on purpose, nothing landed".
-    if result.get("outcome") == "discarded":
+    # #252 (backport of #336): `dependency_unmet` (a `--keep-going` batch did not launch
+    # the task) is the same shape on the wire: nothing ran, nothing landed.
+    if result.get("outcome") in ("discarded", "dependency_unmet"):
         result["outcome"] = "cancelled"
     result.update(schema=_WIRE[version]["run"], dry_run=data.get("dry_run", False),
                   revision=data.get("revision", 1), attempt=data.get("attempt", 1),
