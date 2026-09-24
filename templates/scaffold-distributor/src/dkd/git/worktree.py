@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -18,6 +19,34 @@ def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         args, cwd=cwd, capture_output=True, text=True, check=False,
         env=project_env(),  # project-side git: hooks (post-checkout, …) are project code
     )
+
+
+#: Serializes every command that changes git's worktree admin (`.git/worktrees/`) or lists
+#: it, across the threads of a `--parallel` wave. git builds a new worktree's admin dir in
+#: steps (mkdir, then `gitdir`, `commondir`, `HEAD`, …), and any command that enumerates
+#: worktrees reads every sibling's files: another `worktree add` (the branch must not be
+#: checked out elsewhere), `worktree move`/`remove`, a `checkout` or `rebase` of a branch.
+#: One that lands on a half-built sibling dies with
+#: `fatal: failed to read .git/worktrees/<id>/commondir: Success` (an empty read).
+#: `_run_wave_parallel` creates every task's worktree at once, one per thread, so the
+#: wave itself raced; the engine's swarm prepares its worktrees serially for this reason.
+#: Re-entrant, so a holder may call another helper that takes it.
+_ADMIN_LOCK = threading.RLock()
+
+
+def _failure(what: str, proc: subprocess.CompletedProcess[str]) -> str:
+    """`what`, git's exit code and its decisive line, then its whole stdout and stderr.
+
+    `git worktree add` prints "Preparing worktree (new branch …)" to stderr BEFORE the
+    fatal line that says what went wrong, and a one-line summary of the error (pytest's
+    short summary, a log line) showed only that. So the first line carries git's last
+    `fatal:`/`error:` line, and nothing git said is dropped below it.
+    """
+    lines = [ln.strip() for ln in f"{proc.stdout}\n{proc.stderr}".splitlines() if ln.strip()]
+    decisive = next((ln for ln in reversed(lines) if ln.startswith(("fatal:", "error:"))),
+                    lines[-1] if lines else "")
+    head = f"{what} (exit {proc.returncode})" + (f": {decisive}" if decisive else "")
+    return head + ("\n" + "\n".join(lines) if len(lines) > 1 else "")
 
 
 @dataclass(frozen=True)
@@ -37,12 +66,13 @@ def create_worktree(
         raise RuntimeError(f"worktree path already exists: {base}")
     parent = parent_branch or _current_branch(repo_root)
     branch = f"dkd/wt/{run_id}"
-    proc = _run(
-        ["git", "worktree", "add", "-b", branch, str(base), parent],
-        cwd=repo_root,
-    )
+    with _ADMIN_LOCK:
+        proc = _run(
+            ["git", "worktree", "add", "-b", branch, str(base), parent],
+            cwd=repo_root,
+        )
     if proc.returncode != 0:
-        raise RuntimeError(f"git worktree add failed: {proc.stderr.strip()}")
+        raise RuntimeError(_failure("git worktree add failed", proc))
     return Worktree(path=base, branch=branch, parent_branch=parent)
 
 
@@ -50,12 +80,13 @@ def remove_worktree(repo_root: Path, wt: Worktree, *, force: bool = False) -> No
     args = ["git", "worktree", "remove", str(wt.path)]
     if force:
         args.insert(3, "--force")
-    proc = _run(args, cwd=repo_root)
-    if proc.returncode != 0 and force:
-        # last-ditch: drop the directory and prune.
-        if wt.path.exists():
-            shutil.rmtree(wt.path, ignore_errors=True)
-        _run(["git", "worktree", "prune"], cwd=repo_root)
+    with _ADMIN_LOCK:
+        proc = _run(args, cwd=repo_root)
+        if proc.returncode != 0 and force:
+            # last-ditch: drop the directory and prune.
+            if wt.path.exists():
+                shutil.rmtree(wt.path, ignore_errors=True)
+            _run(["git", "worktree", "prune"], cwd=repo_root)
 
 
 def merge_back(
@@ -71,23 +102,25 @@ def merge_back(
     same tip, so without the rebase all but the first needed a merge. A rebase conflict
     is aborted — the branch is left exactly as it was — and raised with git's output.
     """
-    _run(["git", "checkout", wt.parent_branch], cwd=repo_root)
-    tip = _run(["git", "rev-parse", wt.parent_branch], cwd=repo_root).stdout.strip()
-    if allow_ff_only and tip:
-        rebase = _run(["git", "rebase", tip], cwd=wt.path)
-        if rebase.returncode != 0:
-            _run(["git", "rebase", "--abort"], cwd=wt.path)
+    with _ADMIN_LOCK:  # checkout and rebase list the worktrees (see _ADMIN_LOCK)
+        _run(["git", "checkout", wt.parent_branch], cwd=repo_root)
+        tip = _run(["git", "rev-parse", wt.parent_branch], cwd=repo_root).stdout.strip()
+        if allow_ff_only and tip:
+            rebase = _run(["git", "rebase", tip], cwd=wt.path)
+            if rebase.returncode != 0:
+                _run(["git", "rebase", "--abort"], cwd=wt.path)
+                raise RuntimeError(
+                    f"merge_back: rebasing {wt.branch} onto {wt.parent_branch} conflicted "
+                    f"(aborted, branch unchanged):\n{rebase.stdout.strip()}\n"
+                    f"{rebase.stderr.strip()}")
+        args = ["git", "merge"]
+        if allow_ff_only:
+            args.append("--ff-only")
+        args.append(wt.branch)
+        proc = _run(args, cwd=repo_root)
+        if proc.returncode != 0:
             raise RuntimeError(
-                f"merge_back: rebasing {wt.branch} onto {wt.parent_branch} conflicted "
-                f"(aborted, branch unchanged):\n{rebase.stdout.strip()}\n{rebase.stderr.strip()}")
-    args = ["git", "merge"]
-    if allow_ff_only:
-        args.append("--ff-only")
-    args.append(wt.branch)
-    proc = _run(args, cwd=repo_root)
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"merge_back failed:\n{proc.stdout.strip()}\n{proc.stderr.strip()}")
+                f"merge_back failed:\n{proc.stdout.strip()}\n{proc.stderr.strip()}")
     return _run(["git", "rev-parse", wt.branch], cwd=repo_root).stdout.strip()
 
 
@@ -132,7 +165,7 @@ def commit_attempt(repo_root: Path, wt: Worktree, run_id: str) -> str | None:
     name, email = (m.group("name"), m.group("email")) if m else (identity, "")
     add = _run(["git", "add", "-A", "--", "."], cwd=wt.path)
     if add.returncode != 0:
-        raise RuntimeError(f"git add failed while preserving {run_id}: {add.stderr.strip()}")
+        raise RuntimeError(_failure(f"git add failed while preserving {run_id}", add))
     # Then unstage pipeline-owned paths. Not `:(exclude)` pathspecs on the add: naming an
     # ignored path there (`.dk/runs` usually is) makes the whole `git add` fail.
     owned = [p.rstrip("/") for p in _pipeline_paths()]
@@ -146,7 +179,7 @@ def commit_attempt(repo_root: Path, wt: Worktree, run_id: str) -> str | None:
     proc = _run(["git", "-c", f"user.name={name}", "-c", f"user.email={email}",
                  "commit", "--no-verify", f"--author={identity}", "-m", message], cwd=wt.path)
     if proc.returncode != 0:
-        raise RuntimeError(f"git commit failed while preserving {run_id}: {proc.stderr.strip()}")
+        raise RuntimeError(_failure(f"git commit failed while preserving {run_id}", proc))
     return _run(["git", "rev-parse", "HEAD"], cwd=wt.path).stdout.strip() or None
 
 
@@ -171,12 +204,13 @@ def preserve_rejected(repo_root: Path, wt: Worktree, run_id: str) -> Path:
         sys.stderr.write(f"dkd: {exc}; the work is left uncommitted in {wt.path}\n")
     target = repo_root / ".dk" / "telemetry" / "runs" / run_id / "rejected"
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        _run(["git", "worktree", "remove", "--force", str(target)], cwd=repo_root)
+    with _ADMIN_LOCK:
         if target.exists():
-            shutil.rmtree(target)
-        _run(["git", "worktree", "prune"], cwd=repo_root)
-    proc = _run(["git", "worktree", "move", str(wt.path), str(target)], cwd=repo_root)
+            _run(["git", "worktree", "remove", "--force", str(target)], cwd=repo_root)
+            if target.exists():
+                shutil.rmtree(target)
+            _run(["git", "worktree", "prune"], cwd=repo_root)
+        proc = _run(["git", "worktree", "move", str(wt.path), str(target)], cwd=repo_root)
     if proc.returncode != 0:
         return wt.path
     return target
@@ -185,7 +219,7 @@ def preserve_rejected(repo_root: Path, wt: Worktree, run_id: str) -> Path:
 def _current_branch(repo_root: Path) -> str:
     proc = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_root)
     if proc.returncode != 0:
-        raise RuntimeError("could not determine current branch")
+        raise RuntimeError(_failure("could not determine current branch", proc))
     return proc.stdout.strip()
 
 
