@@ -70,7 +70,9 @@ def _merge_settings_json(existing: dict, new: dict) -> tuple[dict, int]:
     The conservatism it replaces was the right instinct aimed one level too high: what must
     not be clobbered is a hook a human added, not the entry it happens to live in. So a
     command already present is left exactly as it is, nothing is removed or reordered, and
-    only commands dkify ships and the file lacks are appended.
+    only commands dkify ships and the file lacks are appended. The one removal: a command
+    dkify ships that appears more than once under an event keeps its first copy (earlier
+    upgrades wired `session-name.sh` twice). The count covers additions and removals.
     """
     result = copy.deepcopy(existing) if existing else {}
     hooks_old = result.setdefault("hooks", {})
@@ -78,6 +80,27 @@ def _merge_settings_json(existing: dict, new: dict) -> tuple[dict, int]:
     added = 0
     for category, entries_new in hooks_new.items():
         entries_old = hooks_old.setdefault(category, [])
+        # Upgrades before #298 appended a shipped command to a second same-matcher group, so
+        # existing projects run it twice. Drop repeat copies of commands dkify ships (first
+        # wins); a hook the user added, duplicated or not, is theirs and stays.
+        shipped = {
+            h.get("command")
+            for e in entries_new if isinstance(e, dict)
+            for h in e.get("hooks", []) if isinstance(h, dict)
+        }
+        seen: set = set()
+        for e in entries_old:
+            if not (isinstance(e, dict) and isinstance(e.get("hooks"), list)):
+                continue
+            kept = []
+            for h in e["hooks"]:
+                command = h.get("command") if isinstance(h, dict) else None
+                if command in shipped and command in seen:
+                    added += 1
+                    continue
+                seen.add(command)
+                kept.append(h)
+            e["hooks"] = kept
         by_matcher = {e.get("matcher"): e for e in entries_old if isinstance(e, dict)}
         # Present anywhere under this event, not just in the entry `by_matcher` picked: two
         # `.*` SessionStart groups (dkify's and the distributor brief) kept only the last,

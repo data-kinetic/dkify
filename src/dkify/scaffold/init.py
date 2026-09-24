@@ -269,6 +269,8 @@ GITIGNORE_ENTRIES: list[str] = [
     # rewriting it then makes the tree dirty on that machine, so it ping-pongs forever.
     # Observed in dkify's own repo, holding /home/nick/... paths on a macOS checkout.
     ".goose/slash-commands.yaml",
+    # Claude Code's `/loop` lock. Untracked, it fails dkd's clean-tree check before a walk.
+    ".claude/scheduled_tasks.lock",
     "\n# DK - credentials. `.env.*` covers the backup shapes (.env.local.bak-<date>);",
     "# it does not match .envrc, which is commonly committed.",
     ".env",
