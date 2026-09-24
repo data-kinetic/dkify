@@ -278,7 +278,10 @@ def test_check_mode_removes_nothing(tmp_path, monkeypatch):
     runner.invoke(app, ["profile", "set", "minimal"])
 
     result = runner.invoke(app, ["upgrade", "--check"])
-    assert result.exit_code == 0, result.output
+    # A profile switch is pending work (the context files' command list changes and 39
+    # commands leave), so --check reports drift. It used to exit 0 only because pending
+    # additions never counted (#285). What it must never do is apply any of it.
+    assert result.exit_code == 1, result.output
     assert integration.command_path(root, "dk-swarm").is_file()
     assert (root / ".dk" / "commands" / "dk-swarm.md").is_file()
 

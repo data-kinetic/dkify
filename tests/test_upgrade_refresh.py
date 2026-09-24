@@ -494,3 +494,27 @@ def test_upgrade_preserves_commands_when_pack_template_unavailable(tmp_path, tem
     for rel, content in before.items():
         assert (tmp_path / rel).read_bytes() == content
         assert mf.load(tmp_path).entries[rel].owner == "pack:cf"
+
+
+# Backported from #298 (the --check half only; the settings-merge half needs #194).
+def test_check_exits_nonzero_when_settings_json_needs_a_merge(project):
+    """MERGED used to land in `added` but not in DRIFT, so --check printed
+    `+ .claude/settings.json` then 'Up to date.' and exited 0."""
+    settings = project / ".claude" / "settings.json"
+    data = json.loads(settings.read_text())
+    data["hooks"]["PreToolUse"] = []
+    settings.write_text(json.dumps(data, indent=2) + "\n")
+
+    result = runner.invoke(app, ["upgrade", "--check", "--verbose"])
+    assert result.exit_code != 0, result.output
+    assert ".claude/settings.json" in result.output
+
+
+@pytest.mark.parametrize("ai", ["claude", "goose", "codex", "cursor", "gemini", "opencode", "qwen"])
+def test_a_fresh_init_is_up_to_date(tmp_path, templates, monkeypatch, ai):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "demo", "--ai", ai, "--no-git"])
+    assert result.exit_code == 0, result.output
+    result = runner.invoke(app, ["upgrade", "--check", "--verbose"])
+    assert result.exit_code == 0, result.output
+    assert "Up to date" in result.output
