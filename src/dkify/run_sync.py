@@ -17,7 +17,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 import rfc8785
 
 from dkify.commands import canonical_name, legacy_name
-from dkify.ledger.schema import Run, RunKind
+from dkify.ledger.schema import Run, RunKind, wire_outcome
 
 SCHEMA = "dk.run.sync.v1"
 RECEIPT_SCHEMA = "dk.run.receipt.v1"
@@ -178,22 +178,11 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
     # spelling, so it needs no translation — which is the whole point of v2.
     if "command" in result:
         result["command"] = legacy_name(result["command"]) if version == 1 else canonical_name(result["command"])
-    if result.get("outcome") == "done_with_findings":
-        result["outcome"] = "done"
-    # Minor 8 (DK-OS PR 3, silent failures): config_error/auth_error are new LOCAL
-    # outcomes (dkify.ledger.schema.Outcome) added after the wire contract froze. They
-    # are NOT added to WIRE_OUTCOMES — instead, like done_with_findings above, they are
-    # projected onto a wire value that already exists: "failed" is exactly what these
-    # were before Minor 8 introduced the finer-grained local distinction.
-    if result.get("outcome") in ("config_error", "auth_error"):
-        result["outcome"] = "failed"
-    # #256: `discarded` is a local operator verdict on retained work, also newer than the
-    # frozen enum. "cancelled" is the wire value that already means "stopped on purpose,
-    # nothing landed".
-    # #252: `dependency_unmet` (a `--keep-going` batch did not launch the task) is the
-    # same shape on the wire: nothing ran, nothing landed.
-    if result.get("outcome") in ("discarded", "dependency_unmet"):
-        result["outcome"] = "cancelled"
+    # Newer LOCAL outcomes are projected onto the frozen wire enum rather than added to
+    # it (done_with_findings, config_error/auth_error, discarded, dependency_unmet): the
+    # one mapping lives in `dkify.ledger.schema.wire_outcome`, shared with telemetry.
+    if "outcome" in result:
+        result["outcome"] = wire_outcome(result["outcome"])
     result.update(schema=_WIRE[version]["run"], dry_run=data.get("dry_run", False),
                   revision=data.get("revision", 1), attempt=data.get("attempt", 1),
                   files_touched_count=len(data.get("files_touched") or []))

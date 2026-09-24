@@ -184,3 +184,22 @@ def make_run_id(command: str, agent: str = "", *, when: datetime | None = None) 
     agent_hash = hashlib.sha256(agent.encode()).hexdigest()[:6] if agent else "000000"
     safe = command.replace("/", "-").replace(" ", "-")
     return f"{stamp}-{safe}-{agent_hash}{uuid4().hex[:6]}"
+
+
+#: Local outcomes that exist only in this ledger, and the frozen `dk.run.v1` wire value
+#: each is projected onto. The Carbon-certified wire enum (`run_sync.WIRE_OUTCOMES`) never
+#: grows; a newer local verdict is sent as the wire value that already means the same
+#: thing. EVERY export path — fleet sync and telemetry alike — projects through
+#: `wire_outcome`, so neither can send a value a certified sink would reject.
+_LOCAL_TO_WIRE = {
+    "done_with_findings": "done",
+    "config_error": "failed",      # Minor 8: finer-grained local cause of a failure
+    "auth_error": "failed",
+    "discarded": "cancelled",      # #256: stopped on purpose, nothing landed
+    "dependency_unmet": "cancelled",  # #252: not launched, nothing landed
+}
+
+
+def wire_outcome(outcome: str | None) -> str | None:
+    """`outcome` as the frozen v1 wire enum spells it (unchanged if already a wire value)."""
+    return _LOCAL_TO_WIRE.get(outcome, outcome) if outcome is not None else None
