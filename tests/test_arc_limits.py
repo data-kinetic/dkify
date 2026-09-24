@@ -1,6 +1,7 @@
 """ARC admission, process isolation and bounded resource controls. [NOLOG]"""
 
 import json
+import marshal
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import subprocess
@@ -15,6 +16,11 @@ from tests.test_execution_worker import execution_project as execution_project
 from dkify.execution import server
 from dkify.execution.resources import Limits, child_environment
 from tests.conftest import requires_delegated_execution
+
+#: The per-file ceiling these launcher tests run under. Small enough that a
+#: real `.pyc` exceeds it, which is the whole point: a bigger number would
+#: let the truncation bug pass unnoticed.
+_FILE_LIMIT = 4096
 
 
 def test_atomic_admission_refuses_without_creating_job(
@@ -193,18 +199,22 @@ def test_invalid_limits_fail_closed():
 
 def test_file_limit_is_kernel_enforced_in_child(tmp_path):
     target = tmp_path / "oversized"
+    # Patches `os.execve` — the call the launcher makes to hand off to the
+    # worker with a bytecode-free environment. Standing in for it with a real
+    # oversized write is what exercises the *kernel* limit rather than a
+    # reimplementation of it.
     code = f"""import os,runpy,sys
-sys.argv = ['dkify.execution.limited', '4096', 'unused']
+sys.argv = ['dkify.execution.limited', '{_FILE_LIMIT}', 'unused']
 def write_large_file(*args):
     with open({str(target)!r}, 'wb') as stream:
         stream.write(b'x' * 8192)
-os.execv = write_large_file
+os.execve = write_large_file
 runpy.run_module('dkify.execution.limited', run_name='__main__')
 """
     # A real write in the launcher process exercises the actual kernel limit.
     result = subprocess.run([sys.executable, "-P", "-c", code], capture_output=True)
     assert result.returncode != 0
-    assert target.stat().st_size == 4096
+    assert target.stat().st_size == _FILE_LIMIT
 
 
 def test_storage_watchdog_stops_aggregate_growth(
@@ -321,10 +331,60 @@ def test_serve_sigterm_closes_cleanly(tmp_path):
             process.wait(timeout=5)
 
 
+def test_limited_launcher_leaves_no_truncated_bytecode(tmp_path):
+    """The file limit must not reach the interpreter's bytecode cache.
+
+    `RLIMIT_FSIZE` is inherited, and so is CPython's habit of caching bytecode.
+    A worker started under the limit imports dkify, typer, rich and their
+    dependencies, and every `.pyc` written for them is truncated at the limit —
+    into the *shared* site-packages, not a private cache. The write succeeds
+    silently. The next process to import one dies with
+    `EOFError: marshal data too short`, and the corruption outlives the run: it
+    is on disk until somebody deletes `__pycache__`.
+
+    Before the fix, this exact invocation truncated 84 files, every one of them
+    exactly `limit` bytes, while the launcher itself exited 0. That is the worst
+    shape a defect can have — the thing that causes the damage passes, and the
+    failures land on unrelated tests later in the session and in every session
+    afterwards.
+
+    `PYTHONPYCACHEPREFIX` redirects caching into `tmp_path`, so this test can
+    assert on what the worker writes without touching (or depending on) the real
+    venv. The assertion is *no corrupt bytecode*, not *no bytecode*: the
+    launcher process writes legitimate, complete `.pyc` for its own imports
+    before it ever sets the limit, and suppressing those is not the fix.
+    """
+    cache = tmp_path / "pycache"
+    env = child_environment(tmp_path, {})
+    env["PYTHONPYCACHEPREFIX"] = str(cache)
+
+    result = subprocess.run(
+        [sys.executable, "-P", "-m", "dkify.execution.limited", str(_FILE_LIMIT), "--help"],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+    truncated = []
+    for path in cache.rglob("*.pyc"):
+        blob = path.read_bytes()
+        try:
+            marshal.loads(blob[16:])
+        except Exception:
+            truncated.append((path.name, len(blob)))
+
+    assert not truncated, (
+        f"the worker wrote {len(truncated)} unreadable .pyc under RLIMIT_FSIZE="
+        f"{_FILE_LIMIT}; first few: {sorted(truncated)[:5]}"
+    )
+
+
 def test_limited_launcher_resolves_installed_harness_despite_cwd_shadow(tmp_path):
     (tmp_path / "dkify.py").write_text('raise RuntimeError("checkout shadow imported")')
     result = subprocess.run(
-        [sys.executable, "-P", "-m", "dkify.execution.limited", "4096", "--help"],
+        [sys.executable, "-P", "-m", "dkify.execution.limited", str(_FILE_LIMIT), "--help"],
         env=child_environment(tmp_path, {}),
         cwd=tmp_path,
         capture_output=True,
