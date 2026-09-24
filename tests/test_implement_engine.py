@@ -821,6 +821,27 @@ def test_missing_declared_output_is_rejected(project):
     assert not (project_dir / "src/other.txt").exists()
 
 
+def test_a_declared_dotfile_that_is_not_touched_is_rejected(project):
+    """F1 end to end. `.gitignore` used to be no path at all (`strip(".")` ate its only
+    dot), so a task declaring it could skip it and still land. It is a declared output
+    now, and the implement check holds the task to it."""
+    project_dir = Path(project)
+    d = project_dir / ".dk" / "specs" / "004-dot"
+    d.mkdir(parents=True)
+    (d / "tasks.md").write_text("- [ ] T001 Ignore build output — `.gitignore`\n")
+    (d / "spec.md").write_text("# Dot\n## Clarifications\nIgnore build output.\n")
+    (d / "plan.md").write_text("Add a .gitignore.\n")
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project_dir, "004-dot", adopted=True)
+    _gates(project_dir, "true")
+    _rid, outcomes = implement_feature(
+        project_dir, agent="claude", feature="004-dot", only=["T001"],
+        invoke=FakeAgent(writes={"src/other.txt": "not the declared output\n"}),
+    )
+    assert outcomes[0].status == "rejected"
+    assert "declared output(s) not touched: .gitignore" in outcomes[0].detail
+
+
 # ---------- G4: agent context carries sibling state ----------
 
 
@@ -2319,3 +2340,93 @@ def test_gates_receive_the_task_context(project, tmp_path_factory):
     assert seen["DK_FEATURE"] == "001-x"
     assert seen["DK_PRE_SHA"] == pre_sha
     assert seen["DK_RUN_ID"] == outcomes[0].run_id
+
+
+# ---------- PR5 final wave: status glyphs on the tick path, and rows behind held rows ----------
+
+def _write_tasks(project, text: str) -> Path:
+    path = project / ".dk" / "specs" / "001-x" / "tasks.md"
+    path.write_text(text)
+    return path
+
+
+def test_an_in_progress_row_can_be_ticked(project):
+    """I1. `pending_tasks` dispatches an unticked `⏳` row, so the tick path must be able
+    to tick it — `_TASK_LINE` allowed nothing between `]` and the id, `mark_done` returned
+    False, and the next walk dispatched the same task again."""
+    path = _write_tasks(project, "- [ ] ⏳ T001 First — `src/a.txt`\n- [ ] T002 Second — `src/b.txt`\n")
+    assert [t for t, _ in pending_tasks(project, "001-x")] == ["T001", "T002"]
+
+    assert mark_done(project, "001-x", "T001")
+
+    assert path.read_text() == "- [x] ⏳ T001 First — `src/a.txt`\n- [ ] T002 Second — `src/b.txt`\n"
+    assert [t for t, _ in pending_tasks(project, "001-x")] == ["T002"]
+
+
+def test_a_glyph_with_a_variation_selector_is_ticked_byte_safely(project):
+    path = _write_tasks(project, "-  [ ]  ⏸️  T001 (deferred — hw) Held   \n")
+    assert mark_done(project, "001-x", "T001"), "an explicit tick of a held row still lands"
+    assert path.read_text() == "-  [x]  ⏸️  T001 (deferred — hw) Held   \n"
+    assert mark_pending(project, "001-x", "T001")
+    assert path.read_text() == "-  [ ]  ⏸️  T001 (deferred — hw) Held   \n"
+
+
+def test_the_swarm_tick_path_ticks_an_in_progress_row(project):
+    from dkify.pipeline.swarm import _tick_merged
+
+    path = _write_tasks(project, "- [ ] ⏳ T001 First — `src/a.txt`\n")
+    subprocess.run(["git", "commit", "-qam", "glyph"], cwd=project, capture_output=True)
+    before = gitops.head_sha(project)
+
+    _tick_merged(project, "001-x", "T001")
+
+    assert path.read_text().startswith("- [x] ⏳ T001")
+    assert gitops.head_sha(project) != before
+
+
+def test_rows_that_need_a_held_row_are_not_pending_transitively(project):
+    """I2. A held row never runs, so what needs it — directly or through another unticked
+    row — waits with it; sequential implement dispatched them anyway."""
+    _write_tasks(project, (
+        "- [ ] ⏸ T005 (deferred — hw) Held — `src/e.txt`\n"
+        "- [ ] T006 Free — `src/f.txt`\n"
+        "- [x] T007 Done — `src/g.txt`\n"
+        "- [ ] T008 [needs:T005] Behind — `src/h.txt`\n"
+        "- [ ] T009 [needs:T008] Further behind — `src/i.txt`\n"
+        "- [ ] T010 [needs:T007] Ticked dep is satisfied — `src/j.txt`\n"
+        "- [ ] T011 Quotes `[needs:T005]` in prose — `src/k.txt`\n"
+    ))
+    assert [t for t, _ in pending_tasks(project, "001-x")] == ["T006", "T010", "T011"]
+
+
+def test_a_ticked_held_row_releases_its_dependents(project):
+    _write_tasks(project, (
+        "- [x] ⏸ T005 Done after all — `src/e.txt`\n"
+        "- [ ] T008 [needs:T005] Behind — `src/h.txt`\n"
+    ))
+    assert [t for t, _ in pending_tasks(project, "001-x")] == ["T008"]
+
+
+@pytest.mark.parametrize("row, message", [
+    ("- [ ] ⏸ T005 (deferred — hw) Held — `src/e.txt`\n", "T005 is deferred (⏸) — un-defer it first"),
+    ("- [ ] ⛔ T005 Blocked — `src/e.txt`\n", "T005 is blocked (⛔) — unblock it first"),
+])
+def test_implement_run_refuses_an_explicit_held_task(project, row, message):
+    """M1. `--task T005` on a held row used to be silently dropped (pending_tasks filters
+    it), so the run said nothing useful. It refuses and says why."""
+    _write_tasks(project, row + "- [ ] T006 Free — `src/f.txt`\n")
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--headless",
+                                 "--feature", "001-x", "--task", "T005"])
+    assert result.exit_code == 2, result.output
+    assert message in " ".join(result.output.split())
+
+
+def test_implement_run_refuses_an_explicit_task_behind_a_held_row(project):
+    _write_tasks(project, (
+        "- [ ] ⏸ T005 (deferred — hw) Held — `src/e.txt`\n"
+        "- [ ] T008 [needs:T005] Behind — `src/h.txt`\n"
+    ))
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--headless",
+                                 "--feature", "001-x", "--task", "T008"])
+    assert result.exit_code == 2, result.output
+    assert "T008 waits on held row(s): T005 ⏸" in " ".join(result.output.split())

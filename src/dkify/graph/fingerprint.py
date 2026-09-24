@@ -89,6 +89,83 @@ def parse_rows(text: str) -> list[TaskRow]:
     return rows
 
 
+#: `[needs:T004,T007]`, searched outside backtick spans — the same first-marker reading
+#: `graph.build.parse_tasks` makes when it draws the declared edges.
+_NEEDS_RE = re.compile(r"\[needs:(?P<ids>[^\]]+)\]")
+_BACKTICK_SPAN_RE = re.compile(r"`[^`\n]*`")
+HELD_GLYPHS = {"deferred": "⏸", "blocked": "⛔"}
+
+
+def row_needs(rest: str) -> list[str]:
+    """The ids a row's `[needs:]` marker declares, outside backtick spans."""
+    match = _NEEDS_RE.search(_BACKTICK_SPAN_RE.sub("", rest))
+    if match is None:
+        return []
+    return [n.strip() for n in match.group("ids").split(",") if n.strip()]
+
+
+def waiting_on_held(rows: list[TaskRow]) -> dict[str, list[str]]:
+    """Unticked, un-held rows whose `[needs:]` reach a held row, transitively.
+
+    Maps each such row to the held ids it waits on, sorted. A ticked dependency is
+    satisfied whatever its glyph; an unknown one is the graph's diagnostic, not a hold.
+    A held row never runs, so anything that needs it — directly or through another
+    unticked row — waits with it (gate-vocabulary.md). Cycle-safe.
+    """
+    by_id = {r.task_id: r for r in rows}
+    memo: dict[str, frozenset[str]] = {}
+
+    def reach(task_id: str, trail: frozenset[str]) -> frozenset[str]:
+        if task_id in memo:
+            return memo[task_id]
+        found: set[str] = set()
+        for dep in row_needs(by_id[task_id].rest):
+            row = by_id.get(dep)
+            if row is None or row.done or dep in trail:
+                continue
+            if row.held:
+                found.add(dep)
+            else:
+                found |= reach(dep, trail | {dep})
+        memo[task_id] = frozenset(found)
+        return memo[task_id]
+
+    out: dict[str, list[str]] = {}
+    for row in rows:
+        if row.done or row.held:
+            continue
+        held = reach(row.task_id, frozenset({row.task_id}))
+        if held:
+            out[row.task_id] = sorted(held)
+    return out
+
+
+def held_label(row: TaskRow) -> str:
+    """`T005 ⏸` — how a held row is named in a message."""
+    return f"{row.task_id} {HELD_GLYPHS.get(row.status or '', '')}".rstrip()
+
+
+def refusal_for(rows: list[TaskRow], task_id: str) -> str | None:
+    """Why an explicitly requested task must not be dispatched, or None if it may be.
+
+    `--task` is an instruction, but a held row is a decision somebody recorded with
+    `/dk-stage`; dispatching it anyway (or silently dropping it) would overrule that
+    without saying so.
+    """
+    by_id = {r.task_id: r for r in rows}
+    row = by_id.get(task_id)
+    if row is None or row.done:
+        return None
+    if row.held:
+        undo = "un-defer it first" if row.status == "deferred" else "unblock it first"
+        return f"{task_id} is {row.status} ({HELD_GLYPHS[row.status]}) — {undo}"
+    waiting = waiting_on_held(rows).get(task_id)
+    if waiting:
+        names = ", ".join(held_label(by_id[h]) for h in waiting)
+        return f"{task_id} waits on held row(s): {names} — resolve those first"
+    return None
+
+
 def _strip_routing_markers(rest: str) -> str:
     parts = _CODE_SPAN_RE.split(rest)  # odd indexes are backtick spans: content, untouched
     return "".join(p if i % 2 else _ROUTING_MARKER_RE.sub("", p) for i, p in enumerate(parts))

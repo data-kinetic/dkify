@@ -444,3 +444,20 @@ def test_doctor_is_quiet_once_every_agent_has_it(tmp_path, monkeypatch):
 
     _project(tmp_path, monkeypatch, ai="claude,cursor")
     assert not [f for f in collect(tmp_path) if f.code == "DK027"]
+
+
+def test_pending_only_excludes_held_rows_and_rows_behind_them(tmp_path, monkeypatch):
+    """M4. `pending_only` means dispatchable, the same answer `pending_tasks` gives."""
+    _project(tmp_path, monkeypatch)
+    _feature(
+        tmp_path, "001-x",
+        tasks=(
+            "- [ ] ⏸ T001 (deferred — sign-off) A — `src/a.ts`\n"
+            "- [ ] T002 [needs:T001] B — `src/b.ts`\n"
+            "- [ ] T003 [needs:T002] C — `src/c.ts`\n"
+            "- [ ] ⛔ T004 D — `src/d.ts`\n"
+            "- [ ] T005 E — `src/e.ts`\n"
+        ),
+    )
+    assert [t["id"] for t in tools.tasks(tmp_path, pending_only=True)["tasks"]] == ["T005"]
+    assert len(tools.tasks(tmp_path)["tasks"]) == 5, "the full list still shows every row"

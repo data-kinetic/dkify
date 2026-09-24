@@ -6,6 +6,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from dkify.config import execution_mode
@@ -103,6 +104,26 @@ def _warn_if_ungated(root: Path) -> None:
         )
 
 
+def _refuse_held_tasks(root: Path, feature: str, task_ids: list[str] | None) -> None:
+    """M1: an explicit `--task` on a held row (or one behind it) refuses, and says why.
+
+    It used to be silently dropped — `pending_tasks` filters held rows — so the run
+    reported nothing pending with no hint that `/dk-stage` had parked the task.
+    """
+    if not task_ids:
+        return
+    from dkify.graph.fingerprint import parse_rows, refusal_for
+    path = root / ".dk" / "specs" / feature / "tasks.md"
+    if not path.is_file():
+        return
+    rows = parse_rows(path.read_text())
+    reasons = [r for r in (refusal_for(rows, t) for t in task_ids) if r]
+    if reasons:
+        for reason in reasons:
+            console.print(f"[red]error:[/red] {escape(reason)}")
+        raise typer.Exit(2)
+
+
 @implement_app.command("run")
 def cmd_implement(
     feature: str = typer.Option(None, "--feature", "-f"),
@@ -126,6 +147,7 @@ def cmd_implement(
     """
     root = _root()
     name = _feature(root, feature)
+    _refuse_held_tasks(root, name, task)
 
     # `run` is the HEADLESS transport: it spawns the configured agent CLI per task. In a
     # project set to interactive that is almost never what was wanted — measured on a real

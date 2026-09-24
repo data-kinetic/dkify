@@ -140,7 +140,8 @@ def tasks(project_root: Path, feature: str | None = None,
     if not path.is_file():
         return {"feature": name, "tasks": [], "warning": "no tasks.md — run /dk-tasks"}
 
-    nodes, edges, diags = parse_tasks(path.read_text(), feature=name)
+    text = path.read_text()
+    nodes, edges, diags = parse_tasks(text, feature=name)
     by_id: dict[str, dict[str, Any]] = {}
     for node in nodes:
         if node.type != "task":
@@ -173,7 +174,11 @@ def tasks(project_root: Path, feature: str | None = None,
 
     rows = list(by_id.values())
     if pending_only:
-        rows = [r for r in rows if not r["done"]]
+        # Pending means dispatchable: a held row never runs, and neither does a row whose
+        # `[needs:]` reaches one — the same answer `implement.pending_tasks` gives.
+        from dkify.graph.fingerprint import parse_rows, waiting_on_held
+        waiting = waiting_on_held(parse_rows(text))
+        rows = [r for r in rows if not r["done"] and not r["held"] and r["id"] not in waiting]
     return {
         "feature": name,
         "tasks": rows,
