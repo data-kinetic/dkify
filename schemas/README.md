@@ -8,6 +8,7 @@ Four shapes leave this repository and are consumed elsewhere:
 | `dk.run.v1.json` | `.dk/runs/<run_id>/run.json` | `dkify auto`, `implement`, `swarm` | the ledger, phase-7 telemetry, carbon's `HarnessRun` |
 | `dk.mesh.v1.json` | the five mesh record types | `dkify mesh …` | the local, git and HTTP backends; carbon's mesh routes |
 | `dk.findings.v1.json` | one analyser's findings document; its items are also dk-analyze's `payload.findings` | dk-analyze, external analysers (Jev/TypeSafe) at `.dk/specs/<feature>/findings/<tool>.json` | `dkify auto`'s `loop_until: no_high` (`src/dkify/pipeline/findings.py`); findings block, never approve |
+| `dk.routing.v1.json` | `.dk/routing.yaml`, the routing policy (also the document DK-OS serves an enrolled checkout) | the project, or DK-OS for an enrolled org (FR-055) | `dkify.routing.project_decision`; DK-OS's contract drift gate |
 
 ## These are generated, not authored
 
