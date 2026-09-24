@@ -6,11 +6,17 @@ source and build instructions. The Docker build verifies that digest before
 building the wheel. Git metadata, credentials, virtual environments and local
 state do not enter the build context.
 
-From a clean checkout, including a linked Git worktree:
+From a clean checkout, including a linked Git worktree.
+
+The stamp runs through uv rather than a bare `python3`: it needs 3.11+ (tomllib), which
+is this project's floor but not what every host ships — a macOS system `python3` is 3.9.
+uv resolves a suitable interpreter, fetching one if the host has none, the same way
+`install.sh` does. 3.12 matches the image built below.
+
 
 ```sh
 runner_sha=$(git rev-parse HEAD)
-python3 scripts/stamp-build.py --sha "$runner_sha"
+uv run --python 3.12 --no-project python scripts/stamp-build.py --sha "$runner_sha"
 docker build -f deploy/dkify/Dockerfile \
   --build-arg DKIFY_SOURCE_SHA="$runner_sha" \
   -t "dkify-runner:$runner_sha" .

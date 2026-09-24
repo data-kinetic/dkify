@@ -2,13 +2,35 @@
 
 from __future__ import annotations
 
-import argparse
-import hashlib
-import json
-import re
-import subprocess
-import tomllib
-from pathlib import Path
+import sys
+
+# Guard BEFORE the tomllib import below, which is what actually fails. tomllib is stdlib
+# only from 3.11 — already this project's `requires-python` — so requiring it here is
+# correct. What was wrong is how it failed: on a host whose `python3` is older (a macOS
+# system python is 3.9) the script died with a bare
+#
+#     ModuleNotFoundError: No module named 'tomllib'
+#
+# from a build tool the Docker README tells you to run as `python3`. Worse, in the
+# chained invocation that README implies, `$?` reports the exit status of the pipeline's
+# last stage, so the failure reads as success and the build proceeds unstamped. See #171.
+if sys.version_info < (3, 11):
+    raise SystemExit(
+        f"stamp-build.py requires Python 3.11 or newer; found "
+        f"{sys.version.split()[0]} at {sys.executable}.\n"
+        "Run it through uv, which resolves a suitable interpreter without depending on "
+        "the system one:\n"
+        '  uv run --python 3.12 --no-project python scripts/stamp-build.py '
+        '--sha "$(git rev-parse HEAD)"'
+    )
+
+import argparse  # noqa: E402 — the version guard above must run first
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import re  # noqa: E402
+import subprocess  # noqa: E402
+import tomllib  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MARKER = Path("src/dkify/_build.json")
