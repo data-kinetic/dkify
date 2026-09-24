@@ -2861,3 +2861,330 @@ def test_discarding_an_old_runs_work_does_not_reopen_a_task_that_moved_on(projec
     assert latest_task_outcomes(project, "001-x")["T001"] == "done"
     assert "T001" in landed_task_ids(project, "001-x")
     assert "newer" in " ".join(result.output.split())
+
+
+# ---------- #259: a rollback saves the attempt first, so recover can bring it back ----------
+
+
+def _task_row(project, parent_id: str, task_id: str = "T001") -> dict:
+    return Ledger(project).load(
+        next(r["run_id"] for r in Ledger(project).children(parent_id)
+             if r.get("task_id") == task_id)) or {}
+
+
+def _git_out(project, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=project, capture_output=True, text=True,
+                          check=True).stdout
+
+
+def _gate_failed_with_work(project) -> tuple[str, dict]:
+    """T001 writes real work (a new file, untracked until saved), then its gate fails."""
+    _gates_committed(project, "false")
+    parent_id, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({"src/a.txt": "work the gate did not like\n"}))
+    assert outcomes[0].status == "gate_failed", outcomes[0].detail
+    return parent_id, _task_row(project, parent_id)
+
+
+def test_a_gate_failure_saves_the_attempt_before_rolling_it_back(project):
+    """#259. The gate failed for an environment reason, the scoped rollback deleted the
+    implementation, and `recover` had nothing to adopt. The attempt is now committed to a
+    ref first, and the ledger record says where."""
+    parent_id, record = _gate_failed_with_work(project)
+    recovery = record["result"]["recovery"]
+    sha, ref = recovery["commit"], recovery["ref"]
+    assert ref == f"refs/dkify/attempts/{record['run_id']}/T001"
+    assert _git_out(project, "rev-parse", ref).strip() == sha
+    assert _git_out(project, "show", f"{sha}:src/a.txt") == "work the gate did not like\n"
+    # Pipeline state is not part of the attempt, and the branch/worktree are still named.
+    files = _git_out(project, "show", "--name-only", "--format=", sha).split()
+    assert files == ["src/a.txt"]
+    assert recovery["branch"] and recovery["worktree"] == record["worktree"]
+    # The main-tree guarantee is unchanged, and so is the rolled-back worktree.
+    assert not (project / "src/a.txt").exists()
+    assert not (Path(record["worktree"]) / "src/a.txt").exists()
+    assert "- [ ] T001" in (project / ".dk/specs/001-x/tasks.md").read_text()
+
+
+def test_the_saved_attempt_is_authored_by_the_pipeline_not_the_local_user(project):
+    """#260 territory: the engine's own commits carry the pipeline identity."""
+    _parent_id, record = _gate_failed_with_work(project)
+    sha = record["result"]["recovery"]["commit"]
+    who = _git_out(project, "show", "-s", "--format=%an <%ae>|%cn <%ce>|%B", sha)
+    author, committer, body = who.split("|", 2)
+    assert author == "Dkify by Data Kinetic <dkify@datakinetic.com>"
+    assert committer == author
+    assert f"Run-Id: {record['run_id']}" in body
+    assert "Buy the ticket. Take the ride." in body
+
+
+def test_recover_lists_and_adopts_a_gate_failed_attempt(project):
+    """End to end: the gate fails, the work is saved, recover adopts it, the file is back."""
+    parent_id, record = _gate_failed_with_work(project)
+    sha = record["result"]["recovery"]["commit"]
+    listing = runner.invoke(app, ["implement", "recover", parent_id])
+    assert listing.exit_code == 0, listing.output
+    text = " ".join(listing.output.split())
+    assert "T001" in text and "gate_failed" in text and sha[:8] in text
+
+    adopt = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T001"])
+    assert adopt.exit_code == 0, adopt.output
+    assert (project / "src/a.txt").read_text() == "work the gate did not like\n"
+    assert sha[:8] in adopt.output
+
+
+def test_an_agent_failure_saves_its_attempt_too(project):
+    """Every outcome that rolls back saves first, not only gate_failed."""
+    _gates_committed(project, "true")
+    parent_id, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({"src/a.txt": "half\n"}, outcome="model_error"))
+    assert outcomes[0].status == "failed"
+    record = _task_row(project, parent_id)
+    sha = record["result"]["recovery"]["commit"]
+    assert _git_out(project, "show", f"{sha}:src/a.txt") == "half\n"
+    assert not (project / "src/a.txt").exists()
+
+
+def test_an_attempt_that_changed_nothing_is_not_committed(project):
+    """No empty commit, no ref; the record says there was nothing to save."""
+    _gates_committed(project, "true")
+    parent_id, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({}, outcome="model_error"))
+    assert outcomes[0].status == "failed"
+    record = _task_row(project, parent_id)
+    recovery = record["result"]["recovery"]
+    assert recovery["commit"] is None and recovery.get("ref") is None
+    assert "nothing to save" in recovery["note"]
+    assert not _git_out(project, "for-each-ref", "refs/dkify/attempts/").strip()
+
+
+def test_a_save_that_fails_leaves_the_work_in_place(project, monkeypatch):
+    """Saving comes first because the rollback destroys the only copy. When the save
+    fails, the rollback does not run: the work stays in the retained tree."""
+    def boom(*_a, **_kw):
+        raise gitops.GitError("disk full")
+    monkeypatch.setattr(gitops, "save_attempt", boom)
+    parent_id, record = _gate_failed_with_work(project)
+    assert "ATTEMPT NOT SAVED" in record["error"]
+    assert "disk full" in record["result"]["recovery"]["error"]
+    assert (Path(record["worktree"]) / "src/a.txt").exists()
+    assert not (project / "src/a.txt").exists()
+
+
+def test_discard_removes_the_saved_attempt_and_a_retry_is_safe(project):
+    parent_id, record = _gate_failed_with_work(project)
+    ref = record["result"]["recovery"]["ref"]
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert result.exit_code == 0, result.output
+    assert subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=project,
+                          capture_output=True).returncode != 0
+    assert not Path(record["worktree"]).exists()
+    assert len(_discarded_rows(project)) == 1
+
+    retry = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert retry.exit_code == 0, retry.output
+    assert "already discarded" in " ".join(retry.output.split())
+    assert len(_discarded_rows(project)) == 1
+
+
+def test_interactive_gate_failure_saves_to_a_ref_before_the_scoped_rollback(project):
+    """The in-place path (no worktree): the main tree is rolled back as before, and the
+    work is on a ref that `recover <run>` can adopt from."""
+    _gates_committed(project, "false")
+    opened, outcome = _open_and_work(project, "T001", {"src/a.txt": "in place\n"})
+    assert outcome.status == "gate_failed"
+    assert not (project / "src/a.txt").exists()
+    record = Ledger(project).load(opened.run_id) or {}
+    recovery = record["result"]["recovery"]
+    assert _git_out(project, "show", f"{recovery['commit']}:src/a.txt") == "in place\n"
+
+    listing = runner.invoke(app, ["implement", "recover", opened.run_id])
+    assert listing.exit_code == 0, listing.output
+    assert recovery["commit"][:8] in listing.output
+    adopt = runner.invoke(app, ["implement", "recover", opened.run_id, "--adopt-commit", "T001"])
+    assert adopt.exit_code == 0, adopt.output
+    assert (project / "src/a.txt").read_text() == "in place\n"
+
+
+def test_interactive_discard_removes_the_saved_ref(project):
+    _gates_committed(project, "false")
+    opened, _outcome = _open_and_work(project, "T001", {"src/a.txt": "in place\n"})
+    ref = (Ledger(project).load(opened.run_id) or {})["result"]["recovery"]["ref"]
+    result = runner.invoke(app, ["implement", "recover", opened.run_id, "--discard", "T001"])
+    assert result.exit_code == 0, result.output
+    assert subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=project,
+                          capture_output=True).returncode != 0
+    assert len(_discarded_rows(project)) == 1
+    retry = runner.invoke(app, ["implement", "recover", opened.run_id, "--discard", "T001"])
+    assert retry.exit_code == 0, retry.output
+    assert len(_discarded_rows(project)) == 1
+
+
+def test_a_swarm_worker_that_fails_gates_can_be_adopted_by_its_run_id(project):
+    """The swarm runs the same engine, so its gate-failed worker's attempt is saved too,
+    and `recover <worker run id>` adopts it."""
+    outcomes = _swarm_run(project, "false", writes={"src/a.txt": "hello\n"})
+    worker = outcomes[0].workers[0]
+    assert "gate_failed" in worker.detail
+    assert not (project / "src/a.txt").exists()
+    adopt = runner.invoke(app, ["implement", "recover", worker.run_id, "--adopt-commit", "T001"])
+    assert adopt.exit_code == 0, adopt.output
+    assert (project / "src/a.txt").read_text() == "hello\n"
+
+
+# ---------- #259 fix round 1: the save follows D022, and discarded work is not offered ----------
+
+
+def _rollback_config(project, **block) -> None:
+    from dkify.config import read_config, write_config
+    cfg = read_config(project)
+    cfg["rollback"] = block
+    write_config(project, cfg)
+    subprocess.run(["git", "add", "-A"], cwd=project, check=True)
+    subprocess.run(["git", "commit", "-qm", "rollback config"], cwd=project, check=True)
+
+
+def test_save_attempt_takes_more_paths_than_fit_on_a_command_line(project):
+    """25,000 paths on argv raised `OSError: Argument list too long`. They go on stdin."""
+    base = gitops.head_sha(project)
+    many = project / "many"
+    many.mkdir()
+    stem = "p" * 90
+    paths = []
+    for i in range(25_000):
+        (many / f"{stem}{i:05d}").write_text("x")
+        paths.append(f"many/{stem}{i:05d}")
+    sha = gitops.save_attempt(project, base, "refs/dkify/attempts/test/T001", "save\n",
+                              identity=("Dkify by Data Kinetic", "dkify@datakinetic.com"),
+                              paths=paths)
+    assert sha
+    listed = _git_out(project, "ls-tree", "-r", "--name-only", sha, "many/").split()
+    assert len(listed) == 25_000
+
+
+def test_an_os_error_while_saving_is_recorded_not_raised(project, monkeypatch):
+    """The engine caught only GitError: an OSError crashed it with no ledger row."""
+    def boom(*_a, **_kw):
+        raise OSError(7, "Argument list too long")
+    monkeypatch.setattr(gitops, "save_attempt", boom)
+    parent_id, record = _gate_failed_with_work(project)
+    assert "ATTEMPT NOT SAVED" in record["error"]
+    assert "Argument list too long" in record["result"]["recovery"]["error"]
+    assert (Path(record["worktree"]) / "src/a.txt").exists()
+
+
+def test_protected_paths_are_never_part_of_the_saved_attempt(project):
+    """A multi-GB `_data/` corpus must not be copied into `.git/objects` and pinned by a ref."""
+    _rollback_config(project, protected_paths=["_data/"])
+    _gates_committed(project, "false")
+    parent_id, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({"src/a.txt": "work\n", "_data/corpus.bin": "big\n"}))
+    assert outcomes[0].status == "gate_failed"
+    sha = _task_row(project, parent_id)["result"]["recovery"]["commit"]
+    assert _git_out(project, "show", "--name-only", "--format=", sha).split() == ["src/a.txt"]
+
+
+def test_a_rollback_over_the_limits_saves_nothing_and_leaves_the_tree(project):
+    """D022 decides once for both: a rollback that would refuse does not save either."""
+    _rollback_config(project, max_files=1)
+    _gates_committed(project, "false")
+    parent_id, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({"src/a.txt": "1\n", "src/b.txt": "2\n", "src/c.txt": "3\n"}))
+    assert outcomes[0].status == "gate_failed"
+    record = _task_row(project, parent_id)
+    assert "ROLLBACK REFUSED" in record["error"]
+    recovery = record["result"]["recovery"]
+    assert recovery["commit"] is None and recovery["ref"] is None
+    assert "refused" in recovery["note"]
+    assert not _git_out(project, "for-each-ref", "refs/dkify/attempts/").strip()
+    assert (Path(record["worktree"]) / "src/c.txt").exists()
+
+
+def test_discarded_work_is_not_listed_or_adopted_and_a_retry_is_quiet(project):
+    parent_id, _record = _gate_failed_with_work(project)
+    assert runner.invoke(app, ["implement", "recover", parent_id,
+                               "--discard", "T001"]).exit_code == 0
+
+    listing = runner.invoke(app, ["implement", "recover", parent_id])
+    assert listing.exit_code == 0, listing.output
+    assert "T001" not in listing.output
+
+    adopt = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T001"])
+    assert adopt.exit_code == 1, adopt.output
+    assert "discarded" in " ".join(adopt.output.split())
+    assert not (project / "src/a.txt").exists()
+
+    retry = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert retry.exit_code == 0, retry.output
+    text = " ".join(retry.output.split())
+    assert "already discarded" in text
+    assert "retained work" not in text and "newer ledger record" not in text
+
+
+def test_a_swarm_worker_discard_says_workers_do_not_move_task_state(project):
+    outcomes = _swarm_run(project, "false", writes={"src/a.txt": "hello\n"})
+    worker = outcomes[0].workers[0]
+    result = runner.invoke(app, ["implement", "recover", worker.run_id, "--discard", "T001"])
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert "newer ledger record" not in text
+    assert "worker" in text and "task state" in text
+
+
+def test_recover_finds_a_saved_attempt_a_vendored_dkd_dropped_from_the_record(project):
+    """An older dkd overwrote `result.recovery` with branch/worktree only, orphaning the
+    ref. `recover` looks the ref up by run id instead."""
+    from dkify.store.runs import upsert_payload
+
+    parent_id, record = _gate_failed_with_work(project)
+    sha = record["result"]["recovery"]["commit"]
+    record["result"]["recovery"] = {"branch": record["result"]["recovery"]["branch"],
+                                    "worktree": record["worktree"]}
+    upsert_payload(project, record, source="test")
+
+    listing = runner.invoke(app, ["implement", "recover", parent_id])
+    assert sha[:8] in listing.output, listing.output
+    adopt = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T001"])
+    assert adopt.exit_code == 0, adopt.output
+    assert (project / "src/a.txt").read_text() == "work the gate did not like\n"
+
+
+def test_work_whose_branch_survives_its_worktree_is_still_offered(project):
+    """#259 re-review. A deferred task's worktree can go (`git worktree remove`, a cleared
+    `.dk/runs/`) while its branch — which holds the commit — stays. That work still exists:
+    recover lists it and `--adopt-commit <task>` adopts it."""
+    parent_id, sha = _deferred_with_commit(project)
+    worktree, branch = _retained(project, parent_id)
+    subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=project, check=True)
+    assert gitops.branch_exists(project, branch)
+
+    listing = runner.invoke(app, ["implement", "recover", parent_id])
+    assert listing.exit_code == 0, listing.output
+    assert "T001" in listing.output
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T001"])
+    assert result.exit_code == 0, result.output
+    assert "adopted commit" in result.output
+
+
+def test_retrying_the_discard_of_an_older_runs_work_says_it_is_already_discarded(project):
+    """#259 re-review. Discarding an older run's leftovers after the task landed leaves the
+    ledger alone; retrying it must say it was already discarded, not claim a second
+    discard."""
+    from datetime import timedelta
+
+    parent_id, _sha = _deferred_with_commit(project)
+    _task_record(project, "T001", "done", at=utc_now() + timedelta(seconds=5))
+    first = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert first.exit_code == 0, first.output
+
+    again = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert again.exit_code == 0, again.output
+    text = " ".join(again.output.split())
+    assert "already discarded" in text
+    assert "retained work" not in text

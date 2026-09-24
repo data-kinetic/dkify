@@ -36,7 +36,10 @@ class RollbackRefused(GitError):
         )
 
 
-def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+def _git(
+    root: Path, *args: str, check: bool = True, env: dict[str, str] | None = None,
+    input: str | None = None,
+) -> subprocess.CompletedProcess:
     # Under dkd this is the live commit / worktree-add / merge path, and git runs the
     # project's hooks (pre-commit, commit-msg, post-checkout) — project tools that must
     # not inherit the engine's PYTHONPATH. Imported here: gates is a sibling module and a
@@ -45,7 +48,7 @@ def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProc
 
     proc = subprocess.run(
         ["git", *args], cwd=str(root), capture_output=True, text=True, check=False,
-        env=project_environment(os.environ),
+        env={**project_environment(os.environ), **(env or {})}, input=input,
     )
     if check and proc.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {(proc.stderr or proc.stdout).strip()}")
@@ -272,6 +275,63 @@ def commit(root: Path, message: str, *, author: str, paths: list[str] | None = N
     return head_sha(root)
 
 
+def save_attempt(
+    root: Path, base: str, ref: str, message: str, *, identity: tuple[str, str],
+    paths: list[str],
+) -> str | None:
+    """Commit `paths` as they are on disk now, on top of `base`, to `ref`. Returns the sha,
+    or None when they do not differ from `base` (no empty commit, no ref).
+
+    The copy a rollback cannot destroy (#259). It touches nothing the rollback relies on:
+    HEAD, the branch and the real index stay where they are, because the commit is built
+    in a throwaway index (`GIT_INDEX_FILE`) and written with `commit-tree`. So it works
+    the same in a task worktree and in place, and a scoped rollback that follows still
+    finds HEAD at `base`. Untracked paths are included; `paths` come from `git ls-files
+    --exclude-standard`, so ignored files are never in it. Author AND committer are
+    `identity` (`attribution.name_email`), like dkd's preserved attempts: a repo without
+    a configured user still saves, and the local user is never named as the author of the
+    pipeline's snapshot. Refs under `refs/` are shared by every worktree, so the main
+    checkout can adopt it. Paths go to git on stdin, never argv: a task that wrote tens
+    of thousands of files must not fail with `Argument list too long`.
+    """
+    import tempfile
+
+    name, email = identity
+    who = {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email,
+           "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email}
+    with tempfile.TemporaryDirectory(prefix="dkify-attempt-") as tmp:
+        index = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        _git(root, "read-tree", base, env=index)
+        known = set(_git(root, "ls-files", "-z", env=index).stdout.split("\0"))
+        # A path that is neither on disk nor in `base` (added, then deleted) has nothing
+        # to record, and naming it would fail the whole `git add`.
+        present = [p for p in paths if p in known or os.path.lexists(Path(root) / p)]
+        if present:
+            _git(root, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
+                 env=index, input="\0".join(present))
+        tree = _git(root, "write-tree", env=index).stdout.strip()
+    if tree == _git(root, "rev-parse", f"{base}^{{tree}}").stdout.strip():
+        return None
+    sha = _git(root, "commit-tree", tree, "-p", base, "-m", message, env=who).stdout.strip()
+    _git(root, "update-ref", ref, sha)
+    return sha
+
+
+def ref_exists(root: Path, ref: str) -> bool:
+    return _git(root, "rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
+
+
+def ref_delete(root: Path, ref: str) -> None:
+    _git(root, "update-ref", "-d", ref)
+
+
+def refs_under(root: Path, prefix: str) -> dict[str, str]:
+    """`{refname: sha}` for every ref under `prefix` (e.g. `refs/dkify/attempts/<run>/`)."""
+    out = _git(root, "for-each-ref", "--format=%(refname) %(objectname)", prefix,
+               check=False).stdout
+    return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+
+
 def rollback_to(root: Path, sha: str | None) -> None:
     """DO NOT USE — see `rollback_scoped`.
 
@@ -318,6 +378,66 @@ def _under(rel: str, prefixes: set[str]) -> bool:
     """True when `rel` is one of `prefixes` or lives under one of them."""
     r = rel.rstrip("/")
     return any(r == k.rstrip("/") or r.startswith(k.rstrip("/") + "/") for k in prefixes)
+
+
+def _rollback_plan(root: Path, keep: set[str], preexisting: set[str]) -> tuple[list[str], int, int]:
+    """What a scoped rollback would clean: `(doomed, n_files, n_bytes)`. Reads only.
+
+    Decided BEFORE mutating anything. `git ls-files --others` is the same question
+    `untracked_files` asked before the run, so the difference is the task's own output.
+    """
+    doomed = sorted(
+        rel for rel in untracked_files(root)
+        if rel not in preexisting and not _under(rel, keep) and not _under(rel, preexisting)
+    )
+    n_files, n_bytes = 0, 0
+    for rel in doomed:
+        f, b = _tree_size(root / rel)
+        n_files += f
+        n_bytes += b
+    return doomed, n_files, n_bytes
+
+
+def _check_limits(doomed: list[str], n_files: int, n_bytes: int,
+                  max_files: int, max_bytes: int) -> None:
+    if n_files > max_files:
+        raise RollbackRefused(
+            doomed, n_files=n_files, n_bytes=n_bytes,
+            limit=f"over the {max_files}-file limit",
+        )
+    if n_bytes > max_bytes:
+        raise RollbackRefused(
+            doomed, n_files=n_files, n_bytes=n_bytes,
+            limit=f"over the {max_bytes / 1_048_576:.0f} MB limit",
+        )
+
+
+def rollback_would_refuse(
+    root: Path,
+    *,
+    keep: set[str] | None = None,
+    preexisting_untracked: set[str] | None = None,
+    max_files: int = DEFAULT_MAX_CLEAN_FILES,
+    max_bytes: int = DEFAULT_MAX_CLEAN_BYTES,
+) -> RollbackRefused | None:
+    """The D022 answer `rollback_scoped` would give, without touching anything or warning.
+
+    The engine asks this before saving an attempt (#259): a rollback that is going to
+    refuse leaves the work in the tree, so there is nothing to save, and saving an
+    oversized tree into `.git/objects` is exactly what the limits exist to prevent.
+    """
+    doomed, n_files, n_bytes = _rollback_plan(
+        root, keep or set(), preexisting_untracked or set())
+    try:
+        _check_limits(doomed, n_files, n_bytes, max_files, max_bytes)
+    except RollbackRefused as exc:
+        return exc
+    return None
+
+
+def under(rel: str, prefixes: set[str]) -> bool:
+    """Public name for `_under`: `rel` is one of `prefixes` or lives under one of them."""
+    return _under(rel, prefixes)
 
 
 def rollback_scoped(
@@ -372,19 +492,7 @@ def rollback_scoped(
     tracked_keep = keep if keep_tracked is None else keep_tracked
     preexisting = preexisting_untracked if preexisting_untracked is not None else set()
 
-    # Decide BEFORE mutating anything. `git ls-files --others` is the same question
-    # `untracked_files` asked before the run, so the difference is the task's own output.
-    now_untracked = untracked_files(root)
-    doomed = sorted(
-        rel for rel in now_untracked
-        if rel not in preexisting and not _under(rel, keep) and not _under(rel, preexisting)
-    )
-
-    n_files, n_bytes = 0, 0
-    for rel in doomed:
-        f, b = _tree_size(root / rel)
-        n_files += f
-        n_bytes += b
+    doomed, n_files, n_bytes = _rollback_plan(root, keep, preexisting)
 
     if doomed and on_warn:
         on_warn(
@@ -394,16 +502,7 @@ def rollback_scoped(
         )
 
     if not force:
-        if n_files > max_files:
-            raise RollbackRefused(
-                doomed, n_files=n_files, n_bytes=n_bytes,
-                limit=f"over the {max_files}-file limit",
-            )
-        if n_bytes > max_bytes:
-            raise RollbackRefused(
-                doomed, n_files=n_files, n_bytes=n_bytes,
-                limit=f"over the {max_bytes / 1_048_576:.0f} MB limit",
-            )
+        _check_limits(doomed, n_files, n_bytes, max_files, max_bytes)
 
     if head_sha(root) != sha:
         raise GitError("rollback refused: HEAD changed during execution; preserve and reconcile by hand")

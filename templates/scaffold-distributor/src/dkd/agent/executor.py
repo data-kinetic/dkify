@@ -103,7 +103,10 @@ def mirror_worktree_ledger(worktree: Path, main_root: Path, run_id: str) -> None
         record["worktree"] = str(worktree)
         record.setdefault("result", {})
         if isinstance(record["result"], dict):
-            record["result"]["recovery"] = {"branch": branch, "worktree": str(worktree)}
+            # Merged, not replaced: the engine records the attempt it saved to a ref
+            # before a rollback there (#259), and `recover` adopts it from that key.
+            record["result"]["recovery"] = {**(record["result"].get("recovery") or {}),
+                                            "branch": branch, "worktree": str(worktree)}
         upsert_payload(main_root, record, source="dkd-worktree")
         for row in ledger.index():
             child = ledger.load(row["run_id"])
@@ -152,7 +155,10 @@ def record_retained(main_root: Path, run_id: str, *, worktree: Path, branch: str
         record["worktree"] = str(worktree)
         record.setdefault("result", {})
         if isinstance(record["result"], dict):
-            record["result"]["recovery"] = {"branch": branch, "worktree": str(worktree)}
+            # Merged, not replaced: the engine records the attempt it saved to a ref
+            # before a rollback there (#259), and `recover` adopts it from that key.
+            record["result"]["recovery"] = {**(record["result"].get("recovery") or {}),
+                                            "branch": branch, "worktree": str(worktree)}
         upsert_payload(main_root, record, source="dkd-preserve")
     except Exception as exc:
         import sys

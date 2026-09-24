@@ -1029,6 +1029,25 @@ def test_record_retained_updates_an_existing_ledger_row(tmp_path):
     assert record["outcome"] == "failed"  # updated in place, not replaced
 
 
+def test_record_retained_keeps_the_attempt_the_engine_saved(tmp_path):
+    """#259: the engine saves a rolled-back attempt to a ref and records it under
+    `result.recovery`. Pointing the row at its worktree must not erase that."""
+    from dkd.agent.executor import record_retained
+    from dkify.ledger import Ledger
+    from dkify.store.runs import upsert_payload
+
+    saved = {"commit": "a" * 40, "ref": "refs/dkify/attempts/R-3/T001"}
+    upsert_payload(tmp_path, {"run_id": "R-3", "command": "dk-implement", "kind": "task",
+                              "task_id": "T001", "outcome": "gate_failed",
+                              "result": {"recovery": dict(saved)}}, source="test")
+    kept = tmp_path / ".dk/telemetry/runs/R-3/rejected"
+
+    record_retained(tmp_path, "R-3", worktree=kept, branch="dkd/wt/p-3")
+
+    recovery = Ledger(tmp_path).load("R-3")["result"]["recovery"]
+    assert recovery == {**saved, "branch": "dkd/wt/p-3", "worktree": str(kept)}
+
+
 def test_record_retained_writes_a_row_recover_can_list_when_none_exists(tmp_path, monkeypatch):
     """A task that never got as far as a ledger row of its own: `record_retained` used to
     return silently, leaving `recover` nothing to find."""
@@ -1041,6 +1060,7 @@ def test_record_retained_writes_a_row_recover_can_list_when_none_exists(tmp_path
     _git(tmp_path, "init", "-q", "-b", "main")
     kept = tmp_path / ".dk/telemetry/runs/p-2/rejected"
 
+    kept.mkdir(parents=True)  # recover lists only work that still exists (#259)
     record_retained(tmp_path, "T007", worktree=kept, branch="dkd/wt/p-2", task_id="T007")
 
     record = Ledger(tmp_path).load("T007")
