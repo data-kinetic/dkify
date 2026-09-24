@@ -628,3 +628,59 @@ def test_the_prior_diff_never_carries_the_users_pre_task_content(tmp_path, monke
     assert "+def test_1" in retry
     assert "USER EDIT" not in retry
     assert "attempt addition" not in retry  # an undeclared pre-existing file is excluded
+
+
+def test_gate_output_containing_the_context_marker_does_not_break_the_judge(
+        tmp_path, monkeypatch):
+    from dkd.agent.executor import execute_task
+    from dkd.agent.loop import LoopResult
+    from dkd.budget import Budget
+    from dkd.telemetry.schema import TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path, gate_command="printf 'x\\n\\nTask context:\\nnot json\\n'")
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+
+    def loop(**kwargs):
+        (tmp_path / "tests").mkdir(exist_ok=True)
+        (tmp_path / "tests/test_packaging.py").write_text("def test_wheel(): ...\n")
+        _done(kwargs)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", lambda *a, **k: _verdict(True))
+    result = execute_task(task=task, config=cfg, repo_root=tmp_path,
+                          runs_dir=tmp_path / ".dk/telemetry/runs", feature=FEATURE,
+                          budget=Budget(None, {}))
+    assert result.outcome == "done", result.run.error
+
+
+@pytest.mark.parametrize("secret", [
+    "ghp_" + "a" * 36, "gho_" + "b" * 36, "ghs_" + "c" * 36,
+    "github_pat_" + "11ABCDEFG0" + "d" * 50,
+    "AKIA" + "ABCDEFGHIJKLMNOP", "ASIA" + "QRSTUVWXYZ234567",
+    "xoxb-" + "123456789012-abcdefghijkl", "xoxp-" + "1234-5678-abcdefgh",
+])
+def test_the_shared_redaction_covers_common_token_shapes(secret):
+    from dkd.telemetry.recorder import redact as dkd_redact
+    from dkify.ledger.store import redact
+
+    for fn in (redact, dkd_redact):
+        assert secret not in fn(f"output: {secret} end")
+
+
+def test_the_shared_redaction_masks_url_credentials_and_secret_env_values(monkeypatch):
+    from dkd.telemetry.recorder import redact as dkd_redact
+    from dkify.ledger.store import redact
+
+    monkeypatch.setenv("MY_SERVICE_TOKEN", "tok-value-9f8e7d")
+    monkeypatch.setenv("DB_PASSWORD", "hunter2hunter2")
+    monkeypatch.setenv("SHORT_KEY", "abc123")  # 6 chars: left alone
+    for fn in (redact, dkd_redact):
+        out = fn("git clone https://alice:s3cretpass@example.com/r.git\n"
+                 "token tok-value-9f8e7d pw hunter2hunter2 short abc123")
+        assert "https://alice:***@example.com/r.git" in out
+        assert "s3cretpass" not in out
+        assert "tok-value-9f8e7d" not in out
+        assert "hunter2hunter2" not in out
+        assert "abc123" in out

@@ -111,7 +111,9 @@ class ProviderInvocation:
                 model)
             if is_review:
                 body = kwargs.get('body', '')
-                context = json.loads(body.split('\n\nTask context:\n', 1)[1])
+                # rsplit: the context is always LAST, and gate output quoted earlier in
+                # the body may itself contain the marker.
+                context = json.loads(body.rsplit('\n\nTask context:\n', 1)[1])
                 self.verdict = review(client, reviewer_model=model, trace=trace,
                     prompt=body + '\nObserved task-owned diff:\n' + _diff_since(root, context['base_revision'], context['files']))
                 result = Result(run_id=rid, command=command, ok=True, outcome='done',

@@ -39,13 +39,37 @@ _SECRET_PATTERNS = [
     re.compile(r"\b(sk_(?:live|test)_[A-Za-z0-9]{16,})\b"),   # Clerk, for the hosted API
     re.compile(r"\b(dk_[A-Za-z0-9]{24,})\b"),                  # dkify's own tokens
     re.compile(r"(?i)(authorization:\s*(?:bearer|basic)\s+)([A-Za-z0-9_\-\.=+/]{8,})"),
+    # GitHub (classic personal/OAuth/server tokens, fine-grained PATs), AWS access key
+    # ids, Slack tokens.
+    re.compile(r"\b((?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,})\b"),
+    re.compile(r"\b(github_pat_[A-Za-z0-9_]{20,})\b"),
+    re.compile(r"\b((?:AKIA|ASIA)[A-Z0-9]{16})\b"),
+    re.compile(r"\b(xox[abprs]-[A-Za-z0-9-]{10,})"),
 ]
+
+#: `scheme://user:password@host` — the password becomes `***`, the rest stays readable.
+_URL_CREDENTIALS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]+:)([^\s@/]+)(@)")
+
+#: Environment variables whose VALUES are secrets by name. A value that turns up in a
+#: gate's output or an error string is scrubbed wherever it appears.
+_SECRET_ENV_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD", re.IGNORECASE)
+_SECRET_ENV_MIN_LEN = 7
+
+
+def _secret_env_values() -> list[str]:
+    values = {v for k, v in os.environ.items()
+              if _SECRET_ENV_NAME.search(k) and v and len(v) >= _SECRET_ENV_MIN_LEN}
+    return sorted(values, key=len, reverse=True)  # longest first: no partial leftovers
 
 
 def redact(text: str) -> str:
     out = text
     for pat in _SECRET_PATTERNS:
         out = pat.sub(lambda m: m.group(0).replace(m.group(len(m.groups())), "REDACTED"), out)
+    out = _URL_CREDENTIALS.sub(lambda m: m.group(1) + "***" + m.group(3), out)
+    for value in _secret_env_values():
+        if value in out:
+            out = out.replace(value, "REDACTED")
     return out
 
 
