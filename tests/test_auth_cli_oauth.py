@@ -23,6 +23,19 @@ from dkify.auth_cli import auth_app
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _free_callback_port(monkeypatch):
+    """Each test's loopback listener gets its own free port. The real default (8765) is
+    fixed by the Clerk registration, so two xdist workers both binding it collided with
+    "Port 8765 is already in use". The redirect URI follows the port, so nothing else moves."""
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setattr(oauth, "DEFAULT_REDIRECT_PORT", port)
+
+
 @pytest.fixture()
 def store(tmp_path, monkeypatch) -> Path:
     path = tmp_path / "credentials.json"

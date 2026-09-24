@@ -1533,3 +1533,43 @@ def test_swarm_runs_an_independent_wave_in_parallel(project):
         f"wave ran serially (peak in-flight = {probe.peak}); the graph proved these four "
         "tasks independent and --max-workers was 4"
     )
+
+
+# ---------- recover --adopt-commit accepts a task id (backport of #318) ----------
+
+def _deferred_with_commit(project) -> tuple[str, str]:
+    """A deferred task with a real diff: committed on its branch, worktree retained."""
+    _gates_committed(project, "true")
+    parent_id, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent({"src/a.txt": "partial\n"}, outcome="deferred",
+                         blockers=["B011 external gate"]))
+    assert outcomes[0].status == "deferred"
+    assert outcomes[0].commit_sha
+    return parent_id, outcomes[0].commit_sha
+
+
+def test_recover_adopt_commit_accepts_a_task_id(project):
+    """The recover table lists task ids, so a user passes one: resolve it to that task's
+    commit rather than handing `T001` to `git cherry-pick`."""
+    parent_id, sha = _deferred_with_commit(project)
+    assert not (project / "src/a.txt").exists()
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T001"])
+    assert result.exit_code == 0, result.output
+    assert (project / "src/a.txt").read_text() == "partial\n"
+    assert sha[:8] in result.output
+
+
+def test_recover_adopt_commit_still_accepts_a_sha(project):
+    parent_id, sha = _deferred_with_commit(project)
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", sha])
+    assert result.exit_code == 0, result.output
+    assert (project / "src/a.txt").read_text() == "partial\n"
+
+
+def test_recover_adopt_commit_bad_value_is_a_clear_error(project):
+    parent_id, _sha = _deferred_with_commit(project)
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T999"])
+    assert result.exit_code == 1
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "pass a task id from the table or a commit sha" in " ".join(result.output.split())

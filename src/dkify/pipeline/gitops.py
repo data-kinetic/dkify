@@ -393,6 +393,14 @@ def merge_abort(root: Path) -> None:
     _git(root, "merge", "--abort", check=False)
 
 
+def is_commit(root: Path, rev: str) -> bool:
+    """True when `rev` resolves to a commit in this repository."""
+    if not rev or rev.startswith("-"):
+        return False
+    return _git(root, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}",
+                check=False).returncode == 0
+
+
 def cherry_pick(root: Path, commit: str) -> None:
     _git(root, "cherry-pick", commit)
 
