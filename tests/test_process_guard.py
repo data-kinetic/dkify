@@ -71,7 +71,10 @@ Path(sys.argv[2]).write_text(str(p.pid))
 while True:time.sleep(1)
 '''
         owner = subprocess.Popen([sys.executable, '-c', owner_code, json.dumps(argv), str(guard_file), str(read_fd)], env=env, pass_fds=(read_fd,))
-        guard_pid = wait_for(lambda: int(guard_file.read_text()) if guard_file.exists() else None)
+        # The owner's write_text creates the file before writing the pid, so an empty
+        # read is "not yet", not a value (it raised int('') on a slow runner).
+        guard_pid = wait_for(lambda: int(text) if guard_file.exists()
+                             and (text := guard_file.read_text().strip()) else None)
         guard = None
     else:
         guard = subprocess.Popen(argv, env=env, pass_fds=(read_fd,), start_new_session=True)
