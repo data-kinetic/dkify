@@ -258,3 +258,22 @@ def test_rendering_the_plan_states_the_consumes_warning(tmp_path):
     render_install_plan(plan, out=out)
     text = out.file.getvalue()
     assert "pitch" in text and "gtm" in text
+
+
+def test_a_blank_answer_at_the_real_prompt_means_none(monkeypatch):
+    """Backport of #328. The prompt offers "blank for none", but with no default click
+    re-asked on an empty answer before `parse_selection` saw it, so interactive init that
+    took every default looped on `packs:` until EOF. Drives the REAL reader (read=None)."""
+    import typer
+    from typer.testing import CliRunner
+
+    app = typer.Typer()
+
+    @app.command()
+    def pick() -> None:
+        typer.echo(repr(select_many(CHOICES, out=_cap())))
+
+    result = CliRunner().invoke(app, [], input="\n")
+    assert result.exit_code == 0, result.output
+    assert "[]" in result.output
+    assert result.output.count("packs") == 1
