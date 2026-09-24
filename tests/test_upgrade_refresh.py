@@ -1023,3 +1023,25 @@ def test_a_real_orphan_recipe_is_still_pruned(tmp_path, templates, monkeypatch):
 
     assert not orphan.exists(), "a plan artifact that left the plan is still pruned"
     assert ".goose/recipes/dk-gone.yaml" not in mf.load(root).entries
+
+
+def test_a_shipped_hook_wired_twice_is_deduped_keeping_the_first():
+    """Upgrades before #298 appended `session-name.sh` to the distributor's `.*` group, so
+    existing projects run it twice. The merge now drops repeat copies of a command dkify
+    ships, keeping the first, and leaves every other hook alone."""
+    from dkify.scaffold.upgrade import _merge_settings_json
+
+    name = {"type": "command", "command": "bash .claude/hooks/session-name.sh"}
+    brief = {"type": "command", "command": "bash .dk/scripts/bash/distributor-status-brief.sh"}
+    mine = {"type": "command", "command": "bash my-own-hook.sh"}
+    existing = {"hooks": {"SessionStart": [
+        {"matcher": ".*", "hooks": [name]},
+        {"matcher": ".*", "hooks": [brief, name, mine, mine]},
+    ]}}
+    merged, changed = _merge_settings_json(existing, {"hooks": {"SessionStart": [
+        {"matcher": ".*", "hooks": [name]},
+    ]}})
+    assert changed >= 1
+    groups = merged["hooks"]["SessionStart"]
+    assert groups[0]["hooks"] == [name]
+    assert groups[1]["hooks"] == [brief, mine, mine]  # the user's own duplicates are theirs
