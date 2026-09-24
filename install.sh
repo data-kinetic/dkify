@@ -7,7 +7,26 @@ if [ -z "${DKIFY_MANIFEST:-}" ]; then
   echo 'Developer source installs are explicit: uv tool install --from /path/to/dkify dkify.' >&2
   exit 1
 fi
-env -u PYTHONPATH -u PYTHONHOME python3 -P - <<'PY'
+# `-P` (do not prepend cwd to sys.path) is required here: this script feeds Python on
+# stdin from whatever directory the user happens to be in, and a local `hashlib.py` or
+# `zipfile.py` would otherwise be imported in preference to the stdlib. `-P` landed in
+# 3.11, which is already this project's declared floor (`requires-python = ">=3.11"`).
+#
+# Do not resolve that interpreter by probing the host. A macOS system `python3` is 3.9
+# and rejects `-P` with `Unknown option: -P` and exit 2 — an unreadable failure for a
+# supported configuration — and hunting for `python3.12`/`python3.13` on PATH just moves
+# the guesswork around. uv is already how dkify is installed (`uv tool install`), and it
+# will fetch a managed interpreter when the host has none. Require it and let it answer.
+#
+# 3.12 matches the runner image (deploy/dkify/Dockerfile), so the installer bootstraps
+# under the same minor the sealed CLI is built against.
+if ! command -v uv >/dev/null 2>&1; then
+  echo 'dkify install requires uv.' >&2
+  echo 'Install it: https://docs.astral.sh/uv/getting-started/installation/' >&2
+  echo 'uv provides the Python 3.11+ this installer needs, without depending on the system one.' >&2
+  exit 1
+fi
+env -u PYTHONPATH -u PYTHONHOME uv run --python 3.12 --no-project python -P - <<'PY'
 import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, urllib.request, urllib.parse, zipfile
 
 def run(argv):

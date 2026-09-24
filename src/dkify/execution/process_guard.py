@@ -12,6 +12,7 @@ from pathlib import Path
 import select
 import signal
 import subprocess
+from functools import cache as _cache
 import sys
 import time
 
@@ -35,6 +36,25 @@ def check_support():
                            capture_output=True, timeout=5)
     if probe.returncode:
         raise RuntimeError('Delegated execution requires Linux subreaper and pidfd support')
+
+
+def supported() -> bool:
+    """Whether delegated execution can run on this host.
+
+    `check_support()` raises, which is correct on the execution path and wrong as a
+    test-collection predicate. Memoized because it spawns a probe subprocess and the
+    answer cannot change within a process.
+    """
+    return _supported_cached()
+
+
+@_cache
+def _supported_cached() -> bool:
+    try:
+        check_support()
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return False
+    return True
 
 
 def children():

@@ -5,7 +5,7 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 from dkify.cli import app
-from dkify.agents.goose import GooseIntegration
+from dkify.agents.goose import GooseIntegration, goose_config_path
 from dkify.runtime.invoke import build
 
 @pytest.fixture
@@ -19,12 +19,16 @@ def project(tmp_path, monkeypatch):
     return tmp_path
 
 def test_active_goose_config_inherited_and_attributed(project):
-    path = project / "home/.config/goose/config.yaml"
-    path.parent.mkdir(parents=True)
+    # Ask the source where it will look. Hard-coding the Linux/XDG path made this
+    # test pass only on Linux; on macOS goose reads
+    # ~/Library/Application Support/Block/goose/config.yaml.
+    path = goose_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     config = "active_provider: openrouter\nproviders:\n  openrouter:\n    model: openai/gpt-5.6-luna\n    api_key: private-marker\n"
     path.write_text(config)
     _, argv, run = build("goose", "dk-clarify", project_root=project)
-    assert argv.argv[-6:-2] == ["--provider", "openrouter", "--model", "openai/gpt-5.6-luna"]
+    assert argv.argv[argv.argv.index("--provider") + 1] == "openrouter"
+    assert argv.argv[argv.argv.index("--model") + 1] == "openai/gpt-5.6-luna"
     assert run.model_id == "openai/gpt-5.6-luna"
     assert "private-marker" not in repr(argv)
     assert path.read_text() == config
