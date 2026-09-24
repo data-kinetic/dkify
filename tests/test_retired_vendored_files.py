@@ -122,6 +122,7 @@ def test_check_reports_the_refresh_not_blocked_and_writes_nothing(old_project):
 
     result = runner.invoke(app, ["upgrade", "--check", "-v"])
 
+    assert result.exit_code != 0, result.output
     assert "Blocked" not in result.output, result.output
     assert ".dk/distributor/ (refreshed)" in result.output, result.output
     for rel in RETIRED:
@@ -141,6 +142,7 @@ def test_check_reports_a_refresh_when_only_retired_files_remain(tmp_path, monkey
 
     result = runner.invoke(app, ["upgrade", "--check", "-v"])
 
+    assert result.exit_code != 0, result.output
     assert ".dk/distributor/ (refreshed)" in result.output, result.output
     assert (_dist(tmp_path) / RETIRED[0]).is_file()
 
