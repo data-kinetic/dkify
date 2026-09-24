@@ -113,18 +113,28 @@ def validate_preferences(where: str, raw: object) -> dict[str, Any]:
     return prefs
 
 
-def with_provider_preferences(kwargs: dict[str, Any], model: Any) -> dict[str, Any]:
+def with_provider_preferences(
+    kwargs: dict[str, Any], model: Any, *, overrides: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """`kwargs` for chat.completions.create with the model's preferences merged into
-    `extra_body["provider"]`, keeping any other `extra_body` keys (thinking/reasoning)."""
+    `extra_body["provider"]`, keeping any other `extra_body` keys (thinking/reasoning).
+
+    `overrides` apply to THIS request only, on top of the model's preferences — e.g. the
+    reviewer's structured-output call sets `require_parameters: True` so OpenRouter
+    routes only to hosts that honour `response_format`. The model's (and the global
+    default's) preferences are never mutated.
+    """
     prefs = getattr(model, "provider_preferences", None)
-    if not prefs:
+    if not prefs and not overrides:
         return kwargs
     merged = dict(kwargs)
     # deepcopy, not dict(): a shallow copy still shares list-valued entries (e.g.
     # `quantizations`) with `model.provider_preferences`. The request body must not be
     # able to alias — and, through it, mutate — the registry's own preferences dict.
+    provider = copy.deepcopy(dict(prefs or {}))
+    provider.update(copy.deepcopy(dict(overrides or {})))
     merged["extra_body"] = {
         **dict(kwargs.get("extra_body") or {}),
-        "provider": copy.deepcopy(dict(prefs)),
+        "provider": provider,
     }
     return merged

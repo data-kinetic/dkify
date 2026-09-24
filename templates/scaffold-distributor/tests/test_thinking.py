@@ -157,15 +157,20 @@ def test_kwargs_for_and_provider_preferences_both_survive_the_merge() -> None:
     assert kwargs["extra_body"]["provider"] == DEFAULT_OPENROUTER_PREFERENCES
 
 
-def test_reviewer_does_not_enable_reasoning_so_temperature_is_still_sent() -> None:
+def test_reviewer_does_not_enable_reasoning_and_omits_temperature_on_openrouter() -> None:
     """The reviewer never calls `kwargs_for`, so reasoning is not enabled for it today;
     the temperature/reasoning conflict this task fixes in `run_loop` does not apply to
-    `review()`. This test pins that (documented) scope boundary."""
+    `review()`. This test pins that (documented) scope boundary.
+
+    The OpenRouter judge's structured call sends `require_parameters: true`, and
+    gpt-6-sol does not list `temperature` in `supported_parameters`, so that call sends
+    no temperature at all (it would otherwise leave no host). The `<json>` fallback path,
+    which keeps `require_parameters: false`, still sends 0.0."""
     client = MockClient([])
     client.queue_non_stream('<json>{"score":4,"approved":true,"blockers":[],"nits":[]}</json>')
     review(client, reviewer_model=roster().registry.get("judge"), prompt="diff")
     sent = client.completions_obj.calls[0]
-    assert sent["temperature"] == 0.0
+    assert "temperature" not in sent
     assert "reasoning" not in sent.get("extra_body", {})
 
 
