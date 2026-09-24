@@ -95,9 +95,12 @@ class ProviderInvocation:
                         user_prompt=prompt, tool_ctx=ToolContext(repo_root=root, sandbox=self.config.sandbox),
                         recorder=recorder, config=LoopConfig(timeout_s=self.config.policy.per_task_timeout_s,
                             stuck_loop_streak_threshold=self.config.policy.stuck_loop_streak_threshold))
-                result = read_result(result_path, lr.final_message, run_id=rid, command=command)
-                run.tokens = TokenUsage(prompt=lr.tokens.prompt, completion=lr.tokens.completion, thinking=lr.tokens.thinking)
+                # Recorded BEFORE the result is read: the loop's turns and tokens are real
+                # even when reading or coercing its result then fails.
+                run.tokens = TokenUsage(prompt=lr.tokens.prompt, completion=lr.tokens.completion,
+                                        thinking=lr.tokens.thinking)
                 run.turns = lr.turns
+                result = read_result(result_path, lr.final_message, run_id=rid, command=command)
             else:
                 raise ValueError(f'Unsupported provider command: {command}')
             run.outcome = result.outcome

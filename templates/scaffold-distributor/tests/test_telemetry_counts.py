@@ -151,3 +151,20 @@ def test_a_stuck_loop_record_has_its_turns(tmp_path: Path, monkeypatch: pytest.M
     assert data["outcome"] == "stuck_loop"
     assert data["turns"] == 3
     assert data["tokens"]["total"] == 45
+
+
+def test_a_post_loop_failure_still_records_the_loops_turns_and_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The loop completed; reading its result then raised. The turns and tokens it used are real."""
+    pytest.importorskip("dkify")
+
+    def broken_read_result(*args, **kwargs):
+        raise ValueError("unreadable result")
+
+    monkeypatch.setattr("dkify.runtime.result.read_result", broken_read_result)
+    stream = [text_chunk(f"done\n{DKD_SENTINEL}", finish="stop"),
+              usage_chunk(prompt=100, completion=20)]
+    data = _execute(tmp_path, monkeypatch, [stream], "failed")
+    assert data["turns"] == 1
+    assert data["tokens"]["total"] == 120

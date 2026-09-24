@@ -25,7 +25,7 @@ from pathlib import Path
 def _key(entry: str) -> str:
     try:
         return str(Path(entry).resolve())
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, ValueError):  # ValueError: an embedded NUL
         return entry
 
 

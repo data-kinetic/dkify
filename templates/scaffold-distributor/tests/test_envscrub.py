@@ -109,3 +109,10 @@ def test_every_dkd_subprocess_call_passes_an_env() -> None:
                     and not any(k.arg == "env" for k in node.keywords)):
                 missing.append(f"{path.relative_to(src)}:{node.lineno}")
     assert not missing, missing
+
+
+def test_an_unresolvable_entry_does_not_crash_the_scrub() -> None:
+    """An embedded NUL makes Path.resolve() raise ValueError; compare such entries verbatim."""
+    env = project_env({"DKIFY_ENGINE_PATHS": json.dumps(["/a\0b", "/engine"]),
+                       "PYTHONPATH": os.pathsep.join(["/a\0b", "/engine", "/keep"])})
+    assert env["PYTHONPATH"] == "/keep"
