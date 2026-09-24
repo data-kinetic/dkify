@@ -239,7 +239,11 @@ def test_reasoning_details_two_interleaved_indices_give_two_merged_items_in_orde
     ]
 
 
-def test_reasoning_details_encrypted_block_data_field_is_concatenated() -> None:
+def test_reasoning_details_encrypted_items_are_never_concatenated() -> None:
+    """Superseded rule: `data` used to be concatenated across same-index encrypted items.
+    An encrypted item is an opaque blob that arrives whole (Gemini: one thought
+    signature per function call, all at index 0), so two of them are two blocks;
+    joining them corrupts both. See tests/test_gemini_reasoning_echo.py."""
     fragments = [
         [{"type": "reasoning.encrypted", "index": 0, "data": "abc"}],
         [{"type": "reasoning.encrypted", "index": 0, "data": "def"}],
@@ -247,7 +251,10 @@ def test_reasoning_details_encrypted_block_data_field_is_concatenated() -> None:
     resp = drain_stream(
         [_reasoning_details_chunk(f) for f in fragments] + [text_chunk("done", finish="stop")]
     )
-    assert resp.reasoning_details == [{"type": "reasoning.encrypted", "index": 0, "data": "abcdef"}]
+    assert resp.reasoning_details == [
+        {"type": "reasoning.encrypted", "index": 0, "data": "abc"},
+        {"type": "reasoning.encrypted", "index": 0, "data": "def"},
+    ]
 
 
 def test_reasoning_details_merge_keeps_first_identity_fields_and_last_signature() -> None:
