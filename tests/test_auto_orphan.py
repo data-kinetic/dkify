@@ -318,10 +318,20 @@ def test_one_sigint_stops_agents_running_in_swarm_worker_threads(project, tmp_pa
             parent.kill()
     assert took < 10, f"one Ctrl-C took {took:.1f}s: the pool waited for its agents"
     assert all(_wait_until(lambda p=p: not _alive(p), 5) for p in agents)
-    ledger = Ledger(project)
-    workers = [r for r in ledger.index() if r.get("command") == "dk-implement"]
-    for row in workers:
-        record = ledger.load(row["run_id"]) or {}
+    # Each lane's records live in its own worktree's ledger, not the project's, so the
+    # project index alone would make these assertions pass vacuously: read every
+    # dk-implement task record written anywhere under the project.
+    import json as _json
+    records = []
+    for path in project.rglob("run.json"):
+        try:
+            record = _json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if record.get("command") in ("dk-implement", "dk.implement") and record.get("kind") == "task":
+            records.append(record)
+    assert len(records) >= 2, f"expected both lanes' task records, found {len(records)}"
+    for record in records:
         assert record.get("ended_at") is not None
         assert record.get("outcome") == "interrupted"
 

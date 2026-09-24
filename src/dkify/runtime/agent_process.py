@@ -294,8 +294,11 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
     with _LIVE_LOCK:
         _LIVE[proc.pid] = agent
     if _STOPPING.is_set():  # a stop began between the check and the registration
+        # terminate_all's snapshot missed this agent, so its SIGKILL escalation will too:
+        # take it through the full TERM -> grace -> KILL here (an agent that ignores TERM
+        # would otherwise run until its own timeout, or forever without one).
         agent.cancelled = True
-        _signal_group(proc.pid, signal.SIGTERM)
+        terminate(proc)
     watchdog = _watch(proc.pid)
     try:
         try:
