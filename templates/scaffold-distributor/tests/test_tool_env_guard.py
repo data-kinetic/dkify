@@ -15,7 +15,12 @@ from pathlib import Path
 import pytest
 
 from dkd.agent.prompts import system_prompt
-from dkd.agent.tools import GLOBAL_INSTALL_REFUSAL, SandboxViolation, ToolContext
+from dkd.agent.tools import (
+    GLOBAL_INSTALL_REFUSAL,
+    WORKTREE_INSTALL_REFUSAL,
+    SandboxViolation,
+    ToolContext,
+)
 from dkd.config import Sandbox
 from dkd.envscrub import agent_tool_env
 from dkd.tasks import Task
@@ -97,6 +102,33 @@ REFUSED = [
     "sudo pip install ruff",
     "ls && sudo make install",
     "echo x; sudo -n true",
+    # N4: newline-separated, path- and wrapper-prefixed privilege escalation.
+    "ls\nsudo make install",
+    "/usr/bin/sudo true",
+    "env sudo pip install ruff",
+    "command sudo true",
+    "exec sudo true",
+    "nohup sudo true",
+    "time sudo true",
+    "echo a | xargs sudo rm",
+    "doas pip install ruff",
+    "su -c 'pip install ruff'",
+    # Env tampering that would undo the tool env's pip guard.
+    "PIP_REQUIRE_VIRTUALENV=0 pip install ruff",
+    "export PIP_BREAK_SYSTEM_PACKAGES=1",
+    "PIP_USER = 1 pip install ruff",
+    "unset PIP_REQUIRE_VIRTUALENV",
+    "env -u PIP_REQUIRE_VIRTUALENV pip install ruff",
+    "pip install --isolated ruff",
+    "uv pip install --system ruff",
+    # The npm family, globally.
+    "npm i -g typescript",
+    "npm add --global typescript",
+    "npm -g i typescript",
+    "npm --global add typescript",
+    "pnpm add -g typescript",
+    "bun add --global typescript",
+    "yarn global add typescript",
 ]
 
 ALLOWED = [
@@ -111,6 +143,12 @@ ALLOWED = [
     "grep -rn pseudo src/",
     "cat tests/test_sudo_helpers.py",
     "pip install mypy-user-plugin",
+    "npm i",
+    "pnpm add typescript",
+    "yarn add typescript",
+    "python sudoku.py",
+    "echo $PIP_INDEX_URL",
+    "timeout 60 pytest -q",
 ]
 
 
@@ -137,15 +175,18 @@ def test_ordinary_commands_are_allowed(
 
 
 def test_refusal_message_says_what_to_do_instead() -> None:
-    assert ".dk/.venv" in GLOBAL_INSTALL_REFUSAL
+    assert "the venv on your PATH (.dk/.venv or $DK_VENV)" in GLOBAL_INSTALL_REFUSAL
     assert "report" in GLOBAL_INSTALL_REFUSAL
+    # The match is textual: a pattern inside a quoted string or a grep is caught too, and
+    # the agent must not be told it attempted a global install when it did not.
+    assert "grep/read_file" in GLOBAL_INSTALL_REFUSAL
 
 
 def test_the_implementer_prompt_states_the_toolchain_rule() -> None:
     task = Task(task_id="T1", feature="f", kind="code", phase_label="P", parallelizable=False,
                 description="d")
     prompt = system_prompt(task)
-    assert ".dk/.venv" in prompt and "$DK_VENV" in prompt
+    assert "the venv on your PATH (.dk/.venv or $DK_VENV)" in prompt
     assert "never install packages or change interpreters outside it" in prompt.lower()
     assert "blocker" in prompt.lower()
 
@@ -239,3 +280,65 @@ def test_a_worktree_task_run_bash_gets_the_main_venv_end_to_end(
     assert env["PATH"].startswith(str(venv / "bin") + os.pathsep)
     first = [str((wt / "src").resolve()), str(wt.resolve())]
     assert env["PYTHONPATH"].split(os.pathsep)[:2] == first
+
+
+
+# --- N1: a worktree task shares MAIN's venv, so it may not install into it at all ---------
+
+BORROWED_REFUSED = [
+    "pip install -e .",
+    "pip3 install httpx",
+    "python -m pip install httpx",
+    ".dk/.venv/bin/python -m pip install -e '.[dev]'",
+    "uv pip install httpx",
+    "uv sync",
+    "uv add httpx",
+    "cd sub && pip install -r requirements.txt",
+]
+
+
+@pytest.mark.parametrize("cmd", BORROWED_REFUSED)
+def test_a_borrowed_venv_refuses_every_install(
+    cmd: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`pip install -e .` in a worktree repointed MAIN's editable install at a directory
+    `remove_worktree` then deleted; parallel tasks could also pip into it at once."""
+    main, wt = _main_and_worktree(tmp_path)
+
+    def never(*a, **k):  # pragma: no cover — must not be reached
+        raise AssertionError(f"{cmd!r} was executed")
+
+    monkeypatch.setattr("dkd.agent.tools.subprocess.run", never)
+    ctx = ToolContext(repo_root=wt, sandbox=Sandbox(denylist_patterns=()), gate_root=main)
+    with pytest.raises(SandboxViolation) as info:
+        ctx.run_bash(cmd)
+    assert WORKTREE_INSTALL_REFUSAL in str(info.value)
+
+
+@pytest.mark.parametrize("cmd", ["pytest -q", "pip list", "uv run pytest", "pip show httpx"])
+def test_a_borrowed_venv_still_runs_ordinary_commands(
+    cmd: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, wt = _main_and_worktree(tmp_path)
+    monkeypatch.setattr("dkd.agent.tools.subprocess.run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="", stderr=""))
+    ctx = ToolContext(repo_root=wt, sandbox=Sandbox(denylist_patterns=()), gate_root=main)
+    assert ctx.run_bash(cmd).startswith("EXIT 0")
+
+
+@pytest.mark.parametrize("cmd", BORROWED_REFUSED)
+def test_an_own_venv_still_allows_installs(
+    cmd: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".dk" / ".venv" / "bin").mkdir(parents=True)
+    monkeypatch.setattr("dkd.agent.tools.subprocess.run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="", stderr=""))
+    for gate_root in (None, tmp_path):
+        ctx = ToolContext(repo_root=tmp_path, sandbox=Sandbox(denylist_patterns=()),
+                          gate_root=gate_root)
+        assert ctx.run_bash(cmd).startswith("EXIT 0")
+
+
+def test_worktree_refusal_says_why_and_what_to_do() -> None:
+    assert "shares the main checkout's venv" in WORKTREE_INSTALL_REFUSAL
+    assert "report it as a blocker" in WORKTREE_INSTALL_REFUSAL
