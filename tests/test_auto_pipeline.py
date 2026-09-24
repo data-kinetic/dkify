@@ -477,9 +477,10 @@ def test_status_lists_blocked_phase_as_remaining(project):
 
 # User feedback #121, #125–128: reproduce the actual blocked → hollow done boundary.
 class BoundaryInvoker(FakeInvoker):
-    def __init__(self, resolve=False):
+    def __init__(self, resolve=False, findings=False):
         super().__init__()
         self.resolve = resolve
+        self.findings = findings
         self.bodies = []
 
     def __call__(self, agent, command, **kwargs):
@@ -497,6 +498,8 @@ class BoundaryInvoker(FakeInvoker):
                 run.result["payload"] = {"questions_resolved": 1, "resolved_blockers": [prior["run_id"]]}
                 path = kwargs["project_root"] / ".dk/specs/001-auto/spec.md"
                 path.write_text(path.read_text() + "\nQ: What defines verifier independence?\nA: A different reviewer agent.\n")
+                if self.findings:
+                    run.outcome = "done_with_findings"
             Ledger(kwargs["project_root"]).save(run)
         return completed
 
@@ -530,6 +533,76 @@ def test_hollow_clarify_resume_cannot_close_prior_boundary(project):
     assert Ledger(project).children(rid)[-1]["outcome"] == "blocked"
     child = Ledger(project).load(Ledger(project).children(rid)[-1]["run_id"])
     assert child["result"]["reported_outcome"] == "blocked"
+
+
+def test_resume_certifies_when_a_blocked_phase_boundary_was_closed(project):
+    """The documented resume workflow must be able to certify.
+
+    `dk-specify` can report `blocked` while writing a perfectly good spec.md. On resume the
+    `feature_absent` guard skips it WITHOUT writing a new ledger row — auto.py records
+    `PhaseOutcome(phase, None, "skipped", ...)` and the None means no run is saved — so its
+    only row under that parent stays `blocked`. Requiring a literal `done` row per phase
+    therefore made every resumed pipeline permanently uncertifiable: `dk-tasks` failed with
+    "no ordered successful specify -> clarify -> plan -> tasks evidence" while spec.md,
+    plan.md and tasks.md all existed on disk.
+
+    A boundary a later phase explicitly closed is not an open failure — but an unclosed one
+    still is, which is the first half of this test.
+    """
+    from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+    from dkify.ledger import Ledger, Run, make_run_id, utc_now
+
+    # A real pipeline first, purely to lay down the artifacts certification hashes.
+    run_pipeline(project, agent="claude", invoke=FakeInvoker())
+    ledger = Ledger(project)
+
+    def pipeline_rows(closing_payload):
+        """One parent whose dk-specify is blocked; clarify optionally closes that boundary."""
+        parent = make_run_id("dk-auto", "dkify")
+        specify_id = make_run_id("dk-specify", "dkify")
+        for command in ("dk-specify", "dk-clarify", "dk-plan", "dk-tasks"):
+            ledger.save(Run(
+                run_id=specify_id if command == "dk-specify" else make_run_id(command, "dkify"),
+                command=command, kind="phase", feature="001-auto", parent_run_id=parent,
+                started_at=utc_now(), ended_at=utc_now(),
+                outcome="blocked" if command == "dk-specify" else "done",
+                result=({"payload": {"questions_resolved": 3,
+                                     "resolved_blockers": [specify_id]}}
+                        if command == "dk-clarify" and closing_payload else {})))
+        return parent
+
+    # Nothing closed the boundary — still a failure.
+    with pytest.raises(RefinementRequired, match="ordered successful"):
+        certify_refinement(project, "001-auto", parent_run_id=pipeline_rows(False))
+
+    # dk-clarify closed that exact run, with the evidence `unresolved()` demands.
+    certify_refinement(project, "001-auto", parent_run_id=pipeline_rows(True))
+
+
+def test_done_with_findings_closes_the_boundary_like_done(project):
+    """A phase that resolves a boundary AND reports findings must still close it.
+
+    `done_with_findings` is a success at every other decision in `auto.py` — it commits
+    pipeline artifacts, pops the retained clarification answer, and counts toward
+    certification. It was the one status that left `memory/blockers.md` and `spec.md`
+    saying `## Pending boundary`, so the markdown contradicted the ledger that had just
+    recorded the boundary resolved, and no command existed to reconcile them.
+    """
+    rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
+    blockers = (project / ".dk/specs/001-auto/memory/blockers.md").read_text()
+    assert "Pending boundary" in blockers, "precondition: the first run leaves a boundary"
+
+    _, outcomes = run_pipeline(project, agent="claude", resume_run_id=rid,
+                               answer="Use a different reviewer agent",
+                               invoke=BoundaryInvoker(resolve=True, findings=True))
+    assert any(o.status == "done_with_findings" for o in outcomes)
+
+    blockers = (project / ".dk/specs/001-auto/memory/blockers.md").read_text()
+    assert "Resolved boundary" in blockers
+    assert "Pending boundary" not in blockers
+    spec = (project / ".dk/specs/001-auto/spec.md").read_text()
+    assert "Pending boundary" not in spec
+    assert not Ledger(project).load(rid)["blockers"]
 
 
 def test_answer_reaches_retry_and_recorded_resolution_allows_plan(project):

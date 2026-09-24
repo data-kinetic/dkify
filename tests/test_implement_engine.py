@@ -1453,3 +1453,83 @@ def test_gate_failure_preserves_tracked_blocker_evidence_but_restores_pack_sourc
     assert pack.read_text() == 'original source\n'
     assert not (project / 'src/a.txt').exists()
     assert '- [ ] T001' in (project / '.dk/specs/001-x/tasks.md').read_text()
+
+
+# ---------- swarm concurrency ----------
+
+WAVE_TASKS = """# Tasks
+
+## Phase 1 — Parallel
+
+- [ ] T001 [P] First independent file — `src/one.txt`
+- [ ] T002 [P] Second independent file — `src/two.txt`
+- [ ] T003 [P] Third independent file — `src/three.txt`
+- [ ] T004 [P] Fourth independent file — `src/four.txt`
+"""
+
+
+class ConcurrencyProbe:
+    """Records how many workers are inside the agent call at the same moment.
+
+    The old wave loop called `implement_task` in a plain `for task_id in wave:` loop, so this
+    peaks at 1 no matter what `--max-workers` says — the graph proved four tasks independent
+    and the executor ran them one after another anyway.
+    """
+
+    def __init__(self):
+        import threading
+        self._lock = threading.Lock()
+        self.inflight = 0
+        self.peak = 0
+        self.calls: list[str] = []
+
+    def __call__(self, agent, command, *, project_root, arguments="", model=None,
+                 budget_usd=None, parent_run_id=None, **kwargs):
+        import time
+        with self._lock:
+            self.inflight += 1
+            self.peak = max(self.peak, self.inflight)
+            self.calls.append(arguments)
+        try:
+            # Long enough that genuinely parallel lanes overlap and serial ones cannot.
+            time.sleep(0.3)
+            rel = f"src/{['one','two','three','four'][len(self.calls) - 1]}.txt"
+            path = Path(project_root) / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("written")
+            run = Run(run_id=make_run_id(command, agent), command=command, kind="task",
+                      parent_run_id=parent_run_id, agent=agent, started_at=utc_now(),
+                      ended_at=utc_now(), outcome="done")
+            Ledger(project_root).save(run)
+            return _Completed(run=run)
+        finally:
+            with self._lock:
+                self.inflight -= 1
+
+
+def test_swarm_runs_an_independent_wave_in_parallel(project):
+    """A wave is a set the graph PROVED independent. Running it serially wastes that proof.
+
+    `--max-workers` used to cap only the SIZE of a wave; the wave then executed one task at a
+    time, so 96 tasks in 33 waves cost the same as 96 sequential tasks plus worktree and
+    merge-commit overhead — `swarm` was strictly worse than `implement`.
+    """
+    from dkify.pipeline.swarm import run_swarm
+    (project / ".dk/specs/001-x/tasks.md").write_text(WAVE_TASKS)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "wave tasks"], cwd=project, capture_output=True)
+    _gates_committed(project, "true")
+
+    from dkify.graph import build_graph, save_graph
+    save_graph(project, build_graph(project))
+
+    probe = ConcurrencyProbe()
+    run_swarm(project, agent="claude", feature="001-x", max_workers=4, invoke=probe)
+
+    assert len(probe.calls) == 4, "every task in the wave should have been dispatched"
+    assert probe.peak > 1, (
+        f"wave ran serially (peak in-flight = {probe.peak}); the graph proved these four "
+        "tasks independent and --max-workers was 4"
+    )
