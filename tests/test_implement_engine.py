@@ -3152,3 +3152,39 @@ def test_recover_finds_a_saved_attempt_a_vendored_dkd_dropped_from_the_record(pr
     adopt = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T001"])
     assert adopt.exit_code == 0, adopt.output
     assert (project / "src/a.txt").read_text() == "work the gate did not like\n"
+
+
+def test_work_whose_branch_survives_its_worktree_is_still_offered(project):
+    """#259 re-review. A deferred task's worktree can go (`git worktree remove`, a cleared
+    `.dk/runs/`) while its branch — which holds the commit — stays. That work still exists:
+    recover lists it and `--adopt-commit <task>` adopts it."""
+    parent_id, sha = _deferred_with_commit(project)
+    worktree, branch = _retained(project, parent_id)
+    subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=project, check=True)
+    assert gitops.branch_exists(project, branch)
+
+    listing = runner.invoke(app, ["implement", "recover", parent_id])
+    assert listing.exit_code == 0, listing.output
+    assert "T001" in listing.output
+
+    result = runner.invoke(app, ["implement", "recover", parent_id, "--adopt-commit", "T001"])
+    assert result.exit_code == 0, result.output
+    assert "adopted commit" in result.output
+
+
+def test_retrying_the_discard_of_an_older_runs_work_says_it_is_already_discarded(project):
+    """#259 re-review. Discarding an older run's leftovers after the task landed leaves the
+    ledger alone; retrying it must say it was already discarded, not claim a second
+    discard."""
+    from datetime import timedelta
+
+    parent_id, _sha = _deferred_with_commit(project)
+    _task_record(project, "T001", "done", at=utc_now() + timedelta(seconds=5))
+    first = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert first.exit_code == 0, first.output
+
+    again = runner.invoke(app, ["implement", "recover", parent_id, "--discard", "T001"])
+    assert again.exit_code == 0, again.output
+    text = " ".join(again.output.split())
+    assert "already discarded" in text
+    assert "retained work" not in text

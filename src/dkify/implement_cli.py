@@ -377,10 +377,14 @@ def _saved_attempt(root: Path, record: dict | None) -> dict:
 
 
 def _still_retained(root: Path, record: dict, recovery: dict) -> bool:
-    """True while the record's work still exists: its worktree, or its saved-attempt ref.
-    Discarded work is neither listed nor adopted, even while git still has its commit."""
+    """True while the record's work still exists: its worktree, its retained branch, or its
+    saved-attempt ref. Discarded work is neither listed nor adopted, even while git still
+    has its commit — a discard removes all three. A worktree can go on its own (`git
+    worktree remove`, a cleared `.dk/runs/`) while the branch holding the commit stays."""
     worktree = record.get("worktree")
     if worktree and Path(worktree).exists():
+        return True
+    if recovery.get("branch") and gitops.branch_exists(root, recovery["branch"]):
         return True
     return bool(recovery.get("ref")) and gitops.ref_exists(root, recovery["ref"])
 
@@ -483,8 +487,12 @@ def cmd_implement_recover(
             recovery.get("ref"))
         what = recovery.get("branch") if retained else recovery.get("ref")
         mutated = True
-        if not removed and task_id in discarded:
-            # A retry after a completed discard: nothing was left, and it is recorded.
+        feature = record.get("feature") or parent.get("feature")
+        moves_ledger = (record.get("kind") != "worker" and bool(feature)
+                        and latest_task_run_id(root, feature, task_id) == record.get("run_id"))
+        if not removed and (task_id in discarded or not moves_ledger):
+            # A retry after a completed discard: nothing was left to remove, and either the
+            # discard is recorded or this run's record never decided the task's state.
             console.print(f"{task_id} was already discarded; nothing left to remove")
             continue
         if already:
@@ -496,7 +504,6 @@ def cmd_implement_recover(
                           f"swarm worker ({what}); worker records do not move task state, so "
                           "the ledger is unchanged")
             continue
-        feature = record.get("feature") or parent.get("feature")
         if feature and latest_task_run_id(root, feature, task_id) != record.get("run_id"):
             # Latest-wins makes a discard the task's state. This run's record is no longer
             # the latest (the task was re-run since), so its leftovers are cleaned up but
