@@ -3,7 +3,7 @@
 This adapter never commits, rolls back, ticks tasks, or runs gates.
 """
 import json
-from dataclasses import asdict
+from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,6 +22,42 @@ from dkd.verify.reviewer import ReviewerContractError, ReviewTrace, review
 #: final one out of the file entirely. Two attempts stay within about 16 KB.
 RAW_ATTEMPT_CAP = 8_192
 RAW_RESPONSE_NAME = 'reviewer-response.txt'
+
+
+#: Cap on the implementer's result evidence shown to the judge (payload + artifacts).
+RESULT_EVIDENCE_CAP = 4_096
+
+#: For `[intent:verify]` rows only. Live T029 (9f08d41) was rejected 2/5 twice: the
+#: changed-files gates rightly skip on an empty diff, and the judge never saw the payload
+#: that proved the row.
+VERIFY_REVIEW_INSTRUCTION = (
+    'This is a verify task: an empty diff is expected, and the result payload IS the '
+    'evidence. Judge whether the evidence proves each claim in the row; do not require '
+    'code changes or changed-file gate output.'
+)
+
+
+def _jsonable(obj):
+    return asdict(obj) if is_dataclass(obj) and not isinstance(obj, type) else str(obj)
+
+
+def result_evidence(result, *, verify: bool) -> str:
+    """The implementer's result `payload` (claims -> evidence) and `artifacts`, as a
+    judge-prompt section: redacted, then trimmed to `RESULT_EVIDENCE_CAP` chars. Empty when
+    there is no result or it carries neither. The verify instruction is added for a
+    verify task only."""
+    payload = getattr(result, 'payload', None) or {}
+    artifacts = getattr(result, 'artifacts', None) or []
+    parts = []
+    if payload or artifacts:
+        text = redact(json.dumps({'payload': payload, 'artifacts': artifacts}, indent=1,
+                                 ensure_ascii=False, default=_jsonable))
+        if len(text) > RESULT_EVIDENCE_CAP:
+            text = text[:RESULT_EVIDENCE_CAP] + f'\n[evidence truncated to {RESULT_EVIDENCE_CAP} chars]'
+        parts.append('\n\n## Implementer result evidence\n' + text)
+    if verify:
+        parts.append('\n\n' + VERIFY_REVIEW_INSTRUCTION)
+    return ''.join(parts)
 
 
 def _save_raw_responses(root: Path, rid: str, trace: ReviewTrace) -> tuple[str | None, str | None]:
@@ -73,6 +109,9 @@ class ProviderInvocation:
         self.impl_decision, self.reviewer_decision = impl_decision, reviewer_decision
         self.prior_attempts = prior_attempts
         self.last_run = None
+        #: The implementer's `read_result` Result, kept for the judge: its payload and
+        #: artifacts are the evidence a review needs (a verify task's ONLY evidence).
+        self.last_result = None
         self.verdict = None
 
     def __call__(self, agent, command, *, project_root, **kwargs):
@@ -115,8 +154,15 @@ class ProviderInvocation:
                 # rsplit: the context is always LAST, and gate output quoted earlier in
                 # the body may itself contain the marker.
                 context = json.loads(body.rsplit('\n\nTask context:\n', 1)[1])
+                implemented = self.last_result
+                if implemented is not None and kwargs.get('parent_run_id') not in (
+                        None, getattr(implemented, 'run_id', None)):
+                    implemented = None  # a different run's result is not this one's evidence
+                evidence = result_evidence(
+                    implemented, verify=getattr(self.task, 'intent', 'change') == 'verify')
                 self.verdict = review(client, reviewer_model=model, trace=trace,
-                    prompt=body + '\nObserved task-owned diff:\n' + _diff_since(root, context['base_revision'], context['files']))
+                    prompt=body + '\nObserved task-owned diff:\n' + _diff_since(root, context['base_revision'], context['files'])
+                    + evidence)
                 result = Result(run_id=rid, command=command, ok=True, outcome='done',
                                 payload={k:v for k,v in asdict(self.verdict).items()
                                          if k in ('score','approved','blockers','nits')}, channel='file')
@@ -147,6 +193,7 @@ class ProviderInvocation:
                                         thinking=lr.tokens.thinking)
                 run.turns = lr.turns
                 result = read_result(result_path, lr.final_message, run_id=rid, command=command)
+                self.last_result = result
             else:
                 raise ValueError(f'Unsupported provider command: {command}')
             run.outcome = result.outcome

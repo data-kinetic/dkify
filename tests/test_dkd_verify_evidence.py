@@ -166,3 +166,87 @@ def test_verify_task_with_evidence_in_artifacts_is_also_accepted(
                           runs_dir=tmp_path / ".dk/telemetry/runs", feature="001-x")
 
     assert result.outcome == "done", result.run.error
+
+
+# --- The judge never saw the evidence (live T029 on 9f08d41, rejected 2/5 twice) -----
+# A verify row's evidence lives in the implementer's result `payload`/`artifacts`. The
+# changed-files gates rightly skip on an empty diff, and the review prompt carried only
+# the diff, the gate results and the acceptance criteria — so the judge rejected
+# correct verify work for "gates skipped, no whole-tree results provided".
+
+VERIFY_INSTRUCTION = (
+    "This is a verify task: an empty diff is expected, and the result payload IS the "
+    "evidence. Judge whether the evidence proves each claim in the row; do not require "
+    "code changes or changed-file gate output."
+)
+FAKE_KEY = "sk-or-v1-" + "0123456789abcdef" * 3
+
+
+def _judge_prompt(tmp_path: Path, monkeypatch, tasks_md: str, result: dict,
+                  write_code: bool = False) -> str:
+    from dkd.agent.executor import execute_task
+    from dkd.agent.loop import LoopResult
+    from dkd.telemetry.schema import ReviewerVerdict, TokenUsage
+    import dkd.pipeline_adapter as adapter
+
+    cfg, task = _project(tmp_path, tasks_md)
+    monkeypatch.setattr("dkd.agent.executor._client_for", lambda *a: SimpleNamespace())
+    prompts: list[str] = []
+
+    def loop(**kwargs):
+        if write_code:
+            (tmp_path / "src").mkdir(exist_ok=True)
+            (tmp_path / "src/helper.py").write_text("def helper():\n    return 1\n")
+        _write_result(kwargs, result)
+        return LoopResult(1, [], TokenUsage(), "", True)
+
+    def review(*args, prompt, **kwargs):
+        prompts.append(prompt)
+        return ReviewerVerdict(model="review", score=5, approved=True, blockers=[], nits=[])
+
+    monkeypatch.setattr(adapter, "run_loop", loop)
+    monkeypatch.setattr(adapter, "review", review)
+    outcome = execute_task(task=task, config=cfg, repo_root=tmp_path,
+                           runs_dir=tmp_path / ".dk/telemetry/runs", feature="001-x")
+    assert outcome.outcome == "done", outcome.run.error
+    (prompt,) = prompts
+    return prompt
+
+
+def test_a_verify_tasks_judge_sees_the_payload_evidence_and_the_verify_rule(
+    tmp_path: Path, monkeypatch
+) -> None:
+    prompt = _judge_prompt(tmp_path, monkeypatch, VERIFY_TASKS, {
+        "payload": {"ruff is clean": "ruff check src tests → exit 0, All checks passed!, 19 files"},
+        "artifacts": [{"path": "src/helper.py", "action": "verified"}],
+    })
+    assert "ruff check src tests → exit 0, All checks passed!, 19 files" in prompt
+    assert "ruff is clean" in prompt
+    assert "src/helper.py" in prompt
+    assert VERIFY_INSTRUCTION in prompt
+
+
+def test_a_change_tasks_judge_sees_the_payload_without_the_verify_rule(
+    tmp_path: Path, monkeypatch
+) -> None:
+    prompt = _judge_prompt(
+        tmp_path, monkeypatch, "- [ ] T001 Implement `src/helper.py`\n",
+        {"payload": {"helper added": "pytest tests/test_helper.py → 3 passed"}},
+        write_code=True,
+    )
+    assert "pytest tests/test_helper.py → 3 passed" in prompt
+    assert VERIFY_INSTRUCTION not in prompt
+
+
+def test_the_evidence_in_the_judge_prompt_is_redacted_and_trimmed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    prompt = _judge_prompt(tmp_path, monkeypatch, VERIFY_TASKS, {
+        "payload": {"env is set": f"OPENROUTER_API_KEY={FAKE_KEY} works",
+                    "long": "y" * 20_000 + "TAIL-MARKER"},
+    })
+    assert FAKE_KEY not in prompt
+    assert "env is set" in prompt
+    assert "TAIL-MARKER" not in prompt  # trimmed to ~4 KB, not the whole 20 KB payload
+    evidence = prompt.split("## Implementer result evidence", 1)[1]
+    assert len(evidence) < 6_000
