@@ -1048,7 +1048,12 @@ def test_record_retained_writes_a_row_recover_can_list_when_none_exists(tmp_path
     assert record["task_id"] == "T007" and record["outcome"] == "interrupted"
     assert record["result"]["recovery"]["branch"] == "dkd/wt/p-2"
     monkeypatch.chdir(tmp_path)
-    out = CliRunner(env={"COLUMNS": "400"}).invoke(implement_app, ["recover", "T007"])
+    # The module console measured its width at import: 80 with no terminal (CI), which
+    # squeezes the task id and the path out of the table. COLUMNS here would be too late.
+    import dkify.implement_cli as implement_cli
+
+    monkeypatch.setattr(implement_cli.console, "width", 400)
+    out = CliRunner().invoke(implement_app, ["recover", "T007"])
     assert out.exit_code == 0, out.output
     assert "T007" in out.output and "rejected" in out.output
 
