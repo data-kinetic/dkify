@@ -6,6 +6,7 @@ paragraph; `dk-stage` grouped by heuristic; `stage-status.md` was parsed by eyeb
 of those can be checked. These tests pin a model that can.
 """
 
+import hashlib
 import json
 import subprocess
 
@@ -485,3 +486,102 @@ def test_two_tasks_writing_gitignore_conflict_and_every_dotfile_is_a_node():
     assert {e.to for e in g.out("task:001-x/T024", "touches-file")} == {
         "file:.gitignore", "file:.gitattributes"}
     assert len(g.waves()) == 2, "two writers of .gitignore shared a wave"
+
+
+# ---------- fingerprinted staleness + live state (DK-OS item 19) ----------
+
+TICKABLE = "- [ ] T001 A — `a.ts`\n- [ ] T002 B — `b.ts`\n- [ ] T003 [needs:T001] C — `c.ts`\n"
+
+
+def test_a_tick_does_not_stale_the_graph_and_the_tick_is_read_live(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, TICKABLE)
+    save_graph(root, build_graph(root))
+    path = root / ".dk/specs/001-x/tasks.md"
+    path.write_text(path.read_text().replace("- [ ] T001", "- [x] T001"))
+    g = load_graph(root)
+    assert staleness(root, g) == []
+    assert g.node("task:001-x/T001").attrs["done"] is True
+    assert [_s(w) for w in g.waves()] == [["T002", "T003"]]
+
+
+def test_swarm_plan_still_answers_after_a_tick(tmp_path, monkeypatch):
+    from dkify.pipeline.swarm import plan_waves
+    root = _project(tmp_path, monkeypatch, TICKABLE)
+    save_graph(root, build_graph(root))
+    path = root / ".dk/specs/001-x/tasks.md"
+    path.write_text(path.read_text().replace("- [ ] T001", "- [x] T001"))
+    assert plan_waves(root, feature="001-x", max_workers=4) == [["T002", "T003"]]
+
+
+def test_graph_check_passes_after_a_tick(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, TICKABLE)
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    path = root / ".dk/specs/001-x/tasks.md"
+    path.write_text(path.read_text().replace("- [ ] T002", "- [x] T002"))
+    result = runner.invoke(app, ["graph", "build", "--check"])
+    assert result.exit_code == 0, result.output
+
+
+def test_a_needs_edit_still_stales_the_graph(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 A — `a.ts`\n- [ ] T002 B — `b.ts`\n")
+    save_graph(root, build_graph(root))
+    (root / ".dk/specs/001-x/tasks.md").write_text(
+        "- [ ] T001 A — `a.ts`\n- [ ] T002 [needs:T001] B — `b.ts`\n")
+    assert staleness(root, load_graph(root)) == [".dk/specs/001-x/tasks.md"]
+
+
+def test_a_graph_built_by_the_old_parser_is_stale_once_then_fresh(tmp_path, monkeypatch):
+    """A pre-PR5 graph recorded a raw sha and missed `.gitignore` writes and held rows.
+    Identical tasks.md, different graph: it must read as stale, not fresh."""
+    root = _project(tmp_path, monkeypatch, "- [ ] T001 Ignore build output — `.gitignore`\n")
+    g = build_graph(root)
+    rel = ".dk/specs/001-x/tasks.md"
+    g.built_from[rel] = hashlib.sha256((root / rel).read_text().encode()).hexdigest()
+    save_graph(root, g)
+    assert staleness(root, load_graph(root)) == [rel]
+    save_graph(root, build_graph(root))
+    assert staleness(root, load_graph(root)) == []
+
+
+def test_a_deferral_is_state_the_overlay_reads_and_check_agrees(tmp_path, monkeypatch):
+    text = "- [ ] T001 A — `a.ts`\n- [ ] T002 [needs:T001] B — `b.ts`\n- [ ] T003 C — `c.ts`\n"
+    root = _project(tmp_path, monkeypatch, text)
+    save_graph(root, build_graph(root))
+    (root / ".dk/specs/001-x/tasks.md").write_text(
+        text.replace("- [ ] T001 A", "- [ ] ⏸ T001 (deferred — operator-sign-off) A"))
+    g = load_graph(root)
+    assert staleness(root, g) == []
+    assert g.node("task:001-x/T001").attrs["status"] == "deferred"
+    assert [_s(w) for w in g.waves()] == [["T003"]]
+    assert g.to_dict() == build_graph(root).to_dict()  # what `graph build --check` compares
+
+
+def test_the_live_overlay_treats_a_ticked_deferral_as_done(tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, "- [ ] ⏸ T001 A — `a.ts`\n- [ ] T002 [needs:T001] B — `b.ts`\n")
+    save_graph(root, build_graph(root))
+    (root / ".dk/specs/001-x/tasks.md").write_text(
+        "- [x] ⏸ T001 A — `a.ts`\n- [ ] T002 [needs:T001] B — `b.ts`\n")
+    g = load_graph(root)
+    assert "status" not in g.node("task:001-x/T001").attrs
+    assert [_s(w) for w in g.waves()] == [["T002"]]
+
+
+# ---------- BOM (controller ruling B) ----------
+
+def test_a_bom_prefixed_tasks_file_does_not_lose_its_first_row():
+    """`fingerprint.parse_rows` already strips a leading BOM; `parse_tasks` called
+    `match_row` per line directly and missed it, so a BOM-prefixed T001 vanished."""
+    g = _graph("﻿- [ ] T001 A — `a.ts`\n- [ ] T002 B — `b.ts`\n")
+    assert _s([n.id for n in g.of_type("task")]) == ["T001", "T002"]
+
+
+# ---------- routing markers stripped from labels (controller ruling C) ----------
+
+def test_kind_model_auto_and_reviewer_markers_are_stripped_from_the_label():
+    g = _graph("- [ ] T001 [kind:docs] [reviewer:judge] Write docs — `README.md`\n")
+    assert g.node("task:001-x/T001").label == "Write docs"
+
+
+def test_a_routing_marker_inside_backticks_in_the_description_is_preserved():
+    g = _graph("- [ ] T001 Show `[kind:docs]` example — `README.md`\n")
+    assert g.node("task:001-x/T001").label == "Show `[kind:docs]` example"
