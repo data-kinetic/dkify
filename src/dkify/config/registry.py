@@ -367,23 +367,24 @@ DEFAULT_AGENT_IDLE_TIMEOUT_S = 900
 ESCALATE_MODES = ("on", "off")
 DEFAULT_ESCALATE = "off"
 DEFAULT_MAX_ESCALATIONS = 1
-#: The shipped chains, cheap to premium, in `.dk/models.yaml` aliases (the engine's alias
-#: namespace — dkd's `escalation_chain` names `.dk/distributor.yaml` aliases instead, which
-#: the agent CLIs cannot resolve). Written by `init` and backfilled by `upgrade` so the
-#: chain is visible in the file; the reader does NOT fall back to it — no chain for a
-#: kind, no escalation for that kind.
+#: The shipped chains, cheap to premium, in LANES (#414) — the same vocabulary, and the
+#: same chains, as dkd's `escalation_chain` in `.dk/distributor.yaml`. A literal copy of
+#: `dkd/lanes.py`'s `DEFAULT_CHAINS` (this module is imported before the templates tree can
+#: be loaded); `tests/test_lanes.py` pins the two equal. Written by `init` and backfilled
+#: by `upgrade` so the chain is visible in the file; the reader does NOT fall back to it —
+#: no chain for a kind, no escalation for that kind.
 DEFAULT_ESCALATION_CHAIN: dict[str, list[str]] = {
-    "setup": ["impl-mid", "impl-premium"],
-    "code": ["impl-mid", "impl-premium"],
-    "test": ["impl-mid", "impl-premium"],
-    "refactor": ["impl-mid", "impl-premium"],
-    "docs": ["docs-cheap", "impl-mid"],
+    "setup": ["fast", "mid"],
+    "code": ["mid", "premium"],
+    "test": ["fast", "mid"],
+    "refactor": ["premium"],
+    "docs": ["docs", "mid"],
 }
 #: The kinds a chain may be declared for: dkd's `IMPLEMENTER_KINDS`. `review` is the
 #: reviewer's route, never an implementer's.
 _CHAIN = Mapping({
     kind: Field(Sequence(ModelAlias()), default=None,
-                doc=f"`.dk/models.yaml` aliases a failed {kind} task climbs, cheap to premium")
+                doc=f"the lanes a failed {kind} task climbs, cheap to premium")
     for kind in ("setup", "code", "test", "docs", "refactor")
 })
 
@@ -394,13 +395,14 @@ _EXECUTION = Mapping({
                       default=DEFAULT_ESCALATE,
                       doc="on: a task that fails for a model reason (gate_failed, "
                           "reviewer_rejected, model_error, timeout, stuck_loop, turn_halt) "
-                          "runs again on the next alias of escalation_chain.<kind>, climbing "
-                          "from its [model:] marker (a starting rung, not a pin; only "
-                          "--model pins a run); off: one attempt per task"),
+                          "runs again on its row's [fallback:] lane, else one rung up "
+                          "escalation_chain.<kind> from its [model:] lane (a starting rung, "
+                          "not a pin; only --force-model pins a run); off: one attempt per "
+                          "task"),
     "max_escalations": Field(Int(minimum=0), default=DEFAULT_MAX_ESCALATIONS,
                              doc="how many times one task may move up its chain"),
     "escalation_chain": Field(_CHAIN, default=None,
-                              doc="per task kind, the .dk/models.yaml aliases to climb"),
+                              doc="per task kind, the .dk/models.yaml lanes to climb"),
     "timeout_s": Field(Int(minimum=0), default=DEFAULT_AGENT_TIMEOUT_S,
                        doc="wall-clock seconds one headless agent may run; 0 disables"),
     "idle_timeout_s": Field(Int(minimum=0), default=None,

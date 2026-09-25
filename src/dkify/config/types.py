@@ -437,9 +437,19 @@ class ModelAlias(FieldType):
             raise FieldError(where, f"expected a model alias, got {value!r}")
         known = ctx.known_model_aliases()
         if known and value not in known:
+            # A pre-3.0 alias (`impl-mid`) whose lane (`mid`) the models file maps is a
+            # rename, not an error (#414): reported, and read as the lane.
+            from dkify.agents.models import canonical, lane_key
+
+            lane = canonical(value)
+            if lane != value and lane_key({k: None for k in known}, lane) is not None:
+                ctx.deprecate(where, value, lane,
+                              f"model alias {value!r} is the {lane!r} lane since 3.0; "
+                              "`dkify upgrade` renames it")
+                return lane
             raise FieldError(
                 where,
-                f"{value!r} is not an alias in .dk/models.yaml",
+                f"{value!r} is not a lane or alias in .dk/models.yaml",
                 suggestion=_closest(value, known),
             )
         return value

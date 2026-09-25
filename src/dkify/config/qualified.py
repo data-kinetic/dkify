@@ -361,7 +361,7 @@ def distributor_allowed(r: Route, root: Path) -> str:
         return allowed_for_type(spec, Context(project_root=root))
     every, implementer = task_kinds(root)
     try:
-        roster = ", ".join(_roster(read_raw(distributor_entry(root), root)))
+        roster = ", ".join(_roster(read_raw(distributor_entry(root), root), root))
     except ConfigError:
         roster = "the aliases under `models:`"
     if pattern == "routes.by_task_kind.<kind>":
@@ -370,12 +370,29 @@ def distributor_allowed(r: Route, root: Path) -> str:
             "(no review/judge alias)")
 
 
-def _roster(raw: dict) -> list[str]:
+def _roster(raw: dict, root: Path | None = None) -> list[str]:
+    """dkd's roster (#414): the `.dk/models.yaml` lanes with a `dkd` column, then `raw`'s
+    own `models:` — the merge dkd applies."""
+    from dkify.agents.models import _lanes, lane_key
+
     models = raw.get("models")
-    return sorted(models) if isinstance(models, dict) else []
+    names = set(models) if isinstance(models, dict) else set()
+    if root is not None:
+        from dkify.agents.models import dkd_roster
+
+        lanes = {k for k in dkd_roster(root)[0] if lane_key({n: 0 for n in names}, k) is None}
+        names |= lanes
+    elif not names:
+        names = set(_lanes().LANES)
+    return sorted(names)
 
 
 def _check_alias(alias: Any, roster: list[str], where: Where) -> str:
+    from dkify.agents.models import lane_key
+
+    if isinstance(alias, str) and alias not in roster and lane_key(
+            {name: 0 for name in roster}, alias) is not None:
+        return alias  # a lane or its pre-3.0 spelling: dkd resolves either (#414)
     if not isinstance(alias, str) or alias not in roster:
         raise FieldError(
             where,
@@ -414,12 +431,12 @@ def _check_distributor_value(r: Route, parsed: Any, raw: dict, root: Path, rel: 
         return spec.coerce(parsed, where, ctx)
 
     _check_kind(pattern, kind, root, where)
-    roster = _roster(raw)
+    roster = _roster(raw, root)
     if pattern == "routes.by_task_kind.<kind>":
         return _check_alias(parsed, roster, where)
     chain = [a.strip() for a in parsed.split(",")] if isinstance(parsed, str) else parsed
     if not isinstance(chain, list) or not chain:
-        raise FieldError(where, "expected a non-empty list of aliases, e.g. [sonnet, opus]")
+        raise FieldError(where, "expected a non-empty list of lanes, e.g. [mid, premium]")
     return [_check_alias(a, roster, Where(rel, f"{r.key}[{i}]")) for i, a in enumerate(chain)]
 
 
@@ -429,8 +446,11 @@ def dkd_verdict(raw: dict, root: Path) -> tuple[str | None, tuple[str, ...]]:
         dkd = _dkd(root)
     except ConfigError as exc:
         return str(exc), ()
+    # The lanes the loader merges in (#414); an older vendored dkd reads distributor.yaml alone.
+    load_lanes = getattr(dkd.config, "load_lanes", None)
+    kwargs = {"lanes": load_lanes(root / ".dk" / "models.yaml")} if load_lanes else {}
     try:
-        config = dkd.config.DistributorConfig.from_dict(raw)
+        config = dkd.config.DistributorConfig.from_dict(raw, **kwargs)
     except dkd.registry.RegistryError as exc:
         return str(exc), ()
     except Exception as exc:  # noqa: BLE001 — a loader crash is a FAIL row, not a traceback

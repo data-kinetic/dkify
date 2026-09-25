@@ -177,8 +177,8 @@ def test_explain_a_by_task_kind_key_lists_the_roster(project):
     result = _invoke("explain", "distributor.routes.by_task_kind.code")
     assert result.exit_code == 0, result.output
     flat = " ".join(result.output.split())
-    assert "'sonnet'" in flat
-    for alias in ("flash", "sonnet", "opus", "docs", "judge"):
+    assert "'mid'" in flat
+    for alias in ("fast", "mid", "premium", "docs", "judge"):
         assert alias in flat
 
 
@@ -220,7 +220,7 @@ def test_distributor_keys_without_a_distributor_yaml_say_how_to_get_one(project_
         ("distributor.policy.max_parallel", "0", "at least 1"),
         ("distributor.policy.budget_usd_per_run", "0", "greater than 0"),
         ("distributor.routes.by_task_kind.bogus", "flash", "not a task kind"),
-        ("distributor.routes.by_task_kind.code", "sonet", "sonnet"),
+        ("distributor.routes.by_task_kind.code", "sonet", "mid"),
         ("distributor.escalation_chain.review", "[judge]", "not an implementer kind"),
         ("distributor.escalation_chain.code", "[flash, gpt]", "not a model alias"),
         # dkd's own loader refuses a reviewer alias on an implementer chain.
@@ -256,7 +256,7 @@ def test_budget_and_chain_and_route_writes(project):
 
 def test_validate_fails_on_a_distributor_yaml_dkd_would_refuse(project):
     dist = project / ".dk" / "distributor.yaml"
-    dist.write_text(dist.read_text().replace("default: sonnet", "default: nosuch"))
+    dist.write_text(dist.read_text().replace("default: mid", "default: nosuch"))
     result = _invoke("validate")
     assert result.exit_code == 1
     flat = " ".join(result.output.split())

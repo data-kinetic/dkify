@@ -274,18 +274,26 @@ def test_distributor_yaml_ships_openrouter_only(tmp_path, monkeypatch):
     assert "default_headers" in providers["openrouter"]
 
 
+def _roster(root):
+    """dkd's registry as it builds it (#414): each models.yaml lane's `dkd` column, plus
+    distributor.yaml's own extras."""
+    from dkify.agents.models import dkd_roster
+
+    return dkd_roster(root)[0]
+
+
 def test_distributor_yaml_models_resolve_to_known_providers(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
     data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
     providers = set(data["providers"].keys())
-    for alias, body in data["models"].items():
+    assert "models" not in data  # #414: the lanes live in .dk/models.yaml
+    for alias, body in _roster(tmp_path).items():
         assert body["provider"] in providers, f"{alias} references unknown provider {body['provider']!r}"
 
 
 def test_distributor_yaml_every_alias_has_family_tag(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
-    data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
-    for alias, body in data["models"].items():
+    for alias, body in _roster(tmp_path).items():
         family_tags = [t for t in body["tags"] if t.startswith("family:")]
         assert len(family_tags) == 1, f"{alias} must have exactly one family:* tag, got {family_tags!r}"
 
@@ -296,14 +304,13 @@ def test_distributor_yaml_bulk_kinds_route_to_a_cheap_alias(tmp_path, monkeypatc
     data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
     for kind in ("setup", "test"):
         alias = data["routes"]["by_task_kind"][kind]
-        assert "cheap" in data["models"][alias]["tags"], f"by_task_kind.{kind}={alias!r}"
+        assert "cheap" in _roster(tmp_path)[alias]["tags"], f"by_task_kind.{kind}={alias!r}"
 
 
 def test_prices_yaml_covers_all_aliases(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
-    config = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
     prices = yaml.safe_load((tmp_path / ".dk" / "prices.yaml").read_text())
-    missing = set(config["models"].keys()) - set(prices.keys())
+    missing = set(_roster(tmp_path)) - set(prices.keys())
     assert not missing, f"prices.yaml missing rows for: {missing}"
 
 
@@ -354,7 +361,7 @@ def test_configured_providers_and_aliases(tmp_path, monkeypatch):
     providers = configured_providers(tmp_path)
     aliases = configured_aliases(tmp_path)
     assert providers == ["openrouter"]
-    assert aliases == ["docs", "flash", "judge", "opus", "sonnet"]
+    assert aliases == ["docs", "fast", "judge", "mid", "premium"]
 
 
 # ---------- distributor sub-app ----------
@@ -795,8 +802,9 @@ def test_estimate_prices_undone_rows_through_the_real_router_and_skips_done_ones
 
     assert [r.task_id for r in est.rows] == ["T002", "T003", "T004"]
     assert est.skipped_done == 1
-    # Route table: setup -> flash, code -> sonnet; T004 carries a marker.
-    assert [r.impl_alias for r in est.rows] == ["flash", "sonnet", "opus"]
+    # Route table: setup -> fast, code -> mid; T004 carries a pre-3.0 marker (opus), read
+    # as its lane (#414).
+    assert [r.impl_alias for r in est.rows] == ["fast", "mid", "premium"]
     assert est.total_usd > 0
     assert est.unpriced_aliases == (), "every routed alias must have a price row"
 
@@ -845,7 +853,7 @@ def test_estimate_honours_an_explicit_model_marker_over_the_route_table(tmp_path
     est = estimate_run(tmp_path, feature="001-demo")
     marked = [r for r in est.rows if r.task_id == "T004"][0]
 
-    assert marked.impl_alias == "opus"
+    assert marked.impl_alias == "premium"
     assert marked.predicate == "marker"
 
 
@@ -933,7 +941,7 @@ def test_estimate_flags_a_same_family_reviewer_instead_of_pricing_a_review_that_
     est = estimate_run(tmp_path, feature="001-demo")
     row = est.rows[0]
 
-    assert row.impl_alias == "sonnet"
+    assert row.impl_alias == "mid"
     assert row.reviewer_alias is None
     assert row.reviewer_usd is None
     assert "FAMLY" in (row.error or "")
@@ -1080,7 +1088,7 @@ def test_shipped_escalation_chains_contain_no_reviewer_eligible_alias(tmp_path, 
 
     for kind, chain in (data.get("escalation_chain") or {}).items():
         for alias in chain:
-            tags = set(data["models"][alias]["tags"])
+            tags = set(_roster(tmp_path)[alias]["tags"])
             assert not tags & {"review", "judge"}, (
                 f"escalation_chain.{kind} names reviewer-eligible {alias!r}"
             )
@@ -1095,7 +1103,7 @@ def test_no_shipped_route_target_shares_a_family_with_the_shipped_reviewer(tmp_p
     data = yaml.safe_load((tmp_path / ".dk" / "distributor.yaml").read_text())
 
     def family(alias):
-        return next(t for t in data["models"][alias]["tags"] if t.startswith("family:"))
+        return next(t for t in _roster(tmp_path)[alias]["tags"] if t.startswith("family:"))
 
     routes = data["routes"]
     reviewer = routes["by_task_kind"]["review"]
@@ -1211,7 +1219,8 @@ def _add_nvidia_as_an_in_use_provider(tmp_path):
         "base_url": "https://integrate.api.nvidia.com/v1",
         "api_key_env": "NVIDIA_API_KEY",
     }
-    data["models"]["deepseek-pro"] = {
+    # An alias no lane covers: distributor.yaml's own `models:` still holds it (#414).
+    data.setdefault("models", {})["deepseek-pro"] = {
         "provider": "nvidia",
         "id": "deepseek-ai/deepseek-v4-pro",
         "ctx": 131072,

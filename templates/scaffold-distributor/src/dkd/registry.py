@@ -6,6 +6,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
+from dkd.lanes import lookup as lane_lookup
 from dkd.providers.preferences import DEFAULT_OPENROUTER_PREFERENCES, validate_preferences
 
 #: The provider name the executor builds an OpenRouter client for.
@@ -183,13 +184,17 @@ class Registry:
         return sorted(a for a, m in self._models.items() if m.is_reviewer_eligible)
 
     def get(self, alias: str) -> ModelAlias:
-        try:
-            return self._models[alias]
-        except KeyError:
+        """The model for `alias` — a lane (`mid`), or a pre-3.0 alias of one (`sonnet`),
+        whichever spelling the roster uses (`dkd/lanes.py`, #414). The returned model's
+        `.alias` is the roster's own key: callers compare THAT, never the spelling asked."""
+        key = lane_lookup(self._models, alias)
+        if key is None:
             valid = ", ".join(self.aliases())
             raise RegistryError(
-                f"unknown alias {alias!r}. Valid aliases: {valid}"
+                f"unknown alias {alias!r}: no model lane or alias of that name. Valid "
+                f"aliases: {valid}. Map a lane in .dk/models.yaml (its `dkd` column)"
             ) from None
+        return self._models[key]
 
     def provider(self, name: str) -> ProviderConfig:
         try:
