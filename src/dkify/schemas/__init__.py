@@ -268,7 +268,26 @@ def pack_schema() -> dict:
             "requires": {
                 "type": "object",
                 "additionalProperties": False,
-                "properties": {key: string_list for key in sorted(v.REQUIRES_KEYS)},
+                "properties": {
+                    key: (
+                        # `mcp` names a SHARED logical server (PACK_MCP_SERVERS); a
+                        # string list. `mcp_servers` is a pack's OWN, self-contained
+                        # ones — name -> server spec ({transport, command/url, env,
+                        # description, ...}) — because packs/validate.py (~178) has
+                        # always required a mapping there. The schema export used to
+                        # project every REQUIRES_KEYS entry as a string list, so it
+                        # published `array[string]` for `mcp_servers` and contradicted
+                        # the validator (#332); this is the one exception.
+                        {
+                            "type": "object",
+                            "additionalProperties": {"type": "object"},
+                            "description": "name -> server spec, e.g. "
+                                           "{transport, command, args, env, description}.",
+                        }
+                        if key == "mcp_servers" else string_list
+                    )
+                    for key in sorted(v.REQUIRES_KEYS)
+                },
             },
             "runtime": {
                 "type": "object",
