@@ -120,14 +120,32 @@ def default_telemetry_block() -> dict[str, Any]:
 
 
 def default_execution_block() -> dict[str, Any]:
-    """Canonical `execution:` block — the transport a phase runs on, at its schema default.
+    """Canonical `execution:` block, at its schema defaults — what `upgrade` backfills.
 
-    Written by `init` and backfilled by `upgrade` so the option is visible in the file
-    people edit; `execution_mode()` applies the same default when the block is absent.
+    Written so every option is visible in the file people edit; `execution_mode()` and
+    `dkify.pipeline.escalation.escalation_settings()` apply the same defaults when a key is absent. Escalation is
+    `off` here, so an upgrade never makes an existing project spend more: `init` writes
+    `escalate: on` for a NEW project (`init_execution_block`). The chain is written either
+    way, so turning escalation on is one key.
     """
-    from dkify.config.registry import DEFAULT_EXECUTION_MODE
+    from dkify.config.registry import (
+        DEFAULT_ESCALATE,
+        DEFAULT_ESCALATION_CHAIN,
+        DEFAULT_EXECUTION_MODE,
+        DEFAULT_MAX_ESCALATIONS,
+    )
 
-    return {"mode": DEFAULT_EXECUTION_MODE}
+    return {
+        "mode": DEFAULT_EXECUTION_MODE,
+        "escalate": DEFAULT_ESCALATE,
+        "max_escalations": DEFAULT_MAX_ESCALATIONS,
+        "escalation_chain": {k: list(v) for k, v in DEFAULT_ESCALATION_CHAIN.items()},
+    }
+
+
+def init_execution_block(mode: str) -> dict[str, Any]:
+    """The `execution:` block a NEW project gets: the defaults, with escalation on."""
+    return {**default_execution_block(), "mode": mode, "escalate": "on"}
 
 
 def default_store_block() -> dict[str, Any]:

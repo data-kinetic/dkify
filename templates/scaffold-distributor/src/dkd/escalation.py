@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from dkd import retry_policy
 from dkd.agent.executor import ExecuteResult, execute_task, patch_ledger_error
 from dkd.config import DistributorConfig
 from dkd.registry import RegistryError
@@ -42,12 +43,7 @@ def _summarize_attempt(
         alias=result.run.model.alias,
         outcome=result.outcome,
         blockers=blockers,
-        # The loop's top_error_pattern would propagate here in v2 once we add
-        # it to the Run record. For v1, leave None when blockers exist;
-        # populate with a coarse hint when outcome is stuck_loop.
-        top_error_pattern=(
-            "see prior attempt's transcript" if result.outcome == "stuck_loop" else None
-        ),
+        top_error_pattern=retry_policy.top_error_pattern(result.outcome),
         diff=(between.diff or None) if between else None,
         tree_reset=between.reset if between else None,
         reset_note=between.note if between else None,
@@ -55,15 +51,11 @@ def _summarize_attempt(
         unreverted=between.unreverted if between else (),
     )
 
-# Outcomes that should trigger a retry up the chain. Other failure modes
-# (sandbox_violation, conflict, budget_halt, reviewer_unavailable) indicate
-# the task itself or infrastructure is the issue, not the model.
-# `turn_halt` (ran out of max_turns) is the model's failure, like `stuck_loop`: a
-# stronger model deserves a shot. `budget_halt` is money and never escalates.
-# Keep `executor._ESCALATING_CAUSES` a subset of this set.
-_RETRYABLE_OUTCOMES = frozenset(
-    {"gate_failed", "reviewer_rejected", "model_error", "timeout", "stuck_loop", "turn_halt"}
-)
+# Which outcomes retry, and where the chain goes next, are the shared policy's
+# (`dkd.retry_policy`, which the dkify engine loads too). Re-exported under the names
+# this module always had.
+_RETRYABLE_OUTCOMES = retry_policy.RETRYABLE_OUTCOMES
+escalation_targets = retry_policy.escalation_targets
 
 
 @dataclass(frozen=True)
@@ -76,35 +68,12 @@ class EscalationResult:
     stopped_reason: str | None = None
 
 
-def escalation_targets(
-    chain: tuple[str, ...] | list[str], used_alias: str, kind: str
-) -> tuple[list[str], str | None]:
-    """The aliases to retry on after `used_alias` failed, and why there are none.
-
-    Only the entries AFTER `used_alias` in the chain — the chain is ordered cheap to
-    premium, so everything after is more capable and everything before is not. This used
-    to restart at the chain head, so a task that started on opus (a marker, or an allocate
-    recommendation) retried on the cheaper sonnet. An alias that is not on the chain has
-    no known position, so nothing on the chain is known to be above it: no escalation.
-
-    `chain.index` finds the FIRST occurrence of `used_alias`, so a chain with a
-    duplicate later — e.g. `[flash, sonnet, flash, opus]` — also excludes anything
-    at or before that first position from the retry set, even a repeat past the tail
-    slice. Otherwise a duplicate earlier in the chain re-enters the queue and looks
-    like a step down.
-    """
-    if not chain:
-        return [], f"no escalation_chain.{kind} is configured"
-    if used_alias not in chain:
-        return [], (
-            f"{used_alias!r} is not in escalation_chain.{kind}; escalation only moves "
-            "up a chain the task started on"
-        )
-    i = chain.index(used_alias)
-    rest = [a for a in dict.fromkeys(chain[i + 1:]) if a not in chain[: i + 1]]
-    if not rest:
-        return [], f"{used_alias!r} is already the top of escalation_chain.{kind}"
-    return rest, None
+def _family(config: DistributorConfig, alias: str) -> str | None:
+    """`alias`'s reviewer family; `KeyError` (drop the target) when it does not resolve."""
+    try:
+        return config.registry.get(alias).family
+    except RegistryError as exc:
+        raise KeyError(alias) from exc
 
 
 def _replace_marker(task: Task, alias: str) -> Task:
@@ -147,8 +116,6 @@ def run_with_escalation(
     budget = budget or Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     chain = list(config.escalation_chain.get(task.kind, ()))
     attempts: list[ExecuteResult] = []
-    skipped: list[str] = []
-    seen: set[str] = set()
     current_task = task
     isolated = gate_root is not None and Path(gate_root).resolve() != Path(repo_root).resolve()
     # Telemetry and routing evidence live in the MAIN checkout, never a task worktree.
@@ -203,29 +170,9 @@ def run_with_escalation(
     # honoring [FAMLY].
     used_alias = first.impl_decision.alias
     targets, stopped_reason = escalation_targets(chain, used_alias, task.kind)
-    seen.add(used_alias)
-    queue: list[str] = []
-    for cand in targets:
-        if cand in seen:
-            continue
-        seen.add(cand)
-        if reviewer_family is not None:
-            try:
-                cand_family = config.registry.get(cand).family
-            except RegistryError:
-                continue
-            if cand_family == reviewer_family:
-                skipped.append(cand)
-                continue
-        queue.append(cand)
-
-    if targets and not queue and stopped_reason is None:
-        # Every candidate above `used_alias` shares the reviewer's family, so [FAMLY]
-        # emptied the queue rather than `escalation_targets` finding nothing above it.
-        stopped_reason = (
-            f"every higher entry in escalation_chain.{task.kind} shares the "
-            "reviewer's family"
-        )
+    queue, skipped, stopped_reason = retry_policy.plan_queue(
+        targets, used_alias=used_alias, kind=task.kind, reviewer_family=reviewer_family,
+        family_of=lambda alias: _family(config, alias), stopped_reason=stopped_reason)
 
     for next_alias in queue:
         prior = attempts[-1]

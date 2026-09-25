@@ -334,6 +334,12 @@ def release() -> None:
     _STOPPING.clear()
 
 
+def stopping() -> bool:
+    """True between `terminate_all` and `release`: a stop is in progress, so no caller
+    should begin new work — an escalating lane checks this before its next attempt."""
+    return _STOPPING.is_set()
+
+
 class IdleTimeout(subprocess.TimeoutExpired):
     """The agent went `timeout` seconds without a sign of life (#373).
 

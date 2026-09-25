@@ -49,6 +49,10 @@ def project(tmp_path, monkeypatch):
     (d / "plan.md").write_text("# Plan\nImplement first, then second.\n")
     from dkify.pipeline.refinement import certify_refinement
     certify_refinement(tmp_path, "001-x", adopted=True)
+    # This file pins the SINGLE-attempt engine: one failure, one record, one rollback.
+    # `init` turns escalation on for a new project; escalation has its own suite
+    # (tests/test_engine_escalation.py), and `off` must be exactly this behaviour.
+    assert runner.invoke(app, ["config", "set", "execution.escalate", "off"]).exit_code == 0
     for name, value in (("user.email", "t@example.com"), ("user.name", "T")):
         subprocess.run(["git", "config", name, value], cwd=tmp_path, capture_output=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, capture_output=True)

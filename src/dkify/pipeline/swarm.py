@@ -34,7 +34,8 @@ from dkify import attribution
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gates as gates_mod
 from dkify.pipeline import gitops
-from dkify.pipeline.implement import implement_task, mark_done, pending_tasks
+from dkify.pipeline.escalation import escalation_settings, implement_task_escalating
+from dkify.pipeline.implement import mark_done, pending_tasks
 
 #: Deliberately not 2. The old cap existed because the overlap check could not be
 #: trusted; with the graph deciding, the limit is machine capacity.
@@ -191,6 +192,7 @@ def run_swarm(
             for t in (waves[0] if waves else [])
         ])]
     descriptions = dict(pending_tasks(root, feature))
+    escalation = escalation_settings(root)
 
     # Pre-flight: SET ASIDE, do not commit. Recorded in the ledger so that a process which
     # dies before restoring leaves a trail pointing at the stash rather than an
@@ -245,8 +247,11 @@ def run_swarm(
                 is returned rather than raised so one worker cannot take down the wave.
                 """
                 try:
-                    return implement_task(
+                    # Escalation happens INSIDE the lane: every attempt runs in this
+                    # lane's worktree, so lanes escalate independently of each other.
+                    return implement_task_escalating(
                         wt_path, agent=agent, feature=feature, task_id=task_id,
+                        settings=escalation,
                         description=descriptions.get(task_id, ""), model=model,
                         budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
                         gate_root=root, reviewer=reviewer,
@@ -298,6 +303,18 @@ def run_swarm(
                     ))
                     continue
                 record = Ledger(wt_path).load(result.run_id) if result.run_id else None
+                for prior_id in result.prior_run_ids:
+                    # Superseded attempts first: the last attempt stays the latest record.
+                    prior = Ledger(wt_path).load(prior_id)
+                    if prior is not None:
+                        from dkify.store.runs import upsert_payload
+                        prior["kind"] = "worker"
+                        prior["worktree"] = str(wt_path)
+                        upsert_payload(root, prior, source="swarm-worker")
+                        for child in Ledger(wt_path).children(prior_id):
+                            child_record = Ledger(wt_path).load(child["run_id"])
+                            if child_record is not None:
+                                upsert_payload(root, child_record, source="swarm-reviewer")
                 if record is not None:
                     from dkify.store.runs import upsert_payload
                     # Preserve the worker's full envelope and outcome in the parent store.

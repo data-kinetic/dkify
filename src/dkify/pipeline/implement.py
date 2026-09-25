@@ -144,6 +144,10 @@ class TaskOutcome:
     #: For status "dependency_unmet" only: `(dependency, why)` for each dependency that
     #: had not landed, the structured form of `detail` (#252).
     waiting_on: list[tuple[str, str]] = field(default_factory=list)
+    #: Earlier attempts of this task that escalation superseded, oldest first (their
+    #: records carry `superseded_by`). `run_id` is always the LAST attempt, so the ledger's
+    #: latest-wins view of the task is that attempt's outcome. Empty without escalation.
+    prior_run_ids: list[str] = field(default_factory=list)
 
 
 def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
@@ -645,6 +649,9 @@ def implement_task(
     pre_state: dict | None = None,
     review_invoke: Callable | None = None,
     tick: bool = True,
+    prior_attempts: str = "",
+    escalation_attempt: int = 0,
+    rollback_rejected: bool = False,
 ) -> TaskOutcome:
     """One task, gated.
 
@@ -655,6 +662,13 @@ def implement_task(
     `review_invoke` runs the independent reviewer and defaults to `invoke`. Interactive
     mode must not share its task invoker with the reviewer: that invoker reports work
     already in the tree and runs nothing, so a review through it is no review.
+
+    The last three are for an escalating caller (`dkify.pipeline.escalation`):
+    `prior_attempts` is the "what went wrong" section appended to the agent's arguments,
+    `escalation_attempt` is recorded on the run, and `rollback_rejected=True` saves and
+    rolls back a reviewer-rejected attempt the way a gate failure is, so the next attempt
+    starts from the task's pre-state instead of the rejected work (without it, rejected
+    work stays in the tree for `dkify implement recover`, as always).
 
     `tick=False` leaves tasks.md alone on success: the caller ticks the row in the MAIN
     tree after merging. dkd's parallel waves need this — every task in a wave branches
@@ -886,6 +900,8 @@ def implement_task(
     arguments = f"{feature} {task_id}"
     if summary:
         arguments += f"\n\nTask state (ledger):\n{summary}"
+    if prior_attempts:
+        arguments += "\n\n" + prior_attempts.rstrip("\n")
 
     completed = invoke(
         agent,
@@ -904,6 +920,8 @@ def implement_task(
     run.kind = "task"
     run.task_id = task_id
     run.feature = feature
+    if escalation_attempt:
+        run.escalation_attempt = escalation_attempt
 
     def conflict_outcome(extra: list[str] | None = None) -> TaskOutcome | None:
         # Pipeline-owned paths are not user work, so a change to one is never a conflict.
@@ -1113,7 +1131,13 @@ def implement_task(
                 blockers = (reviewed.verdict or {}).get("blockers") or [reviewed.detail]
                 record_blockers(bookkeeping_root, feature, blockers)
                 run.blockers.extend(blockers)
-                run.error += "; rejected work retained for `dkify implement recover`"
+                if rollback_rejected:
+                    # Another attempt follows: save this one to its ref and put the tree
+                    # back, exactly as a gate failure does.
+                    run.error += "; rejected work saved and rolled back for the next " \
+                        "attempt" + _rollback(run.error, run)
+                else:
+                    run.error += "; rejected work retained for `dkify implement recover`"
             ledger.save(run, export=finalize_export)
             return TaskOutcome(task_id, run.run_id, reviewed.status, gates=results, detail=run.error)
 
@@ -1311,6 +1335,9 @@ def implement_feature(
             return None
         return previous.get(dep) or "not landed"
 
+    from dkify.pipeline.escalation import escalation_settings, implement_task_escalating
+    escalation = escalation_settings(root)
+
     outcomes: list[TaskOutcome] = []
     try:
         for task_id, description in tasks:
@@ -1344,16 +1371,30 @@ def implement_feature(
                 if stop_on_failure:
                     break
                 continue
-            outcome = implement_task(
+            # `execution.escalate`: with it on, a task that fails for a model reason
+            # runs again in this same worktree, one rung up its kind's chain. Off, this is
+            # the one `implement_task` call it always was.
+            outcome = implement_task_escalating(
                 wt_path, agent=agent, feature=feature, task_id=task_id, description=description,
                 model=model, budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
                 gate_root=root, reviewer=reviewer, allow_self_review=allow_self_review,
-                no_review=no_review,
+                no_review=no_review, settings=escalation,
                 **({"run_context": task_context} if task_context else {}),
             )
             if outcome.run_id:
                 from dkify.store.runs import upsert_payload
                 worker_ledger = Ledger(wt_path)
+                # Superseded attempts first, so the main ledger holds the whole trail and
+                # the last attempt stays the task's latest record (#331).
+                for prior_id in outcome.prior_run_ids:
+                    prior = worker_ledger.load(prior_id)
+                    if prior is not None:
+                        prior["worktree"] = str(wt_path)
+                        upsert_payload(root, prior, source="implement-worktree")
+                        for child_row in worker_ledger.index():
+                            child = worker_ledger.load(child_row["run_id"])
+                            if child and child.get("parent_run_id") == prior_id:
+                                upsert_payload(root, child, source="implement-worktree-child")
                 worker = worker_ledger.load(outcome.run_id)
                 if worker is not None:
                     worker["worktree"] = str(wt_path)

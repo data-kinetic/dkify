@@ -413,6 +413,16 @@ def save_attempt(
     return sha
 
 
+def saved_attempt_diff(root: Path, ref: str) -> str:
+    """What a saved attempt (`save_attempt`) changed: its commit against its parent, the
+    `base` it was built on. Empty when the ref is gone or git cannot read it."""
+    try:
+        proc = _git(root, "diff", f"{ref}^", ref, check=False)
+    except OSError:
+        return ""
+    return proc.stdout if proc.returncode == 0 else ""
+
+
 def ref_exists(root: Path, ref: str) -> bool:
     return _git(root, "rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
 

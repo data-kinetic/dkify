@@ -286,16 +286,23 @@ class Bool(FieldType):
 class Enum(FieldType):
     name = "enum"
 
-    def __init__(self, members: _Sequence[str], *, false_means: str | None = None):
+    def __init__(self, members: _Sequence[str], *, false_means: str | None = None,
+                 true_means: str | None = None):
         self.members = tuple(members)
         #: The member a YAML boolean False stands for. PyYAML (YAML 1.1) reads a hand-typed
         #: bare `off`/`no`/`false` as False, so for an enum whose "no" is spelled `off` that
-        #: value can only mean one member. Opt-in per field: True is never guessed.
+        #: value can only mean one member. Opt-in per field.
         self.false_means = false_means
+        #: The same for True (a bare `on`/`yes`), and only for an enum that is exactly an
+        #: on/off switch — a multi-mode enum has no single member True could mean, so it
+        #: never opts in and True stays an error there.
+        self.true_means = true_means
 
     def coerce(self, value, where, ctx):
         if value is False and self.false_means is not None:
             return self.false_means
+        if value is True and self.true_means is not None:
+            return self.true_means
         text = value if isinstance(value, str) else None
         if text not in self.members:
             raise FieldError(

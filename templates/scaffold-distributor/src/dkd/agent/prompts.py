@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from dkd import retry_policy
 from dkd.tasks import Task
 from dkd.telemetry.schema import PriorAttemptSummary
 
@@ -17,71 +18,15 @@ GREEN_GATES_NIT_RULE = (
     "nit, not a blocker; block only on concrete defects you can point to."
 )
 
-#: Each prior attempt's diff is capped: context for the next model, not a transcript.
-PRIOR_DIFF_MAX_CHARS = 8_000
+#: The prior-attempt section is the shared policy's (`dkd.retry_policy`), so the dkify
+#: engine's escalated attempts are told what went wrong in the same words.
+PRIOR_DIFF_MAX_CHARS = retry_policy.PRIOR_DIFF_MAX_CHARS
 
 
 def _render_prior_attempts(prior: Sequence[PriorAttemptSummary]) -> str:
     """Render the 'What went wrong on prior attempts' section. Empty string
     when prior is empty (no header rendered, per FR-014)."""
-    if not prior:
-        return ""
-    lines: list[str] = ["## What went wrong on prior attempts", ""]
-    for p in sorted(prior, key=lambda x: x.attempt_index):
-        # FR-024: chronological order. FR-013: blockers as numbered sub-list,
-        # no score/nits/raw_response_id. When no blockers, render top error.
-        lines.append(
-            f"### Attempt {p.attempt_index} — alias `{p.alias}` → outcome={p.outcome}"
-        )
-        if p.blockers:
-            lines.append("Reviewer blockers:")
-            for i, b in enumerate(p.blockers, start=1):
-                lines.append(f"{i}. {b}")
-        elif p.top_error_pattern:
-            lines.append(f"Top tool-error pattern: `{p.top_error_pattern}`")
-        else:
-            lines.append("(no specific blockers; reviewer simply rejected)")
-        diff = getattr(p, "diff", None)
-        if diff:
-            if len(diff) > PRIOR_DIFF_MAX_CHARS:
-                diff = diff[:PRIOR_DIFF_MAX_CHARS] + "\n[diff truncated]"
-            reset = getattr(p, "tree_reset", None)
-            ref = getattr(p, "snapshot_ref", None)
-            kept = tuple(getattr(p, "unreverted", ()) or ())
-            if reset is True and kept:
-                lines.append(
-                    "Diff that attempt produced. It has been discarded EXCEPT in these files, "
-                    "which existed before the task and were NOT reverted (they still hold "
-                    "whatever the attempt did to them): " + ", ".join(f"`{k}`" for k in kept)
-                    + ". Everything else is back at the task's starting state"
-                    + (f" (a copy is kept at `{ref}`)" if ref else "") + ":"
-                )
-            elif reset is True:
-                lines.append(
-                    "Diff that attempt produced. It has been DISCARDED: the tree is back at "
-                    "the task's starting state, so re-create what was right and fix what the "
-                    "blockers name" + (f" (a copy is kept at `{ref}`)" if ref else "") + ":"
-                )
-            elif reset is False:
-                note = getattr(p, "reset_note", None)
-                lines.append(
-                    "Diff that attempt produced. The tree was NOT reset"
-                    + (f" ({note})" if note else "")
-                    + ": these changes are STILL in the working tree, so build on or correct "
-                    "them rather than re-creating them:"
-                )
-            else:
-                lines.append("Diff that attempt produced:")
-            lines.append("```diff")
-            lines.append(diff.rstrip("\n"))
-            lines.append("```")
-        lines.append("")
-    lines.append(
-        "Address these issues directly. If a prior attempt was stuck on a tool, "
-        "consider trying a different tool (e.g. str_replace_editor instead of "
-        "apply_patch) for that change."
-    )
-    return "\n".join(lines).rstrip() + "\n"
+    return retry_policy.render_prior_attempts(prior)
 
 
 _INSTRUCTIONS = """\

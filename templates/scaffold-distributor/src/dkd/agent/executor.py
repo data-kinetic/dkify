@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from dkd import retry_policy
 from dkd.config import DistributorConfig
 from dkd.envscrub import project_env
 from dkd.providers import nvidia as nvidia_provider
@@ -43,7 +44,8 @@ from dkd.telemetry.schema import (
 #: `turn_halt` (max_turns) escalates like `stuck_loop`: the model ran out of turns
 #: without finishing, and a stronger model deserves a shot. `budget_halt` (money) does
 #: NOT — a pricier model only spends more of a budget that is already gone.
-_ESCALATING_CAUSES = frozenset({"model_error", "timeout", "stuck_loop", "turn_halt"})
+#: Defined once, in the shared policy (`dkd.retry_policy`).
+_ESCALATING_CAUSES = retry_policy.ESCALATING_CAUSES
 
 
 @dataclass(frozen=True)
