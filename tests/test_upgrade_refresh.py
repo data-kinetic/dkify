@@ -596,6 +596,65 @@ def test_adopt_records_the_template_hash_so_the_next_change_conflicts(tmp_path, 
     assert "conflict" in result.output.lower()
 
 
+def _contents(root: Path) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file() and ".git" not in p.parts
+    }
+
+
+def test_adopt_writes_only_the_manifest(tmp_path, templates, monkeypatch):
+    """#287. The help and `--check`'s advice both said adopt "writes no files", and on a real
+    pre-manifest project it wrote 74 — it ran the whole upgrade. It records now, and leaves
+    every add and update for the `dkify upgrade` after it: the documented two-step flow."""
+    root = tmp_path / "legacy"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True)
+    monkeypatch.chdir(root)
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--no-runtime"])
+    mf.manifest_path(root).unlink()
+    (root / PLAN_SKILL).write_text("hand-edited before manifests existed\n")   # untracked
+    missing = root / ".claude" / "skills" / "dk-tasks" / "SKILL.md"
+    missing.unlink()                                                          # a pending add
+    _move_template(templates)                                                 # a pending update
+    gitignore = root / ".gitignore"
+    gitignore.write_text("# the project's own\n")                             # rules to add
+    before = _contents(root)
+
+    result = runner.invoke(app, ["upgrade", "--adopt"])
+    assert result.exit_code == 0, result.output
+    after = _contents(root)
+    changed = {rel for rel in before.keys() | after.keys() if before.get(rel) != after.get(rel)}
+    assert changed == {".dk/manifest.json"}, changed
+    assert "pending" in result.output
+
+    # The next upgrade applies what adopt left, and keeps the adopted edit.
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert missing.is_file()
+    assert (root / PLAN_SKILL).read_text() == "hand-edited before manifests existed\n"
+
+
+def test_the_adopt_help_and_the_check_advice_say_what_it_writes(tmp_path, templates, monkeypatch):
+    import re
+
+    help_text = " ".join(runner.invoke(app, ["upgrade", "--help"]).output.split())
+    help_text = re.sub(r"[│╭╮╰╯─]", " ", help_text)
+    assert "writing no files" not in help_text
+    assert "manifest and nothing else" in " ".join(help_text.split())
+
+    root = tmp_path / "legacy"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    runner.invoke(app, ["init", "demo", "--ai", "claude", "--no-git", "--no-runtime"])
+    mf.manifest_path(root).unlink()
+    (root / PLAN_SKILL).write_text("hand-edited before manifests existed\n")
+    advice = " ".join(runner.invoke(app, ["upgrade", "--check"]).output.split())
+    assert "It writes no files" not in advice
+    assert "writes only .dk/manifest.json" in advice
+
+
 def test_a_corrupt_manifest_degrades_without_writing(project):
     mf.manifest_path(project).write_text("{not json")
     before = (project / PLAN_SKILL).read_text()

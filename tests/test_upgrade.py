@@ -283,10 +283,15 @@ def test_adopt_over_config_less_dk_seeds_minimal_config_and_manifest(tmp_path, m
     assert not (tmp_path / "AGENTS.md").exists()
 
     # The repo can now finish reaching the current scaffold (SC-001): a second --adopt now
-    # that config.yaml exists records what dkify would write and creates the missing scaffold
-    # files (root AGENTS.md) — but never overwrites the user's existing root CLAUDE.md or the
-    # docs-only .dk/, with no hand-copied backup and no failed restore step.
+    # that config.yaml exists records what dkify would write — and writes only the manifest
+    # (#287) — then `dkify upgrade` creates the missing scaffold files (root AGENTS.md). Neither
+    # overwrites the user's existing root CLAUDE.md or the docs-only .dk/, with no hand-copied
+    # backup and no failed restore step.
     result = runner.invoke(app, ["upgrade", "--adopt"])
+    assert result.exit_code == 0, result.output
+    assert not (tmp_path / "AGENTS.md").exists(), "adopt writes only the manifest"
+    assert "pending" in result.output
+    result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
     assert mf.load(tmp_path).entries, "the manifest should have recorded the scaffold"
     assert (tmp_path / "AGENTS.md").exists(), "the scaffold includes a root AGENTS.md"

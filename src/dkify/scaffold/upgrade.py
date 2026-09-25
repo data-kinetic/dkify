@@ -486,6 +486,32 @@ def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
     return None
 
 
+def _adopt_summary(report, added: list[str], extras_updated: list[str], blocked: list[str],
+                   *, verbose: bool) -> None:
+    """What `--adopt` did — wrote the manifest — and what it left for `dkify upgrade` (#287).
+
+    Every other entry in `added` is a legacy path previewed under `dry`, not a write.
+    """
+    wrote = [p for p in added if p == ".dk/manifest.json"]
+    pending = [o.artifact.rel for o in report.outcomes if o.note == "pending"]
+    pending += [p for p in added if p != ".dk/manifest.json"] + list(extras_updated)
+    adopted = [o for o in report.outcomes if o.note == "adopted"]
+
+    console.print("\n[bold]Adopt summary[/bold]  [dim](only .dk/manifest.json is written)[/dim]")
+    console.print(f"  [dim]adopted[/dim]:   {len(adopted)}  [dim](on disk with no record; recorded, left as they are)[/dim]")
+    console.print(f"  [cyan]pending[/cyan]:   {len(pending)}  [dim](adds and updates for `dkify upgrade`)[/dim]")
+    if verbose:
+        for rel in pending:
+            console.print(f"    [cyan]>[/cyan] {rel}")
+    for reason in blocked:
+        console.print(f"\n[yellow]Blocked:[/yellow] {reason}")
+    if wrote:
+        console.print("\n[green]Manifest written.[/green] Commit .dk/manifest.json, then run "
+                      "[cyan]dkify upgrade[/cyan]" + (" to apply the pending changes." if pending else "."))
+    else:
+        console.print("\n[green]Manifest already current.[/green]")
+
+
 def run_upgrade(
     *,
     verbose: bool = False,
@@ -616,6 +642,10 @@ def run_upgrade(
         raise typer.Exit(1)
 
     templates_dir = _find_templates_dir()
+    # `--adopt` writes `.dk/manifest.json` and nothing else (#287), so every legacy write path
+    # below that `--check` already guards is guarded for it too. `check_only` alone still
+    # decides the summary wording and the exit code.
+    dry = check_only or adopt
     added: list[str] = []
     skipped: list[str] = []
     #: `scaffold_extras` outputs whose recorded hash moved — reported separately from
@@ -627,7 +657,7 @@ def run_upgrade(
         if dest.exists():
             skipped.append(str(dest.relative_to(project_root)))
             return
-        if check_only:
+        if dry:
             # `--check` is a promise that running it changes nothing. These legacy paths
             # (distributor + plane vendoring, per-agent extras) are not manifest-governed yet,
             # so the guard has to be here rather than in `refresh.apply`.
@@ -676,7 +706,7 @@ def run_upgrade(
         dst = project_root / dst_rel
         existed = dst.exists()
         try:
-            if check_only:
+            if dry:
                 # `--check` promises to write nothing, and the vendor writes. Computing the
                 # orphans and the diff only reads, so both are still reported.
                 orphans = vendored_orphans(tree, project_root, templates_dir)
@@ -771,7 +801,8 @@ def run_upgrade(
         backup_dir=backup_dir,
     )
     for o in report.of(Status.ADD, Status.MERGED):
-        added.append(o.artifact.rel)
+        if o.note != "pending":
+            added.append(o.artifact.rel)
     for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
         skipped.append(o.artifact.rel)
 
@@ -824,7 +855,7 @@ def run_upgrade(
         project_root,
         prefixes=command_prefixes,
         retired=RETIRED_SEEDED,
-        mode=Mode.CHECK if check_only else Mode.UPGRADE,
+        mode=Mode.CHECK if dry else Mode.UPGRADE,
     )
 
     # 3a. Distributor configs (only if --distributor=on was passed OR distributor
@@ -843,12 +874,12 @@ def run_upgrade(
         # they live at `.dk/` root, are classified SEEDED in `artifacts.py`, and hold a
         # project's own routes and budgets. Only the code tree refreshes.
         _vendor_guarded("distributor")
-        if not check_only:
+        if not dry:
             (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
         # Register the vendored suite with the build system. 27 test modules ship in this tree
         # and nothing ran them; `lint-suites` now fails the build if this registration is
         # missing, which is the point — see `makefiles.VENDORED_SUITES`.
-        registered = makefiles.install_vendored(project_root, "distributor", dry_run=check_only)
+        registered = makefiles.install_vendored(project_root, "distributor", dry_run=dry)
         if registered:
             added.append(registered)
 
@@ -871,7 +902,7 @@ def run_upgrade(
         #      unforced path, so the venv survives.
         _vendor_guarded("plane")
         # 18 test modules, previously unrun. See the distributor registration above.
-        registered = makefiles.install_vendored(project_root, "plane", dry_run=check_only)
+        registered = makefiles.install_vendored(project_root, "plane", dry_run=dry)
         if registered:
             added.append(registered)
         # Plane scaffold assets routed to their subdirs (skip-if-exists: user data).
@@ -894,7 +925,7 @@ def run_upgrade(
             continue
         # Claude is excluded: its extras are in the plan, where settings.json gets merge
         # handling. `scaffold_extras()` would clobber the user's entries.
-        if agent_name != "claude" and check_only:
+        if agent_name != "claude" and dry:
             # Previewed, not skipped (#297): `--check` is the CI gate, and extras the real
             # run would write are drift like any other pending write.
             integration = INTEGRATIONS[agent_name]()
@@ -927,7 +958,7 @@ def run_upgrade(
     # dkify's own MCP server, for a project that predates it. Merge-aware and idempotent,
     # so this is a no-op on every run after the first — and skipped under `--check`, which
     # promises to write nothing.
-    if not check_only:
+    if not dry:
         from dkify.mcp import register as register_core_mcp
 
         added.extend(register_core_mcp(project_root, agents))
@@ -957,7 +988,7 @@ def run_upgrade(
         try:
             # Probed even under --check (it only reads to compute orphans), but the vendor
             # itself writes and must not run when we promised to write nothing.
-            if check_only:
+            if dry:
                 orphans = runtime_base_orphans(project_root, templates_dir)
                 if orphans:
                     raise RuntimeBaseDivergence(divergence_message(project_root, orphans))
@@ -1024,15 +1055,19 @@ def run_upgrade(
     # (#399, Bugbot); under `--check` it is a dry run, like everything else.
     from dkify.jev import JEV_ENV_VAR, ensure_jev_env_example
 
-    if ensure_jev_env_example(project_root, config, dry_run=check_only):
+    if ensure_jev_env_example(project_root, config, dry_run=dry):
         added.append(f".env.example ({JEV_ENV_VAR}=, for the Jev gate)")
-        console.print(f"[cyan]{'would add' if check_only else 'added'} {JEV_ENV_VAR}= to "
+        console.print(f"[cyan]{'would add' if dry else 'added'} {JEV_ENV_VAR}= to "
                       ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
                       "it off)", highlight=False, soft_wrap=True)
 
     # `--check` writes NOTHING: not the files, not the config, not the manifest. Anything less
     # and it stops being usable in CI, where the whole value is that running it changes nothing.
-    if not check_only:
+    # `--adopt` writes the manifest and only the manifest (#287).
+    if adopt and not check_only:
+        if mf.save(project_root, manifest_obj, dkify_version=__version__):
+            added.append(".dk/manifest.json")
+    elif not check_only:
         if config_changed:
             # The comment-preserving writer `config set` uses (#321): a plain `yaml.dump`
             # here dropped every comment in the file and could reorder its keys, on every
@@ -1085,6 +1120,10 @@ def run_upgrade(
         if mf.save(project_root, manifest_obj, dkify_version=__version__):
             added.append(".dk/manifest.json")
 
+    if adopt and not check_only:
+        _adopt_summary(report, added, extras_updated, blocked, verbose=verbose)
+        return
+
     updated = report.of(Status.UPDATE)
     conflicts = report.of(Status.CONFLICT)
     untracked = report.of(Status.UNTRACKED)
@@ -1109,9 +1148,9 @@ def run_upgrade(
     # operator can check, and this edits files they wrote by hand.
     from dkify.config.migrate import normalize_command_ids
 
-    migrated = normalize_command_ids(project_root, apply=not check_only)
+    migrated = normalize_command_ids(project_root, apply=not dry)
     if migrated:
-        verb = "would rewrite" if check_only else "rewrote"
+        verb = "would rewrite" if dry else "rewrote"
         console.print(f"  [cyan]{verb}[/cyan]:  {len(migrated)} retired command id(s)")
         for rewrite in migrated:
             console.print(f"      [dim]{rewrite.describe()}[/dim]")
@@ -1161,8 +1200,9 @@ def run_upgrade(
         else:
             console.print(
                 "  Run [cyan]dkify upgrade --adopt[/cyan] once, then commit .dk/manifest.json. "
-                "It writes no files; it records what dkify would have written, so your edits stay "
-                "yours and the next template change is reported instead of applied."
+                "It writes only .dk/manifest.json: it records what dkify would have written, so "
+                "your edits stay yours and the next template change is reported instead of "
+                "applied. The pending adds and updates land on the `dkify upgrade` after it."
             )
 
     if conflicts:
@@ -1329,7 +1369,7 @@ def upgrade_command(
     adopt: bool = typer.Option(
         False,
         "--adopt",
-        help="Seed the manifest for a project that predates it, writing no files. Run this once, commit .dk/manifest.json, then upgrade normally.",
+        help="Seed .dk/manifest.json for a project that predates it. Writes the manifest and nothing else: files already on disk are recorded, and pending adds and updates are listed and left for the next `dkify upgrade`. Run this once, commit .dk/manifest.json, then upgrade normally.",
     ),
     show_diff: bool = typer.Option(
         False, "--diff", help="Show a unified diff for each conflicting file."

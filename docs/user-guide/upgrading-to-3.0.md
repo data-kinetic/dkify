@@ -53,6 +53,21 @@ dkify upgrade --check       # now exits 0 ("Up to date")
 dkify check                 # validate the result
 ```
 
+A project with no `.dk/manifest.json` (scaffolded before 2.x recorded one) reports its
+files as `untracked` under `--check`. Record them first, then upgrade:
+
+```bash
+dkify upgrade --adopt       # writes .dk/manifest.json and nothing else; lists what is pending
+git add .dk/manifest.json && git commit -m "chore: record the dkify manifest"
+dkify upgrade               # applies the pending adds and updates
+```
+
+`--adopt` records what dkify would have written for each file already on disk, so your
+edits stay yours. Before 3.0 it also applied the whole upgrade in the same step (#287).
+
+`upgrade --check` counts every pending write, including goose's `.goose/` extras
+(`dk-status.yaml`, `slash-commands.yaml`, `env.sh`), which it used to skip (#297).
+
 Then finish the one-time steps that apply to you:
 
 ```bash
@@ -500,8 +515,6 @@ These are the open issues in the GitHub milestone
 | #311 | The engine's worktree landing makes a `dkify: merge` commit; dkd's path is linear. |
 | #260 | Task and merge commits from `dkify implement` skip the attribution trailer, and merges use the local git user. |
 | #326 | `kept your X; dkify ships an updated one` doesn't say what changed. It also fires after `config set` edits, and on every run. |
-| #297 | `upgrade --check` skips goose `scaffold_extras`, so their pending writes don't show. |
-| #287 | `upgrade --adopt` says it writes nothing, but writes the whole upgrade on a project with no manifest. |
 | #323 | Small Jev gaps: quoted `"no"`/`"false"` modes are read differently by `dkify check`, the parse note prints twice, and early signals aren't handled. |
 | #269 | `init` ships active Python gates and a `make test` CI workflow, even in a non-Python project. |
 | #261 | dkify's own gate can't go green, and the `DK_VENV` the gate sets breaks one of its tests. |
