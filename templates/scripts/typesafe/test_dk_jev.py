@@ -8,6 +8,7 @@ Neither needs `typesafe-sdk`: the SDK is imported only inside `OpenRouterJev.ask
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -405,6 +406,24 @@ def test_a_cut_state_explains_the_elision_marker() -> None:
     for n, change in enumerate(state["changes"].values()):
         assert change["path"] == f"src/mod{n}.py"
         assert f"value_{n}_0 = " in change["diff"] and f"END_OF_FILE_{n}" in change["diff"]
+
+
+@pytest.mark.parametrize(("files", "total", "budget"),
+                         [(6, 72_000, 40_000), (60, 120_000, 10_000), (300, 600_000, 2_000)])
+def test_every_elided_body_is_the_line_elided_note_explains(files: int, total: int,
+                                                            budget: int) -> None:
+    # Bugbot on #399: the overflow path wrote a stub marker ELIDED_NOTE never described, so
+    # Jev could read "… [N chars of this file elided]" as a placeholder and fail real work.
+    explained = re.compile(r"… \[\d+ chars of this file elided for the Jev context budget\] …")
+    assert explained.search(dk_jev.ELIDED_NOTE.replace("N chars", "7 chars"))
+    task = dk_jev.TaskRow("T030", "Add modules")
+    state, truncated = dk_jev.build_state(
+        task, dk_jev.reviewable_files(_big_diff(files=files, total=total)), max_chars=budget)
+    assert truncated and state["note"] == dk_jev.ELIDED_NOTE
+    for change in state["changes"].values():
+        for line in change["diff"].splitlines():
+            if "elided" in line:
+                assert explained.fullmatch(line.strip()), line
 
 
 def test_jev_outage_fails_open_by_default_and_never_exits_127(tmp_path: Path) -> None:

@@ -109,8 +109,10 @@ TRUNCATION_NOTE = "\n… [diff truncated for the Jev context budget]"
 #: Stands in for the middle of one file's hunks when that file is cut to its share.
 ELISION_MARKER = "\n… [{n} chars of this file elided for the Jev context budget] …\n"
 #: A file whose share cannot hold header, marker and some body is cut to its `diff --git`
-#: line and this: still named, so Jev sees every file the task touched.
-STUB_MARKER = "\n… [{n} chars of this file elided]\n"
+#: line and this: still named, so Jev sees every file the task touched. The same words as
+#: ELISION_MARKER, because ELIDED_NOTE (and the stub criteria) tell Jev that exactly this
+#: line is budget, not a placeholder (#399, Bugbot).
+STUB_MARKER = "\n… [{n} chars of this file elided for the Jev context budget] …\n"
 #: The least hunk text worth sending; below it a file is a stub instead.
 _MIN_BODY = 80
 #: A row's `decision` when the diff overflows Jev's context even at RETRY_DIFF_CHARS: the
