@@ -498,6 +498,38 @@ def test_a_dead_run_reads_interrupted_and_resumes_exactly_once(project):
     assert liveness.owner(Ledger(project).run_dir(rid)) is None
 
 
+class _Priced(FakeInvoker):
+    def __call__(self, agent, command, **kwargs):
+        completed = super().__call__(agent, command, **kwargs)
+        completed.run.cost_actual_usd = 0.41
+        completed.run.model_id = "model-x"
+        Ledger(kwargs["project_root"]).save(completed.run)
+        return completed
+
+
+def test_run_output_is_usable_in_a_log(project, monkeypatch):
+    """#347: off a terminal, each phase prints its outcome, run id and spend as it
+    finishes, the run ends with a total, and no run id is truncated at 80 columns."""
+    monkeypatch.setattr("dkify.auto_cli.run_pipeline",
+                        lambda *a, **k: run_pipeline(*a, **{**k, "invoke": _Priced()}))
+    result = runner.invoke(app, ["auto", "run", "--agent", "claude", "A brief"], env={"COLUMNS": "80"})
+    assert result.exit_code == 0, result.output
+    rid = Ledger(project).latest(command="dk-auto")["run_id"]
+    phases = {p.command for p in load_pipeline(project).phases}
+    children = {r["command"]: r["run_id"] for r in Ledger(project).children(rid) if r["command"] in phases}
+    assert set(children) == phases
+    lines = result.output.splitlines()
+    for command, child in children.items():
+        assert any(re.search(rf"\bdone\s+{command}\s+{re.escape(child)}\s+\$0\.4100\s+model-x", line)
+                   for line in lines), (command, result.output)
+    assert f"spend: ${0.41 * len(children):.4f}" in result.output
+
+    status = runner.invoke(app, ["auto", "status", rid], env={"COLUMNS": "80"})
+    assert status.exit_code == 0
+    for child in children.values():
+        assert child in status.output, status.output
+
+
 def test_auto_requires_explicit_agent(tmp_path, monkeypatch):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     monkeypatch.chdir(tmp_path)

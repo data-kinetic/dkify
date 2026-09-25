@@ -143,6 +143,9 @@ class PhaseOutcome:
     status: Literal["done", "done_with_findings", "failed", "skipped", "blocked"]
     detail: str = ""
     model: str = ""
+    #: What the phase's run cost, as its agent reported it; None when nothing ran or the
+    #: agent reports no cost (#347).
+    cost_usd: float | None = None
 
 
 def load_pipeline(project_root: Path) -> Pipeline:
@@ -669,6 +672,7 @@ def _run_pipeline(
     dry_run: bool = False,
     invoke: Callable | None = None,
     on_phase: Callable[[Phase, str], None] | None = None,
+    on_outcome: Callable[[PhaseOutcome], None] | None = None,
     state: dict,
 ) -> tuple[str, list[PhaseOutcome]]:
     from dkify.runtime.invoke import run_headless
@@ -761,14 +765,19 @@ def _run_pipeline(
     feature = _feature_from(ledger, parent_id)
     state.update(outcomes=outcomes, feature=feature)
 
+    def finished(outcome: PhaseOutcome) -> None:
+        outcomes.append(outcome)
+        if on_outcome:
+            on_outcome(outcome)
+
     for phase in pipeline.phases:
         state["current"] = phase
         if phase.command in already:
-            outcomes.append(PhaseOutcome(phase, None, "skipped", "already completed in this run"))
+            finished(PhaseOutcome(phase, None, "skipped", "already completed in this run"))
             continue
         if phase.guard == "feature_absent" and feature:
             # The guard that stops a resume from cutting a second feature branch.
-            outcomes.append(PhaseOutcome(phase, None, "skipped", f"feature {feature} already exists"))
+            finished(PhaseOutcome(phase, None, "skipped", f"feature {feature} already exists"))
             continue
 
         if phase.command == "dk-specify" and resume_run_id and not feature:
@@ -890,12 +899,14 @@ def _run_pipeline(
                             run.error = verdict.reason
                         ledger.save(run)
                     outcome = PhaseOutcome(phase, run.run_id, status,
-                                           detail(run.to_dict()), run.model_id or run.model_alias or "")
+                                           detail(run.to_dict()), run.model_id or run.model_alias or "",
+                                           run.cost_actual_usd)
                     if status != "failed":
                         break
                 outcome = PhaseOutcome(
                     phase, run.run_id, "failed",
-                    run.error or run.outcome,
+                    run.error or run.outcome, run.model_id or run.model_alias or "",
+                    run.cost_actual_usd,
                 )
                 if phase.command == "dk-specify" and (
                     gitops.current_branch(project_root) != snapshot["branch"]
@@ -938,6 +949,9 @@ def _run_pipeline(
                 run.outcome = "blocked"
                 run.result["reported_outcome"] = "blocked"
                 run.blockers = [str(exc)]
+        if on_outcome:
+            # After the tasks certificate, which can still turn a done phase blocked.
+            on_outcome(outcome)
 
         memory_paths = project_memory(project_root, feature, parent_id, phase.command, run.run_id,
                        outcome.status, detail(unresolved(ledger, parent_id)) if phase.command == "dk-clarify" and outcome.status == "blocked" else outcome.detail,
@@ -969,7 +983,7 @@ def _run_pipeline(
         try:
             certify_refinement(project_root, feature, parent_run_id=parent_id)
         except RefinementRequired as exc:
-            outcomes.append(PhaseOutcome(Phase("dk-refinement-certify"), None, "blocked", str(exc)))
+            finished(PhaseOutcome(Phase("dk-refinement-certify"), None, "blocked", str(exc)))
 
     # Close the parent. Written last AND at start, so a killed pipeline still has a row
     # saying what was attempted.

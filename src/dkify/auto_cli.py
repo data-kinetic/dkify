@@ -18,6 +18,16 @@ from dkify.pipeline.auto import adopt_feature, reconcile_phase
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
 console = Console()
 
+#: Off a terminal (CI, `| tee`, a background agent) Rich falls back to 80 columns, which
+#: truncated run ids to `2026-09…` — the ids `reconcile` and `adopt` need (#347). A log
+#: has no width to fit, so it gets a wide one.
+_PIPED_WIDTH = 240
+
+
+@auto_app.callback()
+def _console_width() -> None:
+    console.width = None if console.is_terminal else _PIPED_WIDTH
+
 _MARK = {"done": "[green]✓[/green]", "done_with_findings": "[yellow]✓[/yellow]", "blocked": "[yellow]≡[/yellow]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]"}
 
@@ -30,16 +40,45 @@ def _root() -> Path:
     return root
 
 
+def _spend(usd) -> str:
+    return f"${usd:.4f}" if isinstance(usd, (int, float)) else "—"
+
+
+def _id_column(table: Table, header: str, ids) -> None:
+    """A run-id column that always prints each id whole, whatever the width (#347)."""
+    table.add_column(header, style="dim", no_wrap=True, overflow="fold",
+                     min_width=max((len(str(i)) for i in ids if i), default=1))
+
+
+def _phase_line(o) -> None:
+    """One line per finished phase, as it finishes: what a log needs (#347)."""
+    if o.status == "skipped":
+        console.print(f"  {o.status:8} {o.phase.command}  {o.detail}", markup=False)
+        return
+    console.print(f"  {o.status:8} {o.phase.command}  {o.run_id or '—'}  {_spend(o.cost_usd)}  "
+                  f"{o.model or '—'}", markup=False, soft_wrap=True)
+
+
+def _start_line(phase, status) -> None:
+    if status == "start":
+        console.print(f"  [dim]{status:8}[/dim] {phase.command}")
+
+
 def _render(outcomes) -> None:
     table = Table(show_header=True, header_style="dim")
     table.add_column("", width=2)
-    table.add_column("phase")
-    table.add_column("run", style="dim")
+    table.add_column("phase", no_wrap=True)
+    _id_column(table, "run", [o.run_id for o in outcomes])
     table.add_column("model", style="dim")
+    table.add_column("spend", justify="right", no_wrap=True)
     table.add_column("note", style="dim")
     for o in outcomes:
-        table.add_row(_MARK[o.status], o.phase.command, o.run_id or "—", o.model or "—", o.detail)
+        table.add_row(_MARK[o.status], o.phase.command, o.run_id or "—", o.model or "—",
+                      _spend(o.cost_usd), o.detail)
     console.print(table)
+    costs = [o.cost_usd for o in outcomes if isinstance(o.cost_usd, (int, float))]
+    if costs:
+        console.print(f"  spend: {_spend(sum(costs))} across {len(costs)} phase run(s)", markup=False)
     for o in outcomes:
         if o.status in ("blocked", "failed") and o.detail:
             console.print(f"{o.phase.command}: {o.detail}", markup=False)
@@ -93,7 +132,7 @@ def cmd_run(
     try:
         run_id, outcomes = run_pipeline(
             root, agent=agent, brief=brief, model=model, budget_usd=budget, dry_run=dry_run,
-            on_phase=lambda p, s: console.print(f"  [dim]{s:8}[/dim] {p.command}") if s == "start" else None,
+            on_phase=_start_line, on_outcome=_phase_line,
         )
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
@@ -144,7 +183,7 @@ def cmd_resume(
     try:
         _rid, outcomes = run_pipeline(
             root, agent=agent, brief=brief, model=model, answer=answer, budget_usd=budget, resume_run_id=run_id,
-            on_phase=lambda p, s: console.print(f"  [dim]{s:8}[/dim] {p.command}") if s == "start" else None,
+            on_phase=_start_line, on_outcome=_phase_line,
         )
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
@@ -193,17 +232,17 @@ def cmd_status(
     feature = record.get("feature") or _feature_from(ledger, run_id)
     console.print(f"\n  [bold]{run_id}[/bold]   {_shown(record)}"
                   f"   [dim]{feature or 'no feature recorded'}[/dim]\n")
-    table = Table(show_header=True, header_style="dim")
-    table.add_column("phase")
-    table.add_column("outcome")
-    table.add_column("reported")
-    table.add_column("attempts", justify="right")
-    table.add_column("run", style="dim")
-    table.add_column("model")
-    table.add_column("spend", justify="right")
-    table.add_column("boundary")
     from dkify.pipeline.clarification import detail
     rows = ledger.children(run_id)
+    table = Table(show_header=True, header_style="dim")
+    table.add_column("phase", no_wrap=True)
+    table.add_column("outcome", no_wrap=True)
+    table.add_column("reported")
+    table.add_column("attempts", justify="right")
+    _id_column(table, "run", [row.get("run_id") for row in rows])
+    table.add_column("model")
+    table.add_column("spend", justify="right", no_wrap=True)
+    table.add_column("boundary")
     counts: dict[str, int] = {}
     for row in rows:
         counts[str(row.get("command"))] = counts.get(str(row.get("command")), 0) + 1
@@ -219,7 +258,7 @@ def cmd_status(
         table.add_row(row.get("command", "?"), _shown(child), str(reported),
                       str(counts.get(str(row.get("command")), 1)), row.get("run_id", ""),
                       child.get("model_id") or child.get("model_alias") or "—",
-                      f"${spend:.4f}" if isinstance(spend, (int, float)) else "—", detail(child))
+                      _spend(spend), detail(child))
     console.print(table)
     console.print("phases: " + ", ".join(str(row.get("command")) for row in rows), markup=False)
 

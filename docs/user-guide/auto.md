@@ -15,6 +15,12 @@ dkify auto adopt <run_id> --feature .dk/specs/<dir> --reason '<why>'   # keep a 
 dkify auto show                     # the declared pipeline
 ```
 
+`auto run` and `auto resume` print a line as each phase starts and another as it
+finishes (`done  dk-plan  <run_id>  $0.4100  <model>`), then the phase table with a
+spend column and the total spend. Off a terminal (CI, `| tee`, a background agent) the
+output is rendered wide instead of at 80 columns, and run ids are never truncated, so
+the ids `reconcile` and `adopt` need can be read back from the log.
+
 ## Why it is shaped this way
 
 `/dk-auto` used to be a **12KB prompt with copies of `/dk-specify`, `/dk-clarify`,
