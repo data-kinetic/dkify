@@ -958,6 +958,25 @@ def run_upgrade(
                       ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
                       "it off)", highlight=False, soft_wrap=True)
 
+    # #414: one model-lane vocabulary. Pre-3.0 aliases (`impl-mid`, `sonnet`, …) in
+    # models.yaml, distributor.yaml, prices.yaml, routing.yaml and the config's
+    # escalation chains become lanes; tasks.md is never touched. `--check` reports it.
+    from rich.markup import escape as _escape
+
+    from dkify.config.lane_migrate import migrate_lanes
+
+    lanes_done = migrate_lanes(project_root, config, apply=not check_only)
+    config_changed = config_changed or lanes_done.config_changed
+    added.extend(lanes_done.files)
+    if lanes_done.changes:
+        console.print(f"[cyan]{'would rename' if check_only else 'renamed'} "
+                      f"{len(lanes_done.changes)} pre-3.0 model name(s) to lanes[/cyan]")
+        for line in lanes_done.changes:
+            console.print(f"    [dim]{_escape(line)}[/dim]", highlight=False, soft_wrap=True)
+    for note in lanes_done.notes:
+        console.print(f"[yellow]lanes:[/yellow] {_escape(note)}", highlight=False,
+                      soft_wrap=True)
+
     # `--check` writes NOTHING: not the files, not the config, not the manifest. Anything less
     # and it stops being usable in CI, where the whole value is that running it changes nothing.
     if not check_only:
