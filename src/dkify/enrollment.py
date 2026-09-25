@@ -88,9 +88,28 @@ def enroll(root, *, name, tag, remote, agents, profile, org_id, api_base, reposi
     if (workspace.get('schema') != 'dk.workspace.receipt.v1' or row.get('orgId') != org_id
             or row.get('repositoryId') != repository_id or row.get('workspaceKey') != workspace_key):
         raise EnrollmentError('Workspace receipt does not match the requested checkout; enrollment remains pending')
-    binding.update(workspace_id=_uuid(row.get('id')), state='registered')
+    binding.update(workspace_id=_uuid(row.get('id')), state='registered', run_sync=run_sync_schema(binding))
     _remember(root, _key(root), binding)
     return binding
+
+
+def run_sync_schema(binding):
+    """The run-sync version this destination has said it accepts, captured once (#400).
+
+    `dk.run.sync.v2` with a `feature` section is additive in the schema but not on an
+    older receiver's pinned copy, whose envelope is `additionalProperties: false`. So
+    the section is sent only where `dk.capabilities.v1` lists `dk.run.sync.v2` and sets
+    `runSyncFeature`; anything else — including no answer — keeps v1, as before.
+    """
+    try:
+        status, body = _request(binding['profile'], binding['org_id'], binding['api_base'], 'GET', 'capabilities')
+    except Exception:
+        return 'dk.run.sync.v1'
+    accepts = (status == 200 and isinstance(body, dict) and body.get('schema') == 'dk.capabilities.v1'
+               and body.get('orgId') == binding['org_id'] and isinstance(body.get('schemas'), list)
+               and 'dk.run.sync.v2' in body['schemas'] and isinstance(body.get('capabilities'), dict)
+               and body['capabilities'].get('runSyncFeature') is True)
+    return 'dk.run.sync.v2' if accepts else 'dk.run.sync.v1'
 
 
 def destination(root, *, repository=None, project=None, org=None, profile=None, api_base=None):

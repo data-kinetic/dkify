@@ -1,0 +1,384 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.graph.v1.json",
+  "title": "dkify dependency graph (.dk/graph/graph.json)",
+  "description": "The document dkify.graph writes to .dk/graph/graph.json. On the run-sync wire it is one feature's build with the optional computed fields (form, waves, critical_path, summary); above 500 nodes or 5000 edges it is sent as `form: summary` instead — counts and critical path only.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "scope",
+        "built_from",
+        "nodes",
+        "edges",
+        "diagnostics"
+      ],
+      "properties": {
+        "schema": {
+          "const": "dk.graph.v1"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "built_from": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Input path -> digest; staleness is computed against these."
+        },
+        "critical_path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The longest `depends-on` chain, dependent first and its deepest prerequisite last."
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tasks",
+            "done",
+            "pending",
+            "deferred",
+            "blocked",
+            "edges",
+            "files",
+            "waves",
+            "critical_path_length",
+            "errors",
+            "warnings"
+          ],
+          "properties": {
+            "tasks": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "deferred": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "blocked": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edges": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waves": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "critical_path_length": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "errors": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warnings": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "form": {
+          "const": "full",
+          "description": "Optional; absent in .dk/graph/graph.json."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "enum": [
+                  "project",
+                  "feature",
+                  "stage",
+                  "task",
+                  "file",
+                  "decision",
+                  "tag",
+                  "run",
+                  "handoff",
+                  "issue",
+                  "intent",
+                  "batch"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "attrs": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "feature": {
+                    "type": "string"
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "pattern": "^T\\d+$"
+                  },
+                  "done": {
+                    "type": "boolean"
+                  },
+                  "parallel": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "type": "string"
+                  },
+                  "intent": {
+                    "enum": [
+                      "change",
+                      "verify"
+                    ]
+                  },
+                  "story": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "The row's `[model:alias]` lane."
+                  },
+                  "status": {
+                    "enum": [
+                      "deferred",
+                      "blocked"
+                    ],
+                    "description": "Held rows only."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to",
+              "type",
+              "source"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "depends-on",
+                  "blocked-by",
+                  "touches-file",
+                  "conflicts-with",
+                  "activates-tag",
+                  "supersedes",
+                  "belongs-to",
+                  "handoff-to"
+                ],
+                "description": "`depends-on`: `from` cannot start until `to` is done."
+              },
+              "source": {
+                "enum": [
+                  "declared",
+                  "inferred"
+                ]
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "level",
+              "code",
+              "message"
+            ],
+            "properties": {
+              "level": {
+                "enum": [
+                  "error",
+                  "warn",
+                  "info"
+                ]
+              },
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "waves": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Optional. Pending task ids in executable order; empty on a cycle."
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "form",
+        "scope",
+        "built_from",
+        "critical_path",
+        "summary",
+        "max_nodes",
+        "max_edges"
+      ],
+      "properties": {
+        "schema": {
+          "const": "dk.graph.v1"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "built_from": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Input path -> digest; staleness is computed against these."
+        },
+        "critical_path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The longest `depends-on` chain, dependent first and its deepest prerequisite last."
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tasks",
+            "done",
+            "pending",
+            "deferred",
+            "blocked",
+            "edges",
+            "files",
+            "waves",
+            "critical_path_length",
+            "errors",
+            "warnings"
+          ],
+          "properties": {
+            "tasks": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "deferred": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "blocked": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edges": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waves": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "critical_path_length": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "errors": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warnings": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "form": {
+          "const": "summary"
+        },
+        "max_nodes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_edges": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  ]
+}

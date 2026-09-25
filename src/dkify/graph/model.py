@@ -113,24 +113,29 @@ class Graph:
         WHITE, GREY, BLACK = 0, 1, 2
         colour: dict[str, int] = defaultdict(int)
 
-        def walk(node: str, stack: list[str]) -> None:
-            colour[node] = GREY
-            stack.append(node)
-            for nxt in sorted(adj[node]):
-                if colour[nxt] == GREY:
+        # Iterative depth-first search, visiting in exactly the order the recursive one
+        # did: a long `depends-on` chain must not hit Python's recursion limit (#402).
+        for start in sorted(adj):
+            if colour[start] != WHITE:
+                continue
+            stack: list[str] = [start]
+            frames = [iter(sorted(adj[start]))]
+            colour[start] = GREY
+            while frames:
+                nxt = next(frames[-1], None)
+                if nxt is None:
+                    frames.pop()
+                    colour[stack.pop()] = BLACK
+                elif colour[nxt] == GREY:
                     cycle = stack[stack.index(nxt):]
                     fingerprint = frozenset(cycle)
                     if fingerprint not in seen_cycles:
                         seen_cycles.add(fingerprint)
                         found.append(cycle + [nxt])
                 elif colour[nxt] == WHITE:
-                    walk(nxt, stack)
-            stack.pop()
-            colour[node] = BLACK
-
-        for n in sorted(adj):
-            if colour[n] == WHITE:
-                walk(n, [])
+                    colour[nxt] = GREY
+                    stack.append(nxt)
+                    frames.append(iter(sorted(adj[nxt])))
         return found
 
     def waves(self, *, feature: str | None = None, max_size: int | None = None) -> list[list[str]]:
@@ -205,16 +210,27 @@ class Graph:
             return []
         memo: dict[str, list[str]] = {}
 
-        def longest(node: str) -> list[str]:
-            if node in memo:
-                return memo[node]
-            best: list[str] = []
-            for dep in sorted(self.dependencies(node)):
-                candidate = longest(dep)
-                if len(candidate) > len(best):
-                    best = candidate
-            memo[node] = [node] + best
-            return memo[node]
+        def longest(root: str) -> list[str]:
+            # Post-order without recursion (#402): a node is resolved once all of its
+            # dependencies are, and the graph is acyclic here, so this terminates.
+            pending = [root]
+            while pending:
+                node = pending[-1]
+                if node in memo:
+                    pending.pop()
+                    continue
+                deps = sorted(self.dependencies(node))
+                missing = [d for d in deps if d not in memo]
+                if missing:
+                    pending.extend(reversed(missing))
+                    continue
+                best: list[str] = []
+                for dep in deps:
+                    if len(memo[dep]) > len(best):
+                        best = memo[dep]
+                memo[node] = [node] + best
+                pending.pop()
+            return memo[root]
 
         chains = [longest(n.id) for n in self.of_type("task")]
         return max(chains, key=len, default=[])
@@ -232,9 +248,63 @@ class Graph:
                 out.append(n.id)
         return sorted(out)
 
+    # ---------- derived views ----------
+
+    def summary(self, *, waves: list[list[str]] | None = None,
+                critical_path: list[str] | None = None) -> dict:
+        """Counts a reader can show without walking the lists (`dk.graph.v1` `summary`)."""
+        tasks = self.of_type("task")
+        status = [
+            "done" if n.attrs.get("done") else n.attrs.get("status") or "pending" for n in tasks
+        ]
+        levels = [d.level for d in self.diagnostics]
+        waves = self.waves() if waves is None else waves
+        critical_path = self.critical_path() if critical_path is None else critical_path
+        return {
+            "tasks": len(tasks),
+            "done": status.count("done"),
+            "pending": status.count("pending"),
+            "deferred": status.count("deferred"),
+            "blocked": status.count("blocked"),
+            "edges": len(self.edges),
+            "files": len(self.of_type("file")),
+            "waves": len(waves),
+            "critical_path_length": len(critical_path),
+            "errors": levels.count("error"),
+            "warnings": levels.count("warn"),
+        }
+
+    def summary_dict(self, *, max_nodes: int, max_edges: int) -> dict:
+        """`dk.graph.v1` in `form: summary` — for a graph too large to send whole. Counts
+        and the critical path; no node, edge or wave lists."""
+        critical_path = self.critical_path()
+        return {
+            "schema": self.schema,
+            "form": "summary",
+            "scope": self.scope,
+            "built_from": dict(sorted(self.built_from.items())),
+            "critical_path": critical_path,
+            "summary": self.summary(critical_path=critical_path),
+            "max_nodes": max_nodes,
+            "max_edges": max_edges,
+        }
+
     # ---------- serialisation ----------
 
-    def to_dict(self) -> dict:
+    def to_dict(self, *, derived: bool = False) -> dict:
+        """The document `.dk/graph/graph.json` holds. `derived=True` adds the OPTIONAL
+        computed fields of `dk.graph.v1` — `form`, `waves`, `critical_path`, `summary` —
+        which the file itself leaves out: they depend on live checkbox state, and the
+        file is compared byte-for-byte by `dkify graph build --check`. `from_dict`
+        ignores them, so every existing reader keeps working."""
+        out = self._to_dict()
+        if derived:
+            waves, critical_path = self.waves(), self.critical_path()
+            out.update(form="full", waves=waves, critical_path=critical_path,
+                       summary=self.summary(waves=waves, critical_path=critical_path))
+        return out
+
+    def _to_dict(self) -> dict:
         return {
             "schema": self.schema,
             "scope": self.scope,

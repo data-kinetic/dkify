@@ -468,10 +468,15 @@ EXPORTS = {
     "dk.run.v1": run_schema,
     "dk.mesh.v1": mesh_schema,
     "dk.routing.v1": routing_schema,
+    # #400: v2 is built again (it was read back from its own file, so its drift check
+    # compared the file with itself) now that it has grown the optional `feature` section.
+    "dk.run.sync.v2": lambda: __import__("dkify.run_sync", fromlist=["sync_schema"]).sync_schema(2),
+    "dk.graph.v1": lambda: __import__("dkify.feature_sync", fromlist=["graph_schema"]).graph_schema(),
+    "dk.stage-status.v1": lambda: __import__("dkify.feature_sync", fromlist=["x"]).stage_status_schema(),
     **{
         name: (lambda contract=name: _exported_contract(contract))
         for name in (
-            "dk.run.sync.v2", "dk.task-sequence.v2", "dk.execution.v2",
+            "dk.task-sequence.v2", "dk.execution.v2",
             "dk.execution.event.v2", "dk.execution.result.v2",
             "dk.project.provision.v1",
         )

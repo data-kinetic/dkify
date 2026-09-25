@@ -407,6 +407,11 @@
     },
     "errorMessage": {
       "type": "string"
+    },
+    "deliveryError": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Set only when posting to DK_EVENTS_URL or DK_RESULT_URL failed; the run's own outcome is unchanged."
     }
   },
   "required": [

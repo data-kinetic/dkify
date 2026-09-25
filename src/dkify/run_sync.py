@@ -97,20 +97,32 @@ def run_projection_schema(version: int = 1) -> dict:
 
 
 def sync_schema(version: int = 1) -> dict:
+    """v1 is frozen. v2 gained an OPTIONAL `feature` section (#400) — additive, so every
+    v2 envelope without it still validates, and outside `run`, so `content_hash` (the
+    RFC 8785 digest of `run`) and the `mutation_id` derived from it mean what they meant."""
+    properties = {"schema": {"const": _WIRE[version]["sync"]},
+                  "mutation_id": {"type": "string", "format": "uuid"},
+                  "content_hash": {"type": "string", "pattern": HASH_PATTERN},
+                  "run": run_projection_schema(version)}
+    if version >= 2:
+        from dkify.feature_sync import feature_section_schema
+        properties["feature"] = feature_section_schema()
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": f"https://schemas.datakinetic.com/dkify/{_WIRE[version]['sync']}.json",
         "type": "object", "additionalProperties": False,
         "required": ["schema", "mutation_id", "content_hash", "run"],
-        "properties": {"schema": {"const": _WIRE[version]["sync"]},
-                       "mutation_id": {"type": "string", "format": "uuid"},
-                       "content_hash": {"type": "string", "pattern": HASH_PATTERN},
-                       "run": run_projection_schema(version)},
+        "properties": properties,
     }
 
 
 def _validate(value: Any, schema: dict, path: str = "run") -> list[str]:
     """Small validator for exactly the schema vocabulary emitted above."""
+    for key in ("anyOf", "oneOf"):
+        if key in schema:
+            passing = sum(not _validate(value, branch, path) for branch in schema[key])
+            if passing == 0 or (key == "oneOf" and passing > 1):
+                return [f"{path}: matches {passing} of {key}"]
     if "const" in schema and value != schema["const"]:
         return [f"{path}: wrong discriminator"]
     if "enum" in schema and value not in schema["enum"]:
@@ -199,10 +211,17 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
 
 
 def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None,
-             version: int = 1) -> dict:
+             version: int = 1, feature: dict | None = None) -> dict:
+    """`feature` (#400) is v2-only and sits beside `run`, never inside it: the digest and
+    the mutation id are still those of `run` alone. Build it with
+    `dkify.feature_sync.feature_section`; None omits the key."""
     digest = content_hash(run)
     result = {"schema": _WIRE[version]["sync"], "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + digest)),
               "content_hash": digest, "run": run}
+    if feature is not None:
+        if version < 2:
+            raise ValueError("envelope: feature requires dk.run.sync.v2; v1 is frozen")
+        result["feature"] = feature
     errors = _validate(result, sync_schema(version), "envelope")
     if errors:
         raise ValueError("; ".join(errors))
