@@ -28,6 +28,21 @@ You are a **consistency auditor**. Your job is to cross-check all specification 
    a `[needs:]` pointing at a task that does not exist. Report these with the ids the tool
    names; do not restate them in your own words.
 
+   Then check that rows declare every file their task will touch:
+
+   ```bash
+   dkify graph declarations --feature <feature>   # warnings only; always exits 0
+   ```
+
+   `TASK-NO-TEST` is a row that declares Python, TS/JS or Go code but no test file (and
+   no other row declares a test with the same file stem). `TASK-NEW-PKG-NO-MANIFEST`,
+   `-NO-TSCONFIG` and `-NO-INIT` are a new package (`packages/x`, `apps/x`, a new
+   `src/<pkg>/`) whose `package.json`/`pyproject.toml`, `tsconfig.json` or `__init__.py`
+   no row declares. Report each as `low`, citing the task id: a missing test can be a
+   deliberate choice. The fix is to add the missing paths to the row. Two `[P]` rows that
+   declare the same manifest or wiring file are already a `conflicts-with` edge in the
+   graph, so do not report them again.
+
    Everything below is the judged half, which is where a reviewer's opinion belongs.
 
 4. **Requirement coverage pre-pass (Jev), when Jev is on.** Before the manual sweep, run:

@@ -64,8 +64,36 @@ answer from a stale graph.
 | `blast-radius <path>` | every task that touches a file, and everything downstream of them. The question to ask **before starting work** — and the one nothing in the harness could answer before the graph existed. |
 | `critical-path` | the longest dependency chain — what actually sets the schedule. |
 | `orphans` | tasks with neither file nor dependency; see above. |
+| `declarations` | rows that leave files undeclared — see below. Warnings only; exits 0. |
 | `why <task-id>` | what this task waits on, what waits on it, and which of that dkify **inferred** (so a `conflicts-with` edge is labelled). |
 | `render` | draw it — see below. |
+
+### Declarations
+
+A row's backtick paths should name **every** file its task creates or modifies: the
+headline file, its test file(s), and for a new package its manifest, build/type config
+and barrel, the wiring file that registers it, and any generated artefact it regenerates.
+`/dk-tasks` asks for all of them. A file a row leaves out is invisible to the waves, so
+two parallel lanes can both edit an undeclared `package.json`.
+
+```bash
+dkify graph declarations                  # every feature
+dkify graph declarations --feature <n>    # one feature; --json for machines
+```
+
+| code | when |
+|---|---|
+| `TASK-NO-TEST` | a row declares Python, TS/JS or Go code but no test file, and no row declares a test with the same file stem |
+| `TASK-NEW-PKG-NO-MANIFEST` | code lands in a new workspace member whose `package.json`/`pyproject.toml` no row declares. Members come from `package.json` `workspaces` or `pnpm-workspace.yaml`, else `packages/`, `apps/`, `services/` and `libs/`. An npm scope (`packages/@acme/auth`) is one member |
+| `TASK-NEW-PKG-NO-TSCONFIG` | a new member's `package.json` is declared and `.ts` code goes in it, but no `tsconfig*.json` is |
+| `TASK-NEW-PKG-NO-INIT` | Python code lands in a new directory under `src/` whose `__init__.py` no row declares |
+
+A directory that already exists on disk is not new. Barrels, `*.d.ts`, `*.config.*`,
+generated files and migrations are not "code" to the test check. Rows marked `[docs]`,
+`[kind:docs]` or `[intent:verify]` are skipped. Other languages are not checked, so an
+unknown stack gives no warnings. `/dk-analyze` runs this check and reports each warning as
+`low`. Two `[P]` rows that declare the same manifest are already a `conflicts-with` edge,
+so the check does not report them again.
 
 ### Waves
 
