@@ -9,6 +9,13 @@ choice = option + confidence) about a `state`; it does not generate code. Here i
 judges whether a task's diff does what the task row says. Deterministic gates
 (ruff/mypy/pytest) run first; this gate goes LAST in `.dk/gates.yaml`.
 
+Per-file fan-out: the diff is split into files (`changes.F1`, `F2`, …), and code — not
+Jev — decides which files the task row lists (`listed_in_task`). Jev answers, in ONE
+call, `implements` and `completeness` over all changes, `scope_Fn` for each file the task
+does NOT list, and `stub_Fn` for every file. `decide` turns the answers into a verdict
+with every threshold in THRESHOLDS; a file whose relation to the task is merely unclear
+is a note on a pass, not an `uncertain`.
+
 Usage as a gate (dkify >= 1ecfa64 exports DK_TASK_ID / DK_FEATURE / DK_PRE_SHA / DK_RUN_ID),
 through the stdlib launcher that keeps a missing or failing uv from ever exiting 127:
     python3 .dk/scripts/typesafe/jev_gate.py
@@ -34,7 +41,8 @@ Jev is a negative filter, never an approver: `pass` means "no negative signal", 
 "correct". In the first live walk it passed a test with a real hole that the LLM judge
 caught (T004), consistent with Jev's documented weakness on multi-hop semantics.
 
-Diffs are cut per file to MAX_DIFF_CHARS. A diff Jev still rejects as too large
+Diffs are cut per file to MAX_DIFF_CHARS, and the per-file questions are capped to
+MAX_QUESTION_TOKENS (the skipped ones are logged). A diff Jev still rejects as too large
 (400 `max_tokens_exceeded`) is retried once at RETRY_DIFF_CHARS; a second rejection is
 logged as `skipped_too_large`, distinct from an outage (`error`). `on_error` decides both.
 
@@ -62,7 +70,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
@@ -81,6 +89,11 @@ CHARS_PER_TOKEN = 2.0
 MAX_DIFF_CHARS = int(MAX_DIFF_TOKENS * CHARS_PER_TOKEN)
 #: The one retry after a `max_tokens_exceeded` 400: a quarter of the first budget.
 RETRY_DIFF_CHARS = MAX_DIFF_CHARS // 4
+#: Jev's limit on the total size of one call's questions, in tokens.
+MAX_QUESTION_TOKENS = 64_000
+#: Chars per token for question text (English prose with code spans), pessimistic: prose
+#: runs at ~4, so a question set estimated at the cap is well under it.
+QUESTION_CHARS_PER_TOKEN = 3.0
 #: Longest per-file header (`diff --git`, `index`, `---`, `+++`) truncation keeps whole.
 _HEADER_CAP = 400
 #: Bounds on one Jev call, so the gate finishes inside jev_gate.py's 80s deadline (and the
@@ -108,9 +121,27 @@ SKIPPED_TOO_LARGE = "skipped_too_large"
 SKIPPED = "skipped"
 SKIP_REASONS = ("no_task_context", "task_not_found", "no_reviewable_diff", "no_api_key")
 
-# Paths whose changes are pipeline bookkeeping, not the task's work.
+#: Tells Jev what an elision marker is. In the state only when something was cut, and in
+#: the `completeness` and `stub_Fn` criteria always (the question set is fixed per task).
+ELIDED_NOTE = ("A line `… [N chars of this file elided for the Jev context budget] …` marks text "
+               "removed only to fit the review; it is not part of the change.")
+#: The path of a diff section with no `diff --git` header (an ad-hoc `--diff-file`).
+UNNAMED = "(unnamed diff)"
+
+# Paths whose changes are pipeline bookkeeping, agent config, lockfiles or minified
+# assets, not the task's work. A file the task row lists is never dropped, so the
+# `.dk/**` deliverables of a docs task are still reviewed.
 _EXCLUDED = re.compile(
-    r"^(\.dk/|\.claude/|\.goose/|.*\.lock$|.*lock\.json$|.*\.min\.(js|css)$)"
+    r"^(\.dk/|\.claude/|\.goose/)"
+    r"|(^|/)(pnpm-lock\.yaml|yarn\.lock|go\.sum|[^/]*lock\.json|[^/]*\.lock)$"
+    r"|\.min\.(js|css)$"
+)
+_DIFF_PATHS = re.compile(r"diff --git a/(\S+) b/(\S+)")
+#: Files that hold no program logic; the question cap asks `stub_Fn` of code files first.
+_NOT_CODE = re.compile(
+    r"\.(md|mdx|rst|txt|adoc|json|jsonc|ya?ml|toml|ini|cfg|conf|lock|csv|tsv|svg|png|jpe?g|gif"
+    r"|ico|webp|pdf|html?|css|scss|snap)$|(^|/)(LICENSE|CHANGELOG|README)[^/]*$|^\.[^/]*$",
+    re.IGNORECASE,
 )
 _ROW = re.compile(r"^- \[[ xX]\] (?P<id>T\d+)\b(?P<rest>.*)$", re.MULTILINE)
 _MARKER = re.compile(r"\[[^\]]*\]")
@@ -140,16 +171,37 @@ def parse_task_row(tasks_md: str, task_id: str) -> TaskRow | None:
 
 # --- diff shaping ------------------------------------------------------------------
 
-def filter_diff(diff: str) -> str:
-    """Drop file sections for pipeline state, agent config, lockfiles, minified assets."""
-    sections = re.split(r"(?=^diff --git )", diff, flags=re.MULTILINE)
-    kept = []
-    for section in sections:
-        m = re.match(r"diff --git a/(\S+) b/", section)
-        if m and _EXCLUDED.match(m.group(1)):
+def is_listed(path: str, listed: list[str] | tuple[str, ...]) -> bool:
+    """Whether the task row names `path`: the same path, or a directory entry (`pkg/`)
+    that contains it. Decided here, in code — Jev is never asked which files are listed."""
+    path = path.removeprefix("./")
+    for entry in listed:
+        entry = entry.strip().removeprefix("./")
+        if entry and (path == entry or (entry.endswith("/") and path.startswith(entry))):
+            return True
+    return False
+
+
+def split_files(diff: str) -> list[tuple[str, str]]:
+    """`diff` as (path, section) per file, path from the `b/` side of `diff --git`."""
+    out = []
+    for section in re.split(r"(?=^diff --git )", diff, flags=re.MULTILINE):
+        if not section.strip():
             continue
-        kept.append(section)
-    return "".join(kept)
+        m = _DIFF_PATHS.match(section)
+        out.append((m.group(2) if m else UNNAMED, section))
+    return out
+
+
+def reviewable_files(diff: str, listed: list[str] | tuple[str, ...] = ()) -> list[tuple[str, str]]:
+    """The files of `diff` Jev reviews: all but noise (_EXCLUDED), and never a listed one."""
+    return [(path, section) for path, section in split_files(diff)
+            if not _EXCLUDED.search(path) or is_listed(path, listed)]
+
+
+def filter_diff(diff: str, listed: list[str] | tuple[str, ...] = ()) -> str:
+    """`diff` without the sections `reviewable_files` drops."""
+    return "".join(section for _, section in reviewable_files(diff, listed))
 
 
 def _allot(sizes: list[int], budget: int) -> list[int]:
@@ -190,28 +242,70 @@ def _cut_section(section: str, share: int) -> str:
     return header + head + ELISION_MARKER.format(n=elided) + tail
 
 
+def _shape(sections: list[str], max_chars: int) -> tuple[list[str], bool, bool]:
+    """(sections cut to fit `max_chars` together, whether any was cut, whether even their
+    floors overflow). Each file's floor — its stub (`diff --git` line + elided count), or
+    the whole file when that is smaller — is reserved first and only the rest is shared
+    out, so every file keeps its header and the head and tail of its hunks."""
+    if sum(map(len, sections)) <= max_chars:
+        return list(sections), False, False
+    floors = [min(len(s), len(_stub(s))) for s in sections]
+    spare = max_chars - sum(floors)
+    if spare < 0:
+        return [s if len(s) <= len(_stub(s)) else _stub(s) for s in sections], True, True
+    extra = _allot([len(s) - f for s, f in zip(sections, floors)], spare)
+    return ([s if len(s) <= f + e else _cut_section(s, f + e)
+             for s, f, e in zip(sections, floors, extra)], True, False)
+
+
 def truncate(text: str, max_chars: int = MAX_DIFF_CHARS) -> tuple[str, bool]:
     """`text` in at most about `max_chars`, cut per file rather than at one offset.
 
     Every file keeps its header and the head and tail of its hunks, so a large task's
-    later files are still in front of Jev instead of dropped. Each file's floor — its stub
-    (`diff --git` line + elided count), or the whole file when that is smaller — is
-    reserved first and only the rest is shared out, so the output stays within
-    `max_chars` and names every file. Only when the stubs alone overflow (hundreds of
-    files at a tight budget) does it fall back to one cut, marked by TRUNCATION_NOTE.
+    later files are still in front of Jev instead of dropped (see `_shape`). Only when the
+    stubs alone overflow (hundreds of files at a tight budget) does it fall back to one
+    cut, marked by TRUNCATION_NOTE.
     """
     if len(text) <= max_chars:
         return text, False
     sections = [s for s in re.split(r"(?=^diff --git )", text, flags=re.MULTILINE) if s]
-    floors = [min(len(s), len(_stub(s))) for s in sections]
-    spare = max_chars - sum(floors)
-    if spare < 0:
-        out = "".join(s if len(s) <= len(_stub(s)) else _stub(s) for s in sections)
+    shaped, _, overflow = _shape(sections, max_chars)
+    out = "".join(shaped)
+    if overflow:
         return out[: max(0, max_chars - len(TRUNCATION_NOTE))] + TRUNCATION_NOTE, True
-    extra = _allot([len(s) - f for s, f in zip(sections, floors)], spare)
-    out = "".join(s if len(s) <= f + e else _cut_section(s, f + e)
-                  for s, f, e in zip(sections, floors, extra))
     return out, True
+
+
+def build_state(task: TaskRow, files: list[tuple[str, str]],
+                max_chars: int = MAX_DIFF_CHARS) -> tuple[dict[str, Any], bool]:
+    """(Jev's state, whether any diff was cut) for `files`, the task's reviewable files.
+
+    `{"task": {"description", "files"}, "changes": {"F1": {"path", "listed_in_task",
+    "diff"}, …}}`, plus `note` (ELIDED_NOTE) only when something was cut. Every file's
+    diff is cut to its share of `max_chars` less the JSON each change adds; when even the
+    stubs overflow (hundreds of files), each diff is only its elided count — the path is
+    still in `path`.
+    """
+    overhead = sum(len(json.dumps({"path": p, "listed_in_task": False, "diff": ""})) + 8
+                   for p, _ in files)
+    bodies, truncated, overflow = _shape([s for _, s in files], max(0, max_chars - overhead))
+    if overflow:
+        bodies = [s if len(s) <= len(_stub(s)) else STUB_MARKER.format(n=len(s)).strip()
+                  for _, s in files]
+    changes = {
+        f"F{i}": {"path": path, "listed_in_task": is_listed(path, task.files), "diff": body}
+        for i, ((path, _), body) in enumerate(zip(files, bodies), 1)
+    }
+    state: dict[str, Any] = {"task": {"description": task.description, "files": list(task.files)},
+                             "changes": changes}
+    if truncated:
+        state["note"] = ELIDED_NOTE
+    return state, truncated
+
+
+def diff_chars(state: dict[str, Any]) -> int:
+    """How much diff text `state` carries."""
+    return sum(len(c["diff"]) for c in state["changes"].values())
 
 
 def is_too_large(exc: BaseException) -> bool:
@@ -251,101 +345,180 @@ def collect_diff(root: Path, base: str) -> str:
 
 # --- questions & decision -------------------------------------------------------------
 
-def build_questions() -> dict[str, dict[str, Any]]:
-    """Literal, single-hop questions (see Jev 1.13 jaggedness: literal reading, indirection)."""
+def _base_questions() -> dict[str, dict[str, Any]]:
     return {
         "implements": {
             "type": "noul",
-            "instructions": "Does `diff` make the change that `task.description` asks for?",
+            "instructions": "Do the diffs in `changes` make the change that `task.description` asks for?",
             "criteria": {
-                "true": "The diff contains working code or content that does what the task description says.",
-                "false": "The diff is missing the described change, or makes a different change instead.",
-            },
-        },
-        "only_task": {
-            "type": "noul",
-            "instructions": "Is every change in `diff` needed for `task.description`?",
-            "criteria": {
-                "true": "All changed lines serve the task.",
-                "false": "The diff also changes behavior, files, or features that the task does not mention.",
-            },
-        },
-        "placeholder": {
-            "type": "noul",
-            "instructions": (
-                "Does `diff` use a placeholder where `task.description` asks for working logic?"
-            ),
-            # Boundary case in the criteria, not the instruction (Jev reads literally): a
-            # scaffold task that asks for a stub must not be flagged for delivering one.
-            "criteria": {
-                "true": (
-                    "Logic the task asks for is replaced by a TODO comment, `pass`, "
-                    "`raise NotImplementedError`, or a hard-coded return value."
-                ),
-                "false": (
-                    "The logic the task asks for is implemented. A stub or skeleton that "
-                    "`task.description` itself asks for is not a placeholder."
-                ),
+                "true": "Working code or content that does what the task description says is present.",
+                "false": "The described change is missing, or a different change was made instead.",
             },
         },
         "completeness": {
             "type": "choice",
-            "instructions": "How much of `task.description` does `diff` accomplish?",
+            "instructions": "How much of `task.description` do the diffs in `changes` accomplish?",
             "criteria": {
-                "complete": "Everything the task description asks for is done.",
+                "complete": "Everything the task description asks for is done. " + ELIDED_NOTE,
                 "partial": "Some of the task is done, but part of it is missing or unfinished.",
-                "unrelated": "The diff does not work on this task at all.",
+                "unrelated": "The changes do not work on this task at all.",
             },
         },
     }
+
+
+def _scope_question(fid: str) -> dict[str, Any]:
+    return {
+        "type": "noul",
+        "instructions": (f"Does the change in `changes.{fid}.diff` serve the work that "
+                         "`task.description` describes?"),
+        "criteria": {
+            "true": ("It is part of that work, or a test, export, dependency, configuration or "
+                     "documentation entry the work needs."),
+            "false": "It changes behavior or adds a feature the task description does not ask for.",
+        },
+    }
+
+
+def _stub_question(fid: str) -> dict[str, Any]:
+    # Language-neutral stub shapes; the boundary case lives in the criteria, not the
+    # instruction (Jev reads literally): a scaffold task that asks for a stub must not be
+    # flagged for delivering one.
+    return {
+        "type": "noul",
+        "instructions": (f"Does `changes.{fid}.diff` add stub code where `task.description` "
+                         "asks for working logic?"),
+        "criteria": {
+            "true": ("A function or branch the task asks for has no real body: a TODO or FIXME "
+                     "instead of code, `pass`, `...`, `raise NotImplementedError`, "
+                     "`throw new Error('not implemented')`, an empty body, a skipped or todo "
+                     "test, or a hard-coded return in place of the logic."),
+            "false": ("The logic is implemented, or the file holds no logic the task asks for. "
+                      "A stub or test double the task itself asks for is not a placeholder. "
+                      + ELIDED_NOTE),
+        },
+    }
+
+
+def question_tokens(questions: dict[str, dict[str, Any]]) -> int:
+    """A pessimistic estimate of `questions`' size in tokens (QUESTION_CHARS_PER_TOKEN)."""
+    return int(len(json.dumps(questions)) / QUESTION_CHARS_PER_TOKEN) + 1
+
+
+def build_questions(changes: dict[str, dict[str, Any]] | None = None, *,
+                    sizes: dict[str, int] | None = None,
+                    max_tokens: int = MAX_QUESTION_TOKENS,
+                    ) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """(questions, skipped keys) for one Jev call over `changes`.
+
+    `implements` and `completeness` always; `scope_Fn` for each file the task does not
+    list; `stub_Fn` for each file. Literal, single-hop questions (Jev 1.13 jaggedness:
+    literal reading, no indirection). When the set would exceed `max_tokens`, the
+    per-file questions are kept by priority — every scope question first (largest file
+    first), then stubs for code files before others, largest first (`sizes`: each file's
+    diff size before truncation) — and the rest are returned as skipped.
+    """
+    changes = changes or {}
+    sizes = sizes or {fid: len(c["diff"]) for fid, c in changes.items()}
+    base = _base_questions()
+    candidates: dict[str, dict[str, Any]] = {}
+    for fid, change in changes.items():
+        if not change["listed_in_task"]:
+            candidates[f"scope_{fid}"] = _scope_question(fid)
+        candidates[f"stub_{fid}"] = _stub_question(fid)
+
+    def priority(key: str) -> tuple[int, int, int]:
+        kind, fid = key.split("_", 1)
+        code = not _NOT_CODE.search(changes[fid]["path"])
+        return (0 if kind == "scope" else 1 if code else 2, -sizes.get(fid, 0), int(fid[1:]))
+
+    used = question_tokens(base)
+    kept, skipped = set(), []
+    for key in sorted(candidates, key=priority):
+        cost = question_tokens({key: candidates[key]})
+        if used + cost <= max_tokens:
+            kept.add(key)
+            used += cost
+        else:
+            skipped.append(key)
+    questions = {**base, **{k: q for k, q in candidates.items() if k in kept}}
+    return questions, sorted(skipped, key=lambda k: (int(k.split("_F", 1)[1]), k))
 
 
 @dataclass(frozen=True)
 class Verdict:
     decision: str  # pass | fail | uncertain
     reasons: list[str]
+    #: Worth a look, but no reason to hold the task: a pass can carry notes.
+    notes: list[str] = field(default_factory=list)
 
 
-# Provisional thresholds; shadow-mode data calibrates them before enforce mode.
-FAIL_IMPLEMENTS_BELOW = 0.15
-FAIL_PLACEHOLDER_ABOVE = 0.85
-PASS_IMPLEMENTS_AT_LEAST = 0.80
-PASS_ONLY_TASK_AT_LEAST = 0.60
-PASS_PLACEHOLDER_BELOW = 0.30
-MIN_CHOICE_CONFIDENCE = 0.60
+#: Every number the verdict reads. Provisional: shadow-mode data calibrates them before
+#: enforce mode. Per unlisted file, `scope` below scope_out is out of scope and from
+#: scope_out up to scope_in is unclear (a note, not a reason).
+THRESHOLDS = {
+    "implements_fail": 0.15,   # below: the task is not implemented -> fail
+    "implements_pass": 0.80,   # below: uncertain
+    "scope_out": 0.30,         # an unlisted file below this is not for this task -> uncertain
+    "scope_in": 0.70,          # an unlisted file below this (and >= scope_out) -> note
+    "stub_flag": 0.30,         # a file at or above: possible stub -> uncertain
+    "stub_fail": 0.85,         # a file at or above: stub -> fail
+    "completeness_conf": 0.60,  # completeness must be `complete` at least this sure
+}
 
 
-def decide(answers: dict[str, dict[str, Any]]) -> Verdict:
+def decide(answers: dict[str, dict[str, Any]],
+           changes: dict[str, dict[str, Any]] | None = None, *,
+           skipped: list[str] | tuple[str, ...] = ()) -> Verdict:
+    """The verdict for Jev's `answers` about `changes`. Reasons and notes name files."""
+    t = THRESHOLDS
+    changes = changes or {}
+
+    def path(fid: str) -> str:
+        return changes.get(fid, {}).get("path", fid)
+
+    def per_file(prefix: str) -> dict[str, float]:
+        return {path(k[len(prefix):]): v["noul"] for k, v in answers.items()
+                if k.startswith(prefix) and isinstance(v, dict) and "noul" in v}
+
     implements = answers["implements"]["noul"]
-    only_task = answers["only_task"]["noul"]
-    placeholder = answers["placeholder"]["noul"]
     completeness = answers["completeness"]["choice"]
     confidence = answers["completeness"]["confidence"]
+    stubs, scope = per_file("stub_"), per_file("scope_")
 
-    # Jev reads "does the diff make the change" literally, so incomplete work scores low on
+    # Jev reads "does the change get made" literally, so incomplete work scores low on
     # `implements`. When it is confident the work is *partial*, that is a finish-it signal,
     # not a wrong-change signal: a gate failure would roll the work back, the reviewer keeps it.
-    confidently_partial = completeness == "partial" and confidence >= MIN_CHOICE_CONFIDENCE
+    confidently_partial = completeness == "partial" and confidence >= t["completeness_conf"]
 
-    fail = []
-    if implements < FAIL_IMPLEMENTS_BELOW and not confidently_partial:
-        fail.append(f"P(implements task)={implements:.2f}")
-    if completeness == "unrelated" and confidence >= MIN_CHOICE_CONFIDENCE:
-        fail.append(f"completeness=unrelated (confidence {confidence:.2f})")
-    if placeholder > FAIL_PLACEHOLDER_ABOVE:
-        fail.append(f"P(placeholder code)={placeholder:.2f}")
+    fail, reasons, notes = [], [], []
+    if implements < t["implements_fail"] and not confidently_partial:
+        fail.append(f"does not implement the task ({implements:.2f})")
+    elif implements < t["implements_pass"]:
+        reasons.append(f"implements the task? {implements:.2f}")
+    for file, p in stubs.items():
+        if p >= t["stub_fail"]:
+            fail.append(f"stub in {file} ({p:.2f})")
+        elif p >= t["stub_flag"]:
+            reasons.append(f"possible stub in {file} ({p:.2f})")
+    out = [file for file, p in scope.items() if p < t["scope_out"]]
+    unclear = [file for file, p in scope.items() if t["scope_out"] <= p < t["scope_in"]]
+    if out:
+        reasons.append("unlisted and not for this task: " + ", ".join(out))
+    if unclear:
+        notes.append("unlisted, relation unclear: " + ", ".join(unclear))
+    if completeness != "complete" or confidence < t["completeness_conf"]:
+        reasons.append(f"completeness={completeness} ({confidence:.2f})")
+    not_asked = {kind: [path(k.split("_", 1)[1]) for k in skipped if k.startswith(kind + "_")]
+                 for kind in ("scope", "stub")}
+    if not_asked["scope"]:
+        notes.append("not asked (question budget), scope of: " + ", ".join(not_asked["scope"]))
+    if not_asked["stub"]:
+        notes.append("not asked (question budget), stubs in: " + ", ".join(not_asked["stub"]))
+
     if fail:
-        return Verdict("fail", fail)
-
-    if (implements >= PASS_IMPLEMENTS_AT_LEAST and only_task >= PASS_ONLY_TASK_AT_LEAST
-            and placeholder < PASS_PLACEHOLDER_BELOW and completeness == "complete"
-            and confidence >= MIN_CHOICE_CONFIDENCE):
-        return Verdict("pass", [])
-
-    return Verdict("uncertain", [
-        f"implements={implements:.2f} only_task={only_task:.2f} placeholder={placeholder:.2f} "
-        f"completeness={completeness} ({confidence:.2f})"
-    ])
+        return Verdict("fail", fail + reasons, notes)
+    return Verdict("uncertain" if reasons else "pass", reasons, notes)
 
 
 # --- settings ----------------------------------------------------------------------------
@@ -588,38 +761,53 @@ def load_api_key(root: Path | None = None) -> str | None:
 
 def run_gate(*, task: TaskRow, diff: str, client: JevClient, mode: str, on_error: str,
              log_path: Path, context: dict[str, Any]) -> int:
-    reviewable = filter_diff(diff)
-    diff_text, truncated = truncate(reviewable)
+    files = reviewable_files(diff, task.files)
+    if not files:
+        _skip(log_path, "no_reviewable_diff", context=context, task_id=task.task_id,
+              mode=mode, diff_chars=len(diff))
+        print(f"jev: skipped — {task.task_id} has no reviewable diff")
+        return 0
+    state, truncated = build_state(task, files)
+    changes = state["changes"]
+    questions, skipped = build_questions(
+        changes, sizes={fid: len(section) for fid, (_, section) in zip(changes, files)})
     record: dict[str, Any] = {
         "ts": _now(),
         **context, "task_id": task.task_id, "mode": mode,
-        "diff_chars": len(diff_text), "truncated": truncated, "retried": False,
+        "diff_chars": diff_chars(state), "truncated": truncated, "retried": False,
+        "files": {fid: c["path"] for fid, c in changes.items()},
+        "listed": [c["path"] for c in changes.values() if c["listed_in_task"]],
+        "unlisted": [c["path"] for c in changes.values() if not c["listed_in_task"]],
+        "questions": len(questions), "skipped_questions": skipped,
     }
+    if skipped:
+        print(f"jev: {task.task_id} has {len(files)} files; {len(skipped)} per-file questions "
+              f"skipped to stay under {MAX_QUESTION_TOKENS} question tokens")
     blocked = on_error == "block"
     while True:
-        state = {"task": asdict(task), "diff": diff_text}
         try:
-            result = client.ask(state, build_questions())
-            verdict = decide(result.answers)
+            result = client.ask(state, questions)  # every question, one call
+            verdict = decide(result.answers, changes, skipped=skipped)
             break
         except Exception as exc:  # any Jev/network/shape failure is an outage, not a verdict
             error = f"{type(exc).__name__}: {exc}"
             too_large = is_too_large(exc)
             if too_large and not record["retried"]:
-                smaller, _ = truncate(reviewable, RETRY_DIFF_CHARS)
-                if len(smaller) < len(diff_text):
+                smaller, _ = build_state(task, files, RETRY_DIFF_CHARS)
+                if diff_chars(smaller) < diff_chars(state):
                     # Once, with a quarter of the budget, before on_error gets a say.
-                    print(f"jev: {task.task_id} diff too large for Jev at {len(diff_text)} "
-                          f"chars; retrying at {len(smaller)}")
-                    diff_text = smaller
-                    record.update(retried=True, first_error=error, first_diff_chars=record["diff_chars"],
-                                  diff_chars=len(diff_text), truncated=True)
+                    print(f"jev: {task.task_id} diff too large for Jev at {diff_chars(state)} "
+                          f"chars; retrying at {diff_chars(smaller)}")
+                    record.update(retried=True, first_error=error,
+                                  first_diff_chars=record["diff_chars"],
+                                  diff_chars=diff_chars(smaller), truncated=True)
+                    state = smaller
                     continue
             if too_large:
                 record.update(decision=SKIPPED_TOO_LARGE, error=error)
                 _append(log_path, record)
                 print(f"jev: {SKIPPED_TOO_LARGE} — {task.task_id}'s diff exceeds Jev's context "
-                      f"even at {len(diff_text)} chars; not reviewed; "
+                      f"even at {diff_chars(state)} chars; not reviewed; "
                       f"{'blocking' if blocked else 'failing open'}")
                 return 1 if blocked else 0
             record.update(decision="error", error=error)
@@ -628,14 +816,15 @@ def run_gate(*, task: TaskRow, diff: str, client: JevClient, mode: str, on_error
             return 1 if blocked else 0
 
     record.update(
-        decision=verdict.decision, reasons=verdict.reasons, model=result.model,
-        answers=result.answers, input_tokens=result.input_tokens,
+        decision=verdict.decision, reasons=verdict.reasons, notes=verdict.notes,
+        model=result.model, answers=result.answers, input_tokens=result.input_tokens,
         cost_usd=result.input_tokens * PRICE_PER_INPUT_TOKEN, latency_ms=result.latency_ms,
     )
     _append(log_path, record)
     print(f"jev[{mode}] {task.task_id}: {verdict.decision}"
           + (" (after a smaller retry)" if record["retried"] else "")
-          + (f" — {'; '.join(verdict.reasons)}" if verdict.reasons else ""))
+          + (f" — {'; '.join(verdict.reasons)}" if verdict.reasons else "")
+          + (f" [notes: {'; '.join(verdict.notes)}]" if verdict.notes else ""))
     return 1 if (mode == "enforce" and verdict.decision == "fail") else 0
 
 
@@ -747,7 +936,7 @@ def _gate(args: argparse.Namespace, settings: Settings) -> int:
     else:
         base = args.base or os.environ.get("DK_PRE_SHA", "HEAD")
         diff = collect_diff(root, base)
-    if not filter_diff(diff).strip():
+    if not filter_diff(diff, task.files).strip():
         return skip("no_reviewable_diff", f"jev: skipped — {task_id} has no reviewable diff",
                     diff_chars=len(diff))
 
@@ -775,18 +964,23 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
     for case_file in sorted(Path(args.cases).glob("*.json")):
         case = json.loads(case_file.read_text())
         task = TaskRow(case_file.stem, case["task"], case.get("files", []))
-        diff_text, _ = truncate(filter_diff(case["diff"]))
-        result = client.ask({"task": asdict(task), "diff": diff_text}, build_questions())
-        verdict = decide(result.answers)
+        files = reviewable_files(case["diff"], task.files)
+        state, _ = build_state(task, files)
+        questions, skipped = build_questions(state["changes"])
+        result = client.ask(state, questions)
+        verdict = decide(result.answers, state["changes"], skipped=skipped)
         a = result.answers
         ok = verdict.decision == case["expect"]
         agree += ok
         cost += result.input_tokens * PRICE_PER_INPUT_TOKEN
+        stubs = [v["noul"] for k, v in a.items() if k.startswith("stub_")]
+        scope = [v["noul"] for k, v in a.items() if k.startswith("scope_")]
         rows.append((case_file.stem, case["expect"], verdict.decision, "✓" if ok else "✗",
-                     f"{a['implements']['noul']:.2f}", f"{a['only_task']['noul']:.2f}",
-                     f"{a['placeholder']['noul']:.2f}",
+                     f"{a['implements']['noul']:.2f}",
+                     f"{min(scope):.2f}" if scope else "-",
+                     f"{max(stubs):.2f}" if stubs else "-",
                      f"{a['completeness']['choice']}({a['completeness']['confidence']:.2f})"))
-    header = ("case", "expect", "got", "", "impl", "only", "plchld", "completeness")
+    header = ("case", "expect", "got", "", "impl", "min scope", "max stub", "completeness")
     widths = [max(len(str(r[i])) for r in [header, *rows]) for i in range(len(header))]
     for r in [header, *rows]:
         print("  ".join(str(c).ljust(w) for c, w in zip(r, widths)))

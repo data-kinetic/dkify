@@ -327,6 +327,29 @@ file is still represented. A diff Jev still rejects as too large is retried once
 if that fails too, the row says `decision: skipped_too_large` (not `error`) and stdout says
 the task was not reviewed. `on_error` decides the exit code, as for an outage.
 
+**Jev judges each file, and an unclear extra file no longer holds a task.** The gate
+splits the diff into files. Which files the task row lists is decided in code; Jev is
+asked, in one call, whether the changes implement the task and how complete they are,
+whether each file the task does *not* list serves the task, and whether each file adds a
+stub. On 40 DK-OS-v3 tasks this moved the result from 30 `uncertain` / 4 `pass` (with 6
+docs tasks never reviewed) to 15 `uncertain` / 25 `pass`, at the same cost per call.
+
+| | before | now |
+|---|---|---|
+| Questions | `implements`, `only_task`, `placeholder`, `completeness` over the whole diff | `implements`, `completeness`, plus `scope_Fn` per unlisted file and `stub_Fn` per file |
+| A file the task does not list, relation unclear (scope 0.30–0.70) | `uncertain` | `pass`, with `notes: ["unlisted, relation unclear: <paths>"]` |
+| A file the task does not list, scope < 0.30 | `uncertain` | `uncertain`: `unlisted and not for this task: <paths>` |
+| A docs task's `.dk/specs/**` deliverable | filtered out, never reviewed | reviewed when the task row names it |
+| `pnpm-lock.yaml`, `yarn.lock`, `go.sum` | `pnpm-lock.yaml` was reviewed | dropped as noise |
+
+Rows in `gate.jsonl` gain `notes`, `files` (`{"F1": path, …}`, to read the `scope_Fn` and
+`stub_Fn` answers), `listed`, `unlisted`, `questions` and `skipped_questions`; `decision`,
+`reasons` and `answers` stay. Anything that read `answers.only_task` or
+`answers.placeholder` should read `scope_Fn` and `stub_Fn` instead. For a diff with
+hundreds of files, the per-file questions are capped to Jev's 64k-token question budget —
+scope questions first, then stubs for the largest code files — and what was dropped is in
+`skipped_questions`.
+
 **Routing.** Tasks go to the model for their kind: setup and test to `flash`, code to
 `sonnet`, refactor to `opus`, docs to `docs`, and review to `judge`. A task that names
 an implement or test verb is routed as `code` or `test`, even when every path it
