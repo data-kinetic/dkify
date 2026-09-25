@@ -630,18 +630,45 @@ def worktree_remove(root: Path, path: Path, *, force: bool = True) -> None:
     _git(root, *args, check=False)
 
 
-def merge(root: Path, branch: str, message: str) -> tuple[bool, list[str]]:
+def merge(
+    root: Path, branch: str, message: str, *, keep_ours: tuple[str, ...] = ()
+) -> tuple[bool, list[str]]:
     """Merge `branch`. Returns `(ok, conflicted_paths)`.
 
     Conflicts are SURFACED, not resolved. The current swarm prompt tells the model to
     "resolve the conflict by combining both workers' changes" — an LLM merge of two
     concurrent edits to one file, unreviewed, committed with `--no-edit`.
+
+    `keep_ours` names files the TARGET owns: the branch's changes to them are not merged,
+    whether they conflict or not, and the merge commit carries the target's copy. That is
+    not a resolution of anyone's work — it is `swarm` owning `tasks.md` (#384): the lane's
+    tick is replaced by the tick swarm commits itself after the merge. A conflict in any
+    other file still fails the merge, and the caller aborts it.
     """
-    proc = _git(root, "merge", branch, "--no-ff", "-m", message, check=False)
-    if proc.returncode == 0:
-        return True, []
+    if not keep_ours:
+        proc = _git(root, "merge", branch, "--no-ff", "-m", message, check=False)
+        if proc.returncode == 0:
+            return True, []
+        conflicts = _git(root, "diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
+        return False, sorted(conflicts)
+
+    proc = _git(root, "merge", branch, "--no-ff", "--no-commit", "-m", message, check=False)
+    owned = set(keep_ours)
     conflicts = _git(root, "diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
-    return False, sorted(conflicts)
+    others = sorted(set(conflicts) - owned)
+    if others or (proc.returncode != 0 and not conflicts):
+        # A real conflict, or a merge that failed before merging anything (a dirty file
+        # it would overwrite): the caller aborts, exactly as without `keep_ours`.
+        return False, others
+    for rel in keep_ours:
+        if _git(root, "cat-file", "-e", f"HEAD:{rel}", check=False).returncode == 0:
+            _git(root, "checkout", "HEAD", "--", rel)
+        else:
+            _git(root, "rm", "-q", "-f", "--ignore-unmatch", "--", rel)
+    if _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode != 0:
+        return True, []  # already up to date: nothing was merged, nothing to commit
+    _git(root, "commit", "-q", "-m", message)
+    return True, []
 
 
 def merge_abort(root: Path) -> None:

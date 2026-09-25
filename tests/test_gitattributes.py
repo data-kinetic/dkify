@@ -20,6 +20,13 @@ from dkify.scaffold.init import GITATTRIBUTES_ENTRIES, ensure_gitattributes
 runner = CliRunner()
 
 RULE = ".dk/specs/*/memory/blockers.md merge=union"
+#: #384: the other append-only memory notes. A swarm lane appends its note to context.md
+#: (and changelog.md) in its worktree; every lane of a wave does, after the same last line.
+NOTE_RULES = [
+    ".dk/specs/*/memory/context.md merge=union",
+    ".dk/specs/*/memory/changelog.md merge=union",
+]
+RULES = [RULE, *NOTE_RULES]
 BLOCKERS = ".dk/specs/001-x/memory/blockers.md"
 REPO = Path(__file__).resolve().parents[1]
 
@@ -42,14 +49,22 @@ def test_the_union_rule_is_declared():
     assert RULE in [e.strip() for e in GITATTRIBUTES_ENTRIES]
 
 
+def test_the_memory_note_rules_are_declared():
+    declared = [e.strip() for e in GITATTRIBUTES_ENTRIES]
+    for rule in NOTE_RULES:
+        assert rule in declared
+
+
 def test_init_writes_the_union_rule(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _init(tmp_path)
-    assert RULE in (tmp_path / ".gitattributes").read_text().splitlines()
+    lines = (tmp_path / ".gitattributes").read_text().splitlines()
+    for rule in RULES:
+        assert rule in lines
 
 
 def test_ensure_gitattributes_is_idempotent(tmp_path):
-    assert ensure_gitattributes(tmp_path) == [RULE]
+    assert ensure_gitattributes(tmp_path) == RULES
     before = (tmp_path / ".gitattributes").read_text()
     assert ensure_gitattributes(tmp_path) == []
     assert (tmp_path / ".gitattributes").read_text() == before
@@ -59,7 +74,7 @@ def test_ensure_gitattributes_appends_and_never_clobbers(tmp_path):
     """A user's attributes are theirs: kept byte-for-byte, the rule appended after them."""
     user = "* text=auto eol=lf\n*.png binary"  # no trailing newline, on purpose
     (tmp_path / ".gitattributes").write_text(user)
-    assert ensure_gitattributes(tmp_path) == [RULE]
+    assert ensure_gitattributes(tmp_path) == RULES
     text = (tmp_path / ".gitattributes").read_text()
     assert text.startswith(user + "\n")
     assert RULE in text.splitlines()
@@ -69,8 +84,10 @@ def test_a_users_own_rule_for_the_pattern_is_respected(tmp_path):
     """If the user already set attributes for this pattern, appending ours would override
     theirs (later lines win in .gitattributes). Leave it alone."""
     (tmp_path / ".gitattributes").write_text(".dk/specs/*/memory/blockers.md -merge\n")
-    assert ensure_gitattributes(tmp_path) == []
-    assert (tmp_path / ".gitattributes").read_text() == ".dk/specs/*/memory/blockers.md -merge\n"
+    assert ensure_gitattributes(tmp_path) == NOTE_RULES
+    text = (tmp_path / ".gitattributes").read_text()
+    assert text.startswith(".dk/specs/*/memory/blockers.md -merge\n")
+    assert RULE not in text.splitlines()
 
 
 def test_upgrade_backfills_the_rule_into_an_existing_project(tmp_path, monkeypatch):
@@ -81,13 +98,31 @@ def test_upgrade_backfills_the_rule_into_an_existing_project(tmp_path, monkeypat
     assert result.exit_code == 0, result.output
     text = (tmp_path / ".gitattributes").read_text()
     assert "*.sh text eol=lf" in text
-    assert RULE in text.splitlines()
+    for rule in RULES:
+        assert rule in text.splitlines()
+
+
+def test_upgrade_adds_the_note_rules_to_a_project_that_has_only_the_blockers_rule(
+        tmp_path, monkeypatch):
+    """#384: a project upgraded for #318 carries the blockers.md rule and nothing else."""
+    monkeypatch.chdir(tmp_path)
+    _init(tmp_path)
+    (tmp_path / ".gitattributes").write_text(
+        "# DK - append-only pipeline logs: keep both sides' lines on merge\n" + RULE + "\n")
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    lines = (tmp_path / ".gitattributes").read_text().splitlines()
+    for rule in RULES:
+        assert lines.count(rule) == 1
+    assert sum(line.startswith("# DK - append-only") for line in lines) == 1
 
 
 def test_dkify_own_repo_carries_the_rule():
     """dkify dogfoods `.dk/specs`; its own blockers logs merge the same way."""
     assert (REPO / ".dk" / "specs").is_dir()
-    assert RULE in (REPO / ".gitattributes").read_text().splitlines()
+    lines = (REPO / ".gitattributes").read_text().splitlines()
+    for rule in RULES:
+        assert rule in lines
 
 
 # ---------- real git ----------
@@ -167,3 +202,22 @@ def test_dkd_merge_back_lands_concurrent_blocker_appends(repo):
     assert "- B002–B007 verified" in text and "- B010 — engine blocker" in text
     # Linear: main fast-forwarded to the rebased task commit.
     assert _git(repo, "rev-parse", "main").strip() == _git(repo, "rev-parse", wt.branch).strip()
+
+
+def test_concurrent_context_notes_merge_cleanly(repo):
+    """#384: two lanes each append a note to context.md after the same last line."""
+    context = repo / ".dk/specs/001-x/memory/context.md"
+    context.write_text("# Context\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "context")
+    _git(repo, "checkout", "-qb", "task")
+    context.write_text(context.read_text() + "- T035 note\n")
+    _git(repo, "commit", "-qam", "lane T035")
+    _git(repo, "checkout", "-q", "main")
+    context.write_text(context.read_text() + "- T034 note\n")
+    _git(repo, "commit", "-qam", "lane T034")
+    merged = subprocess.run(["git", "merge", "--no-ff", "-m", "merge", "task"],
+                            cwd=repo, capture_output=True, text=True)
+    assert merged.returncode == 0, merged.stdout + merged.stderr
+    text = context.read_text()
+    assert "- T034 note" in text and "- T035 note" in text
