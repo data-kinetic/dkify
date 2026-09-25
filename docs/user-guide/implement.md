@@ -252,17 +252,25 @@ execution:
     and why escalation stopped.
   - Refs of superseded attempts stay until #333 cleans them up.
 - **When it stops early.**
-  - **An interrupt:** no new attempt starts once a stop begins (#349).
+  - **An interrupt:** no new attempt starts once a stop begins (#349). The stop is
+    checked right before every retry, after the rollback and after any backoff. A retry
+    a stop prevented is recorded as `interrupted`, so a plain re-run resumes the task.
   - **An environment failure** no model can fix, recognised from a normalised error
     signature. These stop, and a blocker in `blockers.md` says why. There are two
     sources:
-    - *From a failed gate:* an import error, but only if it's an exception line in a
-      traceback or collection error (never assertion or expectation text), only for a
-      module outside the project's own packages, and never for a `setup` task. The
-      project's own packages are those under `src/`, top-level directories with
-      `__init__.py`, the `pyproject.toml` name, and the task's own files. Also a leaked
-      interpreter (`SRE module mismatch`), and the gate's own tool reported as
-      `command not found`.
+    - *From a failed gate,* only these named signatures:
+      - a missing module that is dkify or dkd, or a tool the project's gates invoke
+        (`pytest`, `mypy`, `ruff`, …, read from the gate commands). It must appear as an
+        exception line in a traceback or collection error, or as
+        `python: No module named <tool>`;
+      - a leaked or foreign interpreter: `SRE module mismatch`, lost platform
+        libraries, or a traceback frame in a `site-packages` outside the project's
+        checkout and venv;
+      - `command not found` for a gate's own tool.
+
+      Every other missing module escalates as usual. That covers the project's own code
+      in any layout and a third-party import the task added. A `setup` task never gets
+      the import rules.
     - *From the agent process's own `model_error`:* a missing credential. A 402/429
       quota refusal is different: it backs off for 60 seconds and retries the **same**
       model once, and a second refusal stops with a blocker.

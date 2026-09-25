@@ -362,13 +362,17 @@ def signature_for(raw_text: str) -> str:
 # the harness, not the code, is at fault, and anything unmatched returns None — which
 # means today's behaviour. Two sources, read differently:
 #
-#   gate   the failed gate's output. Only interpreter/import-path breakage and the gate's
-#          OWN tool being absent. Never quota or credential words: a project's tests may
-#          print "429 Too Many Requests" because that is what they test. An import error
-#          counts only as an EXCEPTION LINE in a traceback or collection error — never
-#          inside assertion or expectation text — only for a module outside the project's
-#          own packages (a missing own module is the task's unfinished work), and never for
-#          a `setup` task (installing what is missing is that task's job).
+#   gate   the failed gate's output. An ALLOWLIST of named signatures, nothing else:
+#          a missing module that is the engine (`dkify`, `dkd`) or a tool the project's
+#          gates invoke (`pytest`, `mypy`, `ruff`, …), as an exception line in a traceback
+#          or collection error or as `python: No module named <tool>`; a leaked or
+#          foreign interpreter (`SRE module mismatch`, lost platform libraries, a
+#          traceback frame in a site-packages outside the project's checkout and venv);
+#          and `command not found` for a gate's own tool. EVERY other missing module —
+#          the project's own code in whatever layout, or a third-party import the task
+#          added — is None and escalates as usual. Never quota or credential words: a
+#          project's tests may print "429 Too Many Requests" because that is what they
+#          test. A `setup` task never gets `import_path` (installing is its job).
 #   agent  the agent PROCESS's error and stderr on its model_error path (never its stdout,
 #          which is the model talking about the task). Quota, credentials, and the agent
 #          CLI itself being absent.
@@ -393,18 +397,16 @@ class EnvironmentFailure:
                 f"{what}: no model can fix this. Signature: `{self.signature}`")
 
 
-#: Python modules that are gate TOOLS, not project code. Missing from the gate's
-#: interpreter means the venv is incomplete, never that the task forgot to write them.
-GATE_TOOL_MODULES = frozenset({
-    "pytest", "mypy", "ruff", "black", "isort", "flake8", "pylint", "pyright",
-    "coverage", "pip", "setuptools", "_pytest",
-})
-
 #: The exception LINE of an import failure: optionally pytest's `E   ` prefix, then the
 #: exception name first. `assert "No module named 'x'" in out` does not start this way.
 _NO_MODULE_RE = re.compile(
     r"^(?:E\s+)?(?:[\w.]+\.)?(?:ModuleNotFoundError|ImportError): "
     r"No module named ['\"]?(?P<mod>[\w.]+)['\"]?\s*$")
+#: `python -m pytest` with pytest absent: the interpreter's own one-line refusal.
+_NO_MODULE_M_RE = re.compile(
+    r"^\S*python[\d.]*: No module named ['\"]?(?P<mod>[\w.]+)['\"]?\s*$")
+#: A traceback frame's file, to find one loaded from somebody else's site-packages.
+_FRAME_RE = re.compile(r'^File "(?P<path>/[^"]+)", line \d+')
 #: Evidence the text IS a traceback or a collection error, not prose quoting one.
 _TRACEBACK_RE = re.compile(
     r"Traceback \(most recent call last\)|ERROR collecting|ImportError while importing")
@@ -452,23 +454,28 @@ def _hit(category: str, line: str, reason: str, *, retry_later: bool = False):
                               retry_later=retry_later)
 
 
+def _under(path: str, roots: Iterable[str]) -> bool:
+    path = path.rstrip("/") + "/"
+    return any(path.startswith(r.rstrip("/") + "/") for r in roots if r)
+
+
 def classify_environment_failure(
     text: str,
     *,
     source: str,
-    own_packages: Iterable[str] = (),
     tools: Iterable[str] = (),
     kind: str | None = None,
+    trusted_roots: Iterable[str] = (),
 ) -> EnvironmentFailure | None:
-    """An `EnvironmentFailure` when `text` shows a fault no model can fix, else None.
+    """An `EnvironmentFailure` when `text` matches a NAMED environment signature, else
+    None — and None means the failure escalates as usual.
 
-    `source` is `gate` or `agent` (see above). `own_packages` are the project's own
-    top-level Python packages (under `src/`, top-level dirs with `__init__.py`, the
-    pyproject name, the task's own files): a missing one is the task's work, never the
-    environment. `tools` are the executables the gate itself runs: `x: command not found`
-    is an environment fault only for one of those, since a test may legitimately look for
-    a command the task was meant to create. `kind` is the task's kind; a `setup` task never
-    gets `import_path`. When in doubt: None, and the failure escalates as usual.
+    `source` is `gate` or `agent` (see above). `tools` are the executables the project's
+    gates invoke: a missing module or `command not found` counts only for one of those
+    (or the engine itself). `trusted_roots` are the project's checkout and venv: a
+    traceback frame in a `site-packages` outside all of them is a leaked interpreter
+    (with none given, that rule is off). `kind` is the task's kind; a `setup` task never
+    gets `import_path`.
     """
     lines = _lines(text)
     if source == "agent":
@@ -488,29 +495,32 @@ def classify_environment_failure(
         return None
     if source != "gate":
         return None
-    own = {p for p in own_packages if p}
     gate_tools = {t for t in tools if t}
+    roots = [r for r in trusted_roots if r]
     imports = kind != "setup"
     traceback = bool(_TRACEBACK_RE.search(text or ""))
     for line in lines:
         if imports and any(r.search(line) for r in _PY_LEAK_RES):
             return _hit(IMPORT_PATH, line, "the gate's Python loaded another interpreter's "
                         "standard library (a leaked PYTHONPATH/PYTHONHOME)")
-        m = _NO_MODULE_RE.search(line) if imports and traceback else None
+        frame = _FRAME_RE.search(line) if imports and traceback and roots else None
+        if frame and "/site-packages/" in frame.group("path") \
+                and not _under(frame.group("path"), roots):
+            return _hit(IMPORT_PATH, line, "the gate ran code from a site-packages outside "
+                        "the project's checkout and venv (a leaked PYTHONPATH)")
+        m = None
+        if imports:
+            m = (_NO_MODULE_RE.search(line) if traceback else None) \
+                or _NO_MODULE_M_RE.search(line)
         if m:
-            mod = m.group("mod")
-            top = mod.split(".", 1)[0]
-            if top in own:
-                continue  # the project's own code: the task's work, not the environment
+            top = m.group("mod").split(".", 1)[0]
             if top in ("dkify", "dkd"):
                 return _hit(IMPORT_PATH, line, f"the gate imports the engine package `{top}`, "
                             "which belongs to dkify's interpreter, not the project's")
-            if mod in GATE_TOOL_MODULES:
-                return _hit(IMPORT_PATH, line, f"the gate tool `{mod}` is missing from the "
+            if top in gate_tools:
+                return _hit(IMPORT_PATH, line, f"the gate tool `{top}` is missing from the "
                             "project venv (.dk/.venv or $DK_VENV)")
-            return _hit(IMPORT_PATH, line, f"`{top}` is not installed in the gate's "
-                        "interpreter: the venv (.dk/.venv or $DK_VENV) or PYTHONPATH is "
-                        "incomplete")
+            continue  # any other module: the task's business, so it escalates
         for rx in _CMD_NOT_FOUND_RES:
             m = rx.search(line)
             if m and m.group("cmd") in gate_tools:

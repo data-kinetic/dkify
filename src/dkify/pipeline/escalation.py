@@ -30,7 +30,8 @@ WHAT DOES NOT ESCALATE
     budget_halt, reviewer_unavailable, gate_unavailable, rejected, deferred, …).
   * a stop (#349): an `interrupted` attempt, or `agent_process.stopping()`, ends the task.
   * an ENVIRONMENT failure (`classify_environment_failure`): no model fixes a leaked
-    PYTHONPATH, a module missing from the venv or missing credentials. The task stops and
+    PYTHONPATH, a missing gate tool or engine module, or missing credentials — a named
+    signature only; any other missing module escalates. The task stops and
     a blocker says why. A 402/429 quota refusal from the AGENT is the exception: back off,
     retry the SAME model once, and stop with a blocker if it refuses again.
   * `execution.max_escalations` reached, or no valid target (below).
@@ -59,7 +60,7 @@ plus one same-model quota retry: three with the default `max_escalations: 1`.
 
 from __future__ import annotations
 
-import re
+import os
 import shlex
 import time
 from collections.abc import Callable
@@ -159,20 +160,6 @@ def _rank(alias: str, project_root: Path) -> int | None:
     return TIERS.index(tier) if tier in TIERS else None
 
 
-def _local_packages(root: Path) -> set[str]:
-    """Top-level Python packages on disk in `root` and `root/src`."""
-    names: set[str] = set()
-    for base in (root, root / "src"):
-        try:
-            entries = list(base.iterdir()) if base.is_dir() else []
-        except OSError:
-            continue
-        for entry in entries:
-            if entry.is_dir() and (entry / "__init__.py").is_file():
-                names.add(entry.name)
-    return names
-
-
 def _tools(command: str) -> set[str]:
     """The executables a gate command names (basenames), for the tool-missing rule."""
     try:
@@ -187,8 +174,41 @@ def _failed_gate(record: dict) -> dict | None:
                  if isinstance(g, dict) and g.get("exit_code") not in (0, None)), None)
 
 
+def _gate_tools(main: Path, failed_command: str) -> set[str]:
+    """Every executable the project's gates invoke, plus the failed gate's own."""
+    from dkify.pipeline.gates import load_gates
+
+    tools = _tools(failed_command)
+    try:
+        for spec in load_gates(main):
+            tools |= _tools(spec.command)
+    except Exception:  # noqa: BLE001 — unreadable gates: only the failed one counts
+        pass
+    return tools
+
+
+def _trusted_roots(root: Path, main: Path) -> list[str]:
+    """The project's checkout(s) and venv, as written and resolved (a traceback prints
+    whichever the interpreter saw)."""
+    from dkify.pipeline.gates import gate_venv_dir, project_environment
+
+    paths = {root, main}
+    try:
+        paths.add(gate_venv_dir(main, project_environment(os.environ)))
+    except Exception:  # noqa: BLE001 — no venv to trust beyond the checkout
+        pass
+    out: set[str] = set()
+    for path in paths:
+        out.add(str(path))
+        try:
+            out.add(str(Path(path).resolve()))
+        except OSError:
+            pass
+    return sorted(out)
+
+
 def environment_failure(record: dict, root: Path, *, kind: str | None = None,
-                        own: set[str] | None = None):
+                        main: Path | None = None):
     """The attempt's `EnvironmentFailure`, or None. The failed gate's output for a gate
     failure; the agent PROCESS's error and stderr for a `model_error` — never the agent's
     stdout, and never gate or test output for quota or credential words."""
@@ -199,9 +219,10 @@ def environment_failure(record: dict, root: Path, *, kind: str | None = None,
         if gate is None:
             return None
         text = f"{gate.get('stdout_tail') or ''}\n{gate.get('stderr_tail') or ''}"
+        main = main or root
         return P.classify_environment_failure(
-            text, source="gate", own_packages=own if own is not None else own_packages(root),
-            tools=_tools(str(gate.get("command") or "")), kind=kind)
+            text, source="gate", tools=_gate_tools(main, str(gate.get("command") or "")),
+            kind=kind, trusted_roots=_trusted_roots(root, main))
     if outcome == "model_error":
         diagnostics = (record.get("result") or {}).get("diagnostics") or {}
         text = f"{record.get('error') or ''}\n{diagnostics.get('stderr_tail') or ''}"
@@ -317,46 +338,6 @@ def escalation_warnings(project_root: Path, settings: EscalationSettings) -> lis
     return policy().chain_warnings(settings.chain, lambda a: _rank(a, project_root))
 
 
-def own_packages(root: Path, description: str = "") -> set[str]:
-    """The project's own top-level Python packages: dirs with `__init__.py` at the root
-    and every dir or module under `src/`, the `pyproject.toml` project name, and the
-    top-level package of every Python file the task row declares."""
-    names: set[str] = set(_local_packages(root))
-    src = root / "src"
-    try:
-        for entry in (src.iterdir() if src.is_dir() else ()):
-            if entry.is_dir() and not entry.name.startswith((".", "_")) or entry.suffix == ".py":
-                names.add(entry.stem)
-    except OSError:
-        pass
-    try:
-        import tomllib
-        with (root / "pyproject.toml").open("rb") as fh:
-            name = (tomllib.load(fh).get("project") or {}).get("name")
-        if isinstance(name, str) and name:
-            names.add(name.replace("-", "_").replace(".", "_"))
-    except (OSError, ValueError):
-        pass
-    try:
-        from dkify.graph.build import declared_paths
-        declared = list(declared_paths(description or ""))
-    except Exception:  # noqa: BLE001 — a row it cannot read declares nothing
-        declared = []
-    # Any backticked Python path the row names, declared output or not.
-    declared += re.findall(r"`([^`\s]+\.py)`", description or "")
-    for rel in declared:
-        parts = Path(rel).parts
-        if parts and parts[0] == "src":
-            parts = parts[1:]
-        if parts and (len(parts) > 1 or parts[0].endswith(".py")):
-            names.add(Path(parts[0]).stem)
-    return names
-
-
-def _task_row(root: Path, feature: str, task_id: str) -> str:
-    return dict(_implement.pending_tasks(root, feature)).get(task_id, "")
-
-
 @dataclass
 class _Attempt:
     alias: str | None
@@ -371,6 +352,7 @@ class _Decision:
     escalates: bool = False         # a model change (counts against the cap)
     reason: str | None = None       # why there is no retry, when there is none
     env: object | None = None       # the environment failure that ended it
+    stopped: bool = False           # a stop (#349) began before the retry could start
 
 
 def implement_task_escalating(
@@ -415,7 +397,6 @@ def implement_task_escalating(
         return single()
 
     P = policy()
-    own = own_packages(root, _task_row(root, feature, task_id))
     history: list[_Attempt] = []
     tried: set[str | None] = set()
     escalations = 0
@@ -427,6 +408,13 @@ def implement_task_escalating(
         """Will this attempt be retried, and on what? Asked ONCE per attempt (memoised by
         run id): by `on_rejected` at the moment a reviewer rejects, else after the
         attempt returns. The rollback and the retry both follow the same answer."""
+        if status == "done" or not P.is_retryable(P.attempt_outcome(status, cause)):
+            return _Decision()  # not the model's failure: today's single answer stands
+        if stopping():
+            # The stop state is NEVER memoised: a stop can land after the rejection-time
+            # answer (during the rollback it asked for), and must still win.
+            return _Decision(reason="stopped: no further attempt after an interrupt",
+                             stopped=True)
         run_id = str(record.get("run_id") or "")
         if run_id in decisions:
             return decisions[run_id]
@@ -438,12 +426,12 @@ def implement_task_escalating(
     def _decide(record: dict, status: str, cause: str | None, *, after: bool) -> _Decision:
         if status == "done" or not P.is_retryable(P.attempt_outcome(status, cause)):
             return _Decision()  # not the model's failure: today's single answer stands
-        if stopping() or cause == "interrupted":
+        if cause == "interrupted":
             return _Decision(reason="stopped: no further attempt after an interrupt")
         if after and any(m in (record.get("error") or "") for m in _NOT_RESET):
             return _Decision(reason="the attempt's work is still in the tree "
                                     "(rollback did not complete)")
-        env = environment_failure(record, root, kind=kind, own=own)
+        env = environment_failure(record, root, kind=kind, main=main)
         if env is not None:
             if env.retry_later and not quota_retried:
                 return _Decision(retry=True, model=current)
@@ -527,7 +515,12 @@ def implement_task_escalating(
         mirror_record(outcome.run_id)
         if not decision.escalates and not _backoff(
                 P.QUOTA_BACKOFF_S if backoff_s is None else backoff_s, sleep):
-            decision = _Decision(reason="stopped during the quota backoff")
+            decision = _Decision(reason="stopped during the quota backoff", stopped=True)
+            break
+        if stopping():
+            # The last gate before a new agent: after the rollback, after the backoff.
+            decision = _Decision(reason="stopped: no further attempt after an interrupt",
+                                 stopped=True)
             break
         prior_text = P.render_prior_attempts([
             prior_attempt(i, a.alias, a.record, root) for i, a in enumerate(history, 1)
@@ -536,6 +529,15 @@ def implement_task_escalating(
         current = decision.model
         next_id = make_run_id("dk-implement", agent)
 
+    if decision.stopped and history[-1].outcome.run_id:
+        # #349: the retry that a stop prevented is recorded as `interrupted` (never
+        # started), superseding the attempt before it, so the task reads as interrupted
+        # and a plain re-run resumes it — as if its agent had been stopped mid-run.
+        history.append(_interrupted(root, history[-1], agent=agent, feature=feature,
+                                    task_id=task_id, model=decision.model or current,
+                                    reason=decision.reason or "stopped", kwargs=kwargs))
+        mirror_record(history[-2].outcome.run_id)
+        mirror_record(history[-1].outcome.run_id)
     final = history[-1]
     reason = decision.reason
     final.outcome.prior_run_ids = [a.outcome.run_id for a in history[:-1] if a.outcome.run_id]
@@ -559,6 +561,27 @@ def implement_task_escalating(
             final.outcome.detail = (final.outcome.detail + "; " if final.outcome.detail
                                     else "") + f"escalation stopped: {reason}"
     return final.outcome
+
+
+def _interrupted(root: Path, prior: _Attempt, *, agent: str, feature: str, task_id: str,
+                 model: str | None, reason: str, kwargs: dict) -> _Attempt:
+    """The `interrupted` record for a retry a stop kept from starting."""
+    from dkify.ledger import Run, make_run_id, utc_now
+
+    now = utc_now()
+    run = Run(run_id=make_run_id("dk-implement", agent), command="dk-implement",
+              kind="task", parent_run_id=kwargs.get("parent_run_id"), agent=agent,
+              model_alias=model, feature=feature, task_id=task_id, started_at=now,
+              ended_at=now, outcome="interrupted",
+              error=f"{reason}; the escalated retry was not started")
+    if kwargs.get("run_context"):
+        from dkify.runtime.invoke import apply_run_context
+        apply_run_context(run, kwargs["run_context"])
+    Ledger(root).save(run, export=False)
+    _supersede(root, prior.outcome.run_id, run.run_id)
+    outcome = TaskOutcome(task_id, run.run_id, "failed", detail=run.error,
+                          cause="interrupted")
+    return _Attempt(model, outcome, Ledger(root).load(run.run_id) or {})
 
 
 def _supersede(root: Path, prior_run_id: str, run_id: str) -> None:

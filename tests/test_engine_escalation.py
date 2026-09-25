@@ -381,14 +381,14 @@ def test_task_or_infrastructure_failures_do_not_escalate(esc, outcome):
 
 
 def test_an_environment_failure_stops_with_a_blocker_and_does_not_escalate(esc):
-    """A gate whose traceback cannot import a THIRD-PARTY module is an incomplete venv. No
-    model fixes that; a blocker says why."""
+    """The gate's own tool (`pytest`, which the gate command invokes) missing from the venv
+    is an incomplete environment. No model fixes that; a blocker says why."""
     _write(esc, "check.sh",
            "echo 'Traceback (most recent call last):'\n"
            "echo '  File \"t.py\", line 1, in <module>'\n"
-           "echo \"ModuleNotFoundError: No module named 'yaml'\"\nexit 1\n")
-    _gates(esc, "sh check.sh")
-    _commit(esc, "a gate with a broken venv")
+           "echo \"ModuleNotFoundError: No module named 'pytest'\"\nexit 1\n")
+    _gates(esc, "sh check.sh pytest")
+    _commit(esc, "a gate whose tool is missing")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "good\n"}}]})
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
                                           only=["T001"], model="impl-mid", invoke=agent)
@@ -399,18 +399,20 @@ def test_an_environment_failure_stops_with_a_blocker_and_does_not_escalate(esc):
     assert "escalation stopped: environment failure (import_path)" in outcome.detail
     blockers = (esc / ".dk/specs/001-x/memory/blockers.md").read_text()
     assert "T001: environment failure (import_path)" in blockers
-    assert "No module named 'yaml'" in blockers
+    assert "No module named 'pytest'" in blockers
     record = Ledger(esc).load(outcome.run_id)
     assert record["result"]["escalation"]["environment"]["category"] == "import_path"
 
 
-def test_the_projects_own_package_missing_is_the_tasks_failure_and_escalates(esc):
-    """0588c54 called a missing OWN package an environment fault. It is the task's work."""
+@pytest.mark.parametrize("module", ["mypkg", "requests"])
+def test_any_other_missing_module_is_the_tasks_failure_and_escalates(esc, module):
+    """The project's own code, or a third-party import the task added: not a named
+    environment signature, so it escalates."""
     _write(esc, "src/mypkg/__init__.py", "")
     _write(esc, "check.sh",
            "grep -q good src/a.txt && exit 0\n"
            "echo 'Traceback (most recent call last):'\n"
-           "echo \"ModuleNotFoundError: No module named 'mypkg'\"\nexit 1\n")
+           f"echo \"ModuleNotFoundError: No module named '{module}'\"\nexit 1\n")
     _gates(esc, "sh check.sh")
     _commit(esc, "own package")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
@@ -544,6 +546,81 @@ def test_an_interrupt_stops_further_attempts(esc):
         agent_process.release()
     assert len(agent.calls) == 1
     assert "no further attempt after an interrupt" in outcome.detail
+
+
+def _stop_during_rollback(monkeypatch):
+    """A stop (#349, `terminate_all`) that lands while an attempt is being rolled back."""
+    from dkify.pipeline import gitops
+    from dkify.runtime import agent_process
+    real = gitops.rollback_scoped
+
+    def rollback(*args, **kwargs):
+        agent_process._STOPPING.set()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(gitops, "rollback_scoped", rollback)
+
+
+def test_a_stop_during_a_rejected_attempts_rollback_starts_no_retry(esc, monkeypatch):
+    """Bugbot on dea0df9: the reviewer-reject answer was memoised as "retry", so a stop
+    that landed during the rollback it asked for still launched attempt 2."""
+    from dkify.pipeline.reviewer import ReviewConfig
+    from dkify.runtime import agent_process
+
+    _gates(esc, "true")
+    _commit(esc, "no gate")
+    verdict = {"score": 2, "approved": False, "blockers": ["no"], "nits": []}
+
+    def reviewer(agent, command, *, project_root, parent_run_id=None, **kwargs):
+        from types import SimpleNamespace
+
+        from dkify.runtime.result import Result
+        run = Run(run_id=make_run_id(command, agent), command=command, agent=agent,
+                  parent_run_id=parent_run_id, outcome="done", started_at=utc_now(),
+                  ended_at=utc_now())
+        Ledger(project_root).save(run)
+        return SimpleNamespace(run=run, result=Result(ok=True, outcome="done",
+                                                      payload=verdict, channel="file"))
+
+    _stop_during_rollback(monkeypatch)
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "first\n"}}]})
+    try:
+        outcome = implement_task_escalating(
+            esc, agent="claude", feature="001-x", task_id="T001", model="impl-mid",
+            invoke=agent, review_invoke=reviewer, settings=_settings(),
+            review_config=ReviewConfig(enabled=True, agent="codex"))
+    finally:
+        agent_process.release()
+    assert len(agent.calls) == 1
+    assert outcome.cause == "interrupted"
+    assert latest_task_outcomes(esc, "001-x")["T001"] == "interrupted"
+    first = Ledger(esc).load(agent.calls[0]["run_id"])
+    assert first["outcome"] == "reviewer_rejected"
+    assert first["superseded_by"] == outcome.run_id
+
+
+def test_a_stop_during_a_swarm_lanes_rollback_starts_no_retry(esc, monkeypatch):
+    from dkify.pipeline.swarm import run_swarm
+    from dkify.runtime import agent_process
+
+    _gates(esc, 'test ! -f src/a.txt || test "$(cat src/a.txt)" = good')
+    _commit(esc, "gate for both lanes")
+    assert runner.invoke(app, ["graph", "build"]).exit_code == 0
+    _commit(esc, "graph")
+    _stop_during_rollback(monkeypatch)
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
+                               {"writes": {"src/a.txt": "good\n"}}],
+                      "T002": [{"writes": {"src/b.txt": "b\n"}}]})
+    try:
+        _parent, waves = run_swarm(esc, agent="claude", feature="001-x", max_workers=2,
+                                   model="impl-mid", invoke=agent, no_review=True)
+    finally:
+        agent_process.release()
+    assert [c["model"] for c in agent.by_task("T001")] == ["impl-mid"]
+    t001 = next(w for wave in waves for w in wave.workers if w.task_id == "T001")
+    assert t001.status == "failed" and "not started" in t001.detail
+    record = Ledger(esc).load(t001.run_id)
+    assert record["outcome"] == "interrupted"
 
 
 def test_a_keyboard_interrupt_propagates_without_another_attempt(esc):
@@ -685,11 +762,24 @@ _TB = "Traceback (most recent call last):\n  File \"t.py\", line 1, in <module>\
 _COLLECT = "_ ERROR collecting tests/test_x.py _\nImportError while importing test module\n"
 
 
+_ROOTS = {"trusted_roots": ["/proj", "/proj/.dk/.venv"]}
+
+
 @pytest.mark.parametrize("text, kwargs, category", [
-    (_COLLECT + "E   ModuleNotFoundError: No module named 'yaml'", {}, "import_path"),
-    (_TB + "ModuleNotFoundError: No module named 'pytest'", {}, "import_path"),
+    # A module the gates invoke, or the engine itself.
+    (_COLLECT + "E   ModuleNotFoundError: No module named 'pytest'", {"tools": {"pytest"}},
+     "import_path"),
+    (_TB + "ModuleNotFoundError: No module named 'mypy'", {"tools": {"python", "mypy"}},
+     "import_path"),
+    ("/proj/.dk/.venv/bin/python: No module named pytest", {"tools": {"python", "pytest"}},
+     "import_path"),
     (_TB + "ImportError: No module named dkify.pipeline", {}, "import_path"),
+    # A leaked or foreign interpreter.
     (_TB + "AssertionError: SRE module mismatch", {}, "import_path"),
+    ('Traceback (most recent call last):\n  File "/opt/engine/lib/python3.12/'
+     'site-packages/attr/__init__.py", line 3, in <module>\nImportError: boom', _ROOTS,
+     "import_path"),
+    # The gate's own tool.
     ("bash: line 1: ruff: command not found", {"tools": {"ruff"}}, "tool_missing"),
 ])
 def test_gate_environment_signatures(text, kwargs, category):
@@ -697,16 +787,32 @@ def test_gate_environment_signatures(text, kwargs, category):
     assert hit is not None and hit.category == category and not hit.retry_later
 
 
+_ANY = {"tools": {"sh", "pytest", "ruff", "mypy"}, **_ROOTS}
+
+
 @pytest.mark.parametrize("text, kwargs", [
-    # The project's own package (or a submodule of it): the task's unfinished work.
-    (_TB + "ModuleNotFoundError: No module named 'mypkg'", {"own_packages": {"mypkg"}}),
-    (_TB + "ModuleNotFoundError: No module named 'mypkg.sub'", {"own_packages": {"mypkg"}}),
+    # The reviewer's layouts: whatever the project's own code looks like, a missing
+    # module of it is the task's work. So is a third-party import the task added.
+    (_TB + "ModuleNotFoundError: No module named 'nspkg'", _ANY),       # namespace pkg
+    (_TB + "ModuleNotFoundError: No module named 'mymod'", _ANY),       # single module
+    (_TB + "ModuleNotFoundError: No module named 'core'", _ANY),        # packages/core/src
+    (_TB + "ModuleNotFoundError: No module named 'app'", _ANY),         # backend/app
+    (_COLLECT + "E   ModuleNotFoundError: No module named 'tests'", _ANY),  # no __init__
+    (_TB + "ModuleNotFoundError: No module named 'thing'", _ANY),       # lib/thing
+    (_TB + "ModuleNotFoundError: No module named 'requests'", _ANY),    # undeclared dep
+    (_TB + "ModuleNotFoundError: No module named 'mypkg.sub'", _ANY),
+    # A gate tool the project's gates do NOT invoke.
+    (_TB + "ModuleNotFoundError: No module named 'pytest'", {"tools": {"ruff"}}),
+    # Frames inside the project's own venv or checkout.
+    ('Traceback (most recent call last):\n  File "/proj/.dk/.venv/lib/python3.12/'
+     'site-packages/attr/__init__.py", line 3, in <module>\nImportError: boom', _ROOTS),
     # Not a traceback or collection error: prose or an expectation quoting one.
-    ("ModuleNotFoundError: No module named 'yaml'", {}),
-    (_TB + "AssertionError: assert \"No module named 'yaml'\" in out", {}),
-    (_TB + "E   assert 'ModuleNotFoundError: No module named yaml' == ''", {}),
+    ("ModuleNotFoundError: No module named 'pytest'", {"tools": {"pytest"}}),
+    (_TB + "E   assert 'ModuleNotFoundError: No module named pytest' == ''",
+     {"tools": {"pytest"}}),
     # A setup task installs what is missing: never import_path.
-    (_TB + "ModuleNotFoundError: No module named 'yaml'", {"kind": "setup"}),
+    (_TB + "ModuleNotFoundError: No module named 'pytest'",
+     {"tools": {"pytest"}, "kind": "setup"}),
     (_TB + "AssertionError: SRE module mismatch", {"kind": "setup"}),
     # Not the gate's own tool.
     ("mytool: command not found", {"tools": {"pytest"}}),
@@ -729,15 +835,6 @@ def test_quota_words_count_only_on_the_agent_model_error_path(esc):
     assert environment_failure({"outcome": "timeout", "error": text}, esc) is None
     assert environment_failure({"outcome": "gate_failed", "gates": [
         {"name": "t", "command": "pytest", "exit_code": 1, "stdout_tail": text}]}, esc) is None
-
-
-def test_own_packages_come_from_the_repo_and_the_task(esc):
-    from dkify.pipeline.escalation import own_packages
-    _write(esc, "src/alpha/__init__.py", "")
-    _write(esc, "beta/__init__.py", "")
-    _write(esc, "pyproject.toml", "[project]\nname = \"gamma-lib\"\n")
-    names = own_packages(esc, "- [ ] T009 Add `src/delta/core.py` and `epsilon.py`")
-    assert {"alpha", "beta", "gamma_lib", "delta", "epsilon"} <= names
 
 
 @pytest.mark.parametrize("text, category, later", [
