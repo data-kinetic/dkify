@@ -1,4 +1,4 @@
-"""Tests for dk_jev's planning command `coverage` and its launcher `jev_run`.
+"""Tests for dk_jev's planning commands (`coverage`, `kinds`) and their launcher `jev_run`.
 
 No network and no SDK: Jev is a fake client that answers from tables, and the launcher's
 `uv` is a fake `Popen`.
@@ -45,12 +45,13 @@ TASKS_MD = """\
 
 
 class FakeJev:
-    """Answers where- and pair-questions from tables; records every call."""
+    """Answers where-, pair- and kind-questions from tables; records every call."""
 
     def __init__(self, where: dict[str, dict[str, float]] | None = None,
                  pair: dict[tuple[str, str], float] | None = None,
+                 kinds: dict[str, tuple[str, float]] | None = None,
                  exc: Exception | None = None) -> None:
-        self.where, self.pair = where or {}, pair or {}
+        self.where, self.pair, self.kinds = where or {}, pair or {}, kinds or {}
         self.exc, self.calls = exc, []
 
     def ask(self, state: dict[str, Any], questions: dict[str, dict[str, Any]]) -> dk_jev.JevResult:
@@ -68,6 +69,9 @@ class FakeJev:
             elif key.startswith("pair_"):
                 _, req, tid = key.split("_")
                 answers[key] = {"noul": self.pair.get((req, tid), 0.05)}
+            else:
+                kind, conf = self.kinds.get(key, ("code", 0.5))
+                answers[key] = {"choice": kind, "confidence": conf}
         return dk_jev.JevResult("typesafe/jev-1.13-test", answers, 1000, 5)
 
 
@@ -276,6 +280,76 @@ def test_the_spend_guard_stops_before_the_call(
     assert fake.calls == [] and "--max-usd" in capsys.readouterr().out
 
 
+# --- kinds ---------------------------------------------------------------------------------
+
+def test_kinds_asks_only_open_rows_without_an_explicit_kind(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        jev_on: None) -> None:
+    feature = _project(tmp_path)
+    fake = FakeJev(kinds={"T002": ("code", 0.97), "T003": ("test", 0.99), "T005": ("setup", 0.6)})
+    _use(monkeypatch, fake)
+    assert _run(tmp_path, "kinds", "--json") == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["kinds"] == {"T002": {"kind": "code", "confidence": 0.97},
+                            "T003": {"kind": "test", "confidence": 0.99},
+                            "T005": {"kind": "setup", "confidence": 0.6}}
+    [(state, questions)] = fake.calls
+    assert set(state) == {"rows"} and set(state["rows"]) == {"T002", "T003", "T005"}
+    assert questions["T002"] == {
+        "type": "choice", "criteria": dk_jev.KIND_CRITERIA,
+        "instructions": "Which kind of work does task row `rows.T002` ask for?"}
+    assert doc["min_confidence"] == dk_jev.KIND_MIN_CONFIDENCE == 0.8
+    assert json.loads((feature / "kinds.jev.json").read_text())["kinds"] == doc["kinds"]
+
+
+def test_kinds_are_reused_for_the_same_tasks_md(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        jev_on: None) -> None:
+    feature = _project(tmp_path)
+    fake = FakeJev(kinds={"T002": ("code", 0.97)})
+    _use(monkeypatch, fake)
+    assert _run(tmp_path, "kinds") == 0
+    assert _run(tmp_path, "kinds") == 0
+    assert len(fake.calls) == 1 and "Cached for this tasks.md" in capsys.readouterr().out
+    assert _run(tmp_path, "kinds", "--refresh") == 0
+    assert len(fake.calls) == 2
+    (feature / "tasks.md").write_text(TASKS_MD + "- [ ] T006 Add a health endpoint — `src/h.py`\n")
+    assert _run(tmp_path, "kinds") == 0
+    assert len(fake.calls) == 3 and "T006" in fake.calls[-1][1]
+
+
+def test_kinds_batch_to_the_budget_with_each_batchs_own_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [dk_jev.PlanRow(f"T{i:03d}", "Phase 3", False, "Build a thing " + "z" * 400, False)
+            for i in range(40)]
+    monkeypatch.setattr(dk_jev, "PLAN_REQUEST_TOKENS", 8_000)
+    fake = FakeJev()
+    out = dk_jev.run_kinds(rows, fake, dk_jev.Spend())
+    assert len(fake.calls) > 1 and len(out) == 40
+    for state, questions in fake.calls:
+        assert set(state["rows"]) == set(questions)
+        assert (dk_jev.PLAN_OVERHEAD_TOKENS + dk_jev.est_tokens(state)
+                + sum(map(dk_jev.plan_question_tokens, questions.values()))) <= 8_000
+
+
+def test_kinds_off_and_no_key_skip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                   capsys: pytest.CaptureFixture[str]) -> None:
+    _project(tmp_path)
+    monkeypatch.setattr(dk_jev, "OpenRouterJev", lambda *a, **k: pytest.fail("client built"))
+    monkeypatch.setenv("DK_JEV_MODE", "off")
+    assert _run(tmp_path, "kinds", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "skipped": "off", "note": "jev: off — kinds skipped (set jev.mode to shadow or enforce "
+                                  "to enable)"}
+    monkeypatch.delenv("DK_JEV_MODE")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert _run(tmp_path, "kinds", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["skipped"] == "no_api_key"
+
+
+def test_kinds_without_tasks_md_is_a_usage_error(tmp_path: Path, jev_on: None) -> None:
+    assert _run(tmp_path, "kinds") == 2
+
+
 # --- the launcher --------------------------------------------------------------------------
 
 class FakeProc:
@@ -314,7 +388,7 @@ def test_launcher_off_answers_without_uv(tmp_path: Path, monkeypatch: pytest.Mon
                                          capsys: pytest.CaptureFixture[str]) -> None:
     _launcher_env(monkeypatch, tmp_path, None)
     monkeypatch.setenv("DK_JEV_MODE", "off")
-    assert jev_run.main(["coverage", "--feature", FEATURE, "--json"]) == 0
+    assert jev_run.main(["kinds", "--feature", FEATURE, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["skipped"] == "off"
 
 
@@ -331,7 +405,7 @@ def test_launcher_without_uv_is_a_note(tmp_path: Path, monkeypatch: pytest.Monke
                                        capsys: pytest.CaptureFixture[str]) -> None:
     _launcher_env(monkeypatch, tmp_path, None)
     monkeypatch.setattr(jev_run.shutil, "which", lambda name: None)
-    assert jev_run.main(["coverage", "--feature", FEATURE, "--json"]) == 0
+    assert jev_run.main(["kinds", "--feature", FEATURE, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["skipped"] == "uv_missing"
 
 
@@ -347,7 +421,7 @@ def test_launcher_runs_the_command_and_returns_the_scripts_code(
 def test_launcher_uv_failing_to_start_is_a_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                 capsys: pytest.CaptureFixture[str]) -> None:
     _launcher_env(monkeypatch, tmp_path, FakeProc(b"error: Failed to fetch typesafe-sdk\n", 2))
-    assert jev_run.main(["coverage", "--feature", FEATURE, "--json"]) == 0
+    assert jev_run.main(["kinds", "--feature", FEATURE, "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["skipped"] == "failed_to_start" and "Failed to fetch" in doc["note"]
 
@@ -355,9 +429,9 @@ def test_launcher_uv_failing_to_start_is_a_note(tmp_path: Path, monkeypatch: pyt
 def test_launcher_timeout_is_a_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                     capsys: pytest.CaptureFixture[str]) -> None:
     _launcher_env(monkeypatch, tmp_path, FakeProc(b"", 0, hang=True))
-    assert jev_run.main(["coverage", "--feature", FEATURE, "--json"]) == 0
+    assert jev_run.main(["kinds", "--feature", FEATURE, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["skipped"] == "timeout"
 
 
 def test_launcher_refuses_other_commands() -> None:
-    assert jev_run.main(["kinds"]) == 2
+    assert jev_run.main(["gate"]) == 2

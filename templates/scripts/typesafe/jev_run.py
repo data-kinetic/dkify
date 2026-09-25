@@ -1,10 +1,12 @@
 """jev_run — the stdlib launcher for dk_jev.py's planning commands.
 
     python3 .dk/scripts/typesafe/jev_run.py coverage --feature <f> [--json]
+    python3 .dk/scripts/typesafe/jev_run.py kinds --feature <f> [--json]
 
-The sibling of `jev_gate.py`, for dk_jev.py's ADVISORY planning commands: `coverage` (the
-/dk-analyze pre-pass). It needs only python3 and runs `uv run --script dk_jev.py <command>
-…`, so uv, not the caller, resolves `typesafe-sdk`.
+The sibling of `jev_gate.py`, for the two ADVISORY commands: `coverage` (the /dk-analyze
+pre-pass) and `kinds` (task kinds for allocation). It needs only python3 and runs
+`uv run --script dk_jev.py <command> …`, so uv, not the caller, resolves `typesafe-sdk`.
+dkd calls it as a subprocess and never imports the SDK.
 
 Jev being unavailable is never a failure here. Every one of these exits 0 with ONE note
 (on stdout; with `--json`, as `{"skipped": <reason>, "note": …}`), and the caller falls
@@ -32,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jev_gate  # noqa: E402  (stdlib only: the shared `jev:` parser and process helpers)
 
 SCRIPT = Path(__file__).resolve().parent / "dk_jev.py"
-COMMANDS = ("coverage",)
+COMMANDS = ("coverage", "kinds")
 DEFAULT_DEADLINE_S = 150.0
 
 

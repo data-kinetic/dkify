@@ -1,4 +1,4 @@
-# dk_jev — TypeSafe Jev: the semantic gate, and requirement coverage
+# dk_jev — TypeSafe Jev: the semantic gate, and two planning commands
 
 Shipped by dkify (`templates/scripts/typesafe/`); `dkify upgrade` refreshes this
 directory, so local edits here are reported as drift.
@@ -72,17 +72,18 @@ listed in the row's `skipped_questions` and named in `notes`.
 - **Cost:** about $0.00003 per task (Jev 1.13, $0.042 per Mtok input).
 
 
-## Planning command: `coverage`
+## Planning commands: `coverage` and `kinds`
 
-An advisory command asks Jev about a feature's `tasks.md` before any code exists. It
-runs through `jev_run.py`, a stdlib launcher like `jev_gate.py` (`uv` resolves the SDK;
+Two advisory commands ask Jev about a feature's `tasks.md` before any code exists. They
+run through `jev_run.py`, a stdlib launcher like `jev_gate.py` (`uv` resolves the SDK;
 the caller needs only `python3`):
 
 ```
 python3 .dk/scripts/typesafe/jev_run.py coverage --feature <f> [--json] [--with-sc]
+python3 .dk/scripts/typesafe/jev_run.py kinds    --feature <f> [--json] [--refresh]
 ```
 
-It never fails its caller. `jev.mode: off`, a missing key (the note says how to set
+Neither ever fails its caller. `jev.mode: off`, a missing key (the note says how to set
 one), no `uv`, a timeout (`DK_JEV_TIMEOUT_S`, default 150s) or a Jev error each print ONE
 `jev: …` note (with `--json`: `{"skipped": <reason>, "note": …}`) and exit 0. The caller
 then does what it did before Jev. Each run ends with a spend line: calls, input tokens, $.
@@ -119,9 +120,26 @@ table on stdout (JSON with `--json`), saved to `.dk/specs/<f>/coverage.jev.json`
 (`--out` changes where). /dk-analyze uses it as the evidence for its coverage section
 and verifies only the `weak` and `gap` FRs by reading.
 
-### Evidence (DK-OS-v3 002: 154 rows, 65 FRs)
+### `kinds`: task kinds for allocation
 
-The design was measured offline before shipping. The question wording above is the
+Kinds are asked only for the open rows with no `[kind:]`, `[docs]` or `[intent:verify]`
+marker. The state holds just those rows. Each row gets one Choice over dkd's implementer
+kinds (`KIND_CRITERIA`; a test pins it to `dkd.tasks.IMPLEMENTER_KINDS`), in as few calls
+as fit the budget. The output is `{task_id: {kind, confidence}}`, saved to
+`.dk/specs/<f>/kinds.jev.json` with the tasks.md hash. It is reused, with no call, while
+tasks.md is unchanged; `--refresh` asks again.
+
+`dkd allocate` runs this through the launcher as a subprocess. dkd never imports the SDK.
+It takes a Jev kind only at confidence ≥ 0.8 (`JEV_KIND_MIN_CONFIDENCE`) and only for
+a row with no explicit kind. Otherwise it keeps its regex (`infer_kind`). The lane is
+still the rule table, applied in code to the kind. `tasks.routing.json` records each
+row's `kinds[T].source`: `marker`, `jev` or `regex`, plus Jev's confidence and the
+replaced `regex_kind`. Any failure falls back to the regex, with one note
+(`kinds_note`).
+
+### Evidence (DK-OS-v3 002: 154 rows, 65 FRs, 46 author-written `[kind:]` labels)
+
+Both designs were measured offline before shipping. The question wording above is the
 wording that scored best.
 
 - **Coverage.** A citing row was Jev's top-1 row for 92% of FRs and in its top 3 for
@@ -130,12 +148,19 @@ wording that scored best.
   separated from the covered ones with AUROC 0.95. Below 0.5 it caught 6 of 10 gaps with
   1 false alarm in 55; below 0.7 it caught 9 of 10 with 7 false alarms. A single
   "does any row do FR-x?" Noul caught only 2 of 10, so it is not used.
+- **Kinds.** Jev was 0.93 accurate on the 46 labels overall, and 0.95 to 0.97 at
+  confidence ≥ 0.8, where it covered 85–93% of rows. dkd's regex scored 0.65, and
+  the majority class 0.46. Jev choosing the lane directly scored 0.63–0.66, so the lane
+  stays the rule table.
 - **Shipped smoke run** (same feature, live): `coverage` made 4 calls, 196,690 tokens,
   $0.0083, in about 4s. It marked 59 FRs covered, 5 weak and 1 gap, and every FR is
   cited by some row. A citing row was top 1 for 59 of 65 FRs and in the top 3 for 64.
+  `kinds` made 1 call for 53 rows, 18,961 tokens, $0.0008. 47 rows reached ≥ 0.8. Six
+  CI and workflow rows moved from regex `code` to `setup`, which changes their lane.
 
 **Cost.** Jev 1.13 charges $0.042 per Mtok of input, and output is free. `coverage`
-costs about $0.008 for 150 rows and 65 FRs (3 Choice calls + 1 Noul call).
+costs about $0.008 for 150 rows and 65 FRs (3 Choice calls + 1 Noul call); `kinds`
+about $0.001.
 
 ## Tests
 

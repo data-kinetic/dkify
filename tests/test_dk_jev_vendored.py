@@ -18,3 +18,11 @@ if str(VENDORED) not in sys.path:
 from test_dk_jev import *  # noqa: E402,F401,F403
 from test_dk_jev_plan import *  # noqa: E402,F401,F403
 from test_jev_gate import *  # noqa: E402,F401,F403
+
+
+def test_jev_kinds_are_dkds_implementer_kinds() -> None:
+    """`dk_jev.py kinds` asks over exactly the kinds dkd can route (dkd cannot import dk_jev)."""
+    import dk_jev
+    from dkd.tasks import IMPLEMENTER_KINDS
+
+    assert set(dk_jev.KIND_CRITERIA) == IMPLEMENTER_KINDS

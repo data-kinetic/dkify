@@ -343,15 +343,20 @@ docs tasks never reviewed) to 15 `uncertain` / 25 `pass`, at the same cost per c
 | A docs task's `.dk/specs/**` deliverable | filtered out, never reviewed | reviewed when the task row names it |
 | `pnpm-lock.yaml`, `yarn.lock`, `go.sum` | `pnpm-lock.yaml` was reviewed | dropped as noise |
 
-**Jev also helps `/dk-analyze`, and it still works without it.** `dkify upgrade` adds
-`.dk/scripts/typesafe/jev_run.py`, a stdlib launcher for an advisory command:
+**Jev also helps `/dk-analyze` and allocation, and both still work without it.** `dkify
+upgrade` adds `.dk/scripts/typesafe/jev_run.py`, a stdlib launcher for two new advisory
+commands:
 
 - `/dk-analyze` runs `jev_run.py coverage --feature <f>` first. It saves
   `.dk/specs/<f>/coverage.jev.json`, and the agent reads only the FRs marked `weak` or
   `gap` instead of checking every FR. That costs about $0.008 for 150 rows and 65 FRs.
+- `dkd allocate` runs `jev_run.py kinds` for rows with no `[kind:]` marker. It takes
+  Jev's kind at confidence 0.8 or higher, and dkd's regex otherwise. It records the source
+  (`marker`, `jev` or `regex`) under `kinds` in `tasks.routing.json` and caches the
+  answers in `.dk/specs/<f>/kinds.jev.json`. That costs about $0.001.
 
-With `jev.mode: off`, no key, no `uv` or a timeout, the command prints one `jev: …` note
-and the manual FR sweep runs. The details and measured
+With `jev.mode: off`, no key, no `uv` or a timeout, each command prints one `jev: …` note
+and the old path runs: a manual FR sweep, or the regex kind. The details and measured
 accuracy are in `.dk/scripts/typesafe/README.md`.
 
 Rows in `gate.jsonl` gain `notes`, `files` (`{"F1": path, …}`, to read the `scope_Fn` and

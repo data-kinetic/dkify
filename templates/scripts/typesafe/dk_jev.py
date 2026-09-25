@@ -24,6 +24,7 @@ which runs:
 
 Planning commands (advisory, through the stdlib launcher `jev_run.py`; see README.md):
     python3 .dk/scripts/typesafe/jev_run.py coverage --feature <f> [--json]   # /dk-analyze
+    python3 .dk/scripts/typesafe/jev_run.py kinds --feature <f> [--json]      # dkd allocate
 
 Manual / calibration:
     dk_jev.py gate --task-id T004 --feature 001-probe --base <sha>
@@ -858,9 +859,9 @@ def _skip(log_path: Path, reason: str, *, context: dict[str, Any], task_id: str,
         print(f"jev: could not record the skip in {log_path}: {exc}", file=sys.stderr)
 
 
-# --- planning commands: requirement coverage -------------------------------------------------
+# --- planning commands: requirement coverage and task kinds ------------------------------------
 #
-# It reads a feature's tasks.md and spec.md and ask Jev typed questions over ONE state per
+# Both read a feature's tasks.md (and spec.md) and ask Jev typed questions over ONE state per
 # call; code, not Jev, turns the answers into statuses. Designed and measured offline on
 # DK-OS-v3's 002 feature (154 rows, 65 FRs) before shipping — see README.md, "Evidence".
 
@@ -880,6 +881,7 @@ PLAN_OVERHEAD_TOKENS = 400
 PLAN_MAX_USD = 0.05
 
 COVERAGE_SCHEMA = "dk.jev.coverage.v1"
+KINDS_SCHEMA = "dk.jev.kinds.v1"
 
 #: Every number the coverage status reads. `covered` is the max, over an FR's top
 #: `candidates` rows from the where-Choice, of the pair Noul "does row X do FR-y's work?".
@@ -890,6 +892,27 @@ COVERAGE_THRESHOLDS = {
     "weak": 0.70,       # below this (and >= gap) -> weak
     "candidates": 3,    # rows per FR that get a pair Noul (top-3 held a citing row 98%)
 }
+#: Jev kinds are advisory; allocation (dkd) uses one only at or above this confidence
+#: (0.95-0.97 accurate on 85-93% of the author-labelled rows).
+KIND_MIN_CONFIDENCE = 0.80
+
+#: The implementer kinds (dkd.tasks.IMPLEMENTER_KINDS; a test pins the two together), in
+#: the wording that scored 0.93 against 46 author-written `[kind:]` labels.
+KIND_CRITERIA = {
+    "setup": ("Project scaffolding: creating packages, workspace or tool configuration, CI "
+              "jobs, infrastructure, dependencies, or copying in a template. It does not "
+              "build product behavior."),
+    "test": ("The deliverable is tests or verification: writing a test suite, or running "
+             "checks and recording pass evidence without changing product code."),
+    "docs": ("The deliverable is prose for people: a README, guide, ADR, brief, record, "
+             "glossary, plan or work order. Code that contains comments is not docs."),
+    "refactor": ("Restructuring existing code without changing what it does: rename, move, "
+                 "extract or consolidate."),
+    "code": ("Building working product behavior: services, endpoints, packages, UI, database "
+             "migrations, workers or scripts. A row that writes code together with its tests "
+             "is code."),
+}
+
 _PLAN_TASK = re.compile(
     r"^\s*-\s+\[(?P<done>[ xX])\]\s+(?:[⏸⛔⏳✅]️?\s*)?(?P<id>T\d+)\b(?P<rest>.*)$")
 _PLAN_PHASE = re.compile(r"^#{2,4}\s+(?P<title>Phase\b.*?)\s*$", re.IGNORECASE)
@@ -1066,6 +1089,12 @@ def pair_question(req: str, task_id: str) -> dict[str, Any]:
                                   "component is not enough."}}
 
 
+def kind_question(task_id: str) -> dict[str, Any]:
+    return {"type": "choice",
+            "instructions": f"Which kind of work does task row `rows.{task_id}` ask for?",
+            "criteria": dict(KIND_CRITERIA)}
+
+
 def coverage_status(score: float) -> str:
     t = COVERAGE_THRESHOLDS
     return "gap" if score < t["gap"] else "weak" if score < t["weak"] else "covered"
@@ -1130,6 +1159,40 @@ def run_coverage(rows: list[PlanRow], requirements: dict[str, str], client: JevC
                         "cited_unmatched": unmatched}}
 
 
+def run_kinds(rows: list[PlanRow], client: JevClient, spend: Spend) -> dict[str, dict[str, Any]]:
+    """One kind Choice per row, keyed by task id; state = only the rows asked about, packed
+    into as few calls as fit the budget (each call's state holds its own batch's rows)."""
+    out: dict[str, dict[str, Any]] = {}
+    batches: list[list[PlanRow]] = []
+    current: list[PlanRow] = []
+    state_tokens = used = 0
+    for row in rows:
+        row_tokens = est_tokens({row.task_id: {"phase": row.phase, "text": row.text}})
+        cost = plan_question_tokens(kind_question(row.task_id))
+        if row_tokens + cost + 10 > PLAN_STATE_Q_TOKENS:
+            raise PlanTooLarge(f"{row.task_id} alone exceeds Jev's {PLAN_STATE_Q_TOKENS} context")
+        fits = (state_tokens + row_tokens + cost <= PLAN_STATE_Q_TOKENS
+                and PLAN_OVERHEAD_TOKENS + state_tokens + row_tokens + used + cost
+                <= PLAN_REQUEST_TOKENS)
+        if current and not fits:
+            batches.append(current)
+            current, state_tokens, used = [], 0, 0
+        current.append(row)
+        state_tokens += row_tokens
+        used += cost
+    if current:
+        batches.append(current)
+    for batch in batches:
+        answers = spend.ask(client, {"rows": _rows_state(batch)},
+                            {r.task_id: kind_question(r.task_id) for r in batch})
+        for r in batch:
+            a = answers.get(r.task_id) or {}
+            if a.get("choice") in KIND_CRITERIA:
+                out[r.task_id] = {"kind": a["choice"],
+                                  "confidence": round(float(a.get("confidence", 0.0)), 4)}
+    return out
+
+
 def _sha256(path: Path) -> str:
     import hashlib
 
@@ -1161,6 +1224,19 @@ def coverage_markdown(doc: dict[str, Any]) -> str:
         lines.append("Citations Jev does not match: none")
     lines += ["", spend_line(doc["spend"])]
     lines.append("Jev is a filter, not an approver: verify every `weak` and `gap` row by reading.")
+    return "\n".join(lines)
+
+
+def kinds_markdown(doc: dict[str, Any]) -> str:
+    lines = [f"## Task kinds (Jev) — {doc['feature']}", "",
+             (f"{len(doc['kinds'])} rows without an explicit kind; allocation uses a Jev kind "
+              f"at confidence >= {doc['min_confidence']:.2f}."), "",
+             "| task | kind | confidence | used |", "|---|---|---|---|"]
+    for tid, v in doc["kinds"].items():
+        used = "yes" if v["confidence"] >= doc["min_confidence"] else "no (regex)"
+        lines.append(f"| {tid} | {v['kind']} | {v['confidence']:.2f} | {used} |")
+    lines += ["", ("Cached for this tasks.md: no call now. Original " if doc.get("cached") else "")
+              + spend_line(doc["spend"])]
     return "\n".join(lines)
 
 
@@ -1232,6 +1308,39 @@ def _cmd_coverage(args: argparse.Namespace) -> int:
     out = Path(args.out) if args.out else feature_dir / "coverage.jev.json"
     _write_json(out, doc)
     print(json.dumps(doc, indent=2) if args.json else coverage_markdown(doc) + f"\nSaved: {out}")
+    return 0
+
+
+def _cmd_kinds(args: argparse.Namespace) -> int:
+    setup = _plan_setup(args, "kinds")
+    if isinstance(setup, int):
+        return setup
+    _, feature_dir, client = setup
+    tasks_path = Path(args.tasks) if args.tasks else feature_dir / "tasks.md"
+    rows = [r for r in parse_plan_rows(tasks_path.read_text(encoding="utf-8"))
+            if not r.explicit_kind and (args.all or not r.done)]
+    out = Path(args.out) if args.out else feature_dir / "kinds.jev.json"
+    digest = _sha256(tasks_path)
+    asked = [r.task_id for r in rows]
+    try:  # the same tasks.md and the same rows: reuse, so allocation is repeatable and free
+        cached = json.loads(out.read_text()) if not args.refresh else None
+    except (OSError, ValueError):
+        cached = None
+    if (isinstance(cached, dict) and cached.get("schema") == KINDS_SCHEMA
+            and cached.get("tasks_sha256") == digest and cached.get("asked") == asked):
+        doc = {**cached, "cached": True}
+    else:
+        spend = Spend(max_usd=args.max_usd)
+        try:
+            kinds = run_kinds(rows, client, spend) if rows else {}
+        except Exception as exc:  # advisory: allocation falls back to its regex
+            return _plan_skip(args, "error", f"jev: kinds not computed ({type(exc).__name__}: "
+                              f"{exc}); {spend.line()}")
+        doc = {"schema": KINDS_SCHEMA, "feature": args.feature, "generated_at": _now(),
+               "tasks_sha256": digest, "min_confidence": KIND_MIN_CONFIDENCE,
+               "asked": asked, "kinds": kinds, "spend": spend.as_dict()}
+        _write_json(out, doc)
+    print(json.dumps(doc, indent=2) if args.json else kinds_markdown(doc) + f"\nSaved: {out}")
     return 0
 
 
@@ -1384,7 +1493,8 @@ def main(argv: list[str] | None = None) -> int:
     cal.add_argument("cases")
     cal.set_defaults(func=_cmd_calibrate)
     for name, func, help_text in (
-            ("coverage", _cmd_coverage, "which rows cover each requirement (for /dk-analyze)"),):
+            ("coverage", _cmd_coverage, "which rows cover each requirement (for /dk-analyze)"),
+            ("kinds", _cmd_kinds, "each row's kind, where none is explicit (for allocation)")):
         plan = sub.add_parser(name, help=help_text)
         plan.add_argument("--feature", required=True, help="feature directory under .dk/specs/")
         plan.add_argument("--json", action="store_true", help="print JSON instead of markdown")
@@ -1392,8 +1502,13 @@ def main(argv: list[str] | None = None) -> int:
         plan.add_argument("--root", help="project root (default: the main checkout)")
         plan.add_argument("--max-usd", type=float, default=PLAN_MAX_USD,
                           help=f"stop before the estimated spend passes this (default {PLAN_MAX_USD})")
-        plan.add_argument("--with-sc", action="store_true",
-                          help="check success criteria (SC-*) as well as FRs")
+        if name == "coverage":
+            plan.add_argument("--with-sc", action="store_true",
+                              help="check success criteria (SC-*) as well as FRs")
+        else:
+            plan.add_argument("--tasks", help="tasks.md path (default: the feature's)")
+            plan.add_argument("--all", action="store_true", help="include done rows")
+            plan.add_argument("--refresh", action="store_true", help="ignore the saved answers")
         plan.set_defaults(func=func)
     args = parser.parse_args(argv)
     code = int(args.func(args))
