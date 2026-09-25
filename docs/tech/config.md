@@ -135,9 +135,9 @@ config.yaml's switch. `explain` prints the file each key resolved to.
 - `distributor.routing.mode`, `distributor.policy.budget_usd_per_run`,
   `distributor.policy.max_parallel`
 - `distributor.routes.by_task_kind.<kind>`: `<kind>` is a dkd task kind, and the
-  value is an alias from the file's `models:` roster
+  value is a lane (or an extra alias from the file's own `models:`)
 - `distributor.escalation_chain.<kind>`: `<kind>` is an implementer kind, and the
-  value is a list of roster aliases (`[sonnet, opus]`)
+  value is a list of lanes (`[mid, premium]`)
 
 A distributor.yaml edit is checked key by key, and then the whole edited file goes
 through dkd's own loader (`DistributorConfig.from_dict`). A value dkd would refuse

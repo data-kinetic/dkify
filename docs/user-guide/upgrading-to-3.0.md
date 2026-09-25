@@ -144,8 +144,8 @@ execution:
   mode: headless                    # headless | interactive
   escalate: 'off'                   # on | off; upgrade writes off, init writes on
   max_escalations: 1
-  escalation_chain:                 # .dk/models.yaml aliases, cheap to premium
-    code: [impl-mid, impl-premium]  # and setup, test, refactor, docs
+  escalation_chain:                 # lanes, cheap to premium (the same as dkd's)
+    code: [mid, premium]            # and setup, test, refactor, docs
 jev:
   mode: shadow                      # off | shadow | enforce
   model: ~typesafe/jev-latest
@@ -170,15 +170,18 @@ Changed:
 - `execution.escalate`, `execution.max_escalations` and `execution.escalation_chain`
   give `dkify implement run` and `dkify swarm run` the retry policy
   `dkify distributor run` already had: a task that fails for a model reason runs again
-  on the next alias of its kind's chain, told what went wrong. **`upgrade` writes
+  on its row's `[fallback:]` lane, else the next lane of its kind's chain, told what went
+  wrong. **`upgrade` writes
   `escalate: 'off'`** into an existing project, along with `max_escalations: 1` and the
   default chains, so an upgrade never changes what a project spends. A project created
   by `dkify init` gets `'on'`. To turn it on, run
   `dkify config set execution.escalate on`, and edit `escalation_chain` if the default
-  aliases (`impl-mid` → `impl-premium`, and `docs-cheap` → `impl-mid` for docs) are not
-  the ladder you want. A row's `[model:]` marker (what `/dk-allocate` writes) is the
-  rung a failed task climbs from, not a pin. Only `--model` on the command line pins a
-  run and turns escalation off for it. See [Escalation](implement.md#escalation).
+  lanes (`mid` → `premium` for code, `fast` → `mid` for setup and tests, `docs` → `mid`
+  for docs) are not the ladder you want. A row's `[model:]` marker is the lane its first
+  attempt runs on and the rung a failed task climbs from, not a pin. Only
+  `--force-model` on the command line pins a run. See
+  [One model-lane vocabulary](#one-model-lane-vocabulary) and
+  [Escalation](implement.md#escalation).
 
 ### `.dk/gates.yaml`
 
@@ -225,36 +228,32 @@ allocator:
 providers:
   openrouter: {base_url: https://openrouter.ai/api/v1, api_key_env: OPENROUTER_API_KEY, …}
   # nvidia / openai: commented out, opt-in
-models:
-  flash:  {provider: openrouter, id: deepseek/deepseek-v4.1-flash, ctx: 1048576, …}
-  sonnet: {provider: openrouter, id: anthropic/claude-sonnet-5,    ctx: 1000000, …}
-  opus:   {provider: openrouter, id: anthropic/claude-opus-5.5,    ctx: 1000000, …}
-  docs:   {provider: openrouter, id: google/gemini-3.5-flash-lite, ctx: 1048576, …}
-  judge:  {provider: openrouter, id: openai/gpt-6-sol,             ctx: 1050000, …}
+# no models: block — dkd's registry is the `dkd` column of .dk/models.yaml's lanes
 routes:
-  default: sonnet
-  by_task_kind: {setup: flash, test: flash, code: sonnet, refactor: opus, docs: docs, review: judge}
+  default: mid
+  by_task_kind: {setup: fast, test: fast, code: mid, refactor: premium, docs: docs, review: judge}
 policy:
   budget_usd_per_run: 15.00
 # gates: live in .dk/gates.yaml; a gates: block here is ignored, with a warning
 allocator:
   rules:                       # mirrors by_task_kind; complexity and risk come first
-    - {alias: opus,   when: {complexity: high}}
-    - {alias: opus,   when: {risk: high}}
-    - {alias: flash,  when: {kind: setup}}
+    - {alias: premium, when: {complexity: high}}
+    - {alias: premium, when: {risk: high}}
+    - {alias: fast,    when: {kind: setup}}
     …
 escalation_chain:
-  setup: [flash, sonnet]
-  test:  [flash, sonnet]
-  code:  [sonnet, opus]
-  docs:  [docs, sonnet]
-  refactor: [opus]
+  setup: [fast, mid]
+  test:  [fast, mid]
+  code:  [mid, premium]
+  docs:  [docs, mid]
+  refactor: [premium]
 ```
 
 Changed and added:
 
-- `models.<alias>.ctx` is **required**, as a positive integer.
-- `models.<alias>.reasoning_effort` (`low`, `medium` or `high`; default `medium`) is new.
+- A lane's `dkd` block (in `.dk/models.yaml`) needs `ctx`, as a positive integer. A
+  `models:` block here still works for an extra alias no lane covers.
+- `reasoning_effort` on a `dkd` block (`low`, `medium` or `high`; default `medium`) is new.
 - `provider_preferences` is new. You can set it on the `openrouter` provider or on
   one model. The default is `{quantizations: [fp8, fp16, bf16, fp32, unknown],
   require_parameters: false, allow_fallbacks: true}`. Setting it on a non-OpenRouter
@@ -272,17 +271,80 @@ ids were retired by the provider (#176). `dkify distributor drift` lists them.
 
 ### `.dk/prices.yaml` and `.dk/models.yaml`
 
-`prices.yaml` has one row per roster alias, and `thinking_per_mtok` equals
-`completion_per_mtok`. `_meta.last_synced` ships `null`. `models.yaml` gains the `bulk`
-tier (`bulk-mechanical`), and goose's default rows move to `provider: openrouter`, so a
-goose project needs `OPENROUTER_API_KEY`. `dkify doctor` reports a missing key as
-`DK007`.
+`prices.yaml` has one row per lane, and `thinking_per_mtok` equals
+`completion_per_mtok`. `_meta.last_synced` ships `null`. `models.yaml` has one row per
+lane (`fast`, `docs`, `mid`, `premium`, `judge`), each with a `dkd` column, and goose's
+default rows move to `provider: openrouter`, so a goose project needs
+`OPENROUTER_API_KEY`. `dkify doctor` reports a missing key as `DK007`.
+
+### One model-lane vocabulary
+
+2.x named the same capabilities twice: `.dk/models.yaml` said `impl-mid`, `impl-premium`,
+`docs-cheap` and `bulk-mechanical` for the agent CLIs, and `.dk/distributor.yaml` said
+`sonnet`, `opus`, `flash` and `docs` for dkd. `/dk-allocate` wrote the second into
+tasks.md, the engine could only resolve the first, and without a `.dk/routing.yaml`
+every allocated row ran on the agent CLI's default model. 3.0 has one vocabulary,
+**lanes**, mapped once per backend in `.dk/models.yaml` (#414):
+
+| 2.x name | lane | why (capability tier, as shipped) |
+| --- | --- | --- |
+| `flash` (dkd), `bulk-mechanical` | `fast` | bulk: deepseek flash / claude haiku |
+| `docs` (dkd), `docs-cheap` | `docs` | cheap: gemini-3.5-flash-lite / claude haiku |
+| `sonnet` (dkd), `impl-mid` | `mid` | mid: claude-sonnet-5 / claude sonnet |
+| `opus` (dkd), `impl-premium` | `premium` | premium: claude-opus-5.5 / claude opus |
+| `judge` (dkd) | `judge` | the reviewer, dkd only |
+
+**What `dkify upgrade` does.** It renames every 2.x name to its lane, with the
+comment-preserving writer `dkify config set` uses (a renamed key keeps its line's
+comments), and `dkify upgrade --check` reports each rename as drift:
+
+- `.dk/models.yaml` — row keys become lanes; each lane gets a `dkd` column holding the
+  provider block dkd used for it in `distributor.yaml` (your own ids move with it);
+  `judge` becomes a lane row. A file dkify wrote and you never edited is simply
+  replaced by the 3.0 render.
+- `.dk/distributor.yaml` — `models:` entries that name a lane move to `.dk/models.yaml`
+  (an alias of your own, for an opt-in provider, stays); `routes`, `allocator.rules` and
+  `escalation_chain` are renamed. If you set a lane's `dkd` column by hand AND kept a
+  different 2.x entry for it here, the entry is left in place and reported, and dkd reads
+  `.dk/models.yaml`'s.
+- `.dk/config.yaml` — `execution.escalation_chain`.
+- `.dk/prices.yaml` — row keys. `.dk/routing.yaml` — candidate, default and reviewer
+  aliases.
+
+**What it never touches: tasks.md.** Your `[model:sonnet]` and `[model:impl-mid]`
+markers keep working — every reader maps them to their lane — so there is nothing to
+re-run and no refinement certificate or graph goes stale. New rows should name lanes.
+
+**What changes when a task runs.**
+
+- A row's `[model:<lane>]` is its first attempt's model on **both** paths, with or
+  without `.dk/routing.yaml` (routing's candidate rules still apply when it exists). A
+  lane the agent can't resolve is an error before anything is dispatched.
+- `/dk-allocate` also writes a fallback lane for every row (the sidecar's `fallbacks`),
+  and a row may carry `[fallback:<lane>]` itself. A failed task retries there first, then
+  one rung up its kind's chain — never down.
+- `implement status` shows each attempt's lane and where it came from (`override`,
+  `escalation`, `marker`, `routing`, `default`).
+
+**Flags.** `--model` is replaced on `dkify implement run`, `dkify swarm run` and
+`dkify distributor run` (`dkd run`):
+
+| 2.x | 3.0 |
+| --- | --- |
+| `--model <alias>` | `--force-model <lane>`: every task on that lane, pinned, no escalation; it warns that it overrides the allocation. `--model` still works, with a deprecation warning. |
+| — | `--escalate-to <lane>`: stuck tasks retry on that lane instead of their fallback/chain; first attempts untouched |
+| — | `--no-escalate`: one attempt per task for this run |
+
+Note one behaviour change for dkd: 2.x `dkd run --model` let a task escalate up the chain
+from the forced model; `--force-model` pins it.
 
 ### tasks.md markers
 
 ```markdown
 - [ ] T004 [model:claude-sonnet-impl] Implement the parser — `src/parse.py`   <!-- 2.5.1 alias: now "unknown alias" -->
-- [ ] T004 [model:sonnet] Implement the parser — `src/parse.py`              <!-- 3.0 -->
+- [ ] T004 [model:mid] Implement the parser — `src/parse.py`                 <!-- 3.0 lane -->
+- [ ] T004 [model:sonnet] Implement the parser — `src/parse.py`              <!-- 2.x name: read as mid -->
+- [ ] T004 [model:mid] [fallback:premium] Implement the parser — `src/parse.py` <!-- retry lane -->
 - [ ] T005 [kind:code] Update the email template — `src/templates/email.md`  <!-- new: pin the kind -->
 - [ ] T006 [kind: code] …      <!-- 3.0: parse error (near miss); 2.5.1 ignored it -->
 - [ ] T007 [kind:review] …     <!-- 3.0: rejected; review is the reviewer's route -->
@@ -389,8 +451,8 @@ hundreds of files, the per-file questions are capped to Jev's 64k-token question
 scope questions first, then stubs for the largest code files — and what was dropped is in
 `skipped_questions`.
 
-**Routing.** Tasks go to the model for their kind: setup and test to `flash`, code to
-`sonnet`, refactor to `opus`, docs to `docs`, and review to `judge`. A task that names
+**Routing.** Tasks go to the lane for their kind: setup and test to `fast`, code to
+`mid`, refactor to `premium`, docs to `docs`, and review to `judge`. A task that names
 an implement or test verb is routed as `code` or `test`, even when every path it
 declares is markdown. Allocate never routes below the kind's route, and escalation
 only climbs the chain. To see where a task's kind came from, run dkd from its venv:
@@ -467,11 +529,13 @@ blocks:
 
 1. Uncomment the provider under `providers:`, and set `NVIDIA_API_KEY` or `OPENAI_API_KEY`
    in your shell or `.env.local`.
-2. Add a model with `provider: nvidia` (or `openai`), a fixed `id`, `ctx`, and exactly
-   one `family:<name>` tag. The file has a commented `deepseek-pro` example.
+2. Point a lane's `dkd` column in `.dk/models.yaml` at it, or add an extra alias under a
+   `models:` block in `distributor.yaml` with `provider: nvidia` (or `openai`), a fixed
+   `id`, `ctx`, and exactly one `family:<name>` tag. The file has a commented
+   `deepseek-pro` example.
 3. Add its row to `.dk/prices.yaml`.
 4. Name the alias in a route or an escalation chain, for example with
-   `dkify config set distributor.escalation_chain.code "[sonnet, deepseek-pro]"`.
+   `dkify config set distributor.escalation_chain.code "[mid, deepseek-pro]"`.
 
 `dkify check` then WARNs if the key is missing. Keep the reviewer's family out of your
 implementer routes, or `[FAMLY]` refuses the task. The default judge is `family:openai`,

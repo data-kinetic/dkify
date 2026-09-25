@@ -22,8 +22,9 @@ For each task: `pre-sha → agent → gates → commit, or roll back`.
 1. **pre-sha** — the working tree is snapshotted before the agent runs, so the next step
    has a before to compare against. (It is a sha, not a copy — the tree is assumed clean
    of local edits to the files the task writes.)
-2. **agent** — the task is dispatched to the headless agent (`--agent`, `--model <alias>`,
-   `--budget <usd>`). One task, one ledger record.
+2. **agent** — the task is dispatched to the headless agent (`--agent`, `--budget <usd>`)
+   on its lane (see [Which model a task runs on](#which-model-a-task-runs-on)). One task,
+   one ledger record.
 3. **gates** — `.dk/gates.yaml` runs against the result. Gates run from the repo root.
 4. **commit, or roll back** — gates green → commit with the task id in the message; gates
    red → the work is **removed** from the tree, and `gate_failed` lands in the ledger with
@@ -181,6 +182,53 @@ REFUSED`.
 `--discard <task>` deletes the ref. After a discard, `recover` no longer lists the task
 and `--adopt-commit` refuses it, even while git still holds the commit.
 
+## Which model a task runs on
+
+Models are named by **lane**, one vocabulary for every backend (#414):
+
+| Lane | For | claude | dkd (OpenRouter) |
+| --- | --- | --- | --- |
+| `fast` | setup, tests, bulk mechanical edits | haiku | deepseek-v4.1-flash |
+| `docs` | documentation, small prose edits | haiku | gemini-3.5-flash-lite |
+| `mid` | ordinary code | sonnet | claude-sonnet-5 |
+| `premium` | refactors, high-risk or high-complexity work | opus | claude-opus-5.5 |
+| `judge` | dkd's reviewer (never an implementer) | — | gpt-6-sol |
+
+Each lane is mapped once, per backend, in `.dk/models.yaml`: a column per agent CLI
+(`claude`, `codex`, `cursor`, `gemini`, `qwen`, `opencode`, `goose`) and a `dkd` column
+with the provider block `dkify distributor run` calls. The names, their tiers and the
+shipped mapping live in `templates/scaffold-distributor/src/dkd/lanes.py`, the one
+standard-library file both the engine and the vendored dkd read (like `retry_policy.py`).
+
+A task's first attempt runs on, in order:
+
+1. `--force-model <lane>` — every task, pinned (no escalation). It overrides the
+   allocation, and says so.
+2. the row's `[model:<lane>]` marker — with or without `.dk/routing.yaml`;
+3. `/dk-allocate`'s recommendation (`tasks.routing.json`), or the lane a
+   `.dk/routing.yaml` policy selects when the row names none;
+4. the agent CLI's own default.
+
+When `.dk/routing.yaml` exists its candidate rules still apply: the chosen lane is routed
+as the row's marker, so a lane the policy doesn't list for the agent is refused. A lane
+the agent can't resolve (no column for it in `.dk/models.yaml`) stops the run **before
+anything is dispatched**, naming the task and the fix — never a silent fall-through to
+the agent's default. The lane and why (`override`, `escalation`, `marker`, `routing`,
+`default`) are recorded on the run (`model_alias`, `model_source`) and shown by
+`dkify implement status`.
+
+Pre-3.0 names still work everywhere: `[model:sonnet]` is `mid`, `impl-premium` is
+`premium` (see [Upgrading to 3.0](upgrading-to-3.0.md#one-model-lane-vocabulary)).
+
+| Flag | Effect |
+| --- | --- |
+| `--force-model <lane>` | every task on that lane, pinned; overrides markers and the allocation |
+| `--escalate-to <lane>` | a stuck task retries on that lane instead of its fallback/chain; first attempts untouched |
+| `--no-escalate` | one attempt per task for this run |
+| `--model <lane>` | deprecated spelling of `--force-model`; prints a warning |
+
+The same flags work on `dkify swarm run` and `dkify distributor run`.
+
 ## Escalation
 
 A task that fails for a model reason can run again on a stronger model. This is the
@@ -194,12 +242,12 @@ execution:
   mode: headless
   escalate: 'on'          # on | off. init writes on; upgrade backfills off
   max_escalations: 1      # how many times one task may move up its chain
-  escalation_chain:       # per task kind, cheap to premium, in .dk/models.yaml aliases
-    setup: [impl-mid, impl-premium]
-    code: [impl-mid, impl-premium]
-    test: [impl-mid, impl-premium]
-    refactor: [impl-mid, impl-premium]
-    docs: [docs-cheap, impl-mid]
+  escalation_chain:       # per task kind, cheap to premium, in lanes (the same as dkd's)
+    setup: [fast, mid]
+    code: [mid, premium]
+    test: [fast, mid]
+    refactor: [premium]
+    docs: [docs, mid]
 ```
 
 - **What escalates.** An attempt that ends `gate_failed`, `reviewer_rejected`,
@@ -207,38 +255,43 @@ execution:
   `sandbox_violation`, `conflict`, `budget_halt`, `reviewer_unavailable`,
   `gate_unavailable`, `rejected` and the agent's own `deferred`/`blocked` keep their one
   attempt.
-- **The first attempt is unchanged.** Escalation never changes the model a task first
-  runs on. That is still `--model`, the alias `.dk/routing.yaml` selects, or the agent's
-  own default. The chain is read only afterwards, to pick a retry. The task's kind is
+- **The first attempt is unchanged.** Escalation never changes the lane a task first
+  runs on (see [Which model a task runs on](#which-model-a-task-runs-on)). The fallback
+  and the chain are read only afterwards, to pick a retry. The task's kind is
   read the way dkd reads it (`[kind:]`, `[docs]`, `[intent:verify]`, the phase, the
   declared paths, the leading verb). A kind with no chain never escalates.
-- **Where a retry goes: one rung up, never down.** A retry climbs from the first
-  attempt's *effective* alias, recorded on its run as `model_alias`. When the attempt
-  recorded none, it climbs from the row's `[model:]` marker. A marker is the chain's
-  starting rung, not a pin, as in `dkify distributor run` (#407):
+- **Where a retry goes: the fallback, then one rung up, never down.** A retry climbs from
+  the first attempt's *effective* lane, recorded on its run as `model_alias`. A marker is
+  the starting rung, not a pin, as in `dkify distributor run` (#407):
+  - The row's `[fallback:<lane>]` comes first — written by `/dk-allocate` (into
+    `tasks.routing.json`, or by hand on the row) — when it is above the lane that
+    failed. A fallback that doesn't resolve stops escalation with the reason recorded.
+    After it, the chain continues one rung at a time.
+  - `--escalate-to <lane>` replaces the fallback and the chain: one retry, on that lane,
+    and never below the first. It escalates even when `execution.escalate` is `off`.
   - An alias on the chain moves to the next entry.
   - An alias not on the chain moves to the first entry with a strictly higher
     `.dk/models.yaml` tier (`bulk` < `cheap` < `mid` < `premium`).
   - An alias with no known tier doesn't escalate. Neither does a run on the agent's
     default model with no marker on the row, which has no rung at all. Give the row a
-    `[model:]` marker (or use routing) if you want escalation.
+    `[model:]` marker (or allocate it) if you want escalation.
   - Where tiers are known, a target must be strictly higher, so a chain written out of
     order can't step down. A run warns about a chain that descends or repeats an alias.
-  - A retry never skips a rung: with `max_escalations: 1`, a `docs-cheap` task goes to
-    `impl-mid`, not `impl-premium`.
+  - A retry never skips a rung: with `max_escalations: 1`, a `docs` task goes to `mid`,
+    not `premium` — unless its `[fallback:]` says `premium`.
   - The target must resolve for the agent in `.dk/models.yaml`. When `.dk/routing.yaml`
     exists, it must also be one of routing's candidates for that agent. Otherwise
     there's no escalation, and the reason is recorded.
   - A retry that still can't be dispatched (a routing refusal, an unknown alias) is
     recorded on the failed attempt and never aborts the batch.
-  - `--model` on the command line is an operator override: it pins the run, and no task
-    in it escalates. A `[model:]` marker on a row doesn't pin it. When routing doesn't
-    list the marked row's next rung as a candidate, there's no escalation, and the
-    reason is recorded.
+  - `--force-model` on the command line is an operator override: it pins the run, and no
+    task in it escalates. `--no-escalate` gives one attempt per task. A `[model:]` marker
+    on a row doesn't pin it. When routing doesn't list the marked row's next rung as a
+    candidate, there's no escalation, and the reason is recorded.
 
-  The chain names `.dk/models.yaml` aliases, which each agent CLI resolves. dkd's own
-  `escalation_chain` in `.dk/distributor.yaml` names distributor-registry aliases
-  instead, and `claude --model` can't take those.
+  The chain names lanes, the same vocabulary as dkd's `escalation_chain` in
+  `.dk/distributor.yaml`: each agent CLI resolves a lane through its column in
+  `.dk/models.yaml`, and dkd through the `dkd` column.
 - **How.** Whether an attempt will be retried is decided once, from its effective alias
   and target, and that one decision drives both the rollback and the retry.
   - A failed attempt is saved and rolled back (see [Saved attempts](#saved-attempts)).

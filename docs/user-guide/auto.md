@@ -8,7 +8,7 @@ record on both sides of every phase boundary.
 dkify auto run brief.md             # a file path, or a description
 dkify auto run "build a billing UI" # inline brief
 dkify auto run --dry-run            # show the phases, spend nothing
-dkify auto run --agent claude --model impl-mid --budget 10
+dkify auto run --agent claude --model mid --budget 10
 dkify auto status <run_id>          # what it did, phase by phase
 dkify auto resume <run_id>          # continue from the first incomplete phase
 dkify auto adopt <run_id> --feature .dk/specs/<dir> --reason '<why>'   # keep a feature an interrupted specify left

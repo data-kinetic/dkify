@@ -32,7 +32,9 @@ deliver:
 2. **`dkify swarm run`** then, for each wave:
    - stashes any uncommitted work (named stash, recorded in the ledger),
    - cuts one worktree per task (subject to `--max-workers`),
-   - dispatches each task to the agent (`--agent`, `--model <alias>`, `--budget <usd>`),
+   - dispatches each task to the agent (`--agent`, `--budget <usd>`) on its lane — the
+     row's `[model:<lane>]`, its allocation, or `--force-model <lane>` (see
+     [Which model a task runs on](implement.md#which-model-a-task-runs-on)),
    - runs the task's gates inside the worktree,
    - merges the branch back, or surfaces the conflict.
 3. Each worker writes its own ledger record (`kind: worker`, parent = the wave), so
@@ -70,9 +72,10 @@ Two rules, both structural:
   to a ref before the rollback; `dkify implement recover <worker run id>` can adopt it (see
   [Saved attempts](implement.md#saved-attempts)).
 - **Escalation** — with `execution.escalate: on`, a task that failed for a model reason
-  is retried inside its own lane's worktree, one rung up its kind's chain, before the
-  lane reports. Lanes escalate independently. A row's `[model:]` marker is its lane's
-  starting rung, not a pin; only `--model` pins the run and turns escalation off. The
+  is retried inside its own lane's worktree — on the row's `[fallback:]` lane, else one
+  rung up its kind's chain — before the lane reports. Lanes escalate independently. A
+  row's `[model:]` marker is its starting rung, not a pin; only `--force-model` pins the
+  run. `--escalate-to <lane>` and `--no-escalate` work as on `implement run`. The
   row shows the last attempt, and the superseded attempts are in the ledger. See [Escalation](implement.md#escalation).
 - **Budget / turn halts** — `budget_halt` in the ledger; the run stops, work already merged
   stays merged, and the run resumes from the first incomplete wave.
