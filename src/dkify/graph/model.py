@@ -232,9 +232,63 @@ class Graph:
                 out.append(n.id)
         return sorted(out)
 
+    # ---------- derived views ----------
+
+    def summary(self, *, waves: list[list[str]] | None = None,
+                critical_path: list[str] | None = None) -> dict:
+        """Counts a reader can show without walking the lists (`dk.graph.v1` `summary`)."""
+        tasks = self.of_type("task")
+        status = [
+            "done" if n.attrs.get("done") else n.attrs.get("status") or "pending" for n in tasks
+        ]
+        levels = [d.level for d in self.diagnostics]
+        waves = self.waves() if waves is None else waves
+        critical_path = self.critical_path() if critical_path is None else critical_path
+        return {
+            "tasks": len(tasks),
+            "done": status.count("done"),
+            "pending": status.count("pending"),
+            "deferred": status.count("deferred"),
+            "blocked": status.count("blocked"),
+            "edges": len(self.edges),
+            "files": len(self.of_type("file")),
+            "waves": len(waves),
+            "critical_path_length": len(critical_path),
+            "errors": levels.count("error"),
+            "warnings": levels.count("warn"),
+        }
+
+    def summary_dict(self, *, max_nodes: int, max_edges: int) -> dict:
+        """`dk.graph.v1` in `form: summary` — for a graph too large to send whole. Counts
+        and the critical path; no node, edge or wave lists."""
+        critical_path = self.critical_path()
+        return {
+            "schema": self.schema,
+            "form": "summary",
+            "scope": self.scope,
+            "built_from": dict(sorted(self.built_from.items())),
+            "critical_path": critical_path,
+            "summary": self.summary(critical_path=critical_path),
+            "max_nodes": max_nodes,
+            "max_edges": max_edges,
+        }
+
     # ---------- serialisation ----------
 
-    def to_dict(self) -> dict:
+    def to_dict(self, *, derived: bool = False) -> dict:
+        """The document `.dk/graph/graph.json` holds. `derived=True` adds the OPTIONAL
+        computed fields of `dk.graph.v1` — `form`, `waves`, `critical_path`, `summary` —
+        which the file itself leaves out: they depend on live checkbox state, and the
+        file is compared byte-for-byte by `dkify graph build --check`. `from_dict`
+        ignores them, so every existing reader keeps working."""
+        out = self._to_dict()
+        if derived:
+            waves, critical_path = self.waves(), self.critical_path()
+            out.update(form="full", waves=waves, critical_path=critical_path,
+                       summary=self.summary(waves=waves, critical_path=critical_path))
+        return out
+
+    def _to_dict(self) -> dict:
         return {
             "schema": self.schema,
             "scope": self.scope,

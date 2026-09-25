@@ -1,37 +1,40 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.datakinetic.com/dkify/dk.graph.v1.json",
-  "title": "dkify feature dependency graph",
-  "description": "One feature's task graph, derived from its tasks.md by dkify.graph. `form: full` carries every node, `needs` edge and wave; above 500 nodes or 5000 edges it is sent as `form: summary` (counts and critical path only). Not the shape of .dk/graph/graph.json, which is dkify's internal cache.",
+  "title": "dkify dependency graph (.dk/graph/graph.json)",
+  "description": "The document dkify.graph writes to .dk/graph/graph.json. On the run-sync wire it is one feature's build with the optional computed fields (form, waves, critical_path, summary); above 500 nodes or 5000 edges it is sent as `form: summary` instead — counts and critical path only.",
   "oneOf": [
     {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "schema",
-        "form",
-        "feature",
+        "scope",
+        "built_from",
         "nodes",
         "edges",
-        "waves",
-        "critical_path",
-        "summary"
+        "diagnostics"
       ],
       "properties": {
         "schema": {
           "const": "dk.graph.v1"
         },
-        "feature": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+        "scope": {
+          "type": "string"
+        },
+        "built_from": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Input path -> digest; staleness is computed against these."
         },
         "critical_path": {
           "type": "array",
           "items": {
-            "type": "string",
-            "pattern": "^T\\d+$"
+            "type": "string"
           },
-          "description": "The longest `needs` chain, in work order (prerequisite first)."
+          "description": "The longest `depends-on` chain, dependent first and its deepest prerequisite last."
         },
         "summary": {
           "type": "object",
@@ -97,7 +100,8 @@
           }
         },
         "form": {
-          "const": "full"
+          "const": "full",
+          "description": "Optional; absent in .dk/graph/graph.json."
         },
         "nodes": {
           "type": "array",
@@ -106,77 +110,74 @@
             "additionalProperties": false,
             "required": [
               "id",
-              "title",
-              "kind",
-              "lane",
-              "status",
-              "intent",
-              "parallel",
-              "files",
-              "phase",
-              "stage"
+              "type",
+              "label"
             ],
             "properties": {
               "id": {
                 "type": "string",
-                "pattern": "^T\\d+$"
+                "minLength": 1
               },
-              "title": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "kind": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "The row's `[kind:]` marker, or null when it has none."
-              },
-              "lane": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "The row's `[model:alias]` lane marker, or null."
-              },
-              "status": {
+              "type": {
                 "enum": [
-                  "done",
-                  "pending",
-                  "deferred",
-                  "blocked"
+                  "project",
+                  "feature",
+                  "stage",
+                  "task",
+                  "file",
+                  "decision",
+                  "tag",
+                  "run",
+                  "handoff",
+                  "issue",
+                  "intent",
+                  "batch"
                 ]
               },
-              "intent": {
-                "enum": [
-                  "change",
-                  "verify"
-                ]
+              "label": {
+                "type": "string"
               },
-              "parallel": {
-                "type": "boolean",
-                "description": "The row carries `[P]`."
-              },
-              "files": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Declared output paths (the row's declaration clause)."
-              },
-              "phase": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "stage": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "minimum": 0,
-                "description": "The stage-status.md stage that lists this task, if any."
+              "attrs": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "feature": {
+                    "type": "string"
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "pattern": "^T\\d+$"
+                  },
+                  "done": {
+                    "type": "boolean"
+                  },
+                  "parallel": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "type": "string"
+                  },
+                  "intent": {
+                    "enum": [
+                      "change",
+                      "verify"
+                    ]
+                  },
+                  "story": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "The row's `[model:alias]` lane."
+                  },
+                  "status": {
+                    "enum": [
+                      "deferred",
+                      "blocked"
+                    ],
+                    "description": "Held rows only."
+                  }
+                }
               }
             }
           }
@@ -194,23 +195,65 @@
             ],
             "properties": {
               "from": {
-                "type": "string",
-                "pattern": "^T\\d+$"
+                "type": "string"
               },
               "to": {
-                "type": "string",
-                "pattern": "^T\\d+$"
+                "type": "string"
               },
               "type": {
-                "const": "needs",
-                "description": "`from` cannot start until `to` is done."
+                "enum": [
+                  "depends-on",
+                  "blocked-by",
+                  "touches-file",
+                  "conflicts-with",
+                  "activates-tag",
+                  "supersedes",
+                  "belongs-to",
+                  "handoff-to"
+                ],
+                "description": "`depends-on`: `from` cannot start until `to` is done."
               },
               "source": {
                 "enum": [
                   "declared",
                   "inferred"
-                ],
-                "description": "`declared` is a `[needs:]` marker; `inferred` is phase order."
+                ]
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "level",
+              "code",
+              "message"
+            ],
+            "properties": {
+              "level": {
+                "enum": [
+                  "error",
+                  "warn",
+                  "info"
+                ]
+              },
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -220,11 +263,10 @@
           "items": {
             "type": "array",
             "items": {
-              "type": "string",
-              "pattern": "^T\\d+$"
+              "type": "string"
             }
           },
-          "description": "Pending tasks in executable order; empty on a cycle."
+          "description": "Optional. Pending task ids in executable order; empty on a cycle."
         }
       }
     },
@@ -234,7 +276,8 @@
       "required": [
         "schema",
         "form",
-        "feature",
+        "scope",
+        "built_from",
         "critical_path",
         "summary",
         "max_nodes",
@@ -244,17 +287,22 @@
         "schema": {
           "const": "dk.graph.v1"
         },
-        "feature": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+        "scope": {
+          "type": "string"
+        },
+        "built_from": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Input path -> digest; staleness is computed against these."
         },
         "critical_path": {
           "type": "array",
           "items": {
-            "type": "string",
-            "pattern": "^T\\d+$"
+            "type": "string"
           },
-          "description": "The longest `needs` chain, in work order (prerequisite first)."
+          "description": "The longest `depends-on` chain, dependent first and its deepest prerequisite last."
         },
         "summary": {
           "type": "object",

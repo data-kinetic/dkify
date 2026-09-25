@@ -9,8 +9,8 @@ These shapes leave this repository and are consumed elsewhere:
 | `dk.mesh.v1.json` | the five mesh record types | `dkify mesh …` | the local, git and HTTP backends; carbon's mesh routes |
 | `dk.findings.v1.json` | one analyser's findings document; its items are also dk-analyze's `payload.findings` | dk-analyze, external analysers (Jev/TypeSafe) at `.dk/specs/<feature>/findings/<tool>.json` | `dkify auto`'s `loop_until: no_high` (`src/dkify/pipeline/findings.py`); findings block, never approve |
 | `dk.run.sync.v2.json` | the run-sync envelope; optional `feature` section (#400) embeds the two below | `dkify.operational_sync` for an enrolled checkout | Carbon `runs/sync`; DK-OS `POST /v1/run-sync` (T078) |
-| `dk.graph.v1.json` | one feature's task graph: nodes, `needs` edges, waves, critical path, counts | `dkify.feature_sync.feature_graph` | DK-OS's Feature upsert |
-| `dk.stage-status.v1.json` | one feature's `stage-status.md`: stages, gates, pointer | `dkify.feature_sync.stage_status_document` | DK-OS's Feature upsert |
+| `dk.graph.v1.json` | `.dk/graph/graph.json` (`Graph.to_dict`); on the wire, one feature's build plus optional `form`/`waves`/`critical_path`/`summary`, or the `form: summary` alternative | `dkify graph build`; `dkify.feature_sync.feature_graph` | dkify's planners; DK-OS's Feature upsert |
+| `dk.stage-status.v1.json` | one feature's `stage-status.md`: stages, gates, pointer (`StageStatus.to_dict`) | `dkify.pipeline.stage.read_stage_status` | DK-OS's Feature upsert |
 | `dk.routing.v1.json` | `.dk/routing.yaml`, the routing policy (also the document DK-OS serves an enrolled checkout) | the project, or DK-OS for an enrolled org (FR-055) | `dkify.routing.project_decision`; DK-OS's contract drift gate |
 
 ## These are generated, not authored
@@ -75,13 +75,18 @@ v2 envelope without it validates exactly as before. What a receiver needs to kno
   file's raw bytes (null when absent). `graph` is `dk.graph.v1` rebuilt from tasks.md
   (null before tasks.md exists); `stage_status` is `dk.stage-status.v1` (null without
   stage-status.md). Both are embedded in the v2 file, so one pin validates the envelope.
-- **Large graphs are summarised.** Above 500 task nodes or 5000 `needs` edges, the graph
-  is sent as `form: summary` — counts and critical path, no node/edge/wave lists —
-  carrying the `max_nodes`/`max_edges` that were exceeded. `form` is required on both.
+- **Large graphs are summarised.** Above 500 nodes or 5000 edges, the graph is sent as
+  `form: summary` — counts and critical path, no node/edge/wave lists — carrying the
+  `max_nodes`/`max_edges` that were exceeded.
 
-`dk.graph.v1` here is the per-feature projection. `.dk/graph/graph.json` stamps the
-same id but is dkify's internal, project-wide cache and does **not** validate against
-it (it has no `form`); do not read it as this contract.
+`dk.graph.v1` is one shape: the document `dkify graph build` writes to
+`.dk/graph/graph.json`. The wire's `feature.graph` is that document for one feature
+(`dkify graph build --feature <slug>`) with four OPTIONAL computed fields the file leaves
+out — `form: "full"`, `waves`, `critical_path` (dependent first) and `summary` — because
+they depend on live checkbox state and the file is compared byte-for-byte by
+`dkify graph build --check`. Node `attrs` is open (it varies by node type); the keys a
+task node carries are typed. Likewise `stage_status` is exactly what
+`read_stage_status(...).to_dict(slug)` returns.
 
 ## Versioning
 

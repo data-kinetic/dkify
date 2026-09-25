@@ -14,9 +14,18 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 STAGE_STATUS = "stage-status.md"
+SCHEMA = "dk.stage-status.v1"
+#: The wire vocabulary of `dk.stage-status.v1`; `dkify.feature_sync` builds the schema
+#: from these, so the document and the schema cannot disagree.
+STAGE_STATES = {"✅": "closed", "⏳": "open", "⏸": "deferred", "⛔": "blocked"}
+PIPELINE_STATES = ("init", "in-progress", "closing", "done")
+EXIT_GATE_TYPES = ("runtime-green", "code-only-safe")
+GATE_TYPES = ("prerequisite", *EXIT_GATE_TYPES, "unspecified")
+GATE_STATES = ("met", "pending", "unknown")
 
 _POINTER = re.compile(r"^\*\*Current stage pointer\*\*:\s*Stage\s*(?P<n>\d+)", re.M)
 _STATE = re.compile(r"^\*\*Pipeline state\*\*:\s*(?P<state>\S+)", re.M)
@@ -94,6 +103,49 @@ class StageStatus:
         # row set would let the range put it straight back — which is precisely the
         # "skip any task listed as deferred" instruction, honoured rather than asked for.
         return sorted(ids - set(stage.deferred()))
+
+
+    def to_dict(self, feature: str) -> dict:
+        """`dk.stage-status.v1`. Gate states are derived: a closed stage met both gates;
+        a stage at or before the pointer met its entry gate; without a pointer an open
+        stage's entry gate is `unknown`."""
+        pointer = self.current_stage
+        stages = []
+        for s in self.stages:
+            entered = s.closed or (pointer is not None and s.number <= pointer)
+            entry = "met" if entered else ("pending" if pointer is not None else "unknown")
+            exit_type = s.exit_gate_type.strip().strip("`")
+            stages.append({
+                "id": s.number, "title": s.title, "state": STAGE_STATES.get(s.mark, "unknown"),
+                "task_ids": self.tasks_for(s.number), "deferred_task_ids": s.deferred(),
+                "entry_gates": ([{"type": "prerequisite", "condition": s.entry_gate,
+                                  "state": entry}] if s.entry_gate else []),
+                "exit_gates": ([{"type": exit_type if exit_type in EXIT_GATE_TYPES else "unspecified",
+                                 "condition": s.exit_gate, "state": "met" if s.closed else "pending"}]
+                               if s.exit_gate or exit_type else []),
+            })
+        return {
+            "schema": SCHEMA, "feature": feature,
+            "pipeline_state": self.pipeline_state if self.pipeline_state in PIPELINE_STATES else "unknown",
+            "pointer": pointer, "next_action": self.next_action,
+            "updated_at": _updated_at(self.updated), "stages": stages,
+        }
+
+
+def _updated_at(text: str) -> str | None:
+    """RFC 3339 UTC, from a `Last updated` timestamp (zoneless read as UTC) or an `as of`
+    date (00:00Z). None when there is neither, rather than a time nobody wrote."""
+    if not text:
+        return None
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return f"{text}T00:00:00Z"
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def read_stage_status(feature_dir: Path) -> StageStatus:

@@ -103,26 +103,63 @@ def test_the_schema_is_exported_and_committed(name):
     jsonschema.Draft202012Validator.check_schema(built)
 
 
-# ---------- dk.graph.v1 ----------
+# ---------- dk.graph.v1 is the document .dk/graph/graph.json holds ----------
 
-def test_a_real_feature_graph_validates_and_says_what_tasks_md_says(tmp_path):
+def _graph_json(root: Path, *args: str) -> dict:
+    """What an existing `dkify graph build` writes, run as a user would run it."""
+    from typer.testing import CliRunner
+
+    from dkify.cli import app
+
+    import os
+    cwd = os.getcwd()
+    os.chdir(root)
+    try:
+        result = CliRunner().invoke(app, ["graph", "build", *args])
+    finally:
+        os.chdir(cwd)
+    assert result.exit_code == 0, result.output
+    return json.loads((root / ".dk/graph/graph.json").read_text())
+
+
+@pytest.mark.parametrize("args", [(), ("--feature", SLUG)])
+def test_the_graph_file_dkify_writes_validates(tmp_path, args):
     _feature(tmp_path)
-    graph = fs.feature_graph(tmp_path, SLUG, stages={"T003": 2})
+    written = _graph_json(tmp_path, *args)
+    assert written["schema"] == "dk.graph.v1"
+    assert not list(_validator("dk.graph.v1").iter_errors(written))
+
+
+def test_this_repositorys_committed_graph_validates():
+    committed = Path(__file__).resolve().parents[1] / ".dk/graph/graph.json"
+    if not committed.is_file():
+        pytest.skip("no committed graph")
+    assert not list(_validator("dk.graph.v1").iter_errors(json.loads(committed.read_text())))
+
+
+def test_the_sync_graph_is_that_file_plus_the_derived_fields(tmp_path):
+    _feature(tmp_path)
+    written = _graph_json(tmp_path, "--feature", SLUG)
+    graph = fs.feature_graph(tmp_path, SLUG)
+    derived = ("form", "waves", "critical_path", "summary")
+    assert {k: v for k, v in graph.items() if k not in derived} == written
     assert not list(_validator("dk.graph.v1").iter_errors(graph))
-    assert graph["form"] == "full" and graph["feature"] == SLUG
-    nodes = {n["id"]: n for n in graph["nodes"]}
-    assert nodes["T001"]["lane"] == "small" and nodes["T001"]["status"] == "done"
-    assert nodes["T002"]["kind"] == "docs" and nodes["T002"]["parallel"] is True
-    assert nodes["T003"]["files"] == ["src/demo/model.py"] and nodes["T003"]["stage"] == 2
-    assert nodes["T004"]["intent"] == "verify" and nodes["T004"]["files"] == []
-    assert nodes["T005"]["status"] == "deferred"
-    assert {"from": "T003", "to": "T001", "type": "needs", "source": "declared"} in graph["edges"]
-    assert graph["critical_path"] == ["T001", "T003", "T004"]
+    assert graph["form"] == "full"
     # Phase 2 waits for ALL of phase 1 (inferred), so the pending T002 goes first; the
     # held T005 is never scheduled.
-    assert graph["waves"] == [["T002"], ["T003"], ["T004"]]
-    assert {"from": "T003", "to": "T002", "type": "needs", "source": "inferred"} in graph["edges"]
+    t = lambda n: f"task:{SLUG}/{n}"  # noqa: E731
+    assert graph["waves"] == [[t("T002")], [t("T003")], [t("T004")]]
+    assert graph["critical_path"] == [t("T004"), t("T003"), t("T001")]
     assert graph["summary"]["tasks"] == 5 and graph["summary"]["deferred"] == 1
+    assert graph["summary"]["done"] == 1 and graph["summary"]["files"] == 4
+
+
+def test_existing_readers_ignore_the_derived_fields(tmp_path):
+    from dkify.graph import Graph
+
+    _feature(tmp_path)
+    graph = fs.feature_graph(tmp_path, SLUG)
+    assert Graph.from_dict(graph).to_dict() == build_graph(tmp_path, feature=SLUG).to_dict()
 
 
 def test_a_large_graph_goes_as_the_summary_form(tmp_path):
@@ -133,17 +170,21 @@ def test_a_large_graph_goes_as_the_summary_form(tmp_path):
     assert not list(_validator("dk.graph.v1").iter_errors(graph))
 
 
-def test_the_internal_graph_cache_is_not_the_exported_shape(tmp_path):
-    """`.dk/graph/graph.json` also stamps dk.graph.v1; `form` is what tells them apart."""
-    _feature(tmp_path)
-    assert list(_validator("dk.graph.v1").iter_errors(build_graph(tmp_path).to_dict()))
+def test_a_malformed_graph_is_refused():
+    base = {"schema": "dk.graph.v1", "scope": "project", "built_from": {}, "nodes": [],
+            "edges": [], "diagnostics": []}
+    assert not list(_validator("dk.graph.v1").iter_errors(base))
+    for bad in ({**base, "form": "partial"}, {**base, "extra": 1},
+                {**base, "edges": [{"from": "a", "to": "b", "type": "needs", "source": "declared"}]},
+                {k: v for k, v in base.items() if k != "nodes"}):
+        assert list(_validator("dk.graph.v1").iter_errors(bad))
 
 
-# ---------- dk.stage-status.v1 ----------
+# ---------- dk.stage-status.v1 is what the reader returns ----------
 
 def test_a_real_stage_status_validates_with_derived_gates(tmp_path):
     d = _feature(tmp_path)
-    doc = fs.stage_status_document(SLUG, read_stage_status(d))
+    doc = read_stage_status(d).to_dict(SLUG)
     assert not list(_validator("dk.stage-status.v1").iter_errors(doc))
     assert doc["pointer"] == 2 and doc["pipeline_state"] == "in-progress"
     assert doc["updated_at"] == "2026-09-20T10:15:00Z"
@@ -159,10 +200,20 @@ def test_a_real_stage_status_validates_with_derived_gates(tmp_path):
     assert doc["next_action"].startswith("Run `/dk-stage exec`")
 
 
+TEMPLATES = Path(__file__).resolve().parents[1] / "templates/scaffold"
+
+
+@pytest.mark.parametrize("name", ["example-stage-status.md", "stage-status-template.md"])
+def test_the_shipped_stage_status_files_read_into_valid_documents(tmp_path, name):
+    (tmp_path / "stage-status.md").write_text((TEMPLATES / name).read_text())
+    doc = read_stage_status(tmp_path).to_dict(SLUG)
+    assert not list(_validator("dk.stage-status.v1").iter_errors(doc))
+
+
 def test_an_undated_stage_status_falls_back_to_its_title_date(tmp_path):
     d = _feature(tmp_path)
     (d / "stage-status.md").write_text(STAGES.replace("**Last updated by**", "**Updated**"))
-    assert fs.stage_status_document(SLUG, read_stage_status(d))["updated_at"] == "2026-09-01T00:00:00Z"
+    assert read_stage_status(d).to_dict(SLUG)["updated_at"] == "2026-09-01T00:00:00Z"
 
 
 # ---------- the sync contract: dk.run.sync.v2, additive ----------

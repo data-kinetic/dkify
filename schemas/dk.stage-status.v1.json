@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.datakinetic.com/dkify/dk.stage-status.v1.json",
   "title": "dkify stage status (stage-status.md)",
-  "description": "The /dk-stage checkpoint for one feature, parsed by dkify.pipeline.stage.read_stage_status.",
+  "description": "The /dk-stage checkpoint for one feature: dkify.pipeline.stage.read_stage_status(...).to_dict(feature).",
   "type": "object",
   "additionalProperties": false,
   "required": [
