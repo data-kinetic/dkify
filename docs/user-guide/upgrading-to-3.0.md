@@ -343,6 +343,17 @@ docs tasks never reviewed) to 15 `uncertain` / 25 `pass`, at the same cost per c
 | A docs task's `.dk/specs/**` deliverable | filtered out, never reviewed | reviewed when the task row names it |
 | `pnpm-lock.yaml`, `yarn.lock`, `go.sum` | `pnpm-lock.yaml` was reviewed | dropped as noise |
 
+**Jev also helps `/dk-analyze`, and it still works without it.** `dkify upgrade` adds
+`.dk/scripts/typesafe/jev_run.py`, a stdlib launcher for an advisory command:
+
+- `/dk-analyze` runs `jev_run.py coverage --feature <f>` first. It saves
+  `.dk/specs/<f>/coverage.jev.json`, and the agent reads only the FRs marked `weak` or
+  `gap` instead of checking every FR. That costs about $0.008 for 150 rows and 65 FRs.
+
+With `jev.mode: off`, no key, no `uv` or a timeout, the command prints one `jev: …` note
+and the manual FR sweep runs. The details and measured
+accuracy are in `.dk/scripts/typesafe/README.md`.
+
 Rows in `gate.jsonl` gain `notes`, `files` (`{"F1": path, …}`, to read the `scope_Fn` and
 `stub_Fn` answers), `listed`, `unlisted`, `questions` and `skipped_questions`; `decision`,
 `reasons` and `answers` stay. Anything that read `answers.only_task` or

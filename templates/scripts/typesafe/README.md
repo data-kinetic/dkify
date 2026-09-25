@@ -1,4 +1,4 @@
-# dk_jev — TypeSafe Jev semantic gate
+# dk_jev — TypeSafe Jev: the semantic gate, and requirement coverage
 
 Shipped by dkify (`templates/scripts/typesafe/`); `dkify upgrade` refreshes this
 directory, so local edits here are reported as drift.
@@ -70,6 +70,74 @@ listed in the row's `skipped_questions` and named in `notes`.
   `skipped_too_large`, not as an outage, and prints `jev: skipped_too_large — …`;
   `on_error` still decides the exit code (open 0, block 1).
 - **Cost:** about $0.00003 per task (Jev 1.13, $0.042 per Mtok input).
+
+
+## Planning command: `coverage`
+
+An advisory command asks Jev about a feature's `tasks.md` before any code exists. It
+runs through `jev_run.py`, a stdlib launcher like `jev_gate.py` (`uv` resolves the SDK;
+the caller needs only `python3`):
+
+```
+python3 .dk/scripts/typesafe/jev_run.py coverage --feature <f> [--json] [--with-sc]
+```
+
+It never fails its caller. `jev.mode: off`, a missing key (the note says how to set
+one), no `uv`, a timeout (`DK_JEV_TIMEOUT_S`, default 150s) or a Jev error each print ONE
+`jev: …` note (with `--json`: `{"skipped": <reason>, "note": …}`) and exit 0. The caller
+then does what it did before Jev. Each run ends with a spend line: calls, input tokens, $.
+
+**Budget.** The state and every question are estimated at 3.0 chars per token (3.2 was
+measured on these rows). A call is packed to at most 32k tokens of state plus its longest
+question, and 60k in total. Questions that do not fit go to another call. A single
+question that cannot fit is refused before any call. `--max-usd` (default 0.05) stops
+the run before an estimated call would pass it.
+
+### `coverage`: the /dk-analyze pre-pass
+
+The state holds every task row, keyed by id. `[kind:]`, `[model:]`, `[needs:]`, `[P]` and
+`[US]` markers are removed, and so are all FR/SC refs, so Jev cannot read the answer off
+the row. It also holds the FR definitions from spec.md; `--with-sc` adds the SCs.
+
+1. For each FR, a Choice over the row ids: "Which task row in `rows` does the work that
+   requirement `requirements.FR-x` asks for?" FRs are batched to the budget.
+2. For each FR's top 3 rows, a literal pair Noul: "Does task row `rows.T` do the work
+   that requirement `requirements.FR-x` asks for?" The covered score is the highest of
+   the three, taken in code.
+
+| status | covered score (`COVERAGE_THRESHOLDS`) |
+|---|---|
+| `gap` | < 0.50 |
+| `weak` | 0.50 to 0.70 |
+| `covered` | ≥ 0.70 |
+
+The FR refs the rows cite themselves are compared with Jev's answer. The output lists
+FRs cited by no row. It also lists citations Jev does not match: a row that cites an FR
+but is not one of Jev's candidates for it with a score of at least 0.50. This is often a
+row that serves several FRs, so it is context, not a finding. The output is a markdown
+table on stdout (JSON with `--json`), saved to `.dk/specs/<f>/coverage.jev.json`
+(`--out` changes where). /dk-analyze uses it as the evidence for its coverage section
+and verifies only the `weak` and `gap` FRs by reading.
+
+### Evidence (DK-OS-v3 002: 154 rows, 65 FRs)
+
+The design was measured offline before shipping. The question wording above is the
+wording that scored best.
+
+- **Coverage.** A citing row was Jev's top-1 row for 92% of FRs and in its top 3 for
+  98% (random top-1: 1.4%). In a hold-out, the one row citing each of 10 FRs was removed,
+  so those FRs were truly uncovered. Scored by the max pair Noul, the uncovered FRs
+  separated from the covered ones with AUROC 0.95. Below 0.5 it caught 6 of 10 gaps with
+  1 false alarm in 55; below 0.7 it caught 9 of 10 with 7 false alarms. A single
+  "does any row do FR-x?" Noul caught only 2 of 10, so it is not used.
+- **Shipped smoke run** (same feature, live): `coverage` made 4 calls, 196,690 tokens,
+  $0.0083, in about 4s. It marked 59 FRs covered, 5 weak and 1 gap, and every FR is
+  cited by some row. A citing row was top 1 for 59 of 65 FRs and in the top 3 for 64.
+
+**Cost.** Jev 1.13 charges $0.042 per Mtok of input, and output is free. `coverage`
+costs about $0.008 for 150 rows and 65 FRs (3 Choice calls + 1 Noul call).
+
+## Tests
 
 ```
 uv run --no-project --with pytest pytest -q .dk/scripts/typesafe
