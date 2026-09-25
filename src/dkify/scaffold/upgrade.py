@@ -464,6 +464,27 @@ def _ensure_plane_block(
     return True
 
 
+def _gates_nag_applies(path: Path, project_root: Path) -> bool:
+    """Whether "dkify ships an updated gates.yaml — compare with the template" is honest here.
+
+    The template is the PYTHON stack's file (#269). A TS, Go or unknown-stack project was
+    given its own stack's render at `init`, so pointing it at the Python template on every
+    upgrade is noise that sends it the wrong way. Such a file matches its stack's render, or
+    was edited on purpose; either way there is nothing to compare. The stack hint
+    (`stack.preset_hint`) is what speaks to a real mismatch.
+    """
+    from dkify.scaffold.stack import detect_stack, render_gates_yaml
+
+    stack = detect_stack(project_root)
+    if stack.name != "python":
+        return False
+    try:
+        template = (_find_templates_dir() / "scaffold" / "gates.yaml").read_text()
+        return path.read_text() != render_gates_yaml(template, stack)
+    except OSError:
+        return False
+
+
 def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
     """Where to point someone at dkify's newer version of a kept seed, or `None` to say
     nothing rather than point somewhere wrong.
@@ -789,6 +810,24 @@ def run_upgrade(
             n += 1
         backup_dir = project_root / ".dk" / ".upgrade-backup" / f"{n:03d}"
 
+    # #299: CLAUDE.md's dkify block becomes the `@AGENTS.md` pointer. Replacing what is
+    # between the markers is the marker contract — but when the file no longer matches what
+    # dkify recorded, somebody edited it, and they should hear that the block they edited
+    # is being replaced. Everything outside the markers is kept either way.
+    from dkify.scaffold.context import CLAUDE_MD_REL, claude_md_status
+
+    if claude_md_status(project_root, agents) == "stale":
+        entry = manifest_obj.entries.get(CLAUDE_MD_REL)
+        on_disk = mf.sha256_file(project_root / CLAUDE_MD_REL)
+        if entry is not None and entry.sha256 is not None and entry.sha256 != on_disk:
+            verb = "would replace" if dry else "replacing"
+            console.print(
+                f"[yellow]CLAUDE.md: {verb} a hand-edited dkify block with the `@AGENTS.md` "
+                "pointer.[/yellow] Text inside the dk:generated markers is dkify's; move "
+                "anything you need outside them (your notes there are kept).",
+                highlight=False, soft_wrap=True,
+            )
+
     report = apply(
         [*core_plan, *pack_plan],
         manifest_obj,
@@ -819,6 +858,8 @@ def run_upgrade(
             continue
         seed_path = project_root / o.artifact.rel
         if not seed_path.exists():
+            continue
+        if o.artifact.rel == ".dk/gates.yaml" and not _gates_nag_applies(seed_path, project_root):
             continue
         if o.artifact.render() != seed_path.read_bytes():
             # "edited" would be a lie here: this also fires for a seed nobody ever touched
@@ -857,23 +898,6 @@ def run_upgrade(
         retired=RETIRED_SEEDED,
         mode=Mode.CHECK if dry else Mode.UPGRADE,
     )
-
-    # #299: CLAUDE.md is no longer rendered. One holding nothing but a dkify block is a
-    # duplicate of AGENTS.md that Claude Code would read INSTEAD of it, so it is retired;
-    # one with the project's own notes was bridged through the plan above. A CLAUDE.md the
-    # project deleted is never recreated, and its manifest row goes: absence is the decline.
-    from dkify.scaffold.context import CLAUDE_MD_REL, reconcile_claude_md
-
-    retired: list[str] = []
-    if reconcile_claude_md(project_root, agents, dry=dry, bridge=False) == "removed":
-        retired.append(CLAUDE_MD_REL)
-    if (
-        not dry
-        and CLAUDE_MD_REL in manifest_obj.entries
-        and not (project_root / CLAUDE_MD_REL).exists()
-        and not any(a.rel == CLAUDE_MD_REL for a in core_plan)
-    ):
-        del manifest_obj.entries[CLAUDE_MD_REL]
 
     # 3a. Distributor configs (only if --distributor=on was passed OR distributor
     # was already on in config). Skipped silently otherwise.
@@ -1138,7 +1162,7 @@ def run_upgrade(
             added.append(".dk/manifest.json")
 
     if adopt and not check_only:
-        _adopt_summary(report, added + retired, extras_updated, blocked, verbose=verbose)
+        _adopt_summary(report, added, extras_updated, blocked, verbose=verbose)
         return
 
     updated = report.of(Status.UPDATE)
@@ -1172,11 +1196,6 @@ def run_upgrade(
         for rewrite in migrated:
             console.print(f"      [dim]{rewrite.describe()}[/dim]")
 
-    for rel in retired:
-        verb = "would remove" if check_only else "removed"
-        console.print(f"  [yellow]{verb}[/yellow]: {rel}  [dim](only dkify's block; AGENTS.md "
-                      "is the context file, and Claude Code reads it when there is no "
-                      "CLAUDE.md)[/dim]", highlight=False)
     removed = [o for o in dropped if o.action == "removed"]
     kept = [o for o in dropped if o.action == "kept"]
     if removed:
@@ -1359,13 +1378,13 @@ def run_upgrade(
         # land here without going through `report.has_drift` (#285). `extras_updated`
         # is the same for scaffold_extras whose recorded hash moved.
         if (report.has_drift or blocked or config_changed or stale_paths or added
-                or extras_updated or retired):
+                or extras_updated):
             console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)
         console.print("\n[green]Up to date.[/green]")
         return
 
-    if added or updated or retired:
+    if added or updated:
         console.print("\n[green]Upgrade complete.[/green]")
     else:
         console.print("\n[green]Already up to date.[/green]")

@@ -92,7 +92,7 @@ def test_init_claude_creates_skills(tmp_path, monkeypatch):
         assert "description:" in content
 
     assert (tmp_path / "AGENTS.md").is_file()
-    assert not (tmp_path / "CLAUDE.md").exists(), "#299: AGENTS.md is claude's context file"
+    assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text(), "#299: CLAUDE.md is the pointer"
 
 
 def test_init_gemini_creates_toml(tmp_path, monkeypatch):
@@ -149,7 +149,7 @@ def test_init_multi_agent(tmp_path, monkeypatch):
     assert (tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md").is_file()
     assert (tmp_path / ".gemini" / "commands" / "dk-specify.toml").is_file()
     assert (tmp_path / "AGENTS.md").is_file()
-    assert not (tmp_path / "CLAUDE.md").exists()
+    assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text()
     assert (tmp_path / "GEMINI.md").is_file()
 
 
@@ -332,7 +332,7 @@ def test_init_all_agents_reference_principles(tmp_path, monkeypatch):
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude,codex,gemini,qwen", "--no-git"])
 
-    assert not (tmp_path / "CLAUDE.md").exists()
+    assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text()
     for context_file in ["AGENTS.md", "GEMINI.md", "QWEN.md"]:
         path = tmp_path / context_file
         assert path.is_file(), f"Missing context file: {context_file}"

@@ -497,7 +497,9 @@ def build_core_plan(
         # Before this it was written once at `init` and never again, so every project's context
         # file described whatever dk looked like on the day it was created.
         context_rel = str(integration.context_file_path(project_root).relative_to(project_root))
-        if context_rel != "AGENTS.md":
+        # A context file that is a symlink (`CLAUDE.md -> AGENTS.md`, say) is never written
+        # through: the merge would land in its target and replace that file's block.
+        if context_rel != "AGENTS.md" and not (project_root / context_rel).is_symlink():
             plan.append(
                 Artifact(
                     rel=context_rel,
@@ -509,26 +511,29 @@ def build_core_plan(
                 )
             )
 
-        # #299: no CLAUDE.md is rendered. One that holds the project's own notes shadows
-        # AGENTS.md for Claude Code, so its dkify block becomes a one-line `@AGENTS.md`
-        # import — planned, so the manifest records it. A CLAUDE.md with nothing but a dkify
-        # block is retired by `upgrade` (`context.reconcile_claude_md`); an absent one is
-        # never recreated.
+        # #299: CLAUDE.md is a thin, dkify-managed POINTER — `@AGENTS.md` between the markers
+        # and nothing else of dkify's. AGENTS.md is the one complete file; the pointer is for
+        # the Claude Code that does not read AGENTS.md (Bedrock/Vertex/Foundry, < 2.1.277, a
+        # CLAUDE.md-only `/config`). The project's notes outside the markers are kept, a full
+        # 2.x block becomes the pointer, and a deleted one comes back as the pointer only.
+        # Skipped for a symlinked CLAUDE.md and when `claude.context_file: CLAUDE.md` renders
+        # the full block there instead (above).
         if agent_name == "claude":
             from dkify.scaffold.context import (
                 CLAUDE_MD_REL,
-                bridge_claude_md,
-                claude_md_status,
+                claude_md_is_link,
+                claude_md_wanted,
+                pointer_merge,
             )
 
-            if claude_md_status(project_root, agents) in ("bridge", "bridged"):
+            if not claude_md_wanted(project_root) and not claude_md_is_link(project_root):
                 plan.append(
                     Artifact(
                         rel=CLAUDE_MD_REL,
                         kind="merge",
                         render=lambda: b"",
-                        merge=bridge_claude_md,
-                        source="dkify.scaffold.context:CLAUDE_BRIDGE_BLOCK",
+                        merge=pointer_merge,
+                        source="dkify.scaffold.context:CLAUDE_POINTER_BLOCK",
                         agent="claude",
                     )
                 )

@@ -204,3 +204,56 @@ def test_a_dkify_makefile_keeps_plain_make(tmp_path, monkeypatch):
     ci = (tmp_path / ".github" / "workflows" / "ci.yml").read_text()
     assert "run: make test" in ci
     assert "dk.mk" not in ci
+
+
+# ---------- fix round 1 ----------
+
+import pytest as _pytest  # noqa: E402
+
+
+@_pytest.mark.parametrize(
+    "extra,expected",
+    [
+        ({}, "yarn install --frozen-lockfile"),
+        ({".yarnrc.yml": "nodeLinker: node-modules\n"}, "yarn install --immutable"),
+        ({"__packageManager__": "yarn@4.1.0"}, "yarn install --immutable"),
+    ],
+    ids=["classic", "berry-yarnrc", "berry-packageManager"],
+)
+def test_yarn_ci_installs_are_frozen(tmp_path, monkeypatch, extra, expected):
+    """Bugbot: a plain `yarn install` re-resolves in CI instead of failing on a stale lock."""
+    pkg = {"name": "web", "scripts": {"lint": "eslint ."}}
+    if "__packageManager__" in extra:
+        pkg["packageManager"] = extra.pop("__packageManager__")
+    (tmp_path / "package.json").write_text(json.dumps(pkg))
+    (tmp_path / "yarn.lock").write_text("")
+    for name, text in extra.items():
+        (tmp_path / name).write_text(text)
+    _init(tmp_path, monkeypatch)
+    runs = [s.get("run", "") for s in _ci(tmp_path)["jobs"]["project"]["steps"]]
+    assert expected in runs, runs
+
+
+@_pytest.mark.parametrize("stack", ["pnpm", "go", "unknown"])
+def test_no_python_template_nag_for_other_stacks(tmp_path, monkeypatch, stack):
+    """Important 2: every upgrade told a TS/Go/unknown project to compare its gates.yaml with
+    the PYTHON template."""
+    if stack == "pnpm":
+        _pnpm_repo(tmp_path)
+    elif stack == "go":
+        (tmp_path / "go.mod").write_text("module x\n")
+    _init(tmp_path, monkeypatch)
+    for _ in range(2):
+        result = runner.invoke(app, ["upgrade"])
+        assert result.exit_code == 0, result.output
+        assert "kept your .dk/gates.yaml" not in result.output, result.output
+
+
+@_pytest.mark.parametrize(
+    "files", [{"package.json": "{}", "bun.lockb": ""}, {"go.work": "go 1.22\n"}],
+    ids=["bun", "go.work"],
+)
+def test_bun_and_a_bare_go_work_are_unknown(tmp_path, files):
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    assert detect_stack(tmp_path).name == "unknown"

@@ -8,7 +8,7 @@ set -euo pipefail
 # that never raises, so these are its only signal):
 #   0  the venv is built (and usable — see below for what "built" does and does not include).
 #   1  no usable Python, an existing venv below the 3.11 floor, `python -m venv` itself failed,
-#      or the gate tools (ruff, mypy, pytest) could not install. Stderr names
+#      the gate tools (ruff, mypy, pytest) could not install, or DK_UV names no runnable uv. Stderr names
 #      `bash .dk/scripts/bash/setup-runtime.sh` as the re-run command.
 #   3  the gate tools installed but the project itself (`pip install -e .`) did not. Stderr
 #      names `DK_SKIP_PROJECT_INSTALL` as the opt-out for a project not meant to be installed.
@@ -43,10 +43,9 @@ ok()   { printf "\033[32m✓\033[0m %s\n" "$*"; }
 # then every pack install failed with "requires a different Python: 3.9.6 not in '>=3.12'" —
 # a first-run failure on a stock Mac, halfway through, with the packs half-installed.
 #
-# Order: $PYTHON if the caller set one; then uv's 3.12 (`uv python find`, else `uv python
-# install`, exactly as install.sh resolves the interpreter dkify itself runs on); then the
-# newest 3.13/3.12/3.11 on PATH, then plain python3 as the last resort so a machine with only
-# `python3` still works if it is new enough. `PYTHON=/path/to/python bash setup-runtime.sh`
+# Order: $PYTHON if the caller set one; then a 3.12 uv already has (`uv python find`, as
+# install.sh resolves the interpreter dkify itself runs on); then the newest 3.13/3.12/3.11
+# on PATH, then plain python3; and only when none of those is usable, `uv python install`. `PYTHON=/path/to/python bash setup-runtime.sh`
 # overrides everything.
 #
 # UV BEFORE THE SYSTEM PYTHONS (#273). Ubuntu 22.04 ships python3 3.10 and nothing newer, so
@@ -62,6 +61,12 @@ UV_PY_VERSION=3.12
 # with no uv at all.
 if [[ -n "${DK_UV+set}" ]]; then
   UV_BIN="$DK_UV"
+  # A DK_UV that names nothing runnable is refused with a documented code, not left to die
+  # as 127 on the first uv call halfway through the build.
+  if [[ -n "$UV_BIN" ]] && ! command -v "$UV_BIN" >/dev/null 2>&1; then
+    err "DK_UV='$UV_BIN' is not a runnable uv. Point it at uv, or set DK_UV= for the pip path."
+    exit 1
+  fi
 else
   UV_BIN="$(command -v uv 2>/dev/null || true)"
 fi
@@ -71,31 +76,37 @@ _usable() {
   "$1" -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3, $PY_FLOOR_MINOR) else 1)" 2>/dev/null
 }
 
-_uv_python() {
+_uv_find() {
   [[ -n "$UV_BIN" ]] || return 1
-  local found
-  found="$("$UV_BIN" python find "$UV_PY_VERSION" 2>/dev/null)" || found=""
-  if [[ -z "$found" ]]; then
-    # To stderr: this function's stdout is the interpreter path its caller captures.
-    info "no Python $UV_PY_VERSION known to uv; installing one (uv python install $UV_PY_VERSION)…" >&2
-    "$UV_BIN" python install "$UV_PY_VERSION" >/dev/null 2>&1 || return 1
-    found="$("$UV_BIN" python find "$UV_PY_VERSION" 2>/dev/null)" || return 1
-  fi
-  [[ -n "$found" ]] && printf "%s\n" "$found"
+  "$UV_BIN" python find "$UV_PY_VERSION" 2>/dev/null
 }
 
+_uv_install() {
+  [[ -n "$UV_BIN" ]] || return 1
+  # To stderr: this function's stdout is the interpreter path its caller captures.
+  info "no usable Python 3.$PY_FLOOR_MINOR+ on this machine; installing one (uv python install $UV_PY_VERSION)…" >&2
+  "$UV_BIN" python install "$UV_PY_VERSION" >/dev/null 2>&1 || return 1
+  _uv_find
+}
+
+# $PYTHON; then what uv already has; then the system's; and only when NONE of those is
+# usable does uv download one — a machine with a good python3.11+ on PATH is not made to.
 PYTHON_BIN=""
 if [[ -n "${PYTHON:-}" ]] && _usable "$PYTHON"; then
   PYTHON_BIN="$PYTHON"
 fi
 if [[ -z "$PYTHON_BIN" ]]; then
-  uv_python="$(_uv_python || true)"
+  uv_python="$(_uv_find || true)"
   if [[ -n "$uv_python" ]] && _usable "$uv_python"; then PYTHON_BIN="$uv_python"; fi
 fi
 if [[ -z "$PYTHON_BIN" ]]; then
   for candidate in python3.13 python3.12 python3.11 python3; do
     if _usable "$candidate"; then PYTHON_BIN="$candidate"; break; fi
   done
+fi
+if [[ -z "$PYTHON_BIN" ]]; then
+  uv_python="$(_uv_install || true)"
+  if [[ -n "$uv_python" ]] && _usable "$uv_python"; then PYTHON_BIN="$uv_python"; fi
 fi
 
 if [[ -z "$PYTHON_BIN" ]]; then

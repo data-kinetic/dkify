@@ -14,6 +14,9 @@ itself writes count:
     anything else                                → unknown
 
 Checked in that order, so a Python service with a frontend beside it gets the Python gates.
+Deliberately NOT evidence, so they fall to "unknown": a bun lockfile (`bun.lockb`/`bun.lock`)
+with no pnpm/npm/yarn one, a `package.json` with no lockfile, and a root `go.work` with no
+`go.mod` beside it. Their gates are one `dkify config set gates.preset ts|go` away.
 An UNKNOWN stack ships no active language gate at all — every stub commented, and a note
 saying why — because a gate that cannot run is worse than no gate: it looks like one.
 
@@ -55,10 +58,21 @@ class Stack:
     scripts: dict[str, str] = field(default_factory=dict)
     #: JS/TS only: a tsconfig.json at the root.
     typescript: bool = False
+    #: yarn only: Yarn 2+ ("berry": `.yarnrc.yml`, or `packageManager: yarn@2+`), whose
+    #: frozen install is `--immutable` rather than classic's `--frozen-lockfile`.
+    yarn_berry: bool = False
 
     @property
     def label(self) -> str:
         return {"python": "Python", "ts": "TypeScript / Node", "go": "Go"}.get(self.name, "unknown")
+
+
+def _yarn_major(package_manager: str) -> int:
+    """`yarn@4.1.0` → 4; anything else → 0."""
+    if not package_manager.startswith("yarn@"):
+        return 0
+    head = package_manager[5:].split(".", 1)[0]
+    return int(head) if head.isdigit() else 0
 
 
 def detect_stack(project_root: Path) -> Stack:
@@ -70,19 +84,26 @@ def detect_stack(project_root: Path) -> Stack:
         for lockfile, manager in _LOCKFILES:
             if (root / lockfile).is_file():
                 scripts: dict[str, str] = {}
+                declared = ""
                 try:
                     data = json.loads((root / "package.json").read_text())
                     raw = data.get("scripts") if isinstance(data, dict) else None
                     if isinstance(raw, dict):
                         scripts = {str(k): str(v) for k, v in raw.items()}
+                    if isinstance(data, dict):
+                        declared = str(data.get("packageManager") or "")
                 except (OSError, ValueError):
                     pass
+                berry = manager == "yarn" and (
+                    (root / ".yarnrc.yml").is_file() or _yarn_major(declared) >= 2
+                )
                 return Stack(
                     "ts",
                     f"package.json + {lockfile}",
                     package_manager=manager,
                     scripts=scripts,
                     typescript=(root / "tsconfig.json").is_file(),
+                    yarn_berry=berry,
                 )
     if (root / "go.mod").is_file():
         return Stack("go", "go.mod")
@@ -316,8 +337,9 @@ def _project_job(stack: Stack) -> str:
                 "        env:",
                 "          COREPACK_ENABLE_DOWNLOAD_PROMPT: \"0\"",
             ]
-        install = {"pnpm": "pnpm install --frozen-lockfile", "npm": "npm ci",
-                   "yarn": "yarn install"}[pm]
+        # Frozen everywhere: CI installs what the lockfile says or fails, never re-resolves.
+        yarn = "yarn install --immutable" if stack.yarn_berry else "yarn install --frozen-lockfile"
+        install = {"pnpm": "pnpm install --frozen-lockfile", "npm": "npm ci", "yarn": yarn}[pm]
         lines += ["      - name: Install dependencies", f"        run: {install}"]
     elif stack.name == "go":
         lines += [

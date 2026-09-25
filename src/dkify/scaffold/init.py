@@ -1327,13 +1327,12 @@ def init_command(
     ):
         files_created.append(CANONICAL_CONTEXT_REL)
 
-    # #299: a CLAUDE.md already in the repo holds the project's own notes (dkify renders
-    # none), and while it exists Claude Code reads it INSTEAD of AGENTS.md — so its dkify
-    # block is the one-line `@AGENTS.md` import. A `--force` re-init retires one that holds
-    # nothing but an old dkify block.
+    # #299: CLAUDE.md is the thin `@AGENTS.md` pointer (AGENTS.md is the one complete file).
+    # A CLAUDE.md already in the repo keeps its notes; a symlinked one is left alone.
     from dkify.scaffold.context import reconcile_claude_md
 
-    reconcile_claude_md(project_root, agents)
+    if reconcile_claude_md(project_root, agents):
+        files_created.append("CLAUDE.md")
 
     # Step 5e: Ensure the committed `.env.example` template exists (each pack's required vars were
     # appended above; this guarantees the header + a template even when no packs were selected).

@@ -1125,40 +1125,39 @@ def collect(project_root: Path) -> list[Finding]:
                 )
             )
 
-    # ---- DK028 a CLAUDE.md that shadows AGENTS.md (#299) ---------------------
+    # ---- DK028 CLAUDE.md is not the `@AGENTS.md` pointer (#299) --------------
     #
-    # dkify renders no CLAUDE.md: AGENTS.md is the one complete context file, and Claude
-    # Code reads it by itself — but only when the project has NO CLAUDE.md. A leftover one
-    # is what Claude reads instead: a full copy of an old block goes stale, and notes with no
-    # `@AGENTS.md` import hide the whole catalog. `upgrade` fixes both without touching a
-    # byte outside the markers; this is where a project that has not upgraded hears why.
+    # AGENTS.md is the one complete context file; CLAUDE.md is a dkify-managed pointer to it,
+    # for the Claude Code that reads only CLAUDE.md (Bedrock/Vertex/Foundry, < 2.1.277, a
+    # CLAUDE.md-only `/config`). A CLAUDE.md still carrying the full 2.x block is a stale
+    # duplicate Claude reads instead; notes with no dkify block never reach AGENTS.md; a
+    # missing one leaves those Claude Codes with no context. A symlinked CLAUDE.md is the
+    # project's choice and is not reported.
     from dkify.scaffold.context import claude_md_status
 
     claude_md = claude_md_status(project_root, agents)
-    if claude_md == "remove":
-        findings.append(
-            Finding(
-                "warn",
-                "DK028",
-                "CLAUDE.md is a leftover duplicate of AGENTS.md",
-                "It holds only dkify's generated block. While it exists Claude Code reads it "
-                "instead of AGENTS.md, and nothing refreshes it any more, so Claude sees a "
-                "stale copy of the project's context.",
-                "dkify upgrade   # removes it; nothing outside the markers exists to lose",
-            )
-        )
-    elif claude_md == "bridge":
-        findings.append(
-            Finding(
-                "warn",
-                "DK028",
-                "CLAUDE.md shadows AGENTS.md",
-                "It holds your own notes, so Claude Code reads it instead of AGENTS.md, and it "
-                "does not import AGENTS.md — Claude never sees the command catalog, the tags "
-                "or the attribution rule.",
-                "dkify upgrade   # makes its dkify block a one-line `@AGENTS.md` import",
-            )
-        )
+    if claude_md == "stale":
+        findings.append(Finding(
+            "warn", "DK028", "CLAUDE.md still carries the full old dkify block",
+            "It is a copy of AGENTS.md that nothing refreshes any more, and Claude Code reads "
+            "it instead of AGENTS.md.",
+            "dkify upgrade   # the block becomes the `@AGENTS.md` pointer; notes outside it stay",
+        ))
+    elif claude_md == "unlinked":
+        findings.append(Finding(
+            "warn", "DK028", "CLAUDE.md does not import AGENTS.md",
+            "It holds your notes only, so Claude Code never sees the command catalog, the tags "
+            "or the attribution rule in AGENTS.md.",
+            "dkify upgrade   # adds the `@AGENTS.md` pointer block; your notes stay",
+        ))
+    elif claude_md == "missing":
+        findings.append(Finding(
+            "info", "DK028", "CLAUDE.md is missing",
+            "A Claude Code that reads only CLAUDE.md (Bedrock/Vertex/Foundry, < 2.1.277) sees no "
+            "project context. `dkify upgrade` recreates the one-line pointer to AGENTS.md; "
+            "`claude.context_file: CLAUDE.md` renders the full block there instead.",
+            "dkify upgrade",
+        ))
 
     # ---- DK023 who actually receives the session brief ---------------------
     #

@@ -420,11 +420,15 @@ def _copies_sentence(agents: Sequence[str], project_root: Path | None) -> str:
             rel = cls().context_file_path(Path(".")).name
         if rel != CANONICAL_CONTEXT_REL and all(rel != r for _, r in copies):
             copies.append((name, rel))
+    pointer = ""
+    if "claude" in agents and not claude_md_wanted(project_root):
+        pointer = (" `CLAUDE.md` only imports it (`@AGENTS.md`), for a Claude Code that reads "
+                   "nothing else.")
     if not copies:
-        return ""
+        return pointer
     files = ", ".join(f"`{rel}`" for _, rel in copies)
     who = ", ".join(name for name, _ in copies)
-    return (
+    return pointer + (
         f" {files} {'carries' if len(copies) == 1 else 'carry'} a copy of this block, "
         f"because {who} {'reads' if len(copies) == 1 else 'read'} only {'its' if len(copies) == 1 else 'their'} own file."
     )
@@ -723,11 +727,28 @@ def splice(existing: str, block: str) -> str:
     begin = _BEGIN_RE.search(existing)
     end = _END_RE.search(existing, begin.end() if begin else 0)
 
+    # The file's own line endings win: a CRLF file stays CRLF, block included.
+    nl = "\r\n" if "\r\n" in existing else "\n"
+    if nl == "\r\n" and "\r\n" not in block:
+        block = block.replace("\n", "\r\n")
+
     if begin and end:
         # `rstrip` on the block, not on the tail: the block always ends in a newline of its own,
         # and keeping both would add one blank line to the file per regeneration.
-        tail = existing[end.end() :] or "\n"
-        return existing[: begin.start()] + block.rstrip("\n") + tail
+        tail = existing[end.end() :] or nl
+        # A second complete block further down (two refreshes that each appended one, or a
+        # hand-merged file) collapses into the first: two blocks are two answers.
+        while True:
+            b2 = _BEGIN_RE.search(tail)
+            e2 = _END_RE.search(tail, b2.end()) if b2 else None
+            if not (b2 and e2):
+                break
+            after = tail[e2.end():]
+            after = after[len(nl):] if after.startswith(nl) else after
+            before = tail[: b2.start()]
+            before = before[: -len(nl)] if before.endswith(nl + nl) else before
+            tail = before + after
+        return existing[: begin.start()] + block.rstrip("\r\n") + tail
     if begin and not end:
         raise ContextBlockError(
             "found `dk:generated:begin` with no matching `dk:generated:end`. Refusing to write: "
@@ -744,7 +765,7 @@ def splice(existing: str, block: str) -> str:
     # Neither marker — every project that predates this code. Append, keep every existing byte.
     if not existing.strip():
         return block
-    return existing.rstrip("\n") + "\n\n" + block
+    return existing.rstrip("\r\n") + nl + nl + block
 
 
 def refresh_context(
@@ -784,6 +805,9 @@ def refresh_context(
     )
 
     path = integration.context_file_path(project_root)
+    if path.is_symlink():
+        # Never write through a link: `CLAUDE.md -> AGENTS.md` would land the block in AGENTS.md.
+        return False
     existing = path.read_text() if path.exists() else ""
     updated = splice(existing, block)
     if updated == existing:
@@ -848,22 +872,25 @@ def refresh_canonical_context(
 
 CLAUDE_MD_REL = "CLAUDE.md"
 
-#: What dkify puts between the markers of a CLAUDE.md that holds the project's own notes.
-#: Claude Code reads AGENTS.md by itself only when there is NO CLAUDE.md; a CLAUDE.md of the
-#: project's own shadows it, so the bridge imports it — one line, not a second copy.
-CLAUDE_BRIDGE_BLOCK = (
+#: What dkify puts between CLAUDE.md's markers: the import, and nothing else of dkify's.
+#: AGENTS.md stays the ONE complete context file. The pointer exists because Claude Code
+#: does not read AGENTS.md everywhere: not on Bedrock/Vertex/Foundry, not before v2.1.277,
+#: not when `/config` restricts it to CLAUDE.md. A pointer is one line that cannot drift; a
+#: copy of the block is the duplicate this issue removed.
+CLAUDE_POINTER_BLOCK = (
     f"{BEGIN_MARKER}\n"
     "@AGENTS.md\n"
     "\n"
-    "dkify's project context is `AGENTS.md`, imported above. Claude Code reads AGENTS.md on its\n"
-    "own only when a project has no CLAUDE.md, and this one holds notes of yours.\n"
+    "dkify's project context is `AGENTS.md`, imported above — one file for every agent.\n"
     f"{END_MARKER}\n"
 )
+#: The name the first round shipped; kept so an import of it does not break.
+CLAUDE_BRIDGE_BLOCK = CLAUDE_POINTER_BLOCK
 
 
 def claude_md_wanted(project_root: Path | None) -> bool:
-    """True when `.dk/config.yaml` sets `claude.context_file: CLAUDE.md` (Claude Code older
-    than 2.1.277, which does not read AGENTS.md)."""
+    """True when `.dk/config.yaml` sets `claude.context_file: CLAUDE.md` — the escape hatch
+    that renders the full block into CLAUDE.md instead of the pointer."""
     if project_root is None:
         return False
     from dkify.config import read_config
@@ -876,73 +903,77 @@ def claude_md_wanted(project_root: Path | None) -> bool:
     return isinstance(block, dict) and block.get("context_file") == CLAUDE_MD_REL
 
 
-def outside_generated_block(text: str) -> str:
-    """`text` with its `dk:generated` block (markers included) removed; `text` unchanged
-    when it does not carry a complete pair."""
+def claude_md_is_link(project_root: Path) -> bool:
+    """A CLAUDE.md that is a symlink (usually `CLAUDE.md -> AGENTS.md`) is left alone: writing
+    through it would splice the pointer into its TARGET and replace AGENTS.md's block with an
+    import of itself. Whatever it points at, the project chose that on purpose."""
+    return (Path(project_root) / CLAUDE_MD_REL).is_symlink()
+
+
+def _generated_block(text: str) -> str | None:
     begin = _BEGIN_RE.search(text)
     end = _END_RE.search(text, begin.end() if begin else 0)
     if not (begin and end):
-        return text
-    return text[: begin.start()] + text[end.end():]
+        return None
+    return text[begin.start(): end.end()]
+
+
+def outside_generated_block(text: str) -> str:
+    """`text` with its `dk:generated` block (markers included) removed; `text` unchanged
+    when it does not carry a complete pair."""
+    block = _generated_block(text)
+    return text if block is None else text.replace(block, "", 1)
+
+
+def pointer_merge(current: bytes | None) -> bytes:
+    """CLAUDE.md's merge: splice the pointer in, keeping every byte outside the markers and
+    the file's own line endings. REFUSES RATHER THAN RAISES, like every context merge."""
+    existing = current.decode() if current is not None else ""
+    try:
+        return splice(existing, CLAUDE_POINTER_BLOCK).encode()   # splice keeps CRLF
+    except ContextBlockError:
+        return current if current is not None else CLAUDE_POINTER_BLOCK.encode()
 
 
 def claude_md_status(project_root: Path, agents: Iterable[str]) -> str | None:
-    """What dkify should do about `CLAUDE.md`, without doing it.
+    """What CLAUDE.md needs, without changing it.
 
-      None       nothing: claude is not configured, the project asked for CLAUDE.md, or
-                 there is no CLAUDE.md
-      "remove"   it holds only a dkify block — a duplicate of AGENTS.md that Claude would
-                 read INSTEAD of AGENTS.md
-      "bridge"   it holds the project's own notes; its dkify block should be the import
-      "bridged"  it holds the project's notes and the import already
-      "broken"   half a marker pair; nothing can be written safely (DK021's case)
+      None       nothing: claude not configured, the escape hatch is on, or it is a symlink
+      "missing"  there is none; the pointer is (re)written by `upgrade`
+      "stale"    its dkify block is not the pointer — typically the full 2.x block, which
+                 Claude reads INSTEAD of AGENTS.md and nothing refreshes any more
+      "unlinked" it holds the project's notes and no dkify block at all
+      "pointer"  current
+      "broken"   half a marker pair (DK021's case)
     """
     if "claude" not in list(agents) or claude_md_wanted(project_root):
         return None
+    if claude_md_is_link(project_root):
+        return None
     path = Path(project_root) / CLAUDE_MD_REL
     if not path.is_file():
-        return None
+        return "missing"
     text = path.read_text()
     try:
-        bridged = splice(text, CLAUDE_BRIDGE_BLOCK)
+        merged = pointer_merge(text.encode()).decode()
+        splice(text, "")
     except ContextBlockError:
         return "broken"
-    if not outside_generated_block(text).strip():
-        return "remove"
-    return "bridged" if bridged == text else "bridge"
+    if merged == text:
+        return "pointer"
+    return "stale" if _generated_block(text) is not None else "unlinked"
 
 
-def bridge_claude_md(current: bytes | None) -> bytes:
-    """The merge for a CLAUDE.md with the project's notes: its block becomes the import."""
-    existing = current.decode() if current is not None else ""
-    try:
-        return splice(existing, CLAUDE_BRIDGE_BLOCK).encode()
-    except ContextBlockError:
-        return current if current is not None else b""
+def reconcile_claude_md(project_root: Path, agents: Iterable[str], *, dry: bool = False) -> str | None:
+    """Write the pointer into CLAUDE.md (creating it if absent). Returns "written" or None.
 
-
-def reconcile_claude_md(
-    project_root: Path,
-    agents: Iterable[str],
-    *,
-    dry: bool = False,
-    bridge: bool = True,
-) -> str | None:
-    """Retire a dkify-only CLAUDE.md, or bridge one that holds the project's notes.
-
-    Returns "removed", "bridged" or None. Never deletes a byte outside the markers: a file is
-    removed only when there is nothing outside its dkify block, and bridging replaces only
-    what is between the markers. `bridge=False` leaves bridging to the caller (`upgrade`
-    does it through the plan, so the manifest records it).
+    Never touches a byte outside the markers, never writes through a symlink, never runs
+    when the escape hatch renders the full block there instead.
     """
     status = claude_md_status(project_root, agents)
-    path = Path(project_root) / CLAUDE_MD_REL
-    if status == "remove":
-        if not dry:
-            path.unlink()
-        return "removed"
-    if status == "bridge" and bridge:
-        if not dry:
-            path.write_bytes(bridge_claude_md(path.read_bytes()))
-        return "bridged"
-    return None
+    if status not in ("missing", "stale", "unlinked"):
+        return None
+    if not dry:
+        path = Path(project_root) / CLAUDE_MD_REL
+        path.write_bytes(pointer_merge(path.read_bytes() if path.exists() else None))
+    return "written"

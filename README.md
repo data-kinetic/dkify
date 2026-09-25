@@ -274,8 +274,9 @@ So `dkify upgrade` can tell a file you edited from one that simply drifted, and 
 yours alone. A file you changed *and* a template that moved is reported as a conflict and
 nothing is written. Generated blocks inside files you own — `AGENTS.md`, `.goosehints` — are
 marker-spliced, and a half-present marker pair raises rather than truncating your prose.
-dkify renders no `CLAUDE.md`: Claude Code reads `AGENTS.md` when there is none, and a
-`CLAUDE.md` of your own gets a one-line `@AGENTS.md` import between the markers.
+`AGENTS.md` is the one complete context file; `CLAUDE.md` is a dkify-managed pointer
+(`@AGENTS.md` between the markers) for Claude Code builds that read only `CLAUDE.md`. Your
+notes around it are kept, and a symlinked `CLAUDE.md` is never written through.
 
 **Restore is `dkify context refresh`, never `git checkout AGENTS.md CLAUDE.md`.**
 The restore path for a stale or damaged context file is to re-splice the generated block:

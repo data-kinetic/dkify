@@ -272,3 +272,25 @@ def test_without_uv_a_python_3_10_machine_says_how_to_get_one(tmp_path):
     assert proc.returncode == 1
     assert "no Python >= 3.11 found" in proc.stderr
     assert "uv is not on PATH" in proc.stderr
+
+
+def test_uv_does_not_download_a_python_when_path_has_a_usable_one(tmp_path):
+    """Fix round 1: `uv python install` is the last resort, not the first reflex."""
+    root = _project(tmp_path)
+    env = _only_py310_and_uv(tmp_path, uv_has_312=False)
+    (tmp_path / "bin" / "python3.12").symlink_to(sys.executable)
+    proc = subprocess.run(
+        [shutil.which("bash"), str(root / ".dk" / "scripts" / "bash" / "setup-runtime.sh")],
+        capture_output=True, text=True, env=env, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    uv_calls = (tmp_path / "uv.log").read_text().splitlines()
+    assert "python install 3.12" not in uv_calls, uv_calls
+    assert any(c.startswith("venv ") and "python3.12" in c for c in uv_calls), uv_calls
+
+
+def test_an_invalid_dk_uv_exits_1_not_127(tmp_path):
+    root = _project(tmp_path)
+    proc, _ = _run(tmp_path, root, DK_UV=str(tmp_path / "no-such-uv"))
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "DK_UV" in proc.stderr

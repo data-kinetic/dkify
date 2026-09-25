@@ -50,9 +50,8 @@ def test_upgrade_preserves_user_claude_md(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     _init_project(tmp_path)
-    assert not (tmp_path / "CLAUDE.md").exists(), "init renders no CLAUDE.md"
-
     claude_md = tmp_path / "CLAUDE.md"
+    assert claude_md.read_text() == CLAUDE_BRIDGE_BLOCK, "init writes only the pointer"
     custom = "# notes\n\n## My custom section\nSome important notes.\n"
     claude_md.write_text(custom)
 

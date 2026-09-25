@@ -351,7 +351,8 @@ def test_the_block_says_which_copy_is_canonical(tmp_path, monkeypatch):
     assert "`AGENTS.md` is the one complete context file" in body
     assert "`.goosehints` carries a copy of this block, because goose reads only its own file." in body
     # #299 item 4: no claim that per-agent copies exist because each CLI "loads AUTOMATICALLY".
-    assert "AUTOMATICALLY" not in body and "`CLAUDE.md`" not in body
+    assert "AUTOMATICALLY" not in body
+    assert "`CLAUDE.md` only imports it (`@AGENTS.md`)" in body
 
 
 def test_an_agent_that_owns_agents_md_is_not_written_twice(tmp_path, monkeypatch):

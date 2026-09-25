@@ -94,8 +94,9 @@ also the honest test of whether the run finished: a migration that leaves pendin
 not converged.
 
 **Restoring the agent context files.** `migrate`/`upgrade` never overwrite what the project
-wrote around a generated block in `AGENTS.md` (or a `CLAUDE.md` of its own, whose block
-becomes an `@AGENTS.md` import) — they are merge-class. To regenerate that block (a stale version, a mangled one,
+wrote around a generated block in `AGENTS.md` or `CLAUDE.md` (whose block is the
+`@AGENTS.md` pointer) — they are merge-class. `migrate --adopt` writes only the manifest;
+the rest of the migration waits for the `dkify upgrade` after it. To regenerate that block (a stale version, a mangled one,
 or a fresh clone that predates the manifest), run `dkify context refresh`. It re-splices
 every configured agent's file plus the canonical `AGENTS.md`, keeps the prose outside the
 `dk:generated` markers, and never aborts because one listed file is absent — an absent file

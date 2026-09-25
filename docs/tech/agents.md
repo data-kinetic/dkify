@@ -113,11 +113,13 @@ brief lines, whichever agent's refresh wrote it. It is written for every project
 only their own file; each copy names its own agent's discipline. `dkify context refresh`
 rewrites all of them from one function, so they cannot drift.
 
-dkify renders no `CLAUDE.md`. A `CLAUDE.md` that is only an old dkify block is removed by
-`upgrade`; one with the project's own notes keeps them, and its dkify block becomes a
-one-line `@AGENTS.md` import, since Claude reads `CLAUDE.md` instead of `AGENTS.md` while
-one exists (`scaffold.context.reconcile_claude_md`). `claude.context_file: CLAUDE.md` in
-`.dk/config.yaml` restores the full copy for an older Claude Code.
+`CLAUDE.md` is a thin, dkify-managed pointer: `@AGENTS.md` between the markers and nothing
+else of dkify's, because Claude Code does not read `AGENTS.md` everywhere (Bedrock, Vertex,
+Foundry, versions before 2.1.277, a CLAUDE.md-only `/config`). A 2.x full block becomes the
+pointer on `upgrade`, notes outside the markers are kept, a deleted file comes back as the
+pointer, and a symlinked `CLAUDE.md` is never written through (`scaffold.context`,
+`pointer_merge`). `claude.context_file: CLAUDE.md` in `.dk/config.yaml` renders the full
+block there instead.
 
 ## The rendered surface, measured
 

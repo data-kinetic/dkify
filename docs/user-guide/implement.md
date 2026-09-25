@@ -58,7 +58,9 @@ gates:
   `setup.cfg` means Python (ruff, mypy, pytest through `.dk/.venv`); `package.json` with a
   pnpm, npm or yarn lockfile means TypeScript/Node (`lint`, `tsc`, `test`, each only when
   the project has something for it to run, spelled for its package manager); `go.mod`
-  means Go (`go vet`, `go test`). The other stacks' rows stay as commented stubs.
+  means Go (`go vet`, `go test`). The other stacks' rows stay as commented stubs. A bun
+  lockfile with no pnpm/npm/yarn one, a `package.json` with no lockfile, and a root
+  `go.work` with no `go.mod` are not detected: they get the "unknown" file.
 - **No gates is a legitimate state.** When `init` recognises no stack it activates no
   language gate, and says so at the top of the file. The loader does *not* invent
   `pytest -x -q` for what might be a Go project — a gate that fails for the wrong reason

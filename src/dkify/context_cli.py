@@ -80,6 +80,9 @@ def cmd_refresh(
         raise typer.Exit(1)
 
     agents = [a for a in (cfg.get("ai") or []) if a in INTEGRATIONS]
+    # Every block is rendered for the WHOLE configured set, even under `--agent`: AGENTS.md is
+    # several agents' file, and rendering it for one would drop the others' lines.
+    configured = list(agents)
     if agent:
         if agent not in INTEGRATIONS:
             console.print(f"[red]Unknown agent: {agent}[/red]  (known: {', '.join(INTEGRATIONS)})")
@@ -105,7 +108,7 @@ def cmd_refresh(
                 project_root,
                 integration,
                 project_name=project_name,
-                agents=agents,
+                agents=configured,
                 packs=packs,
                 config=cfg,
             )
@@ -114,16 +117,11 @@ def cmd_refresh(
             continue
         (written if changed else unchanged).append(target.name)
 
-    # #299: retire a CLAUDE.md that is only a dkify block, or bridge one with the project's
-    # notes to AGENTS.md. Not per-agent: it follows from claude being configured at all.
+    # #299: CLAUDE.md is the `@AGENTS.md` pointer (never through a symlink).
     if not agent or agent == "claude":
         from dkify.scaffold.context import reconcile_claude_md
 
-        claude_md = reconcile_claude_md(project_root, agents)
-        if claude_md == "removed":
-            console.print("  [yellow]removed[/yellow] CLAUDE.md [dim](only dkify's block; "
-                          "Claude Code reads AGENTS.md)[/dim]")
-        elif claude_md == "bridged":
+        if reconcile_claude_md(project_root, configured):
             written.append("CLAUDE.md")
 
     # The canonical copy — every agent's lines, whoever else writes it.

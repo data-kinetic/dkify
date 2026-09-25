@@ -325,22 +325,25 @@ sidecars written by 2.5.1 (schema v1) are ignored.
 
 ## 5. Behaviour changes you will notice
 
-**No `CLAUDE.md`; `AGENTS.md` is the one context file (#299).** Claude Code reads
-`AGENTS.md` itself when a project has no `CLAUDE.md` (since v2.1.277), so dkify now renders
-Claude's context into `AGENTS.md`, which describes every configured agent — including
-Claude's plan-before-edit hook and goose's `/dk-status`, even on a cursor, codex or
-opencode project. `GEMINI.md`, `QWEN.md` and `.goosehints` still get a copy. `dkify
-upgrade` handles an existing `CLAUDE.md` without touching anything outside its
-`dk:generated` markers:
+**`AGENTS.md` is the one context file; `CLAUDE.md` is a pointer to it (#299).** dkify
+renders the full block into `AGENTS.md` only, and it describes every configured agent —
+including Claude's plan-before-edit hook and goose's `/dk-status`, even on a cursor, codex
+or opencode project. `CLAUDE.md` holds just `@AGENTS.md` between dkify's markers: Claude
+Code reads `AGENTS.md` by itself only on the Anthropic API from v2.1.277, not on Bedrock,
+Vertex or Foundry, not on older versions, and not with a CLAUDE.md-only `/config`.
+`GEMINI.md`, `QWEN.md` and `.goosehints` still get a copy of the block. `dkify upgrade`
+never touches a byte outside the `dk:generated` markers:
 
 | your `CLAUDE.md` | what `upgrade` does |
 |---|---|
-| only dkify's block | removes it (`--check` lists it as `would remove`) |
-| your notes plus dkify's block | keeps your notes; the block becomes a one-line `@AGENTS.md` import, since Claude reads `CLAUDE.md` instead of `AGENTS.md` while one exists |
-| deleted | never recreated; its manifest row is dropped |
+| the full 2.x block | the block becomes the pointer (a warning if you edited inside it) |
+| your notes, with or without dkify's block | notes kept; the pointer block is added or replaces the old one |
+| deleted | recreated as the pointer only — it is one dkify-owned line |
+| a symlink (e.g. to `AGENTS.md`) | left alone; nothing is written through it |
 
-`dkify doctor` reports a leftover one as `DK028`. On a Claude Code older than 2.1.277, keep
-the full copy with `dkify config set claude.context_file CLAUDE.md`.
+Line endings are kept, and a file with two dkify blocks collapses to one. `dkify doctor`
+reports a `CLAUDE.md` that is not the pointer as `DK028`. To render the full block into
+`CLAUDE.md` instead, set `dkify config set claude.context_file CLAUDE.md`.
 
 **Hung agents.** A headless agent is stopped when it passes the wall clock
 (`execution.timeout_s`, 1800s) or goes idle (`execution.idle_timeout_s`). Its whole process
