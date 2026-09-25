@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
-from dkify.pipeline.implement import implement_feature, runnable_pending
+from dkify.pipeline.implement import DEPENDENCY_UNMET, implement_feature, task_view
 from dkify.pipeline.swarm import plan_waves, run_swarm
 
 
@@ -36,7 +36,7 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
     # Remaining work is what a plain run would dispatch (#330): the ledger's latest record
     # decides, so a deferred or blocked task — never ticked — is not work this run will do,
     # and counting it ended an otherwise finished run in `stuck_loop`.
-    remaining, _landed = runnable_pending(root, feature)
+    remaining = task_view(root, feature).runnable
     if not remaining:
         final = Run(run_id, "dk-conductor", agent=agent, model_alias=model, feature=feature,
                     budget_usd=budget_usd, started_at=started, ended_at=utc_now(), outcome="done",
@@ -80,10 +80,13 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
     else:
         child_id, outcomes = implement_feature(root, agent=agent, feature=feature, model=model,
                                                budget_usd=budget_usd, parent_run_id=run_id)
-        successful = bool(outcomes) and all(item.status == "done" for item in outcomes)
+        # A `dependency_unmet` skip is not a failure: nothing ran, and the task waits on
+        # work a plain run will not do (a deferral), which `task_view` no longer counts.
+        successful = bool(outcomes) and all(item.status in ("done", DEPENDENCY_UNMET)
+                                            for item in outcomes)
         completed = sum(1 for item in outcomes if item.status == "done")
 
-    remaining_after = len(runnable_pending(root, feature)[0])
+    remaining_after = len(task_view(root, feature).runnable)
     outcome = "done" if successful and remaining_after == 0 else "blocked"
     error = None
     if completed == 0 and remaining_after >= len(remaining):

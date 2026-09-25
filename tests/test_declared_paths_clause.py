@@ -89,8 +89,7 @@ def test_shell_commands_in_the_clause_are_still_excluded():
 
 WRAPPED = (
     "## Phase 1 — Build\n\n"
-    "- [ ] T001 Build the blog index page and move the six existing posts into\n"
-    "  their new home under the public tree —\n"
+    "- [ ] T001 Build the blog index page and move the six existing posts under the public tree —\n"
     "  `public/blog/` and `src/blog/index.ts`\n"
     "  - note: the old `legacy/blog.ts` stays for now\n"
     "- [ ] T002 [needs:T001] One-line row — `src/b.ts`\n"
@@ -128,3 +127,39 @@ def test_the_graph_parser_version_moved_with_the_row_grammar():
     """A graph built by the first-line-only parser must read as stale once."""
     from dkify.graph.fingerprint import GRAPH_PARSER
     assert GRAPH_PARSER == "dk.graph.parser.3"
+
+
+#: The #427 reviewer's fixture: indented PROSE under a row, with a backticked path.
+PROSE_UNDER_A_ROW = (
+    "- [ ] T010 Add the index — `src/index.py`\n"
+    "  Note: do not touch `src/db.py`; T011 owns it\n"
+    "- [ ] T011 Migrate the database — `src/db.py`\n"
+)
+
+
+def test_indented_prose_under_a_row_is_not_a_declared_output():
+    """#427 review. Folding every indented line into the row read "do not touch
+    `src/db.py`" as a declared output of T010 — the #226 false rejection, back again. A
+    continuation counts only when it continues the declaration clause."""
+    from dkify.graph.build import declared_paths, parse_tasks
+    from dkify.graph.fingerprint import parse_rows
+
+    rows = parse_rows(PROSE_UNDER_A_ROW)
+    assert declared_paths(rows[0].rest) == ["src/index.py"]
+    assert rows[0].continuation == ""
+    _nodes, edges, _ = parse_tasks(PROSE_UNDER_A_ROW, feature="001-x")
+    assert not [e for e in edges if e.type == "conflicts-with"]
+
+
+def test_a_clause_that_continues_with_a_separator_or_path_is_folded():
+    from dkify.graph.build import declared_paths
+    from dkify.graph.fingerprint import parse_rows
+
+    text = ("- [ ] T001 Write two things — `src/a.py`,\n"
+            "  `src/b.py`\n"
+            "- [ ] T002 Write a thing\n"
+            "  — `src/c.py`\n"
+            "- [ ] T003 Write things — `src/d.py` and\n"
+            "  `src/e.py`\n")
+    assert [declared_paths(r.rest) for r in parse_rows(text)] == [
+        ["src/a.py", "src/b.py"], ["src/c.py"], ["src/d.py", "src/e.py"]]

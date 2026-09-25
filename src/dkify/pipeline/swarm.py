@@ -96,6 +96,15 @@ def plan_waves(
 
     waves = graph.waves(feature=feature, max_size=max_workers)
     plan = [[t.split("/")[-1] for t in wave] for wave in waves]
+    if feature:
+        # The graph knows tasks.md, not the ledger: a deferred or blocked task is still
+        # `[ ]` there, so a swarm or dkd walk re-ran it (#427 review). Plan only what
+        # `implement.task_view` calls runnable — the reading every other view shares.
+        from dkify.pipeline.implement import task_view
+
+        runnable = set(task_view(project_root, feature).runnable_ids)
+        plan = [[t for t in wave if t in runnable] for wave in plan]
+        plan = [wave for wave in plan if wave]
 
     if stage_scoped and feature:
         from dkify.pipeline.stage import read_stage_status
@@ -342,6 +351,17 @@ def run_swarm(
                         child_record = Ledger(wt_path).load(child["run_id"])
                         if child_record is not None:
                             upsert_payload(root, child_record, source="swarm-reviewer")
+                if result.status == "done" and result.commit_sha is None:
+                    # An approved `done` with nothing to commit — a row already satisfied
+                    # (#310) or an `[intent:verify]` row. The lane ran with tick=False, so
+                    # there is no lane commit to merge; the engine's verdict is the landing.
+                    # Tick it on the target like a merged lane, and drop the empty worktree.
+                    _tick_merged(root, feature, task_id)
+                    gitops.worktree_remove(root, wt_path, force=True)
+                    outcome.workers.append(WorkerOutcome(
+                        task_id, result.run_id, "merged", branch,
+                        "landed with no changes to merge"))
+                    continue
                 if result.status != "done" or result.commit_sha is None:
                     status = result.status if result.status in (
                         "deferred", "gate_unavailable", "reviewer_unavailable", "reviewer_rejected"

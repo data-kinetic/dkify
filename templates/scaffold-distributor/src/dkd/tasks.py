@@ -89,6 +89,9 @@ class Task:
     #: dkify. The implementer prompt (`dkd.agent.prompts.system_prompt`) reads this to
     #: decide whether the task may touch code at all.
     intent: Literal["change", "verify"] = "change"
+    #: The ids of the row's `[needs:]` marker, outside backticks (first marker only), as
+    #: `dkify.graph.build.parse_tasks` reads it.
+    needs: tuple[str, ...] = ()
 
 
 class TasksParseError(ValueError):
@@ -173,6 +176,50 @@ def infer_kind(
     return "code", "fallback"
 
 
+_NEEDS_RE = re.compile(r"\[needs:(?P<ids>[^\]]+)\]")
+
+#: Continuation of a row's declaration clause. Mirrors `dkify.graph.fingerprint`
+#: (`continues_row`) exactly — duplicated because dkd must run without dkify;
+#: dkify's tests/test_row_grammar_parity.py pins the two.
+_INDENTED_RE = re.compile(r"^[ \t]+\S")
+_LIST_ITEM_RE = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]")
+_OPEN_CLAUSE_RE = re.compile(r"(?:\s(?:—|–|--)|,)\s*$")
+_CLAUSE_JOIN_RE = re.compile(r"\s(?:—|–|--)\s+`.*\s(?:and|or)\s*$")
+_CLAUSE_START_RE = re.compile(r"^(?:`(?!``)|(?:—|–|--)(?:\s|$)|,|(?:and|or)\s+`)")
+
+
+def continues_row(row_so_far: str, line: str) -> bool:
+    """Does the indented `line` continue the row's declaration clause (dkify #267)?"""
+    if not _INDENTED_RE.match(line):
+        return False
+    text = line.strip()
+    if _LIST_ITEM_RE.match(text) or text.startswith("```"):
+        return False
+    head = row_so_far.rstrip()
+    return bool(_OPEN_CLAUSE_RE.search(head) or _CLAUSE_JOIN_RE.search(head)
+                or _CLAUSE_START_RE.match(text))
+
+
+def _logical_lines(text: str) -> list[tuple[str, str]]:
+    """`(line, continuation)`, a row's wrapped declaration clause folded into the row."""
+    lines = text.splitlines()
+    out: list[tuple[str, str]] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        extra: list[str] = []
+        if _TASK_RE.match(line.strip()):
+            so_far = line
+            while (i < len(lines) and not _TASK_RE.match(lines[i].strip())
+                   and continues_row(so_far, lines[i])):
+                extra.append(lines[i].strip())
+                so_far = f"{so_far} {lines[i].strip()}"
+                i += 1
+        out.append((line, " ".join(extra)))
+    return out
+
+
 def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
     """Parse tasks.md text into a list of Task rows, in source order."""
     # `str.strip()` does not remove a leading byte-order mark — a `.md` saved with one
@@ -183,7 +230,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
     current_phase = ""
     seen_ids: set[str] = set()
 
-    for raw_line in text.splitlines():
+    for raw_line, continuation in _logical_lines(text):
         if _PHASE_RE.match(raw_line):
             current_phase = raw_line.lstrip("# ").strip()
             continue
@@ -197,6 +244,8 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         rest = m.group("rest")
         if glyph == "⏸":
             rest = _DEFERRAL_NOTE_RE.sub(r"\g<id>", rest, count=1)
+        if continuation:
+            rest = f"{rest} {continuation}"  # a wrapped row is one row (dkify #267)
         done = m.group("done").lower() == "x"
         id_match = _ID_RE.match(rest)
         if not id_match:
@@ -280,6 +329,8 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 held=glyph in _HELD_GLYPHS and not done,
                 hold=_HELD_STATUS.get(glyph or "") if not done else None,
                 intent=task_intent_value,
+                needs=tuple(n.strip() for n in needs_m.group("ids").split(",") if n.strip())
+                if (needs_m := _NEEDS_RE.search(outside_backticks)) else (),
             )
         )
     return tasks
@@ -322,6 +373,105 @@ def held_refusal(task: Task) -> str | None:
     glyph = {"deferred": "⏸", "blocked": "⛔"}.get(task.hold or "", "")
     undo = "un-defer it first" if task.hold == "deferred" else "unblock it first"
     return f"{task.task_id} is {task.hold} ({glyph}) — {undo}"
+
+
+def _id_number(task_id: str) -> tuple[int, str]:
+    digits = task_id[1:]
+    return (int(digits) if digits.isdigit() else 0, task_id)
+
+
+def held_back(tasks: list[Task]) -> dict[str, list[str]]:
+    """Open rows that wait for a held row, by `[needs:]` or by phase order. Mirrors
+    `dkify.graph.fingerprint.held_back` (dkify #304): once a phase has a held row, or a
+    row waiting on one, every row of a later phase waits on the same held ids."""
+    by_id = {t.task_id: t for t in tasks}
+    memo: dict[str, frozenset[str]] = {}
+
+    def reach(task_id: str, trail: frozenset[str]) -> frozenset[str]:
+        if task_id in memo:
+            return memo[task_id]
+        found: set[str] = set()
+        for dep in by_id[task_id].needs:
+            row = by_id.get(dep)
+            if row is None or row.done or dep in trail:
+                continue
+            found |= {dep} if row.held else reach(dep, trail | {dep})
+        memo[task_id] = frozenset(found)
+        return memo[task_id]
+
+    waiting = {t.task_id: reach(t.task_id, frozenset({t.task_id}))
+               for t in tasks if not t.done and not t.held}
+    order: list[str] = []
+    members: dict[str, list[Task]] = {}
+    for t in tasks:
+        if t.phase_label not in members:
+            order.append(t.phase_label)
+            members[t.phase_label] = []
+        members[t.phase_label].append(t)
+    blocking: set[str] = set()
+    out: dict[str, list[str]] = {}
+    for phase in order:
+        inherited = set(blocking)
+        for t in members[phase]:
+            if t.done or t.held:
+                continue
+            held = set(waiting.get(t.task_id, ())) | inherited
+            if held:
+                out[t.task_id] = sorted(held, key=_id_number)
+        for t in members[phase]:
+            if t.held:
+                blocking.add(t.task_id)
+            elif not t.done and t.task_id in out:
+                blocking.update(out[t.task_id])
+    return out
+
+
+def refusal(tasks: list[Task], task_id: str) -> str | None:
+    """Why `dkd run <task_id>` must not dispatch it: the row is held, or it waits on a held
+    row through `[needs:]` or phase order. Mirrors `dkify.graph.fingerprint.refusal_for`
+    word for word; before, only the row's own glyph was checked and a phase-held task
+    reached the engine, which raised an uncaught `RefinementRequired`."""
+    by_id = {t.task_id: t for t in tasks}
+    task = by_id.get(task_id)
+    if task is None or task.done:
+        return None
+    if task.held:
+        return held_refusal(task)
+    waiting = held_back(tasks).get(task_id)
+    if not waiting:
+        return None
+    glyph = {"deferred": "⏸", "blocked": "⛔"}
+    names = ", ".join(f"{h} {glyph.get(by_id[h].hold or '', '')}".rstrip() for h in waiting)
+    via = "" if _needs_waiting(tasks).get(task_id) else " in an earlier phase (phase order)"
+    return f"{task_id} waits on held row(s){via}: {names} — resolve those first"
+
+
+def _needs_waiting(tasks: list[Task]) -> dict[str, list[str]]:
+    """`[needs:]`-only waiting (dkify's `waiting_on_held`), for the refusal's wording."""
+    from dataclasses import replace
+    return held_back([replace(t, phase_label="") for t in tasks])
+
+
+def unmet_dependencies(tasks: list[Task], task_id: str, *, landed: set[str],
+                       latest: dict[str, str]) -> list[tuple[str, str]]:
+    """`(dependency, why)` for each declared dependency of `task_id`, transitively, that
+    has not landed. Mirrors `dkify.pipeline.implement.named_task_unmet` (dkify #335),
+    stdlib only: a ticked row or an id in `landed` has landed (the walk stops there); a
+    deferred or blocked one has not. `why` is its latest outcome, else "not landed"."""
+    by_id = {t.task_id: t for t in tasks}
+    seen = {task_id}
+    stack = list(by_id[task_id].needs) if task_id in by_id else []
+    unmet: list[tuple[str, str]] = []
+    while stack:
+        dep = stack.pop()
+        if dep in seen or dep not in by_id:
+            continue
+        seen.add(dep)
+        if by_id[dep].done or dep in landed:
+            continue
+        unmet.append((dep, latest.get(dep) or "not landed"))
+        stack.extend(by_id[dep].needs)
+    return sorted(unmet, key=lambda item: _id_number(item[0]))
 
 
 @dataclass

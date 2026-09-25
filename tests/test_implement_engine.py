@@ -4058,8 +4058,8 @@ def test_a_wrapped_rows_declared_output_is_enforced(project):
     tasks = project / ".dk/specs/001-x/tasks.md"
     tasks.write_text(TASKS.replace(
         "- [ ] T001 First thing — `src/a.txt`",
-        "- [ ] T001 First thing, described at enough length that the formatter wrapped\n"
-        "  the declaration clause onto the next line — `src/a.txt`"))
+        "- [ ] T001 First thing, described at enough length that the formatter wrapped —\n"
+        "  `src/a.txt`"))
     from dkify.pipeline.refinement import certify_refinement
     certify_refinement(project, "001-x", adopted=True)
     _gates_committed(project, "true")
@@ -4072,3 +4072,92 @@ def test_a_wrapped_rows_declared_output_is_enforced(project):
     _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
                                        invoke=FakeAgent(writes={"src/a.txt": "a\n"}))
     assert outcomes[0].status == "done", outcomes[0].detail
+
+
+# ---------- #427 review: recover lists only what is recoverable, and adoption lands ----------
+
+def test_recover_swarm_lists_only_unmerged_lanes_and_refuses_a_merged_one(project, monkeypatch):
+    """`recover <swarm-id>` listed merged lanes (dead worktree paths), and `--adopt-commit`
+    on a merged lane left the repository mid-cherry-pick."""
+    import functools
+    from dkify.pipeline import swarm as swarm_mod
+
+    _pipeline_wave(project)
+    monkeypatch.setattr("dkify.implement_cli.run_swarm",
+                        functools.partial(swarm_mod.run_swarm, invoke=FailingLane()))
+    runner.invoke(app, ["swarm", "run", "--agent", "claude", "--feature", "001-x"])
+    swarm = next(r for r in Ledger(project).index() if r.get("command") == "dk-swarm")
+
+    listed = runner.invoke(app, ["implement", "recover", swarm["run_id"]],
+                           env={"COLUMNS": "300"})
+    assert listed.exit_code == 0, listed.output
+    rows = [line for line in listed.output.splitlines() if " T00" in line]
+    assert [r.split()[1] for r in rows] == ["T002"], listed.output
+
+    adopt = runner.invoke(app, ["implement", "recover", swarm["run_id"], "--adopt-commit", "T001"])
+    assert adopt.exit_code == 1
+    assert "already landed" in adopt.output
+    assert not (project / ".git" / "CHERRY_PICK_HEAD").exists()
+
+
+def test_a_failed_cherry_pick_is_aborted(project):
+    sha = gitops.head_sha(project)
+    (project / "clash.txt").write_text("one\n")
+    gitops.commit(project, "one", author="T <t@e>")
+    theirs = gitops.head_sha(project)
+    subprocess.run(["git", "reset", "-q", "--hard", sha], cwd=project, check=True)
+    (project / "clash.txt").write_text("two\n")
+    gitops.commit(project, "two", author="T <t@e>")
+    with pytest.raises(gitops.GitError, match="aborted"):
+        gitops.cherry_pick(project, theirs)
+    assert not (project / ".git" / "CHERRY_PICK_HEAD").exists()
+    assert (project / "clash.txt").read_text() == "two\n"
+
+
+def test_adopting_a_dependency_records_it_as_landed(project):
+    """#335 escape: `recover --adopt-commit` wrote no ledger record or tick, so an adopted
+    T001 stayed "not landed" and `--task T002` was refused forever."""
+    from dkify.pipeline.implement import latest_task_outcomes
+
+    _gates(project, "false")
+    parent, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                         invoke=FakeAgent(writes={"src/a.txt": "a\n"}))
+    assert outcomes[0].status == "gate_failed"
+    refused = runner.invoke(app, ["implement", "run", "--agent", "claude", "--task", "T002"],
+                            env={"COLUMNS": "300"})
+    assert refused.exit_code == 2 and "--adopt-commit" in refused.output
+
+    _gates(project, "true")
+    subprocess.run(["git", "commit", "-qam", "gates"], cwd=project, capture_output=True)
+    adopted = runner.invoke(app, ["implement", "recover", parent, "--adopt-commit", "T001"])
+    assert adopted.exit_code == 0, adopted.output
+    assert latest_task_outcomes(project, "001-x")["T001"] == "done"
+    assert "- [x] T001" in (project / ".dk/specs/001-x/tasks.md").read_text()
+    from dkify.pipeline.implement import named_task_unmet
+    assert named_task_unmet(project, "001-x", "T002") == []
+
+
+def test_blocker_references_and_lowercase_are_not_rewritten(project):
+    """#427 review. "still blocked by B001" became a new `T005-B001`, and "Python 3 b2"
+    became "T006-b2". Only a note's OWN leading id is scoped; a reference to a recorded
+    blocker is kept verbatim, once, with no new id."""
+    from dkify.pipeline.implement import record_blockers
+
+    path = project / ".dk/specs/001-x/memory/blockers.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n\n## B001 — legacy creds (2026-09-01)\n**Status**: Active\n")
+    assert record_blockers(project, "001-x", ["still blocked by B001 (legacy creds)"], "T005") == 1
+    assert record_blockers(project, "001-x", ["still blocked by B001 (legacy creds)"], "T005") == 0
+    assert record_blockers(project, "001-x", ["Python 3 b2 build fails"], "T006") == 1
+    assert record_blockers(project, "001-x", ["B001 legacy creds again"], "T007") == 0
+    text = path.read_text()
+    assert "- still blocked by B001 (legacy creds)" in text
+    assert "T005-B001" not in text
+    assert "- T006-B001 — Python 3 b2 build fails" in text and "T006-b2" not in text
+
+
+def test_a_subject_keeps_markdown_link_text():
+    from dkify.pipeline.implement import commit_subject
+
+    subject = commit_subject("T001", "- [ ] T001 Wire [the webhook](http://x/y) and `arr[0]` — `src/a.py`")
+    assert subject == "T001: Wire the webhook and `arr[0]`"

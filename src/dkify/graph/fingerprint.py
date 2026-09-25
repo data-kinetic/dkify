@@ -93,21 +93,48 @@ def match_row(line: str) -> tuple[bool, str | None, str] | None:
     return m.group("done").lower() == "x", (STATUS_GLYPHS[glyph] if glyph else None), rest
 
 
-#: A row's CONTINUATION: an indented, non-blank line that is not a list item of its own
-#: (a nested `- note` is the row's sub-list, not its wrapped text).
-_CONTINUATION_RE = re.compile(r"^[ \t]+(?![-*+][ \t]|\d+[.)][ \t])\S")
+#: An indented line under a row. Whether it CONTINUES the row is decided by
+#: `continues_row`; a nested list item is the row's sub-list, never its text.
+_INDENTED_RE = re.compile(r"^[ \t]+\S")
+_LIST_ITEM_RE = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]")
+#: The row's declaration clause is unfinished: it ends on its separator, a comma, or an
+#: `and`/`or` inside a clause (` — `a.py` and`).
+_OPEN_CLAUSE_RE = re.compile(r"(?:\s(?:—|–|--)|,)\s*$")
+_CLAUSE_JOIN_RE = re.compile(r"\s(?:—|–|--)\s+`.*\s(?:and|or)\s*$")
+#: A line that carries on a declaration clause: a backticked path, a list separator, or
+#: the separator itself.
+_CLAUSE_START_RE = re.compile(r"^(?:`(?!``)|(?:—|–|--)(?:\s|$)|,|(?:and|or)\s+`)")
+
+
+def continues_row(row_so_far: str, line: str) -> bool:
+    """Does the indented `line` continue the row's DECLARATION CLAUSE (#267)?
+
+    Only then. A wrapped clause — the row ends on its ` — ` separator, a comma or a
+    trailing `and`, or the next line starts with a backticked path, a separator or `—` —
+    is part of the row. Anything else under a row is prose ("Note: do not touch
+    `src/db.py`; T011 owns it"), and reading prose backticks as declared outputs is the
+    false rejection #226 fixed. Duplicated, stdlib-only, in vendored dkd as
+    `dkd.tasks.continues_row`; `tests/test_row_grammar_parity.py` pins the two.
+    """
+    if not _INDENTED_RE.match(line):
+        return False
+    text = line.strip()
+    if _LIST_ITEM_RE.match(text) or text.startswith("```"):
+        return False
+    head = row_so_far.rstrip()
+    return bool(_OPEN_CLAUSE_RE.search(head) or _CLAUSE_JOIN_RE.search(head)
+                or _CLAUSE_START_RE.match(text))
 
 
 def logical_lines(text: str) -> list[tuple[str, str]]:
-    """`(line, continuation)` for each line of `text`, continuation lines folded into the
-    task row they continue (#267).
+    """`(line, continuation)` for each line of `text`, a row's wrapped declaration clause
+    folded into the row (#267).
 
-    A row wrapped by an editor or a formatter puts its declaration clause — `— `path``
+    A row wrapped by an editor or a formatter can put its declaration clause — `— `path``
     — on the next, indented line. Read a line at a time, that row declared NOTHING, and a
-    row that declares nothing is held to no output at all: the engine's "did the task
-    touch what it said" check passed vacuously on 9 of 65 rows in one project. Every
-    reader of a row (`parse_rows`, `graph.build.parse_tasks`) goes through this, so they
-    agree on where a row ends.
+    row that declares nothing is held to no output at all. Every reader of a row
+    (`parse_rows`, `graph.build.parse_tasks`) goes through this, so they agree on where a
+    row ends. Only clause continuations are folded (`continues_row`); prose stays prose.
     """
     lines = text.splitlines()
     out: list[tuple[str, str]] = []
@@ -117,9 +144,11 @@ def logical_lines(text: str) -> list[tuple[str, str]]:
         i += 1
         extra: list[str] = []
         if match_row(line) is not None:
-            while (i < len(lines) and _CONTINUATION_RE.match(lines[i])
-                   and match_row(lines[i]) is None):
+            so_far = line
+            while (i < len(lines) and match_row(lines[i]) is None
+                   and continues_row(so_far, lines[i])):
                 extra.append(lines[i].strip())
+                so_far = f"{so_far} {lines[i].strip()}"
                 i += 1
         out.append((line, " ".join(extra)))
     return out

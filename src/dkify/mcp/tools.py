@@ -174,11 +174,11 @@ def tasks(project_root: Path, feature: str | None = None,
 
     rows = list(by_id.values())
     if pending_only:
-        # Pending means dispatchable: a held row never runs, and neither does a row whose
-        # `[needs:]` or phase order reaches one — the answer `implement.pending_tasks` gives.
-        from dkify.graph.fingerprint import held_back, parse_rows
-        waiting = held_back(parse_rows(text))
-        rows = [r for r in rows if not r["done"] and not r["held"] and r["id"] not in waiting]
+        # Pending means what a plain run dispatches: `implement.task_view`, the one reading
+        # `implement run`/`status`/`next` and the conductor share (#427 review).
+        from dkify.pipeline.implement import task_view
+        runnable = set(task_view(project_root, name).runnable_ids)
+        rows = [r for r in rows if r["id"] in runnable]
     return {
         "feature": name,
         "tasks": rows,

@@ -720,7 +720,18 @@ def is_commit(root: Path, rev: str) -> bool:
 
 
 def cherry_pick(root: Path, commit: str) -> None:
-    _git(root, "cherry-pick", commit)
+    """Cherry-pick `commit`, or raise with the repository exactly as it was: a failed pick
+    is aborted, never left in progress (#427 review)."""
+    proc = _git(root, "cherry-pick", commit, check=False)
+    if proc.returncode != 0:
+        _git(root, "cherry-pick", "--abort", check=False)
+        raise GitError(f"git cherry-pick {commit}: {(proc.stderr or proc.stdout).strip()} "
+                       "(aborted; nothing was applied)")
+
+
+def is_ancestor(root: Path, commit: str, rev: str = "HEAD") -> bool:
+    """True when `commit` is already in `rev`'s history."""
+    return _git(root, "merge-base", "--is-ancestor", commit, rev, check=False).returncode == 0
 
 
 def branch_delete(root: Path, branch: str) -> None:

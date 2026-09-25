@@ -527,3 +527,25 @@ def test_an_already_satisfied_claim_without_a_reviewer_is_rejected_and_says_why(
     assert outcomes[0].status == "rejected"
     assert "already satisfied" in outcomes[0].detail
     assert "no reviewer" in outcomes[0].detail
+
+
+def test_three_approving_already_satisfied_lanes_land_in_swarm(ready):
+    """#310 in swarm lanes (#427 review). Lanes run with tick=False, so an approved
+    already-satisfied `done` had no commit; swarm reported it failed and never ticked it.
+    An approved no-commit `done` is a landing: every lane is ticked on the target."""
+    from dkify.pipeline.implement import task_view
+    from dkify.pipeline.swarm import run_swarm
+    from tests.test_implement_engine import LANE_FILES, TASKS_MD, _pipeline_wave
+
+    _pipeline_wave(ready)
+    enable(ready)
+    agent = AlreadySatisfiedAgent()
+    parent, waves = run_swarm(ready, agent="claude", feature="001-x", max_workers=4,
+                              invoke=agent)
+    assert [w.status for w in waves[0].workers] == ["merged"] * 3, waves[0].workers
+    assert len(agent.reviews) == 3
+    assert Ledger(ready).load(parent)["outcome"] == "done"
+    tasks = (ready / TASKS_MD).read_text()
+    for tid in LANE_FILES:
+        assert f"- [x] {tid}" in tasks
+    assert task_view(ready, "001-x").runnable == []

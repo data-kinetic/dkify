@@ -434,16 +434,17 @@ def cmd_run(
         console.print(f"[red]error:[/red] task {task_id!r} not found in {tasks_path}.")
         raise typer.Exit(2)
     task = matches[0]
-    from dkd.tasks import held_refusal
-    refusal = held_refusal(task)
+    from dkd.tasks import refusal as held_refusal_for
+    refusal = held_refusal_for(tasks, task_id)
     if refusal:
-        # `/dk-stage` parked it on purpose; an explicit id is not a reason to overrule that.
+        # `/dk-stage` parked it on purpose — the row itself, or a row it waits on through
+        # `[needs:]` or phase order; an explicit id is not a reason to overrule that.
         console.print(f"[red]error:[/red] {_escape_markup(refusal)}")
         raise typer.Exit(2)
     if not dry_run and (task_id in _reconcile_landed(repo_root, resolved_feature) or task.done):
         console.print(f"  [green]✓[/green] {task.task_id} already landed; nothing to do.")
         return
-    unmet = _unmet_dependencies(repo_root, resolved_feature, task_id, tasks_path)
+    unmet = _unmet_dependencies(repo_root, resolved_feature, task_id, tasks)
     if unmet:
         # #335: `dkd run T002` used to launch T002 while T001, which it needs, had not
         # landed, so the agent worked on a HEAD without the code it depends on. Same
@@ -525,28 +526,59 @@ def _tasks_md_dirty(repo_root: Path, feature: str) -> bool:
     return bool(_git(["git", "status", "--porcelain", "--", rel], cwd=repo_root).stdout.strip())
 
 
-def _unmet_dependencies(repo_root: Path, feature: str, task_id: str,
-                        tasks_path: Path) -> list[str]:
+def _latest_task_outcomes(repo_root: Path, feature: str) -> dict[str, str]:
+    """Each task's latest ledger outcome, latest record wins. dkify's ledger when it is
+    importable; otherwise, stdlib only, its JSON-lines index (`.dk/runs/index.jsonl`),
+    so a vendored dkd with no dkify installed reads the same state."""
+    rows: list[dict] = []
+    if not (Path(repo_root) / ".dk").is_dir():
+        return {}  # no project store: read nothing, and never create one (a dry run)
+    try:
+        from dkify.ledger import Ledger
+        rows = Ledger(repo_root).index()
+    except Exception:  # noqa: BLE001 — no dkify, or no store: fall back to the archive
+        import json
+        index = Path(repo_root) / ".dk" / "runs" / "index.jsonl"
+        try:
+            lines = index.read_text(encoding="utf-8").splitlines() if index.is_file() else []
+        except OSError:
+            lines = []
+        for line in lines:
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+    latest: dict[str, str] = {}
+    for row in rows:
+        if row.get("kind") == "task" and row.get("feature") == feature and row.get("task_id"):
+            latest[str(row["task_id"])] = str(row.get("outcome") or "no_result")
+    return latest
+
+
+def _unmet_dependencies(repo_root: Path, feature: str, task_id: str, tasks) -> list[str]:
     """The refusal lines for a single-task run whose declared `[needs:]` dependencies have
-    not landed (#335), or []. dkify's reading, so the two commands cannot disagree: a
-    ticked row or a latest ledger record of `done` has landed; a deferred or blocked one
-    has not. Empty when dkify is not importable."""
-    try:
-        from dkify.pipeline.implement import dependency_remedy, named_task_unmet
-    except ImportError:
+    not landed (dkify #335), or []. Standalone: dkd's own parse of the rows and the
+    ledger's recorded outcomes — no dkify import — with dkify's reading: a ticked row or a
+    latest record of `done` has landed; a deferred or blocked one has not."""
+    from dkd.tasks import unmet_dependencies
+
+    by_id = {t.task_id: t for t in tasks}
+    if not (task_id in by_id and by_id[task_id].needs):
         return []
-    try:
-        text = Path(tasks_path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return []
-    unmet = named_task_unmet(repo_root, feature, task_id, text=text)
+    latest = _latest_task_outcomes(repo_root, feature)
+    landed = {tid for tid, outcome in latest.items() if outcome == "done"}
+    unmet = unmet_dependencies(tasks, task_id, landed=landed, latest=latest)
     if not unmet:
         return []
-    first = dependency_remedy(task_id, unmet)[0]
-    # A deferred or blocked dependency comes back only through dkify's `--rerun`.
-    return [first, *(f"Land it first: dkify implement run --task {dep} --rerun"
-                     if why in ("deferred", "blocked") else f"Land it first: dkd run {dep}"
-                     for dep, why in unmet)]
+    deps = ", ".join(f"{dep} ({why})" for dep, why in unmet)
+    lines = [f"{task_id} needs {deps}, which has not landed; its worktree would be cut "
+             "from a HEAD without that work."]
+    for dep, why in unmet:
+        lines.append(f"Land it first: dkify implement run --task {dep} --rerun"
+                     if why in ("deferred", "blocked") else f"Land it first: dkd run {dep}")
+    lines.append("If its work is already on this branch: `dkify implement recover <run> "
+                 "--adopt-commit <task>` records it, or tick its row in tasks.md.")
+    return lines
 
 
 def _reconcile_landed(repo_root: Path, feature: str) -> list[str]:
@@ -1004,6 +1036,20 @@ def _run_wave_parallel(
                             impl_decision=res.impl_decision,
                             reviewer_decision=res.reviewer_decision,
                         )
+            elif (res.outcome == "done" and not res.commit_sha and not no_commit
+                  and config.policy.auto_commit):
+                # An approved `done` the engine had nothing to commit for: a row already
+                # satisfied (dkify #310) or an `[intent:verify]` row. Lanes never tick, so
+                # there is nothing to merge back; the verdict is the landing. Tick it with
+                # the wave's merged rows and drop the empty worktree.
+                with _MERGE_LOCK:
+                    if cancel.is_set():
+                        _abandon(wt, res.run_id)
+                        return res
+                    from dkd.agent.executor import clear_retained
+                    remove_worktree(repo_root, wt, force=True)
+                    clear_retained(repo_root, res.run_id)
+                    merged.append(task.task_id)
             else:
                 # Preserve deferred, failed and uncommitted work for recovery.
                 _preserve(wt, res.run_id)

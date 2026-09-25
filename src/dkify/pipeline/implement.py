@@ -257,7 +257,11 @@ _DOCS_RE = re.compile(r"\[(?:kind:)?docs\]")
 
 #: A blocker identifier, from an agent's note ("blocked by B001") or a line's own heading.
 #: Optionally task-scoped, `T004-B002` (#358): the task prefix is part of the identity.
-_BLOCKER_ID_RE = re.compile(r"\b(?:(?P<task>T\d+)-)?[Bb](?P<num>\d+)\b")
+_BLOCKER_ID_RE = re.compile(r"\b(?:(?P<task>T\d+)-)?B(?P<num>\d+)\b")
+#: A note's OWN id: the id it starts with. Anywhere else an id is a reference
+#: ("still blocked by B001") and is never rewritten (#427 review). Uppercase only, so
+#: "Python 3 b2" is prose.
+_OWN_BLOCKER_ID_RE = re.compile(r"^[-#*\s]*(?:(?P<task>T\d+)-)?B(?P<num>\d+)\b")
 
 
 #: A row's leading checkbox and optional `/dk-stage` glyph.
@@ -277,6 +281,8 @@ def commit_subject(task_id: str, description: str, *, suffix: str = "") -> str:
     """
     text = _ROW_PREFIX_RE.sub("", (description or "").strip())
     text = re.sub(rf"^{re.escape(task_id)}\b", "", text)
+    # A markdown link keeps its text; only the target goes (#427 review: "and(http://x)").
+    text = re.sub(r"\[([^\]\n]+)\]\([^)\s]*\)", r"\1", text)
     parts = _CODE_SPAN_SPLIT_RE.split(text)
     text = "".join(p if i % 2 else _BRACKET_MARKER_RE.sub("", p) for i, p in enumerate(parts))
     text = re.split(r"\s+(?:—|–|--)\s+`", text)[0]
@@ -341,8 +347,11 @@ def _record_blockers(project_root: Path, feature: str, blockers: list[str],
         return 0
     path = Path(project_root) / ".dk" / "specs" / feature / "memory" / "blockers.md"
     existing: set[tuple[str | None, int]] = set()
+    written: set[str] = set()
     if path.exists():
-        existing = {_blocker_key(m) for m in _BLOCKER_ID_RE.finditer(path.read_text())}
+        body = path.read_text()
+        existing = {_blocker_key(m) for m in _BLOCKER_ID_RE.finditer(body)}
+        written = {line.strip() for line in body.splitlines()}
     scope = task_id or None
     next_num = max((n for t, n in existing if t == scope), default=0) + 1
     lines: list[str] = []
@@ -351,15 +360,27 @@ def _record_blockers(project_root: Path, feature: str, blockers: list[str],
         text = str(note).strip()
         if not text:
             continue
-        m = _BLOCKER_ID_RE.search(text)
-        if m:
-            key = (m.group("task") or scope, int(m.group("num")))
-            if key in seen or key in existing:
+        own = _OWN_BLOCKER_ID_RE.match(text)
+        if own:
+            key = (own.group("task") or scope, int(own.group("num")))
+            # A bare id that already names a legacy (unscoped) blocker in the file is that
+            # blocker, not a new one of this task's.
+            legacy = scope and not own.group("task") and (None, key[1]) in existing
+            if key in seen or key in existing or legacy:
                 continue
             seen.add(key)
-            if scope and not m.group("task"):
-                text = f"{text[:m.start()]}{scope}-{text[m.start():]}"
+            if scope and not own.group("task"):
+                at = own.start("num") - 1  # the `B`
+                text = f"{text[:at]}{scope}-{text[at:]}"
             lines.append(f"- {text}")
+            continue
+        refs = {_blocker_key(m) for m in _BLOCKER_ID_RE.finditer(text)}
+        if refs and refs & existing:
+            # About a blocker that is already recorded ("still blocked by B001"): kept
+            # verbatim, once, and given no new id of its own.
+            if f"- {text}" not in written and f"- {text}" not in lines:
+                lines.append(f"- {text}")
+            continue
         else:
             while (scope, next_num) in seen or (scope, next_num) in existing:
                 next_num += 1
@@ -495,16 +516,83 @@ def runnable_tasks(
     return runnable, landed
 
 
+@dataclass
+class TaskView:
+    """What a plain run would do with each open row of a feature — THE reading of
+    "runnable" every consumer shares (#330, #427 review).
+
+    `runnable`: pending rows, in file order, that a plain run dispatches. `landed`: rows the
+    ledger's latest record says landed (done, deferred, blocked) although tasks.md shows
+    `[ ]`. `waiting`: pending rows whose declared dependency cannot land in a plain run —
+    it is deferred or blocked, or waits itself — mapped to `(dependency, why)`. A
+    dependency that is itself runnable does not make a row wait: the run lands it first.
+    `out_of_stage`: runnable rows outside the current `/dk-stage` range, when scoped.
+    """
+    runnable: list[tuple[str, str]]
+    landed: dict[str, str]
+    waiting: dict[str, list[tuple[str, str]]]
+    out_of_stage: list[str] = field(default_factory=list)
+
+    @property
+    def runnable_ids(self) -> list[str]:
+        return [t for t, _ in self.runnable]
+
+
+def task_view(project_root: Path, feature: str, *, rerun: set[str] | frozenset[str] = frozenset(),
+              stage_scoped: bool = False) -> TaskView:
+    """The shared "runnable tasks" function: `implement status`, `implement next`, the
+    conductor, the MCP `tasks` tool (`pending_only`), the sequential planner and the
+    graph's wave planner (swarm, dkd's walk) all read it, so they cannot disagree.
+
+    Excluded: ticked rows, held rows and what they hold (`pending_tasks`: glyph, `[needs:]`
+    and phase order), rows whose latest ledger record landed them (deferred and blocked
+    included; `rerun` re-admits those), and rows whose declared dependency cannot land in
+    a plain run. With `stage_scoped`, only the current stage's range, strictly.
+    """
+    root = Path(project_root)
+    candidates, landed = runnable_tasks(root, feature, pending_tasks(root, feature),
+                                        rerun=rerun)
+    open_ids = {t for t, _ in candidates}
+    needs, ticked = declared_dependencies(root, feature)
+    latest = latest_task_outcomes(root, feature)
+    memo: dict[str, list[tuple[str, str]]] = {}
+
+    def blockers(task_id: str, trail: frozenset[str]) -> list[tuple[str, str]]:
+        if task_id in memo:
+            return memo[task_id]
+        found: dict[str, str] = {}
+        for dep in needs.get(task_id, ()):
+            if dep in ticked or latest.get(dep) == "done" or dep in trail:
+                continue
+            if dep in open_ids:
+                for d, why in blockers(dep, trail | {dep}):
+                    found.setdefault(d, why)
+            else:
+                found.setdefault(dep, latest.get(dep) or "not landed")
+        memo[task_id] = sorted(found.items(), key=lambda item: _task_number(item[0]))
+        return memo[task_id]
+
+    waiting = {t: blockers(t, frozenset({t})) for t in open_ids}
+    waiting = {t: w for t, w in waiting.items() if w}
+    runnable = [task for task in candidates if task[0] not in waiting]
+    out_of_stage: list[str] = []
+    if stage_scoped:
+        from dkify.pipeline.stage import read_stage_status
+
+        status = read_stage_status(root / ".dk" / "specs" / feature)
+        if status.exists:
+            in_stage = set(status.tasks_for(status.current_stage))
+            if in_stage:
+                out_of_stage = [t for t, _ in runnable if t not in in_stage]
+                runnable = [task for task in runnable if task[0] in in_stage]
+    return TaskView(runnable, landed, waiting, out_of_stage)
+
+
 def runnable_pending(project_root: Path, feature: str,
                      ) -> tuple[list[tuple[str, str]], dict[str, str]]:
-    """`runnable_tasks` over `pending_tasks`: what a plain run dispatches next, and what the
-    ledger says has landed (deferred and blocked included) although tasks.md shows `[ ]`.
-
-    The one reading of "remaining work" for `implement status`, `implement next` and the
-    conductor (#330): those used to read tasks.md checkboxes, so a deferred task — never
-    ticked — counted as pending work a plain run would refuse to do.
-    """
-    return runnable_tasks(project_root, feature, pending_tasks(project_root, feature))
+    """`(task_view.runnable, task_view.landed)`, for callers that want the pair."""
+    view = task_view(project_root, feature)
+    return view.runnable, view.landed
 
 
 def declared_dependencies(project_root: Path, feature: str, *, text: str | None = None,
@@ -605,6 +693,9 @@ def dependency_remedy(task_id: str, unmet: list[tuple[str, str]], *,
     ids = " ".join(f"--task {dep}" for dep, _ in unmet)
     rerun = " --rerun" if any(why in HELD_OUTCOMES for _, why in unmet) else ""
     lines.append(f"Or run them together: {run} {ids} --task {task_id}{rerun}")
+    lines.append("If its work is already on this branch or a retained attempt: "
+                 "`dkify implement recover <run_id> --adopt-commit <task>` records it as "
+                 "landed; or reconcile by ticking its row in tasks.md.")
     return lines
 
 
@@ -1535,7 +1626,7 @@ def implement_feature(
     # --keep-going, and for a task named with `--task` too — naming it is not evidence that
     # its dependency landed. "Landed" is a `done` in this batch; before it, a ticked row or
     # a latest ledger record of `done`. A deferral counts as landed for the task itself
-    # (G5), not for what needs it. Without --keep-going the batch stops there.
+    # (G5), not for what needs it. The task is skipped and the batch moves on.
     needs, ticked = declared_dependencies(root, feature)
     batch: dict[str, str] = {}
 
@@ -1571,8 +1662,9 @@ def implement_feature(
                 batch[task_id] = outcome.status
                 if on_task:
                     on_task(task_id, outcome.status)
-                if stop_on_failure:
-                    break
+                # A SKIP, not a failure (#427 review): nothing ran, so the run moves on to
+                # the next runnable task with or without --keep-going. Stopping here left
+                # an independent T003 unrun behind a deferred T001's dependent.
                 continue
             if on_task:
                 on_task(task_id, "start")

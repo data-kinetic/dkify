@@ -147,9 +147,12 @@ or on a row waiting behind one (in `dkify implement run` or `dkd run` for a held
 and says how to release it. A graph built by an earlier release reads as stale once after
 upgrading, even for unchanged `tasks.md`, because the parser now also extracts held rows
 and dotfile writes (`.gitignore`, `.gitattributes`, `.env`), and reads a row's wrapped
-continuation lines as part of the row. A continuation line is an indented line under the
-row that is not a list item of its own; a row whose `— `path`` clause wrapped onto one
-declares those paths (it used to declare nothing, so the engine held it to no output). Run `dkify graph build` once,
+continuation lines as part of the row. Only a line that continues the row's declaration
+clause counts: the row ends on its ` — ` separator, a comma or a trailing `and`, or the
+indented line starts with a backticked path, a comma or `—`. A row whose `— `path`` clause
+wrapped that way declares those paths (it used to declare nothing, so the engine held it
+to no output). Other indented prose under a row ("Note: do not touch `src/db.py`") is not
+part of it. dkd reads rows the same way. Run `dkify graph build` once,
 and commit it if you use `graph build --check`.
 
 - `graph build --check` exits non-zero (CI).

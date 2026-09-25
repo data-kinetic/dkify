@@ -98,10 +98,13 @@ A task's state is its **latest** record. It has landed when that record is `done
 `deferred` or `blocked`; any other outcome, including `dependency_unmet` and one this
 version does not know, means pending. `implement status` and `implement run` compute this with the same function,
 so what `status` calls pending is what `run` will dispatch. `status` also lists the
-deferred and blocked tasks a plain run skips. `implement next` and the conductor read the
-same function: `next` never offers a deferred or blocked task (it lists them, with the
-`--rerun` hint) or a task whose declared dependency has not landed, and the conductor does
-not count deferred work as remaining.
+deferred and blocked tasks a plain run skips, and the tasks waiting on them. One function,
+`task_view`, decides what is runnable for `status`, `next`, `run`, the conductor, the MCP
+`tasks` tool (`pending_only`) and the wave planner behind `swarm` and dkd's walk, so none of
+them can disagree: a deferred task is never re-run by a swarm, and a task whose declared
+dependency is deferred or blocked is not counted as runnable. `next` also respects the
+current `/dk-stage` range strictly: when nothing in it is runnable it says so rather than
+opening a later stage's task.
 
 ## Failure modes
 
@@ -118,15 +121,18 @@ not count deferred work as remaining.
 
 A run never launches a task on top of a dependency that is missing. Each task's worktree is
 cut from the current `HEAD`, so a dependency that did not land is not in it, and the agent
-would work against a guess. Without `--keep-going` the run stops at the first task that
-does not land or cannot be launched. With it, the run moves on.
+would work against a guess. Such a task is skipped, not failed: the run moves on to the
+next runnable task, with or without `--keep-going`. Without `--keep-going` the run still
+stops at the first task that runs and does not land.
 
 Naming a task does not change that. `dkify implement run --task T002`, when T002 `[needs:]`
 T001 and T001 has not landed, refuses before anything is dispatched. It names the
 dependency and why, `T002 needs T001 (deferred)`, and prints what to run: the dependency
 first (with `--rerun` when it is deferred or blocked), or both together, `--task T001
 --task T002`, which runs T001 first and T002 only once T001 lands. `dkd run T002` refuses
-the same way.
+the same way. The refusal also names the way out when the dependency's work already
+exists: `dkify implement recover <run_id> --adopt-commit <task>` adopts it and records the
+task as landed (a `done` record and a tick), or tick its row by hand.
 
 Before launching a task, the run follows its `[needs:]` markers transitively, reading them
 the way `dkify graph why` does. Phase order is not followed. A dependency has landed when it
@@ -213,7 +219,10 @@ nothing is saved either, the work stays in the tree, and the record says `ROLLBA
 REFUSED`.
 
 `dkify implement recover <run_id>` lists the task with its saved commit, and
-`--adopt-commit <task>` cherry-picks it onto the current branch once the gate is fixed.
+`--adopt-commit <task>` cherry-picks it onto the current branch once the gate is fixed, and
+records the task as landed: a `done` ledger record naming the adopted commit, and its row
+ticked. A cherry-pick that fails is aborted, never left in progress. Work that already
+landed (a merged swarm lane) is not listed, and adopting it is refused.
 `--discard <task>` deletes the ref. After a discard, `recover` no longer lists the task
 and `--adopt-commit` refuses it, even while git still holds the commit.
 

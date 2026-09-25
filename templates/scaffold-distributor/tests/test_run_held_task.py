@@ -91,3 +91,54 @@ def test_run_allows_a_task_whose_dependency_is_ticked(
           "- [x] T001 First — `src/a.py`\n- [ ] T002 [needs:T001] Second — `src/b.py`\n")
     _run("T002")  # dry run: routes, prints, returns
     assert "needs" not in capsys.readouterr().out
+
+
+def test_run_names_a_deferred_dependency_from_the_ledger_without_dkify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: DistributorConfig,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """A vendored dkd may have no dkify to import (#427 CI): the dependency check reads
+    the ledger's JSON-lines index itself. T001's latest record is `deferred`."""
+    import builtins
+    import json
+
+    real_import = builtins.__import__
+
+    def no_dkify(name, *args, **kwargs):
+        if name == "dkify" or name.startswith("dkify."):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    _wire(monkeypatch, tmp_path, config,
+          "- [ ] T001 First — `src/a.py`\n- [ ] T002 [needs:T001] Second — `src/b.py`\n")
+    index = tmp_path / ".dk" / "runs" / "index.jsonl"
+    index.parent.mkdir(parents=True)
+    index.write_text("\n".join(json.dumps(r) for r in (
+        {"kind": "task", "feature": "x", "task_id": "T001", "outcome": "done"},
+        {"kind": "task", "feature": "x", "task_id": "T001", "outcome": "deferred"},
+    )) + "\n")
+    monkeypatch.setattr(builtins, "__import__", no_dkify)
+    with pytest.raises(typer.Exit) as exc_info:
+        _run("T002")
+    assert exc_info.value.exit_code == 2
+    out = " ".join(capsys.readouterr().out.split())
+    assert "T002 needs T001 (deferred)" in out
+    assert "--task T001 --rerun" in out and "--adopt-commit" in out
+
+
+def test_run_refuses_a_task_held_by_phase_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: DistributorConfig,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """#427 review: `dkd run T002`, in a phase after a held T001, reached the engine and
+    raised an uncaught `RefinementRequired`. It refuses cleanly, as dkify does."""
+    _wire(monkeypatch, tmp_path, config,
+          "## Phase 1 — Core\n\n- [ ] ⏸ T001 (deferred — hw) Held — `src/a.py`\n\n"
+          "## Phase 2 — Later\n\n- [ ] T002 Later — `src/b.py`\n")
+    monkeypatch.setattr(cli, "resolve_for_project",
+                        lambda *a, **k: pytest.fail("a phase-held task was routed"))
+    with pytest.raises(typer.Exit) as exc_info:
+        _run("T002")
+    assert exc_info.value.exit_code == 2
+    out = " ".join(capsys.readouterr().out.split())
+    assert "T002 waits on held row(s) in an earlier phase (phase order): T001 ⏸" in out
