@@ -63,6 +63,62 @@ def test_a_test_declared_by_another_row_for_the_same_file_counts(tmp_path):
     assert _codes(rows, tmp_path) == []
 
 
+def test_a_dependent_kind_test_row_with_a_different_stem_counts(tmp_path):
+    """Issue #409: DK-OS-v3's T089 -> T090/T091 — the dependent tests' file names do not
+    share the code's stem, so only the `[needs:]` edge shows they belong to it."""
+    (tmp_path / "src/app").mkdir(parents=True)
+    rows = (
+        "- [ ] T089 Add the scheduler — `src/app/scheduler.py`\n"
+        "- [ ] T090 [needs:T089] [kind:test] Cover the happy path — `tests/test_scheduler_happy.py`\n"
+        "- [ ] T091 [needs:T089] [kind:test] Cover the retry path — `tests/test_scheduler_retry.py`\n"
+    )
+    assert _codes(rows, tmp_path) == []
+
+
+def test_several_dependent_test_rows_all_count(tmp_path):
+    """Issue #409: T111 -> T112-T114."""
+    (tmp_path / "src/app").mkdir(parents=True)
+    rows = (
+        "- [ ] T111 Add the billing engine — `src/app/billing.py`\n"
+        "- [ ] T112 [needs:T111] [kind:test] Cover invoices — `tests/test_billing_invoices.py`\n"
+        "- [ ] T113 [needs:T111] [kind:test] Cover refunds — `tests/test_billing_refunds.py`\n"
+        "- [ ] T114 [needs:T111] [kind:test] Cover proration — `tests/test_billing_proration.py`\n"
+    )
+    assert _codes(rows, tmp_path) == []
+
+
+def test_one_e2e_row_needing_many_code_rows_covers_all_of_them(tmp_path):
+    """Issue #409: T131-T139 -> the T141 e2e suite that needs all nine."""
+    (tmp_path / "src/app").mkdir(parents=True)
+    code_rows = "".join(f"- [ ] T13{n} Add step {n} — `src/app/step{n}.py`\n" for n in range(1, 10))
+    needs = ",".join(f"T13{n}" for n in range(1, 10))
+    e2e_row = (f"- [ ] T141 [needs:{needs}] [kind:test] Run the end-to-end flow "
+               "— `tests/e2e/test_flow.py`\n")
+    assert _codes(code_rows + e2e_row, tmp_path) == []
+
+
+def test_a_test_row_that_does_not_need_the_code_row_still_warns(tmp_path):
+    """A `[kind:test]` row elsewhere in the feature grants no coverage unless it directly
+    `needs:` the code row."""
+    (tmp_path / "src/app").mkdir(parents=True)
+    rows = (
+        "- [ ] T089 Add the scheduler — `src/app/scheduler.py`\n"
+        "- [ ] T090 [kind:test] Cover something unrelated — `tests/test_unrelated.py`\n"
+    )
+    assert _codes(rows, tmp_path) == [("TASK-NO-TEST", "T089")]
+
+
+def test_a_dependent_row_declaring_only_test_files_counts_without_the_marker(tmp_path):
+    """`[kind:test]` is optional — a row that needs the code and declares only test
+    files is read the same way."""
+    (tmp_path / "src/app").mkdir(parents=True)
+    rows = (
+        "- [ ] T089 Add the scheduler — `src/app/scheduler.py`\n"
+        "- [ ] T090 [needs:T089] Cover the happy path — `tests/test_scheduler_happy.py`\n"
+    )
+    assert _codes(rows, tmp_path) == []
+
+
 @pytest.mark.parametrize("row", [
     "- [ ] T001 Document the API — `docs/api.md`, `README.md`",
     "- [ ] T001 [docs] Explain `src/x.py` in the guide — `docs/guide.md`",

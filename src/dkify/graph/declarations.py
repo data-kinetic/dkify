@@ -38,7 +38,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from dkify.graph.build import declared_paths, task_intent
-from dkify.graph.fingerprint import parse_rows
+from dkify.graph.fingerprint import parse_rows, row_needs
 
 PY = "python"
 JS = "js"
@@ -79,6 +79,8 @@ _ALL_MANIFESTS = frozenset(m for names in _MANIFESTS.values() for m in names)
 
 #: `[docs]` or `[kind:docs]`, outside backtick spans.
 _DOCS_MARKER_RE = re.compile(r"\[(?:docs|kind:docs)\]")
+#: `[kind:test]`, outside backtick spans.
+_TEST_MARKER_RE = re.compile(r"\[kind:test\]")
 _SPAN_RE = re.compile(r"`[^`\n]*`")
 
 
@@ -210,17 +212,28 @@ def check_declarations(text: str, *, feature: str, root: Path | None = None) -> 
     for row in parse_rows(text):
         prose = _SPAN_RE.sub("", row.rest)
         skip = task_intent(row.rest) == "verify" or bool(_DOCS_MARKER_RE.search(prose))
-        rows.append((row.task_id, declared_paths(row.rest), skip))
+        paths = declared_paths(row.rest)
+        is_test_row = bool(_TEST_MARKER_RE.search(prose)) or not any(is_code(p) for p in paths)
+        rows.append((row.task_id, paths, skip, is_test_row, row_needs(row.rest)))
 
-    everything = [p for _, paths, _ in rows for p in paths]
+    everything = [p for _, paths, _, _, _ in rows for p in paths]
     declared = set(everything)
     tested_stems = {_stem(p) for p in everything if is_test(p)}
+    # A code row is also covered when a `[kind:test]` row (or a row that declares only
+    # test files) directly `needs:` it and declares a test file of its own — an e2e/
+    # integration suite whose file name does not share the code's stem (issue #409:
+    # DK-OS-v3's T089 -> T090/T091, T131-T139 -> the T141 suite that needs all nine).
+    # A test row that does not `needs:` the code row grants no coverage.
+    covered_by_dependent_test: set[str] = set()
+    for _, paths, _, is_test_row, needs in rows:
+        if is_test_row and any(is_test(p) for p in paths):
+            covered_by_dependent_test.update(needs)
     findings: list[Finding] = []
     globs = workspace_globs(root)
 
     # TASK-NO-TEST — per row.
-    for task_id, paths, skip in rows:
-        if skip or any(is_test(p) for p in paths):
+    for task_id, paths, skip, _, _ in rows:
+        if skip or any(is_test(p) for p in paths) or task_id in covered_by_dependent_test:
             continue
         untested = [p for p in paths if is_code(p) and _stem(p) not in tested_stems]
         if untested:
@@ -235,7 +248,7 @@ def check_declarations(text: str, *, feature: str, root: Path | None = None) -> 
     # New packages — per package, attributed to the first row that puts code there.
     # Rows marked `[docs]`/`[kind:docs]`/`[intent:verify]` are skipped here too.
     reported: set[str] = set()
-    for task_id, paths, skip in rows:
+    for task_id, paths, skip, _, _ in rows:
         if skip:
             continue
         for path in paths:
@@ -275,7 +288,7 @@ def check_declarations(text: str, *, feature: str, root: Path | None = None) -> 
 
     # A new TypeScript package: some row declares its `package.json`, the feature puts
     # `.ts` code in it, and no row declares a `tsconfig*.json` for it.
-    for task_id, paths, skip in rows:
+    for task_id, paths, skip, _, _ in rows:
         if skip:
             continue
         for manifest in paths:
