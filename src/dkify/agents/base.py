@@ -285,6 +285,22 @@ class AgentIntegration(ABC):
             f"driven headlessly"
         )
 
+    def idle_signal(self, spec: InvocationSpec, argv: ArgvSpec) -> str | None:
+        """What shows this agent is alive while it runs, for the idle timeout (#373).
+
+        `"stdout"` when its output streams (`--output-format stream-json|text`), `None`
+        when it buffers everything until it exits (`json`) or the mode is unknown. With
+        `None` and no `transcript_probe`, the idle timeout is off by default: a silent
+        agent that is working cannot be told from a hung one, and a false kill of
+        legitimate work is worse than a slow hang, which the wall clock still ends.
+        """
+        args = list(argv.argv)
+        for flag in ("--output-format", "-o"):
+            if flag in args[:-1]:
+                fmt = args[args.index(flag) + 1]
+                return "stdout" if fmt in ("stream-json", "text") else None
+        return None
+
     def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
         """Tokens, cost and session id from the agent's own output, where it has any.
 

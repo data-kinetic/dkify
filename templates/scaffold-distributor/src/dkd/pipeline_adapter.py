@@ -249,6 +249,12 @@ class ProviderInvocation:
             if not result.ok:
                 result.payload = {'reviewer_failure': review_record}
         run.result = asdict(result)
+        if run.outcome == 'timeout':
+            # dkify #373: the same record a CLI agent's timeout leaves. This in-process loop
+            # has only the wall clock (checked between turns); each provider call is bounded
+            # by its client timeout, so there is no separate idle stop to report here.
+            run.result['timeout'] = {'reason': 'wall',
+                                     'limit_s': self.config.policy.per_task_timeout_s}
         if review_record is not None:
             run.result['review'] = review_record
         result_path.write_text(result.to_json())

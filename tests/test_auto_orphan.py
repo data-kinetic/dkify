@@ -195,6 +195,14 @@ def test_an_exception_mid_phase_is_reported_recorded_and_reaps_the_agent(project
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(subprocess.Popen, "communicate", failing)
+    # With an idle limit armed (#373) the wait is `_watch_idle`, not `communicate`.
+    from dkify.runtime import agent_process
+
+    def failing_watch(proc, *args, **kwargs):
+        seen.append(_agent_pid(pids))
+        raise RuntimeError("wait failed: boom")
+
+    monkeypatch.setattr(agent_process, "_watch_idle", failing_watch)
     result = runner.invoke(app, ["auto", "run", "--agent", "claude", "A brief"])
 
     assert result.exit_code == 1

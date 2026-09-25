@@ -334,7 +334,308 @@ def release() -> None:
     _STOPPING.clear()
 
 
-def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
+class IdleTimeout(subprocess.TimeoutExpired):
+    """The agent went `timeout` seconds without a sign of life (#373).
+
+    A `TimeoutExpired`, so every caller that handles the wall clock handles this too;
+    `reason` is what tells the two apart.
+    """
+
+    reason = "idle"
+
+
+#: Seconds between idle checks. Each check is a few counters, one `ps` (or a /proc scan)
+#: and the activity probe (a bounded mtime walk).
+IDLE_POLL_S = 15.0
+
+#: Share of one CPU the agent's process group must use over a poll window to count as
+#: alive: ~1s per 15s window. A test suite or a build under a silent tool call clears it
+#: easily; the reported hang (6s of CPU in 21 minutes, ~0.5%) does not.
+CPU_ACTIVE_SHARE = 1 / 15
+
+
+class _Alive:
+    """What a probe returns when it cannot tell: that poll counts as activity, because
+    an unknown is not evidence of idleness (a false kill is worse than a slow hang)."""
+
+    def __repr__(self):
+        return "ALIVE"
+
+
+ALIVE = _Alive()
+
+#: Directories an idle check never descends into: VCS internals, dependency trees and
+#: caches. Large, and not where an agent's own work lands.
+_SKIP_DIRS = frozenset({
+    ".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache",
+    ".ruff_cache", ".tox", ".nox", ".next", ".cache", ".gradle", "target",
+})
+
+#: Most entries one idle check stats per root. A tree past this is too large to watch
+#: for writes: `tree_activity` then reports ALIVE rather than guessing from a partial walk
+#: (which visits the same entries every time, so it can hide every write the agent makes).
+MTIME_WALK_LIMIT = 20_000
+
+
+def newest_mtime(root, limit: int = MTIME_WALK_LIMIT) -> int | None:
+    """The newest mtime (ns) of any file or directory under `root`, breadth first.
+
+    Directory mtimes are included, so creating, deleting or renaming a file counts as
+    activity as well as writing one. Missing or unreadable paths contribute nothing.
+    None when the tree has more than `limit` entries: past the cap nothing can be said.
+    """
+    from collections import deque
+    newest, seen = 0, 0
+    queue = deque([os.fspath(root)])
+    while queue:
+        current = queue.popleft()
+        try:
+            newest = max(newest, os.stat(current).st_mtime_ns)
+            entries = os.scandir(current)
+        except OSError:
+            continue
+        with entries:
+            for entry in entries:
+                seen += 1
+                if seen > limit:
+                    return None
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if entry.name not in _SKIP_DIRS:
+                            queue.append(entry.path)
+                    else:
+                        newest = max(newest, entry.stat(follow_symlinks=False).st_mtime_ns)
+                except OSError:
+                    continue
+    return newest
+
+
+#: What a capped walk contributes when other signals decide: a constant, so neither a
+#: change nor ALIVE.
+TOO_LARGE = ("tree too large to watch",)
+
+
+def tree_activity(paths, *, on_too_large=None, limit: int | None = None,
+                  too_large_is_alive: bool = True):
+    """A probe for `run(activity=...)`: the newest mtime under each of `paths`.
+
+    A tree too large to walk stops being walked, and `on_too_large(path)` is called once
+    so the caller can record it. What it then contributes depends on whether it is the
+    agent's only signal:
+
+    * `too_large_is_alive=True` (the walk is the ONLY signal: e.g. an explicit idle limit
+      on a buffered agent whose CPU time cannot be read): ALIVE, every poll, since
+      nothing else could ever show the agent working.
+    * `False` (output, a transcript or CPU time is watched too): the constant TOO_LARGE,
+      no signal either way, and the other signals decide. The accepted residual risk: an
+      agent in such a tree that only writes files — quiet output, quiet log, under
+      `CPU_ACTIVE_SHARE` of a CPU — is stopped as idle even though it is writing.
+    """
+    paths = tuple(dict.fromkeys(os.fspath(p) for p in paths if p))
+    too_large = []
+
+    def probe():
+        if too_large:
+            return ALIVE if too_large_is_alive else TOO_LARGE
+        marks = []
+        for path in paths:
+            mark = newest_mtime(path, MTIME_WALK_LIMIT if limit is None else limit)
+            if mark is None:
+                too_large.append(path)
+                if on_too_large is not None:
+                    on_too_large(path)
+                return ALIVE if too_large_is_alive else TOO_LARGE
+            marks.append(mark)
+        return tuple(marks)
+
+    return probe
+
+
+def _cpu_seconds(text: str) -> float:
+    """`ps`'s TIME column: `[[dd-]hh:]mm:ss[.ss]` (Linux) or `mmm:ss.ss` (macOS)."""
+    days, _, rest = text.strip().rpartition("-")
+    total = 0.0
+    for part in rest.split(":"):
+        total = total * 60 + float(part)
+    return total + (int(days) * 86400 if days else 0)
+
+
+def group_sample(pgid: int) -> tuple[float, frozenset[int]] | None:
+    """One read of process group `pgid`: (CPU seconds, member pids), or None if unknown.
+
+    What the CPU figure counts: user + system time of every member present (running,
+    or exited but not yet reaped) at the moment of the read. On Linux also each member's
+    `cutime`/`cstime`: children that member has already waited for. What it does NOT
+    count: a member reaped since the last read takes its time with it (so the sum can
+    fall), a child waited for by a member that has itself gone is lost with that member,
+    and on macOS waited-for children are never counted at all — `ps -S` adds nothing
+    there (checked: 2.1s of reaped children, 0.05s reported). So a leader running short
+    children back to back (a build, a test suite) can show almost no CPU while its
+    children use a full core (#396 review). The member pids are returned for that
+    reason: a pid that appears between two reads is a sign of life the sum cannot give
+    (see `_watch_idle`), and the rule is the same on both platforms.
+
+    /proc where it exists, else one `ps -A -S`; no extra process either way. No new
+    dependency; a failure is reported as None, never raised.
+    """
+    try:
+        members = []
+        if os.path.isdir("/proc/self"):
+            tick = os.sysconf("SC_CLK_TCK")
+            total = 0
+            for name in os.listdir("/proc"):
+                if not name.isdigit():
+                    continue
+                try:
+                    with open(f"/proc/{name}/stat", "rb") as fh:
+                        fields = fh.read().rsplit(b")", 1)[1].split()
+                except OSError:
+                    continue
+                if int(fields[2]) == pgid:
+                    # utime, stime, cutime, cstime
+                    total += sum(int(v) for v in fields[11:15])
+                    members.append(int(name))
+            return total / tick, frozenset(members)
+        out = subprocess.run(["ps", "-A", "-S", "-o", "pid=,pgid=,time="], capture_output=True,
+                             text=True, timeout=10, stdin=subprocess.DEVNULL)
+        if out.returncode != 0:
+            return None
+        total = 0.0
+        for line in out.stdout.splitlines():
+            parts = line.split()
+            if len(parts) == 3 and parts[1] == str(pgid):
+                total += _cpu_seconds(parts[2])
+                members.append(int(parts[0]))
+        return total, frozenset(members)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def group_cpu_seconds(pgid: int) -> float | None:
+    """The CPU half of `group_sample` (see there for what it does and does not count)."""
+    sample = group_sample(pgid)
+    return None if sample is None else sample[0]
+
+
+class _Pump:
+    """The agent's pipes, served by threads, so the caller's loop only watches.
+
+    stdin is written in full and then closed by its own thread — `communicate` called
+    again after a timeout never resumes writing it — and stdout/stderr are read as they
+    arrive, their byte counts kept as they grow. Decoded at the end the way `text=True`
+    decodes (the stream's encoding and errors, universal newlines).
+    """
+
+    def __init__(self, proc, input):
+        self.proc = proc
+        self.chunks = {"stdout": [], "stderr": []}
+        self.sizes = {"stdout": 0, "stderr": 0}
+        self.threads = []
+        if input is not None and proc.stdin is not None:
+            self._start(self._write, input)
+        for name in ("stdout", "stderr"):
+            self._start(self._read, name)
+        self.readers = self.threads[-2:]
+
+    def _start(self, target, arg):
+        thread = threading.Thread(target=target, args=(arg,), daemon=True)
+        thread.start()
+        self.threads.append(thread)
+
+    def _write(self, input):
+        try:
+            self.proc.stdin.write(input)
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+        finally:
+            try:
+                self.proc.stdin.close()
+            except (BrokenPipeError, OSError, ValueError):
+                pass
+
+    def _read(self, name):
+        stream = getattr(self.proc, name).buffer
+        while True:
+            try:
+                chunk = stream.read1(65536)
+            except (OSError, ValueError):
+                break
+            if not chunk:
+                break
+            self.chunks[name].append(chunk)
+            self.sizes[name] += len(chunk)
+
+    def drained(self) -> bool:
+        return not any(t.is_alive() for t in self.readers)
+
+    def collect(self, timeout=None) -> tuple[str, str]:
+        deadline = None if timeout is None else time.monotonic() + timeout
+        for thread in self.readers:
+            thread.join(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        out = []
+        for name in ("stdout", "stderr"):
+            stream = getattr(self.proc, name)
+            data = b"".join(self.chunks[name]).decode(stream.encoding, stream.errors)
+            out.append(data.replace("\r\n", "\n").replace("\r", "\n"))
+        return out[0], out[1]
+
+
+def _watch_idle(proc, pump, argv, timeout, idle_timeout, activity, armed, poll):
+    """Wait for the agent, raising `TimeoutExpired` at the wall clock and `IdleTimeout`
+    once it has gone `idle_timeout` seconds with no sign of life.
+
+    Signs of life, checked every `poll` seconds: stdout or stderr grew; `activity()`
+    changed or reported ALIVE; the process group used at least `CPU_ACTIVE_SHARE` of a
+    CPU over the window, or has a member pid the previous read did not (a build or test
+    run whose short children are reaped between reads, and so never show in the CPU
+    sum; a child that lives and dies wholly between two reads is still missed, but a
+    build keeps some child alive at almost every read). The same rule on every
+    platform. The idle clock starts only once `armed()` is true (claude's session log
+    found), so a probe that has nothing to watch yet cannot cause a stop.
+    """
+    start = time.monotonic()
+    deadline = start + timeout if timeout else None
+    last = (dict(pump.sizes), activity() if activity else None)
+    sample, sample_at = group_sample(proc.pid), start
+    changed = start
+    while True:
+        now = time.monotonic()
+        wait = max(0.01, min(poll, changed + idle_timeout - now,
+                             deadline - now if deadline is not None else poll))
+        if pump.drained():
+            try:
+                proc.wait(timeout=wait)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+        elif _wait_readers(pump, wait) and proc.poll() is not None:
+            return
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        probe = activity() if activity else None
+        current = (dict(pump.sizes), probe)
+        fresh = group_sample(proc.pid)
+        busy = (fresh is not None and sample is not None
+                and (fresh[0] - sample[0] >= CPU_ACTIVE_SHARE * (now - sample_at)
+                     or not fresh[1] <= sample[1]))
+        sample, sample_at = fresh, now
+        if current != last or probe is ALIVE or busy or (armed is not None and not armed()):
+            last, changed = current, now
+        elif now - changed >= idle_timeout:
+            raise IdleTimeout(argv, idle_timeout)
+
+
+def _wait_readers(pump, wait) -> bool:
+    """Block up to `wait` seconds for the output pipes to close; True if they did."""
+    deadline = time.monotonic() + wait
+    for thread in pump.readers:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    return pump.drained()
+
+
+def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None,
+        activity=None, armed=None, poll=None) -> AgentExit:
     """`subprocess.run(capture_output=True, text=True)` for an agent, owned on every path.
 
     Returns an `AgentExit`. Raises `subprocess.TimeoutExpired` carrying the output
@@ -342,6 +643,13 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
     that interrupts the wait, always after the agent's group is gone. Registered for
     `terminate_all` while it runs; refused (cancelled, nothing started) while a stop is
     in progress.
+
+    `timeout` is the wall clock. `idle_timeout` (#373) stops an agent that has shown no
+    sign of life for that many seconds, raising `IdleTimeout`: no output, no change in
+    `activity()` (a cheap fingerprint such as `tree_activity`, or ALIVE when it cannot
+    tell), no CPU use by its process group and no new process in it; checked every
+    `poll` seconds, and only once `armed()` (if given) is true. A falsy value disables
+    either.
     """
     if _STOPPING.is_set():
         return AgentExit("", "not started: the pipeline is being interrupted", -signal.SIGTERM, True)
@@ -371,15 +679,22 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
             # ignores TERM would otherwise run until its own timeout, or forever).
             agent.cancelled = True
             terminate(proc)
+        pump = _Pump(proc, input) if idle_timeout else None
         try:
-            stdout, stderr = proc.communicate(input, timeout=timeout)
-        except subprocess.TimeoutExpired:
+            if pump is None:
+                stdout, stderr = proc.communicate(input, timeout=timeout or None)
+            else:
+                _watch_idle(proc, pump, argv, timeout or None, idle_timeout, activity, armed,
+                            IDLE_POLL_S if poll is None else poll)
+                stdout, stderr = pump.collect()
+        except subprocess.TimeoutExpired as exc:
             terminate(proc)
             try:
-                stdout, stderr = proc.communicate(timeout=GRACE_S)
+                stdout, stderr = (proc.communicate(timeout=GRACE_S) if pump is None
+                                  else pump.collect(GRACE_S))
             except (subprocess.TimeoutExpired, ValueError, OSError):
                 stdout, stderr = "", ""
-            raise subprocess.TimeoutExpired(argv, timeout, output=stdout, stderr=stderr) from None
+            raise type(exc)(argv, exc.timeout, output=stdout, stderr=stderr) from None
         # The agent exited; anything it left running in its group (an MCP server, a
         # background tool) goes with it, after its own grace period.
         if _signal_group(proc.pid, 0):

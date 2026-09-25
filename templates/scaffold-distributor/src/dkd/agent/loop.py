@@ -248,7 +248,7 @@ def run_loop(
                 # what made a live max_turns halt read as a spend problem it never was.
                 raise LoopHalt("turn_halt", f"exceeded max_turns={cfg.max_turns}")
             if time.monotonic() > deadline:
-                raise LoopHalt("timeout", f"exceeded timeout_s={cfg.timeout_s}")
+                raise LoopHalt("timeout", f"timeout (wall): exceeded timeout_s={cfg.timeout_s}")
 
             recorder.event("turn_start", turn=accum.turns)
             turns_started = accum.turns

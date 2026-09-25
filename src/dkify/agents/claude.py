@@ -465,6 +465,78 @@ class ClaudeIntegration(AgentIntegration):
             argv.append("--dangerously-skip-permissions")
         return ArgvSpec(argv=argv, cwd=spec.cwd)
 
+    def idle_signal(self, spec: InvocationSpec, argv: ArgvSpec) -> str | None:
+        """`--output-format json` prints nothing until the end, but claude appends every
+        turn to its session log, which `transcript_probe` watches (#373)."""
+        return "transcript"
+
+    def transcript_probe(self, spec: InvocationSpec, argv: ArgvSpec):
+        """A probe of THIS agent's session log, for the idle timeout (#373).
+
+        Claude keeps `<session-id>.jsonl` per session under
+        `$CLAUDE_CONFIG_DIR/projects/<cwd, non-alphanumerics as ->/` (default
+        `~/.claude`), and its subagents' logs under `<session-id>/subagents/`. Called
+        before the agent starts: logs already there belong to other sessions and are
+        ignored, so only logs created after the launch count, with everything under
+        their session directories (and the resumed session's, if any). Another session
+        started in the same cwd during the run could still count; that can only delay an
+        idle stop, never cause one. Returns a callable giving `(path, size, mtime_ns)`
+        for each matching log, with `.found()` true once one has been seen.
+        """
+        import os
+        import re
+
+        cwd = argv.cwd or spec.cwd
+        if cwd is None:
+            return None
+        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        dirs = sorted({base / re.sub(r"[^A-Za-z0-9]", "-", str(p))
+                       for p in (Path(cwd), Path(cwd).resolve())})
+
+        def sessions():
+            for d in dirs:
+                try:
+                    yield from (e for e in os.scandir(d)
+                                if e.name.endswith(".jsonl") and e.is_file())
+                except OSError:
+                    continue
+
+        def logs_under(path, budget=2_000):
+            stack = [path]
+            while stack and budget > 0:
+                try:
+                    entries = list(os.scandir(stack.pop()))
+                except OSError:
+                    continue
+                for entry in entries:
+                    budget -= 1
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append(entry.path)
+                    elif entry.name.endswith(".jsonl"):
+                        yield entry
+
+        before = {e.path for e in sessions()}
+        resumed = f"{spec.resume_token}.jsonl" if spec.resume_token else None
+        seen_any = []
+
+        def probe():
+            marks = []
+            for entry in sessions():
+                if entry.path in before and entry.name != resumed:
+                    continue
+                for log in (entry, *logs_under(entry.path[:-len(".jsonl")])):
+                    try:
+                        st = log.stat()
+                    except OSError:
+                        continue
+                    marks.append((log.path, st.st_size, st.st_mtime_ns))
+            if marks:
+                seen_any.append(True)
+            return tuple(sorted(marks))
+
+        probe.found = lambda: bool(seen_any) or bool(probe())
+        return probe
+
     def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
         import json as _json
 
