@@ -34,6 +34,10 @@ Jev is a negative filter, never an approver: `pass` means "no negative signal", 
 "correct". In the first live walk it passed a test with a real hole that the LLM judge
 caught (T004), consistent with Jev's documented weakness on multi-hop semantics.
 
+Diffs are cut per file to MAX_DIFF_CHARS. A diff Jev still rejects as too large
+(400 `max_tokens_exceeded`) is retried once at RETRY_DIFF_CHARS; a second rejection is
+logged as `skipped_too_large`, distinct from an outage (`error`). `on_error` decides both.
+
 Exit 127 is deliberately never used: dkify treats it as `gate_unavailable` and parks
 the task as pending, so a Jev outage would stall the pipeline. Any unexpected failure of
 the gate itself is handled like an outage: `on_error` decides, 0 or 1.
@@ -62,8 +66,18 @@ DEFAULT_MODEL = "~typesafe/jev-latest"
 FALLBACK_MODEL = "typesafe/jev-1.13"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 PRICE_PER_INPUT_TOKEN = 0.042 / 1_000_000  # jev-1.13: $0.042/Mtok input, output free
-# jev-1.13 allows 32k tokens for state + longest question; leave headroom (~3.5 chars/token).
-MAX_DIFF_CHARS = 80_000
+#: The diff's share of Jev's context, in tokens. jev-1.13 allows 32k tokens for state +
+#: longest question; the task row, the JSON wrapping and the question text need the rest.
+MAX_DIFF_TOKENS = 20_000
+#: Chars per token for a diff, deliberately pessimistic. The old 80k-char cap assumed ~3.5
+#: (prose); a real 71,820-char diff overflowed 32k tokens (dkify#392), so diffs run at
+#: under ~2.2. At 2.0 the budget is 40k chars: under 56% of the size that failed.
+CHARS_PER_TOKEN = 2.0
+MAX_DIFF_CHARS = int(MAX_DIFF_TOKENS * CHARS_PER_TOKEN)
+#: The one retry after a `max_tokens_exceeded` 400: a quarter of the first budget.
+RETRY_DIFF_CHARS = MAX_DIFF_CHARS // 4
+#: Longest per-file header (`diff --git`, `index`, `---`, `+++`) truncation keeps whole.
+_HEADER_CAP = 400
 #: Bounds on one Jev call, so the gate finishes inside jev_gate.py's 80s deadline (and the
 #: gate's 90s timeout): each HTTP request gives up after HTTP_TIMEOUT_S, and the SDK stops
 #: retrying once RETRY_BUDGET_S has passed. The fallback model is only asked after a fast
@@ -74,6 +88,16 @@ RETRY_BUDGET_S = 30.0
 #: Last line of every run that got as far as a subcommand. See `main` and `jev_gate.py`.
 SENTINEL = "jev: done"
 TRUNCATION_NOTE = "\n… [diff truncated for the Jev context budget]"
+#: Stands in for the middle of one file's hunks when that file is cut to its share.
+ELISION_MARKER = "\n… [{n} chars of this file elided for the Jev context budget] …\n"
+#: A file whose share cannot hold header, marker and some body is cut to its `diff --git`
+#: line and this: still named, so Jev sees every file the task touched.
+STUB_MARKER = "\n… [{n} chars of this file elided]\n"
+#: The least hunk text worth sending; below it a file is a stub instead.
+_MIN_BODY = 80
+#: A row's `decision` when the diff overflows Jev's context even at RETRY_DIFF_CHARS: the
+#: task went unreviewed because it is too big, not because Jev was down (`error`).
+SKIPPED_TOO_LARGE = "skipped_too_large"
 
 # Paths whose changes are pipeline bookkeeping, not the task's work.
 _EXCLUDED = re.compile(
@@ -119,10 +143,82 @@ def filter_diff(diff: str) -> str:
     return "".join(kept)
 
 
+def _allot(sizes: list[int], budget: int) -> list[int]:
+    """Split `budget` across sections by water-filling: small ones keep everything, and
+    whatever they leave over goes to the rest in equal shares."""
+    alloc = [0] * len(sizes)
+    left = budget
+    order = sorted(range(len(sizes)), key=sizes.__getitem__)
+    for done, i in enumerate(order):
+        alloc[i] = min(sizes[i], left // (len(sizes) - done))
+        left -= alloc[i]
+    return alloc
+
+
+def _stub(section: str) -> str:
+    """The least a cut file keeps: its `diff --git` line and how much was elided."""
+    first = section.split("\n", 1)[0][:_HEADER_CAP]
+    return first + STUB_MARKER.format(n=len(section) - len(first))
+
+
+def _cut_section(section: str, share: int) -> str:
+    """One file's diff in at most `share` chars: its header whole, then the head and tail
+    of its hunks around an elision marker, both cut on line boundaries. When `share` cannot
+    hold that with some body, the file's stub (see `truncate`, which reserves room for it)."""
+    at = section.find("\n@@")
+    split = at + 1 if at >= 0 else (section.find("\n") + 1 or len(section))
+    header, body = section[:split][:_HEADER_CAP], section[split:]
+    room = share - len(header) - len(ELISION_MARKER.format(n=len(body)))
+    if room < _MIN_BODY:
+        return _stub(section)
+    head = body[: room * 2 // 3]
+    if "\n" in head:
+        head = head[: head.rfind("\n") + 1]
+    tail = body[len(body) - (room - len(head)):] if room > len(head) else ""
+    if "\n" in tail:
+        tail = tail[tail.find("\n") + 1:]
+    elided = len(body) - len(head) - len(tail)
+    return header + head + ELISION_MARKER.format(n=elided) + tail
+
+
 def truncate(text: str, max_chars: int = MAX_DIFF_CHARS) -> tuple[str, bool]:
+    """`text` in at most about `max_chars`, cut per file rather than at one offset.
+
+    Every file keeps its header and the head and tail of its hunks, so a large task's
+    later files are still in front of Jev instead of dropped. Each file's floor — its stub
+    (`diff --git` line + elided count), or the whole file when that is smaller — is
+    reserved first and only the rest is shared out, so the output stays within
+    `max_chars` and names every file. Only when the stubs alone overflow (hundreds of
+    files at a tight budget) does it fall back to one cut, marked by TRUNCATION_NOTE.
+    """
     if len(text) <= max_chars:
         return text, False
-    return text[:max_chars] + TRUNCATION_NOTE, True
+    sections = [s for s in re.split(r"(?=^diff --git )", text, flags=re.MULTILINE) if s]
+    floors = [min(len(s), len(_stub(s))) for s in sections]
+    spare = max_chars - sum(floors)
+    if spare < 0:
+        out = "".join(s if len(s) <= len(_stub(s)) else _stub(s) for s in sections)
+        return out[: max(0, max_chars - len(TRUNCATION_NOTE))] + TRUNCATION_NOTE, True
+    extra = _allot([len(s) - f for s, f in zip(sections, floors)], spare)
+    out = "".join(s if len(s) <= f + e else _cut_section(s, f + e)
+                  for s, f, e in zip(sections, floors, extra))
+    return out, True
+
+
+def is_too_large(exc: BaseException) -> bool:
+    """Jev refused the request for its size: a 400 (or 413) whose body says the context
+    was exceeded, e.g. TypeSafeBadRequestError `400 {"detail":{"error_type":
+    "max_tokens_exceeded"}}`. Anything else — outage, auth, a 5xx — is not."""
+    status = getattr(exc, "status", None) or getattr(exc, "status_code", None)
+    if status is not None and status not in (400, 413):
+        return False
+    body = getattr(exc, "body", None)
+    text = f"{exc} {json.dumps(body, default=str) if body is not None else ''}".lower()
+    if status is None and not re.search(r"\b(400|413)\b", text):
+        return False
+    return any(marker in text for marker in (
+        "max_tokens_exceeded", "context_length_exceeded", "maximum context length",
+        "context window", "too many tokens"))
 
 
 def collect_diff(root: Path, base: str) -> str:
@@ -483,22 +579,44 @@ def load_api_key(root: Path | None = None) -> str | None:
 
 def run_gate(*, task: TaskRow, diff: str, client: JevClient, mode: str, on_error: str,
              log_path: Path, context: dict[str, Any]) -> int:
-    diff_text, truncated = truncate(filter_diff(diff))
+    reviewable = filter_diff(diff)
+    diff_text, truncated = truncate(reviewable)
     record: dict[str, Any] = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         **context, "task_id": task.task_id, "mode": mode,
-        "diff_chars": len(diff_text), "truncated": truncated,
+        "diff_chars": len(diff_text), "truncated": truncated, "retried": False,
     }
-    state = {"task": asdict(task), "diff": diff_text}
-    try:
-        result = client.ask(state, build_questions())
-        verdict = decide(result.answers)
-    except Exception as exc:  # any Jev/network/shape failure is an outage, not a verdict
-        record.update(decision="error", error=f"{type(exc).__name__}: {exc}")
-        _append(log_path, record)
-        blocked = on_error == "block"
-        print(f"jev: error ({record['error']}); {'blocking' if blocked else 'failing open'}")
-        return 1 if blocked else 0
+    blocked = on_error == "block"
+    while True:
+        state = {"task": asdict(task), "diff": diff_text}
+        try:
+            result = client.ask(state, build_questions())
+            verdict = decide(result.answers)
+            break
+        except Exception as exc:  # any Jev/network/shape failure is an outage, not a verdict
+            error = f"{type(exc).__name__}: {exc}"
+            too_large = is_too_large(exc)
+            if too_large and not record["retried"]:
+                smaller, _ = truncate(reviewable, RETRY_DIFF_CHARS)
+                if len(smaller) < len(diff_text):
+                    # Once, with a quarter of the budget, before on_error gets a say.
+                    print(f"jev: {task.task_id} diff too large for Jev at {len(diff_text)} "
+                          f"chars; retrying at {len(smaller)}")
+                    diff_text = smaller
+                    record.update(retried=True, first_error=error, first_diff_chars=record["diff_chars"],
+                                  diff_chars=len(diff_text), truncated=True)
+                    continue
+            if too_large:
+                record.update(decision=SKIPPED_TOO_LARGE, error=error)
+                _append(log_path, record)
+                print(f"jev: {SKIPPED_TOO_LARGE} — {task.task_id}'s diff exceeds Jev's context "
+                      f"even at {len(diff_text)} chars; not reviewed; "
+                      f"{'blocking' if blocked else 'failing open'}")
+                return 1 if blocked else 0
+            record.update(decision="error", error=error)
+            _append(log_path, record)
+            print(f"jev: error ({record['error']}); {'blocking' if blocked else 'failing open'}")
+            return 1 if blocked else 0
 
     record.update(
         decision=verdict.decision, reasons=verdict.reasons, model=result.model,
@@ -507,6 +625,7 @@ def run_gate(*, task: TaskRow, diff: str, client: JevClient, mode: str, on_error
     )
     _append(log_path, record)
     print(f"jev[{mode}] {task.task_id}: {verdict.decision}"
+          + (" (after a smaller retry)" if record["retried"] else "")
           + (f" — {'; '.join(verdict.reasons)}" if verdict.reasons else ""))
     return 1 if (mode == "enforce" and verdict.decision == "fail") else 0
 
