@@ -89,8 +89,9 @@ def test_a_silent_agent_is_stopped_by_the_idle_timeout_with_its_whole_group(tmp_
 
 @pytest.fixture
 def no_cpu_signal(monkeypatch):
-    """Isolate the signal under test: CPU use unreadable, so it counts for nothing."""
-    monkeypatch.setattr(agent_process, "group_cpu_seconds", lambda pgid: None)
+    """Isolate the signal under test: the process group unreadable (CPU and members), so
+    it counts for nothing."""
+    monkeypatch.setattr(agent_process, "group_sample", lambda pgid: None)
 
 
 # Budgets are CI-safe: idle limits of seconds, not fractions, so a 2-vCPU runner under
@@ -247,6 +248,66 @@ def test_a_silent_child_burning_cpu_is_not_idle(tmp_path, fast_poll):
     started = time.monotonic()
     result = agent_process.run(argv, timeout=60, idle_timeout=2)
     assert result.returncode == 0 and time.monotonic() - started >= 4
+
+
+#: A leader that prints nothing and runs short CPU-bound children back to back, the way
+#: `make` or `cargo` does: each child is reaped before the next read, so its CPU time is
+#: gone from the group's sum (always on macOS, where `ps -S` counts no reaped children).
+BUILD = (
+    "end = time.monotonic() + 10\n"
+    "while time.monotonic() < end:\n"
+    "    subprocess.run([sys.executable, '-c', "
+    "'import time\\nend = time.monotonic() + 0.15\\nwhile time.monotonic() < end: pass'])\n"
+)
+
+
+def test_a_leader_running_short_children_back_to_back_is_not_idle(tmp_path):
+    """#396 review, proven on macOS: the group's CPU sum showed 0.02s while its children
+    used a full CPU, and a 15-minute silent build was idle-stopped. New pids between two
+    reads are the sign of life. A real poll (2s, not the 0.1s fast poll, whose tiny
+    windows let unrelated children's CPU pass by chance), a quiet tree, output silent."""
+    quiet = tmp_path / "tree"
+    quiet.mkdir()
+    started = time.monotonic()
+    result = agent_process.run(_script(tmp_path, BUILD), timeout=60, idle_timeout=6, poll=2.0,
+                               activity=agent_process.tree_activity([quiet]))
+    assert result.returncode == 0 and time.monotonic() - started >= 9
+
+
+@pytest.fixture
+def churn_only(monkeypatch):
+    """The group's CPU sum pinned at zero, its members read for real: new pids decide."""
+    real = agent_process.group_sample
+
+    def sample(pgid):
+        got = real(pgid)
+        return None if got is None else (0.0, got[1])
+    monkeypatch.setattr(agent_process, "group_sample", sample)
+
+
+def test_new_pids_alone_keep_an_agent_alive(tmp_path, churn_only):
+    result = agent_process.run(_script(tmp_path, BUILD), timeout=60, idle_timeout=4, poll=0.5)
+    assert result.returncode == 0
+
+
+def test_a_silent_sleeper_is_still_stopped_when_pids_are_watched(tmp_path, churn_only, monkeypatch):
+    """Its one grandchild is new once, then nothing changes: idle."""
+    monkeypatch.setenv("PIDS", str(tmp_path / "pids"))
+    started = time.monotonic()
+    with pytest.raises(IdleTimeout):
+        agent_process.run(_script(tmp_path, SILENT), timeout=60, idle_timeout=3, poll=0.5)
+    assert time.monotonic() - started < 20
+
+
+def test_group_sample_reads_members(tmp_path):
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                             start_new_session=True)
+    try:
+        sample = agent_process.group_sample(child.pid)
+        assert sample is not None and child.pid in sample[1]
+    finally:
+        child.kill()
+        child.wait()
 
 
 def test_group_cpu_time_is_read_or_reported_unknown(monkeypatch):

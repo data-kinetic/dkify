@@ -460,13 +460,26 @@ def _cpu_seconds(text: str) -> float:
     return total + (int(days) * 86400 if days else 0)
 
 
-def group_cpu_seconds(pgid: int) -> float | None:
-    """Total CPU time of the live members of process group `pgid`, or None if unknown.
+def group_sample(pgid: int) -> tuple[float, frozenset[int]] | None:
+    """One read of process group `pgid`: (CPU seconds, member pids), or None if unknown.
 
-    /proc where it exists (user + system, plus reaped children's), else `ps -A -S`.
-    No new dependency; a failure is reported as None, never raised.
+    What the CPU figure counts: user + system time of every member present (running,
+    or exited but not yet reaped) at the moment of the read. On Linux also each member's
+    `cutime`/`cstime`: children that member has already waited for. What it does NOT
+    count: a member reaped since the last read takes its time with it (so the sum can
+    fall), a child waited for by a member that has itself gone is lost with that member,
+    and on macOS waited-for children are never counted at all — `ps -S` adds nothing
+    there (checked: 2.1s of reaped children, 0.05s reported). So a leader running short
+    children back to back (a build, a test suite) can show almost no CPU while its
+    children use a full core (#396 review). The member pids are returned for that
+    reason: a pid that appears between two reads is a sign of life the sum cannot give
+    (see `_watch_idle`), and the rule is the same on both platforms.
+
+    /proc where it exists, else one `ps -A -S`; no extra process either way. No new
+    dependency; a failure is reported as None, never raised.
     """
     try:
+        members = []
         if os.path.isdir("/proc/self"):
             tick = os.sysconf("SC_CLK_TCK")
             total = 0
@@ -479,20 +492,29 @@ def group_cpu_seconds(pgid: int) -> float | None:
                 except OSError:
                     continue
                 if int(fields[2]) == pgid:
+                    # utime, stime, cutime, cstime
                     total += sum(int(v) for v in fields[11:15])
-            return total / tick
-        out = subprocess.run(["ps", "-A", "-S", "-o", "pgid=,time="], capture_output=True,
+                    members.append(int(name))
+            return total / tick, frozenset(members)
+        out = subprocess.run(["ps", "-A", "-S", "-o", "pid=,pgid=,time="], capture_output=True,
                              text=True, timeout=10, stdin=subprocess.DEVNULL)
         if out.returncode != 0:
             return None
         total = 0.0
         for line in out.stdout.splitlines():
-            group, _, cpu = line.strip().partition(" ")
-            if group == str(pgid):
-                total += _cpu_seconds(cpu)
-        return total
+            parts = line.split()
+            if len(parts) == 3 and parts[1] == str(pgid):
+                total += _cpu_seconds(parts[2])
+                members.append(int(parts[0]))
+        return total, frozenset(members)
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         return None
+
+
+def group_cpu_seconds(pgid: int) -> float | None:
+    """The CPU half of `group_sample` (see there for what it does and does not count)."""
+    sample = group_sample(pgid)
+    return None if sample is None else sample[0]
 
 
 class _Pump:
@@ -564,13 +586,17 @@ def _watch_idle(proc, pump, argv, timeout, idle_timeout, activity, armed, poll):
 
     Signs of life, checked every `poll` seconds: stdout or stderr grew; `activity()`
     changed or reported ALIVE; the process group used at least `CPU_ACTIVE_SHARE` of a
-    CPU over the window. The idle clock starts only once `armed()` is true (claude's
-    session log found), so a probe that has nothing to watch yet cannot cause a stop.
+    CPU over the window, or has a member pid the previous read did not (a build or test
+    run whose short children are reaped between reads, and so never show in the CPU
+    sum; a child that lives and dies wholly between two reads is still missed, but a
+    build keeps some child alive at almost every read). The same rule on every
+    platform. The idle clock starts only once `armed()` is true (claude's session log
+    found), so a probe that has nothing to watch yet cannot cause a stop.
     """
     start = time.monotonic()
     deadline = start + timeout if timeout else None
     last = (dict(pump.sizes), activity() if activity else None)
-    cpu, cpu_at = group_cpu_seconds(proc.pid), start
+    sample, sample_at = group_sample(proc.pid), start
     changed = start
     while True:
         now = time.monotonic()
@@ -589,10 +615,11 @@ def _watch_idle(proc, pump, argv, timeout, idle_timeout, activity, armed, poll):
             raise subprocess.TimeoutExpired(argv, timeout)
         probe = activity() if activity else None
         current = (dict(pump.sizes), probe)
-        used = group_cpu_seconds(proc.pid)
-        busy = (used is not None and cpu is not None
-                and used - cpu >= CPU_ACTIVE_SHARE * (now - cpu_at))
-        cpu, cpu_at = used, now
+        fresh = group_sample(proc.pid)
+        busy = (fresh is not None and sample is not None
+                and (fresh[0] - sample[0] >= CPU_ACTIVE_SHARE * (now - sample_at)
+                     or not fresh[1] <= sample[1]))
+        sample, sample_at = fresh, now
         if current != last or probe is ALIVE or busy or (armed is not None and not armed()):
             last, changed = current, now
         elif now - changed >= idle_timeout:
@@ -620,8 +647,9 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None
     `timeout` is the wall clock. `idle_timeout` (#373) stops an agent that has shown no
     sign of life for that many seconds, raising `IdleTimeout`: no output, no change in
     `activity()` (a cheap fingerprint such as `tree_activity`, or ALIVE when it cannot
-    tell), and no CPU use by its process group; checked every `poll` seconds, and only
-    once `armed()` (if given) is true. A falsy value disables either.
+    tell), no CPU use by its process group and no new process in it; checked every
+    `poll` seconds, and only once `armed()` (if given) is true. A falsy value disables
+    either.
     """
     if _STOPPING.is_set():
         return AgentExit("", "not started: the pipeline is being interrupted", -signal.SIGTERM, True)
