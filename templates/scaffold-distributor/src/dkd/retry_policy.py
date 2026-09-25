@@ -475,7 +475,10 @@ def _leaked_frame(path: str, roots: Sequence[str]) -> bool:
 
     Fails safe: a foreign `site-packages` of the SAME version (a poetry or conda env, a
     `uv run --with` cache, a global site-packages), or one whose version is unknown on
-    either side, is not evidence of a leak — the failure escalates as usual (#405)."""
+    either side, is not evidence of a leak — the failure escalates as usual (#405).
+    The trusted roots are the checkout and the project's gate venv ONLY: never dkify's
+    own interpreter or environment, whose packages leaking into the gate is precisely
+    the case this rule catches (T001)."""
     if "/site-packages/" not in path or _under(path, roots):
         return False
     frame = _python_version(path)

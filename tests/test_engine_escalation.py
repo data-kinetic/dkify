@@ -779,6 +779,10 @@ _ROOTS = {"trusted_roots": ["/proj", "/proj/.dk/.venv", "/proj/.dk/.venv/lib/pyt
     ('Traceback (most recent call last):\n  File "/opt/engine/lib/python3.12/'
      'site-packages/attr/__init__.py", line 3, in <module>\nImportError: boom', _ROOTS,
      "import_path"),
+    # Bugbot on #405: dkify's OWN interpreter (a different version) leaking into the
+    # gate still stops, whatever environment dkify itself runs in.
+    ('Traceback (most recent call last):\n  File "/usr/lib/python3.12/site-packages/'
+     'attr/__init__.py", line 3, in <module>\nImportError: boom', _ROOTS, "import_path"),
     # The gate's own tool.
     ("bash: line 1: ruff: command not found", {"tools": {"ruff"}}, "tool_missing"),
 ])
@@ -879,3 +883,19 @@ def test_signatures_are_normalised_like_the_streak_detector():
     b = P.classify_environment_failure(
         "Error: 429 Too Many Requests at /tmp/run-2/y 2026-09-26T11:00:00Z", source="agent")
     assert a.signature == b.signature
+
+
+def test_trusted_roots_never_include_dkifys_own_environment(tmp_path, monkeypatch):
+    # Bugbot on #405: trusting the engine's prefixes (sys.prefix, VIRTUAL_ENV, CONDA_PREFIX)
+    # hid exactly the leak the frame rule exists to catch — dkify's own packages on the
+    # gate's path. Only the checkout(s) and the project's gate venv are trusted.
+    import sys
+
+    from dkify.pipeline.escalation import _trusted_roots
+
+    monkeypatch.setenv("VIRTUAL_ENV", "/opt/dkify-venv")
+    monkeypatch.setenv("CONDA_PREFIX", "/opt/conda")
+    roots = _trusted_roots(tmp_path, tmp_path)
+    for foreign in ("/opt/dkify-venv", "/opt/conda", sys.prefix, sys.base_prefix):
+        assert not any(r.rstrip("/") == foreign.rstrip("/") for r in roots), foreign
+    assert str(tmp_path) in roots or str(tmp_path.resolve()) in roots

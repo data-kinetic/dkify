@@ -62,7 +62,6 @@ from __future__ import annotations
 
 import os
 import shlex
-import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -202,12 +201,6 @@ def _trusted_roots(root: Path, main: Path) -> list[str]:
             paths.add(lib)
     except Exception:  # noqa: BLE001 — no venv to trust beyond the checkout
         pass
-    # The environments the gate may legitimately run in: an active virtualenv or conda
-    # env, and this interpreter's own prefixes (#405 review: poetry/conda/uv caches).
-    for var in ("VIRTUAL_ENV", "CONDA_PREFIX"):
-        if os.environ.get(var):
-            paths.add(Path(os.environ[var]))
-    paths.update({Path(sys.prefix), Path(sys.base_prefix)})
     out: set[str] = set()
     for path in paths:
         out.add(str(path))
