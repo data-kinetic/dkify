@@ -354,15 +354,25 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
         return _cancelled(run, tx, ledger, stdout, stderr, rc, command=command, argv=argv,
                           finalize_export=finalize_export)
 
-    envelope = integration.parse_envelope(stdout, stderr, rc)
-    result = read_result(
-        spec.result_path,
-        stdout,
-        run_id=run.run_id,
-        command=command,
-        writes=writes,
-        workdir=argv.cwd,
-    )
+    try:
+        envelope = integration.parse_envelope(stdout, stderr, rc)
+        result = read_result(
+            spec.result_path,
+            stdout,
+            run_id=run.run_id,
+            command=command,
+            writes=writes,
+            workdir=argv.cwd,
+        )
+    except Exception:
+        if run.outcome != "timeout":
+            raise
+        # A timeout's partial output is worth reading, but failing to read it must not
+        # let the early-exit handler relabel the timeout as `model_error` (#363, Bugbot).
+        return _closed_unparsed(run, tx, ledger, stdout, stderr, rc, command=command,
+                                argv=argv, finalize_export=finalize_export, outcome="timeout",
+                                error=f"agent timed out after {spec.timeout_s}s; its output "
+                                      "could not be read")
 
     run.ended_at = utc_now()
     run.turns = envelope.turns
@@ -408,16 +418,24 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
 
 def _cancelled(run, tx, ledger, stdout, stderr, rc, *, command, argv, finalize_export) -> Completed:
     """Close the record of an agent `terminate_all` stopped, without parsing its output."""
+    return _closed_unparsed(run, tx, ledger, stdout, stderr, rc, command=command, argv=argv,
+                            finalize_export=finalize_export, outcome="interrupted",
+                            error="agent stopped: the process running it was interrupted")
+
+
+def _closed_unparsed(run, tx, ledger, stdout, stderr, rc, *, command, argv, finalize_export,
+                     outcome: str, error: str) -> Completed:
+    """Close a record with `outcome` and `error` without trusting the agent's output."""
     from dkify.ledger.store import redact_text as redact
-    run.outcome = "interrupted"
-    run.error = "agent stopped: the process running it was interrupted"
+    run.outcome = outcome
+    run.error = error
     run.ended_at = utc_now()
     run.result["diagnostics"] = {
         "stdout_tail": redact((stdout or "")[-2_048:]),
         "stderr_tail": redact((stderr or "")[-2_048:]),
         "retention": "normal",
     }
-    tx.event("interrupted", error=run.error, exit_code=rc)
+    tx.event(outcome, error=run.error, exit_code=rc)
     ledger.save(run, export=finalize_export)
     return Completed(run=run, result=Result(run_id=run.run_id, command=command), argv=argv.argv,
                      stdout=stdout, stderr=stderr, exit_code=rc)

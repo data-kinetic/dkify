@@ -678,3 +678,25 @@ def test_a_signal_between_spawn_and_ownership_still_reaps_the_agent(tmp_path, mo
     assert not agent_process._signal_group(spawned[0], 0)
     assert not agent_process.live()
     assert {s: signal.getsignal(s) for s in before} == before
+
+
+def test_a_timed_out_agent_stays_timeout_when_its_output_cannot_be_parsed(project, monkeypatch):
+    """#363 (Bugbot): a timeout's partial output is still read, but a parse failure must
+    not turn the timeout into `model_error` via the early-exit handler."""
+    import subprocess as sp
+
+    from dkify.agents import INTEGRATIONS
+    from dkify.runtime import agent_process, invoke
+
+    def times_out(*a, **k):
+        raise sp.TimeoutExpired(cmd="claude", timeout=5, output="partial {", stderr="")
+    monkeypatch.setattr(agent_process, "run", times_out)
+
+    def unparseable(self, *args, **kwargs):
+        raise ValueError("envelope is garbage")
+    monkeypatch.setattr(INTEGRATIONS["claude"], "parse_envelope", unparseable)
+
+    done = invoke.run_headless("claude", "dk-plan", project_root=project)
+    assert done.run.outcome == "timeout"
+    stored = Ledger(project).load(done.run.run_id)
+    assert stored["outcome"] == "timeout" and stored["ended_at"] is not None
