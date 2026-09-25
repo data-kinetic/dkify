@@ -1936,6 +1936,270 @@ def test_swarm_runs_an_independent_wave_in_parallel(project):
     )
 
 
+# ---------- #384: a parallel wave's pipeline files merge ----------
+
+CONTEXT = ".dk/specs/001-x/memory/context.md"
+CHANGELOG = ".dk/specs/001-x/memory/changelog.md"
+TASKS_MD = ".dk/specs/001-x/tasks.md"
+LANE_FILES = {"T001": "src/one.txt", "T002": "src/two.txt", "T003": "src/three.txt"}
+
+
+class PipelineLane:
+    """A lane that does what a real `/dk-implement` agent does in its worktree: writes its
+    own file, ticks its own row in tasks.md, and appends a note to the feature's memory.
+
+    Every lane branches from the same tip, so each carries its own copy of tasks.md and
+    context.md. DK-OS-v3 Stage 2: the first lane merged, the second conflicted on both.
+    `shared` makes every lane also write one undeclared file, differently — a real conflict.
+    """
+
+    def __init__(self, shared: str | None = None):
+        import threading
+        self._lock = threading.Lock()
+        self.shared = shared
+        self.calls: list[str] = []
+
+    def __call__(self, agent, command, *, project_root, arguments="", model=None,
+                 budget_usd=None, parent_run_id=None, **kwargs):
+        import time
+        task_id = arguments.split()[1]
+        with self._lock:
+            self.calls.append(task_id)
+        time.sleep(0.2)  # overlap the lanes, as the real wave does
+        root = Path(project_root)
+        writes = {LANE_FILES[task_id]: f"{task_id} work\n"}
+        if self.shared:
+            writes[self.shared] = f"{task_id} wrote this\n"
+        for rel, content in writes.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(content)
+        tasks = root / TASKS_MD
+        tasks.write_text(tasks.read_text().replace(f"- [ ] {task_id}", f"- [x] {task_id}"))
+        for rel, note in ((CONTEXT, f"\n## {task_id} learned\n- {task_id} note\n"),
+                          (CHANGELOG, f"\n## {task_id} implemented\n")):
+            path = root / rel
+            path.write_text(path.read_text() + note)
+        run = Run(run_id=make_run_id(command, agent), command=command, kind="task",
+                  parent_run_id=parent_run_id, agent=agent, started_at=utc_now(),
+                  ended_at=utc_now(), outcome="done")
+        Ledger(root).save(run)
+        return _Completed(run=run)
+
+
+def _pipeline_wave(project):
+    """Three [P] tasks the graph puts in one wave, with the memory files a feature has."""
+    rows = "".join(f"- [ ] {tid} [P] Lane {tid} — `{rel}`\n" for tid, rel in LANE_FILES.items())
+    (project / TASKS_MD).write_text("# Tasks\n\n## Phase 1 — Parallel\n\n" + rows)
+    for rel, body in ((CONTEXT, "# Feature context\n\n## Important Context\n"),
+                      (CHANGELOG, "# Changelog\n")):
+        (project / rel).parent.mkdir(parents=True, exist_ok=True)
+        (project / rel).write_text(body)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "wave tasks"], cwd=project, capture_output=True)
+    _gates_committed(project, "true")
+    from dkify.graph import build_graph, save_graph
+    save_graph(project, build_graph(project))
+    assert plan_waves(project, feature="001-x", max_workers=4) == [list(LANE_FILES)]
+
+
+def _head(project, rel):
+    return subprocess.run(["git", "show", f"HEAD:{rel}"], cwd=project,
+                          capture_output=True, text=True).stdout
+
+
+def test_a_parallel_wave_that_ticks_and_notes_merges_every_lane(project):
+    """#384. Every lane ticks its own row and appends its own note; all three land."""
+    from dkify.pipeline.refinement import require_refinement
+    from dkify.pipeline.swarm import run_swarm
+    from dkify.store.work import detect_drift
+
+    _pipeline_wave(project)
+    lane = PipelineLane()
+    parent, waves = run_swarm(project, agent="claude", feature="001-x", max_workers=4,
+                              invoke=lane)
+
+    assert sorted(lane.calls) == list(LANE_FILES)
+    assert waves[0].conflicts == [], waves[0].workers
+    assert [w.status for w in waves[0].workers] == ["merged"] * 3, waves[0].workers
+    assert Ledger(project).load(parent)["outcome"] == "done"
+
+    tasks = _head(project, TASKS_MD)
+    for tid, rel in LANE_FILES.items():
+        assert f"- [x] {tid}" in tasks, f"{tid} not ticked on the target branch"
+        assert (project / rel).read_text() == f"{tid} work\n"
+    context, changelog = _head(project, CONTEXT), _head(project, CHANGELOG)
+    for tid in LANE_FILES:
+        assert f"- {tid} note" in context, f"{tid}'s context note was lost"
+        assert f"## {tid} implemented" in changelog, f"{tid}'s changelog entry was lost"
+    assert "<<<<<<<" not in context + changelog + tasks
+    assert not subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
+                              cwd=project, capture_output=True, text=True).stdout.strip()
+
+    # Swarm, not the lane, owns the ticks: no merge commit carries a tasks.md change.
+    merges = subprocess.run(["git", "log", "--merges", "--format=%H"], cwd=project,
+                            capture_output=True, text=True).stdout.split()
+    assert len(merges) == 3
+    for sha in merges:
+        changed = subprocess.run(["git", "diff", "--name-only", f"{sha}^1", sha],
+                                 cwd=project, capture_output=True, text=True).stdout.split()
+        assert TASKS_MD not in changed, f"merge {sha[:8]} brought a lane's tasks.md"
+
+    # What `implement status`, drift and the certificate read all agree with the ticks.
+    assert pending_tasks(project, "001-x") == []
+    assert not [d for d in detect_drift(project, "001-x").tasks if d.task_id in LANE_FILES]
+    require_refinement(project, "001-x")  # ticks never void the certificate (#303)
+
+
+def test_a_real_conflict_between_lanes_still_halts_the_swarm(project):
+    """Owning tasks.md and union-merging the notes must not hide a genuine conflict."""
+    from dkify.pipeline.swarm import run_swarm
+
+    _pipeline_wave(project)
+    parent, waves = run_swarm(project, agent="claude", feature="001-x", max_workers=4,
+                              invoke=PipelineLane(shared="src/shared.txt"))
+
+    wave = waves[0]
+    assert set(wave.conflicts) == {"src/shared.txt"}, wave.conflicts
+    statuses = [w.status for w in wave.workers]
+    assert statuses[0] == "merged" and "conflict" in statuses, wave.workers
+    assert Ledger(project).load(parent)["outcome"] == "conflict"
+    assert not (project / ".git" / "MERGE_HEAD").exists(), "the merge was aborted"
+    tasks = _head(project, TASKS_MD)
+    assert "- [x] T001" in tasks
+    for w in wave.workers:
+        if w.status == "conflict":
+            assert f"- [ ] {w.task_id}" in tasks, "a conflicted lane is not ticked"
+
+
+# ---------- #384 fix round 1: gitops.merge(keep_ours=...) directly ----------
+
+OWNED = ".dk/specs/001-x/tasks.md"
+
+
+def _g(cwd, *args):
+    out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def _merge_repo(tmp_path, subdir: str = ""):
+    """A repo whose project root is `tmp_path/subdir`, with a `lane` branch off main."""
+    top = tmp_path / "repo"
+    root = top / subdir if subdir else top
+    (root / ".dk/specs/001-x").mkdir(parents=True)
+    _g(tmp_path, "init", "-q", "-b", "main", str(top))
+    _g(top, "config", "user.name", "T")
+    _g(top, "config", "user.email", "t@example.com")
+    (root / OWNED).write_text("- [ ] T001 a\n- [ ] T002 b\n")
+    (root / "src").mkdir()
+    (root / "src/shared.txt").write_text("base\n")
+    _g(top, "add", "-A")
+    _g(top, "commit", "-qm", "base")
+    _g(top, "branch", "lane")
+    return top, root
+
+
+def _state(top):
+    return (_g(top, "rev-parse", "HEAD").strip(),
+            (top / ".git" / "MERGE_HEAD").exists(),
+            _g(top, "status", "--porcelain", "--untracked-files=no").strip())
+
+
+def _lane_and_main(top, root, lane_edit, main_edit):
+    _g(top, "checkout", "-q", "lane")
+    lane_edit(root)
+    _g(top, "add", "-A")
+    _g(top, "commit", "-qm", "lane")
+    _g(top, "checkout", "-q", "main")
+    main_edit(root)
+    _g(top, "add", "-A")
+    _g(top, "commit", "-qm", "main")
+
+
+def _tick(root, tid):
+    path = root / OWNED
+    path.write_text(path.read_text().replace(f"- [ ] {tid}", f"- [x] {tid}"))
+
+
+def test_keep_ours_merges_when_a_pre_commit_hook_would_refuse(tmp_path):
+    """The old `git merge -m` never ran pre-commit; the keep_ours merge commit must not
+    start to, or a project hook would halt every wave with a half-merged tree."""
+    top, root = _merge_repo(tmp_path)
+    _lane_and_main(top, root,
+                   lambda r: (_tick(r, "T001"), (r / "src/one.txt").write_text("x\n")),
+                   lambda r: _tick(r, "T002"))
+    hook = top / ".git/hooks/pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    ok, detail = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    assert ok, detail
+    head, merging, dirty = _state(top)
+    assert not merging and not dirty
+    assert (root / "src/one.txt").exists()
+    assert "- [ ] T001" in (root / OWNED).read_text(), "the lane's tick is not merged"
+
+
+def test_a_failure_after_no_commit_aborts_the_merge(tmp_path, monkeypatch):
+    top, root = _merge_repo(tmp_path)
+    _lane_and_main(top, root,
+                   lambda r: (r / "src/one.txt").write_text("x\n"),
+                   lambda r: _tick(r, "T002"))
+    before = _state(top)
+    real = gitops._git
+
+    def failing(r, *args, **kw):
+        if args[:1] == ("commit",):
+            raise gitops.GitError("forced commit failure")
+        return real(r, *args, **kw)
+
+    monkeypatch.setattr(gitops, "_git", failing)
+    ok, detail = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    monkeypatch.setattr(gitops, "_git", real)
+    assert not ok and "forced commit failure" in detail[0]
+    assert _state(top) == before, "HEAD unchanged, no MERGE_HEAD, clean tree"
+    assert not (root / "src/one.txt").exists()
+
+
+def test_keep_ours_works_when_the_project_is_a_subdirectory_of_the_repo(tmp_path):
+    top, root = _merge_repo(tmp_path, subdir="app")
+    _lane_and_main(top, root,
+                   lambda r: (_tick(r, "T001"), (r / "src/one.txt").write_text("x\n")),
+                   lambda r: _tick(r, "T002"))
+    ok, detail = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    assert ok, detail
+    assert not _state(top)[1] and not _state(top)[2]
+    assert (root / OWNED).read_text() == "- [ ] T001 a\n- [x] T002 b\n"
+    assert (root / "src/one.txt").exists()
+
+
+def test_keep_ours_resolves_a_lane_deleting_the_owned_file(tmp_path):
+    """modify/delete: the lane deletes tasks.md while main ticks it. Main's copy stands."""
+    top, root = _merge_repo(tmp_path)
+    _lane_and_main(top, root,
+                   lambda r: ((r / OWNED).unlink(), (r / "src/one.txt").write_text("x\n")),
+                   lambda r: _tick(r, "T002"))
+    ok, detail = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    assert ok, detail
+    assert (root / OWNED).read_text() == "- [ ] T001 a\n- [x] T002 b\n"
+    assert not _state(top)[1] and not _state(top)[2]
+
+
+def test_a_real_conflict_beside_the_owned_file_is_reported_and_aborts_cleanly(tmp_path):
+    top, root = _merge_repo(tmp_path)
+    _lane_and_main(top, root,
+                   lambda r: (_tick(r, "T001"), (r / "src/shared.txt").write_text("lane\n")),
+                   lambda r: (_tick(r, "T002"), (r / "src/shared.txt").write_text("main\n")))
+    before = _state(top)
+    ok, conflicted = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    assert not ok and conflicted == ["src/shared.txt"]
+    gitops.merge_abort(root)  # what run_swarm does with a failed merge
+    assert _state(top) == before
+    assert (root / "src/shared.txt").read_text() == "main\n"
+    assert (root / OWNED).read_text() == "- [ ] T001 a\n- [x] T002 b\n"
+
+
 # ---------- interactive execution mode ----------
 
 def _open_and_work(project, task_id, writes: dict[str, str]):
