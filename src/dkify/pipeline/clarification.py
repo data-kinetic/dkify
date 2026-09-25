@@ -14,12 +14,36 @@ def detail(record: dict) -> str:
     return "\n".join(dict.fromkeys(str(p) for p in parts if p))
 
 
+def never_finished(record: dict) -> bool:
+    """An attempt that never ended: no `ended_at` and no reported result (#345).
+
+    That is a process that was killed, or one still running. It asked nobody anything, so
+    it is an interrupted attempt, not a pending question; a `no_result` that DID end is
+    still a boundary (#142).
+    """
+    return (record.get("outcome") == "no_result" and not record.get("ended_at")
+            and not (record.get("result") or {}).get("reported_outcome"))
+
+
+def _operator_closed(record: dict) -> bool:
+    """An operator reconciled this attempt to success (`dkify auto reconcile`)."""
+    marks = (record.get("result") or {}).get("reconciliations") or []
+    return bool(marks) and marks[-1].get("outcome") in ("done", "done_with_findings")
+
+
 def unresolved(ledger, parent_id: str) -> dict | None:
     from dkify.commands import canonical_name
     pending = None
     for row in ledger.children(parent_id):
         record = ledger.load(row["run_id"]) or row
         if canonical_name(str(record.get("command") or "")) != "dk-clarify" or record.get("dry_run"):
+            continue
+        if never_finished(record):
+            continue
+        if record.get("outcome") in ("done", "done_with_findings") and _operator_closed(record):
+            # An audited operator verdict closes every boundary before it; without this,
+            # `reconcile --outcome done` reported success and changed nothing (#345).
+            pending = None
             continue
         if record.get("outcome") in ("blocked", "no_result"):
             if pending is None:

@@ -224,6 +224,18 @@ sessions, and unchanged specifications cannot close an existing boundary. The
 parent verifies the change before recording completion; an interrupted validation
 is retried conservatively. Preserve the original run and feature artifacts.
 
+A clarify attempt that never finished (no `ended_at`, no result: the process was
+killed, or is still running) asked nobody anything, so it is not a boundary; resume
+simply runs clarify again. To clear a boundary by hand, reconcile it, naming an older
+attempt with `--attempt` when the one to clear is not the latest:
+
+```bash
+dkify auto reconcile <pipeline-run-id> --phase dk-clarify --outcome done \
+  --reason 'answered in the spec by hand' [--attempt <clarify-run-id>]
+```
+
+A clarify attempt reconciled to `done` closes every boundary recorded before it.
+
 These fixes require a harness containing the changes and a reviewed scaffold
 upgrade for canonical command improvements. Installing a wheel alone does not
 replace an existing checkout's command files.

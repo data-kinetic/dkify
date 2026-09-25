@@ -767,6 +767,62 @@ def test_later_block_does_not_erase_original_question(project):
     assert "Another unresolved question" in detail(pending)
 
 
+class _KilledClarify(FakeInvoker):
+    """Clarify's process dies with SIGKILL: its row was saved at start and never closed."""
+
+    def __call__(self, agent, command, **kwargs):
+        if command != "dk-clarify":
+            return super().__call__(agent, command, **kwargs)
+        self.calls.append((command, kwargs.get("arguments", "")))
+        Ledger(kwargs["project_root"]).save(Run(
+            run_id=make_run_id(command, agent), command=command, kind="phase", agent=agent,
+            parent_run_id=kwargs["parent_run_id"], started_at=utc_now()))
+        raise KeyboardInterrupt()
+
+
+def test_a_killed_clarify_is_not_an_unresolved_boundary(project):
+    """#345: a clarify with no `ended_at` and no result asked nothing. Resume re-runs
+    clarify and carries on; it does not demand an answer to an empty boundary."""
+    from dkify.pipeline.clarification import unresolved
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", brief="b", invoke=_KilledClarify())
+    rid = Ledger(project).latest(command="dk-auto")["run_id"]
+    assert unresolved(Ledger(project), rid) is None
+
+    resumed = FakeInvoker()
+    _, outcomes = run_pipeline(project, agent="claude", resume_run_id=rid, invoke=resumed)
+    assert _commands(resumed)[:2] == ["dk-clarify", "dk-plan"]
+    assert all(o.status in ("done", "skipped") for o in outcomes), outcomes
+
+
+def test_reconcile_clears_a_stale_clarify_boundary_and_can_name_an_attempt(project):
+    """#345: `reconcile --outcome done` used to report success while `_completed()` still
+    left clarify pending, because an earlier attempt stayed the boundary."""
+    from dkify.pipeline.auto import _completed
+    rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
+    run_pipeline(project, agent="claude", resume_run_id=rid, invoke=BoundaryInvoker())
+    first, second = [r["run_id"] for r in Ledger(project).children(rid) if r["command"] == "dk-clarify"]
+
+    result = runner.invoke(app, ["auto", "reconcile", rid, "--phase", "dk-clarify", "--attempt", first,
+                                 "--outcome", "done", "--reason", "answered out of band"])
+    assert result.exit_code == 0, result.output
+    assert Ledger(project).load(first)["result"]["reconciliations"][-1]["reason"] == "answered out of band"
+    assert Ledger(project).load(second)["outcome"] == "blocked"
+    assert "dk-clarify" not in _completed(Ledger(project), rid)
+
+    reconcile_phase(project, rid, "dk-clarify", "done", "answered out of band", actor="tester")
+    assert "dk-clarify" in _completed(Ledger(project), rid)
+    resumed = FakeInvoker()
+    run_pipeline(project, agent="claude", resume_run_id=rid, invoke=resumed)
+    assert _commands(resumed)[0] == "dk-plan"
+
+
+def test_reconcile_refuses_an_attempt_that_is_not_the_phases(project):
+    rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
+    with pytest.raises(PipelineError, match="no dk-clarify attempt nope"):
+        reconcile_phase(project, rid, "dk-clarify", "done", "r", actor="t", attempt="nope")
+
+
 def test_answer_not_implicitly_reused_on_next_attempt(project):
     rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
     run_pipeline(project, agent="claude", resume_run_id=rid, answer="private answer", invoke=BoundaryInvoker())

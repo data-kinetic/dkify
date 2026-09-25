@@ -229,11 +229,13 @@ def cmd_reconcile(
     phase: str = typer.Option(..., "--phase"),
     outcome: str = typer.Option(..., "--outcome"),
     reason: str = typer.Option(..., "--reason"),
+    attempt: str = typer.Option(None, "--attempt", help="The attempt's run id. Default: the phase's latest attempt."),
 ) -> None:
     """Audit and override one phase verdict after verifying its required artifact."""
     import getpass
     try:
-        attempt = reconcile_phase(_root(), run_id, phase, outcome, reason, actor=getpass.getuser())
+        attempt = reconcile_phase(_root(), run_id, phase, outcome, reason, actor=getpass.getuser(),
+                                  attempt=attempt)
     except PipelineError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)

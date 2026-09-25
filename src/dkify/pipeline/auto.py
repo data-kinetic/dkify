@@ -58,8 +58,12 @@ _PHASE_ARTIFACT = {
 
 
 def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
-                    reason: str, *, actor: str) -> str:
-    """Apply an audited operator verdict to one phase attempt and repair projections."""
+                    reason: str, *, actor: str, attempt: str | None = None) -> str:
+    """Apply an audited operator verdict to one phase attempt and repair projections.
+
+    The latest attempt unless `attempt` names an earlier one: after a resume, the
+    boundary an operator needs to clear is not always the newest row (#345).
+    """
     allowed = {"done", "done_with_findings", "blocked", "no_result", "failed"}
     if outcome not in allowed:
         raise PipelineError(f"unsupported reconciliation outcome {outcome!r}")
@@ -83,7 +87,13 @@ def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
             attempts.append(ledger.load(row["run_id"]) or row)
     if not attempts:
         raise PipelineError(f"run {run_id} has no {phase} attempt")
-    record = attempts[-1]
+    if attempt:
+        named = [a for a in attempts if a.get("run_id") == attempt]
+        if not named:
+            raise PipelineError(f"run {run_id} has no {phase} attempt {attempt}")
+        record = named[0]
+    else:
+        record = attempts[-1]
     if outcome in ("done", "done_with_findings") and wanted in _PHASE_ARTIFACT:
         paths = [*(record.get("files_touched") or []),
                  *((record.get("result") or {}).get("artifacts") or [])]
@@ -827,7 +837,11 @@ def _run_pipeline(
                             and pending["run_id"] in payload["resolved_blockers"] and changed):
                         run.outcome = "blocked"
                         run.result["reported_outcome"] = "blocked"
-                        run.blockers = ["Prior clarification boundary remains unresolved: " + detail(pending)]
+                        run.blockers = [("Prior clarification boundary remains unresolved: " + detail(pending))
+                                        if detail(pending) else
+                                        (f"Prior clarification attempt {pending['run_id']} ended with no result "
+                                         "and asked no question; reconcile it with `dkify auto reconcile "
+                                         f"--phase dk-clarify --attempt {pending['run_id']}`.")]
                         run.result["summary"] = "Recovery requires a recorded answer and changed spec, not a zero-question review."
                         ledger.save(run)
                     else:
