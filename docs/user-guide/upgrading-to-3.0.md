@@ -286,8 +286,12 @@ An agent is idle only when, for the whole limit, all of these hold:
 - For claude, its session log and its subagents' logs did not grow.
 
 A working tree with more than 20,000 entries (after skipping `.git`, `node_modules`,
-`.venv` and caches) is too large to watch for writes. The transcript says so once, and
-file changes then never count toward idleness.
+`.venv` and caches) is too large to watch for writes. The transcript says so once. File
+changes are then ignored, and output, CPU use and the transcript decide. So in a tree that
+size, an agent that only writes files, with its output and CPU quiet, can be stopped as
+idle. That is the accepted risk. When the file walk is the agent's only signal (an
+explicit idle limit on a buffered agent whose CPU time cannot be read), the agent is
+treated as alive instead, and only the wall clock can stop it.
 
 If `idle_timeout_s` is unset, the idle stop is armed at 900s only for agents that show
 they are alive while they work. 900s is above claude's 600s limit for a single Bash call.

@@ -410,18 +410,33 @@ def newest_mtime(root, limit: int = MTIME_WALK_LIMIT) -> int | None:
     return newest
 
 
-def tree_activity(paths, *, on_too_large=None, limit: int | None = None):
+#: What a capped walk contributes when other signals decide: a constant, so neither a
+#: change nor ALIVE.
+TOO_LARGE = ("tree too large to watch",)
+
+
+def tree_activity(paths, *, on_too_large=None, limit: int | None = None,
+                  too_large_is_alive: bool = True):
     """A probe for `run(activity=...)`: the newest mtime under each of `paths`.
 
-    A tree too large to walk makes the probe ALIVE for the rest of the run (and stops
-    walking it); `on_too_large(path)` is called once, so the caller can record it.
+    A tree too large to walk stops being walked, and `on_too_large(path)` is called once
+    so the caller can record it. What it then contributes depends on whether it is the
+    agent's only signal:
+
+    * `too_large_is_alive=True` (the walk is the ONLY signal: e.g. an explicit idle limit
+      on a buffered agent whose CPU time cannot be read): ALIVE, every poll, since
+      nothing else could ever show the agent working.
+    * `False` (output, a transcript or CPU time is watched too): the constant TOO_LARGE,
+      no signal either way, and the other signals decide. The accepted residual risk: an
+      agent in such a tree that only writes files — quiet output, quiet log, under
+      `CPU_ACTIVE_SHARE` of a CPU — is stopped as idle even though it is writing.
     """
     paths = tuple(dict.fromkeys(os.fspath(p) for p in paths if p))
     too_large = []
 
     def probe():
         if too_large:
-            return ALIVE
+            return ALIVE if too_large_is_alive else TOO_LARGE
         marks = []
         for path in paths:
             mark = newest_mtime(path, MTIME_WALK_LIMIT if limit is None else limit)
@@ -429,7 +444,7 @@ def tree_activity(paths, *, on_too_large=None, limit: int | None = None):
                 too_large.append(path)
                 if on_too_large is not None:
                     on_too_large(path)
-                return ALIVE
+                return ALIVE if too_large_is_alive else TOO_LARGE
             marks.append(mark)
         return tuple(marks)
 

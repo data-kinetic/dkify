@@ -180,23 +180,61 @@ def test_the_mtime_walk_is_bounded_and_skips_dependency_trees(tmp_path):
     assert agent_process.newest_mtime(tmp_path, limit=500) is not None
 
 
-def test_a_tree_too_large_to_walk_never_looks_idle_and_says_so_once(tmp_path, fast_poll, no_cpu_signal):
-    """Review of #396: the capped walk visits the same entries every time, so 21k files in
-    `aaa_dist/` hid every edit in `src/` and a working agent was stopped as idle."""
-    dist = tmp_path / "tree" / "aaa_dist"
+def _huge_tree(root: Path) -> Path:
+    dist = root / "aaa_dist"
     dist.mkdir(parents=True)
     for i in range(21_000):
         (dist / f"f{i}").touch()
-    src = tmp_path / "tree" / "src"
+    src = root / "src"
     src.mkdir()
-    argv = _script(tmp_path, f"for i in range(20):\n"
+    return src
+
+
+def _src_writer(tmp_path: Path, src: Path) -> list[str]:
+    return _script(tmp_path, f"for i in range(20):\n"
                              f"    pathlib.Path({str(src)!r}, 'app.py').write_text(str(i)); time.sleep(0.25)\n")
+
+
+def test_a_capped_walk_that_is_the_only_signal_counts_as_alive(tmp_path, fast_poll, no_cpu_signal):
+    """Review of #396: a capped walk visits the same entries every time, so 21k files in
+    `aaa_dist/` hid every edit in `src/`. When the walk is the sole signal (CPU unreadable,
+    no output or transcript to watch), unknown is not idle."""
+    src = _huge_tree(tmp_path / "tree")
     reported = []
-    probe = agent_process.tree_activity([tmp_path / "tree"], on_too_large=reported.append)
-    result = agent_process.run(argv, timeout=60, idle_timeout=2, activity=probe)
+    probe = agent_process.tree_activity([tmp_path / "tree"], on_too_large=reported.append,
+                                        too_large_is_alive=True)
+    result = agent_process.run(_src_writer(tmp_path, src), timeout=60, idle_timeout=2,
+                               activity=probe)
     assert result.returncode == 0
     assert reported == [str(tmp_path / "tree")]
     assert probe() is agent_process.ALIVE
+
+
+def test_a_capped_walk_with_other_signals_is_no_signal_and_a_writer_is_the_accepted_risk(tmp_path, fast_poll):
+    """Bugbot on #396: when output, a transcript or CPU is watched, a capped walk
+    contributes nothing. Pinned residual risk: an agent that only writes files in a
+    >20k tree, with its output and CPU quiet, is stopped as idle."""
+    src = _huge_tree(tmp_path / "tree")
+    probe = agent_process.tree_activity([tmp_path / "tree"], too_large_is_alive=False)
+    with pytest.raises(IdleTimeout):
+        agent_process.run(_src_writer(tmp_path, src), timeout=60, idle_timeout=2,
+                          activity=probe)
+    assert probe() == agent_process.TOO_LARGE
+
+
+def test_a_hung_agent_in_a_huge_tree_is_still_idle_stopped(project, default_idle_1s):
+    """Bugbot on #396: ALIVE from a capped walk used to mask output, CPU and transcript,
+    so nothing could stop a hung agent in a repo over 20k entries."""
+    _huge_tree(project / "vendor_tree")
+    _stub(default_idle_1s, "codex", "sys.stdin.read()\nprint('{}', flush=True)\ntime.sleep(30)\n")
+    started = time.monotonic()
+    run = _run_stub(project, "codex", timeout_s=40)
+    assert time.monotonic() - started < 30
+    assert run.outcome == "timeout" and run.result["timeout"]["reason"] == "idle"
+    too_large = [e["data"] for e in _transcript_events(project, run.run_id)
+                 if e["type"] == "idle_timeout" and e["data"].get("signal") == "tree"]
+    assert len(too_large) == 1 and too_large[0]["tree_only"] is False
+    assert "decide idleness" in too_large[0]["reason"]
 
 
 def test_a_silent_child_burning_cpu_is_not_idle(tmp_path, fast_poll):

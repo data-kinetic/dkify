@@ -12,6 +12,7 @@ its budget scope and enforcement class alongside the routing decision.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import json
 from dataclasses import dataclass
@@ -489,13 +490,25 @@ def _idle_policy(spec, argv, integration, tx):
                "one; wall timeout only (set execution.idle_timeout_s to arm it anyway)")
     tx.event("idle_timeout", armed=bool(idle), limit_s=idle, signal=signal, reason=why)
 
-    def too_large(path):
-        tx.event("idle_timeout", armed=bool(idle), limit_s=idle, signal="tree",
-                 reason=f"{path} has more than {agent_process.MTIME_WALK_LIMIT} entries: too "
-                        "large to watch for writes, so file changes cannot show idleness; "
-                        "output, CPU use and the transcript still can")
+    # A capped walk says nothing, so it must not hide the other signals (Bugbot on #396):
+    # it counts as alive only when it is the agent's sole signal.
+    cpu_readable = agent_process.group_cpu_seconds(os.getpgid(0)) is not None
+    others = [name for name, on in (("output", signal == "stdout"),
+                                    ("transcript", transcript is not None),
+                                    ("cpu", cpu_readable)) if on]
 
-    tree = agent_process.tree_activity([argv.cwd or spec.cwd], on_too_large=too_large)
+    def too_large(path):
+        head = (f"{path} has more than {agent_process.MTIME_WALK_LIMIT} entries: too large "
+                "to watch for writes")
+        reason = (f"{head}; file changes are ignored and {', '.join(others)} decide idleness"
+                  if others else
+                  f"{head}, and it is the only signal: the agent is treated as alive, so "
+                  "only the wall clock can stop it")
+        tx.event("idle_timeout", armed=bool(idle), limit_s=idle, signal="tree",
+                 tree_only=not others, reason=reason)
+
+    tree = agent_process.tree_activity([argv.cwd or spec.cwd], on_too_large=too_large,
+                                       too_large_is_alive=not others)
 
     def activity():
         marks = (tree(), transcript() if transcript else None)
