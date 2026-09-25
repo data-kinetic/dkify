@@ -168,3 +168,13 @@ about $0.001.
 uv run --no-project --with pytest pytest -q .dk/scripts/typesafe
 uv run --quiet --script .dk/scripts/typesafe/dk_jev.py calibrate .dk/scripts/typesafe/cases
 ```
+
+`test_dk_jev_live.py` runs the gate, `coverage` and `kinds` against the real API on tiny
+built-in fixtures. It asserts the obvious outcomes: an unrelated unlisted file is named,
+a stub is flagged, an FR no row covers is a `gap`, and five clear rows get their kind at
+≥ 0.8. It is opt-in, costs about $0.0003 a run, and prints tokens and $ for each test:
+
+```
+DK_JEV_LIVE=1 uv run --no-project --with pytest --with 'typesafe-sdk>=0.7.1' \
+    pytest -m live -s .dk/scripts/typesafe/test_dk_jev_live.py
+```

@@ -99,6 +99,6 @@ include = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "live: needs Docker + DK_LIVE_SERVICES=1 (real shared Postgres); skipped by default",
+    "live: talks to a real external service, skipped by default: Docker + DK_LIVE_SERVICES=1 (shared Postgres), or DK_JEV_LIVE=1 + OPENROUTER_API_KEY (Jev, templates/scripts/typesafe/test_dk_jev_live.py)",
     "serial: not safe under pytest-xdist (shared global state, fixed resource); run single-process",
 ]

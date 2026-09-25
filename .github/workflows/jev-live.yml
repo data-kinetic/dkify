@@ -1,0 +1,45 @@
+name: jev-live
+
+# The Jev paths against the REAL API: the gate (per-file scope and stubs), requirement
+# coverage and task kinds, on tiny built-in fixtures (templates/scripts/typesafe/
+# test_dk_jev_live.py). Every other suite fakes Jev; this is the one place that proves the
+# questions still get the obvious answers from the live model. A run costs well under a cent.
+#
+# Pushes to main and manual dispatch ONLY — never pull requests, so a fork's PR can neither
+# read the key nor spend it. Without an OPENROUTER_API_KEY secret the job says so and passes.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jev-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: Jev live (real API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+    steps:
+      - name: No key, no live run
+        if: env.OPENROUTER_API_KEY == ''
+        run: |
+          echo "::notice title=Jev live tests skipped::This repository has no OPENROUTER_API_KEY secret, so the live Jev tests did not run. Add the secret to run them on pushes to main and on manual dispatch."
+      - uses: actions/checkout@v4
+        if: env.OPENROUTER_API_KEY != ''
+      - uses: astral-sh/setup-uv@v6
+        if: env.OPENROUTER_API_KEY != ''
+      - name: Live Jev tests
+        if: env.OPENROUTER_API_KEY != ''
+        env:
+          DK_JEV_LIVE: "1"
+        run: >-
+          uv run --no-project --python 3.12 --with pytest --with 'typesafe-sdk>=0.7.1'
+          pytest templates/scripts/typesafe/test_dk_jev_live.py -m live -v -s -p no:cacheprovider
