@@ -33,17 +33,22 @@ def enqueue(root, run, *, detach=True):
     projection['repository_id'] = binding['repository_id']
     projection['workspace_id'] = projection.get('workspace_id') or binding['workspace_id']
     destination = {key: binding[key] for key in ('profile', 'org_id', 'api_base')}
-    feature = None
+    bound = f"{binding['api_base']}|{binding['org_id']}|{binding['profile']}"
+    payload = None
     if version == 2:
-        from dkify.feature_sync import feature_section
+        # The run is the evidence; the feature snapshot is context. Building OR validating
+        # the section may fail in any way (a parser bug, a pathological graph), and losing
+        # the second must never lose the first, so every failure falls back to the bare run.
         try:
+            from dkify.feature_sync import feature_section
             feature = feature_section(root, run.feature)
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
-            # The run is the evidence; the feature snapshot is context. Losing the
-            # second must not lose the first.
-            sys.stderr.write(f'fleet: feature section omitted from run sync ({exc})\n')
-    payload = envelope(projection, binding=f"{binding['api_base']}|{binding['org_id']}|{binding['profile']}",
-                       version=version, feature=feature)
+            if feature is not None:
+                payload = envelope(projection, binding=bound, version=version, feature=feature)
+        except Exception as exc:  # noqa: BLE001 — best effort by contract
+            sys.stderr.write(f'fleet: feature section omitted from run sync '
+                             f'({type(exc).__name__}: {exc})\n')
+    if payload is None:
+        payload = envelope(projection, binding=bound, version=version)
     identity = content_hash([destination, payload])
     with open_store(Path(root)) as connection:
         _table(connection)

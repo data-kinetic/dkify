@@ -309,3 +309,55 @@ def test_enqueue_fills_feature_only_for_a_destination_that_accepts_it(
         assert payload["feature"] == fs.feature_section(tmp_path, SLUG)
     else:
         assert "feature" not in payload
+
+
+@pytest.mark.parametrize("fault", ["invalid", "raises"])
+def test_a_broken_feature_section_never_costs_the_run_its_sync(tmp_path, monkeypatch, capsys, fault):
+    """#402 review: building OR validating the section may fail in any way; the run
+    still goes out, as a bare v2 envelope, and the omission is said out loud."""
+    from dkify import operational_sync as s
+    from dkify.ledger.schema import Run, utc_now
+
+    def broken(root, slug):
+        if fault == "raises":
+            raise TypeError("builder bug")
+        return {"slug": slug, "unexpected": True}   # fails envelope validation
+
+    _feature(tmp_path)
+    monkeypatch.setattr(s, "load_binding", lambda root: _binding("dk.run.sync.v2"))
+    monkeypatch.setattr(fs, "feature_section", broken)
+    run = Run(run_id="run-b", command="dk-implement", feature=SLUG,
+              started_at=utc_now(), ended_at=utc_now(), outcome="done")
+    assert s.enqueue(tmp_path, run, detach=False)
+    [payload] = _queued(tmp_path)
+    assert payload["schema"] == "dk.run.sync.v2" and "feature" not in payload
+    assert not list(_validator("dk.run.sync.v2").iter_errors(payload))
+    assert "feature section omitted" in capsys.readouterr().err
+
+
+def test_a_long_dependency_chain_does_not_recurse():
+    """critical_path and cycles walked the chain recursively; 3000 tasks in a line hit
+    Python's recursion limit, which then took the run's sync with it (#402 review)."""
+    from dkify.graph import Edge, Graph, Node
+
+    n = 3000
+    graph = Graph(nodes=[Node(f"task:f/T{i}", "task") for i in range(n)],
+                  edges=[Edge(f"task:f/T{i}", f"task:f/T{i - 1}", "depends-on") for i in range(1, n)])
+    assert graph.cycles() == []
+    path = graph.critical_path()
+    assert len(path) == n and path[0] == f"task:f/T{n - 1}" and path[-1] == "task:f/T0"
+    graph.edges.append(Edge("task:f/T0", f"task:f/T{n - 1}", "depends-on"))
+    assert len(graph.cycles()) == 1
+
+
+def test_a_deferred_task_keeps_its_stage(tmp_path):
+    """#402 review, against 610f427: a ⏸ row moves from `task_ids` to
+    `deferred_task_ids`, so a join over `task_ids` alone lost its stage. The section no
+    longer copies stages onto graph nodes; the join is the receiver's, over both lists."""
+    _feature(tmp_path)
+    section = fs.feature_section(tmp_path, SLUG)
+    stage_of = {tid: s["id"] for s in section["stage_status"]["stages"]
+                for tid in s["task_ids"] + s["deferred_task_ids"]}
+    assert stage_of["T005"] == 2
+    assert f"task:{SLUG}/T005" in {n["id"] for n in section["graph"]["nodes"]}
+    assert all("stage" not in (n.get("attrs") or {}) for n in section["graph"]["nodes"])

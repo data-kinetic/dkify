@@ -113,24 +113,29 @@ class Graph:
         WHITE, GREY, BLACK = 0, 1, 2
         colour: dict[str, int] = defaultdict(int)
 
-        def walk(node: str, stack: list[str]) -> None:
-            colour[node] = GREY
-            stack.append(node)
-            for nxt in sorted(adj[node]):
-                if colour[nxt] == GREY:
+        # Iterative depth-first search, visiting in exactly the order the recursive one
+        # did: a long `depends-on` chain must not hit Python's recursion limit (#402).
+        for start in sorted(adj):
+            if colour[start] != WHITE:
+                continue
+            stack: list[str] = [start]
+            frames = [iter(sorted(adj[start]))]
+            colour[start] = GREY
+            while frames:
+                nxt = next(frames[-1], None)
+                if nxt is None:
+                    frames.pop()
+                    colour[stack.pop()] = BLACK
+                elif colour[nxt] == GREY:
                     cycle = stack[stack.index(nxt):]
                     fingerprint = frozenset(cycle)
                     if fingerprint not in seen_cycles:
                         seen_cycles.add(fingerprint)
                         found.append(cycle + [nxt])
                 elif colour[nxt] == WHITE:
-                    walk(nxt, stack)
-            stack.pop()
-            colour[node] = BLACK
-
-        for n in sorted(adj):
-            if colour[n] == WHITE:
-                walk(n, [])
+                    colour[nxt] = GREY
+                    stack.append(nxt)
+                    frames.append(iter(sorted(adj[nxt])))
         return found
 
     def waves(self, *, feature: str | None = None, max_size: int | None = None) -> list[list[str]]:
@@ -205,16 +210,27 @@ class Graph:
             return []
         memo: dict[str, list[str]] = {}
 
-        def longest(node: str) -> list[str]:
-            if node in memo:
-                return memo[node]
-            best: list[str] = []
-            for dep in sorted(self.dependencies(node)):
-                candidate = longest(dep)
-                if len(candidate) > len(best):
-                    best = candidate
-            memo[node] = [node] + best
-            return memo[node]
+        def longest(root: str) -> list[str]:
+            # Post-order without recursion (#402): a node is resolved once all of its
+            # dependencies are, and the graph is acyclic here, so this terminates.
+            pending = [root]
+            while pending:
+                node = pending[-1]
+                if node in memo:
+                    pending.pop()
+                    continue
+                deps = sorted(self.dependencies(node))
+                missing = [d for d in deps if d not in memo]
+                if missing:
+                    pending.extend(reversed(missing))
+                    continue
+                best: list[str] = []
+                for dep in deps:
+                    if len(memo[dep]) > len(best):
+                        best = memo[dep]
+                memo[node] = [node] + best
+                pending.pop()
+            return memo[root]
 
         chains = [longest(n.id) for n in self.of_type("task")]
         return max(chains, key=len, default=[])
