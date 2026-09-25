@@ -79,7 +79,11 @@ dkify graph build                          # existing graphs read as stale once
 - `setup-runtime.sh` is needed when `.dk/gates.yaml` uses the default ruff, mypy and
   pytest gates. They resolve their tools through `.dk/.venv`, and `dkify check` now
   FAILs until that venv exists. Gates that run something else, such as `uv run …`
-  against your own venv, are unaffected.
+  against your own venv, are unaffected. With `uv` on PATH the script builds the venv with
+  uv and takes its interpreter from `uv python find 3.12` (installing one if uv has none),
+  so a machine whose system `python3` is older than 3.11, such as Ubuntu 22.04, still
+  builds it. Without uv it falls back to the newest system `python3.11+` and pip (#273).
+  `DK_UV=` forces the pip path; `PYTHON=/path/to/python` still overrides the interpreter.
 - `distributor bootstrap --force` replaces an old `dkify-engine.pth` that put the
   engine's stdlib on dkd's path (#294).
 - `graph build` is needed because the graph fingerprint changed (#303). Rebuild once and
@@ -518,7 +522,6 @@ These are the open issues in the GitHub milestone
 | #323 | Small Jev gaps: quoted `"no"`/`"false"` modes are read differently by `dkify check`, the parse note prints twice, and early signals aren't handled. |
 | #269 | `init` ships active Python gates and a `make test` CI workflow, even in a non-Python project. |
 | #261 | dkify's own gate can't go green, and the `DK_VENV` the gate sets breaks one of its tests. |
-| #273 | `setup-runtime.sh` builds `.dk/.venv` with pip, not uv. |
 | #248 | Goose on macOS: the config path is fixed (#251), but the error still suggests `config set goose.provider`, which `config set` refuses. |
 | #245 | There's no project default for staying on the current branch (`feature_branch: new \| current`), so `dkify auto` can't do it without a flag. `--no-branch` shipped (#339). |
 | #243 | `dkify auto` can't run with a human answering clarify questions. |
