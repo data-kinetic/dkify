@@ -61,7 +61,8 @@ gates:
 - Each gate result is recorded in the ledger (`GateResult`: name, command, exit code,
   elapsed ms, bounded stdout/stderr tails).
 - `gates.yaml` is consulted by `dkify implement` and — when the distributor is enabled —
-  by `dkify distributor run`, where failures kick off the escalation chain.
+  by `dkify distributor run`. In both, a failure can kick off the escalation chain (see
+  [Escalation](#escalation)).
 
 ### The reviewer pass
 
@@ -179,6 +180,108 @@ REFUSED`.
 `--adopt-commit <task>` cherry-picks it onto the current branch once the gate is fixed.
 `--discard <task>` deletes the ref. After a discard, `recover` no longer lists the task
 and `--adopt-commit` refuses it, even while git still holds the commit.
+
+## Escalation
+
+A task that fails for a model reason can run again on a stronger model. This is the
+retry policy `dkify distributor run` has always had, and both paths now run it from one
+file, `templates/scaffold-distributor/src/dkd/retry_policy.py` (standard library only:
+dkd imports it, and the engine loads the copy inside the dkify it is running).
+
+```yaml
+# .dk/config.yaml
+execution:
+  mode: headless
+  escalate: 'on'          # on | off. init writes on; upgrade backfills off
+  max_escalations: 1      # how many times one task may move up its chain
+  escalation_chain:       # per task kind, cheap to premium, in .dk/models.yaml aliases
+    setup: [impl-mid, impl-premium]
+    code: [impl-mid, impl-premium]
+    test: [impl-mid, impl-premium]
+    refactor: [impl-mid, impl-premium]
+    docs: [docs-cheap, impl-mid]
+```
+
+- **What escalates.** An attempt that ends `gate_failed`, `reviewer_rejected`,
+  `model_error`, `timeout`, `stuck_loop` or `turn_halt`. Nothing else:
+  `sandbox_violation`, `conflict`, `budget_halt`, `reviewer_unavailable`,
+  `gate_unavailable`, `rejected` and the agent's own `deferred`/`blocked` keep their one
+  attempt.
+- **The first attempt is unchanged.** Escalation never changes the model a task first
+  runs on. That is still `--model`, the alias `.dk/routing.yaml` selects, or the agent's
+  own default. The chain is read only afterwards, to pick a retry. The task's kind is
+  read the way dkd reads it (`[kind:]`, `[docs]`, `[intent:verify]`, the phase, the
+  declared paths, the leading verb). A kind with no chain never escalates.
+- **Where a retry goes: one rung up, never down.** A retry climbs from the first
+  attempt's *effective* alias, recorded on its run as `model_alias`:
+  - An alias on the chain moves to the next entry.
+  - An alias not on the chain moves to the first entry with a strictly higher
+    `.dk/models.yaml` tier (`bulk` < `cheap` < `mid` < `premium`).
+  - An alias with no known tier doesn't escalate. Neither does a run on the agent's
+    default model, which has no alias at all. Give it `--model` (or routing) if you
+    want escalation.
+  - Where tiers are known, a target must be strictly higher, so a chain written out of
+    order can't step down. A run warns about a chain that descends or repeats an alias.
+  - A retry never skips a rung: with `max_escalations: 1`, a `docs-cheap` task goes to
+    `impl-mid`, not `impl-premium`.
+  - The target must resolve for the agent in `.dk/models.yaml`. When `.dk/routing.yaml`
+    exists, it must also be one of routing's candidates for that agent. Otherwise
+    there's no escalation, and the reason is recorded.
+  - A retry that still can't be dispatched (a routing refusal, an unknown alias) is
+    recorded on the failed attempt and never aborts the batch.
+  - A row pinned with `[model:]` never escalates, with or without `--model`: the pin
+    wins.
+
+  The chain names `.dk/models.yaml` aliases, which each agent CLI resolves. dkd's own
+  `escalation_chain` in `.dk/distributor.yaml` names distributor-registry aliases
+  instead, and `claude --model` can't take those.
+- **How.** Whether an attempt will be retried is decided once, from its effective alias
+  and target, and that one decision drives both the rollback and the retry.
+  - A failed attempt is saved and rolled back (see [Saved attempts](#saved-attempts)).
+  - A `reviewer_rejected` attempt is saved and rolled back only when a retry follows,
+    including files it created, before the retry starts. Otherwise it's left in the
+    tree for `recover`, as before.
+  - The retry runs in the same worktree. Its input ends with **What went wrong on prior
+    attempts**: the failed gate's output or the reviewer's blockers, the diff, and the
+    ref the work was kept at.
+  - Each attempt is its own ledger record. The earlier one is copied into the main
+    ledger, with `superseded_by` naming the later one, before a backoff or the next
+    attempt starts, so a Ctrl-C leaves a consistent ledger.
+  - The last attempt is the task's latest record. That's what `implement status`,
+    resume and `--keep-going` read, and its `result.escalation` lists the aliases tried
+    and why escalation stopped.
+  - Refs of superseded attempts stay until #333 cleans them up.
+- **When it stops early.**
+  - **An interrupt:** no new attempt starts once a stop begins (#349). The stop is
+    checked right before every retry, after the rollback and after any backoff. A retry
+    a stop prevented is recorded as `interrupted`, so a plain re-run resumes the task.
+  - **An environment failure** no model can fix, recognised from a normalised error
+    signature. These stop, and a blocker in `blockers.md` says why. There are two
+    sources:
+    - *From a failed gate,* only these named signatures:
+      - a missing module that is dkify or dkd, or a tool the project's gates invoke
+        (`pytest`, `mypy`, `ruff`, …, read from the gate commands). It must appear as an
+        exception line in a traceback or collection error, or as
+        `python: No module named <tool>`;
+      - a leaked or foreign interpreter: `SRE module mismatch`, lost platform
+        libraries, or a traceback frame in a `site-packages` outside the project's
+        checkout and venv;
+      - `command not found` for a gate's own tool.
+
+      Every other missing module escalates as usual. That covers the project's own code
+      in any layout and a third-party import the task added. A `setup` task never gets
+      the import rules.
+    - *From the agent process's own `model_error`:* a missing credential. A 402/429
+      quota refusal is different: it backs off for 60 seconds and retries the **same**
+      model once, and a second refusal stops with a blocker.
+    - Quota and credential words in gate or test output never count. When in doubt, the
+      failure escalates as usual.
+- **Cost.** Each retry is a full agent run, plus the reviewer if one is configured.
+  `--budget` applies **per attempt**. A failing task runs at most `1 + max_escalations`
+  attempts plus one quota retry: **three** with the default `max_escalations: 1`.
+- **Turning it off.** `dkify config set execution.escalate off` gives one attempt per
+  task, exactly as before. `max_escalations: 0` keeps only the quota retry and the
+  environment blockers.
 
 ## Relationship to `dkify swarm`
 

@@ -311,10 +311,14 @@ def _ensure_telemetry_block(config: dict) -> bool:
 
 
 def _ensure_execution_block(config: dict) -> bool:
-    """Add the `execution:` block at its default, or backfill `mode` into an existing one.
+    """Add the `execution:` block at its default, or backfill missing keys into it.
 
-    Backfill, not replace: `mode: interactive` is a decision somebody made. Written so the
-    option is visible in the file (brief item 5); `execution_mode()` already defaults it.
+    Backfill, not replace: `mode: interactive` or `escalate: on` is a decision somebody
+    made. Written so each option is visible in the file (brief item 5); the readers
+    already default them. `escalate` is backfilled OFF — an upgrade must not start
+    re-running failed tasks on a pricier model in a project that never asked for it (a new
+    project gets `on` from `init`). `dkify config set execution.escalate on` turns it on;
+    the backfilled `escalation_chain` is what it climbs.
     """
     default = default_execution_block()
     block = config.get("execution")

@@ -284,24 +284,9 @@ def _dkd(root: Path):
 def _packaged_tasks():
     """The `dkd.tasks` dkify ships, loaded under a private name so it can sit beside an
     older vendored `dkd.tasks` in `sys.modules`. It imports only the standard library."""
-    import importlib.util
+    from dkify.pipeline.retry_policy import packaged_dkd_module
 
-    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
-
-    path = _find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src" / "dkd" / "tasks.py"
-    name = "_dkify_packaged_dkd_tasks"
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    # Registered before it runs: its dataclasses look their module up in sys.modules.
-    sys.modules[name] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        del sys.modules[name]
-        raise
-    return module
+    return packaged_dkd_module("tasks")
 
 
 def task_kinds(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:

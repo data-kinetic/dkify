@@ -358,9 +358,48 @@ DEFAULT_AGENT_TIMEOUT_S = 1800
 #: 900, above claude's 600s maximum for one Bash call, which writes nothing while it runs.
 DEFAULT_AGENT_IDLE_TIMEOUT_S = 900
 
+#: `execution.escalate` / `max_escalations` / `escalation_chain` — the engine's retry
+#: policy (`dkify implement run`, `dkify swarm run`), the same one dkd applies from
+#: `.dk/distributor.yaml` (`dkd/retry_policy.py` is the one copy of the rules). A task whose
+#: attempt ends in a retryable outcome runs again on the next alias of its kind's chain,
+#: told what went wrong. ABSENT means off: a config written before these keys existed
+#: keeps its single attempt. `init` writes `on`; `upgrade` backfills `off`.
+ESCALATE_MODES = ("on", "off")
+DEFAULT_ESCALATE = "off"
+DEFAULT_MAX_ESCALATIONS = 1
+#: The shipped chains, cheap to premium, in `.dk/models.yaml` aliases (the engine's alias
+#: namespace — dkd's `escalation_chain` names `.dk/distributor.yaml` aliases instead, which
+#: the agent CLIs cannot resolve). Written by `init` and backfilled by `upgrade` so the
+#: chain is visible in the file; the reader does NOT fall back to it — no chain for a
+#: kind, no escalation for that kind.
+DEFAULT_ESCALATION_CHAIN: dict[str, list[str]] = {
+    "setup": ["impl-mid", "impl-premium"],
+    "code": ["impl-mid", "impl-premium"],
+    "test": ["impl-mid", "impl-premium"],
+    "refactor": ["impl-mid", "impl-premium"],
+    "docs": ["docs-cheap", "impl-mid"],
+}
+#: The kinds a chain may be declared for: dkd's `IMPLEMENTER_KINDS`. `review` is the
+#: reviewer's route, never an implementer's.
+_CHAIN = Mapping({
+    kind: Field(Sequence(ModelAlias()), default=None,
+                doc=f"`.dk/models.yaml` aliases a failed {kind} task climbs, cheap to premium")
+    for kind in ("setup", "code", "test", "docs", "refactor")
+})
+
 _EXECUTION = Mapping({
     "mode": Field(Enum(EXECUTION_MODES), default=DEFAULT_EXECUTION_MODE,
                   doc="headless spawns the agent CLI; interactive runs in the caller's session"),
+    "escalate": Field(Enum(ESCALATE_MODES, false_means="off", true_means="on"),
+                      default=DEFAULT_ESCALATE,
+                      doc="on: a task that fails for a model reason (gate_failed, "
+                          "reviewer_rejected, model_error, timeout, stuck_loop, turn_halt) "
+                          "runs again on the next alias of escalation_chain.<kind>; off: one "
+                          "attempt per task"),
+    "max_escalations": Field(Int(minimum=0), default=DEFAULT_MAX_ESCALATIONS,
+                             doc="how many times one task may move up its chain"),
+    "escalation_chain": Field(_CHAIN, default=None,
+                              doc="per task kind, the .dk/models.yaml aliases to climb"),
     "timeout_s": Field(Int(minimum=0), default=DEFAULT_AGENT_TIMEOUT_S,
                        doc="wall-clock seconds one headless agent may run; 0 disables"),
     "idle_timeout_s": Field(Int(minimum=0), default=None,

@@ -5,37 +5,12 @@ ISO timestamps, and `/tmp/` paths so transient artifacts don't break the match.
 
 from __future__ import annotations
 
-import re
 from collections import deque
 from dataclasses import dataclass, field
 
-# Canonicalization patterns (per FR-010 / R1).
-_RUN_ID_RE = re.compile(r"\d{4}-\d{2}-\d{2}T[\d-]+Z-T\d+-[a-f0-9]{8}")
-_ISO_TS_RE = re.compile(
-    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
-)
-# /private/tmp comes first on macOS; both must collapse to the same placeholder.
-_TMP_PATH_RE = re.compile(r"/private/tmp/\S+|/tmp/\S+")
-
-# First-N chars of error/result text used for the signature. 120 was chosen
-# to span typical exception headers (`<Type>: <message>` of ≤100 chars) without
-# pulling in transient stack-trace detail.
-SIGNATURE_PREFIX_LEN = 120
-
-
-def signature_for(raw_text: str) -> str:
-    """Return the canonical signature for a tool error/result.
-
-    Pipeline: take first SIGNATURE_PREFIX_LEN chars; strip run-id-shaped
-    strings; strip ISO timestamps; strip /tmp/ absolute paths. Two pieces of
-    raw text yield equal signatures iff they are byte-identical after the
-    pipeline.
-    """
-    head = raw_text[:SIGNATURE_PREFIX_LEN]
-    head = _RUN_ID_RE.sub("<RID>", head)
-    head = _ISO_TS_RE.sub("<TS>", head)
-    head = _TMP_PATH_RE.sub("<TMP>", head)
-    return head
+# Canonicalization (per FR-010 / R1) is the shared policy's, so the engine's
+# environment-failure signatures normalise exactly as these streak signatures do.
+from dkd.retry_policy import SIGNATURE_PREFIX_LEN, canonicalize, signature_for  # noqa: F401
 
 
 @dataclass

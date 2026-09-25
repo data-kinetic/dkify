@@ -51,7 +51,11 @@ what it reports, and decide what to do about a conflict.
    process dies before restoring, the stash is still in `git stash list` — tell the user
    the message to look for.
 
-3. **Read the wave table.** Each row is a real run with a ledger id.
+3. **Read the wave table.** Each row is a real run with a ledger id. With
+   `execution.escalate: on`, a lane whose task failed for a model reason has already
+   retried it inside its own worktree, one rung up `execution.escalation_chain.<kind>`
+   (see `/dk-implement`, Escalation); the row is the last attempt, and the attempts it
+   superseded are in the ledger with `superseded_by`. Lanes escalate independently.
 
 4. **On a conflict**, the merge is aborted and the paths are named. Nothing is
    auto-resolved. Decide with the user: re-run the losing task sequentially with

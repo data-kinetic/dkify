@@ -95,6 +95,9 @@ dkify implement status                   # what is pending, and recent attempts
 Gates come from `.dk/gates.yaml`. A project with no gates is told so — tasks will be
 committed unverified, which is worth knowing before it happens rather than after.
 
+If your input ends with **What went wrong on prior attempts**, this is an escalated retry
+(`execution.escalate`): fix what it names. The earlier attempt was rolled back.
+
 ## Interactive mode
 
 `.dk/config.yaml`:

@@ -446,9 +446,12 @@ def test_init_interactive_with_every_default_matches_the_flag_scaffold(tmp_path,
 # ---------- item 5: explicit defaults, and upgrade backfills them ----------
 
 def test_init_writes_the_execution_block_at_its_schema_default(project):
+    from dkify.config import init_execution_block
     from dkify.config.registry import DEFAULT_EXECUTION_MODE
 
-    assert _config(project)["execution"] == {"mode": DEFAULT_EXECUTION_MODE}
+    # Every key at its default, except escalation: a NEW project gets it on.
+    assert _config(project)["execution"] == init_execution_block(DEFAULT_EXECUTION_MODE)
+    assert _config(project)["execution"]["escalate"] == "on"
     assert _config(project)["jev"]["mode"] == "shadow"
     assert runner.invoke(app, ["config", "validate"]).exit_code == 0
 
@@ -457,12 +460,11 @@ def test_upgrade_backfills_execution_and_jev_keeping_comments_and_key_order(proj
     """#321: upgrade's backfill rewrote config.yaml with `yaml.dump`, dropping comments."""
     config = project / ".dk" / "config.yaml"
     text = config.read_text()
-    for block in ("execution:\n  mode: headless\n",):
-        text = text.replace(block, "")
     lines = text.splitlines(keepends=True)
-    start = next(i for i, l in enumerate(lines) if l.startswith("jev:"))
-    end = next(i for i in range(start + 1, len(lines)) if not lines[i].startswith(" "))
-    del lines[start:end]
+    for block in ("execution:", "jev:"):
+        start = next(i for i, l in enumerate(lines) if l.startswith(block))
+        end = next(i for i in range(start + 1, len(lines)) if not lines[i].startswith(" "))
+        del lines[start:end]
     text = "".join(lines)
     text = "# Platform team: do not edit the mesh block by hand.\n" + text.replace(
         "profile: full\n", "profile: full   # pinned: the full surface\n"
@@ -478,7 +480,10 @@ def test_upgrade_backfills_execution_and_jev_keeping_comments_and_key_order(proj
     assert [l for l in after.splitlines() if "#" in l] == comments_before
     data = yaml.safe_load(after)
     assert list(data)[: len(keys_before)] == keys_before
-    assert data["execution"] == {"mode": "headless"}
+    from dkify.config import default_execution_block
+    # Backfilled at the defaults — escalation OFF, so an upgrade never raises spend.
+    assert data["execution"] == default_execution_block()
+    assert data["execution"]["escalate"] == "off"
     assert data["jev"]["mode"] == "shadow"
 
 

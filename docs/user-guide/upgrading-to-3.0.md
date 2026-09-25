@@ -136,6 +136,10 @@ distributor:
   venv_path: .dk/distributor/.venv
 execution:
   mode: headless                    # headless | interactive
+  escalate: 'off'                   # on | off; upgrade writes off, init writes on
+  max_escalations: 1
+  escalation_chain:                 # .dk/models.yaml aliases, cheap to premium
+    code: [impl-mid, impl-premium]  # and setup, test, refactor, docs
 jev:
   mode: shadow                      # off | shadow | enforce
   model: ~typesafe/jev-latest
@@ -157,6 +161,16 @@ Changed:
   defaults to 1800. `idle_timeout_s` stops an agent that has gone that many seconds with
   no output, no file change in its working tree and no CPU use. `0` disables either one. See
   **Hung agents** below for what the idle default is and the trade-off in setting it.
+- `execution.escalate`, `execution.max_escalations` and `execution.escalation_chain`
+  give `dkify implement run` and `dkify swarm run` the retry policy
+  `dkify distributor run` already had: a task that fails for a model reason runs again
+  on the next alias of its kind's chain, told what went wrong. **`upgrade` writes
+  `escalate: 'off'`** into an existing project, along with `max_escalations: 1` and the
+  default chains, so an upgrade never changes what a project spends. A project created
+  by `dkify init` gets `'on'`. To turn it on, run
+  `dkify config set execution.escalate on`, and edit `escalation_chain` if the default
+  aliases (`impl-mid` → `impl-premium`, and `docs-cheap` → `impl-mid` for docs) are not
+  the ladder you want. See [Escalation](implement.md#escalation).
 
 ### `.dk/gates.yaml`
 

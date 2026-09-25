@@ -17,7 +17,7 @@ from dkify.agents import INTEGRATIONS
 # The telemetry consent block's defaults are stated once, in `dkify.config`, and
 # consumed by `consent.py`, `init` and `upgrade` alike — a scaffolded block and
 # the gate's in-memory defaults can never drift (see `default_telemetry_block`).
-from dkify.config import default_store_block, default_telemetry_block
+from dkify.config import default_store_block, default_telemetry_block, init_execution_block
 # One list of mesh modes, declared with the schema that validates `mesh.mode`.
 from dkify.config.registry import MESH_MODES as VALID_MESH_MODES
 from dkify.jev import default_jev_block
@@ -1001,7 +1001,10 @@ def init_command(
         # people edit. `upgrade` backfills the same keys (`dkify.jev.ensure_jev_block`).
         # Written at its schema default, like every block below, so the option is visible
         # in the file people edit. `upgrade` backfills it on older projects.
-        "execution": {"mode": execution_mode},
+        # Escalation is ON for a new project (`upgrade` backfills OFF into an existing one,
+        # so nobody's spend changes under them): a task that fails for a model reason gets
+        # one retry on the next alias of its kind's chain. See `init_execution_block`.
+        "execution": init_execution_block(execution_mode),
         "jev": {**default_jev_block(jev), "on_error": jev_on_error},
         "telemetry": default_telemetry_block(),
         "store": default_store_block(),

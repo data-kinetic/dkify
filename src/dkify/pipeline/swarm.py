@@ -34,7 +34,12 @@ from dkify import attribution
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gates as gates_mod
 from dkify.pipeline import gitops
-from dkify.pipeline.implement import implement_task, mark_done, pending_tasks
+from dkify.pipeline.escalation import (
+    escalation_settings,
+    escalation_warnings,
+    implement_task_escalating,
+)
+from dkify.pipeline.implement import mark_done, pending_tasks
 
 #: Deliberately not 2. The old cap existed because the overlap check could not be
 #: trusted; with the graph deciding, the limit is machine capacity.
@@ -130,6 +135,20 @@ def _tick_merged(root: Path, feature: str, task_id: str) -> None:
     )
 
 
+def _mirror_worker(root: Path, worktree: Path, record: dict) -> None:
+    """Copy one superseded escalation attempt from a lane's ledger into the main one,
+    shaped like the lane's final record (a `worker`, with its worktree) — called from the
+    lane's thread before its next attempt starts, so an interrupt leaves it recorded."""
+    from dkify.store.runs import upsert_payload
+
+    upsert_payload(root, {**record, "kind": "worker", "worktree": str(worktree)},
+                   source="swarm-worker")
+    for child in Ledger(worktree).children(record["run_id"]):
+        loaded = Ledger(worktree).load(child["run_id"])
+        if loaded is not None:
+            upsert_payload(root, loaded, source="swarm-reviewer")
+
+
 def run_swarm(
     project_root: Path,
     *,
@@ -191,6 +210,10 @@ def run_swarm(
             for t in (waves[0] if waves else [])
         ])]
     descriptions = dict(pending_tasks(root, feature))
+    escalation = escalation_settings(root)
+    for warning in escalation_warnings(root, escalation):
+        if on_event:
+            on_event("warn", warning)
 
     # Pre-flight: SET ASIDE, do not commit. Recorded in the ledger so that a process which
     # dies before restoring leaves a trail pointing at the stash rather than an
@@ -245,8 +268,12 @@ def run_swarm(
                 is returned rather than raised so one worker cannot take down the wave.
                 """
                 try:
-                    return implement_task(
+                    # Escalation happens INSIDE the lane: every attempt runs in this
+                    # lane's worktree, so lanes escalate independently of each other.
+                    return implement_task_escalating(
                         wt_path, agent=agent, feature=feature, task_id=task_id,
+                        settings=escalation,
+                        mirror=lambda record: _mirror_worker(root, wt_path, record),
                         description=descriptions.get(task_id, ""), model=model,
                         budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
                         gate_root=root, reviewer=reviewer,
