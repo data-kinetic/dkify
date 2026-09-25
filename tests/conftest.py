@@ -113,9 +113,9 @@ requires_delegated_execution = pytest.mark.skipif(
 # slices partition the suite exactly (tests/test_ci_shard.py). No plugin dependency.
 #
 # Refreshing the weights: `pytest tests -n auto --store-durations` rewrites the file from the
-# run it just did (merged over the entries it did not run). CI uploads fresh per-shard files
-# from every push to main as the `test-durations` artifact; `scripts/merge_test_durations.py`
-# folds a downloaded set into the committed file. Stale weights only cost balance, never
+# run it just did (merged over the entries it did not run) — but local timings are not the
+# runner's, so prefer CI's: every push to main uploads per-shard `test-durations-*` artifacts,
+# and `scripts/merge_test_durations.py` folds a downloaded set into the committed file. Stale weights only cost balance, never
 # correctness: every test still lands in exactly one shard.
 
 DURATIONS_FILE = Path(__file__).with_name(".test-durations.json")
