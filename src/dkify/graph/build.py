@@ -19,6 +19,7 @@ from pathlib import Path
 
 from dkify.graph.fingerprint import (
     HELD,
+    PHASE_RE,
     TASK_LINE_RE,
     _CODE_SPAN_RE,
     _ROUTING_MARKER_RE,
@@ -47,7 +48,7 @@ _BACKTICK_RE = re.compile(r"`[^`\n]*`")
 # `_CODE_SPAN_RE` (imported) is the same span, captured, so `re.split` keeps code spans
 # untouched while markers are stripped from the prose around them: a description that
 # quotes its own marker syntax in backticks, e.g. `` `[kind:docs]` ``, keeps it verbatim.
-_PHASE_RE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–]\s*)?(?P<label>.*)$", re.I)
+_PHASE_RE = PHASE_RE  # one heading grammar: `parse_rows` records the same phases
 
 #: A backtick span that is a shell command or a marker rather than a file. The template
 #: asks for paths in backticks, but bodies also quote commands, and treating

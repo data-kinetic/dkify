@@ -47,6 +47,10 @@ _ROUTING_MARKER_RE = re.compile(r"\s*\[(?:needs|model|model-auto|reviewer|kind):
 _UNGRAPHED_MARKER_RE = re.compile(r"\s*\[(?:model-auto|reviewer|kind):[^\]\n]*\]")
 _CODE_SPAN_RE = re.compile(r"(`[^`\n]*`)")
 _LEGACY_CHECKBOX_RE = re.compile(r"(^-\s+\[)[ xX](\]\s+T\d+\b)", re.MULTILINE)
+#: A `## Phase N — Label` heading. `graph.build.parse_tasks` reads phases with this same
+#: pattern; `parse_rows` records each row's phase so sequential dispatch can honour phase
+#: order the way the graph does (#304).
+PHASE_RE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–]\s*)?(?P<label>.*)$", re.I)
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,9 @@ class TaskRow:
     rest: str
     #: The stripped source line, verbatim.
     line: str
+    #: The label of the `## Phase` heading the row sits under ("" before any), as
+    #: `graph.build.parse_tasks` records it.
+    phase: str = ""
 
     @property
     def held(self) -> bool:
@@ -82,14 +89,19 @@ def parse_rows(text: str) -> list[TaskRow]:
     # with one would fail to match the FIRST row's `- [ ]` and T001 would silently vanish.
     text = text.lstrip("﻿")
     rows = []
+    phase = ""
     for line in text.splitlines():
+        heading = PHASE_RE.match(line)
+        if heading:
+            phase = (heading.group("label") or "").strip()
+            continue
         hit = match_row(line)
         if hit is None:
             continue
         done, status, rest = hit
         ident = _ID_RE.match(rest)
         if ident:
-            rows.append(TaskRow(ident.group("id"), done, status, rest, line.strip()))
+            rows.append(TaskRow(ident.group("id"), done, status, rest, line.strip(), phase))
     return rows
 
 
@@ -144,6 +156,47 @@ def waiting_on_held(rows: list[TaskRow]) -> dict[str, list[str]]:
     return out
 
 
+def _id_number(task_id: str) -> tuple[int, str]:
+    digits = task_id[1:]
+    return (int(digits) if digits.isdigit() else 0, task_id)
+
+
+def held_back(rows: list[TaskRow]) -> dict[str, list[str]]:
+    """Unticked, un-held rows that must wait for a held row: by `[needs:]`, or by PHASE.
+
+    `waiting_on_held` follows declared `[needs:]` only. The graph planners (`graph waves`,
+    swarm, dkd's walk) also follow build.py's phase-order edges — every row in a phase
+    depends on the phase before it — so a held row, or a row waiting on one, holds every
+    LATER phase too (#304). Sequential dispatch reads this so it holds the same rows the
+    planners do: once a phase has a held or waiting row, the rows of every later phase wait
+    on the same held ids. Maps each such row to those ids, sorted by task number.
+    """
+    waiting = waiting_on_held(rows)
+    order: list[str] = []
+    members: dict[str, list[TaskRow]] = {}
+    for row in rows:
+        if row.phase not in members:
+            order.append(row.phase)
+            members[row.phase] = []
+        members[row.phase].append(row)
+    blocking: set[str] = set()
+    out: dict[str, list[str]] = {}
+    for phase in order:
+        inherited = set(blocking)
+        for row in members[phase]:
+            if row.done or row.held:
+                continue
+            held = set(waiting.get(row.task_id, ())) | inherited
+            if held:
+                out[row.task_id] = sorted(held, key=_id_number)
+        for row in members[phase]:
+            if row.held:
+                blocking.add(row.task_id)
+            elif not row.done and row.task_id in out:
+                blocking.update(out[row.task_id])
+    return out
+
+
 def held_label(row: TaskRow) -> str:
     """`T005 ⏸` — how a held row is named in a message."""
     return f"{row.task_id} {HELD_GLYPHS.get(row.status or '', '')}".rstrip()
@@ -163,10 +216,11 @@ def refusal_for(rows: list[TaskRow], task_id: str) -> str | None:
     if row.held:
         undo = "un-defer it first" if row.status == "deferred" else "unblock it first"
         return f"{task_id} is {row.status} ({HELD_GLYPHS[row.status]}) — {undo}"
-    waiting = waiting_on_held(rows).get(task_id)
+    waiting = held_back(rows).get(task_id)
     if waiting:
         names = ", ".join(held_label(by_id[h]) for h in waiting)
-        return f"{task_id} waits on held row(s): {names} — resolve those first"
+        via = "" if task_id in waiting_on_held(rows) else " in an earlier phase (phase order)"
+        return f"{task_id} waits on held row(s){via}: {names} — resolve those first"
     return None
 
 

@@ -158,3 +158,53 @@ def test_held_rows_are_never_pending(tmp_path):
         "- [ ] ⏸ T001 (deferred — hw) A\n- [ ] ⛔ T002 B\n- [ ] ⏳ T003 C\n- [x] ⏸ T004 D\n"
     )
     assert [t for t, _ in pending_tasks(tmp_path, "001-x")] == ["T003"]
+
+
+PHASED = (
+    "## Phase 1 — Setup\n\n"
+    "- [x] T001 Setup — `src/a.py`\n\n"
+    "## Phase 2 — Core\n\n"
+    "- [ ] ⏸ T002 (deferred — hardware) Held — `src/b.py`\n"
+    "- [ ] T003 Same phase, independent — `src/c.py`\n"
+    "- [ ] T004 [needs:T002] Waits on the held row — `src/d.py`\n\n"
+    "## Phase 3 — Later\n\n"
+    "- [ ] T005 Later phase — `src/e.py`\n\n"
+    "## Phase 4 — Latest\n\n"
+    "- [ ] T006 Latest phase — `src/f.py`\n"
+)
+
+
+def test_a_held_row_holds_every_later_phase_in_sequential_dispatch(tmp_path):
+    """#304. `pending_tasks` withheld only the `[needs:]` dependents of a held row, while
+    the graph planners follow build.py's phase-order edges and hold every later phase.
+    Sequential `implement run` would have run T005 and T006 while Phase 2 was parked.
+    Same-phase rows that do not need the held row still run, as in the graph."""
+    from dkify.graph.build import parse_tasks
+    from dkify.graph.fingerprint import held_back, refusal_for
+
+    rows = parse_rows(PHASED)
+    assert [r.phase for r in rows] == ["Setup", "Core", "Core", "Core", "Later", "Latest"]
+    assert held_back(rows) == {"T004": ["T002"], "T005": ["T002"], "T006": ["T002"]}
+
+    d = tmp_path / ".dk" / "specs" / "001-x"
+    d.mkdir(parents=True)
+    (d / "tasks.md").write_text(PHASED)
+    assert [t for t, _ in pending_tasks(tmp_path, "001-x")] == ["T003"]
+
+    reason = refusal_for(rows, "T005")
+    assert reason is not None and "earlier phase" in reason and "T002 ⏸" in reason
+    assert refusal_for(rows, "T003") is None
+
+    # The graph agrees: every Phase 3 row depends on every Phase 2 row, T002 included.
+    _nodes, edges, _ = parse_tasks(PHASED, feature="001-x")
+    assert any(e.frm.endswith("/T005") and e.to.endswith("/T002") and e.source == "inferred"
+               for e in edges)
+
+
+def test_without_a_held_row_phases_hold_nothing(tmp_path):
+    """Phase order holds only behind a held row: a plain unticked row in an earlier phase
+    runs first in file order, so a sequential walk needs no hold for it."""
+    from dkify.graph.fingerprint import held_back
+
+    released = PHASED.replace("- [ ] ⏸ T002 (deferred — hardware) Held", "- [ ] T002 Free")
+    assert held_back(parse_rows(released)) == {}

@@ -175,9 +175,9 @@ def tasks(project_root: Path, feature: str | None = None,
     rows = list(by_id.values())
     if pending_only:
         # Pending means dispatchable: a held row never runs, and neither does a row whose
-        # `[needs:]` reaches one — the same answer `implement.pending_tasks` gives.
-        from dkify.graph.fingerprint import parse_rows, waiting_on_held
-        waiting = waiting_on_held(parse_rows(text))
+        # `[needs:]` or phase order reaches one — the answer `implement.pending_tasks` gives.
+        from dkify.graph.fingerprint import held_back, parse_rows
+        waiting = held_back(parse_rows(text))
         rows = [r for r in rows if not r["done"] and not r["held"] and r["id"] not in waiting]
     return {
         "feature": name,

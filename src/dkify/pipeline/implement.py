@@ -154,14 +154,16 @@ def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
     """`(task_id, description)` for every dispatchable unchecked row, in file order.
 
     Held rows (⏸/⛔) are excluded, and so is every unticked row whose `[needs:]` reaches
-    one, transitively: a held row never runs, so what needs it waits with it.
+    one, transitively: a held row never runs, so what needs it waits with it. Every row in
+    a LATER phase than a held or waiting row waits too (#304), as the graph's phase-order
+    edges make it wait in `graph waves`, swarm and dkd's walk.
     """
     path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
     if not path.exists():
         return []
-    from dkify.graph.fingerprint import parse_rows, waiting_on_held
+    from dkify.graph.fingerprint import held_back, parse_rows
     rows = parse_rows(path.read_text())
-    waiting = waiting_on_held(rows)
+    waiting = held_back(rows)
     return [(r.task_id, r.line) for r in rows
             if not r.done and not r.held and r.task_id not in waiting]
 
