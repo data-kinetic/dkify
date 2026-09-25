@@ -146,7 +146,7 @@ def _stub_the_model_and_the_worktrees(monkeypatch, root: Path) -> dict:
     monkeypatch.setattr(
         dkd_cli, "create_worktree", lambda repo, run_id, task_id=None: SimpleNamespace(path=root)
     )
-    monkeypatch.setattr(dkd_cli, "merge_back", lambda repo, wt: None)
+    monkeypatch.setattr(dkd_cli, "merge_back", lambda repo, wt, **kw: None)
     monkeypatch.setattr(dkd_cli, "remove_worktree", lambda repo, wt, force=False: None)
     monkeypatch.setattr(dkd_cli, "preserve_rejected", lambda repo, wt, run_id: None)
     return state
