@@ -282,3 +282,60 @@ def test_the_rule_covers_every_agents_own_file(tmp_path, monkeypatch):
     assert (root / "notes.txt").read_text() == "mine\n"
     assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
     assert [f.title for f in _dk028(root)] == [".goosehints is a symlink"]
+
+
+# ---------- round 3: a partial refresh repairs the whole layout or none of it ----------
+
+
+@pytest.mark.parametrize("agent", ["gemini", "goose", "claude"])
+def test_a_partial_refresh_completes_the_layout_repair(tmp_path, monkeypatch, agent):
+    """Bugbot on 19f331d: `--agent gemini` replaced the 2.x link with a real AGENTS.md but left
+    CLAUDE.md holding the full block and AGENTS.md un-rendered — half a layout."""
+    root = _init(tmp_path, monkeypatch, ai="claude,gemini,goose")
+    expected_agents_md = (root / "AGENTS.md").read_text()
+    _agents_link_layout(root)
+
+    result = runner.invoke(app, ["context", "refresh", "--agent", agent])
+    assert result.exit_code == 0, result.output
+
+    assert not (root / "AGENTS.md").is_symlink()
+    assert (root / "AGENTS.md").read_text() == expected_agents_md, "AGENTS.md not re-rendered"
+    assert (root / "CLAUDE.md").read_text() == _pointer(), "CLAUDE.md kept the full block"
+    assert not _dk028(root)
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+
+
+def test_a_partial_refresh_leaves_a_notes_layout_untouched(tmp_path, monkeypatch):
+    root = _init(tmp_path, monkeypatch, ai="claude,gemini")
+    _agents_link_layout(root, notes="# ours\n\n")
+    before = (root / "CLAUDE.md").read_bytes()
+    assert runner.invoke(app, ["context", "refresh", "--agent", "gemini"]).exit_code == 0
+    assert (root / "AGENTS.md").is_symlink()
+    assert (root / "CLAUDE.md").read_bytes() == before
+
+
+def test_an_init_rerun_completes_the_layout_repair(tmp_path, monkeypatch):
+    """Audit: `init --force` over the 2.x link lands in the 3.0 layout in one go."""
+    root = _init(tmp_path, monkeypatch, ai="claude,gemini")
+    _agents_link_layout(root)
+    result = runner.invoke(app, ["init", "demo", "--ai", "claude,gemini", "--no-git",
+                                 "--no-runtime", "--no-interactive", "--force"])
+    assert result.exit_code == 0, result.output
+    assert not (root / "AGENTS.md").is_symlink()
+    _no_self_import(root)
+    assert (root / "CLAUDE.md").read_text() == _pointer()
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+
+
+def test_dk028_names_the_real_reason_when_claude_is_not_configured(tmp_path, monkeypatch):
+    """Review: with claude not configured, a block-only CLAUDE.md was reported as "holds your
+    notes" — the refusal was about the agent list, not notes."""
+    root = _init(tmp_path, monkeypatch, ai="gemini")
+    (root / "CLAUDE.md").write_text(_old_full_block(root))
+    (root / "AGENTS.md").unlink()
+    os.symlink("CLAUDE.md", root / "AGENTS.md")
+
+    [finding] = _dk028(root)
+    assert "claude is not configured" in finding.title
+    assert "notes" not in finding.title
+    assert finding.remedy.startswith("rm AGENTS.md && dkify upgrade")

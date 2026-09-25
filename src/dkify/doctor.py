@@ -1166,6 +1166,7 @@ def collect(project_root: Path) -> list[Finding]:
     # because a link dkify skips is a block nobody refreshes.
     from dkify.scaffold.context import (
         agents_link_repairable,
+        claude_md_wanted,
         link_status,
         managed_context_rels,
     )
@@ -1181,6 +1182,27 @@ def collect(project_root: Path) -> list[Finding]:
                     "CLAUDE.md holds only dkify's block, so nothing is lost by making AGENTS.md "
                     "a real file with the block and CLAUDE.md the `@AGENTS.md` pointer.",
                     "dkify upgrade",
+                ))
+            elif "claude" not in agents:
+                # Not repairable because claude is not configured — NOT because of notes: dkify
+                # manages no CLAUDE.md here, so it will not turn one into a pointer.
+                findings.append(Finding(
+                    "warn", "DK028", "AGENTS.md is a symlink to CLAUDE.md, and claude is not configured",
+                    "dkify will not write through the link, so AGENTS.md — the context file the "
+                    "configured agents read — is never refreshed. With claude not configured "
+                    "dkify does not manage CLAUDE.md, so it will not rewrite it into a pointer.",
+                    "rm AGENTS.md && dkify upgrade   # AGENTS.md becomes a real file with the "
+                    "block; CLAUDE.md is left exactly as it is",
+                ))
+            elif claude_md_wanted(project_root):
+                findings.append(Finding(
+                    "warn", "DK028",
+                    "AGENTS.md is a symlink to CLAUDE.md, which `claude.context_file` keeps full",
+                    "`claude.context_file: CLAUDE.md` renders Claude's own copy of the block into "
+                    "CLAUDE.md, so through the link AGENTS.md shows Claude's copy rather than "
+                    "the one written for every configured agent.",
+                    "rm AGENTS.md && dkify upgrade   # AGENTS.md becomes a real file with the "
+                    "block; CLAUDE.md keeps its full copy",
                 ))
             else:
                 findings.append(Finding(

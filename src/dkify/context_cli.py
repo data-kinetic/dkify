@@ -103,7 +103,16 @@ def cmd_refresh(
 
     from dkify.scaffold.context import repair_agents_link
 
-    if repair_agents_link(project_root, configured):
+    # A layout repair is ALL OR NOTHING, whatever `--agent` says. Replacing the 2.x
+    # `AGENTS.md -> CLAUDE.md` link is only half the change: AGENTS.md then needs its block
+    # and CLAUDE.md its pointer, or `--agent gemini` leaves CLAUDE.md holding the full block
+    # (which Claude reads instead of AGENTS.md) beside an AGENTS.md nobody re-rendered. Both
+    # halves touch only dkify's bytes — the repair runs only when CLAUDE.md holds nothing but
+    # dkify's block — so finishing it is safe, and it makes the result independent of which
+    # agent was named. (Leaving the link to DK028 on a partial refresh would also be
+    # consistent, but it would make `--agent claude` and a plain refresh disagree.)
+    layout_repaired = repair_agents_link(project_root, configured)
+    if layout_repaired:
         written.append("AGENTS.md")
     for name in agents:
         integration = INTEGRATIONS[name]()
@@ -123,14 +132,15 @@ def cmd_refresh(
         (written if changed else unchanged).append(target.name)
 
     # #299: CLAUDE.md is the `@AGENTS.md` pointer (never through a symlink).
-    if not agent or agent == "claude":
+    if not agent or agent == "claude" or layout_repaired:
         from dkify.scaffold.context import reconcile_claude_md
 
         if reconcile_claude_md(project_root, configured):
             written.append("CLAUDE.md")
 
-    # The canonical copy — every agent's lines, whoever else writes it.
-    if not agent:
+    # The canonical copy — every agent's lines, whoever else writes it. Also on a partial
+    # refresh that just repaired the layout (above): the new real AGENTS.md needs its block.
+    if not agent or layout_repaired:
         from dkify.scaffold.context import (
             CANONICAL_CONTEXT_REL,
             refresh_canonical_context,
@@ -140,7 +150,7 @@ def cmd_refresh(
             if refresh_canonical_context(
                 project_root,
                 project_name=project_name,
-                agents=agents,
+                agents=configured,
                 packs=packs,
                 config=cfg,
             ):
