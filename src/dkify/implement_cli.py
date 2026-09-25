@@ -176,6 +176,40 @@ def _check_named_tasks(root: Path, feature: str, task_ids: list[str] | None,
                 f"skipping it. Re-running landed work is not supported.")
 
 
+def _refuse_unmet_dependencies(root: Path, feature: str, task_ids: list[str] | None,
+                               rerun: bool) -> None:
+    """#335: `--task T` whose declared `[needs:]` dependency has not landed refuses before
+    anything is dispatched, names the dependency and why, and prints what to run instead.
+
+    It used to launch T unchecked (the #252 guard ran only under --keep-going), so the
+    agent worked on a HEAD without the code it depends on. A dependency named in the same
+    command counts: the batch runs it first, and the engine re-checks as it goes. A
+    deferred or blocked dependency has not landed, whatever `--rerun` does for itself.
+    """
+    if not task_ids:
+        return
+    from dkify.pipeline.implement import dependency_remedy, named_task_unmet
+    latest = latest_task_outcomes(root, feature)
+    named = set(task_ids)
+    # A named dependency the batch will skip (landed-held without --rerun) cannot satisfy
+    # anything; `_check_named_tasks` has already refused that case.
+    satisfied = {t for t in named if not (latest.get(t) in HELD_OUTCOMES and not rerun)}
+    refused = False
+    for tid in task_ids:
+        if latest.get(tid) in LANDED_OUTCOMES and not (rerun and latest.get(tid) in HELD_OUTCOMES):
+            continue  # skipped anyway, with its own warning
+        unmet = named_task_unmet(root, feature, tid, satisfied=satisfied - {tid})
+        if not unmet:
+            continue
+        refused = True
+        first, *rest = dependency_remedy(tid, unmet)
+        console.print(f"[red]error:[/red] {escape(first)}")
+        for line in rest:
+            console.print(f"  {line}", soft_wrap=True, markup=False, highlight=False)
+    if refused:
+        raise typer.Exit(2)
+
+
 def _print_dependency_skips(outcomes, *, flags: list[str]) -> None:
     """#252: the tasks `--keep-going` did not launch, why, the order to retry in, and the
     command that resumes. A resume dispatches a skipped task once its dependencies land.
@@ -247,6 +281,7 @@ def cmd_implement(
     name = _feature(root, feature)
     _refuse_held_tasks(root, name, task)
     _check_named_tasks(root, name, task, rerun)
+    _refuse_unmet_dependencies(root, name, task, rerun)
 
     # `run` is the HEADLESS transport: it spawns the configured agent CLI per task. In a
     # project set to interactive that is almost never what was wanted — measured on a real

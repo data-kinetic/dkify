@@ -63,3 +63,31 @@ def test_a_ticked_held_row_is_not_refused_as_held(
     _wire(monkeypatch, tmp_path, config, "- [x] ⏸ T005 Done after all — `src/e.py`\n")
     _run("T005")  # dry run: routes, prints, returns
     assert "un-defer" not in capsys.readouterr().out
+
+
+def test_run_refuses_a_task_whose_dependency_has_not_landed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: DistributorConfig,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """#335: `dkd run T002` launched T002 while T001, which it `[needs:]`, had not landed.
+    It now refuses before routing, names the dependency, and says how to land it."""
+    _wire(monkeypatch, tmp_path, config,
+          "- [ ] T001 First — `src/a.py`\n- [ ] T002 [needs:T001] Second — `src/b.py`\n")
+    monkeypatch.setattr(cli, "resolve_for_project",
+                        lambda *a, **k: pytest.fail("a task with an unlanded dependency was routed"))
+    with pytest.raises(typer.Exit) as exc_info:
+        _run("T002")
+    assert exc_info.value.exit_code == 2
+    out = " ".join(capsys.readouterr().out.split())
+    assert "T002 needs T001 (not landed)" in out
+    assert "dkd run T001" in out
+
+
+def test_run_allows_a_task_whose_dependency_is_ticked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: DistributorConfig,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    _wire(monkeypatch, tmp_path, config,
+          "- [x] T001 First — `src/a.py`\n- [ ] T002 [needs:T001] Second — `src/b.py`\n")
+    _run("T002")  # dry run: routes, prints, returns
+    assert "needs" not in capsys.readouterr().out

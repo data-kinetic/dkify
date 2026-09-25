@@ -476,20 +476,25 @@ def runnable_tasks(
     return runnable, landed
 
 
-def declared_dependencies(project_root: Path, feature: str) -> tuple[dict[str, list[str]], set[str]]:
+def declared_dependencies(project_root: Path, feature: str, *, text: str | None = None,
+                          ) -> tuple[dict[str, list[str]], set[str]]:
     """`(needs, ticked)`: each task's declared `[needs:]` ids and the ticked task ids.
 
     Read with `graph.build.parse_tasks`, the parser `dkify graph build` and `graph why` use,
     so a marker quoted in backticks is prose here too. Only DECLARED edges: phase order is
     an inferred edge, and a failure must not hold back every later phase. An id that is not
     a task in the feature is the graph's diagnostic (GRAPH-MISSING-DEP), not a dependency.
+    `text` reads that tasks.md content instead of the feature's file (dkd's `run` passes the
+    file it resolved).
     """
     from dkify.graph.build import parse_tasks
 
-    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
-    if not path.is_file():
-        return {}, set()
-    nodes, edges, _diags = parse_tasks(path.read_text(encoding="utf-8"), feature=feature)
+    if text is None:
+        path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
+        if not path.is_file():
+            return {}, set()
+        text = path.read_text(encoding="utf-8")
+    nodes, edges, _diags = parse_tasks(text, feature=feature)
     known = {str(n.attrs["task_id"]): n for n in nodes if n.type == "task"}
     needs: dict[str, list[str]] = {}
     for edge in edges:
@@ -530,6 +535,46 @@ def unmet_dependencies(
         unmet.append((dep, why))
         stack.extend(needs.get(dep, ()))
     return sorted(unmet, key=lambda item: _task_number(item[0]))
+
+
+def named_task_unmet(
+    project_root: Path, feature: str, task_id: str, *,
+    satisfied: set[str] | frozenset[str] = frozenset(), text: str | None = None,
+) -> list[tuple[str, str]]:
+    """`(dependency, why)` for each declared dependency of an explicitly named task that has
+    not landed, transitively (#335). Landed: the row is ticked or its latest ledger record
+    is `done`. A deferred or blocked dependency has NOT landed for what needs it (its work
+    is not on HEAD), whatever a plain run does with the dependency itself. `satisfied` are
+    ids the caller will run first in the same batch; the engine re-checks them as they
+    land."""
+    needs, ticked = declared_dependencies(project_root, feature, text=text)
+    if not needs.get(task_id):
+        return []
+    latest = latest_task_outcomes(project_root, feature)
+
+    def not_landed(dep: str) -> str | None:
+        if dep in satisfied or dep in ticked or latest.get(dep) == "done":
+            return None
+        return latest.get(dep) or "not landed"
+
+    return unmet_dependencies(task_id, needs, not_landed)
+
+
+def dependency_remedy(task_id: str, unmet: list[tuple[str, str]], *,
+                      run: str = "dkify implement run") -> list[str]:
+    """The refusal for a named task whose dependencies have not landed, and what to run
+    instead: each dependency first (`--rerun` for a deferred or blocked one, which a plain
+    run never re-attempts), or the dependencies and the task together in one batch."""
+    deps = ", ".join(f"{dep} ({why})" for dep, why in unmet)
+    lines = [f"{task_id} needs {deps}, which has not landed; its worktree would be cut "
+             "from a HEAD without that work."]
+    for dep, why in unmet:
+        rerun = " --rerun" if why in HELD_OUTCOMES else ""
+        lines.append(f"Land it first: {run} --task {dep}{rerun}")
+    ids = " ".join(f"--task {dep}" for dep, _ in unmet)
+    rerun = " --rerun" if any(why in HELD_OUTCOMES for _, why in unmet) else ""
+    lines.append(f"Or run them together: {run} {ids} --task {task_id}{rerun}")
+    return lines
 
 
 def record_dependency_unmet(
@@ -1402,11 +1447,13 @@ def implement_feature(
             paths=dirty,
         )
 
-    # #252: with --keep-going, a task whose declared dependencies (transitively) have not
-    # landed is not launched: its worktree would be cut from a HEAD without their work.
-    # "Landed" is a `done` in this batch; before it, a ticked row or a latest ledger record
-    # of `done`. A deferral counts as landed for the task itself (G5), not for what needs it.
-    needs, ticked = declared_dependencies(root, feature) if not stop_on_failure else ({}, set())
+    # #252/#335: a task whose declared dependencies (transitively) have not landed is not
+    # launched: its worktree would be cut from a HEAD without their work. With or without
+    # --keep-going, and for a task named with `--task` too — naming it is not evidence that
+    # its dependency landed. "Landed" is a `done` in this batch; before it, a ticked row or
+    # a latest ledger record of `done`. A deferral counts as landed for the task itself
+    # (G5), not for what needs it. Without --keep-going the batch stops there.
+    needs, ticked = declared_dependencies(root, feature)
     batch: dict[str, str] = {}
 
     def not_landed(dep: str) -> str | None:
@@ -1441,6 +1488,8 @@ def implement_feature(
                 batch[task_id] = outcome.status
                 if on_task:
                     on_task(task_id, outcome.status)
+                if stop_on_failure:
+                    break
                 continue
             if on_task:
                 on_task(task_id, "start")

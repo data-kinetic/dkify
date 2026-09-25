@@ -111,12 +111,19 @@ deferred and blocked tasks a plain run skips.
 - **`conflict`** — a task whose work collided with something already committed
   (relevant when tasks are dispatched with parallel intent outside `swarm`).
 
-## `--keep-going` and declared dependencies
+## Declared dependencies, `--task` and `--keep-going`
 
-Without `--keep-going` the run stops at the first task that does not land. With it, the
-run moves on, but it never launches a task on top of a dependency that is missing. Each
-task's worktree is cut from the current `HEAD`, so a dependency that did not land is not in
-it, and the agent would work against a guess.
+A run never launches a task on top of a dependency that is missing. Each task's worktree is
+cut from the current `HEAD`, so a dependency that did not land is not in it, and the agent
+would work against a guess. Without `--keep-going` the run stops at the first task that
+does not land or cannot be launched. With it, the run moves on.
+
+Naming a task does not change that. `dkify implement run --task T002`, when T002 `[needs:]`
+T001 and T001 has not landed, refuses before anything is dispatched. It names the
+dependency and why, `T002 needs T001 (deferred)`, and prints what to run: the dependency
+first (with `--rerun` when it is deferred or blocked), or both together, `--task T001
+--task T002`, which runs T001 first and T002 only once T001 lands. `dkd run T002` refuses
+the same way.
 
 Before launching a task, the run follows its `[needs:]` markers transitively, reading them
 the way `dkify graph why` does. Phase order is not followed. A dependency has landed when it

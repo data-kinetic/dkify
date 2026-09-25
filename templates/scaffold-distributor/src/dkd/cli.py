@@ -443,6 +443,16 @@ def cmd_run(
     if not dry_run and (task_id in _reconcile_landed(repo_root, resolved_feature) or task.done):
         console.print(f"  [green]✓[/green] {task.task_id} already landed; nothing to do.")
         return
+    unmet = _unmet_dependencies(repo_root, resolved_feature, task_id, tasks_path)
+    if unmet:
+        # #335: `dkd run T002` used to launch T002 while T001, which it needs, had not
+        # landed, so the agent worked on a HEAD without the code it depends on. Same
+        # check, same words as `dkify implement run --task`.
+        first, *rest = unmet
+        console.print(f"[red]error:[/red] {_escape_markup(first)}")
+        for line in rest:
+            console.print(f"  {line}", soft_wrap=True, markup=False, highlight=False)
+        raise typer.Exit(2)
 
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(
@@ -513,6 +523,30 @@ def _tasks_md_dirty(repo_root: Path, feature: str) -> bool:
 
     rel = f".dk/specs/{feature}/tasks.md"
     return bool(_git(["git", "status", "--porcelain", "--", rel], cwd=repo_root).stdout.strip())
+
+
+def _unmet_dependencies(repo_root: Path, feature: str, task_id: str,
+                        tasks_path: Path) -> list[str]:
+    """The refusal lines for a single-task run whose declared `[needs:]` dependencies have
+    not landed (#335), or []. dkify's reading, so the two commands cannot disagree: a
+    ticked row or a latest ledger record of `done` has landed; a deferred or blocked one
+    has not. Empty when dkify is not importable."""
+    try:
+        from dkify.pipeline.implement import dependency_remedy, named_task_unmet
+    except ImportError:
+        return []
+    try:
+        text = Path(tasks_path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    unmet = named_task_unmet(repo_root, feature, task_id, text=text)
+    if not unmet:
+        return []
+    first = dependency_remedy(task_id, unmet)[0]
+    # A deferred or blocked dependency comes back only through dkify's `--rerun`.
+    return [first, *(f"Land it first: dkify implement run --task {dep} --rerun"
+                     if why in ("deferred", "blocked") else f"Land it first: dkd run {dep}"
+                     for dep, why in unmet)]
 
 
 def _reconcile_landed(repo_root: Path, feature: str) -> list[str]:

@@ -763,12 +763,15 @@ def test_blockers_survive_a_scoped_rollback(project):
     assert blockers_path.exists()
     assert "B001" in blockers_path.read_text()
 
-    # T002 then fails its gates and rolls back — the blocker file must survive
+    # T002 then fails its gates and rolls back — the blocker file must survive. T002 needs
+    # T001, and a deferred dependency has not landed (#335), so T001 lands first here.
+    _task_record(project_dir, "T001", "done")
     _gates(project_dir, "false")
-    implement_feature(
+    _rid, outcomes = implement_feature(
         project_dir, agent="claude", feature="001-x", only=["T002"],
         invoke=FakeAgent(writes={"src/b.txt": "broken\n"}),
     )
+    assert outcomes[0].status == "gate_failed", outcomes[0].detail
     assert blockers_path.exists(), "blockers.md was destroyed by a later rollback"
     assert "B001" in blockers_path.read_text()
 
@@ -2990,6 +2993,7 @@ def test_naming_a_deferred_task_refuses_and_names_the_flag(project, monkeypatch,
 
 
 def test_rerun_passes_the_named_tasks_to_the_engine(project, monkeypatch):
+    _task_record(project, "T001", "done")  # T002 needs T001 (#335)
     _task_record(project, "T002", "deferred")
     received = _captured_run(monkeypatch)
     result = runner.invoke(app, ["implement", "run", "--agent", "claude",
@@ -3984,3 +3988,62 @@ def test_swarm_summary_names_the_run_ids_and_recover_accepts_the_swarm_id(projec
     gone = runner.invoke(app, ["implement", "recover", swarm["run_id"], "--discard", "T002"])
     assert gone.exit_code == 0, gone.output
     assert not worktree.exists()
+
+
+# ---------- #335: a named task whose dependency has not landed is not launched ----------
+
+@pytest.mark.parametrize("dep_state, remedy", [
+    (None, "dkify implement run --task T001"),
+    ("reviewer_rejected", "dkify implement run --task T001"),
+    ("deferred", "dkify implement run --task T001 --rerun"),
+])
+def test_naming_a_task_whose_dependency_has_not_landed_refuses(project, monkeypatch,
+                                                                dep_state, remedy):
+    """#335. `dkify implement run --task T002` launched T002 while T001, which it needs,
+    had not landed: the #252 guard ran only under --keep-going. It now refuses before any
+    dispatch, names the dependency and why, and prints what to run instead."""
+    if dep_state:
+        _task_record(project, "T001", dep_state)
+    received = _captured_run(monkeypatch)
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--task", "T002"],
+                           env={"COLUMNS": "200"})
+    assert result.exit_code == 2, result.output
+    text = " ".join(result.output.split())
+    assert f"T002 needs T001 ({dep_state or 'not landed'})" in text, text
+    assert remedy in text
+    assert "--task T001 --task T002" in text
+    assert received == []
+
+
+def test_naming_a_task_with_its_dependency_or_after_it_landed_runs(project, monkeypatch):
+    """Naming the dependency in the same command is fine (the batch runs it first), and so
+    is a dependency whose latest record is `done` or whose row is ticked."""
+    received = _captured_run(monkeypatch)
+    both = runner.invoke(app, ["implement", "run", "--agent", "claude",
+                               "--task", "T001", "--task", "T002"])
+    assert both.exit_code == 0, both.output
+    _task_record(project, "T001", "done")
+    alone = runner.invoke(app, ["implement", "run", "--agent", "claude", "--task", "T002"])
+    assert alone.exit_code == 0, alone.output
+    assert [r["only"] for r in received] == [["T001", "T002"], ["T002"]]
+
+
+def test_the_engine_does_not_launch_a_named_task_on_an_unlanded_dependency(project):
+    """The engine enforces it too, without --keep-going, for any caller: T002 gets a
+    `dependency_unmet` record and its agent never runs."""
+    agent = FakeAgent(writes={"src/b.txt": "b\n"})
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x",
+                                       only=["T002"], invoke=agent)
+    assert agent.calls == []
+    assert [(o.task_id, o.status, o.detail) for o in outcomes] == [
+        ("T002", "dependency_unmet", "waiting on T001 (not landed)")]
+
+
+def test_a_plain_run_stops_at_a_task_behind_a_deferred_dependency(project):
+    """A plain resume skips the deferred T001 (G5) and used to launch T002 on top of the
+    missing work. It now records T002 as `dependency_unmet` and stops."""
+    _task_record(project, "T001", "deferred")
+    agent = FakeAgent(writes={"src/b.txt": "b\n"})
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent)
+    assert agent.calls == []
+    assert [(o.task_id, o.detail) for o in outcomes] == [("T002", "waiting on T001 (deferred)")]
