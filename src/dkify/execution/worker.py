@@ -687,16 +687,16 @@ def run_stdio(request: dict, root: Path) -> int:
         # Events first: DK-OS takes no events once the result has made the run final.
         # A delivery failure is recorded, never turned into a different outcome. Only
         # v2 carries the field; v1 is frozen, so there it is reported on stderr alone.
-        recordable = result["schema"] == "dk.execution.result.v2"
+        #
+        # `deliveryError` stays OUT of the posted body: DK-OS pins dk.execution.result.v2
+        # strictly (additionalProperties: false), so a result carrying it would be refused
+        # exactly when delivery had already failed. It is recorded on stdout's copy and on
+        # stderr only, until a receiver's capabilities advertise support for the field.
         events_failure = poster.close()
-        if events_failure and recordable:
-            result["deliveryError"] = events_failure
         result_failure = poster.post_result(result)
-        if result_failure and recordable:
-            # The posted copy could not carry this; stdout's copy does.
-            result["deliveryError"] = "; ".join(
-                f for f in (events_failure, result_failure) if f
-            )
+        failure = "; ".join(f for f in (events_failure, result_failure) if f)
+        if failure and result["schema"] == "dk.execution.result.v2":
+            result["deliveryError"] = failure
     print(json.dumps(result), file=output, flush=True)
     return 0 if result["outcome"] == "done" else 1
 

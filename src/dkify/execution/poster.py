@@ -13,8 +13,9 @@ With neither URL set, nothing here runs and the worker behaves exactly as before
 
 Delivery is best effort and bounded. 5xx and connection errors are retried with
 exponential backoff; 429 waits for `Retry-After`; any other 4xx is reported and not
-retried. A failed post never changes the run's outcome: the worker records it in the
-result's optional `deliveryError` instead. Every request has a timeout, and the drain at
+retried. A failed post never changes the run's outcome: the worker reports it on stderr
+and records it in `deliveryError` on the stdout copy of the result — never the posted one,
+which stays the schema DK-OS pins until a receiver advertises support for the field. Every request has a timeout, and the drain at
 exit has a total deadline, so a hanging endpoint cannot hold the worker open.
 """
 

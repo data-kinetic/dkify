@@ -89,6 +89,8 @@ Delivery retries 5xx responses and connection errors with exponential backoff (f
 attempts), waits for `Retry-After` on a 429, and reports any other 4xx on stderr without
 retrying. Each request has a 10 s timeout; draining queued events at exit is bounded to
 30 s and the result post to another 30 s, so a hanging endpoint cannot keep the worker
-alive. A failed post never changes the run's outcome or exit status. On a v2 result it is
-recorded in the optional `deliveryError` field. If the worker fails before it produces a
+alive. A failed post never changes the run's outcome or exit status. It is reported on
+stderr and, on a v2 result, recorded in the optional `deliveryError` field of the copy
+printed to stdout. The posted result never carries `deliveryError`: DK-OS pins the schema
+without it. It will be posted once a receiver's capabilities advertise support for it. If the worker fails before it produces a
 result, it still posts a `failed` result to `DK_RESULT_URL`.

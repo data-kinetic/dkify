@@ -11,12 +11,16 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
 from dkify.execution import poster as poster_module
 from dkify.execution import worker
 from dkify.schemas import build_all
+
+#: dk.execution.result.v2 as DK-OS pins it: the export before #403 added `deliveryError`.
+PRE_403_RESULT_SCHEMA = Path(__file__).parent / "fixtures" / "dk.execution.result.v2.pre-403.json"
 
 TOKEN = "dkit_" + "s3cr3tT0k3n" * 4
 
@@ -212,10 +216,27 @@ def test_a_400_is_reported_not_retried_and_does_not_change_the_outcome(
     result = rows[-1]
     assert result["outcome"] == "blocked" and status == 1
     assert result["deliveryError"].startswith("10 of 10 events not delivered")
-    # The posted result carries the failure too, and is valid against the schema.
-    assert ingest.of("/result")[0]["body"]["deliveryError"] == result["deliveryError"]
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.validate(result, build_all()["dk.execution.result.v2"])
+
+
+def test_the_posted_result_never_carries_delivery_error(
+    tmp_path, capsys, monkeypatch, ingest, fast
+):
+    """DK-OS pins dk.execution.result.v2 as it was before #403, closed to new fields."""
+    jsonschema = pytest.importorskip("jsonschema")
+    pinned = json.loads(PRE_403_RESULT_SCHEMA.read_text())
+    assert "deliveryError" not in pinned["properties"]
+    stub_execute(monkeypatch, 150)
+    ingest.scripts["/events"] = [400]  # the first batch fails
+    connect(monkeypatch, ingest)
+    _, rows, _ = run(tmp_path, capsys)
+
+    (posted,) = ingest.of("/result")
+    assert "deliveryError" not in posted["body"]
+    jsonschema.validate(posted["body"], pinned)
+    assert rows[-1]["deliveryError"].startswith("100 of 150 events not delivered")
+    assert {k: v for k, v in rows[-1].items() if k != "deliveryError"} == posted["body"]
 
 
 def test_a_429_waits_for_retry_after(tmp_path, capsys, monkeypatch, ingest, fast):
