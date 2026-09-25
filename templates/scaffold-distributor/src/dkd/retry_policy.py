@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 # ---------------------------------------------------------------------------------------
 # Which outcomes escalate
@@ -158,7 +159,7 @@ def chain_warnings(
             out.append(f"escalation_chain.{kind} lists {', '.join(dupes)} more than once")
         ranked = [(a, rank_of(a)) for a in chain]
         known = [(a, r) for a, r in ranked if r is not None]
-        for (a, ra), (b, rb) in zip(known, known[1:]):
+        for (a, ra), (b, rb) in pairwise(known):
             if rb < ra:
                 out.append(f"escalation_chain.{kind} descends from {a!r} to {b!r}; "
                            "escalation never steps down, so the lower entry is unused")
