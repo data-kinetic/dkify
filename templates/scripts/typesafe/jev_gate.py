@@ -17,6 +17,11 @@ Exit codes are 0 or 1, always:
   * past the deadline (DK_JEV_TIMEOUT_S, default 80s)           -> on_error
   * SIGTERM / SIGINT, or the launcher itself breaking           -> on_error
 
+EVERY ONE OF THOSE on_error PATHS LEAVES A ROW. dk_jev.py writes its own row to
+.dk/telemetry/jev/gate.jsonl whenever it runs; when it never ran, or was cut off, this
+launcher writes `{"decision": "error", "reason": …}` there instead (best effort: a row it
+cannot write never changes the exit code), so a gate that failed to start is visible.
+
 THE DEADLINE sits below the gate's `timeout_s: 90` on purpose. dkify's gate runner kills
 only the process it started, so a gate that ran out its 90s left uv and dk_jev.py orphaned
 and reported a failure (exit -1) that blocked the task even in shadow. uv runs in its own
@@ -25,6 +30,7 @@ session here, and the deadline, a signal or any error takes the whole process gr
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -32,6 +38,7 @@ import signal
 import subprocess
 import sys
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "dk_jev.py"
@@ -215,6 +222,41 @@ def _on_error(on_error):
     return 1 if on_error == "block" else 0
 
 
+def _arg(argv, flag):
+    """The value of `--flag X` or `--flag=X` in the argv forwarded to dk_jev.py, else ''."""
+    for i, arg in enumerate(argv):
+        if arg == flag and i + 1 < len(argv):
+            return argv[i + 1]
+        if arg.startswith(flag + "="):
+            return arg[len(flag) + 1:]
+    return ""
+
+
+def record_error(state, reason, detail=""):
+    """Append an `error` row to gate.jsonl for a run dk_jev.py could not log itself.
+
+    Best effort: any failure here is swallowed, because the exit code is the contract."""
+    try:
+        argv = state.get("argv", [])
+        row = {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "run_id": os.environ.get("DK_RUN_ID", ""),
+            "feature": _arg(argv, "--feature") or os.environ.get("DK_FEATURE", ""),
+            "task_id": _arg(argv, "--task-id") or os.environ.get("DK_TASK_ID", ""),
+            "mode": state.get("mode", ""), "decision": "error", "reason": reason,
+            "on_error": state.get("on_error", ""),
+        }
+        if detail:
+            row["error"] = detail
+        path = state.get("root") or config_root()
+        path = Path(path) / ".dk" / "telemetry" / "jev" / "gate.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as fh:
+            fh.write(json.dumps(row) + "\n")
+    except Exception:
+        pass
+
+
 def _kill_group(proc):
     """SIGTERM the child's whole process group, then SIGKILL after a grace period."""
     if proc is None or not getattr(proc, "pid", 0):
@@ -268,6 +310,7 @@ def _launch(argv, on_error, state):
         _kill_group(proc)
         reader.join(timeout=1)
         print(f"jev: timed out after {limit:g}s (on_error={on_error})", flush=True)
+        record_error(state, "timeout", f"timed out after {limit:g}s")
         return _on_error(on_error)
     reader.join(timeout=5)
     if reader.is_alive():  # something in the group still holds the pipe open
@@ -279,8 +322,11 @@ def _launch(argv, on_error, state):
         if reported in (0, 1):
             return reported
         print(f"jev: dk_jev.py exited {reported}; treating it as an error (on_error={on_error})")
+        record_error(state, "unexpected_exit", f"dk_jev.py exited {reported}")
         return _on_error(on_error)
-    print(f"jev: could not start (uv): {seen['first'] or f'exit {code}'}")
+    first = seen['first'] or f'exit {code}'
+    print(f"jev: could not start (uv): {first}")
+    record_error(state, "gate_failed_to_start", first)
     return _on_error(on_error)
 
 
@@ -290,6 +336,7 @@ def _install_handlers(state, on_error):
     def handler(signum, _frame):
         _kill_group(state.get("proc"))
         print(f"jev: interrupted (signal {signum}); on_error={on_error}", flush=True)
+        record_error(state, "interrupted", f"signal {signum}")
         os._exit(_on_error(on_error))
 
     previous = {}
@@ -304,21 +351,25 @@ def _install_handlers(state, on_error):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     on_error = "open"
-    state = {"proc": None}
+    state = {"proc": None, "argv": argv, "on_error": on_error}
     previous = {}
     try:
-        mode, on_error = resolve(config_root())
+        root = config_root()
+        mode, on_error = resolve(root)
+        state.update(root=root, mode=mode, on_error=on_error)
         if mode == "off":
             print("jev: off (set jev.mode to shadow or enforce to enable)")
             return 0
         if shutil.which("uv") is None:
             print(f"jev: uv not found; skipping (on_error={on_error})")
+            record_error(state, "gate_failed_to_start", "uv not found")
             return _on_error(on_error)
         previous = _install_handlers(state, on_error)
         return _launch(argv, on_error, state)
     except Exception as exc:  # the launcher itself broke: an outage, decided by on_error
         _kill_group(state["proc"])
         print(f"jev: launcher error ({type(exc).__name__}: {exc}); on_error={on_error}")
+        record_error(state, "launcher_error", f"{type(exc).__name__}: {exc}")
         return _on_error(on_error)
     finally:
         for sig, handler in previous.items():
