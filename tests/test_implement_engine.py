@@ -139,6 +139,26 @@ def test_a_gate_timeout_is_a_failure_not_a_hang(project):
     assert "TIMEOUT" in results[0].stderr_tail
 
 
+def test_a_timed_out_gate_says_so_in_the_task_record(project):
+    """#364: a timeout read `g0: exit -1` and looked like a gate that could not run. The
+    note and the ledger's error now name the limit and how long the gate actually ran."""
+    import yaml
+
+    (project / ".dk" / "gates.yaml").write_text(yaml.safe_dump({"gates": [
+        {"name": "pytest", "command": "sleep 5", "must_exit": 0, "timeout_s": 1}]}))
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent(writes={"src/a.txt": "slow\n"}),
+    )
+    (outcome,) = outcomes
+    assert outcome.status == "gate_failed"
+    assert outcome.detail.startswith("pytest timed out after 1s (ran "), outcome.detail
+    assert "exit -1" not in outcome.detail
+    record = Ledger(project).load(outcome.run_id)
+    assert record["error"].startswith("pytest timed out after 1s (ran ")
+    assert record["gates"][0]["elapsed_ms"] >= 1000
+
+
 # ---------- the per-task cycle ----------
 
 def test_a_green_task_is_committed(project):

@@ -86,6 +86,45 @@ def load_gates(project_root: Path) -> list[GateSpec]:
 #: red gate and a gate that never ran (issue #38).
 EXIT_NOT_FOUND = 127
 
+#: Exit code `run_gate` records when a gate ran past its `timeout_s` and was killed. It
+#: ran and did not finish: not "unavailable" (127, never ran) and not a red check.
+EXIT_TIMEOUT = -1
+#: The `stderr_tail` of a timed-out gate: `TIMEOUT_TAIL.format(timeout_s=…)`.
+TIMEOUT_TAIL = "TIMEOUT after {timeout_s}s"
+#: Matched against the LAST line of stderr_tail: the partial output before it is kept.
+_TIMEOUT_RE = re.compile(r"^TIMEOUT after (\S+?)s$")
+
+
+def _field(result, name: str, default=None):
+    """A GateResult's field, or a ledger dict's key (the ledger stores gates as dicts)."""
+    return result.get(name, default) if isinstance(result, dict) else getattr(result, name, default)
+
+
+def timed_out(result) -> bool:
+    """Whether `result` (a GateResult or its ledger dict) is `run_gate`'s timeout."""
+    return _field(result, "exit_code") == EXIT_TIMEOUT and _timeout_limit(result) is not None
+
+
+def _timeout_limit(result) -> str | None:
+    lines = (_field(result, "stderr_tail", "") or "").strip().splitlines()
+    match = _TIMEOUT_RE.match(lines[-1].strip()) if lines else None
+    return match.group(1) if match else None
+
+
+def _seconds(ms: int) -> str:
+    return f"{ms / 1000:.1f}s" if ms < 60_000 else f"{ms // 60_000}m{(ms % 60_000) / 1000:04.1f}s"
+
+
+def failure_reason(result) -> str:
+    """One line for a failed gate, as the implement table and the task record's error
+    show it. A timeout says so, with the limit and how long it actually ran (#364)."""
+    name = _field(result, "name", "?")
+    if timed_out(result):
+        limit = _timeout_limit(result)
+        elapsed = int(_field(result, "elapsed_ms", 0) or 0)
+        return f"{name} timed out after {limit}s (ran {_seconds(elapsed)})"
+    return f"{name}: exit {_field(result, 'exit_code')}"
+
 
 #: The one script the shipped template gates resolve their tools through. Kept as its
 #: own constant so the preflight remedy stays in sync with the template.
@@ -321,13 +360,25 @@ def run_gate(gate: GateSpec, root: Path, *, env: dict[str, str] | None = None) -
             stdout_tail=redact_text(proc.stdout[-4096:]),
             stderr_tail=redact_text(stderr[-4096:]),
         )
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
+        # What the gate printed before it was killed is the only clue to where it stalled
+        # (#364): keep it. The last line of stderr_tail stays the timeout marker.
+        from dkify.ledger.store import redact_text
+
+        def partial(data) -> str:
+            if isinstance(data, bytes):
+                return data.decode("utf-8", errors="replace")
+            return data or ""
+
+        marker = TIMEOUT_TAIL.format(timeout_s=gate.timeout_s)
+        err = partial(exc.stderr).rstrip()
         return GateResult(
             name=gate.name,
             command=gate.command,
-            exit_code=-1,
+            exit_code=EXIT_TIMEOUT,
             elapsed_ms=int((time.monotonic() - start) * 1000),
-            stderr_tail=f"TIMEOUT after {gate.timeout_s}s",
+            stdout_tail=redact_text(partial(exc.stdout)[-4096:]),
+            stderr_tail=redact_text((err[-(4095 - len(marker)):] + "\n" if err else "") + marker),
         )
 
 
