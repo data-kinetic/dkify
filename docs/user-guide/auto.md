@@ -8,12 +8,20 @@ record on both sides of every phase boundary.
 dkify auto run brief.md             # a file path, or a description
 dkify auto run "build a billing UI" # inline brief
 dkify auto run --dry-run            # show the phases, spend nothing
+dkify auto run "brief" --ask        # a person answers clarify's questions (decisions: human)
 dkify auto run --agent claude --model impl-mid --budget 10
 dkify auto status <run_id>          # what it did, phase by phase
 dkify auto resume <run_id>          # continue from the first incomplete phase
 dkify auto adopt <run_id> --feature .dk/specs/<dir> --reason '<why>'   # keep a feature an interrupted specify left
 dkify auto show                     # the declared pipeline
 ```
+
+`auto run` and `auto resume` print a line as each phase starts and another as it
+finishes (`done  dk-plan  <run_id>  $0.4100  <model>`), then the phase table with a
+spend column and the total spend. Off a terminal (CI, `| tee`, a background agent) the
+output is rendered 240 wide unless `COLUMNS` is set, and run ids, phases and outcomes
+are never truncated at any width (a table too wide for `COLUMNS` overflows it rather
+than eliding them), so the ids `reconcile` and `adopt` need can be read back from the log.
 
 ## Why it is shaped this way
 
@@ -31,6 +39,21 @@ that shape, none fixable by editing the prompt:
 
 Now each phase is a process boundary: the phase is a real invocation with a ledger id, and
 a die mid-run leaves a queryable trail from which `resume` continues.
+
+### Checkpoint commits
+
+After each phase that succeeds, `auto` commits what it produced, so a later task's
+rollback can never erase the plan: `dk-auto: checkpoint <phase> artifacts`, with the
+pipeline and phase run ids in the body. It stages the phase's own artifact (spec.md, plan.md,
+tasks.md, or `.dk/graph/graph.json` for the graph phase) whether or not the agent
+reported it, the other files the phase reported inside its feature directory (feature
+memory included), and `.dk/tags.yaml` — never a reported directory's contents and never a
+reported path elsewhere, so your uncommitted `src/` work or a note under `.dk/plans/`
+stays out of it. The author is the project's attribution identity; the committer is
+yours, or the attribution identity when git has none configured (a CI runner), so a
+checkpoint never fails for want of one. `auto reconcile --outcome done` and `auto adopt`
+checkpoint the artifacts they verified the same way. A checkpoint that cannot commit
+(a refusing hook, say) prints a one-line warning and does not fail the phase.
 
 ## The pipeline declaration
 
@@ -119,6 +142,24 @@ dkify auto status <run_id>      # first, to see what's incomplete
 dkify auto resume <run_id>
 ```
 
+A run is walked by one process at a time. `auto run` and `auto resume` hold an
+exclusive lock on `.dk/runs/<run_id>/pipeline.lock` (it records the pid and host) until
+the pipeline closes, and the kernel releases it when that process dies, however it
+dies. So `auto status` can tell the two cases apart: while the lock is held it shows
+the open phase as `running`, names the process, and offers no resume; once nothing
+holds it, a phase with no end is `interrupted` and the resume hint is printed.
+`auto resume` of a run that is still live is refused, and so is a second resume while
+the first is going, so a dead pipeline is resumed exactly once. `auto status` asks the
+kernel whether the lock is held (a brief non-blocking probe); the recorded pid and host
+only name the holder, so a stale record can never make a dead run look live. One
+pipeline walk runs per working tree: `run`, `resume`, `reconcile` and `adopt` each take
+`.dk/runs/auto.lock` exclusively before reading the ledger and hold it throughout, so a
+second one is refused while any is going, because specify cuts a feature number and
+switches branch. Use a separate `git worktree` for a second pipeline. If a refusal ever
+names a run you know is dead, a process that inherited the lock still holds it; `lsof`
+on the named lock file shows which. The header's feature is
+read from the phases, so it appears as soon as specify has recorded one.
+
 New runs retain the original brief in a private local
 `.dk/runs/<run_id>/pipeline-input.json` before the first child starts. Resume
 restores it; the brief is not added to result summaries or telemetry. A brief
@@ -148,6 +189,14 @@ pipeline order. Each record carries your user name, the reason and the artifact'
 It stops at the first phase whose artifact is missing, and resume continues from there.
 `spec.md` counts for clarify only when it has a `## Clarifications` section and clarify
 has no open boundary. Graph is never adopted, because `graph.json` lives in `.dk/graph/`.
+The output names each adopted phase with the artifact that justified it, so an adopt
+that walked past the feature into plan or tasks says so.
+
+`auto status` tells the two operator verdicts apart in its `reported` column:
+`adopted` for a phase `adopt` recorded, `reconciled` for one `auto reconcile` overrode
+(with the agent's own report alongside, when it made one). The ledger records the
+action and your reason on the attempt, and an adopted attempt that an agent really
+started keeps its facts rather than being described as one where no agent ran.
 
 Goose headless invocations supply a nonempty parameter when a command has no
 arguments. Installed recipes still provide tools and result-file reporting:
@@ -223,6 +272,51 @@ which blocked run it resolved. Zero resolved questions, old copied clarification
 sessions, and unchanged specifications cannot close an existing boundary. The
 parent verifies the change before recording completion; an interrupted validation
 is retried conservatively. Preserve the original run and feature artifacts.
+
+A clarify attempt that never finished (no `ended_at`, no result: the process was
+killed, or is still running) asked nobody anything, so it is not a boundary; resume
+simply runs clarify again. To clear a boundary by hand, reconcile it, naming an older
+attempt with `--attempt` when the one to clear is not the latest:
+
+```bash
+dkify auto reconcile <pipeline-run-id> --phase dk-clarify --outcome done \
+  --reason 'answered in the spec by hand' [--attempt <clarify-run-id>]
+```
+
+A clarify attempt reconciled to `done` closes every boundary recorded before it.
+
+### A person answering clarify: `decisions: human`
+
+By default (`decisions: auto`) clarify answers its own questions as above. To have a
+person answer them instead, set it for the project, for the clarify phase, or for one
+run; the most specific wins:
+
+```yaml
+# .dk/config.yaml
+decisions: human
+```
+
+```yaml
+# .dk/pipelines/auto.yaml
+  - command: dk-clarify
+    on_fail: continue
+    decisions: human
+```
+
+```bash
+dkify auto run "brief" --agent claude --ask      # or --no-ask; kept for later resumes
+dkify auto resume <run_id> --agent claude --no-ask   # change it from here on
+```
+
+In `human` mode clarify gets dk-clarify's own Interactive mode (`dkify_mode:
+interactive`): it never picks an option itself, and every answer is recorded as a
+user answer, never as an autonomous assumption. `dkify auto` runs each phase headless,
+where nobody can be asked, so clarify writes its questions into the spec as pending and
+stops at a `blocked` boundary on purpose; answer with `dkify auto resume <run_id>
+--answer '…'`, one boundary at a time. Only `dk-clarify` asks questions, so `decisions`
+on any other phase in `auto.yaml` is refused when the pipeline loads. Each clarify attempt records the mode it ran
+under in `result.decisions`. This is a separate axis from `execution.mode`, which says
+*where* a phase runs, not who answers it.
 
 These fixes require a harness containing the changes and a reviewed scaffold
 upgrade for canonical command improvements. Installing a wheel alone does not
