@@ -207,13 +207,18 @@ execution:
   `sandbox_violation`, `conflict`, `budget_halt`, `reviewer_unavailable`,
   `gate_unavailable`, `rejected` and the agent's own `deferred`/`blocked` keep their one
   attempt.
-- **Where it goes.** The task's kind is read the way dkd reads it (`[kind:]`, `[docs]`,
-  `[intent:verify]`, the phase, the declared paths, the leading verb). A task given a
-  model (`--model`, or the alias `.dk/routing.yaml` selected) moves to the next entry
-  after that alias on the kind's chain. An alias that is not on the chain does not
-  escalate, as in dkd. A task run on the agent's default model has no known rung, so it
-  goes straight to the chain's top entry, which can't be a step down. A kind with no
-  chain never escalates. The chain names `.dk/models.yaml` aliases, which each agent CLI
+- **Which rung a task starts on.** The attempt's *effective* alias, recorded as the
+  run's `model_alias`: `--model` if given, else the row's `[model:]` marker, else (without
+  `.dk/routing.yaml`) the kind's base lane, the chain's first entry, which the attempt
+  then really runs on; with routing, the alias routing selected. The task's kind is read
+  the way dkd reads it (`[kind:]`, `[docs]`, `[intent:verify]`, the phase, the declared
+  paths, the leading verb). A kind with no chain never escalates.
+- **Where it goes: one rung per escalation.** An effective alias on the chain moves to
+  the next entry after it. One not on the chain moves to the first entry strictly more
+  capable by `.dk/models.yaml` tier (`bulk` < `cheap` < `mid` < `premium`), or, when its
+  tier is unknown, to the first entry that is not the same alias. It never skips a
+  rung: with `max_escalations: 1`, a `docs-cheap` task goes to `impl-mid`, not
+  `impl-premium`. The chain names `.dk/models.yaml` aliases, which each agent CLI
   resolves. dkd's own `escalation_chain` in `.dk/distributor.yaml` names
   distributor-registry aliases instead, and `claude --model` can't take those.
 - **How.** The failed attempt is saved and rolled back (see
@@ -235,9 +240,13 @@ execution:
   second refusal stops with a blocker. The rules are deliberately narrow: a missing
   submodule (`pkg.sub`), a third-party import, or a `429` printed by the project's own
   tests stays a code failure and escalates normally.
-- **Cost.** Each escalation is a full agent run on a pricier model, plus the reviewer if
-  one is configured. With the default `max_escalations: 1`, a failing task costs at most
-  two runs.
+- **Cost.** Each escalation is a full agent run one rung up, plus the reviewer if one is
+  configured. With the default `max_escalations: 1`, a failing task costs at most two
+  runs. Note that with escalation on, an unpinned task's first attempt runs on its kind's
+  base lane rather than the agent's own default model.
+- **Turning it off.** `dkify config set execution.escalate off` (one attempt per task,
+  exactly as before), or `max_escalations: 0` to keep only the quota retry and the
+  environment blockers.
 
 ## Relationship to `dkify swarm`
 

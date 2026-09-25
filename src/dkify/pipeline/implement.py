@@ -922,6 +922,9 @@ def implement_task(
     run.feature = feature
     if escalation_attempt:
         run.escalation_attempt = escalation_attempt
+    if model and not run.model_alias:
+        # The alias this attempt was dispatched with; escalation reads its rung from here.
+        run.model_alias = model
 
     def conflict_outcome(extra: list[str] | None = None) -> TaskOutcome | None:
         # Pipeline-owned paths are not user work, so a change to one is never a conflict.

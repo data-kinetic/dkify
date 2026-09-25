@@ -195,10 +195,12 @@ def upsert_payload(project_root: Path, payload: dict, *, source: str) -> None:
     if not run_id:
         return
     model = payload.get("model") or {}
-    if isinstance(model, dict):
+    if isinstance(model, dict) and model:
         alias = model.get("alias")
         model_id = model.get("id")
     else:
+        # A ledger-shaped dict (no distributor `model` block) carries its own columns;
+        # reading them as absent dropped the alias of every mirrored worktree record.
         alias = payload.get("model_alias")
         model_id = payload.get("model_id")
     error = payload.get("error")

@@ -35,10 +35,17 @@ shape (`kind: [alias, …]`, cheap to premium) but in `.dk/models.yaml` aliases 
 the agent CLIs resolve. dkd's own `escalation_chain` (`.dk/distributor.yaml`) names
 distributor-registry aliases, which `claude --model` cannot take.
 
-WHICH RUNG A TASK STARTS ON. An explicit model (`--model`, or the alias routing selected)
-is found on the chain exactly as dkd finds it — not on the chain, no escalation. A task run
-on the agent's DEFAULT model has no rung, so it escalates straight to the chain's top: the
-one entry certain not to be a step down.
+WHICH RUNG A TASK STARTS ON — the attempt's EFFECTIVE alias, recorded as the run's
+`model_alias`: `--model` if given; else the row's `[model:]` marker; else, without
+`.dk/routing.yaml`, the kind's base lane (the chain's first entry), which the attempt then
+really runs on; else the alias routing selected. An unpinned task therefore runs on a named
+rung instead of the agent's unnamed default, and escalates exactly one rung from there.
+
+WHERE IT GOES — ONE RUNG PER ESCALATION. An effective alias on the chain moves to the next
+entry after it. One NOT on the chain moves to the first entry strictly more capable than
+it by `.dk/models.yaml` tier (bulk < cheap < mid < premium); when its tier is unknown, to
+the first entry that is not the same alias (`retry_policy.first_above`). Never further:
+with `max_escalations: 1` a cheap-lane task gets the next rung, not the top.
 """
 
 from __future__ import annotations
@@ -137,7 +144,11 @@ def next_target(
 ) -> tuple[str | None, str | None]:
     """`(alias, None)` to escalate to, or `(None, why not)`."""
     P = policy()
-    targets, reason = P.escalation_targets(chain, used, kind, unpinned=used is None)
+    if used is not None and used not in chain:
+        targets, reason = P.first_above(chain, used, kind,
+                                        lambda alias: _rank(alias, project_root))
+    else:
+        targets, reason = P.escalation_targets(chain, used, kind)
     fresh = [t for t in targets if t not in tried]
     usable = [t for t in fresh if _resolvable(t, agent, project_root)]
     if fresh and not usable and reason is None:
@@ -153,6 +164,17 @@ def next_target(
     if not queue:
         return None, reason or f"nothing left to try on escalation_chain.{kind}"
     return queue[0], None
+
+
+def _rank(alias: str, project_root: Path) -> int | None:
+    """`alias`'s capability band in `.dk/models.yaml` (higher is more capable), or None."""
+    from dkify.agents.models import TIERS, tier_of
+
+    try:
+        tier = tier_of(alias, project_root)
+    except Exception:  # noqa: BLE001 — an unreadable models file ranks nothing
+        return None
+    return TIERS.index(tier) if tier in TIERS else None
 
 
 def _local_packages(root: Path) -> set[str]:
@@ -290,7 +312,8 @@ def implement_task_escalating(
     chain = tuple(settings.chain.get(kind or "", ()))
     if not chain:
         return single()
-    if pin and model is None and (main / ".dk" / "routing.yaml").exists():
+    routed = (main / ".dk" / "routing.yaml").exists()
+    if pin and model is None and routed:
         # Routing refuses a `--model` that disagrees with the row's pin, so an escalated
         # attempt could not run: the pin is the operator's choice, and it stands.
         return single()
@@ -300,7 +323,9 @@ def implement_task_escalating(
     tried: set[str | None] = set()
     escalations = 0
     quota_retried = False
-    current = model
+    # The effective alias of the first attempt (see the module docstring). Without routing,
+    # an unpinned task runs on its kind's base lane so its rung is a known one.
+    current = model or pin or (None if routed else chain[0])
     prior_text = ""
     stopped_env = None  # the environment failure that ended it, if one did
     reason: str | None = None

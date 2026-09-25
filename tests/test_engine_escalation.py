@@ -153,14 +153,68 @@ def test_a_gate_failed_task_escalates_to_the_next_alias_with_blockers_and_diff(e
     assert latest_task_outcomes(esc, "001-x")["T001"] == "done"
 
 
-def test_a_task_on_the_agent_default_model_escalates_to_the_top_of_the_chain(esc):
-    """No model named: its rung is unknown, so the one safe target is the top."""
+def test_an_unpinned_task_runs_on_its_base_lane_and_steps_exactly_one_rung(esc):
+    """No `--model`, no `[model:]`: the attempt runs on the kind's base lane (the chain's
+    first entry), records it, and escalates to the NEXT rung — never straight to the top."""
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"writes": {"src/a.txt": "good\n"}}]})
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
                                           only=["T001"], invoke=agent)
     assert outcomes[0].status == "done"
-    assert [c["model"] for c in agent.calls] == [None, "impl-premium"]
+    assert [c["model"] for c in agent.calls] == ["docs-cheap", "impl-mid"]
+    prior = Ledger(esc).load(outcomes[0].prior_run_ids[0])
+    assert prior["model_alias"] == "docs-cheap"
+
+
+def _pin(project: Path, alias: str) -> None:
+    path = project / ".dk/specs/001-x/tasks.md"
+    path.write_text(path.read_text().replace("T001 [kind:code]", f"T001 [kind:code] [model:{alias}]"))
+    _commit(project, f"pin T001 to {alias}")
+
+
+def _add_alias(project: Path, alias: str, tier: str | None) -> None:
+    import yaml
+    path = project / ".dk/models.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["models"][alias] = {"claude": "sonnet", **({"tier": tier} if tier else {})}
+    path.write_text(yaml.safe_dump(data))
+    _commit(project, f"alias {alias}")
+
+
+def test_a_pinned_task_runs_on_its_pin_and_steps_one_rung(esc):
+    _pin(esc, "docs-cheap")
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
+    outcome = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
+                                        invoke=agent, settings=_settings())
+    assert [c["model"] for c in agent.calls] == ["docs-cheap", "impl-mid"]
+    assert "max_escalations (1) reached" in outcome.detail
+
+
+def test_an_alias_off_the_chain_steps_to_the_first_more_capable_tier(esc):
+    """`mid-alt` (tier mid) is not on the chain: the first strictly more capable entry is
+    impl-premium — docs-cheap (cheap) and impl-mid (mid, the same band) are not."""
+    _add_alias(esc, "mid-alt", "mid")
+    _pin(esc, "mid-alt")
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
+    implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
+                              invoke=agent, settings=_settings(max_escalations=3))
+    assert [c["model"] for c in agent.calls] == ["mid-alt", "impl-premium"]
+
+
+def test_an_off_chain_alias_with_no_tier_steps_to_the_first_other_entry(esc):
+    _add_alias(esc, "untiered", None)
+    _pin(esc, "untiered")
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
+    implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
+                              invoke=agent, settings=_settings())
+    assert [c["model"] for c in agent.calls] == ["untiered", "docs-cheap"]
+
+
+def test_one_rung_per_escalation_with_a_higher_cap(esc):
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
+    implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
+                              invoke=agent, settings=_settings(max_escalations=5))
+    assert [c["model"] for c in agent.calls] == ["docs-cheap", "impl-mid", "impl-premium"]
 
 
 def test_a_reviewer_rejection_is_rolled_back_and_its_blockers_feed_the_next_attempt(
@@ -377,8 +431,8 @@ def test_swarm_lanes_escalate_independently(esc):
                                invoke=agent, no_review=True)
     statuses = {w.task_id: w.status for wave in waves for w in wave.workers}
     assert statuses == {"T001": "merged", "T002": "merged"}
-    assert [c["model"] for c in agent.by_task("T001")] == [None, "impl-premium"]
-    assert [c["model"] for c in agent.by_task("T002")] == [None]
+    assert [c["model"] for c in agent.by_task("T001")] == ["docs-cheap", "impl-mid"]
+    assert [c["model"] for c in agent.by_task("T002")] == ["docs-cheap"]
     # The lane's superseded attempt reached the main ledger, linked to its successor.
     rows = [r for r in Ledger(esc).index() if r.get("task_id") == "T001"
             and r.get("command") in ("dk-implement", "dk.implement")]

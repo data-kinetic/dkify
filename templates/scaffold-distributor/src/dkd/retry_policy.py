@@ -75,7 +75,6 @@ def is_retryable(outcome: str | None) -> bool:
 
 def escalation_targets(
     chain: tuple[str, ...] | list[str], used_alias: str | None, kind: str,
-    *, unpinned: bool = False,
 ) -> tuple[list[str], str | None]:
     """The aliases to retry on after `used_alias` failed, and why there are none.
 
@@ -90,15 +89,9 @@ def escalation_targets(
     at or before that first position from the retry set, even a repeat past the tail
     slice. Otherwise a duplicate earlier in the chain re-enters the queue and looks
     like a step down.
-
-    `unpinned=True` (the engine only): the attempt ran on the agent's DEFAULT model, with
-    no alias named at all. Its rung is unknown, so the only entry certain not to be a step
-    down is the chain's top: that is the one target.
     """
     if not chain:
         return [], f"no escalation_chain.{kind} is configured"
-    if used_alias is None and unpinned:
-        return [chain[-1]], None
     if used_alias not in chain:
         return [], (
             f"{used_alias!r} is not in escalation_chain.{kind}; escalation only moves "
@@ -109,6 +102,35 @@ def escalation_targets(
     if not rest:
         return [], f"{used_alias!r} is already the top of escalation_chain.{kind}"
     return rest, None
+
+
+def first_above(
+    chain: Sequence[str], used_alias: str, kind: str,
+    rank_of: Callable[[str], int | None],
+) -> tuple[list[str], str | None]:
+    """For an alias NOT on the chain (the engine only; dkd does not escalate from one):
+    the first chain entry strictly more capable than it, and nothing further — one rung.
+
+    `rank_of(alias)` is its capability rank (higher is more capable), or None when unknown.
+    With both ranks known, the first entry ranked above `used_alias` is the target, and
+    none ranked above it means there is nothing to climb to. When `used_alias`'s rank is
+    unknown, the chain's order is the only evidence: the first entry that is not
+    `used_alias` itself. An entry whose own rank is unknown is skipped while a known rank
+    decides.
+    """
+    if not chain:
+        return [], f"no escalation_chain.{kind} is configured"
+    used_rank = rank_of(used_alias)
+    if used_rank is None:
+        rest = [a for a in chain if a != used_alias]
+        return (rest[:1], None) if rest else (
+            [], f"escalation_chain.{kind} has no entry other than {used_alias!r}")
+    for alias in chain:
+        rank = rank_of(alias)
+        if alias != used_alias and rank is not None and rank > used_rank:
+            return [alias], None
+    return [], (f"no entry in escalation_chain.{kind} is more capable than "
+                f"{used_alias!r}")
 
 
 def plan_queue(
