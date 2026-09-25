@@ -96,10 +96,11 @@
           }
         },
         "mcp_servers": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "type": "object",
+          "additionalProperties": {
+            "type": "object"
+          },
+          "description": "name -> server spec, e.g. {transport, command, args, env, description}."
         },
         "services": {
           "type": "array",
