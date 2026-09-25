@@ -169,6 +169,34 @@ def test_a_command_check_runs(project):
     assert [r.status for r in run_tags(load_tags(project), project)] == ["fail"]
 
 
+def test_a_scoped_command_check_with_no_in_scope_files_skips(project):
+    """A plan-activated tag whose command targets files a later task has not written
+    yet (`pytest tests/test_x.py`, `mypy --strict`) must not BLOCK an edit to
+    something outside its scope — see #290."""
+    (project / "src").mkdir()
+    (project / "src" / "a.py").write_text("x = 1\n")
+    _write_tags(project, [{
+        "id": "TYPED", "title": "t", "active": True,
+        "scope": {"include": ["src/**/*.py"]},
+        "enforce": [{"kind": "command", "run": "false"}],
+    }])
+    results = run_tags(load_tags(project), project, changed=["README.md"])
+    assert [r.status for r in results] == ["skip"]
+    assert "no in-scope files" in results[0].message
+
+
+def test_a_scoped_command_check_with_an_in_scope_file_runs(project):
+    (project / "src").mkdir()
+    (project / "src" / "a.py").write_text("x = 1\n")
+    _write_tags(project, [{
+        "id": "TYPED", "title": "t", "active": True,
+        "scope": {"include": ["src/**/*.py"]},
+        "enforce": [{"kind": "command", "run": "false"}],
+    }])
+    results = run_tags(load_tags(project), project, changed=["src/a.py"])
+    assert [r.status for r in results] == ["fail"]
+
+
 def test_a_bad_regex_fails_rather_than_crashing(project):
     _write_tags(project, [{"id": "X", "title": "t", "active": True,
                            "enforce": [{"kind": "grep", "pattern": "([", "must": "absent"}]}])
