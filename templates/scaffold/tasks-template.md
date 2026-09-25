@@ -29,7 +29,11 @@
   `code`. `review` is never a task kind — the reviewer is chosen separately.
 - `[intent:change|verify]`: `change` (the default) must touch every declared output;
   `verify` may leave inspected files unchanged but must return durable evidence.
-- File paths in backticks for exact location
+- File paths in backticks for exact location: **every** file the task creates or modifies —
+  the headline file plus its test file(s), the package manifest and build/type config of a
+  new package, the barrel that exports it, the wiring file that registers it and any
+  generated artefact it regenerates. `dkify graph declarations` flags code with no test and
+  new packages with no manifest.
 
 > **Dependencies are read by `dkify graph`**, which builds the wave plan `/dk-swarm`
 > executes and answers "what breaks if I touch this file". It reads `[needs:]` and the

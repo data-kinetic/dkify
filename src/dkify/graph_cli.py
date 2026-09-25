@@ -255,6 +255,43 @@ def cmd_orphans() -> None:
     console.print()
 
 
+@graph_app.command("declarations")
+def cmd_declarations(
+    feature: str = typer.Option(None, "--feature", "-f", help="Only this feature dir."),
+    tasks: Path = typer.Option(None, "--tasks", help="Check this tasks.md instead of .dk/specs/*/tasks.md."),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Rows that leave files undeclared: code with no test, a new package with no manifest.
+
+    Warnings only — the exit code is 0 whatever it finds. Reads tasks.md directly, so it
+    needs no `graph build` first. A directory that already exists is not "new".
+    """
+    from dkify.graph.declarations import check_declarations, check_project
+
+    root = Path.cwd()
+    if tasks is not None:
+        try:
+            text = tasks.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            console.print(f"[red]Cannot read {tasks}: {exc}[/red]")
+            raise typer.Exit(1)
+        findings = check_declarations(text, feature=feature or tasks.parent.name, root=root)
+    else:
+        findings = check_project(root, feature=feature)
+
+    if as_json:
+        emit_json(data=[f.to_dict() for f in findings])
+        return
+    if not findings:
+        console.print("[green]Every row that declares code declares its tests, and every "
+                      "new package its manifest.[/green]")
+        return
+    console.print(f"\n  {len(findings)} warning(s):\n")
+    for f in findings:
+        console.print(f"  [yellow]warn[/yellow] {f.code}  {escape(f.message)}")
+    console.print()
+
+
 @graph_app.command("why")
 def cmd_why(task: str = typer.Argument(..., help="A task id, e.g. T012.")) -> None:
     """What this task waits on, what waits on it, and which of that dkify inferred."""
