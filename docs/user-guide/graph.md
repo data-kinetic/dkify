@@ -84,7 +84,7 @@ dkify graph declarations --feature <n>    # one feature; --json for machines
 | code | when |
 |---|---|
 | `TASK-NO-TEST` | a row declares Python, TS/JS or Go code but no test file, and no row declares a test with the same file stem |
-| `TASK-NEW-PKG-NO-MANIFEST` | code lands in a new `packages/`, `apps/`, `services/` or `libs/` member whose `package.json`/`pyproject.toml` no row declares |
+| `TASK-NEW-PKG-NO-MANIFEST` | code lands in a new workspace member whose `package.json`/`pyproject.toml` no row declares. Members come from `package.json` `workspaces` or `pnpm-workspace.yaml`, else `packages/`, `apps/`, `services/` and `libs/`. An npm scope (`packages/@acme/auth`) is one member |
 | `TASK-NEW-PKG-NO-TSCONFIG` | a new member's `package.json` is declared and `.ts` code goes in it, but no `tsconfig*.json` is |
 | `TASK-NEW-PKG-NO-INIT` | Python code lands in a new directory under `src/` whose `__init__.py` no row declares |
 

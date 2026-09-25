@@ -132,6 +132,40 @@ def test_go_has_no_manifest_check():
     assert _codes(rows) == []
 
 
+def test_scoped_packages_are_each_their_own_member(tmp_path):
+    """Bugbot on #408: `packages/@acme/auth` was read as `packages/@acme`, so an existing
+    scope dir hid the warning and every package under the scope collapsed into one."""
+    (tmp_path / "packages/@acme/existing").mkdir(parents=True)
+    rows = ("- [ ] T001 Add auth — `packages/@acme/auth/src/a.ts`, `packages/@acme/auth/test/a.test.ts`\n"
+            "- [ ] T002 Add billing — `packages/@acme/billing/src/b.ts`, `packages/@acme/billing/test/b.test.ts`\n")
+    findings = check_declarations(rows, feature="f", root=tmp_path)
+    assert [(f.code, f.task) for f in findings] == [
+        ("TASK-NEW-PKG-NO-MANIFEST", "T001"), ("TASK-NEW-PKG-NO-MANIFEST", "T002")]
+    assert "`packages/@acme/auth/package.json`" in findings[0].message
+
+
+@pytest.mark.parametrize("config", [
+    ("pnpm-workspace.yaml", "packages:\n  - 'modules/*'\n  - '!modules/legacy'\n"),
+    ("package.json", '{"workspaces": ["modules/*"]}'),
+    ("package.json", '{"workspaces": {"packages": ["modules/**"]}}'),
+])
+def test_members_come_from_the_workspace_globs(config, tmp_path):
+    name, body = config
+    (tmp_path / name).write_text(body)
+    rows = ("- [ ] T001 Add pay — `modules/pay/src/pay.ts`, `modules/pay/test/pay.test.ts`\n"
+            "- [ ] T002 Add api — `packages/api/src/api.ts`, `packages/api/test/api.test.ts`\n")
+    # `modules/pay` is a member by the globs; `packages/api` is not one, so no warning.
+    assert _codes(rows, tmp_path) == [("TASK-NEW-PKG-NO-MANIFEST", "T001")]
+
+
+@pytest.mark.parametrize("marker", ["[docs]", "[kind:docs]", "[intent:verify]"])
+def test_skipped_rows_raise_no_package_warnings(marker):
+    """Bugbot on #408: the skip markers only reached the no-test check."""
+    rows = (f"- [ ] T001 {marker} Show usage — `packages/new/src/example.ts`, `src/newpkg/demo.py`\n"
+            f"- [ ] T002 {marker} Describe it — `packages/web/package.json`, `packages/web/src/w.ts`\n")
+    assert _codes(rows) == []
+
+
 # --- the CLI -----------------------------------------------------------------------
 
 

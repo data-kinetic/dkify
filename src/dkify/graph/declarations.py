@@ -10,8 +10,10 @@ Four checks, decided from the rows (and, for "new", the disk), never judged:
 
   TASK-NO-TEST              a row declares code but no test file, and no row in the
                             feature declares a test for that code (by file stem).
-  TASK-NEW-PKG-NO-MANIFEST  code lands in a new monorepo member (`packages/x`, `apps/x`,
-                            `services/x`, `libs/x`) whose manifest no row declares.
+  TASK-NEW-PKG-NO-MANIFEST  code lands in a new monorepo member whose manifest no row
+                            declares. Members come from the `package.json` `workspaces` /
+                            `pnpm-workspace.yaml` globs, else `packages/x`, `apps/x`,
+                            `services/x`, `libs/x`; an npm scope (`@acme/x`) is one member.
   TASK-NEW-PKG-NO-TSCONFIG  a row declares a new member's `package.json`, the feature
                             puts `.ts` code in it, and no row declares its tsconfig.
   TASK-NEW-PKG-NO-INIT      Python code lands in a new directory under `src/` whose
@@ -27,9 +29,13 @@ has no manifest check: a new Go package is a directory, and `go.mod` is per modu
 
 from __future__ import annotations
 
+import fnmatch
+import json
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
+
+import yaml
 
 from dkify.graph.build import declared_paths, task_intent
 from dkify.graph.fingerprint import parse_rows
@@ -111,21 +117,73 @@ def _stem(path: str) -> str:
     return name.lower()
 
 
-def _package_top(path: str) -> str | None:
-    """`packages/auth` for `packages/auth/src/x.ts`; None outside a monorepo container."""
+def workspace_globs(root: Path | None) -> list[str]:
+    """Member globs from `package.json` `workspaces` and `pnpm-workspace.yaml` `packages`.
+
+    Empty when the project declares none (or `root` is None); the conventional
+    containers are used then. Negated globs (`!…`) are ignored.
+    """
+    if root is None:
+        return []
+    found: list = []
+    try:
+        ws = json.loads((root / "package.json").read_text(encoding="utf-8")).get("workspaces")
+        found += ws.get("packages", []) if isinstance(ws, dict) else (ws or [])
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        pnpm = yaml.safe_load((root / "pnpm-workspace.yaml").read_text(encoding="utf-8"))
+        found += (pnpm or {}).get("packages", []) or []
+    except (OSError, yaml.YAMLError, AttributeError):
+        pass
+    out = []
+    for g in found:
+        if isinstance(g, str) and g.strip() and not g.startswith("!"):
+            g = g.strip().removeprefix("./").rstrip("/")
+            if g not in out:
+                out.append(g)
+    return out
+
+
+def _member(parts: tuple[str, ...], depth: int) -> str | None:
+    """The member at `depth` segments, one deeper for an npm scope (`@acme/auth`).
+    None unless a file sits below it."""
+    if depth and parts[depth - 1].startswith("@"):
+        depth += 1
+    return "/".join(parts[:depth]) if len(parts) > depth else None
+
+
+def _package_top(path: str, globs: list[str] | None = None) -> str | None:
+    """The monorepo member a file belongs to: `packages/auth` for `packages/auth/src/x.ts`,
+    `packages/@acme/auth` for a scoped one. Read from the workspace globs when the project
+    declares them, else from the conventional containers; None outside any member."""
     parts = PurePosixPath(path).parts
-    if len(parts) < 3 or parts[0] not in _CONTAINERS:
-        return None
-    return "/".join(parts[:2])
+    if not globs:
+        return _member(parts, 2) if len(parts) > 1 and parts[0] in _CONTAINERS else None
+    best = None
+    for glob in globs:
+        g = PurePosixPath(glob).parts
+        if "**" in g:  # `packages/**`: a member is the next segment under the prefix
+            prefix = g[:g.index("**")]
+            ok = len(parts) > len(prefix) and all(
+                fnmatch.fnmatchcase(a, b) for a, b in zip(parts, prefix))
+            top = _member(parts, len(prefix) + 1) if ok else None
+        else:
+            ok = len(parts) > len(g) and all(
+                fnmatch.fnmatchcase(a, b) for a, b in zip(parts, g))
+            top = _member(parts, len(g)) if ok else None
+        if top and (best is None or len(top) > len(best)):
+            best = top
+    return best
 
 
-def _package_root(path: str) -> str:
+def _package_root(path: str, top: str) -> str:
     """The member directory itself: the prefix before the first layout directory."""
     parts = PurePosixPath(path).parts
-    for i in range(2, len(parts) - 1):
+    for i in range(len(PurePosixPath(top).parts), len(parts) - 1):
         if parts[i] in _LAYOUT:
             return "/".join(parts[:i])
-    return "/".join(parts[:2])
+    return top
 
 
 def _ancestors(path: str, top: str) -> list[str]:
@@ -158,6 +216,7 @@ def check_declarations(text: str, *, feature: str, root: Path | None = None) -> 
     declared = set(everything)
     tested_stems = {_stem(p) for p in everything if is_test(p)}
     findings: list[Finding] = []
+    globs = workspace_globs(root)
 
     # TASK-NO-TEST — per row.
     for task_id, paths, skip in rows:
@@ -174,13 +233,16 @@ def check_declarations(text: str, *, feature: str, root: Path | None = None) -> 
             ))
 
     # New packages — per package, attributed to the first row that puts code there.
+    # Rows marked `[docs]`/`[kind:docs]`/`[intent:verify]` are skipped here too.
     reported: set[str] = set()
-    for task_id, paths, _ in rows:
+    for task_id, paths, skip in rows:
+        if skip:
+            continue
         for path in paths:
             lang = language(path)
             if lang is None:
                 continue
-            top = _package_top(path)
+            top = _package_top(path, globs)
             if lang in _MANIFESTS and top is not None and top not in reported \
                     and not _exists(root, top):
                 has_manifest = any(
@@ -189,7 +251,7 @@ def check_declarations(text: str, *, feature: str, root: Path | None = None) -> 
                 )
                 if not has_manifest:
                     reported.add(top)
-                    pkg = _package_root(path)
+                    pkg = _package_root(path, top)
                     wanted = " or ".join(f"`{pkg}/{m}`" for m in _MANIFESTS[lang][:2])
                     findings.append(Finding(
                         "TASK-NEW-PKG-NO-MANIFEST", feature, task_id,
@@ -213,12 +275,14 @@ def check_declarations(text: str, *, feature: str, root: Path | None = None) -> 
 
     # A new TypeScript package: some row declares its `package.json`, the feature puts
     # `.ts` code in it, and no row declares a `tsconfig*.json` for it.
-    for task_id, paths, _ in rows:
+    for task_id, paths, skip in rows:
+        if skip:
+            continue
         for manifest in paths:
             if PurePosixPath(manifest).name != "package.json":
                 continue
             pkg = PurePosixPath(manifest).parent.as_posix()
-            if _package_top(manifest) is None or pkg in reported or _exists(root, pkg):
+            if _package_top(manifest, globs) is None or pkg in reported or _exists(root, pkg):
                 continue
             inside = [p for p in declared if p.startswith(pkg + "/")]
             has_ts = any(PurePosixPath(p).suffix in (".ts", ".tsx", ".mts", ".cts")
