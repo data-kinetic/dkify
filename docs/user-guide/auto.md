@@ -8,6 +8,7 @@ record on both sides of every phase boundary.
 dkify auto run brief.md             # a file path, or a description
 dkify auto run "build a billing UI" # inline brief
 dkify auto run --dry-run            # show the phases, spend nothing
+dkify auto run "brief" --ask        # a person answers clarify's questions (decisions: human)
 dkify auto run --agent claude --model impl-mid --budget 10
 dkify auto status <run_id>          # what it did, phase by phase
 dkify auto resume <run_id>          # continue from the first incomplete phase
@@ -269,6 +270,38 @@ dkify auto reconcile <pipeline-run-id> --phase dk-clarify --outcome done \
 ```
 
 A clarify attempt reconciled to `done` closes every boundary recorded before it.
+
+### A person answering clarify: `decisions: human`
+
+By default (`decisions: auto`) clarify answers its own questions as above. To have a
+person answer them instead, set it for the project, for the clarify phase, or for one
+run; the most specific wins:
+
+```yaml
+# .dk/config.yaml
+decisions: human
+```
+
+```yaml
+# .dk/pipelines/auto.yaml
+  - command: dk-clarify
+    on_fail: continue
+    decisions: human
+```
+
+```bash
+dkify auto run "brief" --agent claude --ask      # or --no-ask; kept for later resumes
+dkify auto resume <run_id> --agent claude --no-ask   # change it from here on
+```
+
+In `human` mode clarify gets dk-clarify's own Interactive mode (`dkify_mode:
+interactive`): it never picks an option itself, and every answer is recorded as a
+user answer, never as an autonomous assumption. `dkify auto` runs each phase headless,
+where nobody can be asked, so clarify writes its questions into the spec as pending and
+stops at a `blocked` boundary on purpose; answer with `dkify auto resume <run_id>
+--answer '…'`, one boundary at a time. Each clarify attempt records the mode it ran
+under in `result.decisions`. This is a separate axis from `execution.mode`, which says
+*where* a phase runs, not who answers it.
 
 These fixes require a harness containing the changes and a reviewed scaffold
 upgrade for canonical command improvements. Installing a wheel alone does not

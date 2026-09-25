@@ -84,6 +84,11 @@ def _render(outcomes) -> None:
             console.print(f"{o.phase.command}: {o.detail}", markup=False)
 
 
+def _decisions(ask: bool | None) -> str | None:
+    """`--ask/--no-ask` as a `decisions` value; None leaves it to the run and config (#243)."""
+    return None if ask is None else ("human" if ask else "auto")
+
+
 def _reason(outcomes) -> None:
     """One stderr line naming why the pipeline did not finish; the table stays on stdout."""
     stopped = next((o for o in outcomes if o.status in ("failed", "blocked")), None)
@@ -122,6 +127,8 @@ def cmd_run(
     model: str = typer.Option(None, "--model", "-m", help="A dkify alias from .dk/models.yaml."),
     budget: float = typer.Option(None, "--budget", help="USD ceiling for the whole run."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show the phases and spend nothing."),
+    ask: bool = typer.Option(None, "--ask/--no-ask", help="Have a person answer clarify's questions "
+                             "(decisions: human), or the agent (auto), for this run. Default: config."),
     execution_profile: str = typer.Option(None, "--execution-profile", help="Hosted Carbon profile UUID; local auto does not select hosted runners."),
 ) -> None:
     """specify → clarify → plan → tasks → graph → analyze, each a real invocation."""
@@ -132,6 +139,7 @@ def cmd_run(
     try:
         run_id, outcomes = run_pipeline(
             root, agent=agent, brief=brief, model=model, budget_usd=budget, dry_run=dry_run,
+            decisions=_decisions(ask),
             on_phase=_start_line, on_outcome=_phase_line,
         )
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
@@ -172,6 +180,8 @@ def cmd_resume(
     agent: str = typer.Option(..., "--agent", help="Agent adapter to launch (required)."),
     model: str = typer.Option(None, "--model", "-m"),
     budget: float = typer.Option(None, "--budget"),
+    ask: bool = typer.Option(None, "--ask/--no-ask", help="Change who answers clarify from here on. "
+                             "Default: what the run started with."),
 ) -> None:
     """Continue a pipeline from the first phase that has no successful record.
 
@@ -183,6 +193,7 @@ def cmd_resume(
     try:
         _rid, outcomes = run_pipeline(
             root, agent=agent, brief=brief, model=model, answer=answer, budget_usd=budget, resume_run_id=run_id,
+            decisions=_decisions(ask),
             on_phase=_start_line, on_outcome=_phase_line,
         )
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
@@ -366,5 +377,7 @@ def cmd_show() -> None:
             notes.append(f"loop until {p.loop_until} (max {p.max_loops})")
         if p.max_retries:
             notes.append(f"{p.max_retries} retry")
+        if p.decisions:
+            notes.append(f"decisions: {p.decisions}")
         table.add_row(str(i), p.command, p.on_fail, "; ".join(notes))
     console.print(table)

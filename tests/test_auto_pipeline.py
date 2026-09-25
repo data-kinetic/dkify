@@ -715,6 +715,74 @@ def test_blocked_boundary_reaches_parent_cli_and_feature_memory(project, monkeyp
     assert "dkify_mode: auto" in inv.bodies[1]
 
 
+# ---------- decisions: auto | human (#243) ----------
+
+def _set_yaml(path, update):
+    data = yaml.safe_load(path.read_text()) or {}
+    update(data)
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+
+def _clarify_body(inv):
+    return next(body for (command, _), body in zip(inv.calls, inv.bodies) if command == "dk-clarify")
+
+
+def test_decisions_human_gives_clarify_the_interactive_body(project):
+    """`decisions: human` in config.yaml selects dk-clarify's Interactive mode, and every
+    answer is to be recorded as a user answer; `auto` (the default) is unchanged."""
+    _set_yaml(project / ".dk/config.yaml", lambda d: d.update(decisions="human"))
+    inv = BoundaryInvoker()
+    rid, _ = run_pipeline(project, agent="claude", invoke=inv)
+    body = _clarify_body(inv)
+    assert "\ndkify_mode: interactive\n" in body and "\ndkify_mode: auto\n" not in body
+    assert "record their actual answer as a user answer" in body
+    clarify = [r for r in Ledger(project).children(rid) if r["command"] == "dk-clarify"][-1]
+    assert Ledger(project).load(clarify["run_id"])["result"]["decisions"] == "human"
+
+    inv = BoundaryInvoker(resolve=True)
+    run_pipeline(project, agent="claude", resume_run_id=rid, answer="A different reviewer", invoke=inv)
+    body = _clarify_body(inv)
+    assert '"user_answer": "A different reviewer"' in body
+    assert "record it as a user\nanswer, never as an autonomous assumption" in body
+
+
+def test_a_phase_override_beats_config_and_the_run_flag_beats_both(project, monkeypatch):
+    """Precedence: `--ask/--no-ask` for the run (kept across resumes), then the phase's
+    `decisions` in auto.yaml, then config.yaml."""
+    def clarify_human(d):
+        for phase in d["phases"]:
+            if phase["command"] == "dk-clarify":
+                phase["decisions"] = "human"
+    _set_yaml(project / ".dk/pipelines/auto.yaml", clarify_human)
+    inv = BoundaryInvoker()
+    rid, _ = run_pipeline(project, agent="claude", invoke=inv)
+    assert "\ndkify_mode: interactive\n" in _clarify_body(inv)
+    assert "decisions: human" in " ".join(runner.invoke(app, ["auto", "show"]).output.split())
+
+    seen = []
+    def recorded(*a, **k):
+        inv = BoundaryInvoker()
+        seen.append(inv)
+        return run_pipeline(*a, **{**k, "invoke": inv})
+    monkeypatch.setattr("dkify.auto_cli.run_pipeline", recorded)
+    runner.invoke(app, ["auto", "run", "--agent", "claude", "--no-ask", "A brief"])
+    assert "\ndkify_mode: auto\n" in _clarify_body(seen[-1])
+    rid = Ledger(project).latest(command="dk-auto")["run_id"]
+    runner.invoke(app, ["auto", "resume", rid, "--agent", "claude"])
+    assert "\ndkify_mode: auto\n" in _clarify_body(seen[-1])       # the run's choice holds
+    runner.invoke(app, ["auto", "resume", rid, "--agent", "claude", "--ask"])
+    assert "\ndkify_mode: interactive\n" in _clarify_body(seen[-1])
+
+
+def test_decisions_is_declared_so_a_typo_is_reported(project):
+    from dkify.config import ConfigError, load
+    _set_yaml(project / ".dk/config.yaml", lambda d: d.update(decisions="human"))
+    assert load(".dk/config.yaml", project).data["decisions"] == "human"
+    _set_yaml(project / ".dk/config.yaml", lambda d: d.update(decisions="interactive"))
+    with pytest.raises(ConfigError, match="decisions"):
+        load(".dk/config.yaml", project)
+
+
 def test_hollow_clarify_resume_cannot_close_prior_boundary(project):
     rid, _ = run_pipeline(project, agent="claude", invoke=BoundaryInvoker())
     inv = FakeInvoker()

@@ -209,6 +209,20 @@ def execution_mode(project_root_or_config) -> str:
     return mode if mode in EXECUTION_MODES else DEFAULT_EXECUTION_MODE
 
 
+def decisions_mode(project_root_or_config) -> str:
+    """Who answers the pipeline's questions by default: `auto` or `human` (#243).
+
+    Lenient like `execution_mode`: absent (every config written before the key existed)
+    or unrecognised is `auto`, today's behaviour; `dkify config validate` reports a typo.
+    """
+    from dkify.config.registry import DECISION_MODES, DEFAULT_DECISIONS
+
+    config = (project_root_or_config if isinstance(project_root_or_config, dict)
+              else read_config(project_root_or_config))
+    mode = str(config.get("decisions") or DEFAULT_DECISIONS).strip().lower()
+    return mode if mode in DECISION_MODES else DEFAULT_DECISIONS
+
+
 def agent_timeouts(project_root_or_config) -> tuple[int, int | None]:
     """`(wall, idle)` seconds for one headless agent, from `execution:` (#373). 0 = off.
 
@@ -278,6 +292,7 @@ __all__ = [
     "resolve_profile",
     "execution_mode",
     "agent_timeouts",
+    "decisions_mode",
     # the typed layer
     "PRECEDENCE",
     "REGISTRY",

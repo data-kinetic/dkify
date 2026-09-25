@@ -37,7 +37,7 @@ from dkify.config import ConfigError, load as config_load
 from dkify.config.types import Context as ConfigContext
 from dkify.ledger import Ledger, Run, TokenUsage, make_run_id, utc_now
 from dkify.pipeline import gitops
-from dkify.pipeline.clarification import autonomous_body, detail, feature_file, project_memory, unresolved
+from dkify.pipeline.clarification import clarify_body, detail, feature_file, project_memory, unresolved
 
 PIPELINE_REL = ".dk/pipelines/auto.yaml"
 
@@ -130,6 +130,8 @@ class Phase:
     arguments: str = ""
     loop_until: str | None = None
     max_loops: int = 1
+    #: Who answers this phase's questions (#243); None defers to the run, then config.
+    decisions: str | None = None
 
 
 @dataclass
@@ -205,6 +207,7 @@ def load_pipeline(project_root: Path) -> Pipeline:
             arguments=entry["arguments"],
             loop_until=entry["loop_until"],
             max_loops=entry["max_loops"],
+            decisions=entry["decisions"],
         )
         for entry in document.data["phases"]
     ]
@@ -741,6 +744,7 @@ def _run_pipeline(
     budget_usd: float | None = None,
     resume_run_id: str | None = None,
     dry_run: bool = False,
+    decisions: str | None = None,
     invoke: Callable | None = None,
     on_phase: Callable[[Phase, str], None] | None = None,
     on_outcome: Callable[[PhaseOutcome], None] | None = None,
@@ -822,6 +826,12 @@ def _run_pipeline(
     retained = saved or {"schema": "dk.auto.input.v1", "brief": brief, "before_specify": snapshot if not resume_run_id else None}
     retained["brief"] = brief
     retained["model"] = model
+    # `--ask/--no-ask` is for the run, resumes included, until a resume says otherwise.
+    if decisions:
+        retained["decisions"] = decisions
+    run_decisions = retained.get("decisions")
+    from dkify.config import decisions_mode
+    project_decisions = decisions_mode(project_root)
     pending_answer = unresolved(ledger, parent_id)
     if answer:
         if not resume_run_id or not pending_answer:
@@ -877,8 +887,9 @@ def _run_pipeline(
         spec_path = feature_file(project_root, feature, "spec.md")
         before_spec = spec_path.read_bytes() if spec_path and spec_path.exists() else None
         invoke_context = {}
+        mode = run_decisions or phase.decisions or project_decisions
         if phase.command == "dk-clarify":
-            invoke_context["body"] = autonomous_body(project_root, pending, answer)
+            invoke_context["body"] = clarify_body(project_root, pending, answer, mode)
 
         if resume_run_id and not state.get("parent_id"):
             _own_resumed(ledger, parent_id, state)
@@ -922,6 +933,10 @@ def _run_pipeline(
                     # the whole pipeline dying with it.
                     completed = None
                     run = _raised_attempt(ledger, parent_id, phase.command, agent, before, exc)
+                if phase.command == "dk-clarify":
+                    # Who was asked to answer, on the attempt's own record (#243); saved
+                    # with the phase's closing write below.
+                    run.result["decisions"] = mode
                 if pending and run.outcome == "done":
                     payload = getattr(getattr(completed, "result", None), "payload", None) or run.result.get("payload") or {}
                     changed = bool(spec_path and spec_path.exists() and spec_path.read_bytes() != before_spec)

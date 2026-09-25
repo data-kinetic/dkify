@@ -38,6 +38,10 @@ that shape, none of them fixable by editing the prompt:
    The generated recipe supplies `--agent goose`; add `--model <alias>` or
    `--budget <usd>` only when the user asked for them.
    `--dry-run` prints the phase list and spends nothing.
+   `--ask` has a person answer clarify's questions (`decisions: human`; the project
+   default is in `.dk/config.yaml`). Headless, those questions stop the run at a
+   `blocked` boundary: relay them to the user and pass the user's answer with
+   `dkify auto resume <run_id> --answer '…'`. Never answer them yourself.
 
 2. **Read the phase table.** Each row is a real run with a ledger id. Report it as given;
    do not restate outcomes in your own words.
