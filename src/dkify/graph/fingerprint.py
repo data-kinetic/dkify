@@ -42,9 +42,10 @@ TASK_LINE_RE = re.compile(
 )
 _ID_RE = re.compile(r"^(?P<id>T\d+)\b")
 _DEFERRAL_NOTE_RE = re.compile(r"^(?P<id>T\d+)\b\s*\(deferred\b[^)\n]*\)")
-_ROUTING_MARKER_RE = re.compile(r"\s*\[(?:needs|model|model-auto|reviewer|kind):[^\]\n]*\]")
+#: `[fallback:]` (#414) is routing like `[model-auto:]`: stripped from both fingerprints.
+_ROUTING_MARKER_RE = re.compile(r"\s*\[(?:needs|model|model-auto|fallback|reviewer|kind):[^\]\n]*\]")
 #: The routing markers the graph body does not carry (see the module docstring).
-_UNGRAPHED_MARKER_RE = re.compile(r"\s*\[(?:model-auto|reviewer|kind):[^\]\n]*\]")
+_UNGRAPHED_MARKER_RE = re.compile(r"\s*\[(?:model-auto|fallback|reviewer|kind):[^\]\n]*\]")
 _CODE_SPAN_RE = re.compile(r"(`[^`\n]*`)")
 _LEGACY_CHECKBOX_RE = re.compile(r"(^-\s+\[)[ xX](\]\s+T\d+\b)", re.MULTILINE)
 

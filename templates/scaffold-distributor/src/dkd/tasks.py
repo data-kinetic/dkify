@@ -36,6 +36,9 @@ _STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
 # Only the *first* such occurrence outside backticks is a marker.
 _MODEL_RE = re.compile(r"\[model:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _AUTO_RE = re.compile(r"\[model-auto:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
+#: `[fallback:<lane>]` (#414): the lane this row retries on when its first lane fails —
+#: escalation's first rung, before the kind's chain. Written by `/dk-allocate`.
+_FALLBACK_RE = re.compile(r"\[fallback:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _REVIEWER_RE = re.compile(r"\[reviewer:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _KIND_RE = re.compile(r"\[kind:(?P<kind>[a-zA-Z_-]+)\]")
 #: Loose enough to catch near-misses the strict form doesn't: a stray space
@@ -89,6 +92,9 @@ class Task:
     #: dkify. The implementer prompt (`dkd.agent.prompts.system_prompt`) reads this to
     #: decide whether the task may touch code at all.
     intent: Literal["change", "verify"] = "change"
+    #: The row's `[fallback:<lane>]`, else `/dk-allocate`'s sidecar fallback (#414): the
+    #: first rung escalation tries, before the kind's chain. Never below the first lane.
+    fallback_marker: str | None = None
 
 
 class TasksParseError(ValueError):
@@ -215,6 +221,9 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         if len(auto_markers) > 1:
             raise TasksParseError(f"{task_id}: multiple automatic recommendations")
         reviewer_markers = _REVIEWER_RE.findall(outside_backticks)
+        fallback_markers = _FALLBACK_RE.findall(outside_backticks)
+        if len(fallback_markers) > 1:
+            raise TasksParseError(f"{task_id}: multiple [fallback:...] markers")
         if len(model_markers) > 1:
             raise TasksParseError(f"{task_id}: ambiguous routing — multiple [model:...] markers")
         if len(reviewer_markers) > 1:
@@ -242,6 +251,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         # Strip markers to get description.
         rest = _AUTO_RE.sub("", rest)
         cleaned = _MODEL_RE.sub("", rest)
+        cleaned = _FALLBACK_RE.sub("", cleaned)
         cleaned = _REVIEWER_RE.sub("", cleaned)
         cleaned = _KIND_RE.sub("", cleaned)
         cleaned = _STORY_RE.sub("", cleaned)
@@ -280,6 +290,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 held=glyph in _HELD_GLYPHS and not done,
                 hold=_HELD_STATUS.get(glyph or "") if not done else None,
                 intent=task_intent_value,
+                fallback_marker=fallback_markers[0] if fallback_markers else None,
             )
         )
     return tasks
@@ -306,7 +317,11 @@ def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
                 or saved.get("tasks_sha256") != hashlib.sha256(path.read_bytes()).hexdigest()):
             return tasks
         rows = saved.get("recommendations", {})
-        return [replace(t, model_recommendation=rows.get(t.task_id, t.model_recommendation))
+        # `fallbacks` (#414) is additive: a sidecar written before it has none, and a
+        # row's own `[fallback:]` marker always wins over the allocator's.
+        fallbacks = saved.get("fallbacks") or {}
+        return [replace(t, model_recommendation=rows.get(t.task_id, t.model_recommendation),
+                        fallback_marker=t.fallback_marker or fallbacks.get(t.task_id))
                 for t in tasks]
     except (OSError, ValueError, AttributeError):
         return tasks
