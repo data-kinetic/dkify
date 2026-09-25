@@ -111,6 +111,12 @@ def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
     from dkify.store.runs import upsert_payload
     upsert_payload(project_root, record, source="reconcile")
     ledger.repair_projections(apply=True)
+    if outcome in ("done", "done_with_findings"):
+        # The artifact was just verified; protect it like a phase that finished (#351).
+        _commit_pipeline_artifacts(
+            project_root, phase=f"dk-{wanted} (reconciled)", run_id=str(record["run_id"]),
+            pipeline_id=run_id, feature=_feature_from(ledger, run_id),
+            reported=[*(record.get("files_touched") or []), *(result.get("artifacts") or [])])
     return str(record["run_id"])
 
 
@@ -356,6 +362,8 @@ def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
         adopted.append(phase.command)
         artifacts[phase.command] = artifact.relative_to(project_root).as_posix()
     if adopted:
+        _commit_pipeline_artifacts(project_root, phase=f"{', '.join(adopted)} (adopted)", run_id=None,
+                                   pipeline_id=run_id, feature=feature, reported=list(artifacts.values()))
         # The run's feature is now known; say so on the parent, which `auto status` reads
         # for its header (#350).
         parent = ledger.load(run_id) or parent
@@ -518,41 +526,69 @@ def _record_adoption(project_root: Path, ledger: Ledger, run_id: str, command: s
     upsert_payload(project_root, record, source="adopt")
 
 
-#: SEV-1: pipeline state that a phase produces and that must be committed so a later
-#: red-gate rollback's scoped clean can never destroy it. Mirrors implement's keep-set.
-_PIPELINE_ARTIFACT_DIRS = (
-    ".dk/specs/",
-    ".dk/graph/",
-    ".dk/memory/",
-    ".dk/plans/",
-    ".dk/bugs/",
-    ".dk/packs/",
-)
+#: Pipeline-owned files outside a feature directory that phases edit and do not always
+#: report (#351): plan adds principle tags to `.dk/tags.yaml`.
+_PIPELINE_SHARED_FILES = (".dk/tags.yaml",)
 
-def _commit_pipeline_artifacts(project_root: Path) -> None:
-    """Commit untracked/changed pipeline artifacts after a phase completes.
+
+def _checkpoint_paths(project_root: Path, feature: str | None, reported) -> list[str]:
+    """What a checkpoint may stage: the feature directory, the paths the phase reported,
+    and the shared pipeline files. Never whole `.dk/*` trees, which swept a user's
+    unrelated notes under `.dk/plans/` into a checkpoint commit (#351)."""
+    root = Path(project_root).resolve()
+    candidates = [f".dk/specs/{feature}/"] if feature and feature_file(project_root, feature, "spec.md") else []
+    for raw in reported:
+        path = Path(str(raw))
+        try:
+            rel = (path.resolve() if path.is_absolute() else (root / path).resolve()).relative_to(root)
+        except (OSError, ValueError):
+            continue   # outside the project: not a pipeline artifact
+        if rel.parts and rel.parts[:2] != (".dk", "runs"):
+            candidates.append(rel.as_posix())
+    candidates.extend(_PIPELINE_SHARED_FILES)
+    return list(dict.fromkeys(candidates))
+
+
+def _commit_pipeline_artifacts(project_root: Path, *, phase: str, run_id: str | None,
+                               pipeline_id: str, feature: str | None, reported=()) -> None:
+    """Commit what a phase produced, so a later task rollback can never erase it.
 
     A phase (dk-specify/clarify/plan/tasks/graph) writes load-bearing planning output —
-    spec.md, plan.md, tasks.md, graph.json, decisions.md, memory context — that nothing
-    else in the pipeline commits. Committing them here means a later red task's rollback
-    (which is intentionally scoped to the task's own files) can never be the thing that
-    erases the feature's plan. No-op when there is nothing new to commit.
+    spec.md, plan.md, tasks.md, graph.json, memory context — that nothing else in the
+    pipeline commits. A later red task's rollback is scoped to that task's own files, so
+    committing here means it can never be the thing that erases the feature's plan.
+
+    Only files git would add: `ls-files` expands directories and drops what does not
+    exist or is ignored, because one pathspec git does not know (`.dk/graph/` before the
+    graph phase) failed every checkpoint commit before it (#351). A failure never fails
+    the phase, but it is reported: a safety net that is silently absent is not one.
     """
+    root = Path(project_root)
+    if gitops._git(root, "rev-parse", "--is-inside-work-tree", check=False).returncode != 0:
+        return
     try:
+        candidates = _checkpoint_paths(root, feature, reported)
+        listed = gitops._git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                             "--", *candidates).stdout
+        files = sorted({p for p in listed.split("\0") if p})
         gitops.commit(
-            project_root,
-            "dk-auto: checkpoint pipeline artifacts after phase\n\n"
-            + attribution.trailer(project_root),
-            author=attribution.identity(project_root),
-            paths=list(_PIPELINE_ARTIFACT_DIRS),
+            root,
+            f"dk-auto: checkpoint {phase} artifacts\n\n"
+            f"Pipeline: {pipeline_id}\n" + (f"Phase run: {run_id}\n" if run_id else "") + "\n"
+            + attribution.trailer(root),
+            author=attribution.identity(root),
+            paths=files,
         )
-    except Exception:
-        # Committing is a safety net, never a hard failure: a commit problem must not
-        # abort the pipeline phase that just succeeded.
-        pass
+    except Exception as exc:
+        import sys
+        first = (str(exc).strip().splitlines() or [type(exc).__name__])[0][:200]
+        try:
+            sys.stderr.write(f"dkify auto: warning: checkpoint after {phase} was not committed: {first}\n")
+        except (OSError, ValueError):
+            pass
 
 
-def _refresh_stale_graph(project_root: Path) -> bool:
+def _refresh_stale_graph(project_root: Path, *, pipeline_id: str, feature: str | None) -> bool:
     """Rebuild `.dk/graph/graph.json` if a later phase staled it, and commit it. Returns rebuilt.
 
     The graph phase runs before `dk-analyze`, so a `--fix` re-loop that edits tasks.md
@@ -572,7 +608,8 @@ def _refresh_stale_graph(project_root: Path) -> bool:
         # An unreadable input stays stale and every planner says so; certification
         # reports its own problems with the same files.
         return False
-    _commit_pipeline_artifacts(project_root)
+    _commit_pipeline_artifacts(project_root, phase="dk-graph (refreshed)", run_id=None,
+                               pipeline_id=pipeline_id, feature=feature, reported=[".dk/graph/graph.json"])
     return True
 
 
@@ -1000,7 +1037,9 @@ def _run_pipeline(
         run.result["artifacts"] = list(dict.fromkeys([*(run.result.get("artifacts") or []), *memory_paths]))
         ledger.save(run)
         if outcome.status in ("done", "done_with_findings"):
-            _commit_pipeline_artifacts(project_root)
+            _commit_pipeline_artifacts(project_root, phase=phase.command, run_id=run.run_id,
+                                       pipeline_id=parent_id, feature=feature,
+                                       reported=[*run.files_touched, *(run.result.get("artifacts") or [])])
         if pending and outcome.status in ("done", "done_with_findings"):
             retained.pop("clarification_answer", None)
             _atomic_write(input_path, json.dumps(retained))
@@ -1013,7 +1052,7 @@ def _run_pipeline(
     # artifacts after the first tasks-time certificate.
     if feature and all(o.status in ("done", "done_with_findings", "skipped") for o in outcomes):
         from dkify.pipeline.refinement import certify_refinement, RefinementRequired
-        _refresh_stale_graph(project_root)
+        _refresh_stale_graph(project_root, pipeline_id=parent_id, feature=feature)
         try:
             certify_refinement(project_root, feature, parent_run_id=parent_id)
         except RefinementRequired as exc:

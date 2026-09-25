@@ -38,6 +38,16 @@ that shape, none fixable by editing the prompt:
 Now each phase is a process boundary: the phase is a real invocation with a ledger id, and
 a die mid-run leaves a queryable trail from which `resume` continues.
 
+### Checkpoint commits
+
+After each phase that succeeds, `auto` commits what it produced, so a later task's
+rollback can never erase the plan: `dk-auto: checkpoint <phase> artifacts`, with the
+pipeline and phase run ids in the body. It stages only the feature directory, the paths
+the phase reported, and `.dk/tags.yaml`; an unrelated file of yours under `.dk/plans/`
+or `.dk/memory/` stays out of it. `auto reconcile --outcome done` and `auto adopt`
+checkpoint the artifacts they verified the same way. A checkpoint that cannot commit
+(a refusing hook, say) prints a one-line warning and does not fail the phase.
+
 ## The pipeline declaration
 
 The phases are declared in **`.dk/pipelines/auto.yaml`**, not in the command file — edit

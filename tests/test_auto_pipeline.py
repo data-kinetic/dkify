@@ -1485,6 +1485,69 @@ def test_cli_adopt_reports_a_typo_and_exits_nonzero(project):
     assert not (project / ".dk/specs/001-partail").exists()
 
 
+# ---------- checkpoint commits (#351) ----------
+
+def _git(project, *args):
+    return subprocess.run(["git", *args], cwd=project, capture_output=True, text=True).stdout
+
+
+class _TagsPlan(FakeInvoker):
+    """dk-plan adds a principle tag, as the real one does, without reporting the file."""
+
+    def __call__(self, agent, command, **kwargs):
+        if command == "dk-plan":
+            tags = Path(kwargs["project_root"]) / ".dk/tags.yaml"
+            tags.write_text(tags.read_text() + "\n# plan: added a tag\n")
+        return super().__call__(agent, command, **kwargs)
+
+
+def test_checkpoints_name_the_phase_and_commit_only_what_the_pipeline_wrote(project):
+    """#351 items 1, 3 and the follow-up: each checkpoint names its phase and run, covers
+    `.dk/tags.yaml`, and leaves a user's unrelated file under `.dk/plans/` alone."""
+    wip = project / ".dk/plans/my-notes.md"
+    wip.write_text("unrelated work in progress\n")
+    rid, _ = run_pipeline(project, agent="claude", invoke=_TagsPlan())
+
+    log = _git(project, "log", "--format=%B%x00")
+    plan = next(m for m in log.split("\0") if "checkpoint dk-plan artifacts" in m)
+    assert f"Pipeline: {rid}" in plan and "Phase run: " in plan
+    assert "checkpoint dk-specify artifacts" in log
+    tracked = _git(project, "ls-files").split()
+    assert ".dk/specs/001-auto/plan.md" in tracked and ".dk/specs/001-auto/tasks.md" in tracked
+    assert ".dk/tags.yaml" in tracked
+    assert ".dk/plans/my-notes.md" not in tracked
+    assert "# plan: added a tag" in _git(project, "show", "HEAD:.dk/tags.yaml")
+
+
+def test_reconcile_and_adopt_checkpoint_what_they_verified(project):
+    """#351 item 2: a phase recovered by an operator is protected like one that finished."""
+    inv = FakeInvoker(outcomes={"dk-plan": "model_error"})
+    rid, _ = run_pipeline(project, agent="claude", invoke=inv)
+    assert ".dk/specs/001-auto/plan.md" not in _git(project, "ls-files").split()
+
+    reconcile_phase(project, rid, "plan", "done", "reviewed the plan", actor="tester")
+    assert ".dk/specs/001-auto/plan.md" in _git(project, "ls-files").split()
+    assert "checkpoint dk-plan (reconciled) artifacts" in _git(project, "log", "-1", "--format=%s")
+
+    other = _interrupted_specify(project, feature="002-partial")
+    (project / ".dk/specs/002-partial/spec.md").write_text("# Spec\n\n## Summary\n\nBy hand.\n")
+    assert adopt_feature(project, other, "002-partial", reason="by hand", actor="tester") == ["dk-specify"]
+    assert ".dk/specs/002-partial/spec.md" in _git(project, "ls-files").split()
+    assert "checkpoint dk-specify (adopted) artifacts" in _git(project, "log", "-1", "--format=%s")
+
+
+def test_a_failed_checkpoint_is_reported_not_swallowed(project, capsys):
+    """#351 item 4: a checkpoint that cannot commit warns, and the phase still succeeds."""
+    hook = project / ".git/hooks/pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\necho refused by hook >&2\nexit 1\n")
+    hook.chmod(0o755)
+    _, outcomes = run_pipeline(project, agent="claude", invoke=FakeInvoker())
+    assert all(o.status in ("done", "skipped") for o in outcomes)
+    err = capsys.readouterr().err
+    assert "dkify auto: warning: checkpoint after dk-specify was not committed" in err
+
+
 # ---------- loop_until: no_high reads dk.findings.v1 (DK-OS item 20) ----------
 
 def _analyze(outcomes):
