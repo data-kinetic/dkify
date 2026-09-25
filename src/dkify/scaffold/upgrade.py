@@ -943,6 +943,17 @@ def run_upgrade(
         config["version"] = __version__
         config_changed = True
 
+    # Jev's key in `.env.example`, while Jev is on. Outside the hints `try` and into `added`,
+    # so `--check` counts it as drift (exit 1) and a real upgrade reports what it wrote
+    # (#399, Bugbot); under `--check` it is a dry run, like everything else.
+    from dkify.jev import JEV_ENV_VAR, ensure_jev_env_example
+
+    if ensure_jev_env_example(project_root, config, dry_run=check_only):
+        added.append(f".env.example ({JEV_ENV_VAR}=, for the Jev gate)")
+        console.print(f"[cyan]{'would add' if check_only else 'added'} {JEV_ENV_VAR}= to "
+                      ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
+                      "it off)", highlight=False, soft_wrap=True)
+
     # `--check` writes NOTHING: not the files, not the config, not the manifest. Anything less
     # and it stops being usable in CI, where the whole value is that running it changes nothing.
     if not check_only:

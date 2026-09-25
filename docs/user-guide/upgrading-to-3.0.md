@@ -84,6 +84,7 @@ kept your .dk/distributor.yaml; dkify ships an updated one — compare with <ins
 | `.dk/models.yaml` | kept for a 2.5.1 render (see below); missing bands (`bulk-mechanical`) are appended | kept; missing bands are appended |
 | `.dk/gates.yaml` | replaced; gains the `jev` gate | kept; a hint shows how to add the `jev` gate |
 | `.dk/config.yaml` | never replaced: `execution:` and `jev:` are backfilled, the dead `distributor.gates_path` and `distributor.last_bootstrapped` keys are removed, comments are kept | same |
+| `.env.example` | gains `OPENROUTER_API_KEY=` (the Jev gate's key) while `jev.mode` is not `off`; left alone if it already names the key | same |
 | `.dk/extensions.yml` | deleted (nothing ever read it) | kept as an orphan |
 | `.dk/distributor/` (vendored dkd) | refreshed; `verify/gates.py` and `tests/test_gates.py` deleted | edits to shipped files are **overwritten**. A file the template doesn't carry, or an edited `verify/gates.py`, blocks the refresh. The venv inside the tree is kept. |
 | commands, skills, hooks, scripts | refreshed | kept, reported as conflicts |
@@ -326,6 +327,29 @@ without it`. With `jev.mode: off` and the distributor off, it goes away.
 file is still represented. A diff Jev still rejects as too large is retried once at 10k;
 if that fails too, the row says `decision: skipped_too_large` (not `error`) and stdout says
 the task was not reviewed. `on_error` decides the exit code, as for an outage.
+
+**Jev judges each file, and an unclear extra file no longer holds a task.** The gate
+splits the diff into files. Which files the task row lists is decided in code; Jev is
+asked, in one call, whether the changes implement the task and how complete they are,
+whether each file the task does *not* list serves the task, and whether each file adds a
+stub. On 40 DK-OS-v3 tasks this moved the result from 30 `uncertain` / 4 `pass` (with 6
+docs tasks never reviewed) to 15 `uncertain` / 25 `pass`, at the same cost per call.
+
+| | before | now |
+|---|---|---|
+| Questions | `implements`, `only_task`, `placeholder`, `completeness` over the whole diff | `implements`, `completeness`, plus `scope_Fn` per unlisted file and `stub_Fn` per file |
+| A file the task does not list, relation unclear (scope 0.30–0.70) | `uncertain` | `pass`, with `notes: ["unlisted, relation unclear: <paths>"]` |
+| A file the task does not list, scope < 0.30 | `uncertain` | `uncertain`: `unlisted and not for this task: <paths>` |
+| A docs task's `.dk/specs/**` deliverable | filtered out, never reviewed | reviewed when the task row names it |
+| `pnpm-lock.yaml`, `yarn.lock`, `go.sum` | `pnpm-lock.yaml` was reviewed | dropped as noise |
+
+Rows in `gate.jsonl` gain `notes`, `files` (`{"F1": path, …}`, to read the `scope_Fn` and
+`stub_Fn` answers), `listed`, `unlisted`, `questions` and `skipped_questions`; `decision`,
+`reasons` and `answers` stay. Anything that read `answers.only_task` or
+`answers.placeholder` should read `scope_Fn` and `stub_Fn` instead. For a diff with
+hundreds of files, the per-file questions are capped to Jev's 64k-token question budget —
+scope questions first, then stubs for the largest code files — and what was dropped is in
+`skipped_questions`.
 
 **Routing.** Tasks go to the model for their kind: setup and test to `flash`, code to
 `sonnet`, refactor to `opus`, docs to `docs`, and review to `judge`. A task that names

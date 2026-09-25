@@ -122,6 +122,38 @@ def jev_key_missing(project_root: Path, config: dict) -> bool:
     return not env_set(JEV_ENV_VAR, read_env_local(project_root))
 
 
+ENV_EXAMPLE_SECTION = (
+    "\n# jev — the TypeSafe Jev semantic gate (the last gate in .dk/gates.yaml), called\n"
+    "# through OpenRouter. Needed while `jev.mode` is shadow or enforce; turn the gate\n"
+    "# off with `dkify config set jev.mode off` (no API call, no key needed).\n"
+    f"{JEV_ENV_VAR}=\n"
+)
+
+
+def ensure_jev_env_example(project_root: Path, config: dict, *, dry_run: bool = False) -> bool:
+    """Name Jev's key in the committed `.env.example` while Jev is on. True when it was
+    (or, under `dry_run`, would be) added.
+
+    Idempotent: a template that already names the key — from this section, a pack or the
+    user — is left alone, and `off` never adds it. The value goes in `.env.local`.
+    """
+    if jev_settings(config)["mode"] == "off":
+        return False
+    from dkify.packs import ensure_env_example
+
+    example = project_root / ".env.example"
+    text = example.read_text(encoding="utf-8") if example.is_file() else ""
+    if any(line.strip().startswith(f"{JEV_ENV_VAR}=") for line in text.splitlines()):
+        return False
+    if dry_run:
+        return True
+    example = ensure_env_example(project_root)
+    body = example.read_text(encoding="utf-8")
+    with example.open("a", encoding="utf-8") as fh:
+        fh.write(("" if body.endswith("\n") else "\n") + ENV_EXAMPLE_SECTION)
+    return True
+
+
 # ---------- the gate entry ----------
 
 def gate_entry_yaml(indent: str = "  ") -> str:
