@@ -1284,6 +1284,12 @@ def init_command(
     for pack_name in selected_packs:
         files_created.extend(scaffold_pack(project_root, pack_name, agents, templates_dir))
 
+    # A 2.x `AGENTS.md -> CLAUDE.md` link holding only dkify's block becomes a real file first
+    # (`context.repair_agents_link`); any other symlinked context file is never written through.
+    from dkify.scaffold.context import repair_agents_link
+
+    repair_agents_link(project_root, agents)
+
     # Step 5d2: the context files — AGENTS.md / GEMINI.md / QWEN.md / .goosehints (#299: no
     # CLAUDE.md; Claude Code reads AGENTS.md).
     #

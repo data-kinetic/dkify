@@ -181,3 +181,104 @@ def test_agents_md_is_the_union_even_when_cursor_writes_it(tmp_path, monkeypatch
     assert (root / "AGENTS.md").read_text() == body, "--agent must not narrow AGENTS.md"
     assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
     assert (root / "AGENTS.md").read_text() == body
+
+
+# ---------- round 2: `AGENTS.md -> CLAUDE.md`, and one symlink rule for every context file ----------
+
+import pytest  # noqa: E402
+
+from dkify.scaffold.context import CANONICAL_CONTEXT_REL  # noqa: E402
+
+
+def _agents_link_layout(root: Path, *, notes: str = "") -> None:
+    """The 2.x layout: a real CLAUDE.md holding the block, AGENTS.md a symlink to it."""
+    (root / "CLAUDE.md").write_text(notes + _old_full_block(root))
+    (root / "AGENTS.md").unlink(missing_ok=True)
+    os.symlink("CLAUDE.md", root / "AGENTS.md")
+
+
+def _no_self_import(root: Path) -> str:
+    body = (root / "AGENTS.md").read_text()
+    assert "## Commands" in body, "AGENTS.md lost the block"
+    assert "\n@AGENTS.md\n" not in body, "AGENTS.md became a self-import"
+    return body
+
+
+@pytest.mark.parametrize("entry", ["init", "refresh", "upgrade"])
+def test_agents_link_to_a_block_only_claude_md_is_repaired(tmp_path, monkeypatch, entry):
+    root = tmp_path
+    if entry == "init":
+        _agents_link_layout(root)
+        _init(root, monkeypatch)
+    else:
+        _init(root, monkeypatch)
+        _agents_link_layout(root)
+        if entry == "upgrade":
+            check = runner.invoke(app, ["upgrade", "--check"])
+            assert check.exit_code == 1, check.output
+            assert (root / "AGENTS.md").is_symlink(), "--check wrote"
+        result = runner.invoke(app, ["context", "refresh"] if entry == "refresh" else ["upgrade"])
+        assert result.exit_code == 0, result.output
+
+    assert not (root / "AGENTS.md").is_symlink()
+    body = _no_self_import(root)
+    assert (root / "CLAUDE.md").read_text() == _pointer()
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+    assert (root / "AGENTS.md").read_text() == body, "idempotent"
+    assert not _dk028(root)
+
+
+@pytest.mark.parametrize("entry", ["init", "refresh", "upgrade"])
+def test_agents_link_to_a_claude_md_with_notes_is_left_alone(tmp_path, monkeypatch, entry):
+    root = tmp_path
+    notes = "# Our rules\n\nNever push to main.\n\n"
+    if entry == "init":
+        _agents_link_layout(root, notes=notes)
+        _init(root, monkeypatch)
+    else:
+        _init(root, monkeypatch)
+        _agents_link_layout(root, notes=notes)
+    before = (root / "CLAUDE.md").read_text()
+    for argv in (["context", "refresh"], ["upgrade"], ["upgrade"]):
+        assert runner.invoke(app, argv).exit_code == 0, argv
+    assert (root / "AGENTS.md").is_symlink()
+    assert (root / "CLAUDE.md").read_text() == before, "wrote through the link"
+    _no_self_import(root)
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+    [finding] = _dk028(root)
+    assert "holds your notes" in finding.title and "rm AGENTS.md" in finding.remedy
+
+
+def test_symlinks_in_both_directions_cannot_loop(tmp_path, monkeypatch):
+    root = _init(tmp_path, monkeypatch)
+    (root / "AGENTS.md").unlink()
+    (root / "CLAUDE.md").unlink()
+    os.symlink("CLAUDE.md", root / "AGENTS.md")
+    os.symlink("AGENTS.md", root / "CLAUDE.md")
+    for argv in (["context", "refresh"], ["upgrade"], ["upgrade", "--check"]):
+        result = runner.invoke(app, argv)
+        assert result.exception is None or isinstance(result.exception, SystemExit), (
+            argv, result.output, result.exception)
+    assert (root / "AGENTS.md").is_symlink() and (root / "CLAUDE.md").is_symlink()
+    assert "AGENTS.md is a symlink loop" in [f.title for f in _dk028(root)]
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+
+
+def test_the_rule_covers_every_agents_own_file(tmp_path, monkeypatch):
+    """GEMINI.md -> AGENTS.md is a fine layout: left alone, AGENTS.md intact, nothing reported.
+    `.goosehints` -> elsewhere is never written through, and is reported."""
+    root = _init(tmp_path, monkeypatch, ai="claude,gemini,goose")
+    (root / "GEMINI.md").unlink()
+    os.symlink(CANONICAL_CONTEXT_REL, root / "GEMINI.md")
+    (root / "notes.txt").write_text("mine\n")
+    (root / ".goosehints").unlink()
+    os.symlink("notes.txt", root / ".goosehints")
+    agents_md = (root / "AGENTS.md").read_text()
+
+    for argv in (["context", "refresh"], ["upgrade"]):
+        assert runner.invoke(app, argv).exit_code == 0, argv
+    assert (root / "AGENTS.md").read_text() == agents_md
+    assert (root / "notes.txt").read_text() == "mine\n"
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
+    assert [f.title for f in _dk028(root)] == [".goosehints is a symlink"]

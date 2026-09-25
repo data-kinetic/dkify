@@ -100,6 +100,11 @@ def cmd_refresh(
     project_name = cfg.get("name") or project_root.name
 
     written, unchanged, blocked = [], [], []
+
+    from dkify.scaffold.context import repair_agents_link
+
+    if repair_agents_link(project_root, configured):
+        written.append("AGENTS.md")
     for name in agents:
         integration = INTEGRATIONS[name]()
         target = integration.context_file_path(project_root)

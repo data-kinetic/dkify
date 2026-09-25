@@ -526,7 +526,11 @@ def build_core_plan(
                 pointer_merge,
             )
 
-            if not claude_md_wanted(project_root) and not claude_md_is_link(project_root):
+            if (
+                not claude_md_wanted(project_root)
+                and not claude_md_is_link(project_root)
+                and not (project_root / "AGENTS.md").is_symlink()
+            ):
                 plan.append(
                     Artifact(
                         rel=CLAUDE_MD_REL,
@@ -548,15 +552,18 @@ def build_core_plan(
     # artifacts for it, each narrowed to its own agent. `owners` defaults to every
     # configured agent, because nobody in particular owns it: the union view is the right
     # one for a file addressed to whoever turns up.
-    plan.append(
-        Artifact(
-            rel="AGENTS.md",
-            kind="merge",
-            render=lambda: b"",
-            merge=_agents_md_merge(project_root, config, agents=agents),
-            source="dkify.scaffold.context:render_generated_block",
+    # Never through a symlink (the one rule, `context.link_status`): a 2.x `AGENTS.md ->
+    # CLAUDE.md` would otherwise have this block and CLAUDE.md's pointer fight over one file.
+    if not (project_root / "AGENTS.md").is_symlink():
+        plan.append(
+            Artifact(
+                rel="AGENTS.md",
+                kind="merge",
+                render=lambda: b"",
+                merge=_agents_md_merge(project_root, config, agents=agents),
+                source="dkify.scaffold.context:render_generated_block",
+            )
         )
-    )
 
     return plan
 

@@ -341,6 +341,13 @@ never touches a byte outside the `dk:generated` markers:
 | deleted | recreated as the pointer only — it is one dkify-owned line |
 | a symlink (e.g. to `AGENTS.md`) | left alone; nothing is written through it |
 
+The same rule holds for every context file dkify manages (`AGENTS.md`, `CLAUDE.md`,
+`GEMINI.md`, `QWEN.md`, `.goosehints`): a symlink is never written through. A link to the
+real `AGENTS.md` is fine and silent. The 2.x `AGENTS.md -> CLAUDE.md` link is repaired only
+when `CLAUDE.md` holds nothing but dkify's block: `AGENTS.md` becomes a real file with the
+block and `CLAUDE.md` the pointer. With your notes in `CLAUDE.md` it is left alone, and
+`DK028` gives the manual fix. Any other link, or a loop, is reported by `DK028`.
+
 Line endings are kept, and a file with two dkify blocks collapses to one. `dkify doctor`
 reports a `CLAUDE.md` that is not the pointer as `DK028`. To render the full block into
 `CLAUDE.md` instead, set `dkify config set claude.context_file CLAUDE.md`.

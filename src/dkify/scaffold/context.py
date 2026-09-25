@@ -859,12 +859,113 @@ def refresh_canonical_context(
         config=cfg,
         project_root=Path(project_root),
     )
+    if path.is_symlink():
+        # The one symlink rule (`link_status`): never write through a managed context file.
+        return False
     existing = path.read_text() if path.exists() else ""
     updated = splice(existing, block)
     if updated == existing:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(updated)
+    return True
+
+
+# ---------- symlinked context files: one rule for all of them ----------
+#
+# A managed context file (AGENTS.md, CLAUDE.md, GEMINI.md, QWEN.md, .goosehints) that is a
+# symlink is NEVER written through. Writing through `CLAUDE.md -> AGENTS.md` spliced the
+# pointer into AGENTS.md; writing through the 2.x `AGENTS.md -> CLAUDE.md` put the full block
+# into CLAUDE.md, and then the pointer on top of it — AGENTS.md became a self-import, and the
+# two artifacts fought over the same bytes on every upgrade.
+#
+# A link whose target is the real AGENTS.md is a fine layout (the block reaches it) and is
+# left alone silently. The one layout dkify repairs is `AGENTS.md -> CLAUDE.md` when CLAUDE.md
+# holds nothing but dkify's block: the link is replaced by a real AGENTS.md and CLAUDE.md
+# becomes the pointer, and nothing the project wrote is lost. With notes in CLAUDE.md, those
+# notes are what every AGENTS.md reader sees today, so it is left alone and DK028 names the
+# manual fix. Every other link — and a loop — is left alone and reported.
+
+
+def _resolve(path: Path) -> Path | None:
+    try:
+        return path.resolve(strict=True)
+    except (OSError, RuntimeError):   # a loop, or a dangling link
+        return None
+
+
+def link_status(project_root: Path, rel: str) -> str | None:
+    """None (not a symlink), "to-agents" (resolves to the real AGENTS.md: fine),
+    "agents-to-claude" (the 2.x `AGENTS.md -> CLAUDE.md`), "loop"/"dangling", or "other"."""
+    root = Path(project_root)
+    path = root / rel
+    if not path.is_symlink():
+        return None
+    target = _resolve(path)
+    if target is None:
+        return "loop" if _is_loop(path) else "dangling"
+    agents = root / CANONICAL_CONTEXT_REL
+    if rel != CANONICAL_CONTEXT_REL and not agents.is_symlink() and target == _resolve(agents):
+        return "to-agents"
+    if rel == CANONICAL_CONTEXT_REL and not (root / CLAUDE_MD_REL).is_symlink() and \
+            target == _resolve(root / CLAUDE_MD_REL):
+        return "agents-to-claude"
+    return "other"
+
+
+def _is_loop(path: Path) -> bool:
+    seen: set[str] = set()
+    current = path
+    for _ in range(64):
+        if not current.is_symlink():
+            return False
+        key = str(current.absolute())
+        if key in seen:
+            return True
+        seen.add(key)
+        current = current.parent / current.readlink()
+    return True
+
+
+def managed_context_rels(project_root: Path, agents: Iterable[str]) -> list[str]:
+    """Every context file dkify manages here: AGENTS.md, CLAUDE.md, and each agent's own."""
+    from dkify.agents import INTEGRATIONS
+
+    agent_list = list(agents)
+    rels = [CANONICAL_CONTEXT_REL]
+    if "claude" in agent_list:
+        rels.append(CLAUDE_MD_REL)
+    for name in agent_list:
+        cls = INTEGRATIONS.get(name)
+        if cls is None:
+            continue
+        rel = cls().context_file_path(Path(project_root)).name
+        if rel not in rels:
+            rels.append(rel)
+    return rels
+
+
+def agents_link_repairable(project_root: Path, agents: Iterable[str]) -> bool:
+    """`AGENTS.md -> CLAUDE.md`, and CLAUDE.md holds nothing but dkify's block."""
+    if "claude" not in list(agents) or claude_md_wanted(project_root):
+        return False
+    if link_status(project_root, CANONICAL_CONTEXT_REL) != "agents-to-claude":
+        return False
+    text = (Path(project_root) / CLAUDE_MD_REL).read_text()
+    return not outside_generated_block(text).strip()
+
+
+def repair_agents_link(project_root: Path, agents: Iterable[str], *, dry: bool = False) -> bool:
+    """Replace a repairable `AGENTS.md -> CLAUDE.md` link with a real file. True if it did (or,
+    under `dry`, would). The caller then renders AGENTS.md's block and CLAUDE.md's pointer the
+    ordinary way — nothing is lost, because CLAUDE.md held only dkify's block."""
+    if not agents_link_repairable(project_root, agents):
+        return False
+    if not dry:
+        link = Path(project_root) / CANONICAL_CONTEXT_REL
+        block_text = (Path(project_root) / CLAUDE_MD_REL).read_text()
+        link.unlink()
+        link.write_text(block_text)   # a real file now; the refresh re-renders its block
     return True
 
 
@@ -950,6 +1051,10 @@ def claude_md_status(project_root: Path, agents: Iterable[str]) -> str | None:
         return None
     if claude_md_is_link(project_root):
         return None
+    if Path(project_root, CANONICAL_CONTEXT_REL).is_symlink():
+        # AGENTS.md is a link (to CLAUDE.md, or anywhere): writing the pointer into CLAUDE.md
+        # could turn AGENTS.md into a self-import. `link_status`/DK028 speak for this layout.
+        return "agents-link"
     path = Path(project_root) / CLAUDE_MD_REL
     if not path.is_file():
         return "missing"

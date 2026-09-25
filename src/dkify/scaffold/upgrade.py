@@ -773,6 +773,13 @@ def run_upgrade(
             "  Nothing will be overwritten. [cyan]dkify upgrade --adopt[/cyan] rebuilds it."
         )
 
+    # The 2.x `AGENTS.md -> CLAUDE.md` link, when CLAUDE.md holds only dkify's block: made a
+    # real file BEFORE planning, so AGENTS.md gets the block and CLAUDE.md the pointer.
+    from dkify.scaffold.context import repair_agents_link
+
+    if repair_agents_link(project_root, agents, dry=dry):
+        added.append("AGENTS.md (symlink to CLAUDE.md replaced by a real file)")
+
     core_plan = build_core_plan(
         project_root,
         config,

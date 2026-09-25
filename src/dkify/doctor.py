@@ -1159,6 +1159,49 @@ def collect(project_root: Path) -> list[Finding]:
             "dkify upgrade",
         ))
 
+    # ---- DK028, the symlink half: a managed context file dkify will not write through -----
+    #
+    # One rule for all of them (`context.link_status`): never write through a link. A link to
+    # the real AGENTS.md is a fine layout and says nothing. Everything else is reported here,
+    # because a link dkify skips is a block nobody refreshes.
+    from dkify.scaffold.context import (
+        agents_link_repairable,
+        link_status,
+        managed_context_rels,
+    )
+
+    for rel in managed_context_rels(project_root, agents):
+        kind = link_status(project_root, rel)
+        if kind in (None, "to-agents"):
+            continue
+        if kind == "agents-to-claude":
+            if agents_link_repairable(project_root, agents):
+                findings.append(Finding(
+                    "warn", "DK028", "AGENTS.md is a symlink to CLAUDE.md",
+                    "CLAUDE.md holds only dkify's block, so nothing is lost by making AGENTS.md "
+                    "a real file with the block and CLAUDE.md the `@AGENTS.md` pointer.",
+                    "dkify upgrade",
+                ))
+            else:
+                findings.append(Finding(
+                    "warn", "DK028", "AGENTS.md is a symlink to CLAUDE.md, which holds your notes",
+                    "dkify will not write through the link, so the block in CLAUDE.md is no "
+                    "longer refreshed. Replacing the link would hide your notes from every agent "
+                    "that reads AGENTS.md, so dkify leaves the choice to you.",
+                    "move your notes out of CLAUDE.md's dkify block if any are inside it, then: "
+                    "rm AGENTS.md && dkify upgrade   # AGENTS.md gets the block, CLAUDE.md keeps "
+                    "your notes plus the pointer; copy notes into AGENTS.md if other agents need them",
+                ))
+            continue
+        what = {"loop": "is a symlink loop", "dangling": "is a dangling symlink",
+                "other": "is a symlink"}[kind]
+        findings.append(Finding(
+            "warn", "DK028", f"{rel} {what}",
+            f"dkify never writes through a symlinked context file, so {rel}'s dkify block is "
+            "not refreshed.",
+            f"rm {rel} && dkify upgrade   # a real file; or point it at AGENTS.md",
+        ))
+
     # ---- DK023 who actually receives the session brief ---------------------
     #
     # `mesh.session_start_hook` / `distributor.session_start_hook` are FLAGS, and a flag is not a
