@@ -83,6 +83,12 @@ class Classification:
     kind_confidence: float | None = None
     #: What `infer_kind` said, when Jev's kind replaced it.
     regex_kind: str | None = None
+    #: The lane this row retries on first when its first lane fails (#414): the matched
+    #: rule's `fallback:`, else one rung above the first lane on the kind's chain, else the
+    #: next lane up. None at the top, or when the row names its own `[fallback:]`.
+    fallback: str | None = None
+    #: The rule's explicit `fallback:`, carried until `with_fallback` resolves it.
+    rule_fallback: str | None = None
 
     @property
     def persisted(self) -> bool:
@@ -315,6 +321,7 @@ def classify(
                 existing_marker=existing,
                 would_modify=existing is None,
                 from_rule=True,
+                rule_fallback=rule.fallback,
             )
 
     # No rule matched -> the kind route, exactly what routing does without allocate.
@@ -330,6 +337,38 @@ def classify(
         would_modify=existing is None,
         from_rule=False,
     )
+
+
+def with_fallback(c: Classification, task: Task, config: DistributorConfig) -> Classification:
+    """`c` with its `[fallback:]` lane (#414): ONE rung above the row's first lane — its
+    own `[model:]` marker, else the proposal — never down, and never for a row that
+    already names its own `[fallback:]`."""
+    from dkd.lanes import fallback_for, rank
+    from dkd.registry import RegistryError
+
+    if task.fallback_marker:
+        return c
+    first = c.existing_marker or c.proposed_alias
+    if first is None:
+        return c
+    try:
+        first = config.registry.get(first).alias
+    except RegistryError:
+        return c  # an unknown marker: `dkd route` reports it; no rung to fall back from
+    fallback = c.rule_fallback
+    if fallback is not None:
+        own, theirs = rank(first), rank(fallback)
+        if fallback == first or (own is not None and theirs is not None and theirs <= own):
+            fallback = None  # never down: the rule's fallback yields to the chain's
+    if fallback is None:
+        fallback = fallback_for(first, config.escalation_chain.get(c.kind, ()))
+    if fallback is None:
+        return c
+    try:
+        fallback = config.registry.get(fallback).alias
+    except RegistryError:
+        return c  # a lane dkd has no model for cannot be retried on
+    return replace(c, fallback=fallback)
 
 
 # --- writer side ---
@@ -358,11 +397,13 @@ def write_markers(
     digest = hashlib.sha256(tasks_path.read_bytes()).hexdigest()
     path = recommendation_path(tasks_path)
     old = {}
+    saved_fallbacks: dict = {}
     if path.exists():
         try:
             saved = json.loads(path.read_text())
             if saved.get("tasks_sha256") == digest:
                 old = saved.get("recommendations", {})
+                saved_fallbacks = saved.get("fallbacks") or {}
         except (ValueError, OSError):
             pass
     # Only persist proposals that came from an explicit allocator.rules match (or an
@@ -375,8 +416,12 @@ def write_markers(
                        and c.existing_marker is None
                        and c.persisted}
     modified = sum(old.get(k) != v for k, v in recommendations.items())
+    # #414: every row's fallback lane, marked rows included — escalation's first rung.
+    fallbacks = {c.task_id: c.fallback for c in classifications if c.fallback}
+    modified += sum(saved_fallbacks.get(k) != v for k, v in fallbacks.items())
     payload = {"schema": RECOMMENDATIONS_SCHEMA, "tasks_sha256": digest,
                "recommendations": recommendations,
+               "fallbacks": fallbacks,
                # Where each row's kind came from (marker / jev / regex), so a lane can be
                # audited back to the kind that chose it. The router reads only
                # `recommendations`.
@@ -426,8 +471,9 @@ def allocate_feature(
     classifications = []
     for task in tasks:
         effective, source, confidence, regex_kind = effective_kind(task, jev)
-        classifications.append(replace(classify(effective, config), kind_source=source,
-                                       kind_confidence=confidence, regex_kind=regex_kind))
+        classified = replace(classify(effective, config), kind_source=source,
+                             kind_confidence=confidence, regex_kind=regex_kind)
+        classifications.append(with_fallback(classified, effective, config))
     if dry_run:
         return classifications, 0
     n = write_markers(tasks_path, classifications, force=force, note=jev.note)

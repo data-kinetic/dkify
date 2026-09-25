@@ -36,7 +36,7 @@ TASKS = """## Phase 2 — Core
 - [ ] T002 [kind:code] Write b — `src/b.txt`
 """
 
-CHAIN = {"code": ("docs-cheap", "impl-mid", "impl-premium")}
+CHAIN = {"code": ("docs", "mid", "premium")}
 
 
 @dataclass
@@ -128,18 +128,18 @@ def _settings(**overrides) -> EscalationSettings:
 
 def test_a_gate_failed_task_escalates_to_the_next_alias_with_blockers_and_diff(esc):
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
-                               {"writes": {"src/a.txt": "good\n"}}]}, lane="impl-mid")
+                               {"writes": {"src/a.txt": "good\n"}}]}, lane="mid")
     _parent, outcomes = implement_feature(
         esc, agent="claude", feature="001-x", only=["T001"], invoke=agent)
 
     outcome = outcomes[0]
     assert outcome.status == "done", outcome.detail
-    assert [c["model"] for c in agent.calls] == [None, "impl-premium"]
+    assert [c["model"] for c in agent.calls] == [None, "premium"]
     first, second = agent.calls
     assert "What went wrong" not in first["arguments"]
     prompt = second["arguments"]
     assert "## What went wrong on prior attempts" in prompt
-    assert "### Attempt 1 — alias `impl-mid` → outcome=gate_failed" in prompt
+    assert "### Attempt 1 — alias `mid` → outcome=gate_failed" in prompt
     assert "Failed gate:" in prompt and 'cat src/a.txt' in prompt  # the blocker
     assert "+bad" in prompt                                          # the diff
     assert "refs/dkify/attempts/" in prompt                          # where it was kept
@@ -154,7 +154,7 @@ def test_a_gate_failed_task_escalates_to_the_next_alias_with_blockers_and_diff(e
     assert prior["superseded_by"] == outcome.run_id
     assert (prior.get("result") or {}).get("recovery", {}).get("ref")
     assert final["escalation_attempt"] == 2
-    assert final["result"]["escalation"]["aliases"] == ["impl-mid", "impl-premium"]
+    assert final["result"]["escalation"]["aliases"] == ["mid", "premium"]
     assert latest_task_outcomes(esc, "001-x")["T001"] == "done"
 
 
@@ -173,11 +173,11 @@ def test_an_unpinned_task_on_its_lane_steps_exactly_one_rung(esc):
     """No `--model`: the lane the engine used (recorded as `model_alias`, as routing does)
     is the rung, and the retry is the NEXT entry — not the top."""
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
-                               {"writes": {"src/a.txt": "good\n"}}]}, lane="docs-cheap")
+                               {"writes": {"src/a.txt": "good\n"}}]}, lane="docs")
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
                                           only=["T001"], invoke=agent)
     assert outcomes[0].status == "done"
-    assert [c["model"] for c in agent.calls] == [None, "impl-mid"]
+    assert [c["model"] for c in agent.calls] == [None, "mid"]
 
 
 def _mark(project: Path, alias: str, task: str = "T001") -> None:
@@ -199,14 +199,15 @@ def _add_alias(project: Path, alias: str, tier: str | None) -> None:
 
 def test_a_marked_row_escalates_one_rung_with_the_prior_feedback(esc):
     """#407: a `[model:]` marker is where the chain starts, not a pin (dkd escalates by
-    replacing it). The first attempt runs as today; the retry is the NEXT rung up."""
-    _mark(esc, "docs-cheap")
+    replacing it). #414: the first attempt RUNS on the marker's lane — with no routing.yaml
+    — and the retry is the NEXT rung up."""
+    _mark(esc, "docs")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"writes": {"src/a.txt": "good\n"}}]})
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
                                           only=["T001"], invoke=agent)
     assert outcomes[0].status == "done", outcomes[0].detail
-    assert [c["model"] for c in agent.calls] == [None, "impl-mid"]
+    assert [c["model"] for c in agent.calls] == ["docs", "mid"]
     prompt = agent.calls[1]["arguments"]
     assert "## What went wrong on prior attempts" in prompt
     assert "Failed gate:" in prompt and "+bad" in prompt
@@ -217,23 +218,23 @@ def test_a_marked_row_escalates_one_rung_with_the_prior_feedback(esc):
 def test_model_on_the_command_line_pins_the_run_and_never_escalates(esc, marked):
     """#407: only the operator's `--model` pins, marker or not."""
     if marked:
-        _mark(esc, "docs-cheap")
+        _mark(esc, "docs")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     outcome = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
-                                        model="docs-cheap", invoke=agent, settings=_settings())
-    assert [c["model"] for c in agent.calls] == ["docs-cheap"]
-    assert "--model docs-cheap pins this run" in outcome.detail
+                                        model="docs", invoke=agent, settings=_settings())
+    assert [c["model"] for c in agent.calls] == ["docs"]
+    assert "--force-model docs pins this run" in outcome.detail
 
 
 def test_a_marked_row_escalates_through_real_routing_on_the_next_rung(esc, monkeypatch):
-    """Bugbot on #413: the retry was dispatched on impl-mid while routing still read the
-    row's ORIGINAL [model:docs-cheap] as a pin, so `project_decision` refused it and the
+    """Bugbot on #413: the retry was dispatched on mid while routing still read the
+    row's ORIGINAL [model:docs] as a pin, so `project_decision` refused it and the
     escalation was recorded as undispatchable. The retry is routed as if the marker named
     its rung (dkd's `_replace_marker`); tasks.md is never rewritten. Real routing: only
     the agent process is faked (`run_headless`), `project_decision` runs for real."""
     monkeypatch.setattr("shutil.which", lambda _: "/bin/true")
-    _mark(esc, "docs-cheap")
-    _routing(esc, "docs-cheap", "impl-mid")
+    _mark(esc, "docs")
+    _routing(esc, "docs", "mid")
     tasks_before = (esc / ".dk/specs/001-x/tasks.md").read_text()
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"writes": {"src/a.txt": "good\n"}}]})
@@ -241,13 +242,13 @@ def test_a_marked_row_escalates_through_real_routing_on_the_next_rung(esc, monke
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x", only=["T001"])
     outcome = outcomes[0]
     assert outcome.status == "done", outcome.detail
-    assert [c["model"] for c in agent.calls] == ["docs-cheap", "impl-mid"]
+    assert [c["model"] for c in agent.calls] == ["docs", "mid"]
     assert "could not be dispatched" not in (outcome.detail or "")
     final = Ledger(esc).load(outcome.run_id)
-    assert final["result"]["escalation"]["aliases"] == ["docs-cheap", "impl-mid"]
+    assert final["result"]["escalation"]["aliases"] == ["docs", "mid"]
     assert final["result"]["escalation"]["stopped_reason"] is None
-    assert "[model:docs-cheap]" in tasks_before
-    assert "[model:impl-mid]" not in (esc / ".dk/specs/001-x/tasks.md").read_text()
+    assert "[model:docs]" in tasks_before
+    assert "[model:mid]" not in (esc / ".dk/specs/001-x/tasks.md").read_text()
 
 
 def test_with_marker_replaces_or_adds_the_rows_marker():
@@ -261,27 +262,27 @@ def test_a_marked_row_whose_next_rung_routing_disallows_does_not_escalate_or_abo
     """#407 + the #405 routing fix: marked, routed, and the next rung is not a candidate —
     no escalation, the reason recorded, no RoutingError."""
     monkeypatch.setattr("shutil.which", lambda _: "/bin/true")
-    _mark(esc, "docs-cheap")
-    _routing(esc, "docs-cheap")
+    _mark(esc, "docs")
+    _routing(esc, "docs")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"writes": {"src/a.txt": "good\n"}}]})
     monkeypatch.setattr("dkify.runtime.invoke.run_headless", agent)
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x", only=["T001"])
-    assert [c["model"] for c in agent.calls] == ["docs-cheap"]
+    assert [c["model"] for c in agent.calls] == ["docs"]
     assert outcomes[0].status == "gate_failed"
-    assert "'impl-mid' is not a .dk/routing.yaml candidate" in outcomes[0].detail
+    assert "'mid' is not a .dk/routing.yaml candidate" in outcomes[0].detail
     assert latest_task_outcomes(esc, "001-x")["T001"] == "gate_failed"
 
 
 def test_an_alias_off_the_chain_steps_to_the_first_more_capable_tier(esc):
     """`mid-alt` (tier mid) is not on the chain: the first strictly more capable entry is
-    impl-premium — docs-cheap (cheap) and impl-mid (mid, the same band) are not."""
+    premium — docs (cheap) and mid (mid, the same band) are not."""
     _add_alias(esc, "mid-alt", "mid")
     _mark(esc, "mid-alt")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
                               invoke=agent, settings=_settings(max_escalations=3))
-    assert [c["model"] for c in agent.calls] == [None, "impl-premium"]
+    assert [c["model"] for c in agent.calls] == ["mid-alt", "premium"]
 
 
 def test_an_off_chain_alias_with_no_tier_does_not_escalate(esc):
@@ -290,40 +291,40 @@ def test_an_off_chain_alias_with_no_tier_does_not_escalate(esc):
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     outcome = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
                                         invoke=agent, settings=_settings())
-    assert [c["model"] for c in agent.calls] == [None]
+    assert [c["model"] for c in agent.calls] == ["untiered"]
     assert "has no known tier" in outcome.detail
 
 
 def test_one_rung_per_escalation_with_a_higher_cap(esc):
-    _mark(esc, "docs-cheap")
+    _mark(esc, "docs")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
                               invoke=agent, settings=_settings(max_escalations=5))
-    assert [c["model"] for c in agent.calls] == [None, "impl-mid", "impl-premium"]
+    assert [c["model"] for c in agent.calls] == ["docs", "mid", "premium"]
 
 
 @pytest.mark.parametrize("chain, model, expected", [
-    (("impl-premium", "impl-mid"), "impl-premium", ["impl-premium"]),        # descends
-    (("impl-mid", "impl-premium", "impl-mid"), "impl-mid", ["impl-mid", "impl-premium"]),
-    (("impl-mid", "impl-mid"), "impl-mid", ["impl-mid"]),
-    (("impl-mid", "nope"), "impl-mid", ["impl-mid"]),                         # unresolvable
+    (("premium", "mid"), "premium", ["premium"]),        # descends
+    (("mid", "premium", "mid"), "mid", ["mid", "premium"]),
+    (("mid", "mid"), "mid", ["mid"]),
+    (("mid", "nope"), "mid", ["mid"]),                         # unresolvable
 ])
 def test_a_bad_chain_never_steps_down_or_to_an_unknown_alias(esc, chain, model, expected):
-    _mark(esc, model)  # the first attempt runs as today; the marker is the rung (#407)
+    _mark(esc, model)  # the first attempt runs on the marker, its rung (#407, #414)
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     outcome = implement_task_escalating(
         esc, agent="claude", feature="001-x", task_id="T001", invoke=agent,
         settings=_settings(chain={"code": chain}, max_escalations=5))
-    assert [c["model"] for c in agent.calls] == [None, *expected[1:]]
+    assert [c["model"] for c in agent.calls] == expected
     assert "escalation stopped" in outcome.detail
 
 
 def test_a_descending_or_repeating_chain_is_warned_about(esc):
     from dkify.pipeline.escalation import escalation_warnings
     warnings = escalation_warnings(esc, _settings(chain={
-        "code": ("impl-premium", "impl-mid"), "test": ("impl-mid", "impl-mid")}))
-    assert any("descends from 'impl-premium' to 'impl-mid'" in w for w in warnings)
-    assert any("escalation_chain.test lists impl-mid more than once" in w for w in warnings)
+        "code": ("premium", "mid"), "test": ("mid", "mid")}))
+    assert any("descends from 'premium' to 'mid'" in w for w in warnings)
+    assert any("escalation_chain.test lists mid more than once" in w for w in warnings)
 
 
 def test_an_unresolvable_first_chain_entry_is_never_substituted_in(esc):
@@ -331,7 +332,7 @@ def test_an_unresolvable_first_chain_entry_is_never_substituted_in(esc):
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "good\n"}}]})
     outcome = implement_task_escalating(
         esc, agent="claude", feature="001-x", task_id="T001", invoke=agent,
-        settings=_settings(chain={"code": ("nope", "impl-mid")}))
+        settings=_settings(chain={"code": ("nope", "mid")}))
     assert outcome.status == "done"
     assert [c["model"] for c in agent.calls] == [None]
 
@@ -349,15 +350,15 @@ def _routing(project: Path, *aliases: str) -> None:
 
 def test_a_target_that_is_not_a_routing_candidate_does_not_escalate_or_abort(
         esc, monkeypatch):
-    """0588c54 dispatched impl-mid through routing, which refused it with RoutingError and
+    """0588c54 dispatched mid through routing, which refused it with RoutingError and
     aborted `implement_feature`. Now: no escalation, the reason recorded, the run final."""
     monkeypatch.setattr("shutil.which", lambda _: "/bin/true")
-    _routing(esc, "docs-cheap")
+    _routing(esc, "docs")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"writes": {"src/a.txt": "good\n"}}]})
     monkeypatch.setattr("dkify.runtime.invoke.run_headless", agent)
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x", only=["T001"])
-    assert [c["model"] for c in agent.calls] == ["docs-cheap"]
+    assert [c["model"] for c in agent.calls] == ["docs"]
     assert outcomes[0].status == "gate_failed"
     assert "not a .dk/routing.yaml candidate" in outcomes[0].detail
     assert latest_task_outcomes(esc, "001-x")["T001"] == "gate_failed"
@@ -365,7 +366,7 @@ def test_a_target_that_is_not_a_routing_candidate_does_not_escalate_or_abort(
 
 def test_a_retry_that_cannot_be_dispatched_never_aborts_the_batch(esc):
     from dkify.routing import RoutingError
-    _mark(esc, "impl-mid")
+    _mark(esc, "mid")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"raise_": RoutingError("CLI model and task model pin disagree")}]})
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
@@ -377,10 +378,10 @@ def test_a_retry_that_cannot_be_dispatched_never_aborts_the_batch(esc):
 
 
 @pytest.mark.parametrize("mark, lane, routed", [
-    ("impl-mid", None, False),
+    ("mid", None, False),
     # 0588c54: unpinned + routed decided "no retry" before the run (no alias yet) and
     # "retry" after it, so attempt 2 started on top of the rejected work.
-    (None, "docs-cheap", True),
+    (None, "docs", True),
 ])
 def test_a_reviewer_rejection_is_rolled_back_and_its_blockers_feed_the_next_attempt(
         esc, mark, lane, routed):
@@ -419,7 +420,7 @@ def test_a_reviewer_rejection_is_rolled_back_and_its_blockers_feed_the_next_atte
     agent = Spy({"T001": [{"writes": {"src/a.txt": "first\n", "src/junk.txt": "junk\n"}},
                           {"writes": {"src/a.txt": "second\n"}}]}, lane=lane)
     if routed:
-        _routing(esc, "docs-cheap", "impl-mid")
+        _routing(esc, "docs", "mid")
     outcome = implement_task_escalating(
         esc, agent="claude", feature="001-x", task_id="T001",
         invoke=agent, review_invoke=reviewer, settings=_settings(),
@@ -447,7 +448,7 @@ def test_a_reviewer_rejection_is_rolled_back_and_its_blockers_feed_the_next_atte
 def test_task_or_infrastructure_failures_do_not_escalate(esc, outcome):
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": outcome}]})
     result = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
-                                       model="impl-mid", invoke=agent, settings=_settings())
+                                       model="mid", invoke=agent, settings=_settings())
     assert len(agent.calls) == 1
     assert result.status == "failed" and result.cause == outcome
     assert result.prior_run_ids == []
@@ -464,7 +465,7 @@ def test_an_environment_failure_stops_with_a_blocker_and_does_not_escalate(esc):
     _commit(esc, "a gate whose tool is missing")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "good\n"}}]})
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
-                                          only=["T001"], model="impl-mid", invoke=agent)
+                                          only=["T001"], model="mid", invoke=agent)
 
     outcome = outcomes[0]
     assert len(agent.calls) == 1
@@ -490,11 +491,11 @@ def test_any_other_missing_module_is_the_tasks_failure_and_escalates(esc, module
     _commit(esc, "own package")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"writes": {"src/a.txt": "good\n"}}]})
-    _mark(esc, "impl-mid")
+    _mark(esc, "mid")
     outcome = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
                                         invoke=agent, settings=_settings())
     assert outcome.status == "done"
-    assert [c["model"] for c in agent.calls] == [None, "impl-premium"]
+    assert [c["model"] for c in agent.calls] == ["mid", "premium"]
 
 
 def test_a_missing_submodule_is_the_tasks_own_failure_and_still_escalates(esc):
@@ -506,11 +507,11 @@ def test_a_missing_submodule_is_the_tasks_own_failure_and_still_escalates(esc):
     _commit(esc, "a gate on a submodule")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"writes": {"src/a.txt": "good\n"}}]})
-    _mark(esc, "impl-mid")
+    _mark(esc, "mid")
     outcome = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
                                         invoke=agent, settings=_settings())
     assert outcome.status == "done"
-    assert [c["model"] for c in agent.calls] == [None, "impl-premium"]
+    assert [c["model"] for c in agent.calls] == ["mid", "premium"]
 
 
 def test_a_quota_refusal_backs_off_and_retries_the_same_model_once(esc):
@@ -521,10 +522,10 @@ def test_a_quota_refusal_backs_off_and_retries_the_same_model_once(esc):
         {"writes": {"src/a.txt": "good\n"}},
     ]})
     outcome = implement_task_escalating(
-        esc, agent="claude", feature="001-x", task_id="T001", model="impl-mid",
+        esc, agent="claude", feature="001-x", task_id="T001", model="mid",
         invoke=agent, settings=_settings(), sleep=sleeps.append, backoff_s=3)
     assert outcome.status == "done"
-    assert [c["model"] for c in agent.calls] == ["impl-mid", "impl-mid"]
+    assert [c["model"] for c in agent.calls] == ["mid", "mid"]
     assert sleeps == [1.0, 1.0, 1.0]
 
 
@@ -534,9 +535,9 @@ def test_a_second_quota_refusal_stops_with_a_blocker(esc):
          "error": "HTTP 402 Payment Required"},
     ]})
     outcome = implement_task_escalating(
-        esc, agent="claude", feature="001-x", task_id="T001", model="impl-mid",
+        esc, agent="claude", feature="001-x", task_id="T001", model="mid",
         invoke=agent, settings=_settings(), sleep=lambda s: None, backoff_s=1)
-    assert [c["model"] for c in agent.calls] == ["impl-mid", "impl-mid"]
+    assert [c["model"] for c in agent.calls] == ["mid", "mid"]
     assert "environment failure (quota)" in outcome.detail
     assert "environment failure (quota)" in (
         esc / ".dk/specs/001-x/memory/blockers.md").read_text()
@@ -549,12 +550,12 @@ def test_a_quota_retry_counts_as_a_run_three_with_the_default_cap(esc):
          "error": "HTTP 429 Too Many Requests"},
         {"writes": {"src/a.txt": "bad\n"}},
         {"writes": {"src/a.txt": "good\n"}}]})
-    _mark(esc, "impl-mid")
+    _mark(esc, "mid")
     outcome = implement_task_escalating(
         esc, agent="claude", feature="001-x", task_id="T001",
         invoke=agent, settings=_settings(), sleep=lambda s: None, backoff_s=1)
     assert outcome.status == "done"
-    assert [c["model"] for c in agent.calls] == [None, None, "impl-premium"]
+    assert [c["model"] for c in agent.calls] == ["mid", "mid", "premium"]
 
 
 def test_a_ctrl_c_during_the_retry_leaves_attempt_one_in_the_main_ledger(esc):
@@ -562,7 +563,7 @@ def test_a_ctrl_c_during_the_retry_leaves_attempt_one_in_the_main_ledger(esc):
     attempt 2 left attempt 1 in the worktree ledger alone."""
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
                                {"raise_": KeyboardInterrupt()}]})
-    _mark(esc, "impl-mid")
+    _mark(esc, "mid")
     with pytest.raises(KeyboardInterrupt):
         implement_feature(esc, agent="claude", feature="001-x", only=["T001"], invoke=agent)
     first = Ledger(esc).load(agent.calls[0]["run_id"])
@@ -588,7 +589,7 @@ def test_a_ctrl_c_during_the_quota_backoff_leaves_attempt_one_in_the_main_ledger
     try:
         with pytest.raises(KeyboardInterrupt):
             implement_feature(esc, agent="claude", feature="001-x", only=["T001"],
-                              model="impl-mid", invoke=agent)
+                              model="mid", invoke=agent)
     finally:
         mp.undo()
     assert len(agent.calls) == 1
@@ -596,18 +597,18 @@ def test_a_ctrl_c_during_the_quota_backoff_leaves_attempt_one_in_the_main_ledger
 
 
 @pytest.mark.parametrize("cap, expected", [
-    (0, ["docs-cheap"]),
-    (1, ["docs-cheap", "impl-mid"]),
-    (2, ["docs-cheap", "impl-mid", "impl-premium"]),
-    (5, ["docs-cheap", "impl-mid", "impl-premium"]),  # the chain's top ends it
+    (0, ["docs"]),
+    (1, ["docs", "mid"]),
+    (2, ["docs", "mid", "premium"]),
+    (5, ["docs", "mid", "premium"]),  # the chain's top ends it
 ])
 def test_the_cap_is_respected(esc, cap, expected):
-    _mark(esc, "docs-cheap")
+    _mark(esc, "docs")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     outcome = implement_task_escalating(
         esc, agent="claude", feature="001-x", task_id="T001",
         invoke=agent, settings=_settings(max_escalations=cap))
-    assert [c["model"] for c in agent.calls] == [None, *expected[1:]]
+    assert [c["model"] for c in agent.calls] == expected
     assert len(outcome.prior_run_ids) == len(expected) - 1
 
 
@@ -617,7 +618,7 @@ def test_an_interrupt_stops_further_attempts(esc):
                                 "stop": True}]})
     try:
         outcome = implement_task_escalating(
-            esc, agent="claude", feature="001-x", task_id="T001", model="impl-mid",
+            esc, agent="claude", feature="001-x", task_id="T001", model="mid",
             invoke=agent, settings=_settings())
     finally:
         agent_process.release()
@@ -660,7 +661,7 @@ def test_a_stop_during_a_rejected_attempts_rollback_starts_no_retry(esc, monkeyp
                                                       payload=verdict, channel="file"))
 
     _stop_during_rollback(monkeypatch)
-    _mark(esc, "impl-mid")
+    _mark(esc, "mid")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "first\n"}}]})
     try:
         outcome = implement_task_escalating(
@@ -682,7 +683,7 @@ def test_a_stop_during_a_swarm_lanes_rollback_starts_no_retry(esc, monkeypatch):
     from dkify.runtime import agent_process
 
     _gates(esc, 'test ! -f src/a.txt || test "$(cat src/a.txt)" = good')
-    _mark(esc, "impl-mid")
+    _mark(esc, "mid")
     _commit(esc, "gate for both lanes")
     assert runner.invoke(app, ["graph", "build"]).exit_code == 0
     _commit(esc, "graph")
@@ -695,7 +696,7 @@ def test_a_stop_during_a_swarm_lanes_rollback_starts_no_retry(esc, monkeypatch):
                                    invoke=agent, no_review=True)
     finally:
         agent_process.release()
-    assert [c["model"] for c in agent.by_task("T001")] == [None]
+    assert [c["model"] for c in agent.by_task("T001")] == ["mid"]
     t001 = next(w for wave in waves for w in wave.workers if w.task_id == "T001")
     assert t001.status == "failed" and "not started" in t001.detail
     record = Ledger(esc).load(t001.run_id)
@@ -706,7 +707,7 @@ def test_a_keyboard_interrupt_propagates_without_another_attempt(esc):
     agent = Scripted({"T001": [{"raise_": KeyboardInterrupt()}]})
     with pytest.raises(KeyboardInterrupt):
         implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
-                                  model="impl-mid", invoke=agent, settings=_settings())
+                                  model="mid", invoke=agent, settings=_settings())
     assert len(agent.calls) == 1
 
 
@@ -725,7 +726,7 @@ def test_off_is_one_implement_task_call_with_exactly_the_given_arguments(esc, mo
     monkeypatch.setattr(implement_mod, "implement_task", spy)
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}}]})
     outcome = implement_task_escalating(
-        esc, agent="claude", feature="001-x", task_id="T001", model="impl-mid",
+        esc, agent="claude", feature="001-x", task_id="T001", model="mid",
         invoke=agent, settings=_settings(enabled=False))
     assert outcome.status == "gate_failed"
     assert len(agent.calls) == 1 and len(seen) == 1
@@ -737,7 +738,7 @@ def test_off_in_config_gives_one_attempt_through_implement_feature(esc):
     _commit(esc, "escalation off")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}}]})
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
-                                          only=["T001"], model="impl-mid", invoke=agent)
+                                          only=["T001"], model="mid", invoke=agent)
     assert len(agent.calls) == 1
     assert outcomes[0].status == "gate_failed" and outcomes[0].prior_run_ids == []
     assert "escalation" not in (Ledger(esc).load(outcomes[0].run_id).get("result") or {})
@@ -746,19 +747,19 @@ def test_off_in_config_gives_one_attempt_through_implement_feature(esc):
 def test_off_leaves_a_marked_row_at_one_attempt(esc):
     """#407 changes nothing with escalation off: a marked row still runs once."""
     assert runner.invoke(app, ["config", "set", "execution.escalate", "off"]).exit_code == 0
-    _mark(esc, "docs-cheap")
+    _mark(esc, "docs")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}}]})
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
                                           only=["T001"], invoke=agent)
-    assert [c["model"] for c in agent.calls] == [None]
+    assert [c["model"] for c in agent.calls] == ["docs"]  # #414: its lane, once
     assert outcomes[0].status == "gate_failed" and outcomes[0].prior_run_ids == []
 
 
 def test_a_kind_with_no_chain_is_a_no_op(esc):
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}}]})
     outcome = implement_task_escalating(
-        esc, agent="claude", feature="001-x", task_id="T001", model="impl-mid",
-        invoke=agent, settings=_settings(chain={"docs": ("docs-cheap", "impl-mid")}))
+        esc, agent="claude", feature="001-x", task_id="T001", model="mid",
+        invoke=agent, settings=_settings(chain={"docs": ("docs", "mid")}))
     assert len(agent.calls) == 1 and outcome.status == "gate_failed"
 
 
@@ -769,7 +770,7 @@ def test_swarm_lanes_escalate_independently(esc):
     from dkify.pipeline.swarm import run_swarm
 
     _gates(esc, 'test ! -f src/a.txt || test "$(cat src/a.txt)" = good')
-    _mark(esc, "docs-cheap")
+    _mark(esc, "docs")
     _commit(esc, "gate for both lanes")
     assert runner.invoke(app, ["graph", "build"]).exit_code == 0
     _commit(esc, "graph")
@@ -782,7 +783,7 @@ def test_swarm_lanes_escalate_independently(esc):
                                invoke=agent, no_review=True)
     statuses = {w.task_id: w.status for wave in waves for w in wave.workers}
     assert statuses == {"T001": "merged", "T002": "merged"}
-    assert [c["model"] for c in agent.by_task("T001")] == [None, "impl-mid"]
+    assert [c["model"] for c in agent.by_task("T001")] == ["docs", "mid"]
     assert [c["model"] for c in agent.by_task("T002")] == [None]
     # The lane's superseded attempt reached the main ledger, linked to its successor.
     rows = [r for r in Ledger(esc).index() if r.get("task_id") == "T001"
@@ -801,7 +802,7 @@ def test_init_turns_escalation_on_and_the_setting_reads_back(tmp_path, monkeypat
                                "--no-interactive"]).exit_code == 0
     settings = escalation_settings(tmp_path)
     assert settings.enabled and settings.max_escalations == 1
-    assert settings.chain["code"] == ("impl-mid", "impl-premium")
+    assert settings.chain["code"] == ("mid", "premium")
     assert runner.invoke(app, ["config", "validate"]).exit_code == 0
 
 
@@ -813,7 +814,7 @@ def test_upgrade_backfills_escalation_off_and_keeps_a_chosen_mode(project):
     block = read_config(project)["execution"]
     assert block["mode"] == "interactive"
     assert block["escalate"] == "off" and block["max_escalations"] == 1
-    assert block["escalation_chain"]["code"] == ["impl-mid", "impl-premium"]
+    assert block["escalation_chain"]["code"] == ["mid", "premium"]
     assert not escalation_settings(project).enabled
 
 
@@ -841,7 +842,7 @@ def test_bad_escalation_values_are_refused(project, key, value):
 
 
 def test_an_unknown_kind_or_alias_in_the_chain_fails_validation(project):
-    for chain in ({"review": ["impl-mid"]}, {"code": ["no-such-alias"]}):
+    for chain in ({"review": ["mid"]}, {"code": ["no-such-alias"]}):
         config = read_config(project)
         config["execution"] = {**config["execution"], "escalation_chain": chain}
         write_config(project, config)
