@@ -3813,3 +3813,51 @@ def test_swarm_keeps_new_agents_refused_when_a_second_ctrl_c_aborts_the_lane_dra
         swarm_mod.run_swarm(project, agent="claude", feature="001-x", max_workers=4,
                             invoke=ConcurrencyProbe())
     assert released == []
+
+
+# ---------- #260: every engine commit carries the attribution author and trailer ----------
+
+def test_task_deferred_and_merge_commits_carry_the_attribution_trailer(project):
+    """#260. The task commit and the deferred commit had the Dkify author but no trailer,
+    and `dkify: merge …` was authored by the local git user with no trailer at all. Every
+    commit the engine makes now ends with `attribution.trailer()` and names
+    `attribution.identity()` as its author. Subjects are `<id>: <description>`, without the
+    repeated id or markers, cut at a word boundary."""
+    from dkify import attribution
+
+    _gates(project, "true")
+    tasks = project / ".dk/specs/001-x/tasks.md"
+    long_row = ("- [ ] T001 [US1] [US3] Implement `adopt_feature()` and its helpers so "
+                "that every adoptable directory is found — `src/a.txt`")
+    tasks.write_text(TASKS.replace("- [ ] T001 First thing — `src/a.txt`", long_row))
+    subprocess.run(["git", "commit", "-qam", "long row"], cwd=project, capture_output=True)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "recertify"], cwd=project, capture_output=True)
+
+    implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                      invoke=FakeAgent(writes={"src/a.txt": "a\n"}))
+    implement_feature(project, agent="claude", feature="001-x", only=["T002"],
+                      invoke=FakeAgent(writes={"src/b.txt": "half\n"}, outcome="deferred"))
+
+    def log(fmt: str, *extra: str) -> list[str]:
+        # --all: a deferred commit stays on its retained task branch; only `done` merges.
+        out = subprocess.run(["git", "log", "--all", f"--format={fmt}%x00", *extra], cwd=project,
+                             capture_output=True, text=True, check=True).stdout
+        return [e.strip("\n") for e in out.split("\0") if e.strip()]
+
+    identity = attribution.identity(project)
+    trailer = attribution.trailer(project)
+    subjects = log("%s")
+    task_subject = next(s for s in subjects if s.startswith("T001:"))
+    deferred_subject = next(s for s in subjects if s.startswith("T002:"))
+    merge_subject = next(s for s in subjects if s.startswith("dkify: merge"))
+    assert task_subject.startswith("T001: Implement `adopt_feature()`")
+    assert "[US1]" not in task_subject and "T001: T001" not in task_subject
+    assert len(task_subject) <= 72 and not task_subject.endswith("adoptab")
+    assert deferred_subject.endswith("(deferred)") and len(deferred_subject) <= 72
+    for subject in (task_subject, deferred_subject, merge_subject):
+        body = next(b for b in log("%an <%ae>%n%B") if subject in b)
+        assert body.splitlines()[0] == identity, subject
+        assert body.rstrip().endswith(trailer), subject

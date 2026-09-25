@@ -25,11 +25,18 @@ For each task: `pre-sha → agent → gates → commit, or roll back`.
 2. **agent** — the task is dispatched to the headless agent (`--agent`, `--model <alias>`,
    `--budget <usd>`). One task, one ledger record.
 3. **gates** — `.dk/gates.yaml` runs against the result. Gates run from the repo root.
-4. **commit, or roll back** — gates green → commit with the task id in the message; gates
+4. **commit, or roll back** — gates green → commit as `<task id>: <description>` (the
+   row without its id, markers or path clause, cut at a word boundary within 72
+   characters); gates
    red → the work is **removed** from the tree, and `gate_failed` lands in the ledger with
    the failing gate's output attached. Before the removal the attempt is saved (see
    [Saved attempts](#saved-attempts)), so a gate that failed for the environment's reason
    does not cost you the work.
+
+Every commit the engine makes (task, deferred, checkpoint, blocker record, and the merge of
+a task's worktree branch) is authored by the project's attribution identity and ends with
+its trailer, both read from `.dk/memory/attribution.md`. `swarm`'s merges and ticks do the
+same.
 
 That last step is the whole point. The command's own help is blunt about what it replaced:
 

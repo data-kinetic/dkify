@@ -238,6 +238,47 @@ _DOCS_RE = re.compile(r"\[(?:kind:)?docs\]")
 _BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")
 
 
+#: A row's leading checkbox and optional `/dk-stage` glyph.
+_ROW_PREFIX_RE = re.compile(r"^-\s+\[[ xX]\]\s+(?:[⏸⛔⏳✅]\ufe0f?\s*)?")
+_CODE_SPAN_SPLIT_RE = re.compile(r"(`[^`\n]*`)")
+_BRACKET_MARKER_RE = re.compile(r"\s*\[[^\]\n`]*\]")
+SUBJECT_MAX = 72
+
+
+def commit_subject(task_id: str, description: str, *, suffix: str = "") -> str:
+    """`<task id>: <description>` for a task's commit, at most `SUBJECT_MAX` characters (#260).
+
+    The row is not the description: its checkbox, glyph, repeated id and markers (`[US1]`,
+    `[needs:…]`, `[model:…]`, …) are structure, and its declaration clause is a path list
+    the diff already shows. Markers are stripped only outside backtick spans, so quoted
+    code keeps its brackets. Cut at a word boundary, never mid-word.
+    """
+    text = _ROW_PREFIX_RE.sub("", (description or "").strip())
+    text = re.sub(rf"^{re.escape(task_id)}\b", "", text)
+    parts = _CODE_SPAN_SPLIT_RE.split(text)
+    text = "".join(p if i % 2 else _BRACKET_MARKER_RE.sub("", p) for i, p in enumerate(parts))
+    text = re.split(r"\s+(?:—|–|--)\s+`", text)[0]
+    text = " ".join(text.split()).strip(" —–-") or f"complete {task_id}"
+    head = f"{task_id}: "
+    room = SUBJECT_MAX - len(head) - len(suffix)
+    if len(text) > room:
+        cut = text[: room + 1].rsplit(" ", 1)[0].rstrip(" ,;:—–-")
+        text = cut if cut and len(cut) <= room else text[:room]
+    return head + text + suffix
+
+
+def task_commit_message(root: Path, task_id: str, description: str, run_id: str,
+                        *, suffix: str = "") -> str:
+    """A task commit's message: subject, run id, and the project's attribution trailer.
+
+    #260: the task and deferred commits carried the author but no trailer, while the
+    checkpoint and record commits had both. Every commit the engine makes ends with
+    `attribution.trailer()`.
+    """
+    return (f"{commit_subject(task_id, description, suffix=suffix)}\n\n"
+            f"Run-Id: {run_id}\n\n{attribution.trailer(root)}\n")
+
+
 #: Serialises every write to pipeline bookkeeping in one process. Parallel dkd tasks all
 #: append to the MAIN tree's blockers.md; unserialised, two threads read the same "next
 #: number" and wrote duplicate `B###` ids. dkd's merge-back lock IS this lock, so a
@@ -988,12 +1029,11 @@ def implement_task(
         real = [rel for rel in task_changes() if not is_pipeline_path(rel)]
         sha = None
         if real:
-            subject = (description or f"complete {task_id}")
-            subject = re.sub(r"^-\s+\[[ xX]\]\s+", "", subject)[:72]
             try:
                 sha = gitops.commit(
                     root,
-                    f"{task_id}: {subject} (deferred)\n\nRun-Id: {run.run_id}\n",
+                    task_commit_message(root, task_id, description, run.run_id,
+                                        suffix=" (deferred)"),
                     author=attribution.identity(root),
                     paths=real,
                 )
@@ -1161,12 +1201,10 @@ def implement_task(
         mark_done(root, feature, task_id)
     sha = None
     if commit_on_green:
-        subject = description or f"complete {task_id}"
-        subject = re.sub(r"^-\s+\[[ xX]\]\s+", "", subject)[:72]
         try:
             sha = gitops.commit(
                 root,
-                f"{task_id}: {subject}\n\nRun-Id: {run.run_id}\n",
+                task_commit_message(root, task_id, description, run.run_id),
                 author=attribution.identity(root),
                 paths=task_changes(),
             )
@@ -1449,8 +1487,13 @@ def implement_feature(
                             paths=[memory_path],
                         )
             if outcome.status == "done" and outcome.commit_sha:
+                # #260: the merge commit is the project's, like every other commit
+                # the engine makes — attributed author, trailer — not the local user's.
                 ok, conflicts = gitops.merge(
-                    root, branch, f"dkify: merge {feature}/{task_id} ({parent_id})"
+                    root, branch,
+                    f"dkify: merge {feature}/{task_id}\n\nRun-Id: {parent_id}\n\n"
+                    + attribution.trailer(root),
+                    identity=attribution.name_email(root),
                 )
                 if ok:
                     gitops.worktree_remove(root, wt_path, force=False)

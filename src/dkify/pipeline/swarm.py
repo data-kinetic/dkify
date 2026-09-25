@@ -129,7 +129,7 @@ def _tick_merged(root: Path, feature: str, task_id: str) -> None:
         return
     gitops.commit(
         root,
-        f"{task_id}: tick merged\n",
+        f"{task_id}: tick merged\n\n{attribution.trailer(root)}\n",
         author=attribution.identity(root),
         paths=[str(path)],
     )
@@ -349,8 +349,11 @@ def run_swarm(
                 # conflicts with the next lane's. The lane's copy is left out of the merge
                 # and swarm ticks the row itself below, in a tasks.md-only commit.
                 ok, conflicted = gitops.merge(
-                    root, branch, f"Swarm: merge {task_id} (wave {index})",
+                    root, branch,
+                    f"Swarm: merge {task_id} (wave {index})\n\nRun-Id: {parent_id}\n\n"
+                    + attribution.trailer(root),
                     keep_ours=(f".dk/specs/{feature}/tasks.md",),
+                    identity=attribution.name_email(root),
                 )
                 if ok:
                     _tick_merged(root, feature, task_id)
