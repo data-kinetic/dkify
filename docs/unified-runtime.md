@@ -163,6 +163,12 @@ status (`dk.stage-status.v1`), derived from its spec directory; rerun enrollment
 up a destination's new capability. See `schemas/README.md`. Feature publication uses
 the acknowledged repository and project by default.
 
+A DK-OS sandbox runs the pinned worker (`python -m dkify.execution run`) with the
+run's ingest endpoints in `DK_EVENTS_URL` and `DK_RESULT_URL` and its per-attempt credential
+in `DK_EVENTS_TOKEN`. The worker posts its events and result there itself, and still
+prints them to stdout. With the variables unset, it posts nothing. See
+[the worker guide](user-guide/arc-worker.md#sandbox-runs-posting-to-dk-os-ingest).
+
 Use `dkify runs submit dk-specify --work-item UUID` for explicit hosted submission,
 then `dkify runs status UUID` or `dkify runs cancel UUID`. Refinement stages consume
 Carbon's available actions and verified predecessor revision. `--target local`

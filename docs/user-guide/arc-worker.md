@@ -67,3 +67,28 @@ A replacement server cannot reconcile or accept work while that lock remains hel
 If the kernel cannot reap an owned process, shutdown remains unconfirmed and
 capacity stays occupied; there is no fallback that kills the guard and reports
 clean shutdown. Standalone execution does not require this delegated boundary.
+
+## Sandbox runs: posting to DK-OS ingest
+
+`python -m dkify.execution run --request <path|-> --root <dir>` executes one request
+and prints `dk.execution.event.v2` rows, then one `dk.execution.result.v2`, to stdout.
+Inside a DK-OS sandbox it also posts them to the run's ingest routes, natively, when
+DK-OS sets these three variables:
+
+| Variable | Used for |
+|----------|----------|
+| `DK_EVENTS_URL` | POST `{"events": [...]}` with 1–100 event rows per batch. A batch is sent when it reaches 100, after 2 s, and at exit. |
+| `DK_RESULT_URL` | POST the final result document once, after the last event batch. |
+| `DK_EVENTS_TOKEN` | Sent as `Authorization: Bearer <token>` on both. It is never logged or printed. |
+
+Either URL may be set alone. With neither set, the worker behaves exactly as before and
+contacts nothing. Stdout is the same either way, so a wrapper that reads it keeps
+working, and switching from the DK-OS in-template shim is a change of start command only.
+
+Delivery retries 5xx responses and connection errors with exponential backoff (five
+attempts), waits for `Retry-After` on a 429, and reports any other 4xx on stderr without
+retrying. Each request has a 10 s timeout; draining queued events at exit is bounded to
+30 s and the result post to another 30 s, so a hanging endpoint cannot keep the worker
+alive. A failed post never changes the run's outcome or exit status. On a v2 result it is
+recorded in the optional `deliveryError` field. If the worker fails before it produces a
+result, it still posts a `failed` result to `DK_RESULT_URL`.

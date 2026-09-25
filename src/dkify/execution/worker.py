@@ -605,6 +605,13 @@ def run_stdio(request: dict, root: Path) -> int:
     seq = 0
     output = sys.stdout
     lock = threading.Lock()
+    # DK_EVENTS_URL / DK_RESULT_URL (#403): the same rows also go to DK-OS ingest. With
+    # neither set this is None and nothing below changes.
+    from dkify.execution.poster import IngestPoster
+
+    poster = IngestPoster.from_env(os.environ)
+    if poster:
+        poster.start()
 
     def emit(kind, payload):
         nonlocal seq
@@ -624,6 +631,8 @@ def run_stdio(request: dict, root: Path) -> int:
                 "payload": payload,
             }
             print(json.dumps(row), file=output, flush=True)
+            if poster:
+                poster.submit(row)
 
     stopped = threading.Event()
 
@@ -650,21 +659,61 @@ def run_stdio(request: dict, root: Path) -> int:
             None
         )  # Compatible with offline source installations before fleet integration.
     try:
-        with contextlib.redirect_stdout(sys.stderr), session as fleet_session:
-            heartbeat.start()
-            result = execute(request, root, emit)
-            if fleet_session:
-                fleet_session.finish(
-                    "completed"
-                    if result["outcome"] == "done"
-                    else "cancelled"
-                    if result["outcome"] == "cancelled"
-                    else "failed"
-                )
-    finally:
-        stopped.set()
-        if heartbeat.is_alive():
-            heartbeat.join()
-        signal.signal(signal.SIGTERM, previous_signal)
+        try:
+            with contextlib.redirect_stdout(sys.stderr), session as fleet_session:
+                heartbeat.start()
+                result = execute(request, root, emit)
+                if fleet_session:
+                    fleet_session.finish(
+                        "completed"
+                        if result["outcome"] == "done"
+                        else "cancelled"
+                        if result["outcome"] == "cancelled"
+                        else "failed"
+                    )
+        finally:
+            stopped.set()
+            if heartbeat.is_alive():
+                heartbeat.join()
+            signal.signal(signal.SIGTERM, previous_signal)
+    except Exception:
+        # No result reached stdout, but DK-OS must still hear one rather than wait
+        # out the attempt: a crash ends with a failed result, not silence.
+        if poster:
+            poster.close()
+            poster.post_result(_crash_result(request))
+        raise
+    if poster:
+        # Events first: DK-OS takes no events once the result has made the run final.
+        # A delivery failure is recorded, never turned into a different outcome. Only
+        # v2 carries the field; v1 is frozen, so there it is reported on stderr alone.
+        recordable = result["schema"] == "dk.execution.result.v2"
+        events_failure = poster.close()
+        if events_failure and recordable:
+            result["deliveryError"] = events_failure
+        result_failure = poster.post_result(result)
+        if result_failure and recordable:
+            # The posted copy could not carry this; stdout's copy does.
+            result["deliveryError"] = "; ".join(
+                f for f in (events_failure, result_failure) if f
+            )
     print(json.dumps(result), file=output, flush=True)
     return 0 if result["outcome"] == "done" else 1
+
+
+def _crash_result(request: dict) -> dict:
+    return {
+        "schema": (
+            "dk.execution.result.v2"
+            if request["schema"] == "dk.execution.v2"
+            else "dk.execution.result.v1"
+        ),
+        **identity(request),
+        "status": "failed",
+        "outcome": "failed",
+        "artifacts": [],
+        "tokensIn": None,
+        "tokensOut": None,
+        "costCents": None,
+        "errorMessage": "Execution failed before producing a result; inspect worker logs",
+    }
