@@ -652,6 +652,7 @@ def implement_task(
     prior_attempts: str = "",
     escalation_attempt: int = 0,
     on_rejected: Callable[[Run], bool] | None = None,
+    retry_marker: str | None = None,
 ) -> TaskOutcome:
     """One task, gated.
 
@@ -669,7 +670,9 @@ def implement_task(
     moment a reviewer rejects, whether another attempt follows. True saves and rolls back
     the rejected attempt the way a gate failure is (files it created included), so the
     next attempt starts from the task's pre-state; False (or no callback) leaves the
-    rejected work in the tree for `dkify implement recover`, as always.
+    rejected work in the tree for `dkify implement recover`, as always. `retry_marker`
+    routes an escalated retry as if the row's `[model:]` marker named its new rung (#407,
+    dkd's `_replace_marker`); tasks.md itself is never rewritten.
 
     `tick=False` leaves tasks.md alone on success: the caller ticks the row in the MAIN
     tree after merging. dkd's parallel waves need this — every task in a wave branches
@@ -875,7 +878,8 @@ def implement_task(
         command_path = root / ".dk/commands/dk-implement.md"
         body = strip_frontmatter(command_path.read_text())[1] if command_path.exists() else ""
         routing_decision = project_decision(root, "dk-implement", body,
-                                            f"{feature} {task_id}", agent, model, budget_usd)
+                                            f"{feature} {task_id}", agent, model, budget_usd,
+                                            row_marker=retry_marker)
         if routing_decision is not None:
             agent, model = routing_decision.selected.agent, routing_decision.selected.alias
 

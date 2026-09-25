@@ -97,6 +97,8 @@ committed unverified, which is worth knowing before it happens rather than after
 
 If your input ends with **What went wrong on prior attempts**, this is an escalated retry
 (`execution.escalate`): fix what it names. The earlier attempt was rolled back.
+A row's `[model:]` marker is where escalation starts, not a pin. Only `--model` on
+`dkify implement run` pins a run and turns escalation off for it.
 
 ## Interactive mode
 
