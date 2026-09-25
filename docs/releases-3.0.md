@@ -1,6 +1,6 @@
 # dkify 3.0.0
 
-> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.4.0.
+> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.6.0.
 
 Built from main at `2297b56` (#339): 95 commits since v2.5.1, #166 through #339. The
 default distributor roster, the routing rules, the gate configuration and the vendored
@@ -226,6 +226,7 @@ after config examples and opt-outs are in
 
 ## Release and adoption
 
-The package version on main still reads 2.5.1. The version bump and the `v3.0.0` tag
-are a separate change. The open issues in the `3.0.0` milestone are listed under
+The package version on main now reads 3.0.0 (#418), ahead of the `v2.6.0` maintenance
+release cut from `release/2.x`. The `v3.0.0` tag and publish are a separate, still-open
+change. The open issues in the `3.0.0` milestone are listed under
 [Known gaps](user-guide/upgrading-to-3.0.md#known-gaps).
