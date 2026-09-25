@@ -335,7 +335,7 @@ def release() -> None:
 
 
 class IdleTimeout(subprocess.TimeoutExpired):
-    """The agent went `timeout` seconds without output or a file change (#373).
+    """The agent went `timeout` seconds without a sign of life (#373).
 
     A `TimeoutExpired`, so every caller that handles the wall clock handles this too;
     `reason` is what tells the two apart.
@@ -344,8 +344,25 @@ class IdleTimeout(subprocess.TimeoutExpired):
     reason = "idle"
 
 
-#: Seconds between idle checks. Each check is two lengths and one bounded mtime walk.
+#: Seconds between idle checks. Each check is a few counters, one `ps` (or a /proc scan)
+#: and the activity probe (a bounded mtime walk).
 IDLE_POLL_S = 15.0
+
+#: Share of one CPU the agent's process group must use over a poll window to count as
+#: alive: ~1s per 15s window. A test suite or a build under a silent tool call clears it
+#: easily; the reported hang (6s of CPU in 21 minutes, ~0.5%) does not.
+CPU_ACTIVE_SHARE = 1 / 15
+
+
+class _Alive:
+    """What a probe returns when it cannot tell: that poll counts as activity, because
+    an unknown is not evidence of idleness (a false kill is worse than a slow hang)."""
+
+    def __repr__(self):
+        return "ALIVE"
+
+
+ALIVE = _Alive()
 
 #: Directories an idle check never descends into: VCS internals, dependency trees and
 #: caches. Large, and not where an agent's own work lands.
@@ -354,21 +371,23 @@ _SKIP_DIRS = frozenset({
     ".ruff_cache", ".tox", ".nox", ".next", ".cache", ".gradle", "target",
 })
 
-#: Most entries one idle check stats per root. At ~15s intervals this bounds the cost on
-#: a very large tree; entries past the cap go unseen, which can only delay an idle stop.
+#: Most entries one idle check stats per root. A tree past this is too large to watch
+#: for writes: `tree_activity` then reports ALIVE rather than guessing from a partial walk
+#: (which visits the same entries every time, so it can hide every write the agent makes).
 MTIME_WALK_LIMIT = 20_000
 
 
-def newest_mtime(root, limit: int = MTIME_WALK_LIMIT) -> int:
-    """The newest mtime (ns) of any file or directory under `root`, breadth first, capped.
+def newest_mtime(root, limit: int = MTIME_WALK_LIMIT) -> int | None:
+    """The newest mtime (ns) of any file or directory under `root`, breadth first.
 
     Directory mtimes are included, so creating, deleting or renaming a file counts as
     activity as well as writing one. Missing or unreadable paths contribute nothing.
+    None when the tree has more than `limit` entries: past the cap nothing can be said.
     """
     from collections import deque
     newest, seen = 0, 0
     queue = deque([os.fspath(root)])
-    while queue and seen < limit:
+    while queue:
         current = queue.popleft()
         try:
             newest = max(newest, os.stat(current).st_mtime_ns)
@@ -379,7 +398,7 @@ def newest_mtime(root, limit: int = MTIME_WALK_LIMIT) -> int:
             for entry in entries:
                 seen += 1
                 if seen > limit:
-                    break
+                    return None
                 try:
                     if entry.is_dir(follow_symlinks=False):
                         if entry.name not in _SKIP_DIRS:
@@ -391,48 +410,190 @@ def newest_mtime(root, limit: int = MTIME_WALK_LIMIT) -> int:
     return newest
 
 
-def tree_activity(paths):
-    """A probe for `run(activity=...)`: the newest mtime under each of `paths`."""
-    paths = tuple(dict.fromkeys(os.fspath(p) for p in paths if p))
-    return lambda: tuple(newest_mtime(p) for p in paths)
+def tree_activity(paths, *, on_too_large=None, limit: int | None = None):
+    """A probe for `run(activity=...)`: the newest mtime under each of `paths`.
 
-
-def _wait(proc, argv, input, timeout, idle_timeout, activity, poll):
-    """`proc.communicate(input, timeout)`, and also stop waiting once the agent is idle.
-
-    Idle means: no growth in stdout or stderr and no change in `activity()` for
-    `idle_timeout` seconds. `communicate` may be called again after it times out, and its
-    `TimeoutExpired` carries everything read so far, so the output lengths come from that.
+    A tree too large to walk makes the probe ALIVE for the rest of the run (and stops
+    walking it); `on_too_large(path)` is called once, so the caller can record it.
     """
-    if not idle_timeout:
-        return proc.communicate(input, timeout=timeout)
+    paths = tuple(dict.fromkeys(os.fspath(p) for p in paths if p))
+    too_large = []
+
+    def probe():
+        if too_large:
+            return ALIVE
+        marks = []
+        for path in paths:
+            mark = newest_mtime(path, MTIME_WALK_LIMIT if limit is None else limit)
+            if mark is None:
+                too_large.append(path)
+                if on_too_large is not None:
+                    on_too_large(path)
+                return ALIVE
+            marks.append(mark)
+        return tuple(marks)
+
+    return probe
+
+
+def _cpu_seconds(text: str) -> float:
+    """`ps`'s TIME column: `[[dd-]hh:]mm:ss[.ss]` (Linux) or `mmm:ss.ss` (macOS)."""
+    days, _, rest = text.strip().rpartition("-")
+    total = 0.0
+    for part in rest.split(":"):
+        total = total * 60 + float(part)
+    return total + (int(days) * 86400 if days else 0)
+
+
+def group_cpu_seconds(pgid: int) -> float | None:
+    """Total CPU time of the live members of process group `pgid`, or None if unknown.
+
+    /proc where it exists (user + system, plus reaped children's), else `ps -A -S`.
+    No new dependency; a failure is reported as None, never raised.
+    """
+    try:
+        if os.path.isdir("/proc/self"):
+            tick = os.sysconf("SC_CLK_TCK")
+            total = 0
+            for name in os.listdir("/proc"):
+                if not name.isdigit():
+                    continue
+                try:
+                    with open(f"/proc/{name}/stat", "rb") as fh:
+                        fields = fh.read().rsplit(b")", 1)[1].split()
+                except OSError:
+                    continue
+                if int(fields[2]) == pgid:
+                    total += sum(int(v) for v in fields[11:15])
+            return total / tick
+        out = subprocess.run(["ps", "-A", "-S", "-o", "pgid=,time="], capture_output=True,
+                             text=True, timeout=10, stdin=subprocess.DEVNULL)
+        if out.returncode != 0:
+            return None
+        total = 0.0
+        for line in out.stdout.splitlines():
+            group, _, cpu = line.strip().partition(" ")
+            if group == str(pgid):
+                total += _cpu_seconds(cpu)
+        return total
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+class _Pump:
+    """The agent's pipes, served by threads, so the caller's loop only watches.
+
+    stdin is written in full and then closed by its own thread — `communicate` called
+    again after a timeout never resumes writing it — and stdout/stderr are read as they
+    arrive, their byte counts kept as they grow. Decoded at the end the way `text=True`
+    decodes (the stream's encoding and errors, universal newlines).
+    """
+
+    def __init__(self, proc, input):
+        self.proc = proc
+        self.chunks = {"stdout": [], "stderr": []}
+        self.sizes = {"stdout": 0, "stderr": 0}
+        self.threads = []
+        if input is not None and proc.stdin is not None:
+            self._start(self._write, input)
+        for name in ("stdout", "stderr"):
+            self._start(self._read, name)
+        self.readers = self.threads[-2:]
+
+    def _start(self, target, arg):
+        thread = threading.Thread(target=target, args=(arg,), daemon=True)
+        thread.start()
+        self.threads.append(thread)
+
+    def _write(self, input):
+        try:
+            self.proc.stdin.write(input)
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+        finally:
+            try:
+                self.proc.stdin.close()
+            except (BrokenPipeError, OSError, ValueError):
+                pass
+
+    def _read(self, name):
+        stream = getattr(self.proc, name).buffer
+        while True:
+            try:
+                chunk = stream.read1(65536)
+            except (OSError, ValueError):
+                break
+            if not chunk:
+                break
+            self.chunks[name].append(chunk)
+            self.sizes[name] += len(chunk)
+
+    def drained(self) -> bool:
+        return not any(t.is_alive() for t in self.readers)
+
+    def collect(self, timeout=None) -> tuple[str, str]:
+        deadline = None if timeout is None else time.monotonic() + timeout
+        for thread in self.readers:
+            thread.join(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        out = []
+        for name in ("stdout", "stderr"):
+            stream = getattr(self.proc, name)
+            data = b"".join(self.chunks[name]).decode(stream.encoding, stream.errors)
+            out.append(data.replace("\r\n", "\n").replace("\r", "\n"))
+        return out[0], out[1]
+
+
+def _watch_idle(proc, pump, argv, timeout, idle_timeout, activity, armed, poll):
+    """Wait for the agent, raising `TimeoutExpired` at the wall clock and `IdleTimeout`
+    once it has gone `idle_timeout` seconds with no sign of life.
+
+    Signs of life, checked every `poll` seconds: stdout or stderr grew; `activity()`
+    changed or reported ALIVE; the process group used at least `CPU_ACTIVE_SHARE` of a
+    CPU over the window. The idle clock starts only once `armed()` is true (claude's
+    session log found), so a probe that has nothing to watch yet cannot cause a stop.
+    """
     start = time.monotonic()
     deadline = start + timeout if timeout else None
-    last = (0, 0, activity() if activity else None)
+    last = (dict(pump.sizes), activity() if activity else None)
+    cpu, cpu_at = group_cpu_seconds(proc.pid), start
     changed = start
     while True:
         now = time.monotonic()
-        wait = min(poll, changed + idle_timeout - now)
-        if deadline is not None:
-            wait = min(wait, deadline - now)
-        try:
-            return proc.communicate(input, timeout=max(wait, 0.01))
-        except subprocess.TimeoutExpired as exc:
-            # The input went with the first call; a repeat call may not send it again.
-            input = None
-            now = time.monotonic()
-            if deadline is not None and now >= deadline:
-                raise subprocess.TimeoutExpired(argv, timeout) from None
-            current = (len(exc.output or b""), len(exc.stderr or b""),
-                       activity() if activity else None)
-            if current != last:
-                last, changed = current, now
-            elif now - changed >= idle_timeout:
-                raise IdleTimeout(argv, idle_timeout) from None
+        wait = max(0.01, min(poll, changed + idle_timeout - now,
+                             deadline - now if deadline is not None else poll))
+        if pump.drained():
+            try:
+                proc.wait(timeout=wait)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+        elif _wait_readers(pump, wait) and proc.poll() is not None:
+            return
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        probe = activity() if activity else None
+        current = (dict(pump.sizes), probe)
+        used = group_cpu_seconds(proc.pid)
+        busy = (used is not None and cpu is not None
+                and used - cpu >= CPU_ACTIVE_SHARE * (now - cpu_at))
+        cpu, cpu_at = used, now
+        if current != last or probe is ALIVE or busy or (armed is not None and not armed()):
+            last, changed = current, now
+        elif now - changed >= idle_timeout:
+            raise IdleTimeout(argv, idle_timeout)
+
+
+def _wait_readers(pump, wait) -> bool:
+    """Block up to `wait` seconds for the output pipes to close; True if they did."""
+    deadline = time.monotonic() + wait
+    for thread in pump.readers:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    return pump.drained()
 
 
 def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None,
-        activity=None, poll=None) -> AgentExit:
+        activity=None, armed=None, poll=None) -> AgentExit:
     """`subprocess.run(capture_output=True, text=True)` for an agent, owned on every path.
 
     Returns an `AgentExit`. Raises `subprocess.TimeoutExpired` carrying the output
@@ -441,10 +602,11 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None
     `terminate_all` while it runs; refused (cancelled, nothing started) while a stop is
     in progress.
 
-    `timeout` is the wall clock. `idle_timeout` (#373) stops an agent that has produced
-    no output and caused no change in `activity()` (a cheap fingerprint, e.g.
-    `tree_activity`) for that many seconds, raising `IdleTimeout`, checked every `poll`
-    seconds. A falsy value disables either.
+    `timeout` is the wall clock. `idle_timeout` (#373) stops an agent that has shown no
+    sign of life for that many seconds, raising `IdleTimeout`: no output, no change in
+    `activity()` (a cheap fingerprint such as `tree_activity`, or ALIVE when it cannot
+    tell), and no CPU use by its process group; checked every `poll` seconds, and only
+    once `armed()` (if given) is true. A falsy value disables either.
     """
     if _STOPPING.is_set():
         return AgentExit("", "not started: the pipeline is being interrupted", -signal.SIGTERM, True)
@@ -474,13 +636,19 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None
             # ignores TERM would otherwise run until its own timeout, or forever).
             agent.cancelled = True
             terminate(proc)
+        pump = _Pump(proc, input) if idle_timeout else None
         try:
-            stdout, stderr = _wait(proc, argv, input, timeout or None, idle_timeout, activity,
-                                   IDLE_POLL_S if poll is None else poll)
+            if pump is None:
+                stdout, stderr = proc.communicate(input, timeout=timeout or None)
+            else:
+                _watch_idle(proc, pump, argv, timeout or None, idle_timeout, activity, armed,
+                            IDLE_POLL_S if poll is None else poll)
+                stdout, stderr = pump.collect()
         except subprocess.TimeoutExpired as exc:
             terminate(proc)
             try:
-                stdout, stderr = proc.communicate(timeout=GRACE_S)
+                stdout, stderr = (proc.communicate(timeout=GRACE_S) if pump is None
+                                  else pump.collect(GRACE_S))
             except (subprocess.TimeoutExpired, ValueError, OSError):
                 stdout, stderr = "", ""
             raise type(exc)(argv, exc.timeout, output=stdout, stderr=stderr) from None

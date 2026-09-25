@@ -194,7 +194,7 @@ def execution_mode(project_root_or_config) -> str:
 def agent_timeouts(project_root_or_config) -> tuple[int, int | None]:
     """`(wall, idle)` seconds for one headless agent, from `execution:` (#373). 0 = off.
 
-    `idle` is None when the key is not set: the default policy, which arms 600s only for
+    `idle` is None when the key is not set: the default policy, which arms 900s only for
     an agent with a live signal (see `runtime.invoke`). Lenient like `execution_mode`: a
     missing block or key (every config written before the keys existed) gets the
     default, and so does a value that is not a non-negative integer — `dkify config

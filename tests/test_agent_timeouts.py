@@ -87,29 +87,38 @@ def test_a_silent_agent_is_stopped_by_the_idle_timeout_with_its_whole_group(tmp_
     assert not agent_process.live()
 
 
-def test_an_agent_that_keeps_printing_is_not_idle_but_hits_the_wall(tmp_path, fast_poll):
-    argv = _script(tmp_path, "while True:\n    print('working', flush=True); time.sleep(0.1)\n")
+@pytest.fixture
+def no_cpu_signal(monkeypatch):
+    """Isolate the signal under test: CPU use unreadable, so it counts for nothing."""
+    monkeypatch.setattr(agent_process, "group_cpu_seconds", lambda pgid: None)
+
+
+# Budgets are CI-safe: idle limits of seconds, not fractions, so a 2-vCPU runner under
+# `-n auto` starting Python cannot look like an idle agent.
+
+def test_an_agent_that_keeps_printing_is_not_idle_but_hits_the_wall(tmp_path, fast_poll, no_cpu_signal):
+    argv = _script(tmp_path, "while True:\n    print('working', flush=True); time.sleep(0.2)\n")
     started = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired) as caught:
-        agent_process.run(argv, timeout=2, idle_timeout=0.5)
+        agent_process.run(argv, timeout=8, idle_timeout=3)
     assert not isinstance(caught.value, IdleTimeout)
     assert getattr(caught.value, "reason", "wall") == "wall"
-    assert time.monotonic() - started >= 2
+    assert time.monotonic() - started >= 8
     assert "working" in caught.value.output
 
 
-def test_an_agent_that_keeps_writing_files_is_not_idle_but_hits_the_wall(tmp_path, fast_poll):
+def test_an_agent_that_keeps_writing_files_is_not_idle_but_hits_the_wall(tmp_path, fast_poll, no_cpu_signal):
     work = tmp_path / "tree" / "deep" / "er"
     work.mkdir(parents=True)
     argv = _script(tmp_path, f"i = 0\nwhile True:\n    i += 1\n"
                              f"    pathlib.Path({str(work)!r}, f'f{{i}}.txt').write_text('x')\n"
-                             f"    time.sleep(0.1)\n")
+                             f"    time.sleep(0.2)\n")
     started = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired) as caught:
-        agent_process.run(argv, timeout=2, idle_timeout=0.5,
+        agent_process.run(argv, timeout=8, idle_timeout=3,
                           activity=agent_process.tree_activity([tmp_path / "tree"]))
     assert not isinstance(caught.value, IdleTimeout)
-    assert time.monotonic() - started >= 2
+    assert time.monotonic() - started >= 8
 
 
 def test_stdin_input_survives_the_idle_polling(tmp_path, fast_poll):
@@ -118,12 +127,25 @@ def test_stdin_input_survives_the_idle_polling(tmp_path, fast_poll):
     assert result.stdout.strip() == "BODY ON STDIN"
 
 
-def test_rewriting_one_file_counts_as_activity(tmp_path, fast_poll):
+def test_a_large_input_reaches_a_slow_reader_completely_with_idle_armed(tmp_path, fast_poll):
+    """Review of #396: repeat `communicate` calls stopped writing stdin after the first
+    poll, so a body past the pipe buffer never arrived. Codex and direct use stdin."""
+    body = "".join(f"line {i:06d}\n" for i in range(8000))  # ~96 KB
+    argv = _script(tmp_path, "import hashlib\ndata = ''\n"
+                             "while chunk := sys.stdin.read(4096):\n"
+                             "    data += chunk; time.sleep(0.01)\n"
+                             "print(len(data), hashlib.sha256(data.encode()).hexdigest())\n")
+    result = agent_process.run(argv, input=body, timeout=60, idle_timeout=10)
+    import hashlib
+    assert result.stdout.split() == [str(len(body)), hashlib.sha256(body.encode()).hexdigest()]
+
+
+def test_rewriting_one_file_counts_as_activity(tmp_path, fast_poll, no_cpu_signal):
     target = tmp_path / "tree" / "same.txt"
     target.parent.mkdir()
-    argv = _script(tmp_path, f"for i in range(15):\n"
-                             f"    pathlib.Path({str(target)!r}).write_text(str(i)); time.sleep(0.1)\n")
-    result = agent_process.run(argv, timeout=10, idle_timeout=0.5,
+    argv = _script(tmp_path, f"for i in range(25):\n"
+                             f"    pathlib.Path({str(target)!r}).write_text(str(i)); time.sleep(0.2)\n")
+    result = agent_process.run(argv, timeout=20, idle_timeout=3,
                                activity=agent_process.tree_activity([target.parent]))
     assert result.returncode == 0
 
@@ -136,7 +158,7 @@ def test_idle_zero_disables_the_idle_timeout(tmp_path, fast_poll):
 
 def test_wall_zero_disables_the_wall_timeout(tmp_path, fast_poll):
     argv = _script(tmp_path, "for _ in range(15):\n    print('.', flush=True); time.sleep(0.1)\n")
-    result = agent_process.run(argv, timeout=0, idle_timeout=1)
+    result = agent_process.run(argv, timeout=0, idle_timeout=5)
     assert result.returncode == 0 and result.stdout.count(".") == 15
 
 
@@ -153,7 +175,51 @@ def test_the_mtime_walk_is_bounded_and_skips_dependency_trees(tmp_path):
     assert agent_process.newest_mtime(tmp_path) > before
     for i in range(50):
         (tmp_path / f"f{i}").write_text("")
-    assert agent_process.newest_mtime(tmp_path, limit=5) > 0
+    # Past the cap nothing can be said: None, not a partial answer.
+    assert agent_process.newest_mtime(tmp_path, limit=5) is None
+    assert agent_process.newest_mtime(tmp_path, limit=500) is not None
+
+
+def test_a_tree_too_large_to_walk_never_looks_idle_and_says_so_once(tmp_path, fast_poll, no_cpu_signal):
+    """Review of #396: the capped walk visits the same entries every time, so 21k files in
+    `aaa_dist/` hid every edit in `src/` and a working agent was stopped as idle."""
+    dist = tmp_path / "tree" / "aaa_dist"
+    dist.mkdir(parents=True)
+    for i in range(21_000):
+        (dist / f"f{i}").touch()
+    src = tmp_path / "tree" / "src"
+    src.mkdir()
+    argv = _script(tmp_path, f"for i in range(20):\n"
+                             f"    pathlib.Path({str(src)!r}, 'app.py').write_text(str(i)); time.sleep(0.25)\n")
+    reported = []
+    probe = agent_process.tree_activity([tmp_path / "tree"], on_too_large=reported.append)
+    result = agent_process.run(argv, timeout=60, idle_timeout=2, activity=probe)
+    assert result.returncode == 0
+    assert reported == [str(tmp_path / "tree")]
+    assert probe() is agent_process.ALIVE
+
+
+def test_a_silent_child_burning_cpu_is_not_idle(tmp_path, fast_poll):
+    """A long Bash call (a test suite, a build) writes nothing until it ends; its CPU use
+    is the sign of life. The reported hang used 6s of CPU in 21 minutes."""
+    argv = _script(tmp_path, "end = time.monotonic() + 5\n"
+                             "child = subprocess.Popen([sys.executable, '-c', "
+                             "'import time\\nend = time.monotonic() + 4.5\\nwhile time.monotonic() < end: pass'])\n"
+                             "child.wait()\n")
+    started = time.monotonic()
+    result = agent_process.run(argv, timeout=60, idle_timeout=2)
+    assert result.returncode == 0 and time.monotonic() - started >= 4
+
+
+def test_group_cpu_time_is_read_or_reported_unknown(monkeypatch):
+    assert agent_process.group_cpu_seconds(os.getpgid(0)) is not None
+    assert agent_process._cpu_seconds("80:51.02") == pytest.approx(4851.02)
+    assert agent_process._cpu_seconds("1-01:02:03") == 86400 + 3723
+    def broken(*a, **k):
+        raise OSError("no ps")
+    monkeypatch.setattr(agent_process.os.path, "isdir", lambda p: False)
+    monkeypatch.setattr(agent_process.subprocess, "run", broken)
+    assert agent_process.group_cpu_seconds(1) is None
 
 
 # ---------- config ----------
@@ -458,4 +524,63 @@ def test_the_claude_probe_watches_only_this_agents_session_log(tmp_path, _home):
     first = probe()
     assert [p for p, *_ in first] == [str(mine)]
     mine.write_text("{}\n{}\n")
-    assert probe() != first
+    second = probe()
+    assert second != first and probe.found()
+    # A subagent's log lives under the session's own directory and counts.
+    sub = logs / "new-session" / "subagents"
+    sub.mkdir(parents=True)
+    (sub / "agent-1.jsonl").write_text("{}\n")
+    third = probe()
+    assert third != second and str(sub / "agent-1.jsonl") in [p for p, *_ in third]
+    (sub / "agent-1.jsonl").write_text("{}\n{}\n")
+    assert probe() != third
+    # Another session's subagents are not ours.
+    theirs = logs / "other-session" / "subagents"
+    theirs.mkdir(parents=True)
+    before = probe()
+    (theirs / "agent-9.jsonl").write_text("{}\n")
+    assert probe() == before
+
+
+CLAUDE_LOGGING = """
+import os, re, pathlib
+cwd = os.getcwd()
+logs = pathlib.Path(os.environ["HOME"], ".claude", "projects", re.sub(r"[^A-Za-z0-9]", "-", cwd))
+logs.mkdir(parents=True, exist_ok=True)
+(logs / "3f0c-session.jsonl").write_text('{"type": "user"}\\n')
+time.sleep(30)
+"""
+
+
+def test_claude_is_idle_killed_by_default_once_its_session_log_is_found(project, default_idle_1s):
+    _stub(default_idle_1s, "claude", CLAUDE_LOGGING)
+    started = time.monotonic()
+    run = _run_stub(project, "claude", timeout_s=30)
+    assert time.monotonic() - started < 20
+    assert run.outcome == "timeout" and run.result["timeout"]["reason"] == "idle"
+
+
+def test_claude_is_not_idle_killed_while_its_session_log_is_never_found(project, default_idle_1s):
+    # e.g. the agent runs under a different CLAUDE_CONFIG_DIR: nothing to watch.
+    _stub(default_idle_1s, "claude", "time.sleep(3)\nprint('{}')\n")
+    run = _run_stub(project, "claude", timeout_s=30)
+    assert run.outcome != "timeout", run.error
+    reasons = [e["data"]["reason"] for e in _transcript_events(project, run.run_id)
+               if e["type"] == "idle_timeout"]
+    assert any("never found" in r for r in reasons)
+
+
+def test_an_explicit_idle_limit_does_not_arm_for_the_direct_provider_loop(tmp_path):
+    from dkify.agents.runtime import ArgvSpec, InvocationSpec
+    from dkify.runtime.direct import DirectIntegration
+    from dkify.runtime.invoke import _idle_policy
+
+    events = []
+    tx = type("Tx", (), {"event": lambda self, kind, **data: events.append((kind, data))})()
+    spec = InvocationSpec(command="dk-plan", body="", run_id="r", result_path=tmp_path / "r.json",
+                          cwd=tmp_path, idle_timeout_s=60)
+    idle, _activity, armed, _after = _idle_policy(spec, ArgvSpec(argv=["python"], cwd=tmp_path),
+                                                  DirectIntegration(), tx)
+    assert idle == 0 and armed is None
+    assert events[0][0] == "idle_timeout" and events[0][1]["armed"] is False
+    assert "in-process" in events[0][1]["reason"]

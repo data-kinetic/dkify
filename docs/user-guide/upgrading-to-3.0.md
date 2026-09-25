@@ -154,7 +154,7 @@ Changed:
 - `execution.timeout_s` and `execution.idle_timeout_s` (#373) limit one headless agent.
   They are optional, and `upgrade` does not write them. `timeout_s` is the wall clock and
   defaults to 1800. `idle_timeout_s` stops an agent that has gone that many seconds with
-  no output and no file change in its working tree. `0` disables either one. See
+  no output, no file change in its working tree and no CPU use. `0` disables either one. See
   **Hung agents** below for what the idle default is and the trade-off in setting it.
 
 ### `.dk/gates.yaml`
@@ -274,25 +274,40 @@ sidecars written by 2.5.1 (schema v1) are ignored.
 (`execution.timeout_s`, 1800s) or goes idle (`execution.idle_timeout_s`). Its whole process
 group is stopped: SIGTERM, then a 5-second grace period, then SIGKILL. The run is recorded
 as `timeout`, and the `implement` table says which limit it hit, for example
-`timeout (idle): no output or file change for 600s`. The work is saved under
+`timeout (idle): no output, file change or CPU use for 900s`. The work is saved under
 `refs/dkify/attempts/`, and `--keep-going` moves on to the next task.
 
-If `idle_timeout_s` is unset, the idle stop is armed at 600s only for agents that show
-they are alive while they work:
+An agent is idle only when, for the whole limit, all of these hold:
 
-- claude: its session log for this run, which grows every turn.
+- Its output did not grow.
+- Nothing changed in its working tree.
+- Its process group used less than about 1 second of CPU per 15 seconds. A test suite
+  or build running inside a silent tool call keeps it alive.
+- For claude, its session log and its subagents' logs did not grow.
+
+A working tree with more than 20,000 entries (after skipping `.git`, `node_modules`,
+`.venv` and caches) is too large to watch for writes. The transcript says so once, and
+file changes then never count toward idleness.
+
+If `idle_timeout_s` is unset, the idle stop is armed at 900s only for agents that show
+they are alive while they work. 900s is above claude's 600s limit for a single Bash call.
+
+- claude: armed from when its session log for this run is first found. If the log is
+  never found, for example because the agent uses a different `CLAUDE_CONFIG_DIR`, the
+  idle stop never starts, and the transcript says so.
 - codex: its streamed JSONL events.
 
 Agents that buffer all their output until they exit (gemini, qwen, cursor, goose) have
 no such signal. A silent agent that is working looks exactly like a hung one, so these
 agents keep only the wall clock. Stopping legitimate work by mistake is worse than a
 slow hang. The run's transcript has an `idle_timeout` event that says whether the idle
-stop was armed, and why not.
+stop was armed, and why not. The direct provider runtime (`dkd`) never gets an idle
+stop; it has its own per-task wall clock.
 
 Setting `idle_timeout_s` applies it to every agent, buffered ones included. That is the
-trade-off: with a buffered agent, a long silent stretch of real work (reading, thinking,
-a long test run) is stopped too. Pick a limit longer than that agent's longest quiet
-stretch.
+trade-off: with a buffered agent, a long silent stretch of real work that uses little
+CPU (reading, waiting on the model) is stopped too. Pick a limit longer than that
+agent's longest quiet stretch.
 
 **Jev shadow logging, and the `OPENROUTER_API_KEY` warning.** Every task runs the `jev`
 gate last. In `shadow` mode it logs to `.dk/telemetry/jev/gate.jsonl` and always exits 0.

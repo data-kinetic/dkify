@@ -13,6 +13,9 @@ from dkify.agents.runtime import ArgvSpec, Capabilities, Envelope, Tier, Unsuppo
 class DirectIntegration:
     capabilities = Capabilities(tier=Tier.B, headless=True, structured_stdout=True, budget_flag=True)
     cli_binary = "dkd"
+    #: #373: no idle stop, even when `execution.idle_timeout_s` is set. The child runs
+    #: dkd's provider loop in-process, bounded by its own per-task wall clock.
+    idle_timeout_supported = False
 
     def headless_invoke(self, spec):
         from dkify.distributor import _engine_env, distributor_config, validate_runtime_abi
