@@ -225,6 +225,37 @@ def test_model_on_the_command_line_pins_the_run_and_never_escalates(esc, marked)
     assert "--model docs-cheap pins this run" in outcome.detail
 
 
+def test_a_marked_row_escalates_through_real_routing_on_the_next_rung(esc, monkeypatch):
+    """Bugbot on #413: the retry was dispatched on impl-mid while routing still read the
+    row's ORIGINAL [model:docs-cheap] as a pin, so `project_decision` refused it and the
+    escalation was recorded as undispatchable. The retry is routed as if the marker named
+    its rung (dkd's `_replace_marker`); tasks.md is never rewritten. Real routing: only
+    the agent process is faked (`run_headless`), `project_decision` runs for real."""
+    monkeypatch.setattr("shutil.which", lambda _: "/bin/true")
+    _mark(esc, "docs-cheap")
+    _routing(esc, "docs-cheap", "impl-mid")
+    tasks_before = (esc / ".dk/specs/001-x/tasks.md").read_text()
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
+                               {"writes": {"src/a.txt": "good\n"}}]})
+    monkeypatch.setattr("dkify.runtime.invoke.run_headless", agent)
+    _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x", only=["T001"])
+    outcome = outcomes[0]
+    assert outcome.status == "done", outcome.detail
+    assert [c["model"] for c in agent.calls] == ["docs-cheap", "impl-mid"]
+    assert "could not be dispatched" not in (outcome.detail or "")
+    final = Ledger(esc).load(outcome.run_id)
+    assert final["result"]["escalation"]["aliases"] == ["docs-cheap", "impl-mid"]
+    assert final["result"]["escalation"]["stopped_reason"] is None
+    assert "[model:docs-cheap]" in tasks_before
+    assert "[model:impl-mid]" not in (esc / ".dk/specs/001-x/tasks.md").read_text()
+
+
+def test_with_marker_replaces_or_adds_the_rows_marker():
+    from dkify.routing import with_marker
+    assert with_marker("- [ ] T001 [model:a] x", "b") == "- [ ] T001 [model:b] x"
+    assert with_marker("- [ ] T001 x", "b") == "- [ ] T001 x [model:b]"
+
+
 def test_a_marked_row_whose_next_rung_routing_disallows_does_not_escalate_or_abort(
         esc, monkeypatch):
     """#407 + the #405 routing fix: marked, routed, and the next rung is not a candidate —

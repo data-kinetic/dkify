@@ -116,8 +116,24 @@ class Decision:
         return asdict(self)
 
 
-def evaluate(root: Path, command: str, body: str, arguments: str, *, output_tokens: int = 4096, policy_fingerprint: str = "") -> Evidence:
-    """Conservative deterministic assessment; no provider call, cache write or shell."""
+_MARKER_RE = re.compile(r"\[model:[^\]]+\]")
+
+
+def with_marker(row: str, alias: str) -> str:
+    """`row` with its `[model:]` marker naming `alias` — replaced, or added when it has
+    none. The text twin of dkd's `_replace_marker` (`dkd/escalation.py`): an escalated
+    retry is routed as if the row named its new rung. Never written back to tasks.md."""
+    if _MARKER_RE.search(row):
+        return _MARKER_RE.sub(f"[model:{alias}]", row)
+    return f"{row} [model:{alias}]"
+
+
+def evaluate(root: Path, command: str, body: str, arguments: str, *, output_tokens: int = 4096, policy_fingerprint: str = "",
+             row_marker: str | None = None) -> Evidence:
+    """Conservative deterministic assessment; no provider call, cache write or shell.
+
+    `row_marker` routes the task's row as if its `[model:]` marker named that alias (an
+    escalated retry, #407); tasks.md is read, never written."""
     if not _number(output_tokens, "output_tokens", integer=True):
         raise RoutingError("output_tokens must be positive")
     root = root.resolve()
@@ -136,6 +152,8 @@ def evaluate(root: Path, command: str, body: str, arguments: str, *, output_toke
                     if name == "tasks.md" and len(parts) > 1:
                         row = next((line for line in content.splitlines()
                                     if re.match(r"^- \[[ xX]\]\s+" + re.escape(parts[1]) + r"\b", line)), "")
+                        if row and row_marker:
+                            row = with_marker(row, row_marker)
                         arguments += "\n" + row
     for match in re.findall(r"`([^`\n]+)`", arguments):
         path = (root / match).resolve()
@@ -385,7 +403,8 @@ def _history(root: Path, evidence: Evidence, candidates: list[Candidate], days: 
 
 def project_decision(root: Path, command: str, body: str, arguments: str,
                      agent: str, model: str | None, budget_usd: float | None = None,
-                     *, default_alias: str | None = None) -> Decision | None:
+                     *, default_alias: str | None = None,
+                     row_marker: str | None = None) -> Decision | None:
     """Only explicit routing configuration enables selection; existing projects retain behavior."""
     from dkify.agents import INTEGRATIONS
     from dkify.agents.models import load_models
@@ -402,7 +421,8 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
         raise RoutingError("output_tokens must be positive")
     policy_inputs = [path.read_bytes()] + [(root / rel).read_bytes() for rel in (".dk/models.yaml", ".dk/distributor.yaml") if (root / rel).is_file()]
     policy_fingerprint = hashlib.sha256(b"\0".join(policy_inputs)).hexdigest()
-    evidence = evaluate(root, command, body, arguments, output_tokens=output_tokens, policy_fingerprint=policy_fingerprint)
+    evidence = evaluate(root, command, body, arguments, output_tokens=output_tokens, policy_fingerprint=policy_fingerprint,
+                        row_marker=row_marker)
     if model:
         if evidence.explicit_alias and evidence.explicit_alias != model:
             raise RoutingError("CLI model and task model pin disagree")

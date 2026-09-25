@@ -479,6 +479,10 @@ def implement_task_escalating(
                 gate_root=gate_root, prior_attempts=prior_text,
                 escalation_attempt=len(history) + 1 if history else 0,
                 on_rejected=on_rejected, **({"run_id": next_id} if next_id else {}),
+                # A retry is routed as if the row's marker named its rung, as dkd's
+                # `_replace_marker` does; otherwise routing reads the ORIGINAL marker as a
+                # pin and refuses the retry's model (#407).
+                **({"retry_marker": current} if history and current else {}),
                 **kwargs)
         except Exception as exc:
             if not history:
