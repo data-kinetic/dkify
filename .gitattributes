@@ -1,2 +1,4 @@
 # DK - append-only pipeline logs: keep both sides' lines on merge
 .dk/specs/*/memory/blockers.md merge=union
+.dk/specs/*/memory/context.md merge=union
+.dk/specs/*/memory/changelog.md merge=union

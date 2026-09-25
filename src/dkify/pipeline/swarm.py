@@ -251,6 +251,9 @@ def run_swarm(
                         budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
                         gate_root=root, reviewer=reviewer,
                         allow_self_review=allow_self_review, no_review=no_review,
+                        # Swarm owns the ticks (#384): `_tick_merged` ticks the row on
+                        # the target after the merge, as dkd's wave bookkeeping does.
+                        tick=False,
                     ), None
                 except Exception as exc:  # noqa: BLE001 — surfaced per task, never swallowed
                     return None, exc
@@ -313,8 +316,14 @@ def run_swarm(
                     outcome.workers.append(WorkerOutcome(task_id, result.run_id, status, branch, detail))
                     continue
 
+                # tasks.md is the target's, never the lane's (#384). Every lane of a wave
+                # branches from one tip, so a lane that ticks its own row — the agent can,
+                # whatever `tick=False` told the engine — carries a copy of tasks.md that
+                # conflicts with the next lane's. The lane's copy is left out of the merge
+                # and swarm ticks the row itself below, in a tasks.md-only commit.
                 ok, conflicted = gitops.merge(
-                    root, branch, f"Swarm: merge {task_id} (wave {index})"
+                    root, branch, f"Swarm: merge {task_id} (wave {index})",
+                    keep_ours=(f".dk/specs/{feature}/tasks.md",),
                 )
                 if ok:
                     _tick_merged(root, feature, task_id)

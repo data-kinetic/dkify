@@ -386,9 +386,18 @@ def ensure_gitignore(project_root: Path) -> list[str]:
 #: same last line, so a plain three-way merge conflicts on every such pair — DK-OS-v3 had a
 #: green task reported as "did not land" over exactly that. Git's built-in `union` driver
 #: keeps both sides' lines, on a merge and on a rebase alike, which is what a log wants.
+#:
+#: `context.md` and `changelog.md` are the other two notes an agent appends to (#384). Every
+#: lane of a swarm wave branches from the same tip and appends its note after the same last
+#: line, so the second lane to merge conflicted on context.md on every parallel wave. The
+#: engine's own writes to them are a marked section rewritten in place on the main branch
+#: (`clarification.project_memory`), never concurrently with a lane, so union never meets
+#: two versions of that section.
 GITATTRIBUTES_ENTRIES: list[str] = [
     "\n# DK - append-only pipeline logs: keep both sides' lines on merge",
     ".dk/specs/*/memory/blockers.md merge=union",
+    ".dk/specs/*/memory/context.md merge=union",
+    ".dk/specs/*/memory/changelog.md merge=union",
 ]
 
 
@@ -404,6 +413,9 @@ def ensure_gitattributes(project_root: Path) -> list[str]:
     existing = path.read_text() if path.exists() else ""
     patterns = {line.split()[0] for line in existing.splitlines()
                 if line.strip() and not line.lstrip().startswith("#")}
+    # A header already written by an earlier run heads the rules it added then; a rule
+    # added later under it must not repeat it (an upgrade from the blockers-only file).
+    comments = {line.strip() for line in existing.splitlines() if line.lstrip().startswith("#")}
 
     out: list[str] = []
     pending: list[str] = []
@@ -411,7 +423,8 @@ def ensure_gitattributes(project_root: Path) -> list[str]:
     for entry in GITATTRIBUTES_ENTRIES:
         stripped = entry.strip()
         if not stripped or stripped.startswith("#"):
-            pending.append(entry)
+            if stripped not in comments:
+                pending.append(entry)
             continue
         if stripped.split()[0] in patterns:
             continue
