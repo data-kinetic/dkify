@@ -544,6 +544,18 @@ def test_a_diff_with_nothing_reviewable_writes_a_skipped_row(gate_repo: Path) ->
     assert row["diff_chars"] > 0
 
 
+def test_a_skip_row_that_cannot_be_written_is_still_a_skip_under_block(
+    gate_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Bugbot on #397: an unwritable gate.jsonl must not turn a skip into an outage, which
+    # `on_error: block` answers with exit 1 and a rolled-back task.
+    monkeypatch.setenv("DK_JEV_ON_ERROR", "block")
+    (gate_repo / ".dk" / "telemetry").mkdir(parents=True, exist_ok=True)
+    (gate_repo / ".dk" / "telemetry" / "jev").write_text("a file where the log dir goes")
+    assert dk_jev.main(["gate"]) == 0
+    assert "could not record the skip" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(("on_error", "code"), [("open", 0), ("block", 1)])
 def test_a_missing_key_writes_a_skipped_row_and_keeps_its_exit_code(
     gate_repo: Path, monkeypatch: pytest.MonkeyPatch, on_error: str, code: int

@@ -652,9 +652,16 @@ def _now() -> str:
 def _skip(log_path: Path, reason: str, *, context: dict[str, Any], task_id: str,
           mode: str, **extra: Any) -> None:
     """A `skipped` row for a gate that returned before asking Jev, so gate.jsonl holds one
-    row per gate run and a silent skip cannot pass for a gate that was never wired."""
-    _append(log_path, {"ts": _now(), **context, "task_id": task_id, "mode": mode,
-                       "decision": SKIPPED, "reason": reason, **extra})
+    row per gate run and a silent skip cannot pass for a gate that was never wired.
+
+    Best effort: a row that cannot be written must not turn a skip into an outage (which
+    `on_error: block` would answer by rolling the task back), so the failure is reported
+    on stderr and the skip stands."""
+    try:
+        _append(log_path, {"ts": _now(), **context, "task_id": task_id, "mode": mode,
+                           "decision": SKIPPED, "reason": reason, **extra})
+    except OSError as exc:
+        print(f"jev: could not record the skip in {log_path}: {exc}", file=sys.stderr)
 
 
 # --- CLI ---------------------------------------------------------------------------------------
