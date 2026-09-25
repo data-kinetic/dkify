@@ -15,6 +15,7 @@ from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
 from dkify.pipeline.gates import timed_out as gates_timed_out
 from dkify.pipeline.implement import (
+    has_task_list,
     DEPENDENCY_UNMET,
     HELD_OUTCOMES,
     LANDED_OUTCOMES,
@@ -301,7 +302,11 @@ def cmd_implement(
 
     remaining = pending_tasks(root, name)
     if not remaining:
-        console.print(f"[dim]No pending tasks in {name}.[/dim]")
+        if has_task_list(root, name):
+            console.print(f"[dim]No pending tasks in {name}.[/dim]")
+        else:
+            console.print(f"[yellow]{name} has no tasks.md[/yellow] — nothing was "
+                          f"broken down yet. Run [bold]/dk-tasks[/bold].")
         return
 
     skipped: list[str] = []
@@ -385,6 +390,12 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
     root = _root()
     name = _feature(root, feature)
     # The same split `implement run` applies (#256), so the two cannot disagree.
+    if not has_task_list(root, name):
+        console.print(f"\n  [bold]{name}[/bold] — [yellow]no tasks.md[/yellow] "
+                      f"(run [bold]/dk-tasks[/bold])\n")
+        console.print("  There is no task list for this feature — which is not the same "
+                      "as an empty one.\n")
+        return
     pending, landed = runnable_pending(root, name)
     console.print(f"\n  [bold]{name}[/bold] — {len(pending)} pending task(s)\n")
     held = {tid: outcome for tid, outcome in landed.items() if outcome in HELD_OUTCOMES}
@@ -922,8 +933,12 @@ def cmd_next(
                       + ", ".join(f"{tid} {outcome}" for tid, outcome in held.items()))
         console.print("  Re-attempt one: [bold]dkify implement run --task <id> --rerun[/bold]")
     if task is None:
-        console.print(f"[dim]No pending tasks in {name}"
-                      f"{' for the current stage' if stage else ''}.[/dim]")
+        if has_task_list(root, name):
+            console.print(f"[dim]No pending tasks in {name}"
+                          f"{' for the current stage' if stage else ''}.[/dim]")
+        else:
+            console.print(f"[yellow]{name} has no tasks.md[/yellow] — nothing was "
+                          f"broken down yet. Run [bold]/dk-tasks[/bold].")
         return
     try:
         opened = begin_task(root, feature=name, task_id=task, agent=agent)
