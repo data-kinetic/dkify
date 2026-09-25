@@ -1284,7 +1284,8 @@ def init_command(
     for pack_name in selected_packs:
         files_created.extend(scaffold_pack(project_root, pack_name, agents, templates_dir))
 
-    # Step 5d2: the context files — CLAUDE.md / AGENTS.md / GEMINI.md / QWEN.md / .goosehints.
+    # Step 5d2: the context files — AGENTS.md / GEMINI.md / QWEN.md / .goosehints (#299: no
+    # CLAUDE.md; Claude Code reads AGENTS.md).
     #
     # AFTER the packs, deliberately. The generated block lists each installed pack's commands,
     # read from the `pack.yaml` the pack was installed with; written before step 5d there is no
@@ -1325,6 +1326,14 @@ def init_command(
         config=config,
     ):
         files_created.append(CANONICAL_CONTEXT_REL)
+
+    # #299: a CLAUDE.md already in the repo holds the project's own notes (dkify renders
+    # none), and while it exists Claude Code reads it INSTEAD of AGENTS.md — so its dkify
+    # block is the one-line `@AGENTS.md` import. A `--force` re-init retires one that holds
+    # nothing but an old dkify block.
+    from dkify.scaffold.context import reconcile_claude_md
+
+    reconcile_claude_md(project_root, agents)
 
     # Step 5e: Ensure the committed `.env.example` template exists (each pack's required vars were
     # appended above; this guarantees the header + a template even when no packs were selected).

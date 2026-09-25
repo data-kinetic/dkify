@@ -324,6 +324,23 @@ sidecars written by 2.5.1 (schema v1) are ignored.
 
 ## 5. Behaviour changes you will notice
 
+**No `CLAUDE.md`; `AGENTS.md` is the one context file (#299).** Claude Code reads
+`AGENTS.md` itself when a project has no `CLAUDE.md` (since v2.1.277), so dkify now renders
+Claude's context into `AGENTS.md`, which describes every configured agent — including
+Claude's plan-before-edit hook and goose's `/dk-status`, even on a cursor, codex or
+opencode project. `GEMINI.md`, `QWEN.md` and `.goosehints` still get a copy. `dkify
+upgrade` handles an existing `CLAUDE.md` without touching anything outside its
+`dk:generated` markers:
+
+| your `CLAUDE.md` | what `upgrade` does |
+|---|---|
+| only dkify's block | removes it (`--check` lists it as `would remove`) |
+| your notes plus dkify's block | keeps your notes; the block becomes a one-line `@AGENTS.md` import, since Claude reads `CLAUDE.md` instead of `AGENTS.md` while one exists |
+| deleted | never recreated; its manifest row is dropped |
+
+`dkify doctor` reports a leftover one as `DK028`. On a Claude Code older than 2.1.277, keep
+the full copy with `dkify config set claude.context_file CLAUDE.md`.
+
 **Hung agents.** A headless agent is stopped when it passes the wall clock
 (`execution.timeout_s`, 1800s) or goes idle (`execution.idle_timeout_s`). Its whole process
 group is stopped: SIGTERM, then a 5-second grace period, then SIGKILL. The run is recorded
@@ -536,7 +553,6 @@ These are the open issues in the GitHub milestone
 | #248 | Goose on macOS: the config path is fixed (#251), but the error still suggests `config set goose.provider`, which `config set` refuses. |
 | #245 | There's no project default for staying on the current branch (`feature_branch: new \| current`), so `dkify auto` can't do it without a flag. `--no-branch` shipped (#339). |
 | #243 | `dkify auto` can't run with a human answering clarify questions. |
-| #299 | `CLAUDE.md` is still generated in full; `AGENTS.md` isn't yet the one complete context file. |
 | #290 | Command-kind tags ignore scope, so plan-activated tags can block edits before their targets exist. |
 | #225 | The tag check walks build output and tool caches. |
 | #224 | `command` tags can't run in a stack-neutral CI job (exit 127). |

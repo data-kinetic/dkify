@@ -488,50 +488,70 @@ def build_core_plan(
                 )
             )
 
-        # The context file — `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md`, `.goosehints`.
+        # The context file — `GEMINI.md`, `QWEN.md`, `.goosehints` (and `CLAUDE.md` only when
+        # `claude.context_file` asks for it). `AGENTS.md` is planned once, below, for everyone.
         #
         # MERGE, not generated, and that is the whole point. The file is co-owned: dkify owns
         # what is between the markers, the project owns everything else, and a project's notes
-        # in its own CLAUDE.md are exactly the kind of content an "upgrade" must never eat.
+        # in its own context file are exactly the kind of content an "upgrade" must never eat.
         # Before this it was written once at `init` and never again, so every project's context
         # file described whatever dk looked like on the day it was created.
-        plan.append(
-            Artifact(
-                rel=str(
-                    integration.context_file_path(project_root).relative_to(project_root)
-                ),
-                kind="merge",
-                render=lambda: b"",
-                merge=_context_merge(project_root, integration, config, agents=agents),
-                source="dkify.scaffold.context:render_generated_block",
-                agent=agent_name,
+        context_rel = str(integration.context_file_path(project_root).relative_to(project_root))
+        if context_rel != "AGENTS.md":
+            plan.append(
+                Artifact(
+                    rel=context_rel,
+                    kind="merge",
+                    render=lambda: b"",
+                    merge=_context_merge(project_root, integration, config, agents=agents),
+                    source="dkify.scaffold.context:render_generated_block",
+                    agent=agent_name,
+                )
             )
-        )
+
+        # #299: no CLAUDE.md is rendered. One that holds the project's own notes shadows
+        # AGENTS.md for Claude Code, so its dkify block becomes a one-line `@AGENTS.md`
+        # import — planned, so the manifest records it. A CLAUDE.md with nothing but a dkify
+        # block is retired by `upgrade` (`context.reconcile_claude_md`); an absent one is
+        # never recreated.
+        if agent_name == "claude":
+            from dkify.scaffold.context import (
+                CLAUDE_MD_REL,
+                bridge_claude_md,
+                claude_md_status,
+            )
+
+            if claude_md_status(project_root, agents) in ("bridge", "bridged"):
+                plan.append(
+                    Artifact(
+                        rel=CLAUDE_MD_REL,
+                        kind="merge",
+                        render=lambda: b"",
+                        merge=bridge_claude_md,
+                        source="dkify.scaffold.context:CLAUDE_BRIDGE_BLOCK",
+                        agent="claude",
+                    )
+                )
 
         if agent_name == "claude":
             plan.extend(_claude_artifacts(project_root))
 
-    # `AGENTS.md`, ALWAYS — even when no configured agent claims it.
+    # `AGENTS.md`, ALWAYS, and once — the one complete context file (#299).
     #
-    # codex, opencode and cursor already target it, so on those projects it is in the plan
-    # above and this adds nothing. On a claude-only project it was absent entirely, which
-    # meant the one agent-neutral, conventional name for "read this to understand the
-    # project" did not exist — so anything arriving later (a new CLI, a reviewer, a
-    # colleague's editor) found five agent-specific files and no canonical one.
-    #
-    # `owners` is left to default to every configured agent rather than to whoever writes
-    # this path, because nobody in particular owns it: the union view is the right one for
-    # a file addressed to whoever turns up.
-    if not any(a.rel == "AGENTS.md" for a in plan):
-        plan.append(
-            Artifact(
-                rel="AGENTS.md",
-                kind="merge",
-                render=lambda: b"",
-                merge=_agents_md_merge(project_root, config, agents=agents),
-                source="dkify.scaffold.context:render_generated_block",
-            )
+    # claude, codex, opencode and cursor all read it, so it is planned here rather than in
+    # the per-agent loop above: several agents claiming one path used to mean several
+    # artifacts for it, each narrowed to its own agent. `owners` defaults to every
+    # configured agent, because nobody in particular owns it: the union view is the right
+    # one for a file addressed to whoever turns up.
+    plan.append(
+        Artifact(
+            rel="AGENTS.md",
+            kind="merge",
+            render=lambda: b"",
+            merge=_agents_md_merge(project_root, config, agents=agents),
+            source="dkify.scaffold.context:render_generated_block",
         )
+    )
 
     return plan
 

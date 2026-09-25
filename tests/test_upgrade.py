@@ -43,17 +43,25 @@ def test_upgrade_preserves_user_content(tmp_path, monkeypatch):
 
 
 def test_upgrade_preserves_user_claude_md(tmp_path, monkeypatch):
-    """CLAUDE.md with user additions stays untouched."""
+    """A CLAUDE.md of the user's own keeps every byte; only a dkify block is added (#299) —
+    the one-line `@AGENTS.md` import, because Claude Code reads CLAUDE.md INSTEAD of
+    AGENTS.md while one exists."""
+    from dkify.scaffold.context import CLAUDE_BRIDGE_BLOCK
+
     monkeypatch.chdir(tmp_path)
     _init_project(tmp_path)
+    assert not (tmp_path / "CLAUDE.md").exists(), "init renders no CLAUDE.md"
 
     claude_md = tmp_path / "CLAUDE.md"
-    original = claude_md.read_text()
-    custom = original + "\n## My custom section\nSome important notes.\n"
+    custom = "# notes\n\n## My custom section\nSome important notes.\n"
     claude_md.write_text(custom)
 
     runner.invoke(app, ["upgrade"])
-    assert claude_md.read_text() == custom
+    body = claude_md.read_text()
+    assert body.startswith(custom)
+    assert body == custom + "\n" + CLAUDE_BRIDGE_BLOCK
+    runner.invoke(app, ["upgrade"])
+    assert claude_md.read_text() == body, "idempotent"
 
 
 def test_upgrade_adds_missing_command(tmp_path, monkeypatch):

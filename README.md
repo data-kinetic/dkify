@@ -211,7 +211,7 @@ certified for *headless* execution — all seven get artifacts regardless.
 
 | agent       | commands land at                   | context file    | tier             |
 | ----------- | ---------------------------------- | --------------- | ---------------- |
-| Claude Code | `.claude/skills/<name>/SKILL.md` | `CLAUDE.md`   | A — certified   |
+| Claude Code | `.claude/skills/<name>/SKILL.md` | `AGENTS.md`   | A — certified   |
 | Codex       | `.codex/skills/<name>/SKILL.md`  | `AGENTS.md`   | A — certified   |
 | goose       | `.goose/recipes/<name>.yaml`     | `.goosehints` | A — certified   |
 | Cursor      | `.cursor/commands/<name>.md`     | `AGENTS.md`   | B — best effort |
@@ -272,8 +272,10 @@ dkify pack add gtm                  # a domain pack, on any profile
 `.dk/manifest.json` records the hash of **what dkify wrote**, not what the template holds.
 So `dkify upgrade` can tell a file you edited from one that simply drifted, and leaves
 yours alone. A file you changed *and* a template that moved is reported as a conflict and
-nothing is written. Generated blocks inside files you own — `CLAUDE.md`, `AGENTS.md` — are
+nothing is written. Generated blocks inside files you own — `AGENTS.md`, `.goosehints` — are
 marker-spliced, and a half-present marker pair raises rather than truncating your prose.
+dkify renders no `CLAUDE.md`: Claude Code reads `AGENTS.md` when there is none, and a
+`CLAUDE.md` of your own gets a one-line `@AGENTS.md` import between the markers.
 
 **Restore is `dkify context refresh`, never `git checkout AGENTS.md CLAUDE.md`.**
 The restore path for a stale or damaged context file is to re-splice the generated block:

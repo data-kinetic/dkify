@@ -428,7 +428,7 @@ def test_it_flags_an_orphan_context_marker(tmp_path, monkeypatch):
     """
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
-    ctx = proj / "CLAUDE.md"
+    ctx = proj / "AGENTS.md"
     ctx.write_text(ctx.read_text().replace("<!-- dk:generated:end -->", ""))
 
     assert "DK021" in _codes(proj)

@@ -1,7 +1,11 @@
 """The generated context block — the first file every agent reads, kept honest.
 
-`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md`, `.goosehints` are the one file each named CLI
-loads before it does anything else. They were produced by a single hardcoded body on
+`AGENTS.md` is the one complete context file (#299): claude, cursor, codex and opencode all
+read it, and it describes every configured agent. `GEMINI.md`, `QWEN.md` and `.goosehints`
+carry a copy for the CLIs that read only their own filename. `CLAUDE.md` is not rendered —
+see `reconcile_claude_md` for what happens to one a project already has.
+
+These are the one file each named CLI loads before it does anything else. They were produced by a single hardcoded body on
 `AgentIntegration.render_context`, written once at `init` and never touched again. Two
 consequences, both found by reading a real deployment's files rather than the generator:
 
@@ -399,6 +403,33 @@ def _attribution_lines(project_root) -> list[str]:
         ]
     return lines
 
+def _copies_sentence(agents: Sequence[str], project_root: Path | None) -> str:
+    """Name the per-agent copies this project really has, and why each exists."""
+    from dkify.agents import INTEGRATIONS
+
+    copies: list[tuple[str, str]] = []
+    for name in agents:
+        cls = INTEGRATIONS.get(name)
+        if cls is None:
+            continue
+        if name == "claude":
+            # Resolved here rather than through the integration, so a block rendered with no
+            # project root never reads whatever `.dk/config.yaml` the cwd happens to hold.
+            rel = CLAUDE_MD_REL if claude_md_wanted(project_root) else CANONICAL_CONTEXT_REL
+        else:
+            rel = cls().context_file_path(Path(".")).name
+        if rel != CANONICAL_CONTEXT_REL and all(rel != r for _, r in copies):
+            copies.append((name, rel))
+    if not copies:
+        return ""
+    files = ", ".join(f"`{rel}`" for _, rel in copies)
+    who = ", ".join(name for name, _ in copies)
+    return (
+        f" {files} {'carries' if len(copies) == 1 else 'carry'} a copy of this block, "
+        f"because {who} {'reads' if len(copies) == 1 else 'read'} only {'its' if len(copies) == 1 else 'their'} own file."
+    )
+
+
 def render_generated_block(
     project_name: str,
     agents: Iterable[str],
@@ -463,12 +494,10 @@ def render_generated_block(
     out.append(f"Agents configured for this project: {', '.join(agent_list)}.")
     out.append("")
     out.append(
-        "This block is generated into `AGENTS.md` and into each agent's own context file "
-        "(`CLAUDE.md`, `GEMINI.md`, `QWEN.md`, `.goosehints`). `AGENTS.md` is the canonical "
-        "copy — an agent with no file of its own should read that one. The per-agent copies "
-        "are not pointers because each of those files is what its CLI loads AUTOMATICALLY, "
-        "and trading a certainty for a hope is not worth the duplicated bytes. "
-        "`dkify context refresh` rewrites all of them from one function, so they cannot drift."
+        "`AGENTS.md` is the one complete context file: it describes every agent configured "
+        "here, and each of them reads it."
+        + _copies_sentence(agent_list, project_root)
+        + " `dkify context refresh` rewrites every copy from one function, so they cannot drift."
     )
     out.append("")
 
@@ -539,7 +568,7 @@ def render_generated_block(
             "- `.dk/plans/`, `.dk/bugs/` — ad-hoc plans and bug investigations",
             "- `.dk/scripts/bash/` — helper scripts the commands call",
             "- `.dk/commands/<name>.md` — canonical command body; the per-agent surface"
-            " (CLAUDE.md skills, goose recipes, …) is rendered FROM it. Edit the canonical"
+            " (`.claude/skills/`, goose recipes, …) is rendered FROM it. Edit the canonical"
             " copy, then run `dkify upgrade` — never `--adopt` unless you mean to bless the"
             " rendered bytes as canonical",
             "- `.dk/packs/<slug>/` — an installed domain pack (config, runtime, processes);"
@@ -671,6 +700,12 @@ def context_owners(project_root: Path, integration, agents: Iterable[str]) -> li
     from dkify.agents import INTEGRATIONS
 
     target = integration.context_file_path(project_root)
+    if target == Path(project_root) / CANONICAL_CONTEXT_REL:
+        # Nobody in particular owns AGENTS.md: it is the one complete file, so it carries
+        # every configured agent's lines, whoever writes it (#299).
+        # Unfiltered, exactly as `render_generated_block` defaults `owners`, so the canonical
+        # route and this one render byte-identical blocks.
+        return list(agents)
     owners = []
     for name in agents:
         cls = INTEGRATIONS.get(name)
@@ -773,27 +808,18 @@ def refresh_canonical_context(
 ) -> bool:
     """Regenerate the block in `AGENTS.md`. True if bytes changed.
 
-    WHY THIS IS NOT `refresh_context` WITH AN ADAPTER. `refresh_context` narrows `owners`
-    to the agents that write the file it is given, which is right for `CLAUDE.md` — a
-    claude user reading it wants claude's discipline notes, not goose's. Nobody in
-    particular owns `AGENTS.md`: it is addressed to whoever turns up, so the union view is
-    the correct one and there is no adapter to derive it from.
+    WHY THIS IS NOT `refresh_context` WITH AN ADAPTER. Nobody in particular owns
+    `AGENTS.md`: it is addressed to whoever turns up, so the union view is the correct one
+    and there is no adapter to derive it from.
 
-    A no-op when a configured agent already writes this path (codex, opencode, cursor),
-    because `refresh_context` will have rendered the same block through the owner-narrowed
-    route — and a second write with a different `owners` would flip the file back and
-    forth on alternate runs.
+    It used to be a no-op when a configured agent wrote this path (cursor, codex, opencode),
+    leaving the file owner-narrowed: on a cursor project it named only cursor, and Claude's
+    PreToolUse hook and goose's `/dk-status` never appeared in it (#299). `context_owners`
+    now returns every agent for this path, so both routes render the same block and a
+    second write is a no-op rather than a flip.
     """
-    from dkify.agents import INTEGRATIONS
-
     agent_list = list(agents)
     path = Path(project_root) / CANONICAL_CONTEXT_REL
-    for name in agent_list:
-        cls = INTEGRATIONS.get(name)
-        if cls is not None and cls().context_file_path(Path(project_root)) == path:
-            return False
-
-    import yaml
 
     cfg = config
     if cfg is None:
@@ -816,3 +842,107 @@ def refresh_canonical_context(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(updated)
     return True
+
+
+# ---------- CLAUDE.md (#299) ----------
+
+CLAUDE_MD_REL = "CLAUDE.md"
+
+#: What dkify puts between the markers of a CLAUDE.md that holds the project's own notes.
+#: Claude Code reads AGENTS.md by itself only when there is NO CLAUDE.md; a CLAUDE.md of the
+#: project's own shadows it, so the bridge imports it — one line, not a second copy.
+CLAUDE_BRIDGE_BLOCK = (
+    f"{BEGIN_MARKER}\n"
+    "@AGENTS.md\n"
+    "\n"
+    "dkify's project context is `AGENTS.md`, imported above. Claude Code reads AGENTS.md on its\n"
+    "own only when a project has no CLAUDE.md, and this one holds notes of yours.\n"
+    f"{END_MARKER}\n"
+)
+
+
+def claude_md_wanted(project_root: Path | None) -> bool:
+    """True when `.dk/config.yaml` sets `claude.context_file: CLAUDE.md` (Claude Code older
+    than 2.1.277, which does not read AGENTS.md)."""
+    if project_root is None:
+        return False
+    from dkify.config import read_config
+
+    try:
+        cfg = read_config(Path(project_root)) or {}
+    except Exception:  # noqa: BLE001 — an unreadable config is DK006's to report
+        return False
+    block = cfg.get("claude")
+    return isinstance(block, dict) and block.get("context_file") == CLAUDE_MD_REL
+
+
+def outside_generated_block(text: str) -> str:
+    """`text` with its `dk:generated` block (markers included) removed; `text` unchanged
+    when it does not carry a complete pair."""
+    begin = _BEGIN_RE.search(text)
+    end = _END_RE.search(text, begin.end() if begin else 0)
+    if not (begin and end):
+        return text
+    return text[: begin.start()] + text[end.end():]
+
+
+def claude_md_status(project_root: Path, agents: Iterable[str]) -> str | None:
+    """What dkify should do about `CLAUDE.md`, without doing it.
+
+      None       nothing: claude is not configured, the project asked for CLAUDE.md, or
+                 there is no CLAUDE.md
+      "remove"   it holds only a dkify block — a duplicate of AGENTS.md that Claude would
+                 read INSTEAD of AGENTS.md
+      "bridge"   it holds the project's own notes; its dkify block should be the import
+      "bridged"  it holds the project's notes and the import already
+      "broken"   half a marker pair; nothing can be written safely (DK021's case)
+    """
+    if "claude" not in list(agents) or claude_md_wanted(project_root):
+        return None
+    path = Path(project_root) / CLAUDE_MD_REL
+    if not path.is_file():
+        return None
+    text = path.read_text()
+    try:
+        bridged = splice(text, CLAUDE_BRIDGE_BLOCK)
+    except ContextBlockError:
+        return "broken"
+    if not outside_generated_block(text).strip():
+        return "remove"
+    return "bridged" if bridged == text else "bridge"
+
+
+def bridge_claude_md(current: bytes | None) -> bytes:
+    """The merge for a CLAUDE.md with the project's notes: its block becomes the import."""
+    existing = current.decode() if current is not None else ""
+    try:
+        return splice(existing, CLAUDE_BRIDGE_BLOCK).encode()
+    except ContextBlockError:
+        return current if current is not None else b""
+
+
+def reconcile_claude_md(
+    project_root: Path,
+    agents: Iterable[str],
+    *,
+    dry: bool = False,
+    bridge: bool = True,
+) -> str | None:
+    """Retire a dkify-only CLAUDE.md, or bridge one that holds the project's notes.
+
+    Returns "removed", "bridged" or None. Never deletes a byte outside the markers: a file is
+    removed only when there is nothing outside its dkify block, and bridging replaces only
+    what is between the markers. `bridge=False` leaves bridging to the caller (`upgrade`
+    does it through the plan, so the manifest records it).
+    """
+    status = claude_md_status(project_root, agents)
+    path = Path(project_root) / CLAUDE_MD_REL
+    if status == "remove":
+        if not dry:
+            path.unlink()
+        return "removed"
+    if status == "bridge" and bridge:
+        if not dry:
+            path.write_bytes(bridge_claude_md(path.read_bytes()))
+        return "bridged"
+    return None

@@ -41,7 +41,7 @@ catalogue instead; the header now says so.
 CODE RANGES. DK001–DK005 portability and manifest · DK006 typed config fields that do
 not resolve, generated from the registry · DK007 a configured agent's model alias
 naming a provider whose credential is absent · DK010–DK017 packs and their suites ·
-DK020–DK027 agents, their context files, the session brief, runtimes and MCP ·
+DK020–DK028 agents, their context files, the session brief, runtimes and MCP ·
 DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
 DK045 telemetry state (beside DK027) ·
@@ -1124,6 +1124,41 @@ def collect(project_root: Path) -> list[Finding]:
                     "then: dkify upgrade",
                 )
             )
+
+    # ---- DK028 a CLAUDE.md that shadows AGENTS.md (#299) ---------------------
+    #
+    # dkify renders no CLAUDE.md: AGENTS.md is the one complete context file, and Claude
+    # Code reads it by itself — but only when the project has NO CLAUDE.md. A leftover one
+    # is what Claude reads instead: a full copy of an old block goes stale, and notes with no
+    # `@AGENTS.md` import hide the whole catalog. `upgrade` fixes both without touching a
+    # byte outside the markers; this is where a project that has not upgraded hears why.
+    from dkify.scaffold.context import claude_md_status
+
+    claude_md = claude_md_status(project_root, agents)
+    if claude_md == "remove":
+        findings.append(
+            Finding(
+                "warn",
+                "DK028",
+                "CLAUDE.md is a leftover duplicate of AGENTS.md",
+                "It holds only dkify's generated block. While it exists Claude Code reads it "
+                "instead of AGENTS.md, and nothing refreshes it any more, so Claude sees a "
+                "stale copy of the project's context.",
+                "dkify upgrade   # removes it; nothing outside the markers exists to lose",
+            )
+        )
+    elif claude_md == "bridge":
+        findings.append(
+            Finding(
+                "warn",
+                "DK028",
+                "CLAUDE.md shadows AGENTS.md",
+                "It holds your own notes, so Claude Code reads it instead of AGENTS.md, and it "
+                "does not import AGENTS.md — Claude never sees the command catalog, the tags "
+                "or the attribution rule.",
+                "dkify upgrade   # makes its dkify block a one-line `@AGENTS.md` import",
+            )
+        )
 
     # ---- DK023 who actually receives the session brief ---------------------
     #

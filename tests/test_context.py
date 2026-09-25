@@ -217,7 +217,7 @@ def test_orphan_closing_marker_raises():
 def test_refresh_context_writes_nothing_when_the_markers_are_broken(tmp_path):
     """Refusing is only a safety property if the bytes on disk are actually untouched."""
     integration = INTEGRATIONS["claude"]()
-    path = tmp_path / "CLAUDE.md"
+    path = tmp_path / "AGENTS.md"   # claude's context file since #299
     original = f"notes\n\n{BEGIN_MARKER}\nhalf a block\n"
     path.write_text(original)
 
@@ -234,16 +234,17 @@ def test_refresh_context_is_idempotent(tmp_path):
 
     assert refresh_context(tmp_path, integration, **kwargs) is True
     assert refresh_context(tmp_path, integration, **kwargs) is False
-    assert (tmp_path / "CLAUDE.md").read_text().count(BEGIN_MARKER) == 1
+    assert (tmp_path / "AGENTS.md").read_text().count(BEGIN_MARKER) == 1
+    assert not (tmp_path / "CLAUDE.md").exists()
 
 
 def test_refresh_context_appends_to_a_pre_existing_file(tmp_path):
     integration = INTEGRATIONS["claude"]()
-    (tmp_path / "CLAUDE.md").write_text("# legacy\n\nRules this team wrote by hand.\n")
+    (tmp_path / "AGENTS.md").write_text("# legacy\n\nRules this team wrote by hand.\n")
     refresh_context(
         tmp_path, integration, project_name="demo", agents=["claude"], packs=[], config={}
     )
-    body = (tmp_path / "CLAUDE.md").read_text()
+    body = (tmp_path / "AGENTS.md").read_text()
     assert "Rules this team wrote by hand." in body
     # `/dk-plan` rather than `/dk-mesh`: this test is about the block being APPENDED without
     # eating the prose above it, so its witness should be a command present in every profile.
@@ -292,8 +293,9 @@ def test_a_shared_file_still_names_every_configured_agent_in_its_header(tmp_path
     )
     body = (tmp_path / "AGENTS.md").read_text()
     assert "claude, codex, opencode" in body
-    # ...but claude's hook is not claimed for a file claude does not read.
-    assert "plan-before-edit.sh" not in body
+    # #299: claude reads AGENTS.md too, and it is the one complete file — so claude's hook is
+    # named in it whichever agent wrote it.
+    assert "plan-before-edit.sh" in body
 
 
 # ---------- end to end ----------
@@ -317,14 +319,14 @@ def test_init_context_block_lists_the_packs_it_just_installed(tmp_path, monkeypa
     file describing a project with no packs, on a project that has one.
     """
     _init(tmp_path, monkeypatch, "claude", "--distributor", "off", "--packs", "cap")
-    body = (tmp_path / "CLAUDE.md").read_text()
+    body = (tmp_path / "AGENTS.md").read_text()
     assert "`/cap.run`" in body
 
 
 def test_reinit_with_force_keeps_prose_outside_the_block(tmp_path, monkeypatch):
     """`init --force` used to write the whole context file, discarding the project's own notes."""
     _init(tmp_path, monkeypatch, "claude", "--distributor", "off")
-    path = tmp_path / "CLAUDE.md"
+    path = tmp_path / "AGENTS.md"
     path.write_text(path.read_text() + "\n## House rules\n\nNever push to main.\n")
 
     result = runner.invoke(
@@ -344,7 +346,7 @@ def test_upgrade_refreshes_a_stale_block_without_eating_the_prose(tmp_path, monk
     everything outside the markers alone.
     """
     _init(tmp_path, monkeypatch, "claude", "--distributor", "off")
-    path = tmp_path / "CLAUDE.md"
+    path = tmp_path / "AGENTS.md"
     path.write_text(
         "# demo\n\nTeam notes.\n\n"
         f"{BEGIN_MARKER}\nsomething from three releases ago\n{END_MARKER}\n"
@@ -366,7 +368,7 @@ def test_upgrade_survives_a_context_file_with_a_broken_marker_pair(tmp_path, mon
     artifact catches it and returns the file unchanged; `dkify check` is where it gets reported.
     """
     _init(tmp_path, monkeypatch, "claude", "--distributor", "off")
-    path = tmp_path / "CLAUDE.md"
+    path = tmp_path / "AGENTS.md"
     broken = f"notes\n\n{BEGIN_MARKER}\nhalf a block, no end marker\n"
     path.write_text(broken)
 

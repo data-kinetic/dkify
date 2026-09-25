@@ -48,7 +48,7 @@ import typer
 from rich.console import Console
 
 context_app = typer.Typer(
-    help="Regenerate the agent context files (CLAUDE.md, AGENTS.md, GEMINI.md, …).",
+    help="Regenerate the agent context files (AGENTS.md, GEMINI.md, .goosehints, …).",
     no_args_is_help=True,
 )
 console = Console()
@@ -114,21 +114,39 @@ def cmd_refresh(
             continue
         (written if changed else unchanged).append(target.name)
 
-    # The canonical copy, unless a configured agent already writes it.
+    # #299: retire a CLAUDE.md that is only a dkify block, or bridge one with the project's
+    # notes to AGENTS.md. Not per-agent: it follows from claude being configured at all.
+    if not agent or agent == "claude":
+        from dkify.scaffold.context import reconcile_claude_md
+
+        claude_md = reconcile_claude_md(project_root, agents)
+        if claude_md == "removed":
+            console.print("  [yellow]removed[/yellow] CLAUDE.md [dim](only dkify's block; "
+                          "Claude Code reads AGENTS.md)[/dim]")
+        elif claude_md == "bridged":
+            written.append("CLAUDE.md")
+
+    # The canonical copy — every agent's lines, whoever else writes it.
     if not agent:
         from dkify.scaffold.context import (
             CANONICAL_CONTEXT_REL,
             refresh_canonical_context,
         )
 
-        if refresh_canonical_context(
-            project_root,
-            project_name=project_name,
-            agents=agents,
-            packs=packs,
-            config=cfg,
-        ):
-            written.append(CANONICAL_CONTEXT_REL)
+        try:
+            if refresh_canonical_context(
+                project_root,
+                project_name=project_name,
+                agents=agents,
+                packs=packs,
+                config=cfg,
+            ):
+                written.append(CANONICAL_CONTEXT_REL)
+        except ContextBlockError as exc:
+            # Already reported when an agent that writes AGENTS.md hit the same file.
+            msg = f"{CANONICAL_CONTEXT_REL}: {exc}"
+            if msg not in blocked:
+                blocked.append(msg)
 
     # Two agents can share one file — codex and opencode both write AGENTS.md — so report
     # files rather than agents, or the same path is claimed twice.

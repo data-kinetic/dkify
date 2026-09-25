@@ -858,6 +858,23 @@ def run_upgrade(
         mode=Mode.CHECK if dry else Mode.UPGRADE,
     )
 
+    # #299: CLAUDE.md is no longer rendered. One holding nothing but a dkify block is a
+    # duplicate of AGENTS.md that Claude Code would read INSTEAD of it, so it is retired;
+    # one with the project's own notes was bridged through the plan above. A CLAUDE.md the
+    # project deleted is never recreated, and its manifest row goes: absence is the decline.
+    from dkify.scaffold.context import CLAUDE_MD_REL, reconcile_claude_md
+
+    retired: list[str] = []
+    if reconcile_claude_md(project_root, agents, dry=dry, bridge=False) == "removed":
+        retired.append(CLAUDE_MD_REL)
+    if (
+        not dry
+        and CLAUDE_MD_REL in manifest_obj.entries
+        and not (project_root / CLAUDE_MD_REL).exists()
+        and not any(a.rel == CLAUDE_MD_REL for a in core_plan)
+    ):
+        del manifest_obj.entries[CLAUDE_MD_REL]
+
     # 3a. Distributor configs (only if --distributor=on was passed OR distributor
     # was already on in config). Skipped silently otherwise.
     if install_distributor:
@@ -1121,7 +1138,7 @@ def run_upgrade(
             added.append(".dk/manifest.json")
 
     if adopt and not check_only:
-        _adopt_summary(report, added, extras_updated, blocked, verbose=verbose)
+        _adopt_summary(report, added + retired, extras_updated, blocked, verbose=verbose)
         return
 
     updated = report.of(Status.UPDATE)
@@ -1155,6 +1172,11 @@ def run_upgrade(
         for rewrite in migrated:
             console.print(f"      [dim]{rewrite.describe()}[/dim]")
 
+    for rel in retired:
+        verb = "would remove" if check_only else "removed"
+        console.print(f"  [yellow]{verb}[/yellow]: {rel}  [dim](only dkify's block; AGENTS.md "
+                      "is the context file, and Claude Code reads it when there is no "
+                      "CLAUDE.md)[/dim]", highlight=False)
     removed = [o for o in dropped if o.action == "removed"]
     kept = [o for o in dropped if o.action == "kept"]
     if removed:
@@ -1336,13 +1358,14 @@ def run_upgrade(
         # `added` is the summary list: vendored-tree refreshes and `_install_if_missing`
         # land here without going through `report.has_drift` (#285). `extras_updated`
         # is the same for scaffold_extras whose recorded hash moved.
-        if report.has_drift or blocked or config_changed or stale_paths or added or extras_updated:
+        if (report.has_drift or blocked or config_changed or stale_paths or added
+                or extras_updated or retired):
             console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)
         console.print("\n[green]Up to date.[/green]")
         return
 
-    if added or updated:
+    if added or updated or retired:
         console.print("\n[green]Upgrade complete.[/green]")
     else:
         console.print("\n[green]Already up to date.[/green]")

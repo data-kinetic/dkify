@@ -276,7 +276,7 @@ def test_the_agent_context_names_the_migrated_tags(tmp_path, monkeypatch):
     root = _dk_cli_project(tmp_path, monkeypatch)
     assert runner.invoke(app, ["migrate", "--from", "dk-cli"]).exit_code == 0
 
-    body = (root / "CLAUDE.md").read_text()
+    body = (root / "AGENTS.md").read_text()
     assert "`[NOLOG]`" in body
     assert "`[IDMPT]`" in body
     assert "`[LATER]`" not in body

@@ -162,7 +162,7 @@ def test_init_multi_agent_claude_and_goose(tmp_path, monkeypatch):
     # Both layouts exist independently; distinct context files (no clobber).
     assert (tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md").is_file()
     assert (tmp_path / ".goose" / "recipes" / "dk-specify.yaml").is_file()
-    assert (tmp_path / "CLAUDE.md").is_file()
+    assert (tmp_path / "AGENTS.md").is_file()
     assert (tmp_path / ".goosehints").is_file()
 
 
