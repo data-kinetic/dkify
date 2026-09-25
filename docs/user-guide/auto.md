@@ -164,6 +164,14 @@ pipeline order. Each record carries your user name, the reason and the artifact'
 It stops at the first phase whose artifact is missing, and resume continues from there.
 `spec.md` counts for clarify only when it has a `## Clarifications` section and clarify
 has no open boundary. Graph is never adopted, because `graph.json` lives in `.dk/graph/`.
+The output names each adopted phase with the artifact that justified it, so an adopt
+that walked past the feature into plan or tasks says so.
+
+`auto status` tells the two operator verdicts apart in its `reported` column:
+`adopted` for a phase `adopt` recorded, `reconciled` for one `auto reconcile` overrode
+(with the agent's own report alongside, when it made one). The ledger records the
+action and your reason on the attempt, and an adopted attempt that an agent really
+started keeps its facts rather than being described as one where no agent ran.
 
 Goose headless invocations supply a nonempty parameter when a command has no
 arguments. Installed recipes still provide tools and result-file reporting:

@@ -13,7 +13,7 @@ from dkify.ledger import Ledger
 from dkify.agents.runtime import UnsupportedInvocation
 from dkify.agents.models import UnknownAlias
 from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
-from dkify.pipeline.auto import adopt_feature, reconcile_phase
+from dkify.pipeline.auto import adopt_feature, reconcile_phase, verdict_label
 
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
 console = Console()
@@ -254,6 +254,10 @@ def cmd_status(
     for row in rows:
         child = ledger.load(row["run_id"]) or row
         reported = (child.get("result") or {}).get("reported_outcome") or "—"
+        label = verdict_label(child)
+        if label:
+            # An operator's verdict stands on this attempt; say which kind (#350).
+            reported = label if reported in ("—", "adopted") else f"{label} (reported {reported})"
         spend = child.get("cost_actual_usd")
         table.add_row(row.get("command", "?"), _shown(child), str(reported),
                       str(counts.get(str(row.get("command")), 1)), row.get("run_id", ""),
@@ -304,7 +308,13 @@ def cmd_adopt(
     feature: str = typer.Option(..., "--feature", help="An existing feature directory, e.g. .dk/specs/001-name."),
     reason: str = typer.Option(..., "--reason", help="Why. Recorded with your user name, and required."),
 ) -> None:
-    """Adopt the feature an interrupted specify left behind, so resume continues from it."""
+    """Adopt the feature an interrupted specify left behind, so resume continues from it.
+
+    Records the feature on the run, then marks done every following phase whose
+    artifact is already in the feature directory (spec.md, plan.md, tasks.md), in
+    pipeline order, stopping at the first one that is missing or blocked. Graph is
+    never adopted.
+    """
     import getpass
     try:
         result = adopt_feature(_root(), run_id, feature, reason=reason, actor=getpass.getuser())
@@ -315,7 +325,11 @@ def cmd_adopt(
         console.print("[dim]Nothing new to adopt; the run already records these phases.[/dim]")
         return
     if result:
-        console.print(f"[green]adopted[/green] {', '.join(result)}")
+        adopted = ", ".join(f"{c} ({result.artifacts[c]})" if c in result.artifacts else c for c in result)
+        console.print(f"[green]adopted[/green] {adopted}")
+        if len(result) > 1:
+            console.print("  adopt records every phase whose artifact is already present, in pipeline order",
+                          markup=False)
     if result.stopped_at:
         # Never "nothing new" here: adoption stopped short of the end of the pipeline
         # for a reason the operator needs to see, not because everything is recorded

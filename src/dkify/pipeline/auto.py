@@ -103,7 +103,7 @@ def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
     stamp = utc_now().isoformat()
     result = dict(record.get("result") or {})
     result.setdefault("reconciliations", []).append({
-        "actor": actor, "at": stamp, "reason": reason, "outcome": outcome,
+        "actor": actor, "at": stamp, "reason": reason, "outcome": outcome, "action": "reconcile",
     })
     record["result"] = result
     record["outcome"] = outcome
@@ -288,10 +288,13 @@ class AdoptResult(list):
     finding 2 and finding 5) -- `adopted == []` alone cannot distinguish those.
     """
 
-    def __init__(self, adopted, *, stopped_at: str | None = None, reason: str | None = None):
+    def __init__(self, adopted, *, stopped_at: str | None = None, reason: str | None = None,
+                 artifacts: dict[str, str] | None = None):
         super().__init__(adopted)
         self.stopped_at = stopped_at
         self.reason = reason
+        #: command -> the artifact (project-relative) that let it be adopted (#350).
+        self.artifacts = artifacts or {}
 
 
 def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
@@ -330,6 +333,7 @@ def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
     done = _completed(ledger, run_id)
     now = utc_now()
     adopted: list[str] = []
+    artifacts: dict[str, str] = {}
     stopped_at: str | None = None
     stop_reason: str | None = None
     for phase in phases:
@@ -350,9 +354,36 @@ def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
         _record_adoption(project_root, ledger, run_id, phase.command, feature, artifact,
                          reason=reason, actor=actor, now=now)
         adopted.append(phase.command)
+        artifacts[phase.command] = artifact.relative_to(project_root).as_posix()
     if adopted:
+        # The run's feature is now known; say so on the parent, which `auto status` reads
+        # for its header (#350).
+        parent = ledger.load(run_id) or parent
+        if not parent.get("feature"):
+            from dkify.execution.worker import retained_run
+            record = retained_run(parent)
+            record.feature = feature
+            ledger.save(record, export=False)
         ledger.repair_projections(apply=True)
-    return AdoptResult(adopted, stopped_at=stopped_at, reason=stop_reason)
+    return AdoptResult(adopted, stopped_at=stopped_at, reason=stop_reason, artifacts=artifacts)
+
+
+def verdict_label(record: dict) -> str | None:
+    """`adopted` or `reconciled` when an operator's verdict stands on this attempt (#350).
+
+    Entries written before `action` was recorded are reconciliations: adopt always
+    wrote its action, reconcile did not.
+    """
+    marks = (record.get("result") or {}).get("reconciliations") or []
+    if not marks:
+        return None
+    return "adopted" if marks[-1].get("action") == "adopt" else "reconciled"
+
+
+def _completed_detail(ledger: Ledger, run_id: str, command: str) -> str:
+    """Why resume skips a completed phase, in the words `auto status` uses."""
+    label = verdict_label(_latest_attempt(ledger, run_id, command) or {})
+    return f"already completed in this run ({label} by an operator)" if label else "already completed in this run"
 
 
 def _latest_attempt(ledger: Ledger, run_id: str, command: str) -> dict | None:
@@ -468,9 +499,12 @@ def _record_adoption(project_root: Path, ledger: Ledger, run_id: str, command: s
     rel = artifact.relative_to(project_root).as_posix()
     result = dict(record.get("result") or {})
     # Set only what a real attempt did not already report, so `auto status` can tell
-    # an adopted phase from one an agent actually ran (#244 finding 6).
+    # an adopted phase from one an agent actually ran (#244 finding 6). An attempt that
+    # exists DID start an agent; it is never described as one that did not (#350).
     result.setdefault("reported_outcome", "adopted")
-    result.setdefault("summary", "Adopted by an operator; no agent process ran.")
+    result.setdefault("summary", (
+        f"Adopted by an operator over attempt {record['run_id']}, which started but recorded no result: {reason}"
+        if attempts else f"Adopted by an operator; no agent process ran: {reason}"))
     payload = result.get("payload")
     result["payload"] = {**(payload if isinstance(payload, dict) else {}), "feature": feature}
     result["artifacts"] = list(dict.fromkeys([*(result.get("artifacts") or []), rel]))
@@ -773,7 +807,7 @@ def _run_pipeline(
     for phase in pipeline.phases:
         state["current"] = phase
         if phase.command in already:
-            finished(PhaseOutcome(phase, None, "skipped", "already completed in this run"))
+            finished(PhaseOutcome(phase, None, "skipped", _completed_detail(ledger, parent_id, phase.command)))
             continue
         if phase.guard == "feature_absent" and feature:
             # The guard that stops a resume from cutting a second feature branch.

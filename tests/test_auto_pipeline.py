@@ -1419,6 +1419,55 @@ def test_status_reports_an_adopted_existing_attempt_as_adopted_not_a_run(project
     assert "adopted" in out
 
 
+def test_adopt_says_what_it_walked_and_records_the_feature_on_the_run(project):
+    """#350 items 1 and 2: adopting past the named feature is announced, with the
+    artifact behind each phase, and the parent (the status header) gets the feature."""
+    rid = _interrupted_specify(project)
+    feature = project / ".dk/specs/001-partial"
+    (feature / "spec.md").write_text("# Spec\n\n## Clarifications\n\nDecided.\n")
+    (feature / "plan.md").write_text("# Plan\n")
+
+    help_text = " ".join(runner.invoke(app, ["auto", "adopt", "--help"]).output.split())
+    assert "every following phase whose artifact is already in the feature directory" in help_text
+    result = runner.invoke(app, ["auto", "adopt", rid, "--feature", "001-partial", "--reason", "by hand"])
+
+    out = " ".join(result.output.split())
+    assert result.exit_code == 0, result.output
+    assert "dk-plan (.dk/specs/001-partial/plan.md)" in out
+    assert "every phase whose artifact is already present" in out
+    assert Ledger(project).load(rid)["feature"] == "001-partial"
+    header = runner.invoke(app, ["auto", "status", rid]).output.strip().splitlines()[0]
+    assert "001-partial" in header
+
+
+def test_reconcile_and_adopt_are_told_apart_and_a_run_attempt_is_not_called_agentless(project):
+    """#350 item 3 and its follow-ups: status says `reconciled` for a reconciled phase and
+    `adopted` for an adopted one; the ledger records which action; an adopted attempt an
+    agent really started is never described as "no agent process ran"; and resume's
+    skip line agrees with status."""
+    inv = FakeInvoker(outcomes={"dk-plan": "model_error", "dk-tasks": "model_error"})
+    rid, _ = run_pipeline(project, agent="claude", invoke=inv)
+    plan = reconcile_phase(project, rid, "plan", "done", "reviewed the plan", actor="tester")
+    assert Ledger(project).load(plan)["result"]["reconciliations"][-1]["action"] == "reconcile"
+
+    adopt_feature(project, rid, "001-auto", reason="tasks written by the agent", actor="tester")
+    tasks = [r for r in Ledger(project).children(rid) if r["command"] == "dk-tasks"][-1]
+    summary = Ledger(project).load(tasks["run_id"])["result"]["summary"]
+    assert "no agent process ran" not in summary
+    assert "tasks written by the agent" in summary
+
+    status = runner.invoke(app, ["auto", "status", rid])
+    rows = {m.group(1): line for line in status.output.splitlines()
+            if (m := re.match(r"\W*(dk-[a-z]+)\b", line))}
+    assert "reconciled" in rows["dk-plan"] and "adopted" not in rows["dk-plan"]
+    assert "adopted" in rows["dk-tasks"]
+
+    _, outcomes = run_pipeline(project, agent="claude", resume_run_id=rid, invoke=FakeInvoker())
+    skipped = {o.phase.command: o.detail for o in outcomes if o.status == "skipped"}
+    assert "reconciled by an operator" in skipped["dk-plan"]
+    assert "adopted by an operator" in skipped["dk-tasks"]
+
+
 def test_cli_adopt_requires_reason(project):
     rid = _interrupted_specify(project)
     result = runner.invoke(app, ["auto", "adopt", rid, "--feature", ".dk/specs/001-partial"])
