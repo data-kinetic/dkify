@@ -644,6 +644,13 @@ def merge(
     not a resolution of anyone's work — it is `swarm` owning `tasks.md` (#384): the lane's
     tick is replaced by the tick swarm commits itself after the merge. A conflict in any
     other file still fails the merge, and the caller aborts it.
+
+    `keep_ours` paths are relative to `root`, which need not be the top of the repository.
+    It expects a clean working tree, as a plain merge does (`run_swarm` stashes first).
+    The merge commit is made with `--no-verify`: a plain `git merge -m` never ran the
+    pre-commit hook, and the lane commits being merged already passed it. Any failure
+    after the merge has started aborts it here, so the caller never inherits a
+    half-merged tree; it is returned as `(False, [reason])`.
     """
     if not keep_ours:
         proc = _git(root, "merge", branch, "--no-ff", "-m", message, check=False)
@@ -653,22 +660,27 @@ def merge(
         return False, sorted(conflicts)
 
     proc = _git(root, "merge", branch, "--no-ff", "--no-commit", "-m", message, check=False)
-    owned = set(keep_ours)
-    conflicts = _git(root, "diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
-    others = sorted(set(conflicts) - owned)
-    if others or (proc.returncode != 0 and not conflicts):
-        # A real conflict, or a merge that failed before merging anything (a dirty file
-        # it would overwrite): the caller aborts, exactly as without `keep_ours`.
-        return False, others
-    for rel in keep_ours:
-        if _git(root, "cat-file", "-e", f"HEAD:{rel}", check=False).returncode == 0:
-            _git(root, "checkout", "HEAD", "--", rel)
-        else:
-            _git(root, "rm", "-q", "-f", "--ignore-unmatch", "--", rel)
-    if _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode != 0:
-        return True, []  # already up to date: nothing was merged, nothing to commit
-    _git(root, "commit", "-q", "-m", message)
-    return True, []
+    try:
+        owned = set(keep_ours)
+        conflicts = _git(root, "diff", "--name-only", "--relative", "--diff-filter=U",
+                         check=False).stdout.split()
+        others = sorted(set(conflicts) - owned)
+        if others or (proc.returncode != 0 and not conflicts):
+            # A real conflict, or a merge that failed before merging anything (a dirty
+            # file it would overwrite): the caller aborts, exactly as without `keep_ours`.
+            return False, others
+        for rel in keep_ours:
+            if _git(root, "cat-file", "-e", f"HEAD:./{rel}", check=False).returncode == 0:
+                _git(root, "checkout", "HEAD", "--", rel)
+            else:
+                _git(root, "rm", "-q", "-f", "--ignore-unmatch", "--", rel)
+        if _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode != 0:
+            return True, []  # already up to date: nothing was merged, nothing to commit
+        _git(root, "commit", "-q", "--no-verify", "-m", message)
+        return True, []
+    except (GitError, OSError) as exc:
+        merge_abort(root)
+        return False, [f"merge of {branch} failed and was aborted: {exc}"]
 
 
 def merge_abort(root: Path) -> None:

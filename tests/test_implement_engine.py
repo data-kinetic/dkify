@@ -2073,6 +2073,133 @@ def test_a_real_conflict_between_lanes_still_halts_the_swarm(project):
             assert f"- [ ] {w.task_id}" in tasks, "a conflicted lane is not ticked"
 
 
+# ---------- #384 fix round 1: gitops.merge(keep_ours=...) directly ----------
+
+OWNED = ".dk/specs/001-x/tasks.md"
+
+
+def _g(cwd, *args):
+    out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def _merge_repo(tmp_path, subdir: str = ""):
+    """A repo whose project root is `tmp_path/subdir`, with a `lane` branch off main."""
+    top = tmp_path / "repo"
+    root = top / subdir if subdir else top
+    (root / ".dk/specs/001-x").mkdir(parents=True)
+    _g(tmp_path, "init", "-q", "-b", "main", str(top))
+    _g(top, "config", "user.name", "T")
+    _g(top, "config", "user.email", "t@example.com")
+    (root / OWNED).write_text("- [ ] T001 a\n- [ ] T002 b\n")
+    (root / "src").mkdir()
+    (root / "src/shared.txt").write_text("base\n")
+    _g(top, "add", "-A")
+    _g(top, "commit", "-qm", "base")
+    _g(top, "branch", "lane")
+    return top, root
+
+
+def _state(top):
+    return (_g(top, "rev-parse", "HEAD").strip(),
+            (top / ".git" / "MERGE_HEAD").exists(),
+            _g(top, "status", "--porcelain", "--untracked-files=no").strip())
+
+
+def _lane_and_main(top, root, lane_edit, main_edit):
+    _g(top, "checkout", "-q", "lane")
+    lane_edit(root)
+    _g(top, "add", "-A")
+    _g(top, "commit", "-qm", "lane")
+    _g(top, "checkout", "-q", "main")
+    main_edit(root)
+    _g(top, "add", "-A")
+    _g(top, "commit", "-qm", "main")
+
+
+def _tick(root, tid):
+    path = root / OWNED
+    path.write_text(path.read_text().replace(f"- [ ] {tid}", f"- [x] {tid}"))
+
+
+def test_keep_ours_merges_when_a_pre_commit_hook_would_refuse(tmp_path):
+    """The old `git merge -m` never ran pre-commit; the keep_ours merge commit must not
+    start to, or a project hook would halt every wave with a half-merged tree."""
+    top, root = _merge_repo(tmp_path)
+    _lane_and_main(top, root,
+                   lambda r: (_tick(r, "T001"), (r / "src/one.txt").write_text("x\n")),
+                   lambda r: _tick(r, "T002"))
+    hook = top / ".git/hooks/pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    ok, detail = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    assert ok, detail
+    head, merging, dirty = _state(top)
+    assert not merging and not dirty
+    assert (root / "src/one.txt").exists()
+    assert "- [ ] T001" in (root / OWNED).read_text(), "the lane's tick is not merged"
+
+
+def test_a_failure_after_no_commit_aborts_the_merge(tmp_path, monkeypatch):
+    top, root = _merge_repo(tmp_path)
+    _lane_and_main(top, root,
+                   lambda r: (r / "src/one.txt").write_text("x\n"),
+                   lambda r: _tick(r, "T002"))
+    before = _state(top)
+    real = gitops._git
+
+    def failing(r, *args, **kw):
+        if args[:1] == ("commit",):
+            raise gitops.GitError("forced commit failure")
+        return real(r, *args, **kw)
+
+    monkeypatch.setattr(gitops, "_git", failing)
+    ok, detail = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    monkeypatch.setattr(gitops, "_git", real)
+    assert not ok and "forced commit failure" in detail[0]
+    assert _state(top) == before, "HEAD unchanged, no MERGE_HEAD, clean tree"
+    assert not (root / "src/one.txt").exists()
+
+
+def test_keep_ours_works_when_the_project_is_a_subdirectory_of_the_repo(tmp_path):
+    top, root = _merge_repo(tmp_path, subdir="app")
+    _lane_and_main(top, root,
+                   lambda r: (_tick(r, "T001"), (r / "src/one.txt").write_text("x\n")),
+                   lambda r: _tick(r, "T002"))
+    ok, detail = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    assert ok, detail
+    assert not _state(top)[1] and not _state(top)[2]
+    assert (root / OWNED).read_text() == "- [ ] T001 a\n- [x] T002 b\n"
+    assert (root / "src/one.txt").exists()
+
+
+def test_keep_ours_resolves_a_lane_deleting_the_owned_file(tmp_path):
+    """modify/delete: the lane deletes tasks.md while main ticks it. Main's copy stands."""
+    top, root = _merge_repo(tmp_path)
+    _lane_and_main(top, root,
+                   lambda r: ((r / OWNED).unlink(), (r / "src/one.txt").write_text("x\n")),
+                   lambda r: _tick(r, "T002"))
+    ok, detail = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    assert ok, detail
+    assert (root / OWNED).read_text() == "- [ ] T001 a\n- [x] T002 b\n"
+    assert not _state(top)[1] and not _state(top)[2]
+
+
+def test_a_real_conflict_beside_the_owned_file_is_reported_and_aborts_cleanly(tmp_path):
+    top, root = _merge_repo(tmp_path)
+    _lane_and_main(top, root,
+                   lambda r: (_tick(r, "T001"), (r / "src/shared.txt").write_text("lane\n")),
+                   lambda r: (_tick(r, "T002"), (r / "src/shared.txt").write_text("main\n")))
+    before = _state(top)
+    ok, conflicted = gitops.merge(root, "lane", "merge lane", keep_ours=(OWNED,))
+    assert not ok and conflicted == ["src/shared.txt"]
+    gitops.merge_abort(root)  # what run_swarm does with a failed merge
+    assert _state(top) == before
+    assert (root / "src/shared.txt").read_text() == "main\n"
+    assert (root / OWNED).read_text() == "- [ ] T001 a\n- [x] T002 b\n"
+
+
 # ---------- interactive execution mode ----------
 
 def _open_and_work(project, task_id, writes: dict[str, str]):
