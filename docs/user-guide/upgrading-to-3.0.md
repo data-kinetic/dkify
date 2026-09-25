@@ -1,6 +1,6 @@
 # Upgrading from 2.x to 3.0
 
-> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.4.0.
+> **Unreleased.** 3.0.0 has not been released — no tag or release candidate exists yet. This describes `main`, which already carries these changes; the scope still open is the GitHub milestone "3.0.0". The latest release is 2.6.0.
 
 dkify 3.0 changes the default model roster, the routing rules, where gates are
 configured, and the vendored dkd tree. It also adds a network-backed review gate that is
@@ -38,8 +38,9 @@ The installer needs `uv`. It stamps the build with its commit and warns if `PATH
 resolves `dkify` to some other install. See [install.md](install.md) for the certified
 `DKIFY_MANIFEST` channel.
 
-> Until the version bump lands, a build from `main` still reports `dkify v2.5.1`. The
-> stamped commit in the installed `_build.json` tells you which build you have.
+> A build from `main` now reports `dkify v3.0.0` (#418) even though no `v3.0.0` tag or
+> release exists yet. The stamped commit in the installed `_build.json` tells you which
+> build you have.
 
 ## 2. Upgrade each project
 
