@@ -1,4 +1,5 @@
-"""`dkify init` writes the gates and CI for the stack it finds (#269)."""
+"""`dkify init` writes the gates and CI for the stack it finds (#269), and CI that reaches
+dkify's make targets when the repo's Makefile is its own (#417)."""
 
 from __future__ import annotations
 
@@ -153,3 +154,53 @@ def test_upgrade_keeps_python_gates_in_a_node_repo_and_says_how_to_swap(tmp_path
     assert "gates.preset ts" in " ".join(check.output.split())
     assert runner.invoke(app, ["upgrade"]).exit_code == 0
     assert (tmp_path / ".dk" / "gates.yaml").read_bytes() == before
+
+
+# ---------- #417: a repo whose Makefile is its own ----------
+
+def _guard(ci: dict) -> str:
+    return next(s["run"] for s in ci["jobs"]["test"]["steps"]
+                if s.get("name") == "The suite guard still refuses an unregistered suite")
+
+
+def test_a_foreign_makefile_gets_ci_that_calls_only_dkify_targets(tmp_path, monkeypatch):
+    (tmp_path / "Makefile").write_text("test:\n\t./scripts/test-model.sh\n")
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    _init(tmp_path, monkeypatch)
+
+    assert "include .dk/make/common.mk" not in (tmp_path / "Makefile").read_text()
+    ci = _ci(tmp_path)
+    runs = [s.get("run", "") for job in ci["jobs"].values() for s in job["steps"]]
+    make_calls = [line.strip() for run in runs for line in run.splitlines()
+                  if line.strip().startswith(("make ", "out=$(make "))]
+    assert make_calls, runs
+    assert all('-f "$RUNNER_TEMP/dk.mk"' in call for call in make_calls), make_calls
+
+    # And the wired entry really reaches dkify's guard: run the two steps as CI would.
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path / "runner")}
+    (tmp_path / "runner").mkdir()
+    wire = next(s["run"] for s in ci["jobs"]["test"]["steps"]
+                if s.get("name", "").startswith("Wire dkify's make targets"))
+    subprocess.run(["bash", "-ec", wire], cwd=tmp_path, env=env, check=True)
+    guard = subprocess.run(["bash", "-ec", _guard(ci)], cwd=tmp_path, env=env,
+                           capture_output=True, text=True)
+    assert guard.returncode == 0, guard.stdout + guard.stderr
+    assert "correctly refused" in guard.stdout
+
+
+def test_the_suite_guard_fails_when_there_is_no_lint_suites_target(tmp_path):
+    """The vacuous pass: make exits 2 on "No rule to make target", and the guard used to
+    accept any non-zero exit as the refusal it was looking for."""
+    shipped = yaml.safe_load((REPO / "templates" / "scaffold" / "github-ci.yml").read_text())
+    (tmp_path / "Makefile").write_text("test:\n\ttrue\n")
+    guard = subprocess.run(["bash", "-ec", _guard(shipped)], cwd=tmp_path,
+                           capture_output=True, text=True)
+    assert guard.returncode != 0, guard.stdout
+    assert "did not refuse" in guard.stdout
+
+
+def test_a_dkify_makefile_keeps_plain_make(tmp_path, monkeypatch):
+    _init(tmp_path, monkeypatch)
+    ci = (tmp_path / ".github" / "workflows" / "ci.yml").read_text()
+    assert "run: make test" in ci
+    assert "dk.mk" not in ci

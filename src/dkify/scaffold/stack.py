@@ -263,6 +263,31 @@ def preset_hint(project_root: Path) -> str | None:
 
 # ---------- .github/workflows/ci.yml ----------
 
+#: The dkify Makefile's own three includes, for a repo whose root Makefile is not dkify's.
+_DK_ENTRY_MK = (
+    "SHELL := /bin/bash",
+    ".SHELLFLAGS := -eu -o pipefail -c",
+    "include .dk/make/common.mk",
+    "include $(filter-out .dk/make/common.mk .dk/make/suites.mk,$(wildcard .dk/make/*.mk))",
+    "include .dk/make/suites.mk",
+)
+
+_TEST_LINE = "        run: make test\n"
+_GUARD_LINE = "          out=$(make lint-suites 2>&1)\n"
+_RUNTIME_STEP = "        run: bash .dk/scripts/bash/setup-runtime.sh\n"
+
+
+def foreign_makefile(project_root: Path) -> bool:
+    """A root Makefile dkify did not write and that does not include `.dk/make/`."""
+    from dkify.scaffold.makefiles import MAKEFILE_MARKER
+
+    path = Path(project_root) / "Makefile"
+    try:
+        return path.is_file() and MAKEFILE_MARKER not in path.read_text()
+    except OSError:
+        return True
+
+
 def _project_job(stack: Stack) -> str:
     gates = active_gate_commands(stack)
     if not gates:
@@ -306,6 +331,29 @@ def _project_job(stack: Stack) -> str:
 
 
 def render_ci(template: str, project_root: Path, stack: Stack | None = None) -> str:
-    """The shipped workflow for THIS project: dkify's own job, plus the detected stack's."""
+    """The shipped workflow for THIS project: its stack's checks, and dkify's make targets
+    reached without the repo's own Makefile when that is not dkify's (#417)."""
     stack = stack or detect_stack(project_root)
-    return template.rstrip("\n") + "\n" + _project_job(stack)
+    text = template
+    if foreign_makefile(project_root):
+        # The repo's `make test` is its own target (in one real repo, a test against a live
+        # model server), and `make lint-suites` is no target at all: make exits 2 and a guard
+        # that only checks for non-zero passes. dkify's targets are reached through the same
+        # three includes its own Makefile carries, written to a file outside the tree.
+        assert _TEST_LINE in text and _GUARD_LINE in text and _RUNTIME_STEP in text
+        entry = "\n".join(f"            echo '{line}'" for line in _DK_ENTRY_MK)
+        wire = (
+            _RUNTIME_STEP
+            + "\n"
+            + "      # This repository's own Makefile is not dkify's, so `make test` here would run\n"
+            + "      # ITS target. dkify's targets are reached through an entry file of their own.\n"
+            + "      - name: Wire dkify's make targets (the root Makefile is the project's)\n"
+            + "        run: |\n"
+            + "          {\n"
+            + entry + "\n"
+            + '          } > "$RUNNER_TEMP/dk.mk"\n'
+        )
+        text = text.replace(_RUNTIME_STEP, wire, 1)
+        text = text.replace(_TEST_LINE, '        run: make -f "$RUNNER_TEMP/dk.mk" test\n', 1)
+        text = text.replace(_GUARD_LINE, '          out=$(make -f "$RUNNER_TEMP/dk.mk" lint-suites 2>&1)\n', 1)
+    return text.rstrip("\n") + "\n" + _project_job(stack)

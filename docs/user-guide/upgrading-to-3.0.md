@@ -216,7 +216,12 @@ only when it finds `pyproject.toml` or `setup.cfg`, the Node gates for `package.
 a pnpm/npm/yarn lockfile, the Go gates for `go.mod`, and none for anything else. An
 existing project's file is never re-targeted; `upgrade` prints a `dkify config set
 gates.preset <stack> --force` hint when a Node or Go repo still runs the Python gates. The
-CI workflow `init` writes gains a `project` job running the same Node or Go checks.
+CI workflow `init` writes gains a `project` job running the same Node or Go checks. In a
+repo whose root `Makefile` is its own (dkify leaves it alone), that workflow reaches dkify's
+targets through `make -f "$RUNNER_TEMP/dk.mk"` instead of running the repo's `make test`,
+and its suite guard now fails unless `lint-suites` names the planted suite — a missing
+target no longer passes it (#417). An existing `ci.yml` is never rewritten; compare it
+with a fresh `dkify init` if your repo has its own Makefile.
 
 This file is now the only gate definition. dkd, `dkify implement` and swarm all run it.
 Two keys you can address through `dkify config` are new. `gates.reviewer.enabled` and
