@@ -175,6 +175,14 @@ nothing was run and nothing was retained.
   files touched, or a declared output path missing. Rejected **before** any tick or
   commit; the ledger records it, and nothing is left to undo. Documentation-only rows
   carry the `[docs]` marker in `tasks.md` to be allowed this.
+
+  One exception: a row another task already built. When the agent changes nothing and
+  its result payload carries `already_satisfied` (a string, a list of evidence lines, or
+  an object such as `{"by": "T013", "evidence": ["pytest -k json: 3 passed"]}`), the
+  attempt is judged like `[intent:verify]`: the gates run, and the reviewer gets the claim
+  and its evidence and approves (the row lands, with only its tick) or rejects it. With no
+  reviewer configured nobody can judge the claim, so it is rejected with a message saying
+  so. An empty `done` without that evidence is rejected as before.
 - **`interrupted`** — the batch was stopped between tasks (Ctrl-C). The parent record is
   finalized `interrupted`, and re-running the **same command** resumes: tasks whose latest
   ledger record is `done`, `deferred` or `blocked` are skipped, tick or no tick.

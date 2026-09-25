@@ -454,3 +454,76 @@ def test_interactive_verify_sends_the_review_to_a_real_reviewer(ready, monkeypat
     review = record["result"]["reviewer"]
     assert review["run_id"] != opened.run_id, "the review is its own run, not the task's"
     assert review["verdict"]["approved"] is True
+
+
+# ---------- #310: an evidenced empty done is judged, not hard-rejected ----------
+
+CLAIM = {"by": "T013", "evidence": ["uv run pytest tests/test_stats.py -k json: 3 passed"]}
+
+
+class AlreadySatisfiedAgent(ReviewingAgent):
+    """T016's agent: the row was already built by a sibling, so it changes nothing and says
+    why, with evidence, in `payload.already_satisfied`."""
+
+    def __init__(self, claim=CLAIM, **kwargs):
+        super().__init__(**kwargs)
+        self.writes = {}
+        self.claim = claim
+
+    def __call__(self, agent, command, *, project_root, **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root, **kwargs)
+        if command != "dk.review":
+            completed.run.result = {**(completed.run.result or {}),
+                                    "payload": {"already_satisfied": self.claim}}
+            Ledger(project_root).save(completed.run)
+        return completed
+
+
+def test_an_already_satisfied_row_goes_to_review_and_lands_on_approval(ready):
+    """#310. An empty `done` with evidence that the row already exists was hard-rejected
+    ("no changes outside pipeline files") and halted the walk. It now runs the gates and
+    goes to the reviewer with the evidence; an approval lands the row."""
+    enable(ready)
+    agent = AlreadySatisfiedAgent()
+    _, outcomes = implement_feature(ready, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=agent)
+    assert outcomes[0].status == "done", outcomes[0].detail
+    assert len(agent.reviews) == 1
+    body = agent.reviews[0][1]["body"]
+    assert "ALREADY satisfied" in body and "3 passed" in body and "T013" in body
+    record = Ledger(ready).load(outcomes[0].run_id)
+    assert record["result"]["already_satisfied"]
+    assert "- [x] T001" in (ready / ".dk/specs/001-x/tasks.md").read_text()
+
+
+def test_an_already_satisfied_claim_the_reviewer_rejects_does_not_land(ready):
+    enable(ready)
+    agent = AlreadySatisfiedAgent(verdict={"score": 1, "approved": False,
+                                           "blockers": ["--json is not implemented"],
+                                           "nits": []})
+    _, outcomes = implement_feature(ready, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=agent)
+    assert outcomes[0].status == "reviewer_rejected"
+    assert "- [ ] T001" in (ready / ".dk/specs/001-x/tasks.md").read_text()
+
+
+@pytest.mark.parametrize("claim", [None, "", [], {}, True])
+def test_an_empty_done_without_evidence_is_still_rejected(ready, claim):
+    """#55 defect 2 stands: no evidence (or an empty one) is the false done, and it never
+    reaches the reviewer."""
+    enable(ready)
+    agent = AlreadySatisfiedAgent(claim=claim)
+    _, outcomes = implement_feature(ready, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=agent)
+    assert outcomes[0].status == "rejected"
+    assert "no changes outside pipeline files" in outcomes[0].detail
+    assert agent.reviews == []
+
+
+def test_an_already_satisfied_claim_without_a_reviewer_is_rejected_and_says_why(ready):
+    agent = AlreadySatisfiedAgent()
+    _, outcomes = implement_feature(ready, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=agent)
+    assert outcomes[0].status == "rejected"
+    assert "already satisfied" in outcomes[0].detail
+    assert "no reviewer" in outcomes[0].detail

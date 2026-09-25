@@ -1156,9 +1156,17 @@ def implement_task(
     # run, or a single stray file in the tree makes `real` non-empty and G3 can never fire.
     touched = task_changes()
     real = [rel for rel in touched if not is_pipeline_path(rel)]
-    declared = declared_paths(description or "") if not is_docs else []
-    missing = [p for p in declared if not _declared_satisfied(p, touched)] if intent == "change" else []
     evidence = bool((run.result or {}).get("artifacts")) or bool((run.result or {}).get("payload"))
+    # #310: an empty `done` whose agent shows the row is ALREADY satisfied (a sibling task
+    # built it) is not the #55 false done. It is judged like `[intent:verify]`: gates run,
+    # and the reviewer gets the claim and its evidence and approves or rejects it. The
+    # claim is explicit — `payload.already_satisfied` — never inferred from a payload that
+    # merely exists; without it, an empty done is still rejected outright.
+    claim = already_satisfied_claim(run.result)
+    already_satisfied = intent == "change" and not is_docs and not real and claim is not None
+    declared = declared_paths(description or "") if not is_docs else []
+    missing = ([p for p in declared if not _declared_satisfied(p, touched)]
+               if intent == "change" and not already_satisfied else [])
     unsafe_untracking = gitops.unignored_cached_deletions(root)
     if unsafe_untracking:
         reason = (
@@ -1169,7 +1177,21 @@ def implement_task(
         run.error = reason + "; work retained for `dkify implement recover`"
         ledger.save(run, export=finalize_export)
         return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
-    if (intent == "change" and not is_docs and not real) or missing or (intent == "verify" and not evidence):
+    if already_satisfied and not review_config.enabled:
+        # Nobody independent can judge the claim, and the agent's word alone is exactly
+        # the empty done G3 exists to refuse.
+        run.outcome = "rejected"
+        run.error = (
+            f"rejected: no changes outside pipeline files ({touched}); the agent reported the "
+            "row already satisfied, but no reviewer is configured to confirm it — enable the "
+            "reviewer, or mark the row [intent:verify]; work retained for "
+            "`dkify implement recover`"
+        )
+        run.result = {**(run.result or {}), "already_satisfied": claim}
+        ledger.save(run, export=finalize_export)
+        return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
+    if (intent == "change" and not is_docs and not real and not already_satisfied) or missing \
+            or (intent == "verify" and not evidence):
         reason = (
             "rejected: verify task produced no evidence"
             if intent == "verify" and not evidence
@@ -1233,12 +1255,20 @@ def implement_task(
         )
 
     if review_config.enabled:
+        acceptance = acceptance_text(bookkeeping_root, feature, task_id, description)
+        if already_satisfied:
+            run.result = {**(run.result or {}), "already_satisfied": claim}
+            acceptance += (
+                "\n\nThe implementer changed nothing and reports this row is ALREADY "
+                "satisfied by existing code. Approve only if the evidence below, checked "
+                "against the repository, shows the row's behaviour exists; otherwise reject.\n"
+                + claim
+            )
         reviewed = review_task(root, review_config, feature=feature, task_id=task_id,
                                description=description, pre_sha=pre_sha, files=touched,
                                parent_run_id=run.run_id, invoke=review_invoke,
                                budget_usd=budget_usd, gates=results,
-                               acceptance=acceptance_text(bookkeeping_root, feature,
-                                                          task_id, description))
+                               acceptance=acceptance)
         run.result = {**(run.result or {}), "reviewer": {
             "run_id": reviewed.run_id, "agent": reviewed.agent,
             "outcome": reviewed.status, "verdict": reviewed.verdict,
@@ -1323,6 +1353,28 @@ def _mirror_attempt(root: Path, worktree: Path, record: dict) -> None:
         loaded = worker_ledger.load(child["run_id"])
         if loaded is not None:
             upsert_payload(root, loaded, source="implement-worktree-child")
+
+
+def already_satisfied_claim(result: dict | None) -> str | None:
+    """The agent's claim that a row is already satisfied, as text for the reviewer, or None.
+
+    #310. Read from the result payload's `already_satisfied`: a non-empty string, a list of
+    evidence lines, or an object such as `{"by": "T013", "evidence": ["uv run pytest
+    tests/test_stats.py -k json: 3 passed", "grep -n -- --json src/stats.py: 42: ..."]}`.
+    Anything else (absent, empty, a bare `true`) is no claim.
+    """
+    import json
+
+    payload = (result or {}).get("payload") if isinstance(result, dict) else None
+    value = payload.get("already_satisfied") if isinstance(payload, dict) else None
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, list):
+        lines = [str(v).strip() for v in value if str(v).strip()]
+        return "\n".join(f"- {line}" for line in lines) or None
+    if isinstance(value, dict) and any(v not in (None, "", [], {}) for v in value.values()):
+        return json.dumps(value, indent=2, sort_keys=True, default=str)
+    return None
 
 
 def _declared_satisfied(declared: str, touched: list[str]) -> bool:

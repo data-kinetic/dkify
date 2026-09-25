@@ -185,6 +185,9 @@ reason. The rules: `.dk/commands/reference/dk-implement/choosing-the-executor.md
   only to `tasks.md`/`memory/` is rejected by the engine before anything is recorded.
   Documentation-only rows carry `[kind:docs]` (or the older `[docs]`) in `tasks.md`; if yours does not,
   touch the file the task names.
+- **Already built by another task?** Change nothing; report `done` with
+  `"already_satisfied": {"by": "<task>", "evidence": ["<command>: <result>"]}` in your
+  payload. The reviewer judges it; without evidence an empty `done` is rejected.
 - **Interrupted batches resume.** If the run is stopped between tasks, re-running the
   same command skips tasks whose latest ledger record is `done`, `deferred` or `blocked`,
   tick or no tick. A deferred task comes back only when the operator runs
