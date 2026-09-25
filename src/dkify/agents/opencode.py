@@ -73,6 +73,9 @@ description: {description}
 {body}
 """
 
+    def extras_inputs(self) -> tuple[str, ...]:
+        return ("opencode.json", "opencode.jsonc")
+
     def scaffold_extras(self, project_root: Path) -> list[str]:
         """Write a minimal opencode.json so AGENTS.md and the dk memory files
         get auto-loaded as instructions on every session.

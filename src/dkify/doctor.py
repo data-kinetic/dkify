@@ -41,7 +41,7 @@ catalogue instead; the header now says so.
 CODE RANGES. DK001–DK005 portability and manifest · DK006 typed config fields that do
 not resolve, generated from the registry · DK007 a configured agent's model alias
 naming a provider whose credential is absent · DK010–DK017 packs and their suites ·
-DK020–DK027 agents, their context files, the session brief, runtimes and MCP ·
+DK020–DK028 agents, their context files, the session brief, runtimes and MCP ·
 DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
 DK045 telemetry state (beside DK027) ·
@@ -1124,6 +1124,105 @@ def collect(project_root: Path) -> list[Finding]:
                     "then: dkify upgrade",
                 )
             )
+
+    # ---- DK028 CLAUDE.md is not the `@AGENTS.md` pointer (#299) --------------
+    #
+    # AGENTS.md is the one complete context file; CLAUDE.md is a dkify-managed pointer to it,
+    # for the Claude Code that reads only CLAUDE.md (Bedrock/Vertex/Foundry, < 2.1.277, a
+    # CLAUDE.md-only `/config`). A CLAUDE.md still carrying the full 2.x block is a stale
+    # duplicate Claude reads instead; notes with no dkify block never reach AGENTS.md; a
+    # missing one leaves those Claude Codes with no context. A symlinked CLAUDE.md is the
+    # project's choice and is not reported.
+    from dkify.scaffold.context import claude_md_status
+
+    claude_md = claude_md_status(project_root, agents)
+    if claude_md == "stale":
+        findings.append(Finding(
+            "warn", "DK028", "CLAUDE.md still carries the full old dkify block",
+            "It is a copy of AGENTS.md that nothing refreshes any more, and Claude Code reads "
+            "it instead of AGENTS.md.",
+            "dkify upgrade   # the block becomes the `@AGENTS.md` pointer; notes outside it stay",
+        ))
+    elif claude_md == "unlinked":
+        findings.append(Finding(
+            "warn", "DK028", "CLAUDE.md does not import AGENTS.md",
+            "It holds your notes only, so Claude Code never sees the command catalog, the tags "
+            "or the attribution rule in AGENTS.md.",
+            "dkify upgrade   # adds the `@AGENTS.md` pointer block; your notes stay",
+        ))
+    elif claude_md == "missing":
+        findings.append(Finding(
+            "info", "DK028", "CLAUDE.md is missing",
+            "A Claude Code that reads only CLAUDE.md (Bedrock/Vertex/Foundry, < 2.1.277) sees no "
+            "project context. `dkify upgrade` recreates the one-line pointer to AGENTS.md; "
+            "`claude.context_file: CLAUDE.md` renders the full block there instead.",
+            "dkify upgrade",
+        ))
+
+    # ---- DK028, the symlink half: a managed context file dkify will not write through -----
+    #
+    # One rule for all of them (`context.link_status`): never write through a link. A link to
+    # the real AGENTS.md is a fine layout and says nothing. Everything else is reported here,
+    # because a link dkify skips is a block nobody refreshes.
+    from dkify.scaffold.context import (
+        agents_link_repairable,
+        claude_md_wanted,
+        link_status,
+        managed_context_rels,
+    )
+
+    for rel in managed_context_rels(project_root, agents):
+        kind = link_status(project_root, rel)
+        if kind in (None, "to-agents"):
+            continue
+        if kind == "agents-to-claude":
+            if agents_link_repairable(project_root, agents):
+                findings.append(Finding(
+                    "warn", "DK028", "AGENTS.md is a symlink to CLAUDE.md",
+                    "CLAUDE.md holds only dkify's block, so nothing is lost by making AGENTS.md "
+                    "a real file with the block and CLAUDE.md the `@AGENTS.md` pointer.",
+                    "dkify upgrade",
+                ))
+            elif "claude" not in agents:
+                # Not repairable because claude is not configured — NOT because of notes: dkify
+                # manages no CLAUDE.md here, so it will not turn one into a pointer.
+                findings.append(Finding(
+                    "warn", "DK028", "AGENTS.md is a symlink to CLAUDE.md, and claude is not configured",
+                    "dkify will not write through the link, so AGENTS.md — the context file the "
+                    "configured agents read — is never refreshed. With claude not configured "
+                    "dkify does not manage CLAUDE.md, so it will not rewrite it into a pointer.",
+                    "rm AGENTS.md && dkify upgrade   # AGENTS.md becomes a real file with the "
+                    "block; CLAUDE.md is left exactly as it is",
+                ))
+            elif claude_md_wanted(project_root):
+                findings.append(Finding(
+                    "warn", "DK028",
+                    "AGENTS.md is a symlink to CLAUDE.md, which `claude.context_file` keeps full",
+                    "`claude.context_file: CLAUDE.md` renders Claude's own copy of the block into "
+                    "CLAUDE.md, so through the link AGENTS.md shows Claude's copy rather than "
+                    "the one written for every configured agent.",
+                    "rm AGENTS.md && dkify upgrade   # AGENTS.md becomes a real file with the "
+                    "block; CLAUDE.md keeps its full copy",
+                ))
+            else:
+                findings.append(Finding(
+                    "warn", "DK028", "AGENTS.md is a symlink to CLAUDE.md, which holds your notes",
+                    "dkify will not write through the link, so the block in CLAUDE.md is no "
+                    "longer refreshed. Replacing the link would hide your notes from every agent "
+                    "that reads AGENTS.md, so dkify leaves the choice to you.",
+                    "move your notes out of CLAUDE.md's dkify block if any are inside it, then: "
+                    "rm AGENTS.md && dkify upgrade   # AGENTS.md gets the block, CLAUDE.md keeps "
+                    "your notes plus the pointer; copy notes into AGENTS.md if other agents need them",
+                ))
+            continue
+        what = {"loop": "is a symlink loop", "dangling": "is a dangling symlink",
+                "other": "is a symlink"}[kind]
+        findings.append(Finding(
+            "warn", "DK028", f"{rel} {what}",
+            f"dkify never writes through a symlinked context file, so {rel}'s dkify block is "
+            "not refreshed.",
+            f"rm {rel} && dkify upgrade   # a real file; or point it at AGENTS.md",
+        ))
 
     # ---- DK023 who actually receives the session brief ---------------------
     #

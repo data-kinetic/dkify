@@ -48,6 +48,9 @@ def _restore_dkd_imports():
 
 def _init(tmp_path, monkeypatch, distributor: str) -> Path:
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True, check=False)
+    # A Python project: `init` writes the gates for the stack it detects (#269), and these
+    # tests are about the Python preset the template ships.
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'demo'\nversion = '0'\n")
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(
         app,

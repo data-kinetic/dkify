@@ -488,41 +488,73 @@ def build_core_plan(
                 )
             )
 
-        # The context file — `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md`, `.goosehints`.
+        # The context file — `GEMINI.md`, `QWEN.md`, `.goosehints` (and `CLAUDE.md` only when
+        # `claude.context_file` asks for it). `AGENTS.md` is planned once, below, for everyone.
         #
         # MERGE, not generated, and that is the whole point. The file is co-owned: dkify owns
         # what is between the markers, the project owns everything else, and a project's notes
-        # in its own CLAUDE.md are exactly the kind of content an "upgrade" must never eat.
+        # in its own context file are exactly the kind of content an "upgrade" must never eat.
         # Before this it was written once at `init` and never again, so every project's context
         # file described whatever dk looked like on the day it was created.
-        plan.append(
-            Artifact(
-                rel=str(
-                    integration.context_file_path(project_root).relative_to(project_root)
-                ),
-                kind="merge",
-                render=lambda: b"",
-                merge=_context_merge(project_root, integration, config, agents=agents),
-                source="dkify.scaffold.context:render_generated_block",
-                agent=agent_name,
+        context_rel = str(integration.context_file_path(project_root).relative_to(project_root))
+        # A context file that is a symlink (`CLAUDE.md -> AGENTS.md`, say) is never written
+        # through: the merge would land in its target and replace that file's block.
+        if context_rel != "AGENTS.md" and not (project_root / context_rel).is_symlink():
+            plan.append(
+                Artifact(
+                    rel=context_rel,
+                    kind="merge",
+                    render=lambda: b"",
+                    merge=_context_merge(project_root, integration, config, agents=agents),
+                    source="dkify.scaffold.context:render_generated_block",
+                    agent=agent_name,
+                )
             )
-        )
+
+        # #299: CLAUDE.md is a thin, dkify-managed POINTER — `@AGENTS.md` between the markers
+        # and nothing else of dkify's. AGENTS.md is the one complete file; the pointer is for
+        # the Claude Code that does not read AGENTS.md (Bedrock/Vertex/Foundry, < 2.1.277, a
+        # CLAUDE.md-only `/config`). The project's notes outside the markers are kept, a full
+        # 2.x block becomes the pointer, and a deleted one comes back as the pointer only.
+        # Skipped for a symlinked CLAUDE.md and when `claude.context_file: CLAUDE.md` renders
+        # the full block there instead (above).
+        if agent_name == "claude":
+            from dkify.scaffold.context import (
+                CLAUDE_MD_REL,
+                claude_md_is_link,
+                claude_md_wanted,
+                pointer_merge,
+            )
+
+            if (
+                not claude_md_wanted(project_root)
+                and not claude_md_is_link(project_root)
+                and not (project_root / "AGENTS.md").is_symlink()
+            ):
+                plan.append(
+                    Artifact(
+                        rel=CLAUDE_MD_REL,
+                        kind="merge",
+                        render=lambda: b"",
+                        merge=pointer_merge,
+                        source="dkify.scaffold.context:CLAUDE_POINTER_BLOCK",
+                        agent="claude",
+                    )
+                )
 
         if agent_name == "claude":
             plan.extend(_claude_artifacts(project_root))
 
-    # `AGENTS.md`, ALWAYS — even when no configured agent claims it.
+    # `AGENTS.md`, ALWAYS, and once — the one complete context file (#299).
     #
-    # codex, opencode and cursor already target it, so on those projects it is in the plan
-    # above and this adds nothing. On a claude-only project it was absent entirely, which
-    # meant the one agent-neutral, conventional name for "read this to understand the
-    # project" did not exist — so anything arriving later (a new CLI, a reviewer, a
-    # colleague's editor) found five agent-specific files and no canonical one.
-    #
-    # `owners` is left to default to every configured agent rather than to whoever writes
-    # this path, because nobody in particular owns it: the union view is the right one for
-    # a file addressed to whoever turns up.
-    if not any(a.rel == "AGENTS.md" for a in plan):
+    # claude, codex, opencode and cursor all read it, so it is planned here rather than in
+    # the per-agent loop above: several agents claiming one path used to mean several
+    # artifacts for it, each narrowed to its own agent. `owners` defaults to every
+    # configured agent, because nobody in particular owns it: the union view is the right
+    # one for a file addressed to whoever turns up.
+    # Never through a symlink (the one rule, `context.link_status`): a 2.x `AGENTS.md ->
+    # CLAUDE.md` would otherwise have this block and CLAUDE.md's pointer fight over one file.
+    if not (project_root / "AGENTS.md").is_symlink():
         plan.append(
             Artifact(
                 rel="AGENTS.md",

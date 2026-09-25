@@ -402,13 +402,22 @@ def migrate_command(
     run_upgrade(verbose=verbose, refresh_packs=refresh_packs, adopt=adopt, force=force)
 
     # ---- 4. what you still owe ---------------------------------------------
-    console.print("\n[bold green]Migrated.[/bold green]")
     todo: list[str] = []
     if adopt:
+        # `--adopt` writes the manifest and nothing else (#287), so the migration is NOT done:
+        # "Migrated." here used to sit above pending adds, the credential rules `.gitignore`
+        # still lacks, and the config blocks never merged.
+        console.print("\n[bold yellow]Adopted — the migration is pending.[/bold yellow]")
         todo.append(
-            "adopted: file contents were NOT changed, only recorded — "
-            "`dkify upgrade --check` now reports what a refresh would do"
+            "adopted: file contents were NOT changed, only recorded in .dk/manifest.json"
         )
+        todo.append(
+            "pending, until you run `dkify upgrade`: missing scaffold files, the `.gitignore` "
+            "credential rules, `.gitattributes`, and the `.dk/config.yaml` block merges — "
+            "`dkify upgrade --check` lists them"
+        )
+    else:
+        console.print("\n[bold green]Migrated.[/bold green]")
     if force:
         todo.append(
             "forced: previous contents of anything replaced are in .dk/.upgrade-backup/"

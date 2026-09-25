@@ -145,6 +145,9 @@ def test_the_real_script_failing_offline_leaves_init_green(tmp_path, monkeypatch
     )
     fake.chmod(0o755)
     monkeypatch.setenv("PYTHON", str(fake))
+    # The pip path: with uv on PATH the script builds through uv instead (#273), and this
+    # test is about `-m venv` failing.
+    monkeypatch.setenv("DK_UV", "")
     proj = tmp_path / "proj"
     proj.mkdir()
 

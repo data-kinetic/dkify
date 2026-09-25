@@ -28,8 +28,15 @@ def project(tmp_path):
     return tmp_path
 
 
+#: Variables the script reads that a caller's environment must not leak in. `dkify
+#: implement` exports DK_VENV (and a venv-first PATH) to every gate, so under dkify's own
+#: gate the suite inherited the parent's venv and `test_a_missing_tool_exits_127_not_green`
+#: found a real ruff there (#261). Each test states the venv it means, or gets none.
+_INHERITED = ("DK_VENV", "VIRTUAL_ENV")
+
+
 def _run(project: Path, tool: str = "fake", *, env_extra: dict | None = None):
-    env = dict(os.environ)
+    env = {k: v for k, v in os.environ.items() if k not in _INHERITED}
     env.update(env_extra or {})
     return subprocess.run(
         ["bash", str(TEMPLATE), tool],
@@ -74,6 +81,22 @@ def test_a_missing_tool_exits_127_not_green(project):
     proc = _run(project, tool="ruff")
     assert proc.returncode == 127
     assert "setup-runtime.sh" in proc.stderr
+
+
+def test_an_inherited_dk_venv_does_not_leak_into_the_script(project, tmp_path, monkeypatch):
+    """#261. The gate runner exports DK_VENV; a venv there that HAS the tool must not turn
+    this project's missing tool into a green run. The script resolves the project's own
+    `.dk/.venv` only when the test says so."""
+    parent = tmp_path / "parent-venv"
+    (parent / "bin").mkdir(parents=True)
+    (parent / "bin" / "ruff").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (parent / "bin" / "ruff").chmod(0o755)
+    monkeypatch.setenv("DK_VENV", str(parent))
+
+    (project / ".dk" / ".venv" / "bin").mkdir(parents=True)
+    (project / "src" / "a.py").write_text("x = 1\n")
+    proc = _run(project, tool="ruff")
+    assert proc.returncode == 127, (proc.stdout, proc.stderr)
 
 
 def test_the_tool_runs_over_the_changed_python_files(project):

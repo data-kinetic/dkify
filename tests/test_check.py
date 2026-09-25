@@ -266,6 +266,7 @@ def test_check_fails_when_a_gate_needs_the_missing_venv(tmp_path, monkeypatch):
     that surprise happen later, and must name the fix (`setup-runtime.sh`)."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'p'\n")  # Python gates (#269)
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
     assert not (tmp_path / ".dk" / ".venv").exists()
 
@@ -306,6 +307,7 @@ def test_check_fails_on_an_empty_venv(tmp_path, monkeypatch):
     one; `check` must FAIL and exit non-zero."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'p'\n")  # Python gates (#269)
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--no-runtime"])
     (tmp_path / ".dk" / ".venv").mkdir(parents=True)
     assert not any((tmp_path / ".dk" / ".venv").iterdir()), "the fixture must be genuinely empty"

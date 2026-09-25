@@ -21,12 +21,35 @@
 #   templates/scaffold/gates.yaml on main) where their tree is clean; this
 #   file is dkify's own working config and keeps the gate honest.
 #
-# Commands resolve the shared interpreter through ${DK_VENV:-.dk/.venv} so a
-# gitignored venv (not on PATH) still runs instead of every gate exiting 127 —
-# "command not found" is a gate that never ran, not a red one (issue #38).
+# THE GATE RUNS THE SUITE THE WAY CI DOES, NOT THROUGH .dk/.venv (#261). The #244 pilot ran
+# dkify's own pipeline on this repo and the old gate could not go green for four reasons
+# unrelated to any change:
+#   1. `.dk/.venv` does not exist here, and setup-runtime.sh never installs dkify itself, so
+#      `.dk/.venv/bin/pytest` died on `No module named 'dkify'`. `uv run` builds the dev
+#      environment from pyproject.toml/uv.lock, with the vendored distributor editable — the
+#      same install CI's `test` job does.
+#   2. `timeout_s: 300` against a suite that takes ~430s single-process. `-n auto` runs it in
+#      parallel (CI's own flag); 1200s leaves room for a cold `uv` sync on a fresh worktree.
+#   3. `-x` stopped at the first failure, so one known failure hid every other result.
+#   4. The engine exports DK_VENV and a venv-first PATH to every gate, and one test read
+#      DK_VENV from the environment it inherited. The suite is hermetic about it now; this
+#      gate names no venv at all, so `dkify check` has none to find missing.
+# COLUMNS=80 and stdin from /dev/null are the CI-parity settings: rich wraps at the width it
+# is given and some tests assert on wrapped output, and a TTY on stdin flips interactive
+# defaults. `env -u VIRTUAL_ENV` stops uv warning about a caller's activated venv.
 
 gates:
   - name: pytest
-    command: "bash -c '\"${DK_VENV:-.dk/.venv}/bin/pytest\" -x -q'"
+    # Both suites CI runs: the engine suite in parallel, then the vendored distributor's own
+    # (~10s single-process, as CI's shard 1 runs it). `&&`, so a red engine suite is reported
+    # without spending the second run.
+    command: >-
+      env -u VIRTUAL_ENV COLUMNS=80
+      uv run --quiet --extra dev --with-editable 'templates/scaffold-distributor[dev]'
+      python -m pytest tests -q -p no:cacheprovider -n auto --dist worksteal < /dev/null
+      && env -u VIRTUAL_ENV COLUMNS=80
+      uv run --quiet --extra dev --with-editable 'templates/scaffold-distributor[dev]'
+      python -m pytest templates/scaffold-distributor/tests -q -p no:cacheprovider < /dev/null
     must_exit: 0
-    timeout_s: 300
+    timeout_s: 1200
+    forbid_output: ["no tests ran"]

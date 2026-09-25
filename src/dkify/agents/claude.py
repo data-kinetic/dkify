@@ -434,7 +434,18 @@ class ClaudeIntegration(AgentIntegration):
         return self.command_dir(project_root) / command_name / "SKILL.md"
 
     def context_file_path(self, project_root: Path) -> Path:
-        return project_root / "CLAUDE.md"
+        """`AGENTS.md`, like cursor, codex and opencode (#299).
+
+        Claude Code reads `AGENTS.md` itself when a project has no `CLAUDE.md` (v2.1.277), so
+        a second, full copy of the block in `CLAUDE.md` is a duplicate that drifts — and,
+        while it exists, it is the file Claude reads INSTEAD of AGENTS.md. For an older
+        Claude Code, `claude.context_file: CLAUDE.md` in `.dk/config.yaml` keeps rendering
+        it (`scaffold.context.claude_md_wanted`).
+        """
+        from dkify.scaffold.context import claude_md_wanted
+
+        name = "CLAUDE.md" if claude_md_wanted(project_root) else "AGENTS.md"
+        return project_root / name
 
 
     capabilities: ClassVar[Capabilities] = Capabilities(

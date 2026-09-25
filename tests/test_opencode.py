@@ -182,7 +182,7 @@ def test_init_multi_agent_claude_and_opencode(tmp_path, monkeypatch):
     # Both layouts exist independently.
     assert (tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md").is_file()
     assert (tmp_path / ".opencode" / "commands" / "dk-specify.md").is_file()
-    assert (tmp_path / "CLAUDE.md").is_file()
+    assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text()
     assert (tmp_path / "AGENTS.md").is_file()
     assert (tmp_path / "opencode.json").is_file()
 

@@ -276,7 +276,7 @@ def test_the_agent_context_names_the_migrated_tags(tmp_path, monkeypatch):
     root = _dk_cli_project(tmp_path, monkeypatch)
     assert runner.invoke(app, ["migrate", "--from", "dk-cli"]).exit_code == 0
 
-    body = (root / "CLAUDE.md").read_text()
+    body = (root / "AGENTS.md").read_text()
     assert "`[NOLOG]`" in body
     assert "`[IDMPT]`" in body
     assert "`[LATER]`" not in body
@@ -321,6 +321,11 @@ def test_adopt_records_a_baseline_and_changes_no_file(tmp_path, monkeypatch):
     assert skill.read_text() == before
     assert (root / ".dk" / "manifest.json").is_file()
     assert "adopted" in result.output
+    # #287 follow-up: adopt writes only the manifest, so it must not announce "Migrated."
+    # while the .gitignore credential rules and config merges are still pending.
+    text = " ".join(result.output.split())
+    assert "Migrated." not in text
+    assert "pending" in text and ".gitignore" in text and ".dk/config.yaml" in text
 
 
 def test_force_takes_dkifys_version_and_backs_up_what_it_replaced(tmp_path, monkeypatch):
