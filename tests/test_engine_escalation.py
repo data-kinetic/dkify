@@ -48,8 +48,9 @@ class Scripted:
     """A fake agent that follows a per-task script, one step per call, and records what it
     was asked. A step: `outcome`, `writes`, `error`, `stderr`, or `raise_`/`stop`."""
 
-    def __init__(self, script: dict[str, list[dict]]):
+    def __init__(self, script: dict[str, list[dict]], lane: str | None = None):
         self.script = script
+        self.lane = lane
         self.calls: list[dict] = []
         self._lock = threading.Lock()
 
@@ -63,7 +64,9 @@ class Scripted:
             n = len(self.by_task(task_id))
             steps = self.script[task_id]
             step = steps[min(n, len(steps) - 1)]
-            self.calls.append({"task": task_id, "model": model, "arguments": arguments})
+            run_id = kwargs.get("run_id") or make_run_id(command, agent)
+            self.calls.append({"task": task_id, "model": model, "arguments": arguments,
+                               "run_id": run_id})
         if step.get("stop"):
             from dkify.runtime import agent_process
             agent_process._STOPPING.set()
@@ -75,13 +78,15 @@ class Scripted:
             path.write_text(content)
         outcome = step.get("outcome", "done")
         run = Run(
-            run_id=make_run_id(command, agent), command=command, kind="task",
+            run_id=run_id, command=command, kind="task",
             parent_run_id=parent_run_id, agent=agent, started_at=utc_now(),
             ended_at=utc_now(), outcome=outcome,
             error=step.get("error", None if outcome == "done" else "scripted failure"),
         )
         if step.get("stderr"):
             run.result = {"diagnostics": {"stderr_tail": step["stderr"]}}
+        if model is None and self.lane:
+            run.model_alias = self.lane  # what routing / a default lane would record
         Ledger(project_root).save(run)
         return _Completed(run=run)
 
@@ -153,17 +158,26 @@ def test_a_gate_failed_task_escalates_to_the_next_alias_with_blockers_and_diff(e
     assert latest_task_outcomes(esc, "001-x")["T001"] == "done"
 
 
-def test_an_unpinned_task_runs_on_its_base_lane_and_steps_exactly_one_rung(esc):
-    """No `--model`, no `[model:]`: the attempt runs on the kind's base lane (the chain's
-    first entry), records it, and escalates to the NEXT rung — never straight to the top."""
+def test_the_first_attempt_runs_exactly_as_today_and_the_default_model_does_not_escalate(esc):
+    """No `--model`, no pin, no routing: the agent's own default runs (model None — never a
+    chain entry substituted in), and with no known rung there is no escalation."""
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}}]})
+    _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
+                                          only=["T001"], invoke=agent)
+    assert [c["model"] for c in agent.calls] == [None]
+    assert outcomes[0].status == "gate_failed"
+    assert "the agent's default model" in outcomes[0].detail
+
+
+def test_an_unpinned_task_on_its_lane_steps_exactly_one_rung(esc):
+    """No `--model`: the lane the engine used (recorded as `model_alias`, as routing does)
+    is the rung, and the retry is the NEXT entry — not the top."""
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
-                               {"writes": {"src/a.txt": "good\n"}}]})
+                               {"writes": {"src/a.txt": "good\n"}}]}, lane="docs-cheap")
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
                                           only=["T001"], invoke=agent)
     assert outcomes[0].status == "done"
-    assert [c["model"] for c in agent.calls] == ["docs-cheap", "impl-mid"]
-    prior = Ledger(esc).load(outcomes[0].prior_run_ids[0])
-    assert prior["model_alias"] == "docs-cheap"
+    assert [c["model"] for c in agent.calls] == [None, "impl-mid"]
 
 
 def _pin(project: Path, alias: str) -> None:
@@ -181,44 +195,125 @@ def _add_alias(project: Path, alias: str, tier: str | None) -> None:
     _commit(project, f"alias {alias}")
 
 
-def test_a_pinned_task_runs_on_its_pin_and_steps_one_rung(esc):
+@pytest.mark.parametrize("model", [None, "docs-cheap"])
+def test_a_pinned_row_never_escalates_with_or_without_model(esc, model):
+    """The pin wins. On 0588c54 a pinned row given `--model` escalated anyway."""
     _pin(esc, "docs-cheap")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     outcome = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
-                                        invoke=agent, settings=_settings())
-    assert [c["model"] for c in agent.calls] == ["docs-cheap", "impl-mid"]
-    assert "max_escalations (1) reached" in outcome.detail
+                                        model=model, invoke=agent, settings=_settings())
+    assert [c["model"] for c in agent.calls] == [model]
+    assert "pinned with [model:docs-cheap]" in outcome.detail
 
 
 def test_an_alias_off_the_chain_steps_to_the_first_more_capable_tier(esc):
     """`mid-alt` (tier mid) is not on the chain: the first strictly more capable entry is
     impl-premium — docs-cheap (cheap) and impl-mid (mid, the same band) are not."""
     _add_alias(esc, "mid-alt", "mid")
-    _pin(esc, "mid-alt")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
-                              invoke=agent, settings=_settings(max_escalations=3))
+                              model="mid-alt", invoke=agent,
+                              settings=_settings(max_escalations=3))
     assert [c["model"] for c in agent.calls] == ["mid-alt", "impl-premium"]
 
 
-def test_an_off_chain_alias_with_no_tier_steps_to_the_first_other_entry(esc):
+def test_an_off_chain_alias_with_no_tier_does_not_escalate(esc):
     _add_alias(esc, "untiered", None)
-    _pin(esc, "untiered")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
-    implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
-                              invoke=agent, settings=_settings())
-    assert [c["model"] for c in agent.calls] == ["untiered", "docs-cheap"]
+    outcome = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
+                                        model="untiered", invoke=agent, settings=_settings())
+    assert [c["model"] for c in agent.calls] == ["untiered"]
+    assert "has no known tier" in outcome.detail
 
 
 def test_one_rung_per_escalation_with_a_higher_cap(esc):
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
     implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
-                              invoke=agent, settings=_settings(max_escalations=5))
+                              model="docs-cheap", invoke=agent,
+                              settings=_settings(max_escalations=5))
     assert [c["model"] for c in agent.calls] == ["docs-cheap", "impl-mid", "impl-premium"]
 
 
-def test_a_reviewer_rejection_is_rolled_back_and_its_blockers_feed_the_next_attempt(
+@pytest.mark.parametrize("chain, model, expected", [
+    (("impl-premium", "impl-mid"), "impl-premium", ["impl-premium"]),        # descends
+    (("impl-mid", "impl-premium", "impl-mid"), "impl-mid", ["impl-mid", "impl-premium"]),
+    (("impl-mid", "impl-mid"), "impl-mid", ["impl-mid"]),
+    (("impl-mid", "nope"), "impl-mid", ["impl-mid"]),                         # unresolvable
+])
+def test_a_bad_chain_never_steps_down_or_to_an_unknown_alias(esc, chain, model, expected):
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error"}]})
+    outcome = implement_task_escalating(
+        esc, agent="claude", feature="001-x", task_id="T001", model=model, invoke=agent,
+        settings=_settings(chain={"code": chain}, max_escalations=5))
+    assert [c["model"] for c in agent.calls] == expected
+    assert "escalation stopped" in outcome.detail
+
+
+def test_a_descending_or_repeating_chain_is_warned_about(esc):
+    from dkify.pipeline.escalation import escalation_warnings
+    warnings = escalation_warnings(esc, _settings(chain={
+        "code": ("impl-premium", "impl-mid"), "test": ("impl-mid", "impl-mid")}))
+    assert any("descends from 'impl-premium' to 'impl-mid'" in w for w in warnings)
+    assert any("escalation_chain.test lists impl-mid more than once" in w for w in warnings)
+
+
+def test_an_unresolvable_first_chain_entry_is_never_substituted_in(esc):
+    """0588c54 ran an unpinned task on `chain[0]` — here an alias nothing resolves."""
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "good\n"}}]})
+    outcome = implement_task_escalating(
+        esc, agent="claude", feature="001-x", task_id="T001", invoke=agent,
+        settings=_settings(chain={"code": ("nope", "impl-mid")}))
+    assert outcome.status == "done"
+    assert [c["model"] for c in agent.calls] == [None]
+
+
+# ---------- routing ----------
+
+def _routing(project: Path, *aliases: str) -> None:
+    import yaml
+    (project / ".dk/routing.yaml").write_text(yaml.safe_dump({
+        "schema": "dk.routing.v1", "mode": "shadow", "default_alias": aliases[0],
+        "candidates": [{"alias": a, "agent": "claude", "context_window": 100000}
+                       for a in aliases]}))
+    _commit(project, "routing")
+
+
+def test_a_target_that_is_not_a_routing_candidate_does_not_escalate_or_abort(
         esc, monkeypatch):
+    """0588c54 dispatched impl-mid through routing, which refused it with RoutingError and
+    aborted `implement_feature`. Now: no escalation, the reason recorded, the run final."""
+    monkeypatch.setattr("shutil.which", lambda _: "/bin/true")
+    _routing(esc, "docs-cheap")
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
+                               {"writes": {"src/a.txt": "good\n"}}]})
+    monkeypatch.setattr("dkify.runtime.invoke.run_headless", agent)
+    _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x", only=["T001"])
+    assert [c["model"] for c in agent.calls] == ["docs-cheap"]
+    assert outcomes[0].status == "gate_failed"
+    assert "not a .dk/routing.yaml candidate" in outcomes[0].detail
+    assert latest_task_outcomes(esc, "001-x")["T001"] == "gate_failed"
+
+
+def test_a_retry_that_cannot_be_dispatched_never_aborts_the_batch(esc):
+    from dkify.routing import RoutingError
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
+                               {"raise_": RoutingError("CLI model and task model pin disagree")}]})
+    _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
+                                          only=["T001"], model="impl-mid", invoke=agent)
+    assert len(agent.calls) == 2
+    assert outcomes[0].status == "gate_failed"
+    assert "could not be dispatched (RoutingError" in outcomes[0].detail
+    assert latest_task_outcomes(esc, "001-x")["T001"] == "gate_failed"
+
+
+@pytest.mark.parametrize("model, lane, routed", [
+    ("impl-mid", None, False),
+    # 0588c54: unpinned + routed decided "no retry" before the run (no alias yet) and
+    # "retry" after it, so attempt 2 started on top of the rejected work.
+    (None, "docs-cheap", True),
+])
+def test_a_reviewer_rejection_is_rolled_back_and_its_blockers_feed_the_next_attempt(
+        esc, model, lane, routed):
     from dkify.pipeline.reviewer import ReviewConfig
 
     _gates(esc, "true")
@@ -240,12 +335,28 @@ def test_a_reviewer_rejection_is_rolled_back_and_its_blockers_feed_the_next_atte
         return SimpleNamespace(run=run, result=Result(ok=True, outcome="done",
                                                       payload=next(verdicts), channel="file"))
 
-    agent = Scripted({"T001": [{"writes": {"src/a.txt": "first\n"}},
-                               {"writes": {"src/a.txt": "second\n"}}]})
+    at_start: dict[int, tuple[bool, bool]] = {}
+
+    class Spy(Scripted):
+        def __call__(self, agent, command, *, project_root, **kw):
+            at_start[len(self.calls)] = ((Path(project_root) / "src/a.txt").exists(),
+                                         (Path(project_root) / "src/junk.txt").exists())
+            return super().__call__(agent, command, project_root=project_root, **kw)
+
+    agent = Spy({"T001": [{"writes": {"src/a.txt": "first\n", "src/junk.txt": "junk\n"}},
+                          {"writes": {"src/a.txt": "second\n"}}]}, lane=lane)
+    if routed:
+        _routing(esc, "docs-cheap", "impl-mid")
     outcome = implement_task_escalating(
-        esc, agent="claude", feature="001-x", task_id="T001", model="impl-mid",
+        esc, agent="claude", feature="001-x", task_id="T001", model=model,
         invoke=agent, review_invoke=reviewer, settings=_settings(),
         review_config=ReviewConfig(enabled=True, agent="codex"))
+
+    # The rejected attempt, the file it CREATED included, is gone when attempt 2 starts.
+    assert at_start[1] == (False, False)
+    head = subprocess.run(["git", "show", "--stat", "--format=", "HEAD"], cwd=esc,
+                          capture_output=True, text=True, check=False).stdout
+    assert "src/a.txt" in head and "junk" not in head
 
     assert outcome.status == "done", outcome.detail
     prompt = agent.calls[1]["arguments"]
@@ -270,12 +381,14 @@ def test_task_or_infrastructure_failures_do_not_escalate(esc, outcome):
 
 
 def test_an_environment_failure_stops_with_a_blocker_and_does_not_escalate(esc):
-    """A gate that cannot import the project's OWN package (which is right there on disk)
-    is a PYTHONPATH/venv fault. No model fixes that; a blocker says why."""
-    _write(esc, "src/mypkg/__init__.py", "")
-    _write(esc, "check.sh", "echo \"ModuleNotFoundError: No module named 'mypkg'\"\nexit 1\n")
+    """A gate whose traceback cannot import a THIRD-PARTY module is an incomplete venv. No
+    model fixes that; a blocker says why."""
+    _write(esc, "check.sh",
+           "echo 'Traceback (most recent call last):'\n"
+           "echo '  File \"t.py\", line 1, in <module>'\n"
+           "echo \"ModuleNotFoundError: No module named 'yaml'\"\nexit 1\n")
     _gates(esc, "sh check.sh")
-    _commit(esc, "a gate with a broken import path")
+    _commit(esc, "a gate with a broken venv")
     agent = Scripted({"T001": [{"writes": {"src/a.txt": "good\n"}}]})
     _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
                                           only=["T001"], model="impl-mid", invoke=agent)
@@ -286,9 +399,26 @@ def test_an_environment_failure_stops_with_a_blocker_and_does_not_escalate(esc):
     assert "escalation stopped: environment failure (import_path)" in outcome.detail
     blockers = (esc / ".dk/specs/001-x/memory/blockers.md").read_text()
     assert "T001: environment failure (import_path)" in blockers
-    assert "No module named 'mypkg'" in blockers
+    assert "No module named 'yaml'" in blockers
     record = Ledger(esc).load(outcome.run_id)
     assert record["result"]["escalation"]["environment"]["category"] == "import_path"
+
+
+def test_the_projects_own_package_missing_is_the_tasks_failure_and_escalates(esc):
+    """0588c54 called a missing OWN package an environment fault. It is the task's work."""
+    _write(esc, "src/mypkg/__init__.py", "")
+    _write(esc, "check.sh",
+           "grep -q good src/a.txt && exit 0\n"
+           "echo 'Traceback (most recent call last):'\n"
+           "echo \"ModuleNotFoundError: No module named 'mypkg'\"\nexit 1\n")
+    _gates(esc, "sh check.sh")
+    _commit(esc, "own package")
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
+                               {"writes": {"src/a.txt": "good\n"}}]})
+    outcome = implement_task_escalating(esc, agent="claude", feature="001-x", task_id="T001",
+                                        model="impl-mid", invoke=agent, settings=_settings())
+    assert outcome.status == "done"
+    assert [c["model"] for c in agent.calls] == ["impl-mid", "impl-premium"]
 
 
 def test_a_missing_submodule_is_the_tasks_own_failure_and_still_escalates(esc):
@@ -333,6 +463,58 @@ def test_a_second_quota_refusal_stops_with_a_blocker(esc):
     assert "environment failure (quota)" in outcome.detail
     assert "environment failure (quota)" in (
         esc / ".dk/specs/001-x/memory/blockers.md").read_text()
+
+
+def test_a_quota_retry_counts_as_a_run_three_with_the_default_cap(esc):
+    """The documented bound: 1 + max_escalations attempts, plus one quota retry."""
+    agent = Scripted({"T001": [
+        {"writes": {"src/a.txt": "bad\n"}, "outcome": "model_error",
+         "error": "HTTP 429 Too Many Requests"},
+        {"writes": {"src/a.txt": "bad\n"}},
+        {"writes": {"src/a.txt": "good\n"}}]})
+    outcome = implement_task_escalating(
+        esc, agent="claude", feature="001-x", task_id="T001", model="impl-mid",
+        invoke=agent, settings=_settings(), sleep=lambda s: None, backoff_s=1)
+    assert outcome.status == "done"
+    assert [c["model"] for c in agent.calls] == ["impl-mid", "impl-mid", "impl-premium"]
+
+
+def test_a_ctrl_c_during_the_retry_leaves_attempt_one_in_the_main_ledger(esc):
+    """0588c54 mirrored attempts only after the task returned, so an interrupt during
+    attempt 2 left attempt 1 in the worktree ledger alone."""
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "bad\n"}},
+                               {"raise_": KeyboardInterrupt()}]})
+    with pytest.raises(KeyboardInterrupt):
+        implement_feature(esc, agent="claude", feature="001-x", only=["T001"],
+                          model="impl-mid", invoke=agent)
+    first = Ledger(esc).load(agent.calls[0]["run_id"])
+    assert first is not None and first["outcome"] == "gate_failed"
+
+
+def test_a_ctrl_c_during_the_quota_backoff_leaves_attempt_one_in_the_main_ledger(esc):
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "x\n"}, "outcome": "model_error",
+                                "error": "HTTP 429 Too Many Requests"}]})
+
+    def interrupted(_seconds):
+        raise KeyboardInterrupt()
+
+    from dkify.pipeline import escalation as esc_mod
+    real = esc_mod.implement_task_escalating
+
+    def with_sleep(*a, **k):
+        return real(*a, sleep=interrupted, backoff_s=1, **k)
+
+    import dkify.pipeline.escalation
+    mp = pytest.MonkeyPatch()
+    mp.setattr(dkify.pipeline.escalation, "implement_task_escalating", with_sleep)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            implement_feature(esc, agent="claude", feature="001-x", only=["T001"],
+                              model="impl-mid", invoke=agent)
+    finally:
+        mp.undo()
+    assert len(agent.calls) == 1
+    assert Ledger(esc).load(agent.calls[0]["run_id"])["outcome"] == "model_error"
 
 
 @pytest.mark.parametrize("cap, expected", [
@@ -428,7 +610,7 @@ def test_swarm_lanes_escalate_independently(esc):
         "T002": [{"writes": {"src/b.txt": "b\n"}}],
     })
     _parent, waves = run_swarm(esc, agent="claude", feature="001-x", max_workers=2,
-                               invoke=agent, no_review=True)
+                               model="docs-cheap", invoke=agent, no_review=True)
     statuses = {w.task_id: w.status for wave in waves for w in wave.workers}
     assert statuses == {"T001": "merged", "T002": "merged"}
     assert [c["model"] for c in agent.by_task("T001")] == ["docs-cheap", "impl-mid"]
@@ -499,12 +681,15 @@ def test_an_unknown_kind_or_alias_in_the_chain_fails_validation(project):
 
 # ---------- the classifier is conservative ----------
 
+_TB = "Traceback (most recent call last):\n  File \"t.py\", line 1, in <module>\n"
+_COLLECT = "_ ERROR collecting tests/test_x.py _\nImportError while importing test module\n"
+
+
 @pytest.mark.parametrize("text, kwargs, category", [
-    ("E   ModuleNotFoundError: No module named 'mypkg'", {"local_packages": {"mypkg"}},
-     "import_path"),
-    ("ModuleNotFoundError: No module named 'pytest'", {}, "import_path"),
-    ("ImportError: No module named dkify.pipeline", {}, "import_path"),
-    ("AssertionError: SRE module mismatch", {}, "import_path"),
+    (_COLLECT + "E   ModuleNotFoundError: No module named 'yaml'", {}, "import_path"),
+    (_TB + "ModuleNotFoundError: No module named 'pytest'", {}, "import_path"),
+    (_TB + "ImportError: No module named dkify.pipeline", {}, "import_path"),
+    (_TB + "AssertionError: SRE module mismatch", {}, "import_path"),
     ("bash: line 1: ruff: command not found", {"tools": {"ruff"}}, "tool_missing"),
 ])
 def test_gate_environment_signatures(text, kwargs, category):
@@ -513,14 +698,46 @@ def test_gate_environment_signatures(text, kwargs, category):
 
 
 @pytest.mark.parametrize("text, kwargs", [
-    ("ModuleNotFoundError: No module named 'mypkg.sub'", {"local_packages": {"mypkg"}}),
-    ("ModuleNotFoundError: No module named 'requests'", {}),      # the task's dependency
-    ("mytool: command not found", {"tools": {"pytest"}}),         # not the gate's tool
-    ("assert resp.status == 429  # Too Many Requests", {}),       # a project's own test
+    # The project's own package (or a submodule of it): the task's unfinished work.
+    (_TB + "ModuleNotFoundError: No module named 'mypkg'", {"own_packages": {"mypkg"}}),
+    (_TB + "ModuleNotFoundError: No module named 'mypkg.sub'", {"own_packages": {"mypkg"}}),
+    # Not a traceback or collection error: prose or an expectation quoting one.
+    ("ModuleNotFoundError: No module named 'yaml'", {}),
+    (_TB + "AssertionError: assert \"No module named 'yaml'\" in out", {}),
+    (_TB + "E   assert 'ModuleNotFoundError: No module named yaml' == ''", {}),
+    # A setup task installs what is missing: never import_path.
+    (_TB + "ModuleNotFoundError: No module named 'yaml'", {"kind": "setup"}),
+    (_TB + "AssertionError: SRE module mismatch", {"kind": "setup"}),
+    # Not the gate's own tool.
+    ("mytool: command not found", {"tools": {"pytest"}}),
+    # Quota and credential words in gate/test output are the project's business.
+    ("assert resp.status == 429  # Too Many Requests", {}),
+    ("E   requests.HTTPError: 429 Client Error: Too Many Requests", {}),
+    ("HTTP 402 Payment Required", {}),
     ("FAILED tests/test_auth.py - ANTHROPIC_API_KEY is not set", {}),
+    ("Invalid API key · Please run /login", {}),
 ])
 def test_gate_output_that_is_the_codes_fault_is_not_environment(text, kwargs):
     assert policy().classify_environment_failure(text, source="gate", **kwargs) is None
+
+
+def test_quota_words_count_only_on_the_agent_model_error_path(esc):
+    """A 429 inside a TIMEOUT's error, or a gate's output, is not the agent's quota."""
+    from dkify.pipeline.escalation import environment_failure
+    text = "HTTP 429 Too Many Requests"
+    assert environment_failure({"outcome": "model_error", "error": text}, esc) is not None
+    assert environment_failure({"outcome": "timeout", "error": text}, esc) is None
+    assert environment_failure({"outcome": "gate_failed", "gates": [
+        {"name": "t", "command": "pytest", "exit_code": 1, "stdout_tail": text}]}, esc) is None
+
+
+def test_own_packages_come_from_the_repo_and_the_task(esc):
+    from dkify.pipeline.escalation import own_packages
+    _write(esc, "src/alpha/__init__.py", "")
+    _write(esc, "beta/__init__.py", "")
+    _write(esc, "pyproject.toml", "[project]\nname = \"gamma-lib\"\n")
+    names = own_packages(esc, "- [ ] T009 Add `src/delta/core.py` and `epsilon.py`")
+    assert {"alpha", "beta", "gamma_lib", "delta", "epsilon"} <= names
 
 
 @pytest.mark.parametrize("text, category, later", [
@@ -547,7 +764,7 @@ def test_unknown_text_is_todays_behaviour():
 def test_signatures_are_normalised_like_the_streak_detector():
     P = policy()
     a = P.classify_environment_failure(
-        "No module named 'dkify' at /tmp/run-1/x 2026-09-25T10:00:00Z", source="gate")
+        "Error: 429 Too Many Requests at /tmp/run-1/x 2026-09-25T10:00:00Z", source="agent")
     b = P.classify_environment_failure(
-        "No module named 'dkify' at /tmp/run-2/y 2026-09-26T11:00:00Z", source="gate")
+        "Error: 429 Too Many Requests at /tmp/run-2/y 2026-09-26T11:00:00Z", source="agent")
     assert a.signature == b.signature

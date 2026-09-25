@@ -207,45 +207,72 @@ execution:
   `sandbox_violation`, `conflict`, `budget_halt`, `reviewer_unavailable`,
   `gate_unavailable`, `rejected` and the agent's own `deferred`/`blocked` keep their one
   attempt.
-- **Which rung a task starts on.** The attempt's *effective* alias, recorded as the
-  run's `model_alias`: `--model` if given, else the row's `[model:]` marker, else (without
-  `.dk/routing.yaml`) the kind's base lane, the chain's first entry, which the attempt
-  then really runs on; with routing, the alias routing selected. The task's kind is read
-  the way dkd reads it (`[kind:]`, `[docs]`, `[intent:verify]`, the phase, the declared
-  paths, the leading verb). A kind with no chain never escalates.
-- **Where it goes: one rung per escalation.** An effective alias on the chain moves to
-  the next entry after it. One not on the chain moves to the first entry strictly more
-  capable by `.dk/models.yaml` tier (`bulk` < `cheap` < `mid` < `premium`), or, when its
-  tier is unknown, to the first entry that is not the same alias. It never skips a
-  rung: with `max_escalations: 1`, a `docs-cheap` task goes to `impl-mid`, not
-  `impl-premium`. The chain names `.dk/models.yaml` aliases, which each agent CLI
-  resolves. dkd's own `escalation_chain` in `.dk/distributor.yaml` names
-  distributor-registry aliases instead, and `claude --model` can't take those.
-- **How.** The failed attempt is saved and rolled back (see
-  [Saved attempts](#saved-attempts)). A `reviewer_rejected` attempt is rolled back too
-  when another attempt follows. The next attempt runs in the same worktree, and its
-  input ends with **What went wrong on prior attempts**: the failed gate's output or the
-  reviewer's blockers, the diff, and the ref the work was kept at. Each attempt is its
-  own ledger record. The earlier one's `superseded_by` names the later one, and the last
-  attempt is the task's latest record, which is what `implement status`, resume and
-  `--keep-going` read. The last record's `result.escalation` lists the aliases tried and
-  why escalation stopped.
-- **When it stops early.** On an interrupt: no new attempt starts once a stop begins
-  (#349). On an **environment failure** no model can fix, recognised from its normalised
-  error signature. Examples are a gate that can't import the project's own package, the
-  engine's package, or a gate tool (`pytest`, `mypy`, …), a leaked interpreter
-  (`SRE module mismatch`), the gate's own tool reported `command not found`, and an agent
-  refused for missing credentials. Those stop, and a blocker in `blockers.md` says why. A
-  402/429 quota refusal backs off for 60 seconds and retries the **same** model once; a
-  second refusal stops with a blocker. The rules are deliberately narrow: a missing
-  submodule (`pkg.sub`), a third-party import, or a `429` printed by the project's own
-  tests stays a code failure and escalates normally.
-- **Cost.** Each escalation is a full agent run one rung up, plus the reviewer if one is
-  configured. With the default `max_escalations: 1`, a failing task costs at most two
-  runs. Note that with escalation on, an unpinned task's first attempt runs on its kind's
-  base lane rather than the agent's own default model.
-- **Turning it off.** `dkify config set execution.escalate off` (one attempt per task,
-  exactly as before), or `max_escalations: 0` to keep only the quota retry and the
+- **The first attempt is unchanged.** Escalation never changes the model a task first
+  runs on. That is still `--model`, the alias `.dk/routing.yaml` selects, or the agent's
+  own default. The chain is read only afterwards, to pick a retry. The task's kind is
+  read the way dkd reads it (`[kind:]`, `[docs]`, `[intent:verify]`, the phase, the
+  declared paths, the leading verb). A kind with no chain never escalates.
+- **Where a retry goes: one rung up, never down.** A retry climbs from the first
+  attempt's *effective* alias, recorded on its run as `model_alias`:
+  - An alias on the chain moves to the next entry.
+  - An alias not on the chain moves to the first entry with a strictly higher
+    `.dk/models.yaml` tier (`bulk` < `cheap` < `mid` < `premium`).
+  - An alias with no known tier doesn't escalate. Neither does a run on the agent's
+    default model, which has no alias at all. Give it `--model` (or routing) if you
+    want escalation.
+  - Where tiers are known, a target must be strictly higher, so a chain written out of
+    order can't step down. A run warns about a chain that descends or repeats an alias.
+  - A retry never skips a rung: with `max_escalations: 1`, a `docs-cheap` task goes to
+    `impl-mid`, not `impl-premium`.
+  - The target must resolve for the agent in `.dk/models.yaml`. When `.dk/routing.yaml`
+    exists, it must also be one of routing's candidates for that agent. Otherwise
+    there's no escalation, and the reason is recorded.
+  - A retry that still can't be dispatched (a routing refusal, an unknown alias) is
+    recorded on the failed attempt and never aborts the batch.
+  - A row pinned with `[model:]` never escalates, with or without `--model`: the pin
+    wins.
+
+  The chain names `.dk/models.yaml` aliases, which each agent CLI resolves. dkd's own
+  `escalation_chain` in `.dk/distributor.yaml` names distributor-registry aliases
+  instead, and `claude --model` can't take those.
+- **How.** Whether an attempt will be retried is decided once, from its effective alias
+  and target, and that one decision drives both the rollback and the retry.
+  - A failed attempt is saved and rolled back (see [Saved attempts](#saved-attempts)).
+  - A `reviewer_rejected` attempt is saved and rolled back only when a retry follows,
+    including files it created, before the retry starts. Otherwise it's left in the
+    tree for `recover`, as before.
+  - The retry runs in the same worktree. Its input ends with **What went wrong on prior
+    attempts**: the failed gate's output or the reviewer's blockers, the diff, and the
+    ref the work was kept at.
+  - Each attempt is its own ledger record. The earlier one is copied into the main
+    ledger, with `superseded_by` naming the later one, before a backoff or the next
+    attempt starts, so a Ctrl-C leaves a consistent ledger.
+  - The last attempt is the task's latest record. That's what `implement status`,
+    resume and `--keep-going` read, and its `result.escalation` lists the aliases tried
+    and why escalation stopped.
+  - Refs of superseded attempts stay until #333 cleans them up.
+- **When it stops early.**
+  - **An interrupt:** no new attempt starts once a stop begins (#349).
+  - **An environment failure** no model can fix, recognised from a normalised error
+    signature. These stop, and a blocker in `blockers.md` says why. There are two
+    sources:
+    - *From a failed gate:* an import error, but only if it's an exception line in a
+      traceback or collection error (never assertion or expectation text), only for a
+      module outside the project's own packages, and never for a `setup` task. The
+      project's own packages are those under `src/`, top-level directories with
+      `__init__.py`, the `pyproject.toml` name, and the task's own files. Also a leaked
+      interpreter (`SRE module mismatch`), and the gate's own tool reported as
+      `command not found`.
+    - *From the agent process's own `model_error`:* a missing credential. A 402/429
+      quota refusal is different: it backs off for 60 seconds and retries the **same**
+      model once, and a second refusal stops with a blocker.
+    - Quota and credential words in gate or test output never count. When in doubt, the
+      failure escalates as usual.
+- **Cost.** Each retry is a full agent run, plus the reviewer if one is configured.
+  `--budget` applies **per attempt**. A failing task runs at most `1 + max_escalations`
+  attempts plus one quota retry: **three** with the default `max_escalations: 1`.
+- **Turning it off.** `dkify config set execution.escalate off` gives one attempt per
+  task, exactly as before. `max_escalations: 0` keeps only the quota retry and the
   environment blockers.
 
 ## Relationship to `dkify swarm`

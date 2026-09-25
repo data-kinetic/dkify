@@ -8,48 +8,58 @@ single failure. This is the same policy on that path, from the same rules: every
 below is a call into the shared policy (`dkd/retry_policy.py`, loaded by
 `dkify.pipeline.retry_policy.policy()`), never a copy of it.
 
-ONE ATTEMPT = ONE `implement_task` CALL, in the SAME checkout. The engine already saves a
-failed attempt to `refs/dkify/attempts/<run>/<task>` and rolls the tree back (#259); a
-reviewer-rejected attempt is saved and rolled back too when another attempt will follow
-(`rollback_rejected`). So the next attempt starts from the task's pre-state, in the lane's
-own worktree — swarm lanes escalate independently, and sequential implement escalates
-inside its per-task worktree. Each attempt is its own ledger record; the earlier one gets
-`superseded_by` = the later one's run id, and the LAST attempt is the task's latest record,
-which is what the ledger's latest-wins view (#331) reads.
+ONE ATTEMPT = ONE `implement_task` CALL, in the SAME checkout. The FIRST attempt runs
+exactly as it would with escalation off: the same `--model`, pin, routing choice or agent
+default. The chain is consulted only afterwards, to pick a RETRY target. A failed attempt
+is saved to `refs/dkify/attempts/<run>/<task>` and rolled back (#259); a reviewer-rejected
+attempt is saved and rolled back too — files it created included — when, and only when,
+a retry will follow. That decision is made ONCE per attempt, from the attempt's recorded
+effective alias and its target, and the same decision drives both the rollback and the
+retry. Each attempt is its own ledger record; the earlier one gets `superseded_by` = the
+later one's run id, and is mirrored into the main ledger BEFORE a backoff or the next
+attempt starts, so an interrupt leaves a consistent ledger. The LAST attempt is the
+task's latest record, which the ledger's latest-wins view (#331) reads. Superseded
+attempts' refs are left in place (their cleanup is #333).
 
 WHAT DOES NOT ESCALATE
   * `execution.escalate: off` (the default for a config without the key) — `implement_task`
     is called exactly as before, nothing else runs.
   * a kind with no `execution.escalation_chain.<kind>` — the same single call.
+  * a `[model:]`-pinned row, with or without `--model`: the pin wins.
   * an outcome the policy does not call retryable (sandbox_violation, conflict,
     budget_halt, reviewer_unavailable, gate_unavailable, rejected, deferred, …).
   * a stop (#349): an `interrupted` attempt, or `agent_process.stopping()`, ends the task.
   * an ENVIRONMENT failure (`classify_environment_failure`): no model fixes a leaked
-    PYTHONPATH, a missing gate tool or a missing credential. The task stops and a blocker
-    says why. A 402/429 quota refusal is the exception: back off, retry the SAME model
-    once, and stop with a blocker if it refuses again.
-  * `execution.max_escalations` reached, or nothing above the used alias on the chain.
+    PYTHONPATH, a module missing from the venv or missing credentials. The task stops and
+    a blocker says why. A 402/429 quota refusal from the AGENT is the exception: back off,
+    retry the SAME model once, and stop with a blocker if it refuses again.
+  * `execution.max_escalations` reached, or no valid target (below).
+  A retry that cannot even be dispatched (a routing refusal, an unknown alias) is recorded
+  on the failed attempt and ends the task; it never aborts the batch.
 
 WHERE THE CHAIN COMES FROM. `execution.escalation_chain` in `.dk/config.yaml`, with dkd's
 shape (`kind: [alias, …]`, cheap to premium) but in `.dk/models.yaml` aliases — the names
 the agent CLIs resolve. dkd's own `escalation_chain` (`.dk/distributor.yaml`) names
 distributor-registry aliases, which `claude --model` cannot take.
 
-WHICH RUNG A TASK STARTS ON — the attempt's EFFECTIVE alias, recorded as the run's
-`model_alias`: `--model` if given; else the row's `[model:]` marker; else, without
-`.dk/routing.yaml`, the kind's base lane (the chain's first entry), which the attempt then
-really runs on; else the alias routing selected. An unpinned task therefore runs on a named
-rung instead of the agent's unnamed default, and escalates exactly one rung from there.
+WHERE A RETRY GOES — ONE RUNG, NEVER DOWN. From the first attempt's EFFECTIVE alias, as
+recorded on its run (`model_alias`: the `--model` it was given, or the alias routing
+selected). No alias (the agent's own default model) has no known rung: no escalation. On
+the chain: the next entry after it. Off the chain: the first entry strictly more capable by
+`.dk/models.yaml` tier (bulk < cheap < mid < premium); with no known tier, no escalation.
+Where both tiers are known a target must be strictly higher, so a chain written out of
+order never steps down (and `escalation_warnings` says so). The target must resolve for
+the agent in `.dk/models.yaml` and, when `.dk/routing.yaml` exists, be one of its
+candidates for that agent; otherwise no escalation, with the reason recorded.
 
-WHERE IT GOES — ONE RUNG PER ESCALATION. An effective alias on the chain moves to the next
-entry after it. One NOT on the chain moves to the first entry strictly more capable than
-it by `.dk/models.yaml` tier (bulk < cheap < mid < premium); when its tier is unknown, to
-the first entry that is not the same alias (`retry_policy.first_above`). Never further:
-with `max_escalations: 1` a cheap-lane task gets the next rung, not the top.
+COST. Each retry is a full agent run (plus the reviewer, if one is configured), and
+`--budget` applies PER ATTEMPT. A failing task runs at most `1 + max_escalations` attempts,
+plus one same-model quota retry: three with the default `max_escalations: 1`.
 """
 
 from __future__ import annotations
 
+import re
 import shlex
 import time
 from collections.abc import Callable
@@ -138,34 +148,6 @@ def _resolvable(alias: str, agent: str, project_root: Path) -> bool:
     return True
 
 
-def next_target(
-    chain: tuple[str, ...], used: str | None, *, kind: str, agent: str,
-    project_root: Path, tried: set[str | None],
-) -> tuple[str | None, str | None]:
-    """`(alias, None)` to escalate to, or `(None, why not)`."""
-    P = policy()
-    if used is not None and used not in chain:
-        targets, reason = P.first_above(chain, used, kind,
-                                        lambda alias: _rank(alias, project_root))
-    else:
-        targets, reason = P.escalation_targets(chain, used, kind)
-    fresh = [t for t in targets if t not in tried]
-    usable = [t for t in fresh if _resolvable(t, agent, project_root)]
-    if fresh and not usable and reason is None:
-        reason = (f"no alias above {used or 'the default model'!r} on escalation_chain."
-                  f"{kind} resolves for {agent} in .dk/models.yaml")
-    # The engine's reviewer is another AGENT (`select_reviewer` refuses self-review unless
-    # it is allowed), and escalation never changes the implementing agent, so reviewer
-    # independence holds by construction: there is no family to skip against.
-    queue, _skipped, reason = P.plan_queue(
-        usable, used_alias=used, kind=kind, reviewer_family=None,
-        family_of=lambda alias: None, stopped_reason=reason)
-    queue = P.cap_queue(queue, 1)
-    if not queue:
-        return None, reason or f"nothing left to try on escalation_chain.{kind}"
-    return queue[0], None
-
-
 def _rank(alias: str, project_root: Path) -> int | None:
     """`alias`'s capability band in `.dk/models.yaml` (higher is more capable), or None."""
     from dkify.agents.models import TIERS, tier_of
@@ -205,9 +187,11 @@ def _failed_gate(record: dict) -> dict | None:
                  if isinstance(g, dict) and g.get("exit_code") not in (0, None)), None)
 
 
-def environment_failure(record: dict, root: Path):
-    """The attempt's `EnvironmentFailure`, or None. Gate output for a gate failure, the
-    agent's error and stderr for an agent failure — never the agent's stdout."""
+def environment_failure(record: dict, root: Path, *, kind: str | None = None,
+                        own: set[str] | None = None):
+    """The attempt's `EnvironmentFailure`, or None. The failed gate's output for a gate
+    failure; the agent PROCESS's error and stderr for a `model_error` — never the agent's
+    stdout, and never gate or test output for quota or credential words."""
     P = policy()
     outcome = record.get("outcome")
     if outcome == "gate_failed":
@@ -216,9 +200,9 @@ def environment_failure(record: dict, root: Path):
             return None
         text = f"{gate.get('stdout_tail') or ''}\n{gate.get('stderr_tail') or ''}"
         return P.classify_environment_failure(
-            text, source="gate", local_packages=_local_packages(root),
-            tools=_tools(str(gate.get("command") or "")))
-    if outcome in P.ESCALATING_CAUSES:
+            text, source="gate", own_packages=own if own is not None else own_packages(root),
+            tools=_tools(str(gate.get("command") or "")), kind=kind)
+    if outcome == "model_error":
         diagnostics = (record.get("result") or {}).get("diagnostics") or {}
         text = f"{record.get('error') or ''}\n{diagnostics.get('stderr_tail') or ''}"
         return P.classify_environment_failure(text, source="agent")
@@ -269,11 +253,124 @@ def _backoff(seconds: int, sleep: Callable[[float], None]) -> bool:
     return not stopping()
 
 
+def _routing_allows(root: Path, agent: str, alias: str) -> str | None:
+    """None when `.dk/routing.yaml` is absent or lists (agent, alias) as a candidate; else
+    why not. Routing refuses a `--model` that is not one of its candidates."""
+    from dkify.config import ConfigError
+    from dkify.config import load as config_load
+    from dkify.routing import ROUTING_REL
+
+    if not (root / ROUTING_REL).exists():
+        return None
+    try:
+        data = config_load(ROUTING_REL, root).data or {}
+    except ConfigError as exc:
+        return f"{ROUTING_REL} could not be read ({exc})"
+    rows = data.get("candidates") if isinstance(data, dict) else None
+    if any(isinstance(r, dict) and r.get("agent") == agent and r.get("alias") == alias
+           for r in rows or []):
+        return None
+    return f"{alias!r} is not a .dk/routing.yaml candidate for {agent}"
+
+
+def next_target(
+    chain: tuple[str, ...], used: str | None, *, kind: str, agent: str,
+    project_root: Path, tried: set[str | None] = frozenset(),
+) -> tuple[str | None, str | None]:
+    """`(alias, None)` — ONE rung above `used` — or `(None, why not)`."""
+    P = policy()
+
+    def rank(alias: str) -> int | None:
+        return _rank(alias, project_root)
+
+    if used is None:
+        return None, ("the attempt ran on the agent's default model, whose rung on "
+                      f"escalation_chain.{kind} is unknown; give it a model (--model, or "
+                      ".dk/routing.yaml) to escalate")
+    if used in chain:
+        targets, reason = P.escalation_targets(chain, used, kind)
+        targets = P.never_down(targets, used, rank)
+        if not targets and reason is None:
+            reason = f"no entry above {used!r} on escalation_chain.{kind} is more capable"
+    else:
+        targets, reason = P.first_above(chain, used, kind, rank)
+    targets = [t for t in targets if t not in tried]
+    if not targets:
+        return None, reason or f"nothing left to try on escalation_chain.{kind}"
+    # The engine's reviewer is another AGENT (`select_reviewer` refuses self-review unless
+    # allowed) and escalation never changes the implementing agent, so the [FAMLY] skip
+    # (`plan_queue`) has no family to compare against on this path.
+    target = targets[0]
+    if not _resolvable(target, agent, project_root):
+        return None, f"{target!r} does not resolve for {agent} in .dk/models.yaml"
+    refused = _routing_allows(project_root, agent, target)
+    if refused:
+        return None, refused
+    return target, None
+
+
+def escalation_warnings(project_root: Path, settings: EscalationSettings) -> list[str]:
+    """Chains that repeat an alias or descend in known tier (checked when a run loads the
+    config; `escalate` must be on for them to matter)."""
+    if not settings.enabled:
+        return []
+    return policy().chain_warnings(settings.chain, lambda a: _rank(a, project_root))
+
+
+def own_packages(root: Path, description: str = "") -> set[str]:
+    """The project's own top-level Python packages: dirs with `__init__.py` at the root
+    and every dir or module under `src/`, the `pyproject.toml` project name, and the
+    top-level package of every Python file the task row declares."""
+    names: set[str] = set(_local_packages(root))
+    src = root / "src"
+    try:
+        for entry in (src.iterdir() if src.is_dir() else ()):
+            if entry.is_dir() and not entry.name.startswith((".", "_")) or entry.suffix == ".py":
+                names.add(entry.stem)
+    except OSError:
+        pass
+    try:
+        import tomllib
+        with (root / "pyproject.toml").open("rb") as fh:
+            name = (tomllib.load(fh).get("project") or {}).get("name")
+        if isinstance(name, str) and name:
+            names.add(name.replace("-", "_").replace(".", "_"))
+    except (OSError, ValueError):
+        pass
+    try:
+        from dkify.graph.build import declared_paths
+        declared = list(declared_paths(description or ""))
+    except Exception:  # noqa: BLE001 — a row it cannot read declares nothing
+        declared = []
+    # Any backticked Python path the row names, declared output or not.
+    declared += re.findall(r"`([^`\s]+\.py)`", description or "")
+    for rel in declared:
+        parts = Path(rel).parts
+        if parts and parts[0] == "src":
+            parts = parts[1:]
+        if parts and (len(parts) > 1 or parts[0].endswith(".py")):
+            names.add(Path(parts[0]).stem)
+    return names
+
+
+def _task_row(root: Path, feature: str, task_id: str) -> str:
+    return dict(_implement.pending_tasks(root, feature)).get(task_id, "")
+
+
 @dataclass
 class _Attempt:
     alias: str | None
     outcome: TaskOutcome
     record: dict
+
+
+@dataclass
+class _Decision:
+    retry: bool = False
+    model: str | None = None        # the model the retry runs on
+    escalates: bool = False         # a model change (counts against the cap)
+    reason: str | None = None       # why there is no retry, when there is none
+    env: object | None = None       # the environment failure that ended it
 
 
 def implement_task_escalating(
@@ -287,14 +384,18 @@ def implement_task_escalating(
     settings: EscalationSettings | None = None,
     sleep: Callable[[float], None] | None = None,
     backoff_s: int | None = None,
+    mirror: Callable[[dict], None] | None = None,
     **kwargs,
 ) -> TaskOutcome:
     """`implement_task`, then — when escalation is on and the policy says so — again.
 
     Returns the LAST attempt's outcome, with `prior_run_ids` naming the ones it
     superseded. With escalation off, or no chain for the task's kind, this is exactly one
-    `implement_task` call with exactly the arguments given.
+    `implement_task` call with exactly the arguments given. `mirror(record)` copies one
+    attempt's record into the main ledger (a worktree caller passes it); it is called for
+    each superseded attempt before the next one starts, and again once it is linked.
     """
+    from dkify.ledger import make_run_id
     from dkify.runtime.agent_process import stopping
 
     sleep = sleep or time.sleep
@@ -312,98 +413,146 @@ def implement_task_escalating(
     chain = tuple(settings.chain.get(kind or "", ()))
     if not chain:
         return single()
-    routed = (main / ".dk" / "routing.yaml").exists()
-    if pin and model is None and routed:
-        # Routing refuses a `--model` that disagrees with the row's pin, so an escalated
-        # attempt could not run: the pin is the operator's choice, and it stands.
-        return single()
 
     P = policy()
+    own = own_packages(root, _task_row(root, feature, task_id))
     history: list[_Attempt] = []
     tried: set[str | None] = set()
     escalations = 0
     quota_retried = False
-    # The effective alias of the first attempt (see the module docstring). Without routing,
-    # an unpinned task runs on its kind's base lane so its rung is a known one.
-    current = model or pin or (None if routed else chain[0])
+    current = model  # the first attempt runs exactly as it would without escalation
+    decisions: dict[str, _Decision] = {}
+
+    def decide(record: dict, status: str, cause: str | None, *, after: bool) -> _Decision:
+        """Will this attempt be retried, and on what? Asked ONCE per attempt (memoised by
+        run id): by `on_rejected` at the moment a reviewer rejects, else after the
+        attempt returns. The rollback and the retry both follow the same answer."""
+        run_id = str(record.get("run_id") or "")
+        if run_id in decisions:
+            return decisions[run_id]
+        d = _decide(record, status, cause, after=after)
+        if run_id:
+            decisions[run_id] = d
+        return d
+
+    def _decide(record: dict, status: str, cause: str | None, *, after: bool) -> _Decision:
+        if status == "done" or not P.is_retryable(P.attempt_outcome(status, cause)):
+            return _Decision()  # not the model's failure: today's single answer stands
+        if stopping() or cause == "interrupted":
+            return _Decision(reason="stopped: no further attempt after an interrupt")
+        if after and any(m in (record.get("error") or "") for m in _NOT_RESET):
+            return _Decision(reason="the attempt's work is still in the tree "
+                                    "(rollback did not complete)")
+        env = environment_failure(record, root, kind=kind, own=own)
+        if env is not None:
+            if env.retry_later and not quota_retried:
+                return _Decision(retry=True, model=current)
+            return _Decision(reason=f"environment failure ({env.category}): {env.reason}",
+                             env=env)
+        if pin:
+            return _Decision(reason=f"the row is pinned with [model:{pin}]; a pinned row "
+                                    "never escalates")
+        if escalations >= settings.max_escalations:
+            return _Decision(reason=f"execution.max_escalations "
+                                    f"({settings.max_escalations}) reached")
+        used = record.get("model_alias") or None
+        target, why = next_target(chain, used, kind=kind or "", agent=agent,
+                                  project_root=main, tried=tried | {used})
+        if target is None:
+            return _Decision(reason=why)
+        return _Decision(retry=True, model=target, escalates=True)
+
+    def on_rejected(run) -> bool:
+        return decide(run.to_dict(), "reviewer_rejected", None, after=False).retry
+
+    def mirror_record(run_id: str) -> None:
+        if mirror is None:
+            return
+        record = Ledger(root).load(run_id)
+        if record is not None:
+            mirror(record)
+
     prior_text = ""
-    stopped_env = None  # the environment failure that ended it, if one did
-    reason: str | None = None
+    next_id: str | None = None
+    decision = _Decision()
     while True:
-        upcoming = None
-        if escalations < settings.max_escalations:
-            upcoming, _ = next_target(chain, current, kind=kind, agent=agent,
-                                      project_root=main, tried=tried | {current})
-        outcome = _implement.implement_task(
-            root, agent=agent, feature=feature, task_id=task_id, model=current,
-            gate_root=gate_root, prior_attempts=prior_text,
-            escalation_attempt=len(history) + 1 if history else 0,
-            # Save and roll back a rejected attempt only when another may follow; the
-            # last one keeps today's behaviour (retained in the tree for recover).
-            rollback_rejected=upcoming is not None, **kwargs)
+        try:
+            outcome = _implement.implement_task(
+                root, agent=agent, feature=feature, task_id=task_id, model=current,
+                gate_root=gate_root, prior_attempts=prior_text,
+                escalation_attempt=len(history) + 1 if history else 0,
+                on_rejected=on_rejected, **({"run_id": next_id} if next_id else {}),
+                **kwargs)
+        except Exception as exc:
+            if not history:
+                raise  # the first attempt fails exactly as it always has
+            decision = _Decision(reason=f"the retry on {current!r} could not be "
+                                        f"dispatched ({type(exc).__name__}: {exc})")
+            if next_id and Ledger(root).load(next_id) is not None:
+                _supersede(root, history[-1].outcome.run_id, next_id)
+                mirror_record(history[-1].outcome.run_id)
+            break
+        except BaseException:
+            # An interrupt DURING a retry: link and mirror whatever the retry recorded.
+            if history and next_id and Ledger(root).load(next_id) is not None:
+                _supersede(root, history[-1].outcome.run_id, next_id)
+                mirror_record(history[-1].outcome.run_id)
+                mirror_record(next_id)
+            raise
         record = (Ledger(root).load(outcome.run_id) if outcome.run_id else None) or {}
-        used = current or record.get("model_alias")
         if history and history[-1].outcome.run_id and outcome.run_id:
             _supersede(root, history[-1].outcome.run_id, outcome.run_id)
+            mirror_record(history[-1].outcome.run_id)
+        used = record.get("model_alias") or current
         history.append(_Attempt(used, outcome, record))
         tried.add(used)
 
-        if outcome.status == "done":
-            break
-        if not P.is_retryable(P.attempt_outcome(outcome.status, outcome.cause)):
-            break  # not the model's failure: today's single answer stands
-        if stopping() or outcome.cause == "interrupted":
-            reason = "stopped: no further attempt after an interrupt"
-            break
-        if any(marker in (record.get("error") or "") for marker in _NOT_RESET):
-            reason = "the attempt's work is still in the tree (rollback did not complete)"
-            break
-        env = environment_failure(record, root)
-        if env is not None:
-            if env.retry_later and not quota_retried:
-                quota_retried = True
-                if not _backoff(P.QUOTA_BACKOFF_S if backoff_s is None else backoff_s,
-                                sleep):
-                    reason = "stopped during the quota backoff"
-                    break
-                next_model = current  # the same model, once: capacity, not capability
-            else:
-                stopped_env = env
-                reason = f"environment failure ({env.category}): {env.reason}"
-                blocker = env.blocker(task_id)
+        decision = decide(record, outcome.status, outcome.cause, after=True)
+        if decision.retry and any(m in (record.get("error") or "") for m in _NOT_RESET):
+            # Decided at rejection time, but the rollback itself refused: the work is
+            # still in the tree, so no retry may start on top of it.
+            decision = _Decision(reason="the attempt's work is still in the tree "
+                                        "(rollback did not complete)")
+        if not decision.retry:
+            if decision.env is not None:
+                blocker = decision.env.blocker(task_id)
                 record_blockers(main, feature, [blocker])
                 record["blockers"] = [*(record.get("blockers") or []), blocker]
-                break
-        else:
-            if escalations >= settings.max_escalations:
-                reason = f"execution.max_escalations ({settings.max_escalations}) reached"
-                break
-            next_model, reason = next_target(chain, used, kind=kind, agent=agent,
-                                             project_root=main, tried=tried)
-            if next_model is None:
-                break
+            break
+        if decision.escalates:
             escalations += 1
+        else:
+            quota_retried = True
+        # The attempt is on the main ledger before anything else can be interrupted.
+        mirror_record(outcome.run_id)
+        if not decision.escalates and not _backoff(
+                P.QUOTA_BACKOFF_S if backoff_s is None else backoff_s, sleep):
+            decision = _Decision(reason="stopped during the quota backoff")
+            break
         prior_text = P.render_prior_attempts([
             prior_attempt(i, a.alias, a.record, root) for i, a in enumerate(history, 1)
             if a.record
         ]).replace("[model:", "[model :")  # never read as a routing pin
-        current = next_model
+        current = decision.model
+        next_id = make_run_id("dk-implement", agent)
 
     final = history[-1]
+    reason = decision.reason
     final.outcome.prior_run_ids = [a.outcome.run_id for a in history[:-1] if a.outcome.run_id]
     if len(history) > 1 or reason is not None:
-        record = final.record
+        record = Ledger(root).load(final.outcome.run_id) if final.outcome.run_id else None
         if record:
+            if decision.env is not None:
+                record["blockers"] = final.record.get("blockers") or []
+            env = decision.env
             record["result"] = {**(record.get("result") or {}), "escalation": {
                 "attempts": len(history),
                 "aliases": [a.alias for a in history],
                 "superseded": final.outcome.prior_run_ids,
                 "stopped_reason": reason,
                 "quota_retried": quota_retried,
-                **({"environment": {"category": stopped_env.category,
-                                    "signature": stopped_env.signature,
-                                    "reason": stopped_env.reason}}
-                   if stopped_env is not None else {}),
+                **({"environment": {"category": env.category, "signature": env.signature,
+                                    "reason": env.reason}} if env is not None else {}),
             }}
             _upsert(root, record)
         if reason:
@@ -414,7 +563,7 @@ def implement_task_escalating(
 
 def _supersede(root: Path, prior_run_id: str, run_id: str) -> None:
     """`superseded_by` on the earlier attempt's record, in the lane's own ledger (the
-    caller mirrors both records into the main one)."""
+    caller's `mirror` copies it into the main one)."""
     record = Ledger(root).load(prior_run_id)
     if record is None:
         return

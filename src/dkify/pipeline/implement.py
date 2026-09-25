@@ -651,7 +651,7 @@ def implement_task(
     tick: bool = True,
     prior_attempts: str = "",
     escalation_attempt: int = 0,
-    rollback_rejected: bool = False,
+    on_rejected: Callable[[Run], bool] | None = None,
 ) -> TaskOutcome:
     """One task, gated.
 
@@ -665,10 +665,11 @@ def implement_task(
 
     The last three are for an escalating caller (`dkify.pipeline.escalation`):
     `prior_attempts` is the "what went wrong" section appended to the agent's arguments,
-    `escalation_attempt` is recorded on the run, and `rollback_rejected=True` saves and
-    rolls back a reviewer-rejected attempt the way a gate failure is, so the next attempt
-    starts from the task's pre-state instead of the rejected work (without it, rejected
-    work stays in the tree for `dkify implement recover`, as always).
+    `escalation_attempt` is recorded on the run, and `on_rejected(run)` is asked, at the
+    moment a reviewer rejects, whether another attempt follows. True saves and rolls back
+    the rejected attempt the way a gate failure is (files it created included), so the
+    next attempt starts from the task's pre-state; False (or no callback) leaves the
+    rejected work in the tree for `dkify implement recover`, as always.
 
     `tick=False` leaves tasks.md alone on success: the caller ticks the row in the MAIN
     tree after merging. dkd's parallel waves need this — every task in a wave branches
@@ -1134,7 +1135,7 @@ def implement_task(
                 blockers = (reviewed.verdict or {}).get("blockers") or [reviewed.detail]
                 record_blockers(bookkeeping_root, feature, blockers)
                 run.blockers.extend(blockers)
-                if rollback_rejected:
+                if on_rejected is not None and on_rejected(run):
                     # Another attempt follows: save this one to its ref and put the tree
                     # back, exactly as a gate failure does.
                     run.error += "; rejected work saved and rolled back for the next " \
@@ -1188,6 +1189,20 @@ def implement_task(
     return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)
 
 
+
+
+def _mirror_attempt(root: Path, worktree: Path, record: dict) -> None:
+    """Copy one superseded escalation attempt (and its reviewer children) from a task
+    worktree's ledger into the main one, the way the final attempt is copied below."""
+    from dkify.store.runs import upsert_payload
+
+    record = {**record, "worktree": str(worktree)}
+    upsert_payload(root, record, source="implement-worktree")
+    worker_ledger = Ledger(worktree)
+    for child in worker_ledger.children(record["run_id"]):
+        loaded = worker_ledger.load(child["run_id"])
+        if loaded is not None:
+            upsert_payload(root, loaded, source="implement-worktree-child")
 
 
 def _declared_satisfied(declared: str, touched: list[str]) -> bool:
@@ -1338,8 +1353,15 @@ def implement_feature(
             return None
         return previous.get(dep) or "not landed"
 
-    from dkify.pipeline.escalation import escalation_settings, implement_task_escalating
+    from dkify.pipeline.escalation import (
+        escalation_settings,
+        escalation_warnings,
+        implement_task_escalating,
+    )
     escalation = escalation_settings(root)
+    for warning in escalation_warnings(root, escalation):
+        import sys
+        sys.stderr.write(f"dkify: {warning}\n")
 
     outcomes: list[TaskOutcome] = []
     try:
@@ -1382,22 +1404,12 @@ def implement_feature(
                 model=model, budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
                 gate_root=root, reviewer=reviewer, allow_self_review=allow_self_review,
                 no_review=no_review, settings=escalation,
+                mirror=lambda record, wt=wt_path: _mirror_attempt(root, wt, record),
                 **({"run_context": task_context} if task_context else {}),
             )
             if outcome.run_id:
                 from dkify.store.runs import upsert_payload
                 worker_ledger = Ledger(wt_path)
-                # Superseded attempts first, so the main ledger holds the whole trail and
-                # the last attempt stays the task's latest record (#331).
-                for prior_id in outcome.prior_run_ids:
-                    prior = worker_ledger.load(prior_id)
-                    if prior is not None:
-                        prior["worktree"] = str(wt_path)
-                        upsert_payload(root, prior, source="implement-worktree")
-                        for child_row in worker_ledger.index():
-                            child = worker_ledger.load(child_row["run_id"])
-                            if child and child.get("parent_run_id") == prior_id:
-                                upsert_payload(root, child, source="implement-worktree-child")
                 worker = worker_ledger.load(outcome.run_id)
                 if worker is not None:
                     worker["worktree"] = str(wt_path)

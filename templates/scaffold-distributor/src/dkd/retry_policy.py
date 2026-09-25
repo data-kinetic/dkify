@@ -112,25 +112,58 @@ def first_above(
     the first chain entry strictly more capable than it, and nothing further — one rung.
 
     `rank_of(alias)` is its capability rank (higher is more capable), or None when unknown.
-    With both ranks known, the first entry ranked above `used_alias` is the target, and
-    none ranked above it means there is nothing to climb to. When `used_alias`'s rank is
-    unknown, the chain's order is the only evidence: the first entry that is not
-    `used_alias` itself. An entry whose own rank is unknown is skipped while a known rank
-    decides.
+    The first entry ranked strictly above `used_alias` is the target; an entry of unknown
+    rank is skipped. When `used_alias`'s own rank is unknown nothing is known to be above
+    it: no escalation, and the reason says so.
     """
     if not chain:
         return [], f"no escalation_chain.{kind} is configured"
     used_rank = rank_of(used_alias)
     if used_rank is None:
-        rest = [a for a in chain if a != used_alias]
-        return (rest[:1], None) if rest else (
-            [], f"escalation_chain.{kind} has no entry other than {used_alias!r}")
+        return [], (f"{used_alias!r} is not in escalation_chain.{kind} and has no known "
+                    "tier, so no entry is known to be above it")
     for alias in chain:
         rank = rank_of(alias)
         if alias != used_alias and rank is not None and rank > used_rank:
             return [alias], None
     return [], (f"no entry in escalation_chain.{kind} is more capable than "
                 f"{used_alias!r}")
+
+
+def never_down(
+    targets: Sequence[str], used_alias: str, rank_of: Callable[[str], int | None],
+) -> list[str]:
+    """`targets` minus any entry KNOWN to be no more capable than `used_alias`.
+
+    Where both ranks are known, a target must rank strictly higher: a chain written out of
+    order must not turn escalation into a step down. Unknown ranks decide nothing, so the
+    chain's own order stands for them.
+    """
+    used_rank = rank_of(used_alias)
+    if used_rank is None:
+        return list(targets)
+    return [t for t in targets if (rank_of(t) is None or rank_of(t) > used_rank)]
+
+
+def chain_warnings(
+    chains: dict, rank_of: Callable[[str], int | None],
+) -> list[str]:
+    """What is wrong with the chains, per kind: a repeated alias, or an order that
+    DESCENDS in known capability (escalation never steps down, so those entries are dead)."""
+    out: list[str] = []
+    for kind, chain in chains.items():
+        chain = list(chain)
+        dupes = sorted({a for a in chain if chain.count(a) > 1})
+        if dupes:
+            out.append(f"escalation_chain.{kind} lists {', '.join(dupes)} more than once")
+        ranked = [(a, rank_of(a)) for a in chain]
+        known = [(a, r) for a, r in ranked if r is not None]
+        for (a, ra), (b, rb) in zip(known, known[1:]):
+            if rb < ra:
+                out.append(f"escalation_chain.{kind} descends from {a!r} to {b!r}; "
+                           "escalation never steps down, so the lower entry is unused")
+                break
+    return out
 
 
 def plan_queue(
@@ -330,9 +363,14 @@ def signature_for(raw_text: str) -> str:
 #
 #   gate   the failed gate's output. Only interpreter/import-path breakage and the gate's
 #          OWN tool being absent. Never quota or credential words: a project's tests may
-#          print "429 Too Many Requests" because that is what they test.
-#   agent  the agent run's error and stderr (never its stdout, which is the model talking
-#          about the task). Quota, credentials, and the agent CLI itself being absent.
+#          print "429 Too Many Requests" because that is what they test. An import error
+#          counts only as an EXCEPTION LINE in a traceback or collection error — never
+#          inside assertion or expectation text — only for a module outside the project's
+#          own packages (a missing own module is the task's unfinished work), and never for
+#          a `setup` task (installing what is missing is that task's job).
+#   agent  the agent PROCESS's error and stderr on its model_error path (never its stdout,
+#          which is the model talking about the task). Quota, credentials, and the agent
+#          CLI itself being absent.
 
 IMPORT_PATH = "import_path"
 TOOL_MISSING = "tool_missing"
@@ -361,11 +399,18 @@ GATE_TOOL_MODULES = frozenset({
     "coverage", "pip", "setuptools", "_pytest",
 })
 
-_NO_MODULE_RE = re.compile(r"No module named ['\"]?(?P<mod>[\w.]+)['\"]?")
+#: The exception LINE of an import failure: optionally pytest's `E   ` prefix, then the
+#: exception name first. `assert "No module named 'x'" in out` does not start this way.
+_NO_MODULE_RE = re.compile(
+    r"^(?:E\s+)?(?:[\w.]+\.)?(?:ModuleNotFoundError|ImportError): "
+    r"No module named ['\"]?(?P<mod>[\w.]+)['\"]?\s*$")
+#: Evidence the text IS a traceback or a collection error, not prose quoting one.
+_TRACEBACK_RE = re.compile(
+    r"Traceback \(most recent call last\)|ERROR collecting|ImportError while importing")
 _PY_LEAK_RES = (
-    re.compile(r"SRE module mismatch"),
-    re.compile(r"Could not find platform (?:in)?dependent libraries"),
-    re.compile(r"Fatal Python error: init_(?:fs_encoding|import_site)"),
+    re.compile(r"^(?:E\s+)?AssertionError: SRE module mismatch\s*$"),
+    re.compile(r"^Could not find platform (?:in)?dependent libraries"),
+    re.compile(r"^Fatal Python error: init_(?:fs_encoding|import_site)"),
 )
 _CMD_NOT_FOUND_RES = (
     re.compile(r"(?P<cmd>[\w.+-]+): (?:command )?not found\b"),
@@ -410,18 +455,19 @@ def classify_environment_failure(
     text: str,
     *,
     source: str,
-    local_packages: Iterable[str] = (),
+    own_packages: Iterable[str] = (),
     tools: Iterable[str] = (),
+    kind: str | None = None,
 ) -> EnvironmentFailure | None:
     """An `EnvironmentFailure` when `text` shows a fault no model can fix, else None.
 
-    `source` is `gate` or `agent` (see above). `local_packages` are the top-level Python
-    packages the project has on disk: `No module named 'pkg'` for one of THOSE means the
-    package exists but the interpreter cannot see it — a PYTHONPATH/venv fault — where a
-    missing SUBmodule (`pkg.sub`) is the task's own unfinished work and stays a code
-    failure. `tools` are the executables the gate itself runs: `x: command not found` is an
-    environment fault only for one of those, since a test may legitimately look for a
-    command the task was meant to create.
+    `source` is `gate` or `agent` (see above). `own_packages` are the project's own
+    top-level Python packages (under `src/`, top-level dirs with `__init__.py`, the
+    pyproject name, the task's own files): a missing one is the task's work, never the
+    environment. `tools` are the executables the gate itself runs: `x: command not found`
+    is an environment fault only for one of those, since a test may legitimately look for
+    a command the task was meant to create. `kind` is the task's kind; a `setup` task never
+    gets `import_path`. When in doubt: None, and the failure escalates as usual.
     """
     lines = _lines(text)
     if source == "agent":
@@ -441,26 +487,29 @@ def classify_environment_failure(
         return None
     if source != "gate":
         return None
-    local = {p for p in local_packages if p}
+    own = {p for p in own_packages if p}
     gate_tools = {t for t in tools if t}
+    imports = kind != "setup"
+    traceback = bool(_TRACEBACK_RE.search(text or ""))
     for line in lines:
-        if any(r.search(line) for r in _PY_LEAK_RES):
+        if imports and any(r.search(line) for r in _PY_LEAK_RES):
             return _hit(IMPORT_PATH, line, "the gate's Python loaded another interpreter's "
                         "standard library (a leaked PYTHONPATH/PYTHONHOME)")
-        m = _NO_MODULE_RE.search(line)
+        m = _NO_MODULE_RE.search(line) if imports and traceback else None
         if m:
             mod = m.group("mod")
             top = mod.split(".", 1)[0]
+            if top in own:
+                continue  # the project's own code: the task's work, not the environment
             if top in ("dkify", "dkd"):
                 return _hit(IMPORT_PATH, line, f"the gate imports the engine package `{top}`, "
                             "which belongs to dkify's interpreter, not the project's")
             if mod in GATE_TOOL_MODULES:
                 return _hit(IMPORT_PATH, line, f"the gate tool `{mod}` is missing from the "
                             "project venv (.dk/.venv or $DK_VENV)")
-            if mod == top and top in local:
-                return _hit(IMPORT_PATH, line, f"the project's own package `{top}` exists "
-                            "but is not importable: PYTHONPATH or the venv's editable "
-                            "install is wrong")
+            return _hit(IMPORT_PATH, line, f"`{top}` is not installed in the gate's "
+                        "interpreter: the venv (.dk/.venv or $DK_VENV) or PYTHONPATH is "
+                        "incomplete")
         for rx in _CMD_NOT_FOUND_RES:
             m = rx.search(line)
             if m and m.group("cmd") in gate_tools:

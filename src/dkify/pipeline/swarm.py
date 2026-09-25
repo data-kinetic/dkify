@@ -34,7 +34,11 @@ from dkify import attribution
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gates as gates_mod
 from dkify.pipeline import gitops
-from dkify.pipeline.escalation import escalation_settings, implement_task_escalating
+from dkify.pipeline.escalation import (
+    escalation_settings,
+    escalation_warnings,
+    implement_task_escalating,
+)
 from dkify.pipeline.implement import mark_done, pending_tasks
 
 #: Deliberately not 2. The old cap existed because the overlap check could not be
@@ -131,6 +135,20 @@ def _tick_merged(root: Path, feature: str, task_id: str) -> None:
     )
 
 
+def _mirror_worker(root: Path, worktree: Path, record: dict) -> None:
+    """Copy one superseded escalation attempt from a lane's ledger into the main one,
+    shaped like the lane's final record (a `worker`, with its worktree) — called from the
+    lane's thread before its next attempt starts, so an interrupt leaves it recorded."""
+    from dkify.store.runs import upsert_payload
+
+    upsert_payload(root, {**record, "kind": "worker", "worktree": str(worktree)},
+                   source="swarm-worker")
+    for child in Ledger(worktree).children(record["run_id"]):
+        loaded = Ledger(worktree).load(child["run_id"])
+        if loaded is not None:
+            upsert_payload(root, loaded, source="swarm-reviewer")
+
+
 def run_swarm(
     project_root: Path,
     *,
@@ -193,6 +211,9 @@ def run_swarm(
         ])]
     descriptions = dict(pending_tasks(root, feature))
     escalation = escalation_settings(root)
+    for warning in escalation_warnings(root, escalation):
+        if on_event:
+            on_event("warn", warning)
 
     # Pre-flight: SET ASIDE, do not commit. Recorded in the ledger so that a process which
     # dies before restoring leaves a trail pointing at the stash rather than an
@@ -252,6 +273,7 @@ def run_swarm(
                     return implement_task_escalating(
                         wt_path, agent=agent, feature=feature, task_id=task_id,
                         settings=escalation,
+                        mirror=lambda record: _mirror_worker(root, wt_path, record),
                         description=descriptions.get(task_id, ""), model=model,
                         budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
                         gate_root=root, reviewer=reviewer,
@@ -303,18 +325,6 @@ def run_swarm(
                     ))
                     continue
                 record = Ledger(wt_path).load(result.run_id) if result.run_id else None
-                for prior_id in result.prior_run_ids:
-                    # Superseded attempts first: the last attempt stays the latest record.
-                    prior = Ledger(wt_path).load(prior_id)
-                    if prior is not None:
-                        from dkify.store.runs import upsert_payload
-                        prior["kind"] = "worker"
-                        prior["worktree"] = str(wt_path)
-                        upsert_payload(root, prior, source="swarm-worker")
-                        for child in Ledger(wt_path).children(prior_id):
-                            child_record = Ledger(wt_path).load(child["run_id"])
-                            if child_record is not None:
-                                upsert_payload(root, child_record, source="swarm-reviewer")
                 if record is not None:
                     from dkify.store.runs import upsert_payload
                     # Preserve the worker's full envelope and outcome in the parent store.
