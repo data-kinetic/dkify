@@ -100,3 +100,34 @@ requires_delegated_execution = pytest.mark.skipif(
     not _delegated_execution_supported(),
     reason="requires Linux subreaper (PR_SET_CHILD_SUBREAPER) and pidfd support",
 )
+
+
+# --- CI sharding: `pytest --shard=i/n` runs the i-th of n disjoint slices ----------------
+#
+# CI splits the engine suite across a matrix of shards per Python version (one job took
+# 10-13 minutes). Round-robin over the SORTED node ids: deterministic across processes,
+# xdist workers and Python versions, balanced by count, and the slices partition the suite
+# exactly (tests/test_ci_shard.py). No plugin dependency.
+
+
+def shard_select(nodeids: list[str], index: int, total: int) -> set[str]:
+    """The node ids in shard `index` (1-based) of `total`."""
+    if total < 1 or not 1 <= index <= total:
+        raise ValueError(f"shard {index}/{total} is out of range")
+    return {nodeid for rank, nodeid in enumerate(sorted(nodeids)) if rank % total == index - 1}
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", default=None, metavar="I/N",
+                     help="run only the I-th of N disjoint, deterministic slices of the suite")
+
+
+def pytest_collection_modifyitems(config, items):
+    spec = config.getoption("--shard")
+    if not spec:
+        return
+    index, _, total = spec.partition("/")
+    keep = shard_select([item.nodeid for item in items], int(index), int(total))
+    deselected = [item for item in items if item.nodeid not in keep]
+    items[:] = [item for item in items if item.nodeid in keep]
+    config.hook.pytest_deselected(items=deselected)

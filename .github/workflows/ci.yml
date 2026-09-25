@@ -52,7 +52,7 @@ concurrency:
 
 jobs:
   test:
-    name: tests · py${{ matrix.python }}
+    name: tests · py${{ matrix.python }} · ${{ matrix.shard }}/3
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false          # the floor failing must not hide a break on current
@@ -60,6 +60,9 @@ jobs:
         # The floor, one in the middle, and the newest we build against. The floor is the
         # point: it is what `requires-python` promises and what nobody develops on.
         python: ["3.11", "3.13", "3.14"]
+        # The engine suite in three disjoint slices per version (`--shard`, tests/conftest.py):
+        # one job took 10-13 minutes; each slice takes about a third.
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -78,15 +81,17 @@ jobs:
       - name: Test
         # -n auto: ubuntu-latest gives 4 vCPUs; pytest-xdist splits the ~3.5k tests across
         # them. -p no:cacheprovider avoids workers racing on the shared .pytest_cache dir.
-        run: pytest tests/ -q -n auto -p no:cacheprovider
+        run: pytest tests/ -q -n auto -p no:cacheprovider --shard=${{ matrix.shard }}/3
       - name: Vendored distributor regression suite
         # ~1 minute single-process already; not worth the collection/worker-startup
-        # overhead of xdist for a suite this small.
+        # overhead of xdist for a suite this small. Once per version, not per shard.
+        if: matrix.shard == 1
         run: pytest templates/scaffold-distributor/tests -q
       # The tag gate, on THIS tree. The runtime job below proves the gate can fail on a
       # scaffolded project; this step is dkify keeping its own NOLOG, which it ships to
       # every project it initialises and, until this step, did not run against itself.
       - name: Principle tags, on this tree
+        if: matrix.shard == 1
         run: dkify tag check --severity error
 
   goose-render:
