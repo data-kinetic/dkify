@@ -211,6 +211,13 @@ every gate sees: `DK_TASK_ID`, `DK_FEATURE`, `DK_PRE_SHA`, `DK_RUN_ID` and `DK_V
     timeout_s: 90
 ```
 
+A NEW project's file follows its stack (#269): `dkify init` activates the Python gates
+only when it finds `pyproject.toml` or `setup.cfg`, the Node gates for `package.json` with
+a pnpm/npm/yarn lockfile, the Go gates for `go.mod`, and none for anything else. An
+existing project's file is never re-targeted; `upgrade` prints a `dkify config set
+gates.preset <stack> --force` hint when a Node or Go repo still runs the Python gates. The
+CI workflow `init` writes gains a `project` job running the same Node or Go checks.
+
 This file is now the only gate definition. dkd, `dkify implement` and swarm all run it.
 Two keys you can address through `dkify config` are new. `gates.reviewer.enabled` and
 `gates.reviewer.agent` are stored in the file. `gates.preset` (`python`, `ts`, `go`,
@@ -520,7 +527,6 @@ These are the open issues in the GitHub milestone
 | #260 | Task and merge commits from `dkify implement` skip the attribution trailer, and merges use the local git user. |
 | #326 | `kept your X; dkify ships an updated one` doesn't say what changed. It also fires after `config set` edits, and on every run. |
 | #323 | Small Jev gaps: quoted `"no"`/`"false"` modes are read differently by `dkify check`, the parse note prints twice, and early signals aren't handled. |
-| #269 | `init` ships active Python gates and a `make test` CI workflow, even in a non-Python project. |
 | #261 | dkify's own gate can't go green, and the `DK_VENV` the gate sets breaks one of its tests. |
 | #248 | Goose on macOS: the config path is fixed (#251), but the error still suggests `config set goose.provider`, which `config set` refuses. |
 | #245 | There's no project default for staying on the current branch (`feature_branch: new \| current`), so `dkify auto` can't do it without a flag. `--no-branch` shipped (#339). |

@@ -1303,6 +1303,17 @@ def run_upgrade(
     except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
         pass
 
+    # #269: gates.yaml running another stack's gates. The file is the project's, so this is a
+    # hint (on --check too, and never drift), not a rewrite.
+    try:
+        from dkify.scaffold.stack import preset_hint
+
+        hint = preset_hint(project_root)
+        if hint:
+            console.print(f"\n[yellow]{hint}[/yellow]", highlight=False, soft_wrap=True)
+    except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
+        pass
+
     if backup_dir is not None and backup_dir.exists():
         console.print(f"\n[dim]Overwritten files backed up to {backup_dir.relative_to(project_root)}/[/dim]")
 

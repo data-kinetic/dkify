@@ -46,6 +46,11 @@ cd your-repo
 dkify init your-project --ai claude,codex --profile dev
 ```
 
+`init` reads the repo's stack (`pyproject.toml`/`setup.cfg`, `package.json` plus a lockfile,
+or `go.mod`) and activates that stack's gates in `.dk/gates.yaml`; the generated
+`.github/workflows/ci.yml` runs the same checks. A repo it does not recognise gets no active
+language gate rather than gates whose tools are missing.
+
 By default `init` also builds `.dk/.venv`, the environment the gates run in. This needs the
 network: it pip-installs the gate tools (ruff, mypy, pytest) and your project in editable mode,
 which runs your project's build backend. The build is capped at 15 minutes and never fails

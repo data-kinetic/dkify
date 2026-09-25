@@ -825,6 +825,14 @@ def init_command(
     from dkify.config.registry import DEFAULT_EXECUTION_MODE
     from dkify.jev import DEFAULT_JEV_ON_ERROR
 
+    # The stack, read off disk BEFORE anything is written (#269): gates.yaml and the CI
+    # workflow follow it, and the interactive walk offers its preset as the default.
+    from dkify.scaffold.stack import detect_stack, preset_for, render_gates_yaml
+
+    stack = detect_stack(project_root)
+    gates_template = (templates_dir / "scaffold" / "gates.yaml").read_text()
+    stack_gates = render_gates_yaml(gates_template, stack)
+
     execution_mode = DEFAULT_EXECUTION_MODE
     jev_on_error = DEFAULT_JEV_ON_ERROR
     telemetry_wanted = False
@@ -832,6 +840,10 @@ def init_command(
     force_preset = False
     if interactive:
         shipped = steps.template_defaults(templates_dir)
+        if stack.name != "python":
+            rendered_rows = (yaml.safe_load(stack_gates) or {}).get("gates") or []
+            shipped["_gate_rows"] = rendered_rows
+            shipped["gates.preset"] = preset_for(stack)
         defaults = {
             "ai": agents,
             "profile": profile,
@@ -1119,6 +1131,17 @@ def init_command(
             lifecycle_src = scaffold_src / "plane-lifecycle-template.yaml"
             if lifecycle_src.is_file():
                 shutil.copy2(lifecycle_src, dk_dir / "templates" / "plane-lifecycle-template.yaml")
+
+    # gates.yaml for the detected stack (#269). Python is the template as copied above; any
+    # other stack gets its own gates active and the Python rows commented out, and an
+    # unknown one gets none active — a gate whose tool is not installed exits 127 forever.
+    if stack.name != "python":
+        (dk_dir / "gates.yaml").write_text(stack_gates)
+    console.print(
+        f"[dim]Stack: {stack.label}"
+        + (f" ({stack.evidence})" if stack.evidence else " — no language gates activated")
+        + "[/dim]"
+    )
 
     # The walk's answers for gates.yaml and distributor.yaml, now that both exist. The
     # same batch `dkify configure` writes with, so a value one accepts the other does.

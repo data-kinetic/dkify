@@ -426,12 +426,18 @@ def github_ci_installed(project_root: Path) -> bool:
 
 
 def install_github_ci(project_root: Path, templates_dir: Path) -> str | None:
-    """Copy the shipped workflow into place. Never overwrites an existing one — someone
-    else's CI is not ours to replace. Returns the path written, or None."""
+    """Write the shipped workflow, rendered for this project. Never overwrites an existing
+    one — someone else's CI is not ours to replace. Returns the path written, or None.
+
+    Rendered, not copied (#269, #417): it gains a job running the detected stack's own
+    checks, and reaches dkify's make targets without the repo's Makefile when that Makefile
+    is not dkify's. See `dkify.scaffold.stack.render_ci`."""
+    from dkify.scaffold.stack import render_ci
+
     src = templates_dir / "scaffold" / "github-ci.yml"
     dst = project_root / CI_REL
     if not src.exists() or dst.exists():
         return None
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)
+    dst.write_text(render_ci(src.read_text(), project_root))
     return CI_REL

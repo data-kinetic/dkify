@@ -60,6 +60,9 @@ def _wide_console(monkeypatch):
 
 def _init(tmp_path: Path, monkeypatch, *extra: str, distributor: str = "on", input: str | None = None):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True, check=False)
+    # A Python project: `init` writes the gates for the stack it detects (#269), and these
+    # tests are about the Python preset the template ships.
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'demo'\nversion = '0'\n")
     monkeypatch.chdir(tmp_path)
     interactive = "--interactive" if input is not None else "--no-interactive"
     return runner.invoke(
