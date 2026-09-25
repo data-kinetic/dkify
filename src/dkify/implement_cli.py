@@ -13,6 +13,7 @@ from dkify.config import execution_mode
 from dkify.ledger import Ledger
 from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
+from dkify.pipeline.gates import timed_out as gates_timed_out
 from dkify.pipeline.implement import (
     DEPENDENCY_UNMET,
     HELD_OUTCOMES,
@@ -36,6 +37,17 @@ _MARK = {"done": "[green]✓[/green]", "merged": "[green]✓[/green]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]",
          "rejected": "[red]∅[/red]", "deferred": "[cyan]⏸[/cyan]",
          "dependency_unmet": "[dim]↷[/dim]"}
+
+
+#: A gate that ran out its `timeout_s` (#364): it ran and did not finish, which is
+#: neither a red check (⊘) nor a gate that could not run (!).
+_TIMEOUT_MARK = "[yellow]⏱[/yellow]"
+
+
+def _mark(outcome) -> str:
+    if outcome.status == "gate_failed" and any(gates_timed_out(g) for g in getattr(outcome, "gates", None) or []):
+        return _TIMEOUT_MARK
+    return _MARK.get(outcome.status, "?")
 
 
 def _root() -> Path:
@@ -302,8 +314,7 @@ def cmd_implement(
     table.add_column("commit", style="dim")
     table.add_column("note", style="dim")
     for o in outcomes:
-        table.add_row(_MARK.get(o.status, "?"), o.task_id,
-                      (o.commit_sha or "")[:8], o.detail)
+        table.add_row(_mark(o), o.task_id, (o.commit_sha or "")[:8], o.detail)
     console.print(table)
 
     _print_dependency_skips(outcomes, flags=[

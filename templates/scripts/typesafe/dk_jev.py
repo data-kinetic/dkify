@@ -38,6 +38,11 @@ Diffs are cut per file to MAX_DIFF_CHARS. A diff Jev still rejects as too large
 (400 `max_tokens_exceeded`) is retried once at RETRY_DIFF_CHARS; a second rejection is
 logged as `skipped_too_large`, distinct from an outage (`error`). `on_error` decides both.
 
+Every run past `mode: off` leaves one row in .dk/telemetry/jev/gate.jsonl — a verdict,
+`error`, `skipped_too_large`, or `skipped` with a `reason` (no task context, task not
+found, no reviewable diff, no API key) — so a gate that did not review looks different from
+one that was never wired. jev_gate.py writes the row when this script never got to run.
+
 Exit 127 is deliberately never used: dkify treats it as `gate_unavailable` and parks
 the task as pending, so a Jev outage would stall the pipeline. Any unexpected failure of
 the gate itself is handled like an outage: `on_error` decides, 0 or 1.
@@ -98,6 +103,10 @@ _MIN_BODY = 80
 #: A row's `decision` when the diff overflows Jev's context even at RETRY_DIFF_CHARS: the
 #: task went unreviewed because it is too big, not because Jev was down (`error`).
 SKIPPED_TOO_LARGE = "skipped_too_large"
+#: A row's `decision` when the gate returned before asking Jev; `reason` says why
+#: (SKIP_REASONS). dkify#357: every gate run leaves a row, reviewed or not.
+SKIPPED = "skipped"
+SKIP_REASONS = ("no_task_context", "task_not_found", "no_reviewable_diff", "no_api_key")
 
 # Paths whose changes are pipeline bookkeeping, not the task's work.
 _EXCLUDED = re.compile(
@@ -582,7 +591,7 @@ def run_gate(*, task: TaskRow, diff: str, client: JevClient, mode: str, on_error
     reviewable = filter_diff(diff)
     diff_text, truncated = truncate(reviewable)
     record: dict[str, Any] = {
-        "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "ts": _now(),
         **context, "task_id": task.task_id, "mode": mode,
         "diff_chars": len(diff_text), "truncated": truncated, "retried": False,
     }
@@ -636,6 +645,25 @@ def _append(path: Path, record: dict[str, Any]) -> None:
         fh.write(json.dumps(record) + "\n")
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _skip(log_path: Path, reason: str, *, context: dict[str, Any], task_id: str,
+          mode: str, **extra: Any) -> None:
+    """A `skipped` row for a gate that returned before asking Jev, so gate.jsonl holds one
+    row per gate run and a silent skip cannot pass for a gate that was never wired.
+
+    Best effort: a row that cannot be written must not turn a skip into an outage (which
+    `on_error: block` would answer by rolling the task back), so the failure is reported
+    on stderr and the skip stands."""
+    try:
+        _append(log_path, {"ts": _now(), **context, "task_id": task_id, "mode": mode,
+                           "decision": SKIPPED, "reason": reason, **extra})
+    except OSError as exc:
+        print(f"jev: could not record the skip in {log_path}: {exc}", file=sys.stderr)
+
+
 # --- CLI ---------------------------------------------------------------------------------------
 
 def work_root(cwd: Path | None = None) -> Path:
@@ -664,16 +692,42 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         return _gate(args, settings)
     except Exception as exc:  # the gate itself broke: an outage, never exit 127 or a traceback
         blocked = settings.on_error == "block"
-        print(f"jev: error ({type(exc).__name__}: {exc}); {'blocking' if blocked else 'failing open'}")
+        error = f"{type(exc).__name__}: {exc}"
+        try:
+            _append(_log_path(), {
+                "ts": _now(), **_context(args), "task_id": _task_id(args),
+                "mode": settings.mode, "decision": "error", "reason": "gate_error",
+                "error": error})
+        except Exception:  # the row is best effort; the exit code is the contract
+            pass
+        print(f"jev: error ({error}); {'blocking' if blocked else 'failing open'}")
         return 1 if blocked else 0
+
+
+def _log_path() -> Path:
+    return log_root() / ".dk" / "telemetry" / "jev" / "gate.jsonl"
+
+
+def _task_id(args: argparse.Namespace) -> str:
+    return args.task_id or os.environ.get("DK_TASK_ID", "")
+
+
+def _context(args: argparse.Namespace) -> dict[str, Any]:
+    return {"run_id": os.environ.get("DK_RUN_ID", ""),
+            "feature": args.feature or os.environ.get("DK_FEATURE", "")}
 
 
 def _gate(args: argparse.Namespace, settings: Settings) -> int:
     root = work_root()
     mode, on_error = settings.mode, settings.on_error
-    log_path = log_root() / ".dk" / "telemetry" / "jev" / "gate.jsonl"
-    feature = args.feature or os.environ.get("DK_FEATURE", "")
-    task_id = args.task_id or os.environ.get("DK_TASK_ID", "")
+    log_path = _log_path()
+    context = _context(args)
+    feature, task_id = context["feature"], _task_id(args)
+
+    def skip(reason: str, message: str, code: int = 0, **extra: Any) -> int:
+        _skip(log_path, reason, context=context, task_id=task_id, mode=mode, **extra)
+        print(message)
+        return code
 
     if args.task_text:
         task = TaskRow(task_id or "adhoc", args.task_text)
@@ -681,12 +735,12 @@ def _gate(args: argparse.Namespace, settings: Settings) -> int:
         tasks_md = root / ".dk" / "specs" / feature / "tasks.md"
         row = parse_task_row(tasks_md.read_text(), task_id) if tasks_md.is_file() else None
         if row is None:
-            print(f"jev: skipped — {task_id} not found in {tasks_md}")
-            return 0
+            return skip("task_not_found", f"jev: skipped — {task_id} not found in {tasks_md}")
         task = row
     else:
-        print("jev: skipped — no task context (DK_TASK_ID/DK_FEATURE unset)")
-        return 0
+        return skip("no_task_context",
+                    "jev: skipped — no task context (DK_TASK_ID/DK_FEATURE unset)")
+    task_id = task.task_id
 
     if args.diff_file:
         diff = Path(args.diff_file).read_text()
@@ -694,17 +748,18 @@ def _gate(args: argparse.Namespace, settings: Settings) -> int:
         base = args.base or os.environ.get("DK_PRE_SHA", "HEAD")
         diff = collect_diff(root, base)
     if not filter_diff(diff).strip():
-        print(f"jev: skipped — {task.task_id} has no reviewable diff")
-        return 0
+        return skip("no_reviewable_diff", f"jev: skipped — {task_id} has no reviewable diff",
+                    diff_chars=len(diff))
 
     key = load_api_key()
     if not key:
-        print("jev: OPENROUTER_API_KEY not set; " + ("blocking" if on_error == "block" else "failing open"))
-        return 1 if on_error == "block" else 0
+        blocked = on_error == "block"
+        return skip("no_api_key", "jev: OPENROUTER_API_KEY not set; "
+                    + ("blocking" if blocked else "failing open"),
+                    1 if blocked else 0, on_error=on_error)
     client = OpenRouterJev(key, settings.model, settings.fallback_model)
     return run_gate(task=task, diff=diff, client=client, mode=mode, on_error=on_error,
-                    log_path=log_path,
-                    context={"run_id": os.environ.get("DK_RUN_ID", ""), "feature": feature})
+                    log_path=log_path, context=context)
 
 
 def _cmd_calibrate(args: argparse.Namespace) -> int:

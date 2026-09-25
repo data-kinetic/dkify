@@ -49,7 +49,8 @@ def resolve_backend(config: dict, *, mesh_root: Path, project: str = "",
     if mode == "on-local":
         return LocalBackend(mesh_root, writable=writable)
     if mode == "on-git":
-        return GitBackend(mesh_root, writable=writable, project=project)
+        return GitBackend(mesh_root, writable=writable, project=project,
+                          project_root=project_root)
     if mode == "on-sqlite":
         from dkify.mesh.backends.sqlite import SqliteBackend
 

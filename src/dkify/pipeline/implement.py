@@ -1078,7 +1078,9 @@ def implement_task(
         # Scoped so pre-existing untracked pipeline state (specs/graph/memory) survives —
         # the blanket `clean -fd` destroyed it in the feature-002 rollout (SEV-1).
         run.outcome = "gate_failed"
-        reason = f"{failed.name}: exit {failed.exit_code}" if failed else "gates failed"
+        # A timeout reads as one (#364), with the limit and how long it ran: `exit -1`
+        # alone looked like a gate that could not run.
+        reason = gates_mod.failure_reason(failed) if failed else "gates failed"
         run.error = reason + _rollback(reason, run)
         ledger.save(run, export=finalize_export)
         return TaskOutcome(

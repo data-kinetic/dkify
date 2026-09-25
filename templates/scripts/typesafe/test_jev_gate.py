@@ -69,6 +69,13 @@ def _config(root: Path, text: str) -> None:
     (root / ".dk" / "config.yaml").write_text(text)
 
 
+def _rows(root: Path) -> list[dict]:
+    import json
+
+    log = root / ".dk" / "telemetry" / "jev" / "gate.jsonl"
+    return [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
+
+
 def test_off_exits_0_without_uv_or_any_subprocess(launcher, tmp_path, monkeypatch, capsys) -> None:
     _config(tmp_path, "jev:\n  mode: 'off'\n")
     monkeypatch.setattr(jev_gate.shutil, "which", lambda n: pytest.fail("uv looked up"))
@@ -300,6 +307,8 @@ def test_the_deadline_kills_the_whole_group_and_applies_on_error(
     assert jev_gate.main([]) == code
     assert time.monotonic() - started < 6
     assert "jev: timed out after 1s" in capsys.readouterr().out
+    (row,) = _rows(tmp_path)
+    assert row["decision"] == "error" and row["reason"] == "timeout"
     for pid in map(int, pids.read_text().split()):
         assert _gone(pid), f"pid {pid} (uv or its child) survived the deadline"
 
@@ -340,3 +349,54 @@ def test_a_signal_to_the_launcher_kills_the_child_and_exits_0_or_1(
     assert "jev: interrupted" in out
     for pid in map(int, pids.read_text().split()):
         assert _gone(pid), f"pid {pid} survived the launcher's {sig}"
+
+
+# --- dkify#357: a gate that never got to run still leaves a row -------------------------
+
+def test_uv_missing_writes_an_error_row(launcher, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(jev_gate.shutil, "which", lambda n: None)
+    monkeypatch.setenv("DK_TASK_ID", "T003")
+    monkeypatch.setenv("DK_FEATURE", "001-probe")
+    assert launcher() == 0
+    (row,) = _rows(tmp_path)
+    assert row["decision"] == "error" and row["reason"] == "gate_failed_to_start"
+    assert row["task_id"] == "T003" and row["feature"] == "001-probe"
+    assert row["mode"] == "shadow" and row["on_error"] == "open" and row["ts"]
+
+
+def test_uv_failing_before_the_script_runs_writes_an_error_row(launcher, tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("DK_TASK_ID", raising=False)
+    monkeypatch.setattr(jev_gate.subprocess, "Popen", FakePopen(["error: Failed to fetch"], 2))
+    assert jev_gate.main(["--task-id", "T009", "--feature=002-x"]) == 0
+    (row,) = _rows(tmp_path)
+    assert row["reason"] == "gate_failed_to_start" and "Failed to fetch" in row["error"]
+    assert row["task_id"] == "T009" and row["feature"] == "002-x"
+
+
+def test_a_script_that_ran_leaves_the_row_to_the_script(launcher, tmp_path) -> None:
+    assert launcher([f"{dk_jev.SENTINEL} (exit 0)"], 0) == 0
+    assert _rows(tmp_path) == []
+
+
+def test_a_launcher_error_writes_an_error_row(launcher, tmp_path, monkeypatch) -> None:
+    def broken(*a: object, **k: object) -> None:
+        raise ValueError("boom")
+
+    monkeypatch.setattr(jev_gate.subprocess, "Popen", broken)
+    assert launcher() == 0
+    (row,) = _rows(tmp_path)
+    assert row["reason"] == "launcher_error" and "boom" in row["error"]
+
+
+def test_off_writes_no_row(launcher, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DK_JEV_MODE", "off")
+    assert launcher() == 0
+    assert _rows(tmp_path) == []
+
+
+def test_an_unwritable_log_never_changes_the_exit_code(launcher, tmp_path, monkeypatch) -> None:
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "telemetry").write_text("a file where the directory should be")
+    monkeypatch.setattr(jev_gate.shutil, "which", lambda n: None)
+    monkeypatch.setenv("DK_JEV_ON_ERROR", "block")
+    assert launcher() == 1

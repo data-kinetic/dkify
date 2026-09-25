@@ -487,6 +487,108 @@ def test_a_broken_gate_is_an_outage_never_a_traceback_or_127(
     assert dk_jev.main(args) == 1
 
 
+# --- dkify#357: every early return leaves a row ------------------------------------
+
+def _rows(root: Path) -> list[dict]:
+    log = root / ".dk" / "telemetry" / "jev" / "gate.jsonl"
+    return [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
+
+
+@pytest.fixture
+def gate_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = _repo(tmp_path)
+    monkeypatch.chdir(root)
+    _no_sdk(monkeypatch)
+    for var in ("OPENROUTER_API_KEY", "DK_JEV_MODE", "DK_JEV_ON_ERROR", "DK_TASK_ID",
+                "DK_FEATURE", "DK_PRE_SHA"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("DK_RUN_ID", "run-1")
+    return root
+
+
+def _assert_skipped(root: Path, reason: str, *, task_id: str, feature: str) -> dict:
+    rows = _rows(root)
+    assert len(rows) == 1, rows
+    row = rows[0]
+    assert row["decision"] == "skipped" and row["reason"] == reason
+    assert reason in dk_jev.SKIP_REASONS
+    assert row["task_id"] == task_id and row["feature"] == feature
+    assert row["mode"] == "shadow" and row["run_id"] == "run-1" and row["ts"]
+    return row
+
+
+def test_no_task_context_writes_a_skipped_row(gate_repo: Path) -> None:
+    assert dk_jev.main(["gate"]) == 0
+    _assert_skipped(gate_repo, "no_task_context", task_id="", feature="")
+
+
+def test_a_task_missing_from_tasks_md_writes_a_skipped_row(
+    gate_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = gate_repo / ".dk" / "specs" / "001-probe"
+    spec.mkdir(parents=True)
+    (spec / "tasks.md").write_text(TASKS_MD)
+    monkeypatch.setenv("DK_TASK_ID", "T999")
+    monkeypatch.setenv("DK_FEATURE", "001-probe")
+    assert dk_jev.main(["gate"]) == 0
+    _assert_skipped(gate_repo, "task_not_found", task_id="T999", feature="001-probe")
+
+
+def test_a_diff_with_nothing_reviewable_writes_a_skipped_row(gate_repo: Path) -> None:
+    diff = gate_repo / "d.diff"
+    diff.write_text("diff --git a/.dk/config.yaml b/.dk/config.yaml\n+jev: {}\n")
+    args = ["gate", "--task-text", "Tune config", "--task-id", "T002", "--feature", "f",
+            "--diff-file", str(diff)]
+    assert dk_jev.main(args) == 0
+    row = _assert_skipped(gate_repo, "no_reviewable_diff", task_id="T002", feature="f")
+    assert row["diff_chars"] > 0
+
+
+def test_a_skip_row_that_cannot_be_written_is_still_a_skip_under_block(
+    gate_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Bugbot on #397: an unwritable gate.jsonl must not turn a skip into an outage, which
+    # `on_error: block` answers with exit 1 and a rolled-back task.
+    monkeypatch.setenv("DK_JEV_ON_ERROR", "block")
+    (gate_repo / ".dk" / "telemetry").mkdir(parents=True, exist_ok=True)
+    (gate_repo / ".dk" / "telemetry" / "jev").write_text("a file where the log dir goes")
+    assert dk_jev.main(["gate"]) == 0
+    assert "could not record the skip" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("on_error", "code"), [("open", 0), ("block", 1)])
+def test_a_missing_key_writes_a_skipped_row_and_keeps_its_exit_code(
+    gate_repo: Path, monkeypatch: pytest.MonkeyPatch, on_error: str, code: int
+) -> None:
+    monkeypatch.setenv("DK_JEV_ON_ERROR", on_error)
+    diff = gate_repo / "d.diff"
+    diff.write_text("diff --git a/src/c.py b/src/c.py\n+def count(): ...\n")
+    args = ["gate", "--task-text", "Add a counter", "--diff-file", str(diff)]
+    assert dk_jev.main(args) == code
+    row = _assert_skipped(gate_repo, "no_api_key", task_id="adhoc", feature="")
+    assert row["on_error"] == on_error
+
+
+def test_a_broken_gate_writes_an_error_row(
+    gate_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*_a: object) -> str:
+        raise RuntimeError("git diff: bad revision")
+
+    monkeypatch.setattr(dk_jev, "collect_diff", boom)
+    assert dk_jev.main(["gate", "--task-text", "x", "--task-id", "T7", "--base", "nope"]) == 0
+    (row,) = _rows(gate_repo)
+    assert row["decision"] == "error" and row["reason"] == "gate_error"
+    assert row["task_id"] == "T7" and "bad revision" in row["error"]
+
+
+def test_mode_off_still_writes_nothing(gate_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`off` means no work at all; the skip rows are for a gate that is on."""
+    monkeypatch.setenv("DK_JEV_MODE", "off")
+    assert dk_jev.main(["gate"]) == 0
+    assert _rows(gate_repo) == []
+
+
 def test_openrouter_client_falls_back_when_the_model_is_not_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
