@@ -191,14 +191,16 @@ def execution_mode(project_root_or_config) -> str:
     return mode if mode in EXECUTION_MODES else DEFAULT_EXECUTION_MODE
 
 
-def agent_timeouts(project_root_or_config) -> tuple[int, int]:
+def agent_timeouts(project_root_or_config) -> tuple[int, int | None]:
     """`(wall, idle)` seconds for one headless agent, from `execution:` (#373). 0 = off.
 
-    Lenient like `execution_mode`: a missing block or key (every config written before
-    the keys existed) gets the default, and so does a value that is not a non-negative
-    integer — `dkify config validate` is what REPORTS that; this declines to die on it.
+    `idle` is None when the key is not set: the default policy, which arms 600s only for
+    an agent with a live signal (see `runtime.invoke`). Lenient like `execution_mode`: a
+    missing block or key (every config written before the keys existed) gets the
+    default, and so does a value that is not a non-negative integer — `dkify config
+    validate` is what REPORTS that; this declines to die on it.
     """
-    from dkify.config.registry import DEFAULT_AGENT_IDLE_TIMEOUT_S, DEFAULT_AGENT_TIMEOUT_S
+    from dkify.config.registry import DEFAULT_AGENT_TIMEOUT_S
 
     config = (project_root_or_config if isinstance(project_root_or_config, dict)
               else read_config(project_root_or_config))
@@ -209,8 +211,7 @@ def agent_timeouts(project_root_or_config) -> tuple[int, int]:
         raw = block.get(key, default)
         return raw if type(raw) is int and raw >= 0 else default
 
-    return (value("timeout_s", DEFAULT_AGENT_TIMEOUT_S),
-            value("idle_timeout_s", DEFAULT_AGENT_IDLE_TIMEOUT_S))
+    return value("timeout_s", DEFAULT_AGENT_TIMEOUT_S), value("idle_timeout_s", None)
 
 
 # ---------- the registry (FR-001..FR-006) ----------

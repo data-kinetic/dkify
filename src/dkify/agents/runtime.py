@@ -117,9 +117,10 @@ class InvocationSpec:
     #: resolves it, because the same alias is a different string for every agent.
     model: str | None = None
     budget_usd: float | None = None
-    #: Wall clock and idle limit, in seconds (#373). `0` disables either.
+    #: Wall clock and idle limit, in seconds (#373). `0` disables either. An idle limit
+    #: of None is the default policy: armed only for an agent with a live signal.
     timeout_s: int = 1800
-    idle_timeout_s: int = 600
+    idle_timeout_s: int | None = None
     worktree: WorktreeSpec | None = None
     resume_token: str | None = None
     #: A JSON Schema for the `payload` field of the result. Passed natively where the

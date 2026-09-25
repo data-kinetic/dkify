@@ -465,23 +465,55 @@ class ClaudeIntegration(AgentIntegration):
             argv.append("--dangerously-skip-permissions")
         return ArgvSpec(argv=argv, cwd=spec.cwd)
 
-    def activity_paths(self, spec: InvocationSpec, argv: ArgvSpec) -> list[Path]:
-        """Claude's session log for this cwd, for the idle timeout (#373).
+    def idle_signal(self, spec: InvocationSpec, argv: ArgvSpec) -> str | None:
+        """`--output-format json` prints nothing until the end, but claude appends every
+        turn to its session log, which `transcript_probe` watches (#373)."""
+        return "transcript"
 
-        `--output-format json` prints nothing until the run ends, so a working agent's
-        only steady sign of life besides the files it writes is this transcript, which
-        grows every turn. The directory is the cwd with each non-alphanumeric character
-        replaced by `-`, under `$CLAUDE_CONFIG_DIR` (default `~/.claude`).
+    def transcript_probe(self, spec: InvocationSpec, argv: ArgvSpec):
+        """A probe of THIS agent's session log, for the idle timeout (#373).
+
+        Claude keeps one `<session-id>.jsonl` per session under
+        `$CLAUDE_CONFIG_DIR/projects/<cwd, non-alphanumerics as ->/` (default
+        `~/.claude`). Called before the agent starts: the logs already there belong to
+        other sessions and are ignored, so only a log created after the launch (or the
+        resumed session's own log) counts. Another session started in the same cwd during
+        the run could still count; that can only delay an idle stop, never cause one.
+        Returns a callable giving `(name, size, mtime_ns)` for each matching log.
         """
         import os
         import re
 
         cwd = argv.cwd or spec.cwd
         if cwd is None:
-            return []
+            return None
         base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-        names = {re.sub(r"[^A-Za-z0-9]", "-", str(p)) for p in (Path(cwd), Path(cwd).resolve())}
-        return [base / name for name in sorted(names)]
+        dirs = sorted({base / re.sub(r"[^A-Za-z0-9]", "-", str(p))
+                       for p in (Path(cwd), Path(cwd).resolve())})
+
+        def logs():
+            for d in dirs:
+                try:
+                    yield from (e for e in os.scandir(d) if e.name.endswith(".jsonl"))
+                except OSError:
+                    continue
+
+        before = {e.path for e in logs()}
+        resumed = f"{spec.resume_token}.jsonl" if spec.resume_token else None
+
+        def probe():
+            seen = []
+            for entry in logs():
+                if entry.path in before and entry.name != resumed:
+                    continue
+                try:
+                    st = entry.stat()
+                except OSError:
+                    continue
+                seen.append((entry.path, st.st_size, st.st_mtime_ns))
+            return tuple(sorted(seen))
+
+        return probe
 
     def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
         import json as _json

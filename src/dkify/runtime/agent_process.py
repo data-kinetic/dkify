@@ -418,6 +418,8 @@ def _wait(proc, argv, input, timeout, idle_timeout, activity, poll):
         try:
             return proc.communicate(input, timeout=max(wait, 0.01))
         except subprocess.TimeoutExpired as exc:
+            # The input went with the first call; a repeat call may not send it again.
+            input = None
             now = time.monotonic()
             if deadline is not None and now >= deadline:
                 raise subprocess.TimeoutExpired(argv, timeout) from None

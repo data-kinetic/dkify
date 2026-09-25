@@ -40,6 +40,11 @@ class CodexIntegration(AgentIntegration):
         mcp=True,
     )
 
+    def idle_signal(self, spec: InvocationSpec, argv: ArgvSpec) -> str | None:
+        """`exec --json` streams one JSONL event per step: stdout growth is liveness.
+        (`-o` here is the final-message FILE, not an output format.)"""
+        return "stdout" if "--json" in argv.argv else None
+
     def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
         self.supports(spec)
         body = spec.body if not spec.arguments else spec.body.replace("$ARGUMENTS", spec.arguments)

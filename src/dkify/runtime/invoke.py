@@ -107,7 +107,8 @@ def build(
     on the argv without a binary present. Nothing here spends anything.
 
     `timeout_s` (wall) and `idle_timeout_s` default to the project's `execution:` block
-    (#373); `0` disables either.
+    (#373); `0` disables either. An idle limit still None after that is the default
+    policy, resolved per agent when it runs (`_idle_policy`).
     """
     integration_for(agent)
     if timeout_s is None or idle_timeout_s is None:
@@ -335,6 +336,7 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     from dkify.runtime import agent_process
     cancelled = False
     timeout_error = None
+    idle_s, activity = _idle_policy(spec, argv, integration, tx)
     try:
         stdout, stderr, rc, cancelled = agent_process.run(
             argv.argv,
@@ -342,8 +344,8 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
             input=argv.stdin,
             timeout=spec.timeout_s or None,
             env=child_environment(argv.env),
-            idle_timeout=spec.idle_timeout_s or None,
-            activity=agent_process.tree_activity(_activity_paths(spec, argv, integration)),
+            idle_timeout=idle_s or None,
+            activity=activity,
         )
     except subprocess.TimeoutExpired as exc:
         stdout = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
@@ -354,7 +356,7 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
         # the record (`result.timeout`), the transcript event, and the error the run
         # message and the implement table print.
         reason = getattr(exc, "reason", "wall")
-        limit = spec.idle_timeout_s if reason == "idle" else spec.timeout_s
+        limit = idle_s if reason == "idle" else spec.timeout_s
         run.result["timeout"] = {"reason": reason, "limit_s": limit}
         timeout_error = (f"timeout (idle): no output or file change for {limit}s"
                          if reason == "idle" else f"timeout (wall): ran longer than {limit}s")
@@ -437,18 +439,50 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr, exit_code=rc)
 
 
-def _activity_paths(spec, argv, integration) -> list:
-    """Where an agent's progress shows up besides its output: the tree it works in, and
-    any transcript its CLI keeps elsewhere (claude's session log, which grows every turn
-    while `--output-format json` keeps stdout empty until the end)."""
-    paths = [argv.cwd or spec.cwd]
-    extra = getattr(integration, "activity_paths", None)
-    if extra is not None:
-        try:
-            paths.extend(extra(spec, argv))
-        except Exception:
-            pass  # best effort: a probe that cannot be located only makes idle stricter
-    return [p for p in paths if p]
+def _idle_policy(spec, argv, integration, tx):
+    """`(idle_s, activity)` for this agent, and one `idle_timeout` transcript event (#373).
+
+    An explicit `execution.idle_timeout_s` applies to every agent. Unset, the idle stop
+    is armed (600s) only when the agent has a live signal — output that streams, or a
+    transcript probe (claude's session log) — because a false kill of legitimate work
+    is worse than a slow hang, and an agent that buffers its output until it exits looks
+    exactly like a hung one. Such an agent keeps the wall clock only, and the event says
+    why. The activity probe is built BEFORE the agent starts, so its baseline predates it.
+    """
+    from dkify.config.registry import DEFAULT_AGENT_IDLE_TIMEOUT_S
+    from dkify.runtime import agent_process
+
+    signal = getattr(integration, "idle_signal", None)
+    signal = signal(spec, argv) if signal else None
+    make_probe = getattr(integration, "transcript_probe", None)
+    try:
+        transcript = make_probe(spec, argv) if make_probe else None
+    except Exception:
+        transcript = None  # best effort: no probe only means less evidence of life
+    if spec.idle_timeout_s is not None:
+        idle = spec.idle_timeout_s
+        why = ("execution.idle_timeout_s is set" if idle
+               else "execution.idle_timeout_s is 0")
+    elif signal == "transcript" and transcript is None:
+        idle, why = 0, "the agent's transcript could not be located"
+    elif signal:
+        idle, why = DEFAULT_AGENT_IDLE_TIMEOUT_S, f"default; liveness from {signal}"
+    else:
+        idle = 0
+        why = (f"{integration_label(integration)} buffers its output until it exits and has "
+               "no transcript probe, so a silent working agent cannot be told from a hung "
+               "one; wall timeout only (set execution.idle_timeout_s to arm it anyway)")
+    tx.event("idle_timeout", armed=bool(idle), limit_s=idle, signal=signal, reason=why)
+    tree = agent_process.tree_activity([argv.cwd or spec.cwd])
+
+    def activity():
+        return tree(), (transcript() if transcript else None)
+
+    return idle, activity
+
+
+def integration_label(integration) -> str:
+    return getattr(integration, "key", None) or getattr(integration, "cli_binary", "the agent")
 
 
 def _cancelled(run, tx, ledger, stdout, stderr, rc, *, command, argv, finalize_export) -> Completed:

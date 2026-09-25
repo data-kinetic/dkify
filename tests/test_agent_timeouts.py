@@ -50,6 +50,15 @@ SILENT = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _home(tmp_path_factory, monkeypatch):
+    """Never read the real `~/.claude`: the claude probe looks under HOME."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    return home
+
+
 @pytest.fixture
 def fast_poll(monkeypatch):
     monkeypatch.setattr(agent_process, "IDLE_POLL_S", 0.1)
@@ -101,6 +110,12 @@ def test_an_agent_that_keeps_writing_files_is_not_idle_but_hits_the_wall(tmp_pat
                           activity=agent_process.tree_activity([tmp_path / "tree"]))
     assert not isinstance(caught.value, IdleTimeout)
     assert time.monotonic() - started >= 2
+
+
+def test_stdin_input_survives_the_idle_polling(tmp_path, fast_poll):
+    argv = _script(tmp_path, "time.sleep(0.5)\nprint(sys.stdin.read().upper())\n")
+    result = agent_process.run(argv, input="body on stdin", timeout=10, idle_timeout=5)
+    assert result.stdout.strip() == "BODY ON STDIN"
 
 
 def test_rewriting_one_file_counts_as_activity(tmp_path, fast_poll):
@@ -160,12 +175,13 @@ def project(tmp_path, monkeypatch):
 def test_timeouts_default_when_the_config_predates_them(project):
     data = yaml.safe_load(_config(project).read_text())
     assert "timeout_s" not in (data.get("execution") or {})
-    assert agent_timeouts(project) == (1800, 600)
-    assert agent_timeouts({}) == (1800, 600)
-    assert agent_timeouts({"execution": "bogus"}) == (1800, 600)
-    assert agent_timeouts({"execution": {"timeout_s": -3, "idle_timeout_s": "x"}}) == (1800, 600)
+    # Idle None: unset, the per-agent default policy (see the buffered/streaming tests).
+    assert agent_timeouts(project) == (1800, None)
+    assert agent_timeouts({}) == (1800, None)
+    assert agent_timeouts({"execution": "bogus"}) == (1800, None)
+    assert agent_timeouts({"execution": {"timeout_s": -3, "idle_timeout_s": "x"}}) == (1800, None)
     assert runner.invoke(app, ["upgrade"]).exit_code == 0
-    assert agent_timeouts(project) == (1800, 600)
+    assert agent_timeouts(project) == (1800, None)
     assert runner.invoke(app, ["config", "validate"]).exit_code == 0
 
 
@@ -245,7 +261,6 @@ def feature(project, tmp_path_factory, monkeypatch, fast_poll):
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("PIDS", str(outside / "pids"))
     monkeypatch.setenv("CALLS", str(outside / "calls"))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(outside / "claude-home"))
     return outside
 
 
@@ -360,3 +375,87 @@ def test_dkd_in_process_loop_timeout_records_a_wall_reason(tmp_path, monkeypatch
     record = Ledger(tmp_path).load(outcome.run_id)
     assert record["result"]["timeout"] == {"reason": "wall",
                                            "limit_s": cfg.policy.per_task_timeout_s}
+
+
+# ---------- the default policy: idle only where there is a live signal ----------
+
+def _stub(bindir: Path, name: str, body: str) -> None:
+    bindir.mkdir(exist_ok=True)
+    (bindir / name).write_text(f"#!{sys.executable}\nimport sys, time\n{body}")
+    (bindir / name).chmod(0o755)
+
+
+def _run_stub(project: Path, agent: str, **kwargs):
+    from dkify.runtime.invoke import run_headless
+    return run_headless(agent, "dk.review", project_root=project, body="review",
+                        finalize_export=False, **kwargs).run
+
+
+@pytest.fixture
+def default_idle_1s(project, monkeypatch, fast_poll, tmp_path_factory):
+    """The default idle limit shrunk to 1s, and a bin dir on PATH for stub agents."""
+    from dkify.config import registry
+    monkeypatch.setattr(registry, "DEFAULT_AGENT_IDLE_TIMEOUT_S", 1)
+    bindir = tmp_path_factory.mktemp("stubs")
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    return bindir
+
+
+def _idle_event(project: Path, run) -> dict:
+    return next(e["data"] for e in _transcript_events(project, run.run_id)
+                if e["type"] == "idle_timeout")
+
+
+def test_a_buffered_agent_without_a_probe_is_not_idle_killed_by_default(project, default_idle_1s):
+    # gemini runs with `-o json`: nothing on stdout until it exits, and no transcript.
+    _stub(default_idle_1s, "gemini", "time.sleep(2.5)\nprint('{}')\n")
+    run = _run_stub(project, "gemini", timeout_s=30)
+    assert run.outcome != "timeout", run.error
+    event = _idle_event(project, run)
+    assert event["armed"] is False and "buffers its output" in event["reason"]
+
+
+def test_a_buffered_agent_is_idle_killed_when_the_limit_is_set_explicitly(project, default_idle_1s):
+    _stub(default_idle_1s, "gemini", "time.sleep(30)\n")
+    runner.invoke(app, ["config", "set", "execution.idle_timeout_s", "1"])
+    started = time.monotonic()
+    run = _run_stub(project, "gemini", timeout_s=30)
+    assert time.monotonic() - started < 20
+    assert run.outcome == "timeout" and run.result["timeout"]["reason"] == "idle"
+    assert _idle_event(project, run)["armed"] is True
+
+
+def test_a_streaming_agent_is_idle_killed_by_default(project, default_idle_1s):
+    # codex runs `exec --json`: a JSONL event per step, so a stalled stream is a hang.
+    _stub(default_idle_1s, "codex", "sys.stdin.read()\nprint('{\"type\": \"turn.started\"}', flush=True)\n"
+                                    "time.sleep(30)\n")
+    started = time.monotonic()
+    run = _run_stub(project, "codex", timeout_s=30)
+    assert time.monotonic() - started < 20
+    assert run.outcome == "timeout" and run.result["timeout"] == {"reason": "idle", "limit_s": 1}
+    event = _idle_event(project, run)
+    assert event["armed"] is True and event["signal"] == "stdout"
+
+
+def test_the_claude_probe_watches_only_this_agents_session_log(tmp_path, _home):
+    from dkify.agents.claude import ClaudeIntegration
+    from dkify.agents.runtime import ArgvSpec, InvocationSpec
+
+    cwd = tmp_path / "proj"
+    cwd.mkdir()
+    logs = _home / ".claude" / "projects" / str(cwd.resolve()).replace("/", "-").replace("_", "-")
+    logs.mkdir(parents=True)
+    other = logs / "other-session.jsonl"
+    other.write_text("{}\n")
+    spec = InvocationSpec(command="dk-plan", body="", run_id="r", result_path=tmp_path / "r.json",
+                          cwd=cwd)
+    probe = ClaudeIntegration().transcript_probe(spec, ArgvSpec(argv=["claude"], cwd=cwd))
+    assert probe() == ()
+    other.write_text("{}\n{}\n")          # another session, busy in the same cwd
+    assert probe() == ()
+    mine = logs / "new-session.jsonl"        # this agent's log, created after the launch
+    mine.write_text("{}\n")
+    first = probe()
+    assert [p for p, *_ in first] == [str(mine)]
+    mine.write_text("{}\n{}\n")
+    assert probe() != first

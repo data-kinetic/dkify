@@ -350,7 +350,10 @@ DEFAULT_EXECUTION_MODE = "headless"
 #: `execution.timeout_s` / `execution.idle_timeout_s` (#373) — how long one headless agent
 #: may run, and how long it may sit with no output and no file change, before its process
 #: group is stopped and the run recorded as `timeout`. `0` disables either. Read by
-#: `dkify.config.agent_timeouts`.
+#: `dkify.config.agent_timeouts`. Idle UNSET means 600s only for an agent with a live
+#: signal (streaming output, or claude's session log) and off for one that buffers its
+#: output until it exits; SET, it applies to every agent, at the risk of stopping a
+#: buffered agent that is working silently.
 DEFAULT_AGENT_TIMEOUT_S = 1800
 DEFAULT_AGENT_IDLE_TIMEOUT_S = 600
 
@@ -359,9 +362,13 @@ _EXECUTION = Mapping({
                   doc="headless spawns the agent CLI; interactive runs in the caller's session"),
     "timeout_s": Field(Int(minimum=0), default=DEFAULT_AGENT_TIMEOUT_S,
                        doc="wall-clock seconds one headless agent may run; 0 disables"),
-    "idle_timeout_s": Field(Int(minimum=0), default=DEFAULT_AGENT_IDLE_TIMEOUT_S,
+    "idle_timeout_s": Field(Int(minimum=0), default=None,
                             doc="seconds with no agent output and no file change before it is "
-                                "stopped; 0 disables"),
+                                "stopped; 0 disables. Unset: 600 for agents whose output "
+                                "streams or whose transcript is watched (claude, codex), off "
+                                "for agents that buffer output (gemini, qwen, cursor, goose). "
+                                "Set, it applies to every agent and can stop a buffered agent "
+                                "that is working silently"),
 })
 
 #: `jev:` — the TypeSafe Jev semantic gate (`.dk/scripts/typesafe/dk_jev.py`, the LAST gate
