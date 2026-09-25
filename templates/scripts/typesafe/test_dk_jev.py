@@ -332,6 +332,31 @@ def test_a_72k_multi_file_diff_is_cut_per_file_and_keeps_every_file() -> None:
     assert dk_jev.TRUNCATION_NOTE not in text  # never one cut that drops later files
 
 
+def test_many_files_at_the_retry_budget_all_stay_named_within_it() -> None:
+    """Headers + markers used to be emitted whole whatever the share, so ~60 files at 10k
+    overflowed and the final hard cut dropped the later files (PR #394 review)."""
+    diff = _big_diff(files=60, total=120_000)
+    text, truncated = dk_jev.truncate(diff, max_chars=dk_jev.RETRY_DIFF_CHARS)
+    assert truncated and len(text) <= dk_jev.RETRY_DIFF_CHARS
+    for n in range(60):
+        assert f"diff --git a/src/mod{n}.py b/src/mod{n}.py" in text, n
+    assert dk_jev.TRUNCATION_NOTE not in text
+
+
+def test_the_72k_case_still_keeps_head_and_tail_at_both_budgets() -> None:
+    for budget in (dk_jev.MAX_DIFF_CHARS, dk_jev.RETRY_DIFF_CHARS):
+        text, _ = dk_jev.truncate(_big_diff(), max_chars=budget)
+        assert len(text) <= budget
+        for n in range(6):
+            assert f"value_{n}_0 = " in text and f"END_OF_FILE_{n}" in text, (budget, n)
+
+
+def test_only_stubs_that_overflow_fall_back_to_one_cut() -> None:
+    text, truncated = dk_jev.truncate(_big_diff(files=60, total=120_000), max_chars=2_000)
+    assert truncated and text.endswith(dk_jev.TRUNCATION_NOTE)
+    assert len(text) <= 2_000 and "diff --git a/src/mod0.py" in text
+
+
 def test_truncation_leaves_small_files_whole_and_cuts_the_big_one() -> None:
     small = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+tiny\n"
     big = _big_diff(files=1, total=30_000)

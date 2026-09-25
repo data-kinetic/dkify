@@ -90,6 +90,11 @@ SENTINEL = "jev: done"
 TRUNCATION_NOTE = "\n… [diff truncated for the Jev context budget]"
 #: Stands in for the middle of one file's hunks when that file is cut to its share.
 ELISION_MARKER = "\n… [{n} chars of this file elided for the Jev context budget] …\n"
+#: A file whose share cannot hold header, marker and some body is cut to its `diff --git`
+#: line and this: still named, so Jev sees every file the task touched.
+STUB_MARKER = "\n… [{n} chars of this file elided]\n"
+#: The least hunk text worth sending; below it a file is a stub instead.
+_MIN_BODY = 80
 #: A row's `decision` when the diff overflows Jev's context even at RETRY_DIFF_CHARS: the
 #: task went unreviewed because it is too big, not because Jev was down (`error`).
 SKIPPED_TOO_LARGE = "skipped_too_large"
@@ -150,13 +155,22 @@ def _allot(sizes: list[int], budget: int) -> list[int]:
     return alloc
 
 
+def _stub(section: str) -> str:
+    """The least a cut file keeps: its `diff --git` line and how much was elided."""
+    first = section.split("\n", 1)[0][:_HEADER_CAP]
+    return first + STUB_MARKER.format(n=len(section) - len(first))
+
+
 def _cut_section(section: str, share: int) -> str:
-    """One file's diff in `share` chars: its header whole, then the head and tail of its
-    hunks around an elision marker, both cut on line boundaries."""
+    """One file's diff in at most `share` chars: its header whole, then the head and tail
+    of its hunks around an elision marker, both cut on line boundaries. When `share` cannot
+    hold that with some body, the file's stub (see `truncate`, which reserves room for it)."""
     at = section.find("\n@@")
     split = at + 1 if at >= 0 else (section.find("\n") + 1 or len(section))
     header, body = section[:split][:_HEADER_CAP], section[split:]
-    room = max(0, share - len(header) - len(ELISION_MARKER.format(n=len(body))))
+    room = share - len(header) - len(ELISION_MARKER.format(n=len(body)))
+    if room < _MIN_BODY:
+        return _stub(section)
     head = body[: room * 2 // 3]
     if "\n" in head:
         head = head[: head.rfind("\n") + 1]
@@ -171,17 +185,23 @@ def truncate(text: str, max_chars: int = MAX_DIFF_CHARS) -> tuple[str, bool]:
     """`text` in at most about `max_chars`, cut per file rather than at one offset.
 
     Every file keeps its header and the head and tail of its hunks, so a large task's
-    later files are still in front of Jev instead of dropped. Only when the headers alone
-    overflow (hundreds of files) does it fall back to one cut, marked by TRUNCATION_NOTE.
+    later files are still in front of Jev instead of dropped. Each file's floor — its stub
+    (`diff --git` line + elided count), or the whole file when that is smaller — is
+    reserved first and only the rest is shared out, so the output stays within
+    `max_chars` and names every file. Only when the stubs alone overflow (hundreds of
+    files at a tight budget) does it fall back to one cut, marked by TRUNCATION_NOTE.
     """
     if len(text) <= max_chars:
         return text, False
     sections = [s for s in re.split(r"(?=^diff --git )", text, flags=re.MULTILINE) if s]
-    alloc = _allot([len(s) for s in sections], max_chars)
-    out = "".join(s if len(s) <= share else _cut_section(s, share)
-                  for s, share in zip(sections, alloc))
-    if len(out) > max_chars:
-        out = out[: max(0, max_chars - len(TRUNCATION_NOTE))] + TRUNCATION_NOTE
+    floors = [min(len(s), len(_stub(s))) for s in sections]
+    spare = max_chars - sum(floors)
+    if spare < 0:
+        out = "".join(s if len(s) <= len(_stub(s)) else _stub(s) for s in sections)
+        return out[: max(0, max_chars - len(TRUNCATION_NOTE))] + TRUNCATION_NOTE, True
+    extra = _allot([len(s) - f for s, f in zip(sections, floors)], spare)
+    out = "".join(s if len(s) <= f + e else _cut_section(s, f + e)
+                  for s, f, e in zip(sections, floors, extra))
     return out, True
 
 
