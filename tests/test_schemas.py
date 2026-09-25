@@ -184,6 +184,47 @@ def test_pack_schema_accepts_every_shipped_manifest(path):
     jsonschema.validate(yaml.safe_load(path.read_text()), load("dk.pack.v1"))
 
 
+@pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.parent.name)
+def test_every_shipped_manifest_agrees_with_both_the_schema_and_the_validator(path):
+    """The exported schema and `packs/validate.py` are two descriptions of the same
+    shape, written independently. #332: the schema projected `requires.mcp_servers`
+    as a string list while the validator required a mapping — a manifest either both
+    accept or both reject, never a split verdict where one passes what the other
+    fails. Running both over every shipped manifest in the same test is what keeps
+    them from diverging again unnoticed.
+    """
+    from dkify.packs.validate import validate_manifest
+
+    data = yaml.safe_load(path.read_text())
+    jsonschema.validate(data, load("dk.pack.v1"))
+    errors = validate_manifest(data, dirname=path.parent.name, source=str(path))
+    assert not errors, f"{path.parent.name}: " + "; ".join(str(e) for e in errors)
+
+
+def test_pack_schema_and_validator_agree_mcp_servers_is_a_mapping():
+    """The regression #332 was actually filed for: a pack that declares its own,
+    self-contained MCP server (`_pack_mcp_servers` in `dkify.packs`) under
+    `requires.mcp_servers: {name: {transport, command, ...}}` must validate
+    against BOTH the exported schema and `packs/validate.py`, and the old,
+    published `array[string]` shape must be rejected by both.
+    """
+    from dkify.packs.validate import validate_manifest
+
+    base = yaml.safe_load((REPO / "templates/packs/cf/pack.yaml").read_text())
+    schema = load("dk.pack.v1")
+
+    mapping = dict(base, requires={
+        "mcp_servers": {"qbo-mcp": {"transport": "stdio", "command": "run.sh"}},
+    })
+    jsonschema.validate(mapping, schema)
+    assert validate_manifest(mapping, dirname="cf") == []
+
+    as_string_list = dict(base, requires={"mcp_servers": ["qbo-mcp"]})
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(as_string_list, schema)
+    assert validate_manifest(as_string_list, dirname="cf") != []
+
+
 def test_pack_schema_accepts_both_runtime_tests_forms():
     """connectors uses the mapping form; the others use a string. Both ship."""
     schema = load("dk.pack.v1")
