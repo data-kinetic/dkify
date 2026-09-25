@@ -26,7 +26,7 @@ def test_claude_paths():
     root = Path("/tmp/project")
     assert integration.command_dir(root) == root / ".claude" / "skills"
     assert integration.command_path(root, "dk-specify") == root / ".claude" / "skills" / "dk-specify" / "SKILL.md"
-    assert integration.context_file_path(root) == root / "CLAUDE.md"
+    assert integration.context_file_path(root) == root / "AGENTS.md"   # #299
 
 
 def test_codex_render():

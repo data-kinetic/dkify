@@ -299,8 +299,14 @@ def _record_initial_manifest(
     templates_dir: Path,
     agents: list[str],
     install_distributor: bool,
+    extras: dict[str, list[str]] | None = None,
 ) -> None:
     """Hash everything the core plan owns and write `.dk/manifest.json`. Best-effort.
+
+    `extras` is each agent's `scaffold_extras` output, recorded the way `upgrade` records it
+    (`upgrade._record_extra`). Left out, a fresh goose project's first `upgrade --check`
+    reported its own three goose files as pending writes (#297): true of the manifest, and
+    noise to anyone who had just run `init`.
 
     Wrapped broadly on purpose: bookkeeping must never be the reason a scaffold fails. A
     project without a manifest still works — `upgrade` rebuilds it on the next run — so the
@@ -338,6 +344,13 @@ def _record_initial_manifest(
                 version=__version__,
                 volatile=art.volatile,
             )
+        from dkify.scaffold.upgrade import _record_extra
+
+        for agent_name, paths in (extras or {}).items():
+            integration = INTEGRATIONS[agent_name]()
+            volatile = integration.volatile_extras()
+            for rel in paths:
+                _record_extra(m, project_root, rel, agent=agent_name, volatile=rel in volatile)
         mf.save(project_root, m, dkify_version=__version__)
     except Exception:  # pragma: no cover — never fail an init over bookkeeping
         pass
@@ -812,6 +825,14 @@ def init_command(
     from dkify.config.registry import DEFAULT_EXECUTION_MODE
     from dkify.jev import DEFAULT_JEV_ON_ERROR
 
+    # The stack, read off disk BEFORE anything is written (#269): gates.yaml and the CI
+    # workflow follow it, and the interactive walk offers its preset as the default.
+    from dkify.scaffold.stack import detect_stack, preset_for, render_gates_yaml
+
+    stack = detect_stack(project_root)
+    gates_template = (templates_dir / "scaffold" / "gates.yaml").read_text()
+    stack_gates = render_gates_yaml(gates_template, stack)
+
     execution_mode = DEFAULT_EXECUTION_MODE
     jev_on_error = DEFAULT_JEV_ON_ERROR
     telemetry_wanted = False
@@ -819,6 +840,10 @@ def init_command(
     force_preset = False
     if interactive:
         shipped = steps.template_defaults(templates_dir)
+        if stack.name != "python":
+            rendered_rows = (yaml.safe_load(stack_gates) or {}).get("gates") or []
+            shipped["_gate_rows"] = rendered_rows
+            shipped["gates.preset"] = preset_for(stack)
         defaults = {
             "ai": agents,
             "profile": profile,
@@ -1107,6 +1132,17 @@ def init_command(
             if lifecycle_src.is_file():
                 shutil.copy2(lifecycle_src, dk_dir / "templates" / "plane-lifecycle-template.yaml")
 
+    # gates.yaml for the detected stack (#269). Python is the template as copied above; any
+    # other stack gets its own gates active and the Python rows commented out, and an
+    # unknown one gets none active — a gate whose tool is not installed exits 127 forever.
+    if stack.name != "python":
+        (dk_dir / "gates.yaml").write_text(stack_gates)
+    console.print(
+        f"[dim]Stack: {stack.label}"
+        + (f" ({stack.evidence})" if stack.evidence else " — no language gates activated")
+        + "[/dim]"
+    )
+
     # The walk's answers for gates.yaml and distributor.yaml, now that both exist. The
     # same batch `dkify configure` writes with, so a value one accepts the other does.
     if scaffold_changes:
@@ -1187,6 +1223,7 @@ def init_command(
             ref_dest.write_text(content)
             files_created.append(str(ref_dest.relative_to(project_root)))
 
+    extras_by_agent: dict[str, list[str]] = {}
     for agent_name in agents:
         integration_cls = INTEGRATIONS[agent_name]
         integration = integration_cls()
@@ -1216,6 +1253,10 @@ def init_command(
         # Step 5b: Generate agent-specific extras (hooks, settings, goose's /dk-status recipe)
         extras = integration.scaffold_extras(project_root)
         files_created.extend(extras)
+        # Claude's extras are plan artifacts (settings.json merges), recorded with the plan;
+        # everyone else's are recorded as `upgrade` records them.
+        if agent_name != "claude":
+            extras_by_agent[agent_name] = list(extras)
 
     # Step 5c: Register dkify's own MCP server with every agent that has an MCP surface.
     # Merge-aware, so this never clobbers a server the project already declared. Without
@@ -1243,7 +1284,14 @@ def init_command(
     for pack_name in selected_packs:
         files_created.extend(scaffold_pack(project_root, pack_name, agents, templates_dir))
 
-    # Step 5d2: the context files — CLAUDE.md / AGENTS.md / GEMINI.md / QWEN.md / .goosehints.
+    # A 2.x `AGENTS.md -> CLAUDE.md` link holding only dkify's block becomes a real file first
+    # (`context.repair_agents_link`); any other symlinked context file is never written through.
+    from dkify.scaffold.context import repair_agents_link
+
+    repair_agents_link(project_root, agents)
+
+    # Step 5d2: the context files — AGENTS.md / GEMINI.md / QWEN.md / .goosehints (#299: no
+    # CLAUDE.md; Claude Code reads AGENTS.md).
     #
     # AFTER the packs, deliberately. The generated block lists each installed pack's commands,
     # read from the `pack.yaml` the pack was installed with; written before step 5d there is no
@@ -1284,6 +1332,13 @@ def init_command(
         config=config,
     ):
         files_created.append(CANONICAL_CONTEXT_REL)
+
+    # #299: CLAUDE.md is the thin `@AGENTS.md` pointer (AGENTS.md is the one complete file).
+    # A CLAUDE.md already in the repo keeps its notes; a symlinked one is left alone.
+    from dkify.scaffold.context import reconcile_claude_md
+
+    if reconcile_claude_md(project_root, agents):
+        files_created.append("CLAUDE.md")
 
     # Step 5e: Ensure the committed `.env.example` template exists (each pack's required vars were
     # appended above; this guarantees the header + a template even when no packs were selected).
@@ -1333,7 +1388,9 @@ def init_command(
     # Recorded from what is ON DISK rather than from a second render: the files were written
     # moments ago by the code above, and hashing the artefact is the only way to be sure the
     # record matches the bytes rather than matching a re-render that might differ.
-    _record_initial_manifest(project_root, config, templates_dir, agents, distributor_on)
+    _record_initial_manifest(
+        project_root, config, templates_dir, agents, distributor_on, extras=extras_by_agent
+    )
 
     # Step 6b: the ignore rules — OUTSIDE the `--no-git` guard, deliberately.
     #

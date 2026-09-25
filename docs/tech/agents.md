@@ -104,22 +104,22 @@ budget and a wish.
 
 ## Context files, and which one is canonical
 
-The generated block goes into every configured agent's own context file — `CLAUDE.md`,
-`GEMINI.md`, `QWEN.md`, `.goosehints` — and into **`AGENTS.md`**, which is written for
-every project whether or not an agent claims it. codex, opencode and cursor read
-`AGENTS.md` natively; for everything else it is the canonical copy, the conventional name
-an agent arriving later will look for.
+**`AGENTS.md` is the one complete context file** (#299). claude, codex, opencode and
+cursor all read it natively — Claude Code since v2.1.277, when a project has no
+`CLAUDE.md` — and it carries the union: every configured agent's discipline and session
+brief lines, whichever agent's refresh wrote it. It is written for every project.
 
-**The per-agent files are not reduced to pointers**, and that is a deliberate departure
-from the obvious de-duplication. Each of those files is what its CLI loads
-*automatically*; a pointer trades that certainty for the hope that the model follows it —
-the same class of failure `dkify mcp serve` exists to remove. `dkify context refresh`
-rewrites all of them from one function, so they cannot drift, and the duplicated bytes buy
-a guarantee.
+`GEMINI.md`, `QWEN.md` and `.goosehints` get a copy of the block, because those CLIs read
+only their own file; each copy names its own agent's discipline. `dkify context refresh`
+rewrites all of them from one function, so they cannot drift.
 
-One difference between the copies is intended: an agent's own file names that agent's
-discipline (whether plan-before-edit is enforced for it, how it receives the session
-brief), while `AGENTS.md` carries the union — it is addressed to whoever turns up.
+`CLAUDE.md` is a thin, dkify-managed pointer: `@AGENTS.md` between the markers and nothing
+else of dkify's, because Claude Code does not read `AGENTS.md` everywhere (Bedrock, Vertex,
+Foundry, versions before 2.1.277, a CLAUDE.md-only `/config`). A 2.x full block becomes the
+pointer on `upgrade`, notes outside the markers are kept, a deleted file comes back as the
+pointer, and a symlinked `CLAUDE.md` is never written through (`scaffold.context`,
+`pointer_merge`). `claude.context_file: CLAUDE.md` in `.dk/config.yaml` renders the full
+block there instead.
 
 ## The rendered surface, measured
 

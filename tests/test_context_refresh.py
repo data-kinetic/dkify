@@ -92,7 +92,7 @@ def test_hand_written_prose_survives_a_refresh(tmp_path, monkeypatch):
     was gone the first time /dk-plan told the agent to run it.
     """
     root = _project(tmp_path, monkeypatch, ai="claude")
-    claude = root / "CLAUDE.md"
+    claude = root / "AGENTS.md"
     claude.write_text("# House rules\n\nNever touch billing/.\n\n" + claude.read_text())
 
     result = runner.invoke(app, ["context", "refresh"])
@@ -106,7 +106,7 @@ def test_hand_written_prose_survives_a_refresh(tmp_path, monkeypatch):
 
 def test_a_note_below_the_block_survives_too(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, ai="claude")
-    claude = root / "CLAUDE.md"
+    claude = root / "AGENTS.md"
     claude.write_text(claude.read_text() + "\n## Appendix\n\nMine, not dkify's.\n")
 
     assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
@@ -118,7 +118,7 @@ def test_a_lone_marker_is_refused_rather_than_truncating(tmp_path, monkeypatch):
     cut everything below it, so the refusal is the feature.
     """
     root = _project(tmp_path, monkeypatch, ai="claude")
-    claude = root / "CLAUDE.md"
+    claude = root / "AGENTS.md"
     claude.write_text(f"# Mine\n\nImportant.\n\n{BEGIN_MARKER}\nhalf a block\n")
     before = claude.read_text()
 
@@ -163,7 +163,7 @@ def test_every_active_tag_reaches_the_context_file(tmp_path, monkeypatch):
     _write_tags(root, 30)
 
     assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
-    body = (root / "CLAUDE.md").read_text()
+    body = (root / "AGENTS.md").read_text()
     for i in range(30):
         assert f"[TAG{i:02d}]" in body, f"tag {i} was dropped"
 
@@ -174,7 +174,7 @@ def test_available_tags_are_not_presented_as_constraints(tmp_path, monkeypatch):
     _write_tags(root, 2)
 
     assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
-    body = (root / "CLAUDE.md").read_text()
+    body = (root / "AGENTS.md").read_text()
     assert "[TAG00]" in body
     assert "[LATER]" not in body
 
@@ -185,7 +185,7 @@ def test_the_markdown_table_is_still_read_when_there_is_no_tags_yaml(tmp_path, m
     _write_tags_markdown_only(root, 3)
 
     assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
-    body = (root / "CLAUDE.md").read_text()
+    body = (root / "AGENTS.md").read_text()
     for i in range(3):
         assert f"[TAG{i:02d}]" in body
     assert "[LATER]" not in body
@@ -207,7 +207,7 @@ def test_a_migrated_tags_md_with_two_active_tables_does_not_double_up(tmp_path, 
     )
 
     assert runner.invoke(app, ["context", "refresh"]).exit_code == 0
-    body = (root / "CLAUDE.md").read_text()
+    body = (root / "AGENTS.md").read_text()
     assert body.count("`[TAG00]`") == 1, body
     assert "Stale prose row" not in body
 
@@ -223,11 +223,11 @@ def test_a_second_refresh_writes_nothing(tmp_path, monkeypatch):
     root = _project(tmp_path, monkeypatch, ai="claude")
     _write_tags(root, 4)
     runner.invoke(app, ["context", "refresh"])
-    before = (root / "CLAUDE.md").read_text()
+    before = (root / "AGENTS.md").read_text()
 
     result = runner.invoke(app, ["context", "refresh"])
     assert result.exit_code == 0
-    assert (root / "CLAUDE.md").read_text() == before
+    assert (root / "AGENTS.md").read_text() == before
     assert "unchanged" in result.output
 
 
@@ -238,7 +238,7 @@ def test_the_block_does_not_churn_per_branch(tmp_path, monkeypatch):
     """
     root = _project(tmp_path, monkeypatch, ai="claude")
     runner.invoke(app, ["context", "refresh"])
-    before = (root / "CLAUDE.md").read_text()
+    before = (root / "AGENTS.md").read_text()
 
     specs = root / ".dk" / "specs" / "003-a-feature"
     (specs / "memory").mkdir(parents=True)
@@ -246,7 +246,7 @@ def test_the_block_does_not_churn_per_branch(tmp_path, monkeypatch):
     subprocess.run(["git", "checkout", "-b", "feature/003-a-feature"], cwd=root, capture_output=True)
 
     runner.invoke(app, ["context", "refresh"])
-    assert (root / "CLAUDE.md").read_text() == before
+    assert (root / "AGENTS.md").read_text() == before
     assert "branch-local scratch notes" not in before
 
 
@@ -302,7 +302,7 @@ def test_tag_render_pushes_the_active_tags_onward_itself(tmp_path, monkeypatch):
     result = runner.invoke(app, ["tag", "render"])
     assert result.exit_code == 0, result.output
     assert "ZTAG" in (root / ".dk" / "memory" / "tags.md").read_text()
-    assert "ZTAG" in (root / "CLAUDE.md").read_text()
+    assert "ZTAG" in (root / "AGENTS.md").read_text()
     assert "ZTAG" in (root / ".goosehints").read_text()
 
 
@@ -337,16 +337,22 @@ def test_the_canonical_copy_carries_the_same_block(tmp_path, monkeypatch):
     canonical = _block(root / "AGENTS.md")
     assert "[TAG00]" in canonical
     assert "## Commands" in canonical
-    # Same catalogue as the agent's own file. The discipline lines legitimately differ:
-    # CLAUDE.md is addressed to claude, AGENTS.md to whoever turns up.
+    # Same catalogue as goose's own copy. The discipline lines legitimately differ:
+    # .goosehints is addressed to goose, AGENTS.md to every agent (#299).
     for line in ("## Commands", "## Layout", "## Active principle tags"):
-        assert line in _block(root / "CLAUDE.md"), line
+        assert line in _block(root / ".goosehints"), line
         assert line in canonical, line
+    assert "plan-before-edit.sh" in canonical and "/dk-status" in canonical
 
 
 def test_the_block_says_which_copy_is_canonical(tmp_path, monkeypatch):
-    root = _project(tmp_path, monkeypatch, ai="claude")
-    assert "canonical copy" in (root / "CLAUDE.md").read_text()
+    root = _project(tmp_path, monkeypatch, ai="claude,goose")
+    body = (root / "AGENTS.md").read_text()
+    assert "`AGENTS.md` is the one complete context file" in body
+    assert "`.goosehints` carries a copy of this block, because goose reads only its own file." in body
+    # #299 item 4: no claim that per-agent copies exist because each CLI "loads AUTOMATICALLY".
+    assert "AUTOMATICALLY" not in body
+    assert "`CLAUDE.md` only imports it (`@AGENTS.md`)" in body
 
 
 def test_an_agent_that_owns_agents_md_is_not_written_twice(tmp_path, monkeypatch):
@@ -423,9 +429,9 @@ def test_an_absent_listed_context_file_does_not_fail_the_sequence(tmp_path, monk
     sequence when one listed file is absent.
 
     The rocksteady shape has root `CLAUDE.md` and no root `AGENTS.md`. `dkify context
-    refresh` must update the existing `CLAUDE.md` (hand-written prose kept), create the
-    absent `AGENTS.md`/`.goosehints`, and exit 0 — where the git-checkout restore it
-    replaced failed outright on the absent pathspec.
+    refresh` must bridge the existing `CLAUDE.md` to AGENTS.md (hand-written prose kept,
+    #299), create the absent `AGENTS.md`/`.goosehints`, and exit 0 — where the
+    git-checkout restore it replaced failed outright on the absent pathspec.
     """
     root = _rocksteady_project(tmp_path, monkeypatch)
 
@@ -435,7 +441,8 @@ def test_an_absent_listed_context_file_does_not_fail_the_sequence(tmp_path, monk
     claude = (root / "CLAUDE.md").read_text()
     assert claude.startswith("# my existing project notes\n"), "user prose was lost"
     assert BEGIN_MARKER in claude and END_MARKER in claude
-    assert "rocksteady" in claude
+    assert "@AGENTS.md" in claude
+    assert "rocksteady" in (root / "AGENTS.md").read_text()
 
     agents_md = root / "AGENTS.md"
     assert agents_md.exists(), "absent root AGENTS.md should be created, not an error"

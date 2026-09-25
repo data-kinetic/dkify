@@ -476,6 +476,13 @@ CONFIG_SCHEMA = Mapping({
     # scaffolds also wrote temperature/max_turns/subrecipes here; typing belongs with the
     # loader that owns the block, as for the three above, not in a guess made here.
     "goose": Field(Opaque(), default=None),
+    # #299. Claude Code reads AGENTS.md on its own since v2.1.277, so dkify renders no
+    # CLAUDE.md. `CLAUDE.md` here keeps a full copy for an older Claude Code.
+    "claude": Field(Mapping({
+        "context_file": Field(Enum(("AGENTS.md", "CLAUDE.md")), default="AGENTS.md",
+                              doc="the file dkify renders Claude's context into; CLAUDE.md "
+                                  "only for Claude Code older than 2.1.277"),
+    }), default=None),
 })
 
 #: `.dk/gates.yaml`. Two modules read this file and neither knew about the

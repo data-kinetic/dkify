@@ -68,18 +68,21 @@ jobs:
 
       # A gate that cannot fail is not a gate. `lint-suites` is the one guard whose failure
       # mode is universal (a test directory nothing runs), so it is asserted directly: plant a
-      # suite with no registration and require a non-zero exit. Packs with their own negative
-      # gates should add a step of their own here.
+      # suite with no registration and require the guard to NAME it. A bare non-zero exit is
+      # not enough — make also exits non-zero when there is no `lint-suites` target at all,
+      # and a check that passes on "no such target" is the vacuous guard it exists to catch.
+      # Packs with their own negative gates should add a step of their own here.
       - name: The suite guard still refuses an unregistered suite
         run: |
           set +e
           mkdir -p .dk/packs/__ci_probe__/runtime/tests
-          make lint-suites >/dev/null 2>&1
+          out=$(make lint-suites 2>&1)
           code=$?
           rm -rf .dk/packs/__ci_probe__
           set -e
-          if [ "$code" -eq 0 ]; then
-            echo "::error::lint-suites passed with an unregistered test directory on disk." \
+          if [ "$code" -eq 0 ] || ! printf '%s\n' "$out" | grep -q "__ci_probe__"; then
+            printf '%s\n' "$out"
+            echo "::error::lint-suites did not refuse the unregistered test directory by name." \
                  "That guard is what stops a whole suite going unrun while the build stays green."
             exit 1
           fi

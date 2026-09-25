@@ -455,6 +455,10 @@ class GooseIntegration(AgentIntegration):
             recipe["parameters"] = [p for p in recipe["parameters"] if p["key"] != RESULT_PATH_PARAM]
         return _yaml_dump(recipe)
 
+    def extras_inputs(self) -> tuple[str, ...]:
+        # The recipes it globs, and the three files it writes, all live under `.goose/`.
+        return (".goose",)
+
     def volatile_extras(self) -> frozenset[str]:
         """Only the slash-command block. Goose requires ABSOLUTE recipe paths there,
         so its bytes differ on every machine.

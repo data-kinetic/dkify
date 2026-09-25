@@ -428,7 +428,7 @@ def test_it_flags_an_orphan_context_marker(tmp_path, monkeypatch):
     """
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
-    ctx = proj / "CLAUDE.md"
+    ctx = proj / "AGENTS.md"
     ctx.write_text(ctx.read_text().replace("<!-- dk:generated:end -->", ""))
 
     assert "DK021" in _codes(proj)
@@ -936,6 +936,8 @@ def test_gates_referencing_a_missing_venv_are_flagged_even_without_packs(tmp_pat
     by nothing — and every task exited 127 and rolled back. The check must key on the
     gates, not on the packs."""
     proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "pyproject.toml").write_text("[project]\nname = 'p'\n")  # Python gates (#269)
     _init(proj, monkeypatch)
     # The scaffold ships with the gtm pack (the default) — strip it so this is a true
     # zero-pack project, the state that used to be invisible to doctor.

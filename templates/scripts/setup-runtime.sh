@@ -8,11 +8,12 @@ set -euo pipefail
 # that never raises, so these are its only signal):
 #   0  the venv is built (and usable — see below for what "built" does and does not include).
 #   1  no usable Python, an existing venv below the 3.11 floor, `python -m venv` itself failed,
-#      or the gate tools (ruff, mypy, pytest) could not install. Stderr names
+#      the gate tools (ruff, mypy, pytest) could not install, or DK_UV names no runnable uv. Stderr names
 #      `bash .dk/scripts/bash/setup-runtime.sh` as the re-run command.
 #   3  the gate tools installed but the project itself (`pip install -e .`) did not. Stderr
 #      names `DK_SKIP_PROJECT_INSTALL` as the opt-out for a project not meant to be installed.
 # Env DK_SKIP_PROJECT_INSTALL=1 skips the editable install of this project's own package.
+# Env DK_UV names the uv binary to use; DK_UV= (set, empty) forces the pip-only path.
 #
 # ONE VENV, AT .dk/.venv. It used to be one per pack, and in practice only the first two packs
 # ever got one — the rest were run under a neighbour's interpreter via a hand-typed PYTHONPATH,
@@ -42,24 +43,75 @@ ok()   { printf "\033[32m✓\033[0m %s\n" "$*"; }
 # then every pack install failed with "requires a different Python: 3.9.6 not in '>=3.12'" —
 # a first-run failure on a stock Mac, halfway through, with the packs half-installed.
 #
-# Order: $PYTHON if the caller set one, then the newest 3.13/3.12/3.11 on PATH, then plain
-# python3 as the last resort so a machine with only `python3` still works if it is new
-# enough. `PYTHON=/path/to/python bash setup-runtime.sh` overrides everything.
+# Order: $PYTHON if the caller set one; then a 3.12 uv already has (`uv python find`, as
+# install.sh resolves the interpreter dkify itself runs on); then the newest 3.13/3.12/3.11
+# on PATH, then plain python3; and only when none of those is usable, `uv python install`. `PYTHON=/path/to/python bash setup-runtime.sh`
+# overrides everything.
+#
+# UV BEFORE THE SYSTEM PYTHONS (#273). Ubuntu 22.04 ships python3 3.10 and nothing newer, so
+# this script failed "no Python >= 3.11 found" on a current LTS — on a machine where install.sh
+# had just fetched a 3.12 through uv to install dkify. The interpreter was there; this script
+# never asked the tool that put it there.
 PY_FLOOR_MINOR=11
+UV_PY_VERSION=3.12
+
+# uv, when present, also builds the venv and installs into it: no dependency on the system
+# python's venv/ensurepip (split into a separate apt package on Debian), and one resolver for
+# the whole tool. `DK_UV=` (set and empty) forces the pip fallback, which is kept for a machine
+# with no uv at all.
+if [[ -n "${DK_UV+set}" ]]; then
+  UV_BIN="$DK_UV"
+  # A DK_UV that names nothing runnable is refused with a documented code, not left to die
+  # as 127 on the first uv call halfway through the build.
+  if [[ -n "$UV_BIN" ]] && ! command -v "$UV_BIN" >/dev/null 2>&1; then
+    err "DK_UV='$UV_BIN' is not a runnable uv. Point it at uv, or set DK_UV= for the pip path."
+    exit 1
+  fi
+else
+  UV_BIN="$(command -v uv 2>/dev/null || true)"
+fi
 
 _usable() {
   command -v "$1" >/dev/null 2>&1 || return 1
   "$1" -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3, $PY_FLOOR_MINOR) else 1)" 2>/dev/null
 }
 
+_uv_find() {
+  [[ -n "$UV_BIN" ]] || return 1
+  "$UV_BIN" python find "$UV_PY_VERSION" 2>/dev/null
+}
+
+_uv_install() {
+  [[ -n "$UV_BIN" ]] || return 1
+  # To stderr: this function's stdout is the interpreter path its caller captures.
+  info "no usable Python 3.$PY_FLOOR_MINOR+ on this machine; installing one (uv python install $UV_PY_VERSION)…" >&2
+  "$UV_BIN" python install "$UV_PY_VERSION" >/dev/null 2>&1 || return 1
+  _uv_find
+}
+
+# $PYTHON; then what uv already has; then the system's; and only when NONE of those is
+# usable does uv download one — a machine with a good python3.11+ on PATH is not made to.
 PYTHON_BIN=""
-for candidate in "${PYTHON:-}" python3.13 python3.12 python3.11 python3; do
-  [[ -n "$candidate" ]] || continue
-  if _usable "$candidate"; then PYTHON_BIN="$candidate"; break; fi
-done
+if [[ -n "${PYTHON:-}" ]] && _usable "$PYTHON"; then
+  PYTHON_BIN="$PYTHON"
+fi
+if [[ -z "$PYTHON_BIN" ]]; then
+  uv_python="$(_uv_find || true)"
+  if [[ -n "$uv_python" ]] && _usable "$uv_python"; then PYTHON_BIN="$uv_python"; fi
+fi
+if [[ -z "$PYTHON_BIN" ]]; then
+  for candidate in python3.13 python3.12 python3.11 python3; do
+    if _usable "$candidate"; then PYTHON_BIN="$candidate"; break; fi
+  done
+fi
+if [[ -z "$PYTHON_BIN" ]]; then
+  uv_python="$(_uv_install || true)"
+  if [[ -n "$uv_python" ]] && _usable "$uv_python"; then PYTHON_BIN="$uv_python"; fi
+fi
 
 if [[ -z "$PYTHON_BIN" ]]; then
-  err "no Python >= 3.$PY_FLOOR_MINOR found. Tried \$PYTHON, python3.13, python3.12, python3.11, python3."
+  err "no Python >= 3.$PY_FLOOR_MINOR found. Tried \$PYTHON, uv python find/install $UV_PY_VERSION, python3.13, python3.12, python3.11, python3."
+  [[ -n "$UV_BIN" ]] || err "  uv is not on PATH; with it, this script fetches its own $UV_PY_VERSION (https://docs.astral.sh/uv/)."
   err "  $(command -v python3 >/dev/null 2>&1 && echo "python3 on PATH is $(python3 --version 2>&1)" || echo "python3 is not on PATH")"
   err "  Install one, or point at it: PYTHON=/path/to/python bash \$0"
   exit 1
@@ -74,7 +126,13 @@ info "interpreter: $PYTHON_BIN ($("$PYTHON_BIN" --version 2>&1))"
 
 if [[ ! -d "$VENV" ]]; then
   info "creating the shared venv at $VENV"
-  "$PYTHON_BIN" -m venv "$VENV"
+  if [[ -n "$UV_BIN" ]]; then
+    # --seed keeps pip in the venv: doctor's remedies and a hand-run `.dk/.venv/bin/pip`
+    # must keep working on a uv-built venv.
+    "$UV_BIN" venv --quiet --seed --python "$PYTHON_BIN" "$VENV"
+  else
+    "$PYTHON_BIN" -m venv "$VENV"
+  fi
 else
   info "shared venv already present"
   # A venv built by an older interpreter fails the same way a missing one does, but later and
@@ -87,16 +145,28 @@ else
 fi
 
 PY="$VENV/bin/python"
-# Best effort. Offline, the venv's bundled pip is still a working pip, and failing the whole
-# build over a self-upgrade turned "no network" into "no venv" — the worse of the two.
-"$PY" -m pip install --quiet --upgrade pip \
-  || info "pip self-upgrade skipped (offline?) — continuing with the venv's bundled pip"
+
+# One installer for every install below: uv when present, else the venv's own pip.
+_pip() {
+  if [[ -n "$UV_BIN" ]]; then
+    "$UV_BIN" pip install --quiet --python "$PY" "$@"
+  else
+    "$PY" -m pip install --quiet "$@"
+  fi
+}
+
+if [[ -z "$UV_BIN" ]]; then
+  # Best effort. Offline, the venv's bundled pip is still a working pip, and failing the whole
+  # build over a self-upgrade turned "no network" into "no venv" — the worse of the two.
+  "$PY" -m pip install --quiet --upgrade pip \
+    || info "pip self-upgrade skipped (offline?) — continuing with the venv's bundled pip"
+fi
 
 # runtime-base first: every pack imports it, and an editable install of a pack that depends on
 # it should not race the base being present.
 if [[ -d "$REPO_ROOT/.dk/runtime-base" ]]; then
   info "installing dk_runtime (shared base)…"
-  "$PY" -m pip install --quiet -e "$REPO_ROOT/.dk/runtime-base"
+  _pip -e "$REPO_ROOT/.dk/runtime-base"
 fi
 
 # Both layouts: `.dk/packs/<slug>/runtime` (current) and `.dk-<slug>/runtime` (older sibling
@@ -108,7 +178,7 @@ for runtime in "$REPO_ROOT"/.dk/packs/*/runtime "$REPO_ROOT"/.dk-*/runtime; do
   slug="$(basename "$(dirname "$runtime")")"
   slug="${slug#.dk-}"
   info "installing pack ${slug}…"
-  "$PY" -m pip install --quiet -e "$runtime"
+  _pip -e "$runtime"
 done
 shopt -u nullglob
 
@@ -121,7 +191,7 @@ shopt -u nullglob
 for tree in "$REPO_ROOT/.dk/distributor" "$REPO_ROOT/.dk/plane"; do
   [[ -f "$tree/pyproject.toml" ]] || continue
   info "installing $(basename "$tree")…"
-  "$PY" -m pip install --quiet -e "$tree"
+  _pip -e "$tree"
 done
 
 # `pytest-asyncio` is required by the distributor's own suite, which sets
@@ -132,14 +202,14 @@ done
 # from this venv, so a bootstrap that skipped them would leave every ruff/mypy gate
 # exiting 127 and — since #63 — refusing to dispatch at all (issue #57.1). "The project
 # has no ruff config yet" is a task concern, not a reason to skip the install.
-if ! "$PY" -m pip install --quiet ruff mypy pytest; then
+if ! _pip ruff mypy pytest; then
   err "could not install the gate tools (ruff, mypy, pytest) into $VENV — offline?"
   err "  Every gate that resolves through .dk/.venv reports gate_unavailable until they are."
   err "  Re-run once the network is back: bash .dk/scripts/bash/setup-runtime.sh"
   exit 1
 fi
 if [[ -f "$REPO_ROOT/.dk/distributor/pyproject.toml" ]]; then
-  "$PY" -m pip install --quiet pytest-asyncio
+  _pip pytest-asyncio
 fi
 
 # Assert the one import every pack makes — when there IS a shared base. A zero-pack
@@ -191,7 +261,7 @@ PYEOF
   if [[ "$target" != "-" ]]; then
     # Installing the project editable runs the project's own build backend — arbitrary code from this repo.
     info "installing this project (pip install -e .$target)…"
-    if ! "$PY" -m pip install --quiet -e "$REPO_ROOT$target"; then
+    if ! _pip -e "$REPO_ROOT$target"; then
       err "could not install this project into $VENV (pip install -e .$target)."
       err "  The gate tools are installed; a gate that imports the project fails until this does."
       err "  Fix the install, or set DK_SKIP_PROJECT_INSTALL=1 if it is not meant to be installed."
