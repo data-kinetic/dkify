@@ -16,7 +16,7 @@ def test_repository_round_trip():
     assert MeshProject.from_dict({'name': 'x', 'repositoryId': identity}).to_dict()['repository_id'] == identity
 
 
-def service(monkeypatch, *, projects=1, fail_workspace=False):
+def service(monkeypatch, *, projects=1, fail_workspace=False, capabilities=None):
     repository, workspace = str(uuid4()), str(uuid4())
     project_ids = [str(uuid4()) for _ in range(projects)]
     calls = []
@@ -33,6 +33,8 @@ def service(monkeypatch, *, projects=1, fail_workspace=False):
                 return 0, None
             return 200, {'schema': 'dk.workspace.receipt.v1', 'workspace': {'id': workspace, 'orgId': org,
                 'repositoryId': repository, 'workspaceKey': body['workspace_key']}}
+        if path == 'capabilities':
+            return (200, capabilities) if capabilities is not None else (404, None)
         raise AssertionError(path)
     monkeypatch.setattr(e, '_request', request)
     return repository, project_ids, calls
@@ -109,3 +111,21 @@ def test_session_uses_routed_executor_not_requested_agent(tmp_path, monkeypatch)
     monkeypatch.setattr(invoke, '_execute_headless', lambda *a, **kw: completed)
     assert invoke._run_headless('codex', 'dk-plan', project_root=tmp_path) is completed
     assert seen == ['dkd']
+
+
+def _capabilities(**flags):
+    return {'schema': 'dk.capabilities.v1', 'orgId': 'org_test', 'schemas': ['dk.run.sync.v2'],
+            'capabilities': flags}
+
+
+@pytest.mark.parametrize('capabilities,expected', [
+    (_capabilities(runSyncFeature=True), 'dk.run.sync.v2'),
+    (_capabilities(runSyncFeature=False), 'dk.run.sync.v1'),
+    ({**_capabilities(runSyncFeature=True), 'orgId': 'org_other'}, 'dk.run.sync.v1'),
+    (None, 'dk.run.sync.v1'),
+])
+def test_enrollment_records_whether_the_destination_accepts_a_feature(tmp_path, monkeypatch, capabilities, expected):
+    """#400: `feature` rides v2 only where the destination has said it can take it; an
+    older receiver's pinned v2 envelope is `additionalProperties: false`."""
+    service(monkeypatch, capabilities=capabilities)
+    assert enroll(tmp_path)['run_sync'] == expected

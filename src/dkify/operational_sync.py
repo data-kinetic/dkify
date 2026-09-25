@@ -24,13 +24,26 @@ def enqueue(root, run, *, detach=True):
     binding = load_binding(root)
     if not binding or run.ended_at is None or run.dry_run:
         return False
-    projection = project_sync_run(run)
+    # v2 + `feature` only where enrollment recorded that the destination accepts it (#400);
+    # a binding from before that stays on v1, byte-for-byte what it sent before.
+    version = 2 if binding.get('run_sync') == 'dk.run.sync.v2' else 1
+    projection = project_sync_run(run, version=version)
     if projection.get('repository_id') not in (None, binding['repository_id']):
         return False
     projection['repository_id'] = binding['repository_id']
     projection['workspace_id'] = projection.get('workspace_id') or binding['workspace_id']
     destination = {key: binding[key] for key in ('profile', 'org_id', 'api_base')}
-    payload = envelope(projection, binding=f"{binding['api_base']}|{binding['org_id']}|{binding['profile']}")
+    feature = None
+    if version == 2:
+        from dkify.feature_sync import feature_section
+        try:
+            feature = feature_section(root, run.feature)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            # The run is the evidence; the feature snapshot is context. Losing the
+            # second must not lose the first.
+            sys.stderr.write(f'fleet: feature section omitted from run sync ({exc})\n')
+    payload = envelope(projection, binding=f"{binding['api_base']}|{binding['org_id']}|{binding['profile']}",
+                       version=version, feature=feature)
     identity = content_hash([destination, payload])
     with open_store(Path(root)) as connection:
         _table(connection)

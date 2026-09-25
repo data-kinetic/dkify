@@ -1,0 +1,336 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.graph.v1.json",
+  "title": "dkify feature dependency graph",
+  "description": "One feature's task graph, derived from its tasks.md by dkify.graph. `form: full` carries every node, `needs` edge and wave; above 500 nodes or 5000 edges it is sent as `form: summary` (counts and critical path only). Not the shape of .dk/graph/graph.json, which is dkify's internal cache.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "form",
+        "feature",
+        "nodes",
+        "edges",
+        "waves",
+        "critical_path",
+        "summary"
+      ],
+      "properties": {
+        "schema": {
+          "const": "dk.graph.v1"
+        },
+        "feature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+        },
+        "critical_path": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^T\\d+$"
+          },
+          "description": "The longest `needs` chain, in work order (prerequisite first)."
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tasks",
+            "done",
+            "pending",
+            "deferred",
+            "blocked",
+            "edges",
+            "files",
+            "waves",
+            "critical_path_length",
+            "errors",
+            "warnings"
+          ],
+          "properties": {
+            "tasks": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "deferred": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "blocked": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edges": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waves": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "critical_path_length": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "errors": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warnings": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "form": {
+          "const": "full"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "kind",
+              "lane",
+              "status",
+              "intent",
+              "parallel",
+              "files",
+              "phase",
+              "stage"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^T\\d+$"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The row's `[kind:]` marker, or null when it has none."
+              },
+              "lane": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The row's `[model:alias]` lane marker, or null."
+              },
+              "status": {
+                "enum": [
+                  "done",
+                  "pending",
+                  "deferred",
+                  "blocked"
+                ]
+              },
+              "intent": {
+                "enum": [
+                  "change",
+                  "verify"
+                ]
+              },
+              "parallel": {
+                "type": "boolean",
+                "description": "The row carries `[P]`."
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Declared output paths (the row's declaration clause)."
+              },
+              "phase": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "stage": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "The stage-status.md stage that lists this task, if any."
+              }
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to",
+              "type",
+              "source"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^T\\d+$"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^T\\d+$"
+              },
+              "type": {
+                "const": "needs",
+                "description": "`from` cannot start until `to` is done."
+              },
+              "source": {
+                "enum": [
+                  "declared",
+                  "inferred"
+                ],
+                "description": "`declared` is a `[needs:]` marker; `inferred` is phase order."
+              }
+            }
+          }
+        },
+        "waves": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^T\\d+$"
+            }
+          },
+          "description": "Pending tasks in executable order; empty on a cycle."
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "form",
+        "feature",
+        "critical_path",
+        "summary",
+        "max_nodes",
+        "max_edges"
+      ],
+      "properties": {
+        "schema": {
+          "const": "dk.graph.v1"
+        },
+        "feature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+        },
+        "critical_path": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^T\\d+$"
+          },
+          "description": "The longest `needs` chain, in work order (prerequisite first)."
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tasks",
+            "done",
+            "pending",
+            "deferred",
+            "blocked",
+            "edges",
+            "files",
+            "waves",
+            "critical_path_length",
+            "errors",
+            "warnings"
+          ],
+          "properties": {
+            "tasks": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "deferred": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "blocked": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edges": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waves": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "critical_path_length": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "errors": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warnings": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "form": {
+          "const": "summary"
+        },
+        "max_nodes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_edges": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  ]
+}

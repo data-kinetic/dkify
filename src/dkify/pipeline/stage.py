@@ -26,6 +26,13 @@ _RANGE = re.compile(r"^\*\*Task range\*\*:\s*(?P<range>.+?)\s*$", re.M)
 #: Bullet rows inside a stage: `- ⏳ T001 — summary`. The emoji is the state.
 _ROW = re.compile(r"^-\s*(?P<mark>[✅⏳⏸⛔])\s*(?P<id>[A-Za-z]?\d+|T\d+)\b")
 _SPAN = re.compile(r"^\s*(?P<lo>T\d+)\s*[-–—]\s*(?P<hi>T\d+)\s*$")
+#: Per-stage gate lines, as `stage-status-template.md` writes them. `**Gate**:` is the
+#: older single-gate form (see `example-stage-status.md`); it states what closes a stage.
+_ENTRY_GATE = re.compile(r"^\*\*Entry gate\*\*:\s*(?P<text>.+?)\s*$", re.M)
+_EXIT_GATE = re.compile(r"^\*\*(?:Exit gate|Gate)\*\*:\s*(?P<text>.+?)\s*$", re.M)
+_EXIT_GATE_TYPE = re.compile(r"^\*\*Exit gate type\*\*:\s*(?P<text>.+?)\s*$", re.M)
+_UPDATED = re.compile(r"^\*\*Last updated by\*\*:.*?\bat\s+(?P<ts>\S+)\s*$", re.M)
+_AS_OF = re.compile(r"\(as of\s+(?P<date>\d{4}-\d{2}-\d{2})\)")
 
 
 @dataclass
@@ -36,6 +43,10 @@ class Stage:
     task_range: str = ""
     #: `{task_id: mark}` for the rows listed under this stage.
     rows: dict[str, str] = field(default_factory=dict)
+    entry_gate: str = ""
+    exit_gate: str = ""
+    #: `runtime-green` | `code-only-safe`, verbatim; "" when the stage does not say.
+    exit_gate_type: str = ""
 
     @property
     def closed(self) -> bool:
@@ -52,6 +63,8 @@ class StageStatus:
     current_stage: int | None = None
     next_action: str = ""
     stages: list[Stage] = field(default_factory=list)
+    #: `**Last updated by**: … at <ts>`, else the `(as of <date>)` title, verbatim.
+    updated: str = ""
 
     def stage(self, number: int | None) -> Stage | None:
         return next((s for s in self.stages if s.number == number), None)
@@ -98,6 +111,10 @@ def read_stage_status(feature_dir: Path) -> StageStatus:
     if m:
         status.current_stage = int(m.group("n"))
 
+    m = _UPDATED.search(text) or _AS_OF.search(text)
+    if m:
+        status.updated = m.group(m.lastgroup or 1)
+
     m = _NEXT.search(text)
     if m:
         tail = text[m.end():].strip().splitlines()
@@ -116,6 +133,11 @@ def read_stage_status(feature_dir: Path) -> StageStatus:
         rng = _RANGE.search(body)
         if rng:
             stage.task_range = rng.group("range").strip()
+        for pattern, attr in ((_ENTRY_GATE, "entry_gate"), (_EXIT_GATE, "exit_gate"),
+                              (_EXIT_GATE_TYPE, "exit_gate_type")):
+            gate = pattern.search(body)
+            if gate:
+                setattr(stage, attr, gate.group("text"))
         for line in body.splitlines():
             row = _ROW.match(line.strip())
             if row:

@@ -35,3 +35,11 @@ receipt's Run ID. It compares the stored run ID, full sync payload and content h
 Historical journal entries cannot satisfy a new invocation. Verification never
 changes consent or deployment gates. `telemetry disable [--sink events|otlp]`
 withdraws consent without removing pending evidence.
+
+## v2 and the Feature section
+
+`schemas/dk.run.sync.v2.json` (built by `sync_schema(2)`) differs from v1 in the dashed
+`command` spelling and one additive, optional property: `feature` (#400), carrying the
+feature's `dk.graph.v1` graph and `dk.stage-status.v1` status beside `run`. The content
+hash above still covers `run` only. A destination opts in through `dk.capabilities.v1`
+(`runSyncFeature: true`); `schemas/README.md` documents the section for receivers.

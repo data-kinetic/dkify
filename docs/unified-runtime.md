@@ -156,7 +156,11 @@ unenrolled standalone invocation does not contact Carbon. Finalized enrolled run
 enter a durable operational queue independently of optional telemetry (including
 when `DK_TELEMETRY=0`). `dkify runs sync` retries the captured destination and exact
 mutation; verified receipts stop retries, conflicts require reconciliation. Composed
-runs suppress intermediate exports until verification completes. Feature publication uses
+runs suppress intermediate exports until verification completes. When enrollment finds
+that the destination advertises `dk.run.sync.v2` with `runSyncFeature`, runs go out as v2
+with the optional `feature` section — the run's feature graph (`dk.graph.v1`) and stage
+status (`dk.stage-status.v1`), derived from its spec directory; rerun enrollment to pick
+up a destination's new capability. See `schemas/README.md`. Feature publication uses
 the acknowledged repository and project by default.
 
 Use `dkify runs submit dk-specify --work-item UUID` for explicit hosted submission,
