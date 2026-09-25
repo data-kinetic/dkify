@@ -72,6 +72,14 @@ commit. `reviewer_rejected` is a distinct ledger outcome, deliberately not `gate
 a lint failure and a human-style "this design is wrong" are different kinds of refusal.
 The family rule is set in `distributor.yaml`.
 
+A schema-valid verdict with `approved: false` is `reviewer_rejected`, with its blockers,
+even when the reviewer's result envelope contradicts it (`"ok": true` beside
+`"outcome": "gate_failed"`). The review run and the task's `result.reviewer.trace` carry an
+`envelope_diagnostic` naming the inconsistency. A rejection is the safe direction: nothing
+commits either way. Approvals stay strict: an approval in an inconsistent envelope is
+`reviewer_unavailable`, and a run that timed out, exited non-zero or wrote its result for a
+different command or run is never read as a verdict.
+
 ## The ledger's role
 
 Each task attempt writes a `kind: task` record with `parent_run_id`, the task id, files

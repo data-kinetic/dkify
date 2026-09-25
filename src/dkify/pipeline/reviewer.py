@@ -335,7 +335,37 @@ def review_task(
         and all(gate.passed for gate in run.gates)
     )
     trace = _review_record(run)
-    if run.outcome != "done" and not normalized_completion and not explicit_rejection:
+    # #253 (owner decision 2026-09-24): a schema-valid NEGATIVE verdict is recorded as
+    # `reviewer_rejected` whatever the envelope's `ok`/`outcome` say. Rejection is the
+    # fail-safe direction — nothing commits either way — and filing a complete, actionable
+    # "no" as `reviewer_unavailable` read as an infrastructure failure. Only the envelope's
+    # own ok/outcome fields are waived: the run's outcome must still be the one the
+    # envelope reported (a timeout or a crash is not a verdict), and the provenance checks
+    # `explicit_rejection` makes still apply. Approvals are untouched: they still need a
+    # consistent envelope.
+    contradictory_rejection = None
+    if run.outcome != "done" and not normalized_completion and not explicit_rejection \
+            and run.command == "dk.review" \
+            and getattr(result, "command", None) == "dk.review" \
+            and getattr(result, "run_id", None) == run.run_id \
+            and getattr(result, "outcome", None) == run.outcome \
+            and getattr(result, "channel", None) in {"file", "sentinel"} \
+            and getattr(completed, "exit_code", None) == 0 \
+            and run.error is None \
+            and all(gate.passed for gate in run.gates):
+        try:
+            candidate = validate_verdict(getattr(result, "payload", None))
+        except ValueError:
+            candidate = None
+        if candidate is not None and candidate["approved"] is False:
+            contradictory_rejection = (
+                f"reviewer envelope inconsistent with its verdict (ok={getattr(result, 'ok', None)!r}, "
+                f"outcome={getattr(result, 'outcome', None)!r}); its negative verdict was "
+                "recorded as a rejection"
+            )
+            trace = {**(trace or {}), "envelope_diagnostic": contradictory_rejection}
+    if run.outcome != "done" and not normalized_completion and not explicit_rejection \
+            and contradictory_rejection is None:
         cause = (trace or {}).get("cause") or run.outcome
         # Carry the review run's own failure onto the implement run: cause, message and
         # where to look. "Reviewer returned model_error" alone left nothing to act on.
@@ -372,6 +402,8 @@ def review_task(
     status = "done" if verdict["approved"] else "reviewer_rejected"
     run.outcome = status
     run.result = {**(run.result or {}), "reviewer": verdict}
+    if contradictory_rejection:
+        run.result["envelope_diagnostic"] = contradictory_rejection
     Ledger(root).save(run)
     return ReviewOutcome(
         status,
