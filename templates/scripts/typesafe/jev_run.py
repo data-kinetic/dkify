@@ -22,6 +22,7 @@ missing tasks.md); the script turns a missing key or a Jev error into a note and
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -105,7 +106,9 @@ def main(argv=None):
     command, rest = argv[0], argv[1:]
     try:
         root = jev_gate._arg(rest, "--root")
-        mode, _ = jev_gate.resolve(Path(root) if root else jev_gate.config_root())
+        # A config note goes to stderr: stdout is the answer the caller parses.
+        with contextlib.redirect_stdout(sys.stderr):
+            mode, _ = jev_gate.resolve(Path(root) if root else jev_gate.config_root())
         if mode == "off":
             return _note(rest, "off", f"jev: off — {command} skipped "
                          "(set jev.mode to shadow or enforce to enable)")

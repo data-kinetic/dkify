@@ -184,3 +184,17 @@ def test_the_launcher_protocol_end_to_end_through_a_real_subprocess(tmp_path: Pa
                     f"print({_doc({'T004': ('refactor', 0.9)})!r})\n")
     result = jev_kinds(tmp_path, FEATURE, tasks)
     assert result == JevKinds(kinds={"T004": ("refactor", 0.9)})
+
+
+@pytest.mark.parametrize("stdout", [
+    # A settings note on stdout, then the document pretty-printed (an older dk_jev.py).
+    "jev: could not parse the `jev:` block in .dk/config.yaml; using the defaults\n"
+    + json.dumps(json.loads(_doc({"T002": ("setup", 0.95)})), indent=2) + "\n",
+    # The same note, then the one compact line `kinds --json` prints now.
+    "jev: ignoring invalid mode='x'\n" + _doc({"T002": ("setup", 0.95)}) + "\n",
+], ids=["note-then-pretty", "note-then-compact"])
+def test_jev_answers_survive_a_note_printed_before_the_json(tmp_path: Path, stdout: str) -> None:
+    tasks = _project(tmp_path)
+    _launcher(tmp_path)
+    result = jev_kinds(tmp_path, FEATURE, tasks, runner=FakeRunner(stdout))
+    assert result == JevKinds(kinds={"T002": ("setup", 0.95)})

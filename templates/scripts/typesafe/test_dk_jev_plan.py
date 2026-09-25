@@ -435,3 +435,29 @@ def test_launcher_timeout_is_a_note(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 def test_launcher_refuses_other_commands() -> None:
     assert jev_run.main(["gate"]) == 2
+
+
+def test_a_byte_order_mark_does_not_hide_the_first_row_or_heading() -> None:
+    rows = dk_jev.parse_plan_rows("﻿## Phase 1: Setup\n- [ ] T001 Create the scaffold — `a.py`\n")
+    assert [(r.task_id, r.phase) for r in rows] == [("T001", "Phase 1")]
+    rows = dk_jev.parse_plan_rows("﻿- [ ] T001 Create the scaffold — `a.py`\n")
+    assert [r.task_id for r in rows] == ["T001"]
+    assert list(dk_jev.parse_requirements("﻿- **FR-001**: first\n")) == ["FR-001"]
+
+
+@pytest.mark.parametrize("command", ["coverage", "kinds"])
+def test_json_is_one_compact_last_line_and_settings_notes_go_to_stderr(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        jev_on: None, command: str) -> None:
+    feature = _project(tmp_path)
+    (tmp_path / ".dk" / "config.yaml").write_text("jev:\n  - not a mapping\n")  # a parse note
+    monkeypatch.setenv("DK_JEV_MODEL", "")
+    _use(monkeypatch, FakeJev(kinds={"T002": ("code", 0.9)}) if command == "kinds"
+         else _coverage_fake())
+    assert _run(tmp_path, command, "--json") == 0
+    out, err = capsys.readouterr()
+    assert out.count("\n") == 1  # one line: the document
+    doc = json.loads(out)
+    assert doc["schema"] in (dk_jev.COVERAGE_SCHEMA, dk_jev.KINDS_SCHEMA)
+    assert dk_jev.PARSE_NOTE in err
+    assert (feature / f"{command}.jev.json").is_file()

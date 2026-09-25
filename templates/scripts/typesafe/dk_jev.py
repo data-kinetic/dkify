@@ -964,7 +964,9 @@ def strip_refs(text: str) -> str:
 
 def parse_plan_rows(tasks_md: str) -> list[PlanRow]:
     rows, phase = [], ""
-    for line in tasks_md.splitlines():
+    # A leading byte-order mark would hide the first row or heading (as in dkd's
+    # parse_tasks_md, which strips it the same way).
+    for line in tasks_md.lstrip("\ufeff").splitlines():
         if head := _PLAN_PHASE.match(line):
             phase = re.sub(r"\s*\(.*$", "", head.group("title").split(":")[0]).strip()
             continue
@@ -980,7 +982,7 @@ def parse_plan_rows(tasks_md: str) -> list[PlanRow]:
 def parse_requirements(spec_md: str, prefixes: tuple[str, ...] = ("FR",)) -> dict[str, str]:
     """`- **FR-001**: text` lines of spec.md, for the ids with one of `prefixes`."""
     out = {}
-    for line in spec_md.splitlines():
+    for line in spec_md.lstrip("\ufeff").splitlines():
         m = _REQ_LINE.match(line)
         if m and m.group("id").split("-")[0] in prefixes:
             out.setdefault(m.group("id"), m.group("text").strip())
@@ -1240,6 +1242,12 @@ def kinds_markdown(doc: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _print_plan(args: argparse.Namespace, doc: dict[str, Any], markdown: Any) -> None:
+    """`--json`: the document as ONE compact line, the last line of stdout, so a caller
+    can take the last line that parses even if a note was printed above it."""
+    print(json.dumps(doc, separators=(",", ":")) if args.json else markdown())
+
+
 def _plan_skip(args: argparse.Namespace, reason: str, message: str) -> int:
     """A planning command that did not ask Jev: one note, exit 0 — never a failure."""
     if getattr(args, "json", False):
@@ -1257,7 +1265,12 @@ NO_KEY_HINT = ("jev: OPENROUTER_API_KEY not set — {what} skipped. Set it in th
 def _plan_setup(args: argparse.Namespace, what: str) -> tuple[Path, Path, Any] | int:
     """(root, feature dir, client) for a planning command, or the exit code of a skip."""
     root = Path(args.root).resolve() if args.root else log_root()
-    settings = resolve_settings(root)
+    import contextlib
+
+    # Settings notes (an unparseable `jev:` block, an invalid value) go to stderr here:
+    # stdout is the answer, and under --json a caller parses it.
+    with contextlib.redirect_stdout(sys.stderr):
+        settings = resolve_settings(root)
     if settings.mode == "off":
         return _plan_skip(args, "off", f"jev: off — {what} skipped "
                           "(set jev.mode to shadow or enforce to enable)")
@@ -1307,7 +1320,7 @@ def _cmd_coverage(args: argparse.Namespace) -> int:
            "thresholds": dict(COVERAGE_THRESHOLDS), **result, "spend": spend.as_dict()}
     out = Path(args.out) if args.out else feature_dir / "coverage.jev.json"
     _write_json(out, doc)
-    print(json.dumps(doc, indent=2) if args.json else coverage_markdown(doc) + f"\nSaved: {out}")
+    _print_plan(args, doc, lambda: coverage_markdown(doc) + f"\nSaved: {out}")
     return 0
 
 
@@ -1340,7 +1353,7 @@ def _cmd_kinds(args: argparse.Namespace) -> int:
                "tasks_sha256": digest, "min_confidence": KIND_MIN_CONFIDENCE,
                "asked": asked, "kinds": kinds, "spend": spend.as_dict()}
         _write_json(out, doc)
-    print(json.dumps(doc, indent=2) if args.json else kinds_markdown(doc) + f"\nSaved: {out}")
+    _print_plan(args, doc, lambda: kinds_markdown(doc) + f"\nSaved: {out}")
     return 0
 
 

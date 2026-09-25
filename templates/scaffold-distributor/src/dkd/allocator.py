@@ -120,19 +120,31 @@ class JevKinds:
 
 
 def _parse_kinds_output(stdout: str) -> dict:
-    """The JSON document `dk_jev.py kinds --json` printed: the whole stdout, else its last
-    line that parses as a JSON object (a stray note line above it is tolerated)."""
-    try:
-        return json.loads(stdout)
-    except ValueError:
-        pass
-    for line in reversed(stdout.strip().splitlines()):
+    """The JSON document `dk_jev.py kinds --json` printed, tolerating stray note lines
+    around it. `kinds --json` prints one compact line, last; an older copy pretty-printed.
+    So: the last line that is a JSON object, else the text from a line-leading `{` to the
+    end (tried from the last such line up), else the whole stdout."""
+    lines = stdout.strip().splitlines()
+    for line in reversed(lines):
+        line = line.strip()
         if line.startswith("{"):
             try:
-                return json.loads(line)
+                doc = json.loads(line)
             except ValueError:
                 continue
-    raise ValueError("no JSON document in the launcher's output")
+            if isinstance(doc, dict):
+                return doc
+    for start in reversed([i for i, line in enumerate(lines) if line.startswith("{")]):
+        try:
+            doc = json.loads("\n".join(lines[start:]))
+        except ValueError:
+            continue
+        if isinstance(doc, dict):
+            return doc
+    doc = json.loads(stdout)
+    if not isinstance(doc, dict):
+        raise ValueError("the launcher's JSON is not an object")
+    return doc
 
 
 def jev_kinds(repo_root: Path | None, feature: str, tasks_path: Path, *,
