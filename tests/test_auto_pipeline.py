@@ -417,6 +417,15 @@ def test_auto_dry_run_lists_the_phases(project):
     assert "dk-tasks" in result.output
 
 
+def test_auto_dry_run_suggests_no_next_step(project):
+    """#343: nothing was specified or planned, so no hand-off is offered."""
+    result = runner.invoke(app, ["auto", "run", "brief.md", "--agent", "claude", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "preview only" in result.output
+    assert "Next:" not in result.output
+    assert "Run without --dry-run to start." in result.output
+
+
 def test_auto_status_reports_a_run(project):
     inv = FakeInvoker(outcomes={"dk-tasks": "model_error"})
     run_id, _ = run_pipeline(project, agent="claude", invoke=inv)

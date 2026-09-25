@@ -106,7 +106,10 @@ def cmd_run(
     if run_id:
         console.print(f"\n  run [bold]{run_id}[/bold]")
     else:
+        # A preview ran nothing, so there is nothing to hand off to (#343).
         console.print("\n  [dim]preview only — no run was allocated[/dim]")
+        console.print("  Run without --dry-run to start.\n")
+        return
 
     _reason(outcomes)
     failed = [o for o in outcomes if o.status == "failed"]
