@@ -26,7 +26,10 @@ from dkify import attribution
 from dkify.mesh.backends.base import MeshConflict, MeshUnavailable, SyncReport
 from dkify.mesh.backends.local import LocalBackend
 
-#: Packaged default, for the same reason `local.TRAILER` is — the mesh repo is shared.
+#: The author when no project is known. A project's own `.dk/memory/attribution.md`
+#: Author wins (#342), as it does for implement, auto and swarm: the commit is that
+#: project's sync. (The record TRAILER in `local` stays packaged — it is part of the
+#: shared record format, not of who committed.)
 AUTHOR = attribution.DEFAULT_IDENTITY
 
 #: Never let git open a credential prompt. A sync in a SessionStart hook that blocks on
@@ -75,9 +78,19 @@ class GitBackend(LocalBackend):
 
     kind = "git"
 
-    def __init__(self, root: Path, *, writable: bool = True, project: str = ""):
+    def __init__(self, root: Path, *, writable: bool = True, project: str = "",
+                 project_root: Path | None = None):
         super().__init__(root, writable=writable)
         self.project = project
+        #: The project syncing, whose attribution authors its commits. Not `root`: that
+        #: is the shared mesh clone, which has no `.dk/memory/` of its own.
+        self.project_root = project_root
+
+    @property
+    def author(self) -> str:
+        if self.project_root is None:
+            return AUTHOR
+        return attribution.identity(self.project_root)
 
     def health(self) -> str:
         if not self.root.is_dir():
@@ -144,7 +157,7 @@ class GitBackend(LocalBackend):
         if self.writable:
             _git(self.root, "add", "-A", check=False)
             if _git(self.root, "diff", "--cached", "--name-only", check=False).stdout.strip():
-                commit = _git(self.root, "commit", f"--author={AUTHOR}", "-m", message, check=False)
+                commit = _git(self.root, "commit", f"--author={self.author}", "-m", message, check=False)
                 if commit.returncode != 0 and "nothing to commit" not in commit.stdout:
                     raise GitError(f"commit failed: {(commit.stderr or commit.stdout).strip()}")
                 committed = True

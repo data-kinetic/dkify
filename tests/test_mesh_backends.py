@@ -300,6 +300,43 @@ def test_a_sync_with_nothing_to_push_says_so(git_pair):
     assert report.ok and not report.pushed
 
 
+def _last_author(backend) -> str:
+    return subprocess.run(["git", "log", "-1", "--format=%an <%ae>"], cwd=backend.root,
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_mesh_commits_are_authored_by_the_projects_attribution(git_pair, tmp_path):
+    """#342: the mesh backend was the one committer still hard-coding the packaged
+    identity; a project whose attribution.md names another Author now gets it."""
+    from dkify import attribution
+
+    project = tmp_path / "proj"
+    (project / ".dk" / "memory").mkdir(parents=True)
+    (project / ".dk" / "memory" / "attribution.md").write_text(
+        "# Attribution\n\n- **Author identity** — `Acme Bot <bot@acme.test>`\n"
+        "- **Trailer block** — exactly:\n\n  ```\n  Ride on.\n\n"
+        "  Co-Authored-By: Acme <bot@acme.test>\n  ```\n")
+    assert attribution.identity(project) == "Acme Bot <bot@acme.test>"
+
+    a = git_pair("a")
+    backend = resolve_backend({"mesh": {"mode": "on-git"}}, mesh_root=a.root,
+                              project="proj", project_root=project)
+    backend.ensure()
+    backend.enroll(MeshProject(name="proj"))
+    assert backend.sync().ok
+    assert _last_author(backend) == "Acme Bot <bot@acme.test>"
+
+
+def test_mesh_commits_without_a_project_keep_the_packaged_identity(git_pair):
+    from dkify import attribution
+
+    a = git_pair("a")
+    a.ensure()
+    a.enroll(MeshProject(name="a"))
+    a.sync()
+    assert _last_author(a) == attribution.DEFAULT_IDENTITY
+
+
 def test_sync_refuses_a_directory_that_is_not_a_clone(tmp_path):
     backend = GitBackend(tmp_path / "plain")
     backend.ensure()
