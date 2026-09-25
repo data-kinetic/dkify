@@ -947,7 +947,8 @@ def _run_wave_parallel(
                         return res
                     try:
                         from dkd.agent.executor import clear_retained, rewrite_commit_sha
-                        landed = merge_back(repo_root, wt)
+                        landed = merge_back(
+                            repo_root, wt, owned=(f".dk/specs/{feature}/tasks.md",))
                         remove_worktree(repo_root, wt, force=True)
                         clear_retained(repo_root, res.run_id)
                         if landed and landed != res.commit_sha:
