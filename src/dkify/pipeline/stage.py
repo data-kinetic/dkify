@@ -151,7 +151,11 @@ def _updated_at(text: str) -> str | None:
 def read_stage_status(feature_dir: Path) -> StageStatus:
     path = Path(feature_dir) / STAGE_STATUS
     if not path.exists():
-        return StageStatus(exists=False)
+        # `next_action` is the one field a caller can ACT on, and leaving it "" here made
+        # it blank precisely when every other field already said "nothing". Absent is not
+        # the same as "no action needed" — it means the stage breakdown was never
+        # generated. Reported by a peer session, 2026-09-25.
+        return StageStatus(exists=False, next_action="Run `/dk-stage` — no stage-status.md yet")
 
     text = path.read_text()
     status = StageStatus(exists=True)

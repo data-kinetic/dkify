@@ -288,3 +288,18 @@ def test_private_github_release_uses_authenticated_cli_without_token_argv(tmp_pa
     monkeypatch.setattr(updater,'_run',lambda argv:commands.append(argv))
     updater._download('https://github.com/data-kinetic/dkify/releases/download/v2.2.0/dkify.whl',tmp_path/'artifact.whl')
     assert commands==[['gh','release','download','v2.2.0','--repo','data-kinetic/dkify','--pattern','dkify.whl','--output',str(tmp_path/'artifact.whl')]]
+
+
+# ---------- #418: main's 3.0.0 must order ahead of the 2.6.0 maintenance release ----------
+
+
+def test_3_0_0_orders_ahead_of_the_2_6_0_maintenance_release_and_2_5_1():
+    from packaging.version import Version
+    assert Version("3.0.0") > Version("2.6.0") > Version("2.5.1")
+
+
+def test_stable_update_accepts_3_0_0_as_a_valid_target(accepted):
+    accepted["sources"]["dkify"]["version"] = "3.0.0"
+    version = updater.validate_stable_version(accepted)
+    assert str(version) == "3.0.0"
+    assert not version.is_prerelease and not version.is_devrelease

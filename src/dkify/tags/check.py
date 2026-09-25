@@ -146,7 +146,14 @@ def run_tags(
             # A file-scoped check with nothing in scope is a SKIP, not a pass. `--changed`
             # narrows the file set, and reporting "no in-scope files" as green would make
             # a hook that touched one unrelated file claim the whole tag verified.
-            if check.kind == "grep" and not scoped:
+            #
+            # This applies to `command` and `pytest` checks exactly as it does to `grep`:
+            # a plan-activated tag whose command targets files a later task has not
+            # written yet (`pytest tests/test_x.py`, `mypy --strict`) must not BLOCK an
+            # edit to something outside its scope. An unscoped tag (no `include` glob)
+            # matches every file, so it keeps running as long as the change touches
+            # anything at all — only a genuinely out-of-scope change is skipped.
+            if check.kind in ("grep", "command", "pytest") and not scoped:
                 results.append(CheckResult(
                     tag_id=tag.id, index=i, kind=check.kind, status="skip",
                     severity=tag.severity, message="no in-scope files in this change",

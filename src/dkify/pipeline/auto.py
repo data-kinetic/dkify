@@ -37,7 +37,7 @@ from dkify.config import ConfigError, load as config_load
 from dkify.config.types import Context as ConfigContext
 from dkify.ledger import Ledger, Run, TokenUsage, make_run_id, utc_now
 from dkify.pipeline import gitops
-from dkify.pipeline.clarification import autonomous_body, detail, feature_file, project_memory, unresolved
+from dkify.pipeline.clarification import clarify_body, detail, feature_file, project_memory, unresolved
 
 PIPELINE_REL = ".dk/pipelines/auto.yaml"
 
@@ -58,8 +58,23 @@ _PHASE_ARTIFACT = {
 
 
 def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
-                    reason: str, *, actor: str) -> str:
-    """Apply an audited operator verdict to one phase attempt and repair projections."""
+                    reason: str, *, actor: str, attempt: str | None = None) -> str:
+    """See `_reconcile_phase`; holds the working tree's pipeline lock throughout."""
+    from dkify.pipeline import liveness
+    lock = _hold_worktree(Ledger(project_root), run_id)
+    try:
+        return _reconcile_phase(project_root, run_id, phase, outcome, reason, actor=actor, attempt=attempt)
+    finally:
+        liveness.release(lock)
+
+
+def _reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
+                     reason: str, *, actor: str, attempt: str | None = None) -> str:
+    """Apply an audited operator verdict to one phase attempt and repair projections.
+
+    The latest attempt unless `attempt` names an earlier one: after a resume, the
+    boundary an operator needs to clear is not always the newest row (#345).
+    """
     allowed = {"done", "done_with_findings", "blocked", "no_result", "failed"}
     if outcome not in allowed:
         raise PipelineError(f"unsupported reconciliation outcome {outcome!r}")
@@ -75,6 +90,7 @@ def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
     # `conductor.py` and `implement_cli.py` had the pair right; this was the odd one.
     if parent is None or parent.get("command") not in ("dk-auto", "dk.auto"):
         raise PipelineError(f"no dk-auto pipeline run {run_id}")
+    _refuse_if_live(ledger, run_id)
     wanted = phase.removeprefix("dk.").removeprefix("dk-")
     attempts = []
     for row in ledger.children(run_id):
@@ -83,7 +99,13 @@ def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
             attempts.append(ledger.load(row["run_id"]) or row)
     if not attempts:
         raise PipelineError(f"run {run_id} has no {phase} attempt")
-    record = attempts[-1]
+    if attempt:
+        named = [a for a in attempts if a.get("run_id") == attempt]
+        if not named:
+            raise PipelineError(f"run {run_id} has no {phase} attempt {attempt}")
+        record = named[0]
+    else:
+        record = attempts[-1]
     if outcome in ("done", "done_with_findings") and wanted in _PHASE_ARTIFACT:
         paths = [*(record.get("files_touched") or []),
                  *((record.get("result") or {}).get("artifacts") or [])]
@@ -93,7 +115,7 @@ def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
     stamp = utc_now().isoformat()
     result = dict(record.get("result") or {})
     result.setdefault("reconciliations", []).append({
-        "actor": actor, "at": stamp, "reason": reason, "outcome": outcome,
+        "actor": actor, "at": stamp, "reason": reason, "outcome": outcome, "action": "reconcile",
     })
     record["result"] = result
     record["outcome"] = outcome
@@ -101,7 +123,44 @@ def reconcile_phase(project_root: Path, run_id: str, phase: str, outcome: str,
     from dkify.store.runs import upsert_payload
     upsert_payload(project_root, record, source="reconcile")
     ledger.repair_projections(apply=True)
+    if outcome in ("done", "done_with_findings"):
+        # The artifact was just verified; protect it like a phase that finished (#351).
+        _commit_pipeline_artifacts(
+            project_root, phase=f"dk-{wanted} (reconciled)", run_id=str(record["run_id"]),
+            pipeline_id=run_id, feature=_feature_from(ledger, run_id),
+            reported=[*(record.get("files_touched") or []), *(result.get("artifacts") or [])],
+            commands=(f"dk-{wanted}",))
     return str(record["run_id"])
+
+
+def _refuse_if_live(ledger: Ledger, run_id: str) -> None:
+    """An operator verdict is for a run nothing is walking; a live one is still writing
+    the attempts it would override (#415 review)."""
+    from dkify.pipeline import liveness
+    owner = liveness.owner(ledger.run_dir(run_id))
+    if owner is not None:
+        raise PipelineError(f"run {run_id} is live ({liveness.describe(owner)}); "
+                            "wait for it or stop it before overriding its phases; "
+                            + liveness.RECOVER.format(path=liveness.lock_path(ledger.run_dir(run_id))))
+
+
+def _hold_worktree(ledger: Ledger, run_id: str):
+    """Take this working tree's pipeline lock, or refuse (#415 review).
+
+    One walk at a time per working tree — `run`, `resume`, `reconcile`, `adopt` — because
+    specify cuts a feature number and switches branch, and a verdict rewrites attempts
+    a walk may be writing. Exclusive and non-blocking, taken before the ledger is read,
+    so there is no window between checking and taking it.
+    """
+    from dkify.pipeline import liveness
+    try:
+        return liveness.acquire(ledger.root, run_id, liveness.TREE_LOCK_NAME)
+    except liveness.RunIsLive as exc:
+        holder = exc.owner.get("run_id") or "another run"
+        raise PipelineError(
+            f"run {holder} is live in this working tree ({liveness.describe(exc.owner)}); one pipeline "
+            "runs per working tree. Wait for it, stop it, or use a separate git worktree; "
+            + liveness.RECOVER.format(path=liveness.lock_path(ledger.root, liveness.TREE_LOCK_NAME))) from None
 
 
 @dataclass(frozen=True)
@@ -114,6 +173,8 @@ class Phase:
     arguments: str = ""
     loop_until: str | None = None
     max_loops: int = 1
+    #: Who answers this phase's questions (#243); None defers to the run, then config.
+    decisions: str | None = None
 
 
 @dataclass
@@ -133,6 +194,9 @@ class PhaseOutcome:
     status: Literal["done", "done_with_findings", "failed", "skipped", "blocked"]
     detail: str = ""
     model: str = ""
+    #: What the phase's run cost, as its agent reported it; None when nothing ran or the
+    #: agent reports no cost (#347).
+    cost_usd: float | None = None
 
 
 def load_pipeline(project_root: Path) -> Pipeline:
@@ -186,9 +250,17 @@ def load_pipeline(project_root: Path) -> Pipeline:
             arguments=entry["arguments"],
             loop_until=entry["loop_until"],
             max_loops=entry["max_loops"],
+            decisions=entry["decisions"],
         )
         for entry in document.data["phases"]
     ]
+    from dkify.commands import canonical_name
+    for phase in phases:
+        if phase.decisions and canonical_name(phase.command) != "dk-clarify":
+            # Only clarify reads it; accepting it elsewhere would promise a person answers
+            # a phase that never asks (#415 review).
+            raise PipelineError(
+                f"{PIPELINE_REL}: `decisions` applies only to dk-clarify, not {phase.command}")
     for note in document.deprecations:
         # FR-006. Structured on the Pipeline for `doctor` to report (T032); also
         # emitted so a developer running the loader directly sees it now.
@@ -275,14 +347,28 @@ class AdoptResult(list):
     finding 2 and finding 5) -- `adopted == []` alone cannot distinguish those.
     """
 
-    def __init__(self, adopted, *, stopped_at: str | None = None, reason: str | None = None):
+    def __init__(self, adopted, *, stopped_at: str | None = None, reason: str | None = None,
+                 artifacts: dict[str, str] | None = None):
         super().__init__(adopted)
         self.stopped_at = stopped_at
         self.reason = reason
+        #: command -> the artifact (project-relative) that let it be adopted (#350).
+        self.artifacts = artifacts or {}
 
 
 def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
                   reason: str, actor: str) -> AdoptResult:
+    """See `_adopt_feature`; holds the working tree's pipeline lock throughout."""
+    from dkify.pipeline import liveness
+    lock = _hold_worktree(Ledger(project_root), run_id)
+    try:
+        return _adopt_feature(project_root, run_id, feature_dir, reason=reason, actor=actor)
+    finally:
+        liveness.release(lock)
+
+
+def _adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
+                   reason: str, actor: str) -> AdoptResult:
     """Record an existing feature directory as this run's feature (#244).
 
     An interrupted `dk-specify` can leave `.dk/specs/<feature>/` behind with no
@@ -309,6 +395,7 @@ def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
     parent = ledger.load(run_id)
     if parent is None or parent.get("command") not in ("dk-auto", "dk.auto"):
         raise PipelineError(f"no dk-auto pipeline run {run_id}")
+    _refuse_if_live(ledger, run_id)
     feature = _adoptable_feature(project_root, feature_dir)
     existing = _feature_from(ledger, run_id)
     if existing and existing != feature:
@@ -317,6 +404,7 @@ def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
     done = _completed(ledger, run_id)
     now = utc_now()
     adopted: list[str] = []
+    artifacts: dict[str, str] = {}
     stopped_at: str | None = None
     stop_reason: str | None = None
     for phase in phases:
@@ -337,9 +425,39 @@ def adopt_feature(project_root: Path, run_id: str, feature_dir: str, *,
         _record_adoption(project_root, ledger, run_id, phase.command, feature, artifact,
                          reason=reason, actor=actor, now=now)
         adopted.append(phase.command)
+        artifacts[phase.command] = artifact.relative_to(project_root).as_posix()
     if adopted:
+        _commit_pipeline_artifacts(project_root, phase=f"{', '.join(adopted)} (adopted)", run_id=None,
+                                   pipeline_id=run_id, feature=feature, reported=list(artifacts.values()),
+                                   commands=tuple(adopted))
+        # The run's feature is now known; say so on the parent, which `auto status` reads
+        # for its header (#350).
+        parent = ledger.load(run_id) or parent
+        if not parent.get("feature"):
+            from dkify.execution.worker import retained_run
+            record = retained_run(parent)
+            record.feature = feature
+            ledger.save(record, export=False)
         ledger.repair_projections(apply=True)
-    return AdoptResult(adopted, stopped_at=stopped_at, reason=stop_reason)
+    return AdoptResult(adopted, stopped_at=stopped_at, reason=stop_reason, artifacts=artifacts)
+
+
+def verdict_label(record: dict) -> str | None:
+    """`adopted` or `reconciled` when an operator's verdict stands on this attempt (#350).
+
+    Entries written before `action` was recorded are reconciliations: adopt always
+    wrote its action, reconcile did not.
+    """
+    marks = (record.get("result") or {}).get("reconciliations") or []
+    if not marks:
+        return None
+    return "adopted" if marks[-1].get("action") == "adopt" else "reconciled"
+
+
+def _completed_detail(ledger: Ledger, run_id: str, command: str) -> str:
+    """Why resume skips a completed phase, in the words `auto status` uses."""
+    label = verdict_label(_latest_attempt(ledger, run_id, command) or {})
+    return f"already completed in this run ({label} by an operator)" if label else "already completed in this run"
 
 
 def _latest_attempt(ledger: Ledger, run_id: str, command: str) -> dict | None:
@@ -455,9 +573,12 @@ def _record_adoption(project_root: Path, ledger: Ledger, run_id: str, command: s
     rel = artifact.relative_to(project_root).as_posix()
     result = dict(record.get("result") or {})
     # Set only what a real attempt did not already report, so `auto status` can tell
-    # an adopted phase from one an agent actually ran (#244 finding 6).
+    # an adopted phase from one an agent actually ran (#244 finding 6). An attempt that
+    # exists DID start an agent; it is never described as one that did not (#350).
     result.setdefault("reported_outcome", "adopted")
-    result.setdefault("summary", "Adopted by an operator; no agent process ran.")
+    result.setdefault("summary", (
+        f"Adopted by an operator over attempt {record['run_id']}, which started but recorded no result: {reason}"
+        if attempts else f"Adopted by an operator; no agent process ran: {reason}"))
     payload = result.get("payload")
     result["payload"] = {**(payload if isinstance(payload, dict) else {}), "feature": feature}
     result["artifacts"] = list(dict.fromkeys([*(result.get("artifacts") or []), rel]))
@@ -471,41 +592,99 @@ def _record_adoption(project_root: Path, ledger: Ledger, run_id: str, command: s
     upsert_payload(project_root, record, source="adopt")
 
 
-#: SEV-1: pipeline state that a phase produces and that must be committed so a later
-#: red-gate rollback's scoped clean can never destroy it. Mirrors implement's keep-set.
-_PIPELINE_ARTIFACT_DIRS = (
-    ".dk/specs/",
-    ".dk/graph/",
-    ".dk/memory/",
-    ".dk/plans/",
-    ".dk/bugs/",
-    ".dk/packs/",
-)
+#: Pipeline-owned files outside a feature directory that phases edit and do not always
+#: report (#351): plan adds principle tags to `.dk/tags.yaml`. Always a candidate.
+_PIPELINE_SHARED_FILES = (".dk/tags.yaml",)
+#: Pipeline files outside a feature directory that are staged only for the phase that
+#: writes them: the graph phase's output (always passed for dk-graph, reported or not).
+_PIPELINE_REPORTED_FILES = (".dk/graph/graph.json",)
 
-def _commit_pipeline_artifacts(project_root: Path) -> None:
-    """Commit untracked/changed pipeline artifacts after a phase completes.
+
+def _checkpoint_paths(project_root: Path, feature: str | None, reported, commands=()) -> list[str]:
+    """What a checkpoint may stage: each phase's own artifact (`_PHASE_ARTIFACT`: spec.md,
+    plan.md, tasks.md in the feature directory; graph.json for the graph phase), reported
+    or not; each FILE the phase reported inside its feature directory (the memory files
+    `project_memory` wrote are reported there too); and `.dk/tags.yaml`. Nothing else.
+
+    Never a directory, and never a reported path outside those: an agent that reports
+    `src/app.py` or `src` must not get a user's uncommitted work committed under a
+    "dk-auto: checkpoint" message, and neither must a `.dk/plans/` note (#351, #415).
+    """
+    root = Path(project_root).resolve()
+    scope = f".dk/specs/{feature}/" if feature and feature_file(project_root, feature, "spec.md") else None
+    candidates = []
+    for command in commands:
+        # Protected whether or not the agent listed it: an unreported plan.md is still
+        # the plan (#415 review round 2).
+        name = _PHASE_ARTIFACT.get(str(command).removeprefix("dk-"))
+        if command == "dk-graph":
+            candidates.extend(_PIPELINE_REPORTED_FILES)
+        elif name and scope:
+            candidates.append(scope + name)
+    for raw in reported:
+        path = Path(str(raw))
+        try:
+            rel = (path.resolve() if path.is_absolute() else (root / path).resolve()).relative_to(root)
+        except (OSError, ValueError):
+            continue   # outside the project: not a pipeline artifact
+        posix = rel.as_posix()
+        if (root / rel).is_dir():
+            continue
+        if (scope and posix.startswith(scope)) or posix in _PIPELINE_REPORTED_FILES:
+            candidates.append(posix)
+    candidates.extend(_PIPELINE_SHARED_FILES)
+    return list(dict.fromkeys(candidates))
+
+
+def _commit_pipeline_artifacts(project_root: Path, *, phase: str, run_id: str | None,
+                               pipeline_id: str, feature: str | None, reported=(),
+                               commands=()) -> None:
+    """Commit what a phase produced, so a later task rollback can never erase it.
 
     A phase (dk-specify/clarify/plan/tasks/graph) writes load-bearing planning output —
-    spec.md, plan.md, tasks.md, graph.json, decisions.md, memory context — that nothing
-    else in the pipeline commits. Committing them here means a later red task's rollback
-    (which is intentionally scoped to the task's own files) can never be the thing that
-    erases the feature's plan. No-op when there is nothing new to commit.
+    spec.md, plan.md, tasks.md, graph.json, memory context — that nothing else in the
+    pipeline commits. A later red task's rollback is scoped to that task's own files, so
+    committing here means it can never be the thing that erases the feature's plan.
+
+    Only the exact files `_checkpoint_paths` names that git would add: `ls-files` drops
+    what does not exist or is ignored, because one pathspec git does not know
+    (`.dk/graph/` before the graph phase) failed every checkpoint commit before it (#351).
+    A failure — git missing included — never fails the phase, but it is reported: a
+    safety net that is silently absent is not one.
     """
+    root = Path(project_root)
     try:
+        if gitops._git(root, "rev-parse", "--is-inside-work-tree", check=False).returncode != 0:
+            return   # not a repository: there is no rollback to protect against
+        candidates = _checkpoint_paths(root, feature, reported, commands)
+        listed = gitops._git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                             "--", *candidates).stdout
+        # Exact names only: a pathspec git reads as a directory must not widen the set.
+        files = sorted({p for p in listed.split("\0") if p} & set(candidates))
         gitops.commit(
-            project_root,
-            "dk-auto: checkpoint pipeline artifacts after phase\n\n"
-            + attribution.trailer(project_root),
-            author=attribution.identity(project_root),
-            paths=list(_PIPELINE_ARTIFACT_DIRS),
+            root,
+            f"dk-auto: checkpoint {phase} artifacts\n\n"
+            f"Pipeline: {pipeline_id}\n" + (f"Phase run: {run_id}\n" if run_id else "") + "\n"
+            + attribution.trailer(root),
+            author=attribution.identity(root),
+            # The user's own committer when git has one, as implement and swarm do; the
+            # project's identity only where git has none (a CI runner), where every
+            # checkpoint used to fail (#415 CI, review round 2).
+            committer=attribution.name_email(root) if gitops.git_identity_ok(root) else None,
+            paths=files,
         )
-    except Exception:
-        # Committing is a safety net, never a hard failure: a commit problem must not
-        # abort the pipeline phase that just succeeded.
-        pass
+    except Exception as exc:
+        import sys
+        # The last line is git's reason; the first is only the command line.
+        lines = [line for line in str(exc).strip().splitlines() if line.strip()]
+        why = (lines[-1] if lines else type(exc).__name__)[:200]
+        try:
+            sys.stderr.write(f"dkify auto: warning: checkpoint after {phase} was not committed: {why}\n")
+        except (OSError, ValueError):
+            pass
 
 
-def _refresh_stale_graph(project_root: Path) -> bool:
+def _refresh_stale_graph(project_root: Path, *, pipeline_id: str, feature: str | None) -> bool:
     """Rebuild `.dk/graph/graph.json` if a later phase staled it, and commit it. Returns rebuilt.
 
     The graph phase runs before `dk-analyze`, so a `--fix` re-loop that edits tasks.md
@@ -525,7 +704,8 @@ def _refresh_stale_graph(project_root: Path) -> bool:
         # An unreadable input stays stale and every planner says so; certification
         # reports its own problems with the same files.
         return False
-    _commit_pipeline_artifacts(project_root)
+    _commit_pipeline_artifacts(project_root, phase="dk-graph (refreshed)", run_id=None,
+                               pipeline_id=pipeline_id, feature=feature, commands=("dk-graph",))
     return True
 
 
@@ -574,6 +754,7 @@ def run_pipeline(project_root: Path, *, agent: str, model: str | None = None,
     # neither kill the process nor skip the close (Bugbot on #363). A second signal that
     # lands before the shield is up raises here instead; the close is idempotent, so it
     # simply runs again.
+    from dkify.pipeline import liveness
     with interrupts():
         try:
             return _run_pipeline(project_root, agent=agent, model=model, budget_usd=budget_usd,
@@ -589,6 +770,11 @@ def run_pipeline(project_root: Path, *, agent: str, model: str | None = None,
                     except (KeyboardInterrupt, Interrupted):
                         continue
             raise
+        finally:
+            # Held until the parent is closed, whichever way: `auto status` reads a
+            # released lock with no `ended_at` as a pipeline that died (#344).
+            liveness.release(state.pop("lock", None))
+            liveness.release(state.pop("tree_lock", None))
 
 
 def _close_stopped_pipeline(ledger: Ledger, state: dict, *, agent: str, model: str | None,
@@ -652,8 +838,10 @@ def _run_pipeline(
     budget_usd: float | None = None,
     resume_run_id: str | None = None,
     dry_run: bool = False,
+    decisions: str | None = None,
     invoke: Callable | None = None,
     on_phase: Callable[[Phase, str], None] | None = None,
+    on_outcome: Callable[[PhaseOutcome], None] | None = None,
     state: dict,
 ) -> tuple[str, list[PhaseOutcome]]:
     from dkify.runtime.invoke import run_headless
@@ -668,6 +856,12 @@ def _run_pipeline(
         return "", [PhaseOutcome(phase, None, "skipped", "dry run") for phase in pipeline.phases]
 
     ledger = Ledger(project_root)
+    from dkify.pipeline import liveness
+
+    # Before anything is read: exactly one walk per working tree, held until the parent
+    # is closed (released with the run's own lock in `run_pipeline`).
+    parent_id = resume_run_id or make_run_id("dk-auto", agent)
+    state["tree_lock"] = _hold_worktree(ledger, parent_id)
 
     saved = None
     if resume_run_id:
@@ -678,6 +872,13 @@ def _run_pipeline(
         if canonical_name(str(record.get("command") or "")) != "dk-auto":
             raise PipelineError("Only dk-auto runs can be resumed as a pipeline")
         parent_id = resume_run_id
+        # One process walks a run at a time (#344). Taken before anything is read for the
+        # walk, so a second resume, or a resume of a run still going, starts nothing.
+        try:
+            state["lock"] = liveness.acquire(ledger.run_dir(parent_id), parent_id)
+        except liveness.RunIsLive as exc:
+            raise PipelineError(f"{exc}; `dkify auto status {parent_id}` shows where it is") from None
+        record = ledger.load(resume_run_id) or record
         input_path = ledger.run_dir(parent_id) / "pipeline-input.json"
         if input_path.exists():
             try:
@@ -695,7 +896,7 @@ def _run_pipeline(
         # work, a missing brief) must leave a closed parent exactly as it was. The resume
         # takes the parent over only when it starts its first phase (`_own_resumed`).
     else:
-        parent_id = make_run_id("dk-auto", agent)
+        state["lock"] = liveness.acquire(ledger.run_dir(parent_id), parent_id)
         # Owned before it is written: a signal in the snapshot, git probe or input write
         # below must still close it (Bugbot on #363).
         state["parent_id"] = parent_id
@@ -723,6 +924,12 @@ def _run_pipeline(
     retained = saved or {"schema": "dk.auto.input.v1", "brief": brief, "before_specify": snapshot if not resume_run_id else None}
     retained["brief"] = brief
     retained["model"] = model
+    # `--ask/--no-ask` is for the run, resumes included, until a resume says otherwise.
+    if decisions:
+        retained["decisions"] = decisions
+    run_decisions = retained.get("decisions")
+    from dkify.config import decisions_mode
+    project_decisions = decisions_mode(project_root)
     pending_answer = unresolved(ledger, parent_id)
     if answer:
         if not resume_run_id or not pending_answer:
@@ -737,14 +944,19 @@ def _run_pipeline(
     feature = _feature_from(ledger, parent_id)
     state.update(outcomes=outcomes, feature=feature)
 
+    def finished(outcome: PhaseOutcome) -> None:
+        outcomes.append(outcome)
+        if on_outcome:
+            on_outcome(outcome)
+
     for phase in pipeline.phases:
         state["current"] = phase
         if phase.command in already:
-            outcomes.append(PhaseOutcome(phase, None, "skipped", "already completed in this run"))
+            finished(PhaseOutcome(phase, None, "skipped", _completed_detail(ledger, parent_id, phase.command)))
             continue
         if phase.guard == "feature_absent" and feature:
             # The guard that stops a resume from cutting a second feature branch.
-            outcomes.append(PhaseOutcome(phase, None, "skipped", f"feature {feature} already exists"))
+            finished(PhaseOutcome(phase, None, "skipped", f"feature {feature} already exists"))
             continue
 
         if phase.command == "dk-specify" and resume_run_id and not feature:
@@ -773,8 +985,9 @@ def _run_pipeline(
         spec_path = feature_file(project_root, feature, "spec.md")
         before_spec = spec_path.read_bytes() if spec_path and spec_path.exists() else None
         invoke_context = {}
+        mode = run_decisions or phase.decisions or project_decisions
         if phase.command == "dk-clarify":
-            invoke_context["body"] = autonomous_body(project_root, pending, answer)
+            invoke_context["body"] = clarify_body(project_root, pending, answer, mode)
 
         if resume_run_id and not state.get("parent_id"):
             _own_resumed(ledger, parent_id, state)
@@ -818,6 +1031,10 @@ def _run_pipeline(
                     # the whole pipeline dying with it.
                     completed = None
                     run = _raised_attempt(ledger, parent_id, phase.command, agent, before, exc)
+                if phase.command == "dk-clarify":
+                    # Who was asked to answer, on the attempt's own record (#243); saved
+                    # with the phase's closing write below.
+                    run.result["decisions"] = mode
                 if pending and run.outcome == "done":
                     payload = getattr(getattr(completed, "result", None), "payload", None) or run.result.get("payload") or {}
                     changed = bool(spec_path and spec_path.exists() and spec_path.read_bytes() != before_spec)
@@ -827,7 +1044,11 @@ def _run_pipeline(
                             and pending["run_id"] in payload["resolved_blockers"] and changed):
                         run.outcome = "blocked"
                         run.result["reported_outcome"] = "blocked"
-                        run.blockers = ["Prior clarification boundary remains unresolved: " + detail(pending)]
+                        run.blockers = [("Prior clarification boundary remains unresolved: " + detail(pending))
+                                        if detail(pending) else
+                                        (f"Prior clarification attempt {pending['run_id']} ended with no result "
+                                         "and asked no question; reconcile it with `dkify auto reconcile "
+                                         f"--phase dk-clarify --attempt {pending['run_id']}`.")]
                         run.result["summary"] = "Recovery requires a recorded answer and changed spec, not a zero-question review."
                         ledger.save(run)
                     else:
@@ -862,12 +1083,14 @@ def _run_pipeline(
                             run.error = verdict.reason
                         ledger.save(run)
                     outcome = PhaseOutcome(phase, run.run_id, status,
-                                           detail(run.to_dict()), run.model_id or run.model_alias or "")
+                                           detail(run.to_dict()), run.model_id or run.model_alias or "",
+                                           run.cost_actual_usd)
                     if status != "failed":
                         break
                 outcome = PhaseOutcome(
                     phase, run.run_id, "failed",
-                    run.error or run.outcome,
+                    run.error or run.outcome, run.model_id or run.model_alias or "",
+                    run.cost_actual_usd,
                 )
                 if phase.command == "dk-specify" and (
                     gitops.current_branch(project_root) != snapshot["branch"]
@@ -910,6 +1133,9 @@ def _run_pipeline(
                 run.outcome = "blocked"
                 run.result["reported_outcome"] = "blocked"
                 run.blockers = [str(exc)]
+        if on_outcome:
+            # After the tasks certificate, which can still turn a done phase blocked.
+            on_outcome(outcome)
 
         memory_paths = project_memory(project_root, feature, parent_id, phase.command, run.run_id,
                        outcome.status, detail(unresolved(ledger, parent_id)) if phase.command == "dk-clarify" and outcome.status == "blocked" else outcome.detail,
@@ -924,7 +1150,13 @@ def _run_pipeline(
         run.result["artifacts"] = list(dict.fromkeys([*(run.result.get("artifacts") or []), *memory_paths]))
         ledger.save(run)
         if outcome.status in ("done", "done_with_findings"):
-            _commit_pipeline_artifacts(project_root)
+            _commit_pipeline_artifacts(project_root, phase=phase.command, run_id=run.run_id,
+                                       pipeline_id=parent_id, feature=feature,
+                                       reported=[*run.files_touched, *(run.result.get("artifacts") or [])],
+                                       # Its own artifact, reported or not; for the graph
+                                       # phase a fresh graph is never stale, so nothing
+                                       # else would commit it (Bugbot on #415).
+                                       commands=(phase.command,))
         if pending and outcome.status in ("done", "done_with_findings"):
             retained.pop("clarification_answer", None)
             _atomic_write(input_path, json.dumps(retained))
@@ -937,11 +1169,11 @@ def _run_pipeline(
     # artifacts after the first tasks-time certificate.
     if feature and all(o.status in ("done", "done_with_findings", "skipped") for o in outcomes):
         from dkify.pipeline.refinement import certify_refinement, RefinementRequired
-        _refresh_stale_graph(project_root)
+        _refresh_stale_graph(project_root, pipeline_id=parent_id, feature=feature)
         try:
             certify_refinement(project_root, feature, parent_run_id=parent_id)
         except RefinementRequired as exc:
-            outcomes.append(PhaseOutcome(Phase("dk-refinement-certify"), None, "blocked", str(exc)))
+            finished(PhaseOutcome(Phase("dk-refinement-certify"), None, "blocked", str(exc)))
 
     # Close the parent. Written last AND at start, so a killed pipeline still has a row
     # saying what was attempted.

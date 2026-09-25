@@ -173,6 +173,14 @@ class ConfigFile:
 #: `.dk/pipelines/auto.yaml`. Typed in full because it is the file the
 #: 2026-09-19 break happened in, and `command` is the field this whole feature
 #: exists to give a type to (D102).
+#: `decisions` (#243) — WHO answers the questions a phase raises: the agent, choosing the
+#: recommended option and recording it as an autonomous assumption, or a person, whose
+#: answers are recorded as user answers. Not `interactive`: `execution.mode` already
+#: means WHERE a phase runs. Project default in `config.yaml`, per phase in `auto.yaml`,
+#: per run with `dkify auto run --ask/--no-ask`. Only dk-clarify reads it today.
+DECISION_MODES = ("auto", "human")
+DEFAULT_DECISIONS = "auto"
+
 _PHASE = Mapping({
     "command": Field(CommandId(), required=True, doc="the dk command this phase runs"),
     "on_fail": Field(
@@ -186,6 +194,8 @@ _PHASE = Mapping({
     "arguments": Field(Str(), default=""),
     "loop_until": Field(Str(), default=None),
     "max_loops": Field(Int(), default=1),
+    "decisions": Field(Enum(DECISION_MODES), default=None,
+                       doc="who answers this phase's questions; overrides config.yaml `decisions`"),
 })
 
 AUTO_SCHEMA = Mapping({
@@ -454,6 +464,9 @@ CONFIG_SCHEMA = Mapping({
     "mesh": Field(_MESH, default=None),
     "distributor": Field(_DISTRIBUTOR, default=None),
     "execution": Field(_EXECUTION, default=None),
+    "decisions": Field(Enum(DECISION_MODES), default=DEFAULT_DECISIONS,
+                       doc="auto: the agent answers clarify with the recommended option; "
+                           "human: a person answers, and each answer is recorded as theirs"),
     "jev": Field(_JEV, default=None),
     # `plane`, `telemetry` and `store` are built by their owner modules'
     # `default_*_block()` helpers and round-tripped by `upgrade`. Typing them
