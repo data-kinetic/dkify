@@ -1077,10 +1077,10 @@ def _replace_marker(task: Task, alias: str) -> Task:
 
 
 def _persists(c) -> bool:
-    """Whether allocate writes this row to tasks.routing.json: only a rule-matched
-    recommendation is persisted (`allocate_feature`). A bare kind-route fallback is not —
-    the router reaches it through routes.by_task_kind — so it is never shown as "write"."""
-    return bool(c.would_modify and getattr(c, "from_rule", True))
+    """Whether allocate writes this row to tasks.routing.json (`Classification.persisted`):
+    a rule match, or a Jev kind the regex would not reproduce. A bare kind-route fallback is
+    not — the router reaches it through routes.by_task_kind — so it is never shown as "write"."""
+    return bool(c.would_modify and getattr(c, "persisted", getattr(c, "from_rule", True)))
 
 
 @app.command("allocate")
@@ -1102,8 +1102,10 @@ def cmd_allocate(
         console.print(f"[red]error:[/red] no tasks.md at {tasks_path}")
         raise typer.Exit(2)
 
+    notes: list[str] = []
     classifications, modified = allocate_feature(
-        tasks_path, config, feature=feature, force=force, dry_run=dry_run
+        tasks_path, config, feature=feature, force=force, dry_run=dry_run,
+        repo_root=repo_root, notes=notes,
     )
 
     if json_out:
@@ -1113,6 +1115,8 @@ def cmd_allocate(
                 {
                     "task_id": c.task_id,
                     "kind": c.kind,
+                    "kind_source": c.kind_source,
+                    "kind_confidence": c.kind_confidence,
                     "complexity": c.complexity,
                     "risk": c.risk,
                     "proposed_alias": c.proposed_alias,
@@ -1130,6 +1134,7 @@ def cmd_allocate(
                     1 for c in classifications if c.proposed_alias is None
                 ),
             },
+            "notes": notes,
         }
         _emit_json(payload)
         if not dry_run and modified == 0 and not force:
@@ -1152,15 +1157,18 @@ def cmd_allocate(
             sigil = "[dim]keep[/dim]"
         if c.proposed_alias is None:
             sigil = "[red]skip[/red]"
+        kind = c.kind if c.kind_source == "regex" else f"{c.kind} ({c.kind_source})"
         table.add_row(
             c.task_id,
-            c.kind,
+            kind,
             c.complexity,
             c.risk,
             f"{c.proposed_alias or '—'} {sigil}",
             c.reason,
         )
     console.print(table)
+    for note in notes:
+        console.print(f"[dim]{_escape_markup(note)}[/dim]")
     if dry_run:
         console.print("[yellow](dry-run)[/yellow] no file changes")
     else:

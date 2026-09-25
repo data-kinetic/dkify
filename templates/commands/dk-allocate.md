@@ -44,7 +44,8 @@ You are an **allocator driver**. Your job is to invoke `dkify distributor alloca
 - **Existing `[model:...]` markers are sacred.** The allocator never overwrites them.
 - **Tasks below `allocator.min_description_chars` (default 8) are refused** — too short to classify; needs a human marker.
 - **Tasks below `allocator.fallback_chars` (default 20) without a kind verb, and tasks no rule matches, get their kind route** (`routes.by_task_kind[kind]`) — so allocating never routes a task below where it would go unallocated.
-- **Classification is deterministic.** Re-running produces a byte-identical result.
+- **Kinds: the author, then Jev, then the regex.** Before the rule table, rows without an explicit `[kind:]` (or `[docs]`, `[intent:verify]`) are sent to TypeSafe Jev in one call, through `python3 .dk/scripts/typesafe/jev_run.py kinds`. A Jev kind is used only at confidence 0.8 or higher. Otherwise the row keeps dkd's regex kind. The routing sidecar's `kinds` map records each row's source: `marker`, `jev` or `regex`. If Jev is off or unavailable (no key, no uv, a timeout), allocation uses the regex and prints one note. It never fails because of Jev.
+- **Classification is deterministic.** Re-running produces a byte-identical result. Jev's answers are saved in `.dk/specs/<feature>/kinds.jev.json` and reused while `tasks.md` is unchanged.
 
 ## Reference
 
