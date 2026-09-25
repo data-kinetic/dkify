@@ -459,7 +459,7 @@ def _still_retained(root: Path, record: dict, recovery: dict) -> bool:
 
 @implement_app.command("recover")
 def cmd_implement_recover(
-    run_id: str = typer.Argument(..., help="Parent implement run."),
+    run_id: str = typer.Argument(..., help="An implement or swarm run, or one task's run."),
     adopt_commit: list[str] = typer.Option(
         None, "--adopt-commit", help="Task id from the table (its commit), or a commit sha."),
     adopt_file: list[str] = typer.Option(None, "--adopt-file", help="TASK_ID:path"),
@@ -475,8 +475,12 @@ def cmd_implement_recover(
     root = _root()
     ledger = Ledger(root)
     parent = ledger.load(run_id)
-    if parent is None or parent.get("command") not in ("dk-implement", "dk.implement"):
-        console.print(f"[red]No implement run {run_id}.[/red]")
+    # #362: a swarm run is accepted too. Its lanes are `worker` records whose parent is the
+    # swarm run, each naming its retained worktree, branch and saved attempt, so the
+    # swarm id resolves to them exactly as an implement batch id resolves to its tasks.
+    if parent is None or parent.get("command") not in (
+            "dk-implement", "dk.implement", "dk-swarm", "dk.swarm"):
+        console.print(f"[red]No implement or swarm run {run_id}.[/red]")
         raise typer.Exit(1)
     records = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)]
     if parent.get("kind") in ("task", "worker"):
@@ -658,7 +662,7 @@ def cmd_swarm(
     _warn_if_ungated(root)
 
     try:
-        _rid, waves = run_swarm(
+        swarm_id, waves = run_swarm(
             root, agent=agent, feature=name, max_workers=max_workers,
             model=model, budget_usd=budget, stage_scoped=stage,
             reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
@@ -678,6 +682,18 @@ def cmd_swarm(
         for w in wave.workers:
             table.add_row(str(wave.index), w.task_id, _MARK.get(w.status, "?"), w.detail)
     console.print(table)
+    # #362: `recover` needs a run id, and the summary never printed one. Printed outside
+    # the table, one per line, so no terminal width can wrap an id mid-copy. The swarm id
+    # resolves to every lane; a lane's own run id to that lane.
+    console.print(f"  swarm run: {swarm_id}", soft_wrap=True, markup=False, highlight=False)
+    for wave in waves:
+        for w in wave.workers:
+            if w.run_id:
+                console.print(f"  {w.task_id} run: {w.run_id}",
+                              soft_wrap=True, markup=False, highlight=False)
+    if any(w.status not in ("done", "merged") for wave in waves for w in wave.workers):
+        console.print(f"  Retained work: dkify implement recover {swarm_id}",
+                      soft_wrap=True, markup=False, highlight=False)
 
     conflicts = [p for w in waves for p in w.conflicts]
     if conflicts:

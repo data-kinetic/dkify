@@ -12,7 +12,7 @@ dkify implement run -t T011 --rerun # re-attempt a deferred or blocked task
 dkify implement run --stage         # only the current stage, per stage-status.md
 dkify implement run --keep-going    # don't stop at the first failure; dependents still wait
 dkify implement status              # what's pending, and what the ledger says about attempts
-dkify implement recover <run_id>    # list retained work; --adopt-commit, --adopt-file, --discard
+dkify implement recover <run_id>    # an implement or swarm run: list retained work; --adopt-commit, --adopt-file, --discard
 ```
 
 ## The loop

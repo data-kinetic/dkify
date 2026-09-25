@@ -3932,3 +3932,55 @@ def test_task_scoped_blocker_lines_survive_a_union_merge(project):
     text = memory.read_text()
     assert "- T003-B002 candyman access (Resolved)" in text
     assert "- T004-B002 verbatim-vendored Python vs gates" in text
+
+
+# ---------- #362: swarm prints the run ids recover needs, and recover takes a swarm id ----------
+
+class FailingLane(PipelineLane):
+    """T002's agent fails for a model reason; the other lanes land."""
+
+    def __call__(self, agent, command, *, project_root, arguments="", **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root,
+                                     arguments=arguments, **kwargs)
+        if arguments.split()[1] == "T002":
+            completed.run.outcome = "model_error"
+            completed.run.error = "scripted failure"
+            Ledger(Path(project_root)).save(completed.run)
+        return completed
+
+
+def test_swarm_summary_names_the_run_ids_and_recover_accepts_the_swarm_id(project, monkeypatch):
+    """#362. `dkify implement recover <swarm-run-id>` said "No implement run", and the swarm
+    table never printed the lane's implement run id that recover did accept. The table now
+    prints each lane's run id and the swarm id, and recover resolves the swarm id to its
+    lanes: it lists the failed lane and can discard it."""
+    import functools
+    from dkify.pipeline import swarm as swarm_mod
+
+    _pipeline_wave(project)
+    monkeypatch.setattr("dkify.implement_cli.run_swarm",
+                        functools.partial(swarm_mod.run_swarm, invoke=FailingLane()))
+    result = runner.invoke(app, ["swarm", "run", "--agent", "claude", "--feature", "001-x"])
+    assert result.exit_code == 1, result.output
+
+    swarm = next(r for r in Ledger(project).index() if r.get("command") == "dk-swarm")
+    lanes = {r["task_id"]: r["run_id"] for r in Ledger(project).index()
+             if r.get("kind") == "worker"}
+    lines = [line.strip() for line in result.output.splitlines()]
+    # Whole ids on lines of their own, whatever the terminal width.
+    assert f"swarm run: {swarm['run_id']}" in lines, result.output
+    for tid, run_id in lanes.items():
+        assert f"{tid} run: {run_id}" in lines, result.output
+    assert f"Retained work: dkify implement recover {swarm['run_id']}" in lines
+    lane = {"run_id": lanes["T002"]}
+
+    listed = runner.invoke(app, ["implement", "recover", swarm["run_id"]],
+                           env={"COLUMNS": "400"})
+    assert listed.exit_code == 0, listed.output
+    assert "T002" in listed.output and "model_error" in listed.output
+
+    worktree = Path(Ledger(project).load(lane["run_id"])["worktree"])
+    assert worktree.exists()
+    gone = runner.invoke(app, ["implement", "recover", swarm["run_id"], "--discard", "T002"])
+    assert gone.exit_code == 0, gone.output
+    assert not worktree.exists()

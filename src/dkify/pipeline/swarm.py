@@ -330,6 +330,13 @@ def run_swarm(
                     # Preserve the worker's full envelope and outcome in the parent store.
                     record["kind"] = "worker"
                     record["worktree"] = str(wt_path)
+                    # Where `dkify implement recover` finds the lane's retained work (#362),
+                    # merged over any attempt the engine saved before a rollback (#259).
+                    record["result"] = record.get("result") or {}
+                    record["result"]["recovery"] = {
+                        **(record["result"].get("recovery") or {}),
+                        "branch": branch, "worktree": str(wt_path),
+                    }
                     upsert_payload(root, record, source="swarm-worker")
                     for child in Ledger(wt_path).children(result.run_id):
                         child_record = Ledger(wt_path).load(child["run_id"])
