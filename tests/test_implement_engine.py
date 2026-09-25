@@ -2781,7 +2781,8 @@ def test_agent_and_engine_blocker_appends_both_land(project):
     assert outcomes[0].status == "done", outcomes[0].detail
     text = path.read_text()
     assert "- B002–B007 verified" in text          # the agent's own edit survived
-    assert "B010 — upstream flake noted" in text   # the engine's record survived
+    # The engine's record survived, under a task-scoped id (#358).
+    assert "T001-B001 — upstream flake noted" in text
     assert "<<<<<<<" not in text
 
 
@@ -3861,3 +3862,73 @@ def test_task_deferred_and_merge_commits_carry_the_attribution_trailer(project):
         body = next(b for b in log("%an <%ae>%n%B") if subject in b)
         assert body.splitlines()[0] == identity, subject
         assert body.rstrip().endswith(trailer), subject
+
+
+# ---------- #358: blocker ids are unique across a wave's lanes ----------
+
+class BlockerLane(PipelineLane):
+    """Each lane reports its OWN "B002", with a different meaning, and an id-less note —
+    what T003 and T004 did in DK-OS-v3 Stage 0."""
+
+    MEANING = {"T001": "candyman access (Resolved)",
+               "T002": "verbatim-vendored Python vs gates",
+               "T003": "fixture drift"}
+
+    def __call__(self, agent, command, *, project_root, arguments="", **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root,
+                                     arguments=arguments, **kwargs)
+        task_id = arguments.split()[1]
+        completed.run.blockers = [f"B002 {self.MEANING[task_id]}", f"{task_id} follow-up note"]
+        Ledger(Path(project_root)).save(completed.run)
+        return completed
+
+
+def test_parallel_lanes_never_share_a_blocker_id(project):
+    """#358. Three lanes in one wave each report `B002` with a different meaning, plus an
+    id-less note. Numbering per file kept the first lane's B002 and dropped the rest as
+    "already present"; the ids are now task-scoped (`T002-B002`), so every meaning lands
+    in blockers.md, each id-less note gets its own id, and nothing collides."""
+    from dkify.pipeline.swarm import run_swarm
+
+    _pipeline_wave(project)
+    parent, waves = run_swarm(project, agent="claude", feature="001-x", max_workers=4,
+                              invoke=BlockerLane())
+    assert [w.status for w in waves[0].workers] == ["merged"] * 3, waves[0].workers
+
+    text = (project / ".dk/specs/001-x/memory/blockers.md").read_text()
+    for tid, meaning in BlockerLane.MEANING.items():
+        assert f"- {tid}-B002 {meaning}" in text, text
+        assert f"- {tid}-B001 — {tid} follow-up note" in text, text
+    ids = [line.split()[1] for line in text.splitlines() if line.startswith("- T")]
+    assert len(ids) == len(set(ids)) == 6, text
+
+    # Idempotent per (task, id): recording the same notes again adds nothing.
+    from dkify.pipeline.implement import record_blockers
+    assert record_blockers(project, "001-x", ["B002 fixture drift"], "T003") == 0
+
+
+def test_task_scoped_blocker_lines_survive_a_union_merge(project):
+    """#358, the merge half. Two lanes writing blockers.md in their own worktrees, each
+    with its own B002: `merge=union` keeps both lines because the task prefix makes them
+    different lines — not one id with one meaning."""
+    from dkify.pipeline.implement import record_blockers
+
+    memory = project / ".dk/specs/001-x/memory/blockers.md"
+    memory.parent.mkdir(parents=True, exist_ok=True)
+    memory.write_text("# Blockers\n")
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "blockers"], cwd=project, capture_output=True)
+    for tid, note in (("T003", "B002 candyman access (Resolved)"),
+                      ("T004", "B002 verbatim-vendored Python vs gates")):
+        subprocess.run(["git", "branch", f"lane-{tid}"], cwd=project, check=True)
+        wt = project.parent / f"wt-{tid}"
+        subprocess.run(["git", "worktree", "add", "-q", str(wt), f"lane-{tid}"],
+                       cwd=project, check=True)
+        record_blockers(wt, "001-x", [note], tid)
+        subprocess.run(["git", "commit", "-qam", f"{tid} blocker"], cwd=wt, check=True)
+    for tid in ("T003", "T004"):
+        ok, conflicts = gitops.merge(project, f"lane-{tid}", f"merge {tid}")
+        assert ok, conflicts
+    text = memory.read_text()
+    assert "- T003-B002 candyman access (Resolved)" in text
+    assert "- T004-B002 verbatim-vendored Python vs gates" in text

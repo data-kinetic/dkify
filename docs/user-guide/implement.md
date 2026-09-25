@@ -146,7 +146,10 @@ nothing was run and nothing was retained.
   possibly with a **code half already written**. The engine preserves that half: a real
   diff (anything outside `.dk/` pipeline state) is committed with a `(deferred)` subject
   and the run id, the row is **not** ticked, and the agent's blockers are appended to
-  `memory/blockers.md` (idempotently, by `B\d+` id). No diff → no commit.
+  `memory/blockers.md` (idempotently, by id). Ids are task-scoped, `T004-B002`: an
+  agent's own `B002` is prefixed with its task and an id-less note gets the task's next
+  number, so parallel lanes never share an id and a `merge=union` of blockers.md keeps
+  every lane's line. No diff → no commit.
 
   Deferring was the agent's decision, so a plain `implement run` skips the task from then
   on. Naming it with `--task` alone is refused, with a message that names the flag to use.

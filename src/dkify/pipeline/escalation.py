@@ -517,7 +517,7 @@ def implement_task_escalating(
         if not decision.retry:
             if decision.env is not None:
                 blocker = decision.env.blocker(task_id)
-                record_blockers(main, feature, [blocker])
+                record_blockers(main, feature, [blocker], task_id)
                 record["blockers"] = [*(record.get("blockers") or []), blocker]
             break
         if decision.escalates:

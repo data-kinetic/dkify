@@ -235,7 +235,8 @@ def mark_pending(
 _DOCS_RE = re.compile(r"\[(?:kind:)?docs\]")
 
 #: A blocker identifier, from an agent's note ("blocked by B001") or a line's own heading.
-_BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")
+#: Optionally task-scoped, `T004-B002` (#358): the task prefix is part of the identity.
+_BLOCKER_ID_RE = re.compile(r"\b(?:(?P<task>T\d+)-)?[Bb](?P<num>\d+)\b")
 
 
 #: A row's leading checkbox and optional `/dk-stage` glyph.
@@ -286,46 +287,64 @@ def task_commit_message(root: Path, task_id: str, description: str, run_id: str,
 BOOKKEEPING_LOCK = threading.RLock()
 
 
-def record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
+def record_blockers(project_root: Path, feature: str, blockers: list[str],
+                    task_id: str | None = None) -> int:
     """See `_record_blockers`; serialised under `BOOKKEEPING_LOCK`."""
     with BOOKKEEPING_LOCK:
-        return _record_blockers(project_root, feature, blockers)
+        return _record_blockers(project_root, feature, blockers, task_id)
 
 
-def _record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
+def _blocker_key(match: re.Match) -> tuple[str | None, int]:
+    return match.group("task"), int(match.group("num"))
+
+
+def _record_blockers(project_root: Path, feature: str, blockers: list[str],
+                     task_id: str | None = None) -> int:
     """Persist blockers to `memory/blockers.md`, idempotent by identifier. Returns added.
 
     G2. The agent's notes are the only copy of a blocker (T006 wrote "recorded as B001"
     and the rollback deleted the file), so the harness writes them: an idempotent append
-    keyed on `B\\d+` — an id already present is skipped, an id-less note gets the next
-    number. The file lives under `.dk/specs/<feature>/memory/`, a `PIPELINE_PATHS` prefix,
-    so a later red task's scoped rollback never touches it.
+    keyed on the blocker's id — an id already present is skipped, an id-less note gets the
+    next number. The file lives under `.dk/specs/<feature>/memory/`, a `PIPELINE_PATHS`
+    prefix, so a later red task's scoped rollback never touches it.
+
+    #358: with `task_id`, ids are TASK-SCOPED — `T004-B002`. Numbering per file collided
+    across a wave: T003 and T004 each meant a different "B002", the second was skipped as
+    "already present" (or, written in parallel worktrees, `merge=union` kept one line and
+    dropped the other's meaning). A note's own `B002` becomes `T004-B002`, an id-less note
+    gets `T004-B<next for T004>`, and the idempotency key is (task, number), so two lanes
+    never share an id and a union merge keeps both lines. Without `task_id` (a caller
+    that has no task), ids stay unscoped, as before.
     """
     if not blockers:
         return 0
     path = Path(project_root) / ".dk" / "specs" / feature / "memory" / "blockers.md"
-    existing: set[int] = set()
+    existing: set[tuple[str | None, int]] = set()
     if path.exists():
-        existing = {int(m) for m in _BLOCKER_ID_RE.findall(path.read_text())}
-    next_num = max(existing, default=0) + 1
+        existing = {_blocker_key(m) for m in _BLOCKER_ID_RE.finditer(path.read_text())}
+    scope = task_id or None
+    next_num = max((n for t, n in existing if t == scope), default=0) + 1
     lines: list[str] = []
-    seen: set[int] = set()
+    seen: set[tuple[str | None, int]] = set()
     for note in blockers:
         text = str(note).strip()
         if not text:
             continue
         m = _BLOCKER_ID_RE.search(text)
         if m:
-            num = int(m.group(1))
-            if num in seen or num in existing:
+            key = (m.group("task") or scope, int(m.group("num")))
+            if key in seen or key in existing:
                 continue
-            seen.add(num)
+            seen.add(key)
+            if scope and not m.group("task"):
+                text = f"{text[:m.start()]}{scope}-{text[m.start():]}"
             lines.append(f"- {text}")
         else:
-            while next_num in seen or next_num in existing:
+            while (scope, next_num) in seen or (scope, next_num) in existing:
                 next_num += 1
-            seen.add(next_num)
-            lines.append(f"- B{next_num:03d} — {text}")
+            seen.add((scope, next_num))
+            prefix = f"{scope}-" if scope else ""
+            lines.append(f"- {prefix}B{next_num:03d} — {text}")
     if not lines:
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1002,7 +1021,7 @@ def implement_task(
     # `blockers.md` lives under a PIPELINE_PATHS prefix, so no scoped rollback erases it.
     reported_blockers = list(getattr(run, "blockers", []) or [])
     if reported_blockers:
-        record_blockers(bookkeeping_root, feature, reported_blockers)
+        record_blockers(bookkeeping_root, feature, reported_blockers, task_id)
 
     if run.outcome in ("gate_unavailable", "reviewer_unavailable"):
         mark_pending(root, feature, task_id)
@@ -1055,7 +1074,7 @@ def implement_task(
         blockers = reported_blockers  # already persisted above, for every outcome
         if blockers:
             refs = ", ".join(
-                m.group(0)
+                m.group(0) if m.group("task") else f"{task_id}-{m.group(0)}"
                 for b in blockers
                 for m in [_BLOCKER_ID_RE.search(str(b))] if m
             )
@@ -1177,7 +1196,7 @@ def implement_task(
             mark_pending(root, feature, task_id)
             if reviewed.status == "reviewer_rejected":
                 blockers = (reviewed.verdict or {}).get("blockers") or [reviewed.detail]
-                record_blockers(bookkeeping_root, feature, blockers)
+                record_blockers(bookkeeping_root, feature, blockers, task_id)
                 run.blockers.extend(blockers)
                 if on_rejected is not None and on_rejected(run):
                     # Another attempt follows: save this one to its ref and put the tree
