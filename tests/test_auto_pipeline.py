@@ -481,13 +481,7 @@ def test_a_status_probe_takes_no_lock_and_never_refuses_a_resume(project, monkey
     run_dir = project / ".dk/runs/R"
     liveness.release(liveness.acquire(run_dir, "R"))
 
-    calls = []
-    real = fcntl.flock
-    monkeypatch.setattr(fcntl, "flock", lambda *a: (calls.append(a), real(*a))[1])
     assert liveness.owner(run_dir) is None
-    assert calls == []
-    monkeypatch.undo()
-
     stop = multiprocessing.Event()
     prober = multiprocessing.Process(target=_probe_forever, args=(str(run_dir), stop))
     prober.start()
@@ -497,6 +491,39 @@ def test_a_status_probe_takes_no_lock_and_never_refuses_a_resume(project, monkey
     finally:
         stop.set()
         prober.join()
+
+
+def _stale_record(run_dir, **fields):
+    import os
+    import socket
+    run_dir.mkdir(parents=True, exist_ok=True)
+    record = {"run_id": "R", "pid": os.getpid(), "host": socket.gethostname(), **fields}
+    (run_dir / "pipeline.lock").write_text(json.dumps(record))
+
+
+@pytest.mark.parametrize("fields", [{}, {"host": "Skeletor"}], ids=["reused-live-pid", "other-hostname"])
+def test_a_stale_record_nobody_locks_is_not_live(project, fields):
+    """#415 review round 2: the flock decides. A record left by a SIGKILLed run whose pid
+    is now a live, unrelated process (here: this one), or whose hostname has drifted,
+    must not make the run live: that refused every later run, reconcile and adopt."""
+    from dkify.pipeline import liveness
+    run_dir = project / ".dk/runs/R"
+    _stale_record(run_dir, **fields)
+    assert liveness.owner(run_dir) is None
+    liveness.release(liveness.acquire(run_dir, "R"))
+
+
+def test_a_held_lock_is_live_and_the_refusal_says_how_to_recover(project):
+    from dkify.pipeline import liveness
+    run_dir = project / ".dk/runs/R"
+    held = liveness.acquire(run_dir, "R")
+    try:
+        import os
+        assert liveness.owner(run_dir)["pid"] == os.getpid()
+        with pytest.raises(liveness.RunIsLive, match="lsof .*pipeline.lock"):
+            liveness.acquire(run_dir, "R")
+    finally:
+        liveness.release(held)
 
 
 def _probe_forever(run_dir, stop):
@@ -540,19 +567,73 @@ def test_reconcile_and_adopt_refuse_a_live_run(project):
     reconcile_phase(project, rid, "plan", "done", "r", actor="t")
 
 
-def test_a_second_run_in_the_same_tree_is_refused_while_one_is_live(project):
-    """#415 review: specify cuts a feature number and switches branch, so two pipelines in
-    one working tree race. A new run (or a resume of another run) waits for the live one."""
-    from dkify.pipeline import liveness
-    other = make_run_id("dk-auto", "claude")
-    Ledger(project).save(Run(run_id=other, command="dk-auto", started_at=utc_now()))
-    held = liveness.acquire(Ledger(project).run_dir(other), other)
-    try:
-        with pytest.raises(PipelineError, match="one pipeline runs per working tree"):
-            run_pipeline(project, agent="claude", brief="b", invoke=FakeInvoker())
-    finally:
-        liveness.release(held)
-    run_pipeline(project, agent="claude", brief="b", invoke=FakeInvoker())
+class _Concurrent(FakeInvoker):
+    """Starts a second walk in the same working tree while the first is going: from the
+    first phase's `start` (a resume has not reopened its parent yet, the window the
+    per-run check missed) when used as `on_phase`, else while dk-plan is in flight."""
+
+    def __init__(self, second):
+        super().__init__()
+        self.second = second
+        self.refused = None
+        self.second_calls = None
+
+    def __call__(self, agent, command, **kwargs):
+        if command == "dk-plan":
+            self.start_second(kwargs["project_root"])
+        return super().__call__(agent, command, **kwargs)
+
+    def start_second(self, root):
+        if self.second_calls is not None:
+            return
+        inv = FakeInvoker()
+        try:
+            self.second(root, inv)
+        except PipelineError as exc:
+            self.refused = str(exc)
+        self.second_calls = inv.calls
+
+
+def _dead_run(project):
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", brief="b", invoke=_KilledClarify())
+    return Ledger(project).latest(command="dk-auto")["run_id"]
+
+
+@pytest.mark.parametrize("first,second", [("run", "run"), ("run", "resume"), ("resume", "resume")])
+def test_one_walk_per_working_tree(project, first, second):
+    """#415 review (Bugbot): two walkers in one working tree — run and run, run and a
+    resume, a resume and a resume — never overlap. The second is refused before it reads
+    or writes anything, and the first carries on."""
+    dead = _dead_run(project)
+    other = _dead_run(project)
+    if second == "run":
+        start_second = lambda root, inv: run_pipeline(root, agent="claude", brief="b2", invoke=inv)
+    else:
+        start_second = lambda root, inv: run_pipeline(root, agent="claude", resume_run_id=other, invoke=inv)
+    inv = _Concurrent(start_second)
+    runs_before = {r["run_id"] for r in Ledger(project).index()}
+    early = lambda phase, status: inv.start_second(project) if status == "start" else None
+    if first == "run":
+        run_pipeline(project, agent="claude", brief="b", invoke=inv, on_phase=early)
+    else:
+        run_pipeline(project, agent="claude", resume_run_id=dead, invoke=inv, on_phase=early)
+
+    assert inv.second_calls == []
+    assert "one pipeline runs per working tree" in inv.refused and "is live" in inv.refused
+    new_parents = [r for r in Ledger(project).index()
+                   if r["run_id"] not in runs_before and r["command"] == "dk-auto"]
+    assert len(new_parents) == (1 if first == "run" else 0)
+    assert Ledger(project).load(other)["outcome"] == "interrupted"   # the refused resume left it alone
+    run_pipeline(project, agent="claude", resume_run_id=other, invoke=FakeInvoker())   # free again
+
+
+def test_reconcile_and_adopt_wait_for_the_working_trees_walk(project):
+    inv = FakeInvoker(outcomes={"dk-plan": "model_error"})
+    rid, _ = run_pipeline(project, agent="claude", invoke=inv)
+    walk = _Concurrent(lambda root, _inv: reconcile_phase(root, rid, "plan", "done", "r", actor="t"))
+    run_pipeline(project, agent="claude", brief="b", invoke=walk)
+    assert "one pipeline runs per working tree" in walk.refused
 
 
 class _StaleThenPlan(FakeInvoker):
@@ -1784,6 +1865,44 @@ def test_a_checkpoint_never_commits_the_users_work_in_progress(project, no_git_i
     assert not [p for p in committed if p.startswith(("src/", ".dk/plans/"))], committed
     status = _git(project, "status", "--porcelain")
     assert " M src/app.py" in status and "?? src/new_wip.py" in status and " M .dk/plans/notes.md" in status
+
+
+class _SilentPlan(FakeInvoker):
+    """dk-plan writes plan.md and reports nothing, as an agent may."""
+
+    def __call__(self, agent, command, **kwargs):
+        completed = super().__call__(agent, command, **kwargs)
+        if command == "dk-plan":
+            completed.run.files_touched = []
+            Ledger(kwargs["project_root"]).save(completed.run)
+        return completed
+
+
+def test_a_phases_own_artifact_is_checkpointed_even_unreported(project, no_git_identity):
+    """#415 review round 2: plan.md is protected because it is plan's artifact, not
+    because the agent remembered to list it."""
+    run_pipeline(project, agent="claude", invoke=_SilentPlan())
+    plan_commit = _git(project, "log", "--format=%H", "--grep", "checkpoint dk-plan artifacts").split()[0]
+    assert ".dk/specs/001-auto/plan.md" in _git(project, "show", "--name-only", "--format=", plan_commit).split()
+
+
+def test_a_checkpoint_keeps_the_users_committer_and_falls_back_only_without_one(project, no_git_identity):
+    """#415 review round 2: attribution mandates the author; the committer is the user's
+    when git has one, and the project's identity only where git has none."""
+    from dkify.pipeline.auto import _commit_pipeline_artifacts
+    _wip_repo(project)
+    _commit_pipeline_artifacts(project, phase="dk-plan", run_id="p1", pipeline_id="P", feature="001-x",
+                               commands=("dk-plan",))
+    assert _git(project, "log", "-1", "--format=%an|%cn|%ce").strip() == \
+        "Dkify by Data Kinetic|Dkify by Data Kinetic|dkify@datakinetic.com"
+
+    subprocess.run(["git", "config", "user.name", "Alice"], cwd=project)
+    subprocess.run(["git", "config", "user.email", "alice@example.com"], cwd=project)
+    (project / ".dk/specs/001-x/plan.md").write_text("# Plan v2\n")
+    _commit_pipeline_artifacts(project, phase="dk-plan", run_id="p2", pipeline_id="P", feature="001-x",
+                               commands=("dk-plan",))
+    assert _git(project, "log", "-1", "--format=%an|%cn|%ce").strip() == \
+        "Dkify by Data Kinetic|Alice|alice@example.com"
 
 
 def test_a_checkpoint_without_git_warns_instead_of_crashing(project, monkeypatch, capsys):

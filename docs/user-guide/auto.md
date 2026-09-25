@@ -44,12 +44,14 @@ a die mid-run leaves a queryable trail from which `resume` continues.
 
 After each phase that succeeds, `auto` commits what it produced, so a later task's
 rollback can never erase the plan: `dk-auto: checkpoint <phase> artifacts`, with the
-pipeline and phase run ids in the body. It stages only the files the phase reported
-inside its feature directory (feature memory included), `.dk/graph/graph.json` for the
-graph phase, and `.dk/tags.yaml` — never a reported directory's contents and never a
+pipeline and phase run ids in the body. It stages the phase's own artifact (spec.md, plan.md,
+tasks.md, or `.dk/graph/graph.json` for the graph phase) whether or not the agent
+reported it, the other files the phase reported inside its feature directory (feature
+memory included), and `.dk/tags.yaml` — never a reported directory's contents and never a
 reported path elsewhere, so your uncommitted `src/` work or a note under `.dk/plans/`
-stays out of it. It commits as the project's attribution identity, so a machine with
-no git identity configured still checkpoints. `auto reconcile --outcome done` and `auto adopt`
+stays out of it. The author is the project's attribution identity; the committer is
+yours, or the attribution identity when git has none configured (a CI runner), so a
+checkpoint never fails for want of one. `auto reconcile --outcome done` and `auto adopt`
 checkpoint the artifacts they verified the same way. A checkpoint that cannot commit
 (a refusing hook, say) prints a one-line warning and does not fail the phase.
 
@@ -147,12 +149,15 @@ dies. So `auto status` can tell the two cases apart: while the lock is held it s
 the open phase as `running`, names the process, and offers no resume; once nothing
 holds it, a phase with no end is `interrupted` and the resume hint is printed.
 `auto resume` of a run that is still live is refused, and so is a second resume while
-the first is going, so a dead pipeline is resumed exactly once. `auto status` never
-takes the lock; it reads the recorded pid and checks that process (a record from
-another host counts as live). One pipeline runs per working tree: a new `run`, or a
-resume of a different run, is refused while another is live, because specify cuts a
-feature number and switches branch. Use a separate `git worktree` for a second one.
-`reconcile` and `adopt` also refuse a live run. The header's feature is
+the first is going, so a dead pipeline is resumed exactly once. `auto status` asks the
+kernel whether the lock is held (a brief non-blocking probe); the recorded pid and host
+only name the holder, so a stale record can never make a dead run look live. One
+pipeline walk runs per working tree: `run`, `resume`, `reconcile` and `adopt` each take
+`.dk/runs/auto.lock` exclusively before reading the ledger and hold it throughout, so a
+second one is refused while any is going, because specify cuts a feature number and
+switches branch. Use a separate `git worktree` for a second pipeline. If a refusal ever
+names a run you know is dead, a process that inherited the lock still holds it; `lsof`
+on the named lock file shows which. The header's feature is
 read from the phases, so it appears as soon as specify has recorded one.
 
 New runs retain the original brief in a private local
