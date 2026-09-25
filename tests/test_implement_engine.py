@@ -4047,3 +4047,28 @@ def test_a_plain_run_stops_at_a_task_behind_a_deferred_dependency(project):
     _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent)
     assert agent.calls == []
     assert [(o.task_id, o.detail) for o in outcomes] == [("T002", "waiting on T001 (deferred)")]
+
+
+# ---------- #267: a wrapped row's declared outputs are enforced ----------
+
+def test_a_wrapped_rows_declared_output_is_enforced(project):
+    """#267 (09-24). The engine passed the check a row's FIRST line only, so a row whose
+    declaration clause wrapped declared nothing and any diff satisfied it. A task that
+    wrote something else is now rejected for not touching what its row declares."""
+    tasks = project / ".dk/specs/001-x/tasks.md"
+    tasks.write_text(TASKS.replace(
+        "- [ ] T001 First thing — `src/a.txt`",
+        "- [ ] T001 First thing, described at enough length that the formatter wrapped\n"
+        "  the declaration clause onto the next line — `src/a.txt`"))
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    _gates_committed(project, "true")
+
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                       invoke=FakeAgent(writes={"src/elsewhere.txt": "x\n"}))
+    assert outcomes[0].status == "rejected", outcomes[0].detail
+    assert "declared output(s) not touched: src/a.txt" in outcomes[0].detail
+
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                       invoke=FakeAgent(writes={"src/a.txt": "a\n"}))
+    assert outcomes[0].status == "done", outcomes[0].detail

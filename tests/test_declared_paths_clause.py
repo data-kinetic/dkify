@@ -83,3 +83,48 @@ def test_shell_commands_in_the_clause_are_still_excluded():
     """The `_NOT_A_PATH` guard keeps working inside the declaration clause."""
     row = "- [ ] T020 [intent:verify] Gate A — `npm run test`, `.dk/specs/x/memory/changelog.md`"
     assert declared_paths(row) == [".dk/specs/x/memory/changelog.md"]
+
+
+# ---------- #267: a wrapped row declares what its continuation line says ----------
+
+WRAPPED = (
+    "## Phase 1 — Build\n\n"
+    "- [ ] T001 Build the blog index page and move the six existing posts into\n"
+    "  their new home under the public tree —\n"
+    "  `public/blog/` and `src/blog/index.ts`\n"
+    "  - note: the old `legacy/blog.ts` stays for now\n"
+    "- [ ] T002 [needs:T001] One-line row — `src/b.ts`\n"
+)
+
+
+def test_a_wrapped_rows_declaration_clause_is_read(tmp_path):
+    """#267 (09-24). `declared_paths()` saw only a row's first line, so a row whose output
+    clause wrapped declared NOTHING and was held to no output at all. The continuation
+    lines are part of the row for the engine and the graph alike; a nested sub-bullet is
+    not."""
+    from dkify.graph.build import declared_paths, parse_tasks
+    from dkify.graph.fingerprint import parse_rows
+    from dkify.pipeline.implement import pending_tasks
+
+    rows = parse_rows(WRAPPED)
+    assert [r.task_id for r in rows] == ["T001", "T002"]
+    assert declared_paths(rows[0].rest) == ["public/blog/", "src/blog/index.ts"]
+    assert "legacy/blog.ts" not in rows[0].text
+
+    d = tmp_path / ".dk" / "specs" / "001-x"
+    d.mkdir(parents=True)
+    (d / "tasks.md").write_text(WRAPPED)
+    description = dict(pending_tasks(tmp_path, "001-x"))["T001"]
+    assert declared_paths(description) == ["public/blog/", "src/blog/index.ts"]
+
+    nodes, edges, _ = parse_tasks(WRAPPED, feature="001-x")
+    writes = sorted(e.to for e in edges if e.frm.endswith("/T001") and e.type == "touches-file")
+    assert writes == ["file:public/blog/", "file:src/blog/index.ts"]
+    label = next(n.label for n in nodes if n.id.endswith("/T001"))
+    assert label.endswith("under the public tree")
+
+
+def test_the_graph_parser_version_moved_with_the_row_grammar():
+    """A graph built by the first-line-only parser must read as stale once."""
+    from dkify.graph.fingerprint import GRAPH_PARSER
+    assert GRAPH_PARSER == "dk.graph.parser.3"

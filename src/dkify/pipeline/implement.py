@@ -164,7 +164,9 @@ def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
     from dkify.graph.fingerprint import held_back, parse_rows
     rows = parse_rows(path.read_text())
     waiting = held_back(rows)
-    return [(r.task_id, r.line) for r in rows
+    # The WHOLE row (#267): a declaration clause wrapped onto a continuation line is part
+    # of what the task declares.
+    return [(r.task_id, r.text) for r in rows
             if not r.done and not r.held and r.task_id not in waiting]
 
 

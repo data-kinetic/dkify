@@ -24,6 +24,7 @@ from dkify.graph.fingerprint import (
     _CODE_SPAN_RE,
     _ROUTING_MARKER_RE,
     graph_fingerprint,
+    logical_lines,
     match_row,
     parse_rows,
 )
@@ -216,7 +217,7 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
     # directly, so it needs its own strip).
     text = text.lstrip("﻿")
 
-    for line in text.splitlines():
+    for line, continuation in logical_lines(text):
         phase_match = _PHASE_RE.match(line)
         if phase_match:
             phase = (phase_match.group("label") or "").strip()
@@ -229,6 +230,8 @@ def parse_tasks(text: str, *, feature: str) -> tuple[list[Node], list[Edge], lis
         if hit is None:
             continue
         done, status, rest = hit
+        if continuation:
+            rest = f"{rest} {continuation}"  # a wrapped row is one row (#267)
         id_match = _ID_RE.match(rest)
         if not id_match:
             # A suffixed id (T033a) is not valid, but the failure should name the row

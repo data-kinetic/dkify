@@ -34,8 +34,9 @@ HELD = frozenset({"deferred", "blocked"})
 FINGERPRINT = "dk.tasks-fingerprint.v1"
 #: Salted into `graph_fingerprint`. BUMP IT whenever `parse_tasks`/`declared_paths` would
 #: extract something different from the same text: a graph built by the old parser must read
-#: as stale, not fresh. .2 = held rows + dotfile declarations (DK-OS PR5).
-GRAPH_PARSER = "dk.graph.parser.2"
+#: as stale, not fresh. .2 = held rows + dotfile declarations (DK-OS PR5). .3 = a row's
+#: wrapped continuation lines are part of the row (#267).
+GRAPH_PARSER = "dk.graph.parser.3"
 
 TASK_LINE_RE = re.compile(
     r"^-\s+\[(?P<done>[ xX])\]\s+(?:(?P<glyph>[⏸⛔⏳✅])️?\s*)?(?P<rest>.+)$"
@@ -65,6 +66,14 @@ class TaskRow:
     #: The label of the `## Phase` heading the row sits under ("" before any), as
     #: `graph.build.parse_tasks` records it.
     phase: str = ""
+    #: The row's wrapped continuation lines, stripped and joined with spaces (#267). Also
+    #: appended to `rest`, so markers and the declaration clause on them count.
+    continuation: str = ""
+
+    @property
+    def text(self) -> str:
+        """The whole row: its source line and any continuation lines, on one line."""
+        return f"{self.line} {self.continuation}" if self.continuation else self.line
 
     @property
     def held(self) -> bool:
@@ -84,13 +93,45 @@ def match_row(line: str) -> tuple[bool, str | None, str] | None:
     return m.group("done").lower() == "x", (STATUS_GLYPHS[glyph] if glyph else None), rest
 
 
+#: A row's CONTINUATION: an indented, non-blank line that is not a list item of its own
+#: (a nested `- note` is the row's sub-list, not its wrapped text).
+_CONTINUATION_RE = re.compile(r"^[ \t]+(?![-*+][ \t]|\d+[.)][ \t])\S")
+
+
+def logical_lines(text: str) -> list[tuple[str, str]]:
+    """`(line, continuation)` for each line of `text`, continuation lines folded into the
+    task row they continue (#267).
+
+    A row wrapped by an editor or a formatter puts its declaration clause — `— `path``
+    — on the next, indented line. Read a line at a time, that row declared NOTHING, and a
+    row that declares nothing is held to no output at all: the engine's "did the task
+    touch what it said" check passed vacuously on 9 of 65 rows in one project. Every
+    reader of a row (`parse_rows`, `graph.build.parse_tasks`) goes through this, so they
+    agree on where a row ends.
+    """
+    lines = text.splitlines()
+    out: list[tuple[str, str]] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        extra: list[str] = []
+        if match_row(line) is not None:
+            while (i < len(lines) and _CONTINUATION_RE.match(lines[i])
+                   and match_row(lines[i]) is None):
+                extra.append(lines[i].strip())
+                i += 1
+        out.append((line, " ".join(extra)))
+    return out
+
+
 def parse_rows(text: str) -> list[TaskRow]:
     # `str.strip()` on a line does not remove a leading byte-order mark, so a `.md` saved
     # with one would fail to match the FIRST row's `- [ ]` and T001 would silently vanish.
     text = text.lstrip("﻿")
     rows = []
     phase = ""
-    for line in text.splitlines():
+    for line, continuation in logical_lines(text):
         heading = PHASE_RE.match(line)
         if heading:
             phase = (heading.group("label") or "").strip()
@@ -99,9 +140,12 @@ def parse_rows(text: str) -> list[TaskRow]:
         if hit is None:
             continue
         done, status, rest = hit
+        if continuation:
+            rest = f"{rest} {continuation}"
         ident = _ID_RE.match(rest)
         if ident:
-            rows.append(TaskRow(ident.group("id"), done, status, rest, line.strip(), phase))
+            rows.append(TaskRow(ident.group("id"), done, status, rest, line.strip(), phase,
+                                continuation))
     return rows
 
 

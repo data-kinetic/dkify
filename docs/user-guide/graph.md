@@ -146,7 +146,10 @@ MCP `tasks` tool (`pending_only`) all hold the same rows. An explicit `--task` o
 or on a row waiting behind one (in `dkify implement run` or `dkd run` for a held row), refuses
 and says how to release it. A graph built by an earlier release reads as stale once after
 upgrading, even for unchanged `tasks.md`, because the parser now also extracts held rows
-and dotfile writes (`.gitignore`, `.gitattributes`, `.env`). Run `dkify graph build` once,
+and dotfile writes (`.gitignore`, `.gitattributes`, `.env`), and reads a row's wrapped
+continuation lines as part of the row. A continuation line is an indented line under the
+row that is not a list item of its own; a row whose `— `path`` clause wrapped onto one
+declares those paths (it used to declare nothing, so the engine held it to no output). Run `dkify graph build` once,
 and commit it if you use `graph build --check`.
 
 - `graph build --check` exits non-zero (CI).
