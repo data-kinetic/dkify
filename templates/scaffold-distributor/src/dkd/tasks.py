@@ -10,7 +10,8 @@ from typing import Literal
 TaskKind = Literal["setup", "code", "refactor", "docs", "test", "review"]
 
 #: Where a task's kind came from, most explicit first. `dkd route --explain` prints it.
-KindSource = Literal["marker", "intent", "phase", "paths", "description", "fallback"]
+#: `jev` is written only by `dkd allocate`, which may take a confident Jev kind over the regex.
+KindSource = Literal["marker", "intent", "phase", "paths", "description", "fallback", "jev"]
 
 #: The kinds a task can be IMPLEMENTED as. `review` is not one: it names the reviewer
 #: route, and a task inferred as `review` was implemented by the judge, which then

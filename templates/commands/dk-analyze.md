@@ -30,9 +30,34 @@ You are a **consistency auditor**. Your job is to cross-check all specification 
 
    Everything below is the judged half, which is where a reviewer's opinion belongs.
 
-4. Run detection passes:
+4. **Requirement coverage pre-pass (Jev), when Jev is on.** Before the manual sweep, run:
 
-   **Coverage gaps**:
+   ```bash
+   python3 .dk/scripts/typesafe/jev_run.py coverage --feature <feature>
+   ```
+
+   It asks TypeSafe's Jev, for every FR, which task rows do its work, then scores each
+   FR's top 3 rows with a literal "does row X do FR-y?" question. The best score sets the
+   status: `covered` (at least 0.70), `weak` (0.50 to 0.70) or `gap` (below 0.50). It
+   also lists FRs cited by no row and citations Jev does not match. The result is saved to
+   `.dk/specs/<feature>/coverage.jev.json`. A spend line gives the cost: 4 calls, about
+   $0.008, for 154 rows and 65 FRs.
+
+   - **It printed a table.** Use it as the evidence for the coverage findings. Verify
+     only the `weak` and `gap` FRs, and the FRs cited by no row, by reading spec.md and
+     tasks.md. A `gap` you confirm is a finding. A `gap` you refute is not, but say so in
+     one line. Do not repeat the full FR-by-FR sweep for the FRs Jev marked `covered`.
+     In the offline evaluation, a citing row was Jev's top pick for 92% of FRs and in its
+     top 3 for 98%.
+   - **It printed a `jev: …` note instead**, such as off, no key, uv missing, a timeout or
+     an error, or the script is missing (a project not yet upgraded). Do the full manual
+     coverage pass below as usual, and report the note in one line.
+   - Jev is a filter, not an approver. `covered` means Jev found no gap, not that the task
+     is right. The rest of this audit is unchanged.
+
+5. Run detection passes:
+
+   **Coverage gaps** (from step 4's table when it ran; otherwise a full manual pass):
    - Requirements with zero tasks
    - Tasks with no mapped requirement
    - User stories without acceptance criteria
@@ -56,11 +81,11 @@ You are a **consistency auditor**. Your job is to cross-check all specification 
    - Packages referenced in tasks but not in setup tasks
    - Services referenced but not provisioned
 
-5. Assign severity: `critical`, `high`, `medium`, `low` (or `info` for a note that needs no action).
+6. Assign severity: `critical`, `high`, `medium`, `low` (or `info` for a note that needs no action).
 
-6. For CRITICAL and HIGH issues, suggest specific fixes with file paths and line references.
+7. For CRITICAL and HIGH issues, suggest specific fixes with file paths and line references.
 
-7. If the user input contains `--fix`, apply fixes directly to the affected files.
+8. If the user input contains `--fix`, apply fixes directly to the affected files.
 
 ## Output
 

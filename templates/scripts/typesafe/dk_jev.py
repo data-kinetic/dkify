@@ -22,6 +22,10 @@ through the stdlib launcher that keeps a missing or failing uv from ever exiting
 which runs:
     uv run --quiet --script .dk/scripts/typesafe/dk_jev.py gate
 
+Planning commands (advisory, through the stdlib launcher `jev_run.py`; see README.md):
+    python3 .dk/scripts/typesafe/jev_run.py coverage --feature <f> [--json]   # /dk-analyze
+    python3 .dk/scripts/typesafe/jev_run.py kinds --feature <f> [--json]      # dkd allocate
+
 Manual / calibration:
     dk_jev.py gate --task-id T004 --feature 001-probe --base <sha>
     dk_jev.py gate --task-text "Implement …" --diff-file change.diff
@@ -855,6 +859,504 @@ def _skip(log_path: Path, reason: str, *, context: dict[str, Any], task_id: str,
         print(f"jev: could not record the skip in {log_path}: {exc}", file=sys.stderr)
 
 
+# --- planning commands: requirement coverage and task kinds ------------------------------------
+#
+# Both read a feature's tasks.md (and spec.md) and ask Jev typed questions over ONE state per
+# call; code, not Jev, turns the answers into statuses. Designed and measured offline on
+# DK-OS-v3's 002 feature (154 rows, 65 FRs) before shipping — see README.md, "Evidence".
+
+#: Estimated-token budgets for one planning call. Jev allows 32k tokens for state + the
+#: longest question, and 64k for a whole request; the request budget keeps a margin.
+PLAN_STATE_Q_TOKENS = 32_000
+PLAN_REQUEST_TOKENS = 60_000
+#: Chars per token for rows and requirements: 3.2 measured on DK-OS-v3 002 (18,572 tokens for
+#: 59,361 chars of rows + FRs); 3.0 keeps a margin without splitting that feature's calls.
+PLAN_CHARS_PER_TOKEN = 3.0
+#: Each choice option costs tokens beyond its characters: a where-question over 154 row ids
+#: (~2.3k chars of JSON) measured ~1.35k tokens, so options are charged 4 tokens each on top.
+PLAN_TOKENS_PER_OPTION = 4
+#: Fixed per-request overhead seen on tiny calls.
+PLAN_OVERHEAD_TOKENS = 400
+#: Default ceiling on one planning command's ESTIMATED spend; `--max-usd` changes it.
+PLAN_MAX_USD = 0.05
+
+COVERAGE_SCHEMA = "dk.jev.coverage.v1"
+KINDS_SCHEMA = "dk.jev.kinds.v1"
+
+#: Every number the coverage status reads. `covered` is the max, over an FR's top
+#: `candidates` rows from the where-Choice, of the pair Noul "does row X do FR-y's work?".
+#: Measured on a hold-out (10 FRs whose only citing row was removed): AUROC 0.95; below 0.5
+#: caught 6/10 gaps with 1/55 false alarms, below 0.7 caught 9/10 with 7/55.
+COVERAGE_THRESHOLDS = {
+    "gap": 0.50,        # covered score below this -> gap
+    "weak": 0.70,       # below this (and >= gap) -> weak
+    "candidates": 3,    # rows per FR that get a pair Noul (top-3 held a citing row 98%)
+}
+#: Jev kinds are advisory; allocation (dkd) uses one only at or above this confidence
+#: (0.95-0.97 accurate on 85-93% of the author-labelled rows).
+KIND_MIN_CONFIDENCE = 0.80
+
+#: The implementer kinds (dkd.tasks.IMPLEMENTER_KINDS; a test pins the two together), in
+#: the wording that scored 0.93 against 46 author-written `[kind:]` labels.
+KIND_CRITERIA = {
+    "setup": ("Project scaffolding: creating packages, workspace or tool configuration, CI "
+              "jobs, infrastructure, dependencies, or copying in a template. It does not "
+              "build product behavior."),
+    "test": ("The deliverable is tests or verification: writing a test suite, or running "
+             "checks and recording pass evidence without changing product code."),
+    "docs": ("The deliverable is prose for people: a README, guide, ADR, brief, record, "
+             "glossary, plan or work order. Code that contains comments is not docs."),
+    "refactor": ("Restructuring existing code without changing what it does: rename, move, "
+                 "extract or consolidate."),
+    "code": ("Building working product behavior: services, endpoints, packages, UI, database "
+             "migrations, workers or scripts. A row that writes code together with its tests "
+             "is code."),
+}
+
+_PLAN_TASK = re.compile(
+    r"^\s*-\s+\[(?P<done>[ xX])\]\s+(?:[⏸⛔⏳✅]️?\s*)?(?P<id>T\d+)\b(?P<rest>.*)$")
+_PLAN_PHASE = re.compile(r"^#{2,4}\s+(?P<title>Phase\b.*?)\s*$", re.IGNORECASE)
+_PLAN_MARKERS = re.compile(
+    r"\[(?:kind|model|needs|reviewer|model-auto):[^\]]*\]|\[(?:P|US\d+)\]")
+#: An explicit kind: dkd's `[kind:x]`, the `[docs]` flag, or `[intent:verify]` (-> test).
+_EXPLICIT_KIND = re.compile(r"\[kind:[a-zA-Z_-]+\]|\[docs\]|\[intent:verify\]")
+_REF_SPAN = re.compile(r"\b(?:FR|SC|NFR)-\d+(?:\s*[–-]\s*(?:(?:FR|SC|NFR)-)?\d+)?")
+_REF_PARTS = re.compile(r"\b(FR|SC|NFR)-(\d+)(?:\s*[–-]\s*(?:(?:FR|SC|NFR)-)?(\d+))?")
+_REQ_LINE = re.compile(r"^\s*[-*]\s+\*\*(?P<id>(?:FR|SC)-\d+):?\*\*\s*:?\s*(?P<text>\S.*)$")
+
+
+@dataclass(frozen=True)
+class PlanRow:
+    task_id: str
+    phase: str
+    done: bool
+    #: The row as Jev sees it: markers and requirement refs stripped, paths kept.
+    text: str
+    #: `[kind:]`, `[docs]` or `[intent:verify]`: the author decided the kind.
+    explicit_kind: bool
+    #: FR/SC ids the row cites itself (ranges expanded).
+    refs: tuple[str, ...] = ()
+
+
+def declared_refs(text: str) -> tuple[str, ...]:
+    """Requirement ids `text` cites: `FR-001`, `(FR-001, SC-002)`, `FR-001–FR-003`."""
+    out: set[str] = set()
+    for m in _REF_PARTS.finditer(text):
+        prefix, first, last = m.group(1), m.group(2), m.group(3)
+        a = int(first)
+        b = int(last) if last else a
+        if b < a or b - a > 200:  # not a range anyone meant
+            b = a
+        out.update(f"{prefix}-{i:0{len(first)}d}" for i in range(a, b + 1))
+    return tuple(sorted(out))
+
+
+def strip_refs(text: str) -> str:
+    """A row's text without dkd markers or requirement refs — what Jev is shown, so it
+    cannot read the answer off the row."""
+    s = _PLAN_MARKERS.sub("", text)
+    s = _REF_SPAN.sub("", s)
+    s = re.sub(r"\(\s*(?:[,;]\s*)*\)", "", s)      # "(FR-001, FR-002)" leftovers
+    s = re.sub(r"\(\s*(?:[,;]\s*)+", "(", s)        # "(, contracts/x.md)" -> "(contracts/x.md)"
+    s = re.sub(r"(?:\s*[,;])+\s*\)", ")", s)
+    return re.sub(r"\s{2,}", " ", s).strip()
+
+
+def parse_plan_rows(tasks_md: str) -> list[PlanRow]:
+    rows, phase = [], ""
+    # A leading byte-order mark would hide the first row or heading (as in dkd's
+    # parse_tasks_md, which strips it the same way).
+    for line in tasks_md.lstrip("\ufeff").splitlines():
+        if head := _PLAN_PHASE.match(line):
+            phase = re.sub(r"\s*\(.*$", "", head.group("title").split(":")[0]).strip()
+            continue
+        m = _PLAN_TASK.match(line)
+        if not m:
+            continue
+        rest = m.group("rest")
+        rows.append(PlanRow(m.group("id"), phase, m.group("done") != " ", strip_refs(rest),
+                            bool(_EXPLICIT_KIND.search(rest)), declared_refs(rest)))
+    return rows
+
+
+def parse_requirements(spec_md: str, prefixes: tuple[str, ...] = ("FR",)) -> dict[str, str]:
+    """`- **FR-001**: text` lines of spec.md, for the ids with one of `prefixes`."""
+    out = {}
+    for line in spec_md.lstrip("\ufeff").splitlines():
+        m = _REQ_LINE.match(line)
+        if m and m.group("id").split("-")[0] in prefixes:
+            out.setdefault(m.group("id"), m.group("text").strip())
+    return out
+
+
+def est_tokens(obj: Any) -> int:
+    text = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False)
+    return int(len(text) / PLAN_CHARS_PER_TOKEN) + 1
+
+
+def plan_question_tokens(question: dict[str, Any]) -> int:
+    return est_tokens(question) + PLAN_TOKENS_PER_OPTION * len(question.get("criteria") or {})
+
+
+class PlanTooLarge(Exception):
+    """A planning question cannot fit Jev's context even alone with its state."""
+
+
+class PlanBudget(Exception):
+    """The next call would take the estimated spend past `--max-usd`."""
+
+
+def pack_questions(questions: dict[str, dict[str, Any]], state_tokens: int) -> list[list[str]]:
+    """Question keys in as few batches as fit: state + longest question <= PLAN_STATE_Q_TOKENS,
+    and overhead + state + every question <= PLAN_REQUEST_TOKENS, per call."""
+    batches: list[list[str]] = []
+    current: list[str] = []
+    used = 0
+    for key, question in questions.items():
+        cost = plan_question_tokens(question)
+        if (state_tokens + cost > PLAN_STATE_Q_TOKENS
+                or PLAN_OVERHEAD_TOKENS + state_tokens + cost > PLAN_REQUEST_TOKENS):
+            raise PlanTooLarge(f"state ~{state_tokens} tokens + question {key} ~{cost} tokens "
+                               f"exceeds Jev's {PLAN_STATE_Q_TOKENS} context")
+        if current and PLAN_OVERHEAD_TOKENS + state_tokens + used + cost > PLAN_REQUEST_TOKENS:
+            batches.append(current)
+            current, used = [], 0
+        current.append(key)
+        used += cost
+    if current:
+        batches.append(current)
+    return batches
+
+
+@dataclass
+class Spend:
+    """Jev calls made by one planning command, and the guard on their estimated cost."""
+    max_usd: float = PLAN_MAX_USD
+    calls: int = 0
+    input_tokens: int = 0
+    estimated_usd: float = 0.0
+    model: str = ""
+
+    @property
+    def cost_usd(self) -> float:
+        return self.input_tokens * PRICE_PER_INPUT_TOKEN
+
+    def ask(self, client: JevClient, state: dict[str, Any],
+            questions: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        estimate = (PLAN_OVERHEAD_TOKENS + est_tokens(state)
+                    + sum(map(plan_question_tokens, questions.values()))) * PRICE_PER_INPUT_TOKEN
+        if self.estimated_usd + estimate > self.max_usd:
+            raise PlanBudget(f"the next call (~${estimate:.5f}) would take the estimated spend "
+                             f"past --max-usd {self.max_usd}")
+        self.estimated_usd += estimate
+        result = client.ask(state, questions)
+        self.calls += 1
+        self.input_tokens += result.input_tokens
+        self.model = result.model
+        return result.answers
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"calls": self.calls, "input_tokens": self.input_tokens,
+                "cost_usd": round(self.cost_usd, 6), "model": self.model}
+
+    def line(self) -> str:
+        return spend_line(self.as_dict())
+
+
+def spend_line(spend: dict[str, Any]) -> str:
+    """`Spend: 4 Jev call(s), 186,000 input tokens, $0.00781 (typesafe/jev-1.13)`."""
+    return (f"Spend: {spend['calls']} Jev call(s), {spend['input_tokens']:,} input tokens, "
+            f"${spend['input_tokens'] * PRICE_PER_INPUT_TOKEN:.5f}"
+            + (f" ({spend['model']})" if spend.get("model") else ""))
+
+
+def _rows_state(rows: list[PlanRow]) -> dict[str, dict[str, str]]:
+    return {r.task_id: {"phase": r.phase, "text": r.text} for r in rows}
+
+
+def where_question(req: str, row_ids: list[str]) -> dict[str, Any]:
+    return {"type": "choice",
+            "instructions": f"Which task row in `rows` does the work that requirement "
+                            f"`requirements.{req}` asks for?",
+            "criteria": {i: None for i in row_ids}}
+
+
+def pair_question(req: str, task_id: str) -> dict[str, Any]:
+    return {"type": "noul",
+            "instructions": f"Does task row `rows.{task_id}` do the work that requirement "
+                            f"`requirements.{req}` asks for?",
+            "criteria": {"true": "The row builds, configures, tests or documents what the "
+                                 "requirement asks for, in whole or in a substantial part.",
+                         "false": "The row does other work. Touching a related topic or the same "
+                                  "component is not enough."}}
+
+
+def kind_question(task_id: str) -> dict[str, Any]:
+    return {"type": "choice",
+            "instructions": f"Which kind of work does task row `rows.{task_id}` ask for?",
+            "criteria": dict(KIND_CRITERIA)}
+
+
+def coverage_status(score: float) -> str:
+    t = COVERAGE_THRESHOLDS
+    return "gap" if score < t["gap"] else "weak" if score < t["weak"] else "covered"
+
+
+def run_coverage(rows: list[PlanRow], requirements: dict[str, str], client: JevClient,
+                 spend: Spend) -> dict[str, Any]:
+    """Two stages over one state (every row, every requirement):
+    1. per requirement, a where-Choice over the row ids, batched to the budget;
+    2. per requirement, a literal pair Noul for each of its top candidates.
+    The covered score is the max pair Noul, taken here; the status reads COVERAGE_THRESHOLDS.
+    """
+    ids = [r.task_id for r in rows]
+    state = {"requirements": dict(requirements), "rows": _rows_state(rows)}
+    state_tokens = est_tokens(state)
+    where_qs = {f"where_{req}": where_question(req, ids) for req in requirements}
+    where: dict[str, dict[str, Any]] = {}
+    for batch in pack_questions(where_qs, state_tokens):
+        where.update(spend.ask(client, state, {k: where_qs[k] for k in batch}))
+
+    n = int(COVERAGE_THRESHOLDS["candidates"])
+    top: dict[str, list[tuple[str, float]]] = {}
+    for req in requirements:
+        probs = (where.get(f"where_{req}") or {}).get("probabilities") or {}
+        ranked = sorted(((k, float(v)) for k, v in probs.items() if k in state["rows"]),
+                        key=lambda kv: (-kv[1], kv[0]))
+        top[req] = ranked[:n]
+    pair_qs = {f"pair_{req}_{tid}": pair_question(req, tid)
+               for req in requirements for tid, _ in top[req]}
+    pairs: dict[str, dict[str, Any]] = {}
+    for batch in pack_questions(pair_qs, state_tokens) if pair_qs else []:
+        pairs.update(spend.ask(client, state, {k: pair_qs[k] for k in batch}))
+
+    cited_by: dict[str, list[str]] = {req: [] for req in requirements}
+    for r in rows:
+        for ref in r.refs:
+            if ref in cited_by:
+                cited_by[ref].append(r.task_id)
+    report: dict[str, Any] = {}
+    matched: dict[str, set[str]] = {}
+    for req in requirements:
+        candidates = []
+        for tid, p in top[req]:
+            answer = pairs.get(f"pair_{req}_{tid}") or {}
+            candidates.append({"row": tid, "where": round(p, 4),
+                               "pair": round(float(answer.get("noul", 0.0)), 4)})
+        score = max((c["pair"] for c in candidates), default=0.0)
+        matched[req] = {c["row"] for c in candidates if c["pair"] >= COVERAGE_THRESHOLDS["gap"]}
+        report[req] = {"status": coverage_status(score), "covered": score,
+                       "candidates": candidates, "cited_by": cited_by[req]}
+    unmatched = []
+    for r in rows:
+        for ref in r.refs:
+            if ref in report and r.task_id not in matched[ref]:
+                probs = (where.get(f"where_{ref}") or {}).get("probabilities") or {}
+                unmatched.append({"row": r.task_id, "requirement": ref,
+                                  "where": round(float(probs.get(r.task_id, 0.0)), 4)})
+    counts = {s: sum(v["status"] == s for v in report.values()) for s in ("covered", "weak", "gap")}
+    return {"requirements": report,
+            "summary": {**counts, "total": len(report),
+                        "uncited": [req for req, by in cited_by.items() if not by],
+                        "cited_unmatched": unmatched}}
+
+
+def run_kinds(rows: list[PlanRow], client: JevClient, spend: Spend) -> dict[str, dict[str, Any]]:
+    """One kind Choice per row, keyed by task id; state = only the rows asked about, packed
+    into as few calls as fit the budget (each call's state holds its own batch's rows)."""
+    out: dict[str, dict[str, Any]] = {}
+    batches: list[list[PlanRow]] = []
+    current: list[PlanRow] = []
+    state_tokens = used = 0
+    for row in rows:
+        row_tokens = est_tokens({row.task_id: {"phase": row.phase, "text": row.text}})
+        cost = plan_question_tokens(kind_question(row.task_id))
+        if row_tokens + cost + 10 > PLAN_STATE_Q_TOKENS:
+            raise PlanTooLarge(f"{row.task_id} alone exceeds Jev's {PLAN_STATE_Q_TOKENS} context")
+        fits = (state_tokens + row_tokens + cost <= PLAN_STATE_Q_TOKENS
+                and PLAN_OVERHEAD_TOKENS + state_tokens + row_tokens + used + cost
+                <= PLAN_REQUEST_TOKENS)
+        if current and not fits:
+            batches.append(current)
+            current, state_tokens, used = [], 0, 0
+        current.append(row)
+        state_tokens += row_tokens
+        used += cost
+    if current:
+        batches.append(current)
+    for batch in batches:
+        answers = spend.ask(client, {"rows": _rows_state(batch)},
+                            {r.task_id: kind_question(r.task_id) for r in batch})
+        for r in batch:
+            a = answers.get(r.task_id) or {}
+            if a.get("choice") in KIND_CRITERIA:
+                out[r.task_id] = {"kind": a["choice"],
+                                  "confidence": round(float(a.get("confidence", 0.0)), 4)}
+    return out
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def coverage_markdown(doc: dict[str, Any]) -> str:
+    t, s = doc["thresholds"], doc["summary"]
+    order = {"gap": 0, "weak": 1, "covered": 2}
+    lines = [f"## Requirement coverage (Jev) — {doc['feature']}", "",
+             (f"{s['total']} requirements: {s['covered']} covered, {s['weak']} weak, "
+              f"{s['gap']} gap. Score = max pair Noul over the top-{t['candidates']} rows; "
+              f"gap < {t['gap']:.2f}, weak < {t['weak']:.2f}."), "",
+             "| requirement | status | score | best rows (where p / pair) | cited by |",
+             "|---|---|---|---|---|"]
+    ranked = sorted(doc["requirements"].items(), key=lambda kv: (order[kv[1]["status"]], kv[0]))
+    for req, v in ranked:
+        best = ", ".join(f"{c['row']} ({c['where']:.2f}/{c['pair']:.2f})"
+                         for c in v["candidates"])
+        lines.append(f"| {req} | {v['status']} | {v['covered']:.2f} | {best or '—'} | "
+                     f"{', '.join(v['cited_by']) or '—'} |")
+    lines.append("")
+    lines.append("Cited by no row: " + (", ".join(s["uncited"]) or "none"))
+    if s["cited_unmatched"]:
+        lines.append(f"Citations Jev does not match ({len(s['cited_unmatched'])}): " + ", ".join(
+            f"{u['row']}→{u['requirement']} (where {u['where']:.2f})"
+            for u in s["cited_unmatched"]))
+    else:
+        lines.append("Citations Jev does not match: none")
+    lines += ["", spend_line(doc["spend"])]
+    lines.append("Jev is a filter, not an approver: verify every `weak` and `gap` row by reading.")
+    return "\n".join(lines)
+
+
+def kinds_markdown(doc: dict[str, Any]) -> str:
+    lines = [f"## Task kinds (Jev) — {doc['feature']}", "",
+             (f"{len(doc['kinds'])} rows without an explicit kind; allocation uses a Jev kind "
+              f"at confidence >= {doc['min_confidence']:.2f}."), "",
+             "| task | kind | confidence | used |", "|---|---|---|---|"]
+    for tid, v in doc["kinds"].items():
+        used = "yes" if v["confidence"] >= doc["min_confidence"] else "no (regex)"
+        lines.append(f"| {tid} | {v['kind']} | {v['confidence']:.2f} | {used} |")
+    lines += ["", ("Cached for this tasks.md: no call now. Original " if doc.get("cached") else "")
+              + spend_line(doc["spend"])]
+    return "\n".join(lines)
+
+
+def _print_plan(args: argparse.Namespace, doc: dict[str, Any], markdown: Any) -> None:
+    """`--json`: the document as ONE compact line, the last line of stdout, so a caller
+    can take the last line that parses even if a note was printed above it."""
+    print(json.dumps(doc, separators=(",", ":")) if args.json else markdown())
+
+
+def _plan_skip(args: argparse.Namespace, reason: str, message: str) -> int:
+    """A planning command that did not ask Jev: one note, exit 0 — never a failure."""
+    if getattr(args, "json", False):
+        print(json.dumps({"skipped": reason, "note": message}))
+    else:
+        print(message)
+    return 0
+
+
+NO_KEY_HINT = ("jev: OPENROUTER_API_KEY not set — {what} skipped. Set it in the environment "
+               "or in .env.local at the main checkout (OPENROUTER_API_KEY=sk-or-...), or turn "
+               "Jev off with `dkify config set jev.mode off`.")
+
+
+def _plan_setup(args: argparse.Namespace, what: str) -> tuple[Path, Path, Any] | int:
+    """(root, feature dir, client) for a planning command, or the exit code of a skip."""
+    root = Path(args.root).resolve() if args.root else log_root()
+    import contextlib
+
+    # Settings notes (an unparseable `jev:` block, an invalid value) go to stderr here:
+    # stdout is the answer, and under --json a caller parses it.
+    with contextlib.redirect_stdout(sys.stderr):
+        settings = resolve_settings(root)
+    if settings.mode == "off":
+        return _plan_skip(args, "off", f"jev: off — {what} skipped "
+                          "(set jev.mode to shadow or enforce to enable)")
+    feature_dir = root / ".dk" / "specs" / args.feature
+    tasks = Path(args.tasks) if getattr(args, "tasks", None) else feature_dir / "tasks.md"
+    if not tasks.is_file():
+        print(f"jev: no tasks.md at {tasks}", file=sys.stderr)
+        return 2
+    key = load_api_key(root)
+    if not key:
+        return _plan_skip(args, "no_api_key", NO_KEY_HINT.format(what=what))
+    return root, feature_dir, OpenRouterJev(key, settings.model, settings.fallback_model)
+
+
+def _write_json(path: Path, doc: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(doc, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def _cmd_coverage(args: argparse.Namespace) -> int:
+    setup = _plan_setup(args, "coverage")
+    if isinstance(setup, int):
+        return setup
+    _, feature_dir, client = setup
+    tasks_path = feature_dir / "tasks.md"
+    spec_path = feature_dir / "spec.md"
+    if not spec_path.is_file():
+        print(f"jev: no spec.md at {spec_path}", file=sys.stderr)
+        return 2
+    rows = parse_plan_rows(tasks_path.read_text(encoding="utf-8"))
+    requirements = parse_requirements(spec_path.read_text(encoding="utf-8"),
+                                      ("FR", "SC") if args.with_sc else ("FR",))
+    if not rows or not requirements:
+        return _plan_skip(args, "nothing_to_check",
+                          f"jev: coverage skipped — {len(requirements)} requirements, "
+                          f"{len(rows)} task rows")
+    spend = Spend(max_usd=args.max_usd)
+    try:
+        result = run_coverage(rows, requirements, client, spend)
+    except Exception as exc:  # advisory: an outage, a budget stop or a size limit is a note
+        return _plan_skip(args, "error", f"jev: coverage not computed ({type(exc).__name__}: "
+                          f"{exc}); {spend.line()} — do the manual coverage pass")
+    doc = {"schema": COVERAGE_SCHEMA, "feature": args.feature, "generated_at": _now(),
+           "tasks_sha256": _sha256(tasks_path), "spec_sha256": _sha256(spec_path),
+           "thresholds": dict(COVERAGE_THRESHOLDS), **result, "spend": spend.as_dict()}
+    out = Path(args.out) if args.out else feature_dir / "coverage.jev.json"
+    _write_json(out, doc)
+    _print_plan(args, doc, lambda: coverage_markdown(doc) + f"\nSaved: {out}")
+    return 0
+
+
+def _cmd_kinds(args: argparse.Namespace) -> int:
+    setup = _plan_setup(args, "kinds")
+    if isinstance(setup, int):
+        return setup
+    _, feature_dir, client = setup
+    tasks_path = Path(args.tasks) if args.tasks else feature_dir / "tasks.md"
+    rows = [r for r in parse_plan_rows(tasks_path.read_text(encoding="utf-8"))
+            if not r.explicit_kind and (args.all or not r.done)]
+    out = Path(args.out) if args.out else feature_dir / "kinds.jev.json"
+    digest = _sha256(tasks_path)
+    asked = [r.task_id for r in rows]
+    try:  # the same tasks.md and the same rows: reuse, so allocation is repeatable and free
+        cached = json.loads(out.read_text()) if not args.refresh else None
+    except (OSError, ValueError):
+        cached = None
+    if (isinstance(cached, dict) and cached.get("schema") == KINDS_SCHEMA
+            and cached.get("tasks_sha256") == digest and cached.get("asked") == asked):
+        doc = {**cached, "cached": True}
+    else:
+        spend = Spend(max_usd=args.max_usd)
+        try:
+            kinds = run_kinds(rows, client, spend) if rows else {}
+        except Exception as exc:  # advisory: allocation falls back to its regex
+            return _plan_skip(args, "error", f"jev: kinds not computed ({type(exc).__name__}: "
+                              f"{exc}); {spend.line()}")
+        doc = {"schema": KINDS_SCHEMA, "feature": args.feature, "generated_at": _now(),
+               "tasks_sha256": digest, "min_confidence": KIND_MIN_CONFIDENCE,
+               "asked": asked, "kinds": kinds, "spend": spend.as_dict()}
+        _write_json(out, doc)
+    _print_plan(args, doc, lambda: kinds_markdown(doc) + f"\nSaved: {out}")
+    return 0
+
+
 # --- CLI ---------------------------------------------------------------------------------------
 
 def work_root(cwd: Path | None = None) -> Path:
@@ -1003,11 +1505,31 @@ def main(argv: list[str] | None = None) -> int:
     cal = sub.add_parser("calibrate", help="run labelled cases and report agreement")
     cal.add_argument("cases")
     cal.set_defaults(func=_cmd_calibrate)
+    for name, func, help_text in (
+            ("coverage", _cmd_coverage, "which rows cover each requirement (for /dk-analyze)"),
+            ("kinds", _cmd_kinds, "each row's kind, where none is explicit (for allocation)")):
+        plan = sub.add_parser(name, help=help_text)
+        plan.add_argument("--feature", required=True, help="feature directory under .dk/specs/")
+        plan.add_argument("--json", action="store_true", help="print JSON instead of markdown")
+        plan.add_argument("--out", help="where to save the JSON (default: next to tasks.md)")
+        plan.add_argument("--root", help="project root (default: the main checkout)")
+        plan.add_argument("--max-usd", type=float, default=PLAN_MAX_USD,
+                          help=f"stop before the estimated spend passes this (default {PLAN_MAX_USD})")
+        if name == "coverage":
+            plan.add_argument("--with-sc", action="store_true",
+                              help="check success criteria (SC-*) as well as FRs")
+        else:
+            plan.add_argument("--tasks", help="tasks.md path (default: the feature's)")
+            plan.add_argument("--all", action="store_true", help="include done rows")
+            plan.add_argument("--refresh", action="store_true", help="ignore the saved answers")
+        plan.set_defaults(func=func)
     args = parser.parse_args(argv)
     code = int(args.func(args))
-    # Proof the script RAN, for the stdlib launcher `jev_gate.py`: with it, this exit code
-    # is the verdict; without it, uv failed before the script started (on_error decides).
-    print(f"{SENTINEL} (exit {code})")
+    # Proof the script RAN, for the stdlib launchers (`jev_gate.py`, `jev_run.py`): with it,
+    # this exit code is the script's own; without it, uv failed before the script started.
+    # The planning commands print it on stderr, so `--json` leaves stdout pure JSON.
+    print(f"{SENTINEL} (exit {code})",
+          file=sys.stdout if args.cmd in ("gate", "calibrate") else sys.stderr)
     return code
 
 
