@@ -309,3 +309,112 @@ def test_retry_after_parses_seconds_and_dates():
     assert poster_module._retry_after("Wed, 21 Oct 2015 07:28:00 GMT") == 0.0
     assert poster_module._retry_after("soon") is None
     assert poster_module._retry_after(None) is None
+
+
+def test_a_long_retry_after_on_events_neither_outlives_close_nor_drops_the_result(
+    tmp_path, capsys, monkeypatch, ingest, fast
+):
+    """Bugbot on 57df3e2: a 60 s Retry-After outlived close's join, which then set the
+    shared abort flag, and post_result refused without trying."""
+    monkeypatch.setattr(poster_module, "DRAIN_SECONDS", 2.0)
+    monkeypatch.setattr(poster_module, "REQUEST_TIMEOUT", 1.0)
+    stub_execute(monkeypatch, 5)
+    ran = worker.execute
+
+    def execute(request, root, emit):
+        result = ran(request, root, emit)
+        # Stay "running" until the batch has had its 429, so the sender is asleep
+        # on Retry-After, with no drain deadline yet, when close() arrives.
+        waited = time.monotonic() + 10
+        while not ingest.of("/events") and time.monotonic() < waited:
+            time.sleep(0.02)
+        time.sleep(0.2)
+        return result
+
+    monkeypatch.setattr(worker, "execute", execute)
+    ingest.scripts["/events"] = [(429, {"Retry-After": "60"})]
+    connect(monkeypatch, ingest)
+
+    status, rows, _ = run(tmp_path, capsys)
+
+    assert len(ingest.of("/events")) == 1
+    (result,) = ingest.of("/result")  # posted despite the abandoned event batch ...
+    # ... and promptly: close woke the 60 s Retry-After wait instead of joining it out.
+    assert result["at"] - ingest.of("/events")[0]["at"] < 2.0
+    assert "deliveryError" not in result["body"]
+    assert rows[-1]["deliveryError"].startswith("5 of 5 events not delivered")
+    assert status == 1
+
+
+SIGTERM_SCRIPT = """
+import sys, time
+from pathlib import Path
+from dkify.execution import poster, worker
+
+poster.REQUEST_TIMEOUT = 30.0
+poster.DRAIN_SECONDS = 60.0
+poster.INTERRUPT_GRACE = 0.5
+
+def execute(request, root, emit):
+    for i in range(5):
+        emit("progress", {"i": i})
+    return {
+        "schema": "dk.execution.result.v2",
+        **{k: request[k] for k in ("internalRunId", "runId", "orgId", "attempt")},
+        "status": "failed", "outcome": "blocked", "artifacts": [],
+        "tokensIn": None, "tokensOut": None, "costCents": None,
+    }
+
+worker.execute = execute
+request = %r
+sys.exit(worker.run_stdio(request, Path(sys.argv[1])))
+"""
+
+
+def test_sigterm_during_a_slow_drain_still_posts_the_result_and_exits_143(
+    tmp_path, ingest
+):
+    """Bugbot on 57df3e2: SIGTERM was restored before delivery, so a cancel during the
+    drain killed the worker with no result posted."""
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    ingest.scripts["/events"] = ["hang"] * 5
+    script = tmp_path / "worker.py"
+    script.write_text(SIGTERM_SCRIPT % (REQUEST,))
+    env = {
+        **os.environ,
+        "DK_EVENTS_URL": ingest.base + "/events",
+        "DK_RESULT_URL": ingest.base + "/result",
+        "DK_EVENTS_TOKEN": TOKEN,
+    }
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(tmp_path)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        waited = time.monotonic() + 30
+        while not ingest.of("/events") and time.monotonic() < waited:
+            time.sleep(0.05)
+        assert ingest.of("/events"), "the drain never started"
+        time.sleep(0.3)  # run_stdio is now inside close(), blocked on a hung batch
+        sent = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        out, err = process.communicate(timeout=20)
+        took = time.monotonic() - sent
+    finally:
+        if process.poll() is None:
+            process.kill()
+
+    assert process.returncode == 143, err
+    assert took < 5.0
+    (result,) = ingest.of("/result")
+    assert result["body"]["outcome"] == "blocked"
+    assert json.loads(out.splitlines()[-1])["deliveryError"].startswith("5 of 5 events")
+    assert TOKEN not in out and TOKEN not in err

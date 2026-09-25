@@ -49,6 +49,12 @@ RETRY_AFTER_CAP = 60.0
 DRAIN_SECONDS = 30.0
 #: Total time the result post may spend, retries included.
 RESULT_SECONDS = 30.0
+#: After a signal: the result post's budget, and how long close() still waits for an
+#: in-flight event request.
+INTERRUPTED_RESULT_SECONDS = 5.0
+INTERRUPT_GRACE = 1.0
+#: The shortest timeout the always-made first attempt of a post gets.
+MIN_TIMEOUT = 1.0
 
 _STOP = object()
 
@@ -95,7 +101,13 @@ class IngestPoster:
         self._log = log or (lambda message: print(message, file=sys.stderr, flush=True))
         self._queue: queue.Queue = queue.Queue()
         self._deadline: float | None = None
+        # Set by close() or interrupt(): wakes a sender sleeping on backoff or Retry-After
+        # so it re-reads the (now set) drain deadline.
+        self._draining = threading.Event()
+        # Set when the event sender must stop at once. It never touches the result post.
         self._abort = threading.Event()
+        self._interrupted_at: float | None = None
+        self.result_posted = False
         self._lock = threading.Lock()
         self.submitted = 0
         self.delivered = 0
@@ -137,14 +149,37 @@ class IngestPoster:
         self._closed = True
         if self._thread is None:
             return None
-        self._deadline = time.monotonic() + DRAIN_SECONDS
+        now = time.monotonic()
+        if self._deadline is None:
+            self._deadline = now + DRAIN_SECONDS
+        self._draining.set()
         self._queue.put(_STOP)
-        self._thread.join(DRAIN_SECONDS + REQUEST_TIMEOUT)
+        join_until = self._deadline + REQUEST_TIMEOUT
+        # Joined in slices, so an interrupt() arriving mid-drain shortens the wait.
+        while self._thread.is_alive():
+            if self._interrupted_at is not None:
+                join_until = min(join_until, self._interrupted_at + INTERRUPT_GRACE)
+            remaining = join_until - time.monotonic()
+            if remaining <= 0:
+                break
+            self._thread.join(min(remaining, 0.1))
         if self._thread.is_alive():
             # The daemon thread is abandoned; the process may exit around it.
             self._abort.set()
             self._fail("drain deadline exceeded")
         return self.events_failure()
+
+    def interrupt(self) -> None:
+        """A signal arrived: send no more event batches; keep the result post short.
+
+        Safe to call from a signal handler: it takes no lock and does no I/O.
+        """
+        now = time.monotonic()
+        self._interrupted_at = now
+        if self._deadline is None or self._deadline > now:
+            self._deadline = now
+        self._draining.set()
+        self._abort.set()
 
     def events_failure(self) -> str | None:
         with self._lock:
@@ -186,7 +221,9 @@ class IngestPoster:
 
     def _send(self, batch: list[dict]) -> None:
         try:
-            self._post(self.events_url, {"events": batch}, self._deadline_for_events)
+            self._post(
+                self.events_url, {"events": batch}, lambda: self._deadline, self._abort
+            )
         except _Refused as exc:
             self._fail(str(exc))
             self._log(
@@ -197,18 +234,30 @@ class IngestPoster:
         with self._lock:
             self.delivered += len(batch)
 
-    def _deadline_for_events(self) -> float | None:
-        return self._deadline
-
     # -- result -----------------------------------------------------------------
 
     def post_result(self, result: dict) -> str | None:
-        """POST the result once (retrying only transient failures); a failure summary or None."""
+        """POST the result once (retrying only transient failures); a failure summary or None.
+
+        Independent of the event sender: its own budget, starting now, and no abort flag,
+        so it is always attempted. After interrupt() its budget shrinks to
+        INTERRUPTED_RESULT_SECONDS, but the first attempt is still made.
+        """
         if not self.result_url:
             return None
-        deadline = time.monotonic() + RESULT_SECONDS
+        self.result_posted = True
+        started = time.monotonic()
+        budget = RESULT_SECONDS if self._interrupted_at is None else INTERRUPTED_RESULT_SECONDS
+        end = started + budget
+
+        def deadline() -> float:
+            at = self._interrupted_at
+            if at is not None and at > started:
+                return min(end, at + INTERRUPTED_RESULT_SECONDS)
+            return end
+
         try:
-            self._post(self.result_url, result, lambda: deadline)
+            self._post(self.result_url, result, deadline, threading.Event())
         except _Refused as exc:
             self._log(
                 f"dkify.execution: result not delivered to {_where(self.result_url)}: {exc}"
@@ -218,22 +267,29 @@ class IngestPoster:
 
     # -- transport --------------------------------------------------------------
 
-    def _post(self, url: str, body: dict, deadline: Callable[[], float | None]) -> None:
+    def _post(
+        self,
+        url: str,
+        body: dict,
+        deadline: Callable[[], float | None],
+        abort: threading.Event,
+    ) -> None:
         data = json.dumps(body).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         last = "no attempt"
         for attempt in range(MAX_ATTEMPTS):
-            if self._abort.is_set():
-                raise _Refused("abandoned at drain deadline")
+            if abort.is_set():
+                raise _Refused(f"abandoned after {last}")
             end = deadline()
             timeout = REQUEST_TIMEOUT
             if end is not None:
                 remaining = end - time.monotonic()
-                if remaining <= 0:
+                if remaining <= 0 and attempt:
                     raise _Refused(f"deadline exceeded after {last}")
-                timeout = min(timeout, remaining)
+                # The first attempt is always made, with at least a short timeout.
+                timeout = min(timeout, max(remaining, MIN_TIMEOUT))
             wait = None
             try:
                 with urlopen(
@@ -256,13 +312,31 @@ class IngestPoster:
             if attempt + 1 >= MAX_ATTEMPTS:
                 break
             if wait is None:
-                wait = BACKOFF_BASE * (2**attempt)
-                wait = min(wait, BACKOFF_CAP)
+                wait = min(BACKOFF_BASE * (2**attempt), BACKOFF_CAP)
             else:
                 wait = min(wait, RETRY_AFTER_CAP)
-            end = deadline()
-            if end is not None and time.monotonic() + wait >= end:
+            if not self._sleep(wait, deadline, abort):
                 raise _Refused(f"deadline exceeded after {last}")
-            if self._abort.wait(wait):
-                raise _Refused("abandoned at drain deadline")
         raise _Refused(f"{last} after {MAX_ATTEMPTS} attempts")
+
+    def _sleep(
+        self, seconds: float, deadline: Callable[[], float | None], abort: threading.Event
+    ) -> bool:
+        """Wait before a retry; False when the wait would outrun the deadline or is aborted.
+
+        With no deadline yet (mid-run), the wait is on `_draining`, so close() or
+        interrupt() wakes it and the deadline they set is applied to what is left: a
+        Retry-After that no longer fits the drain budget gives up instead of sleeping.
+        """
+        until = time.monotonic() + seconds
+        while True:
+            end = deadline()
+            if end is not None and until >= end:
+                return False
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                return True
+            if end is None:
+                self._draining.wait(remaining)
+            elif abort.wait(remaining):
+                return False

@@ -93,4 +93,7 @@ alive. A failed post never changes the run's outcome or exit status. It is repor
 stderr and, on a v2 result, recorded in the optional `deliveryError` field of the copy
 printed to stdout. The posted result never carries `deliveryError`: DK-OS pins the schema
 without it. It will be posted once a receiver's capabilities advertise support for it. If the worker fails before it produces a
-result, it still posts a `failed` result to `DK_RESULT_URL`.
+result, it still posts a `failed` result to `DK_RESULT_URL`. The result post has its own
+budget and is always attempted, even when event delivery was abandoned. A SIGTERM or
+SIGHUP during delivery stops further event batches, still posts the result within about
+5 s, and then exits with 128 + the signal number.
