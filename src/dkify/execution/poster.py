@@ -104,6 +104,9 @@ class IngestPoster:
         # Set by close() or interrupt(): wakes a sender sleeping on backoff or Retry-After
         # so it re-reads the (now set) drain deadline.
         self._draining = threading.Event()
+        # Set by interrupt(): wakes EVERY in-progress wait, the event sender's and the
+        # result post's alike.
+        self._interrupted = threading.Event()
         # Set when the event sender must stop at once. It never touches the result post.
         self._abort = threading.Event()
         self._interrupted_at: float | None = None
@@ -180,6 +183,7 @@ class IngestPoster:
             self._deadline = now
         self._draining.set()
         self._abort.set()
+        self._interrupted.set()
 
     def events_failure(self) -> str | None:
         with self._lock:
@@ -291,6 +295,7 @@ class IngestPoster:
                 # The first attempt is always made, with at least a short timeout.
                 timeout = min(timeout, max(remaining, MIN_TIMEOUT))
             wait = None
+            started = time.monotonic()
             try:
                 with urlopen(
                     Request(url, data=data, headers=headers, method="POST"), timeout=timeout
@@ -311,6 +316,12 @@ class IngestPoster:
                 last = f"connection error: {type(reason).__name__}"
             if attempt + 1 >= MAX_ATTEMPTS:
                 break
+            # After a signal: one more immediate attempt, never a wait, then give up.
+            interrupted_at = self._interrupted_at
+            if interrupted_at is not None:
+                if started >= interrupted_at:
+                    raise _Refused(f"interrupted after {last}")
+                continue
             if wait is None:
                 wait = min(BACKOFF_BASE * (2**attempt), BACKOFF_CAP)
             else:
@@ -322,21 +333,24 @@ class IngestPoster:
     def _sleep(
         self, seconds: float, deadline: Callable[[], float | None], abort: threading.Event
     ) -> bool:
-        """Wait before a retry; False when the wait would outrun the deadline or is aborted.
+        """Wait before a retry; True to retry now, False to give up.
 
-        With no deadline yet (mid-run), the wait is on `_draining`, so close() or
-        interrupt() wakes it and the deadline they set is applied to what is left: a
-        Retry-After that no longer fits the drain budget gives up instead of sleeping.
+        With no deadline yet (mid-run), the wait is on `_draining`, so close() wakes it
+        and the deadline it sets is applied to what is left: a Retry-After that no longer
+        fits the drain budget gives up instead of sleeping. Once a deadline is set, the
+        wait is on `_interrupted`, which interrupt() sets, so a signal wakes every wait,
+        the result post's included.
         """
         until = time.monotonic() + seconds
         while True:
+            if abort.is_set():
+                return False
+            if self._interrupted.is_set():
+                return True  # _post allows exactly one more attempt
             end = deadline()
             if end is not None and until >= end:
                 return False
             remaining = until - time.monotonic()
             if remaining <= 0:
                 return True
-            if end is None:
-                self._draining.wait(remaining)
-            elif abort.wait(remaining):
-                return False
+            (self._draining if end is None else self._interrupted).wait(remaining)

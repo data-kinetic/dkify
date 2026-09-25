@@ -418,3 +418,50 @@ def test_sigterm_during_a_slow_drain_still_posts_the_result_and_exits_143(
     assert result["body"]["outcome"] == "blocked"
     assert json.loads(out.splitlines()[-1])["deliveryError"].startswith("5 of 5 events")
     assert TOKEN not in out and TOKEN not in err
+
+
+def test_sigterm_during_a_result_retry_after_wait_exits_within_the_bound(
+    tmp_path, ingest
+):
+    """Bugbot on 9ce193c: the result post slept on a private Event interrupt() never
+    set, so a Retry-After that fit the 30 s budget outlived a SIGTERM."""
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    ingest.scripts["/result"] = [(429, {"Retry-After": "20"})]
+    script = tmp_path / "worker.py"
+    script.write_text(SIGTERM_SCRIPT % (REQUEST,))
+    env = {
+        **os.environ,
+        "DK_EVENTS_URL": ingest.base + "/events",
+        "DK_RESULT_URL": ingest.base + "/result",
+        "DK_EVENTS_TOKEN": TOKEN,
+    }
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(tmp_path)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        waited = time.monotonic() + 30
+        while not ingest.of("/result") and time.monotonic() < waited:
+            time.sleep(0.05)
+        assert ingest.of("/result"), "the result was never posted"
+        time.sleep(0.3)  # now asleep on the 20 s Retry-After
+        sent = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        _, err = process.communicate(timeout=25)
+        took = time.monotonic() - sent
+    finally:
+        if process.poll() is None:
+            process.kill()
+
+    assert process.returncode == 143, err
+    assert took < 6.0
+    # The 429, then exactly one immediate attempt after the signal.
+    assert len(ingest.of("/result")) == 2
