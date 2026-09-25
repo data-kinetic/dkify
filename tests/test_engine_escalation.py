@@ -762,7 +762,7 @@ _TB = "Traceback (most recent call last):\n  File \"t.py\", line 1, in <module>\
 _COLLECT = "_ ERROR collecting tests/test_x.py _\nImportError while importing test module\n"
 
 
-_ROOTS = {"trusted_roots": ["/proj", "/proj/.dk/.venv"]}
+_ROOTS = {"trusted_roots": ["/proj", "/proj/.dk/.venv", "/proj/.dk/.venv/lib/python3.13"]}
 
 
 @pytest.mark.parametrize("text, kwargs, category", [
@@ -803,6 +803,20 @@ _ANY = {"tools": {"sh", "pytest", "ruff", "mypy"}, **_ROOTS}
     (_TB + "ModuleNotFoundError: No module named 'mypkg.sub'", _ANY),
     # A gate tool the project's gates do NOT invoke.
     (_TB + "ModuleNotFoundError: No module named 'pytest'", {"tools": {"ruff"}}),
+    # #405 review: a foreign site-packages of the SAME Python version is a legitimate
+    # env (poetry cache venv, conda, a `uv run --with` cache, a global site-packages),
+    # and an unknown version on either side is no evidence: escalate, never stop.
+    ('Traceback (most recent call last):\n  File "/home/u/.cache/pypoetry/virtualenvs/'
+     'p-abc-py3.13/lib/python3.13/site-packages/attr/__init__.py", line 3, in <module>\n'
+     'ImportError: boom', _ROOTS),
+    ('Traceback (most recent call last):\n  File "/opt/conda/envs/x/lib/python3.13/'
+     'site-packages/attr/__init__.py", line 3, in <module>\nImportError: boom', _ROOTS),
+    ('Traceback (most recent call last):\n  File "/home/u/.cache/uv/archive-v0/abc/lib/'
+     'python3.13/site-packages/attr/__init__.py", line 3, in <module>\nImportError: boom',
+     _ROOTS),
+    ('Traceback (most recent call last):\n  File "/opt/engine/lib/python3.12/'
+     'site-packages/attr/__init__.py", line 3, in <module>\nImportError: boom',
+     {"trusted_roots": ["/proj", "/proj/.dk/.venv"]}),
     # Frames inside the project's own venv or checkout.
     ('Traceback (most recent call last):\n  File "/proj/.dk/.venv/lib/python3.12/'
      'site-packages/attr/__init__.py", line 3, in <module>\nImportError: boom', _ROOTS),

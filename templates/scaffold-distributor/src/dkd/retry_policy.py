@@ -459,6 +459,32 @@ def _under(path: str, roots: Iterable[str]) -> bool:
     return any(path.startswith(r.rstrip("/") + "/") for r in roots if r)
 
 
+_PY_VERSION_RE = re.compile(r"/python(\d+\.\d+)/")
+
+
+def _python_version(path: str) -> str | None:
+    """`3.12` for a path under a `…/lib/python3.12/…` tree, else None."""
+    m = _PY_VERSION_RE.search(path)
+    return m.group(1) if m else None
+
+
+def _leaked_frame(path: str, roots: Sequence[str]) -> bool:
+    """A traceback frame in a `site-packages` that is outside every trusted root AND
+    belongs to a different Python `X.Y` than the trusted roots' own — another
+    interpreter's packages on this one's path (a leaked PYTHONPATH, as in dkify's T001).
+
+    Fails safe: a foreign `site-packages` of the SAME version (a poetry or conda env, a
+    `uv run --with` cache, a global site-packages), or one whose version is unknown on
+    either side, is not evidence of a leak — the failure escalates as usual (#405)."""
+    if "/site-packages/" not in path or _under(path, roots):
+        return False
+    frame = _python_version(path)
+    if frame is None:
+        return False
+    ours = {v for v in (_python_version(r.rstrip("/") + "/") for r in roots) if v}
+    return bool(ours) and frame not in ours
+
+
 def classify_environment_failure(
     text: str,
     *,
@@ -504,8 +530,7 @@ def classify_environment_failure(
             return _hit(IMPORT_PATH, line, "the gate's Python loaded another interpreter's "
                         "standard library (a leaked PYTHONPATH/PYTHONHOME)")
         frame = _FRAME_RE.search(line) if imports and traceback and roots else None
-        if frame and "/site-packages/" in frame.group("path") \
-                and not _under(frame.group("path"), roots):
+        if frame and _leaked_frame(frame.group("path"), roots):
             return _hit(IMPORT_PATH, line, "the gate ran code from a site-packages outside "
                         "the project's checkout and venv (a leaked PYTHONPATH)")
         m = None
