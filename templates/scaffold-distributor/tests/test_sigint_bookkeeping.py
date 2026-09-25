@@ -362,3 +362,89 @@ def test_a_task_that_raises_before_any_run_exists_is_recorded_under_its_task_id(
         _run_wave(repo, "T951")
 
     assert recorded == [("T951", "T951")]
+
+
+def test_one_sigint_stops_a_workers_agent_instead_of_waiting_for_it(tmp_path, monkeypatch):
+    """dkify #349 fix round 1. An agent runs in its own session, so the terminal's Ctrl-C
+    no longer reaches it, and a worker thread never gets KeyboardInterrupt. The main
+    thread's interrupt path must stop it, or the pool's shutdown-wait blocks until the
+    agent finishes on its own — minutes for a real wave."""
+    import sys
+
+    agent_process = pytest.importorskip("dkify.runtime.agent_process")
+    repo = _init_repo(tmp_path)
+    started = threading.Event()
+    exits = []
+
+    def fake_run_with_escalation(**kw):
+        def spawned():
+            while not agent_process.live():
+                time.sleep(0.01)
+            started.set()
+        threading.Thread(target=spawned, daemon=True).start()
+        exits.append(agent_process.run([sys.executable, "-c", "import time; time.sleep(60)"]))
+        return _escalation(_result(kw["task"].task_id, outcome="interrupted"))
+
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", fake_run_with_escalation)
+
+    def fire_sigint() -> None:
+        started.wait(timeout=10)
+        time.sleep(0.2)
+        os.kill(os.getpid(), signal.SIGINT)  # ONE Ctrl-C
+
+    t = threading.Thread(target=fire_sigint)
+    t.start()
+    begun = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            _run_wave(repo, "T908")
+    finally:
+        t.join(timeout=10)
+    took = time.monotonic() - begun
+    assert took < 10, f"the wave waited {took:.1f}s for its agent"
+    assert exits and exits[0].cancelled
+    assert not agent_process.live()
+    # Nothing is refused after the wave has unwound.
+    assert not agent_process.run([sys.executable, "-c", "pass"]).cancelled
+
+
+# ---------- the start-block is lifted only once the pool has drained (#349, Bugbot) ----------
+
+
+def _count_allow(monkeypatch) -> list[int]:
+    calls: list[int] = []
+    monkeypatch.setattr(cli_mod, "_allow_agents", lambda: calls.append(1))
+    monkeypatch.setattr(cli_mod, "_stop_agents", lambda: None)
+    return calls
+
+
+def test_a_second_ctrl_c_during_the_pool_drain_keeps_new_agents_refused(tmp_path, monkeypatch):
+    """A second Ctrl-C that aborts the pool's shutdown-wait must not lift the start-block
+    while workers may still be queued or escalating — they would start an agent the stop
+    was meant to refuse, and the process would wait on it again."""
+    import concurrent.futures as cf
+    import pytest
+
+    repo = _init_repo(tmp_path)
+    monkeypatch.setattr("dkd.escalation.run_with_escalation",
+                        lambda **kw: _escalation(_gate_failed_result(kw["task"].task_id)))
+    allowed = _count_allow(monkeypatch)
+
+    class _AbortedDrain(cf.ThreadPoolExecutor):
+        def shutdown(self, wait=True, **kw):
+            super().shutdown(wait=True, **kw)
+            raise KeyboardInterrupt  # the second Ctrl-C, landing in the drain
+
+    monkeypatch.setattr(cli_mod, "ThreadPoolExecutor", _AbortedDrain)
+    with pytest.raises(KeyboardInterrupt):
+        _run_wave(repo, "T001")
+    assert allowed == []
+
+
+def test_an_ordinary_wave_lifts_the_start_block(tmp_path, monkeypatch):
+    repo = _init_repo(tmp_path)
+    monkeypatch.setattr("dkd.escalation.run_with_escalation",
+                        lambda **kw: _escalation(_gate_failed_result(kw["task"].task_id)))
+    allowed = _count_allow(monkeypatch)
+    _run_wave(repo, "T001")
+    assert allowed == [1]

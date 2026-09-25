@@ -3488,3 +3488,40 @@ def test_a_landed_dependency_satisfies_its_dependents_whatever_it_needs(project)
                                      invoke=agent, stop_on_failure=False)
     assert agent.launched == ["T003"]
     assert [o.status for o in outcomes] == ["done"]
+
+
+def test_swarm_keeps_new_agents_refused_when_a_second_ctrl_c_aborts_the_lane_drain(
+    project, monkeypatch
+):
+    """#349 (Bugbot): a second Ctrl-C that aborts the lane pool's shutdown-wait must not
+    lift the start-block while lanes may still be queued or escalating."""
+    import concurrent.futures as cf
+
+    from dkify.pipeline import swarm as swarm_mod
+    from dkify.runtime import agent_process
+
+    released: list[int] = []
+    monkeypatch.setattr(agent_process, "release", lambda: released.append(1))
+    monkeypatch.setattr(agent_process, "terminate_all", lambda *a, **k: None)
+
+    class _AbortedDrain(cf.ThreadPoolExecutor):
+        def shutdown(self, wait=True, **kw):
+            super().shutdown(wait=True, **kw)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(swarm_mod, "ThreadPoolExecutor", _AbortedDrain)
+    # A wave of four independent tasks, so the lanes really run in a pool (a single task
+    # runs without one).
+    (project / ".dk/specs/001-x/tasks.md").write_text(WAVE_TASKS)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "wave tasks"], cwd=project, capture_output=True)
+    _gates_committed(project, "true")
+    from dkify.graph import build_graph, save_graph
+    save_graph(project, build_graph(project))
+
+    with pytest.raises(KeyboardInterrupt):
+        swarm_mod.run_swarm(project, agent="claude", feature="001-x", max_workers=4,
+                            invoke=ConcurrencyProbe())
+    assert released == []

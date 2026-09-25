@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import typer
@@ -44,6 +45,37 @@ def _render(outcomes) -> None:
             console.print(f"{o.phase.command}: {o.detail}", markup=False)
 
 
+def _reason(outcomes) -> None:
+    """One stderr line naming why the pipeline did not finish; the table stays on stdout."""
+    stopped = next((o for o in outcomes if o.status in ("failed", "blocked")), None)
+    if stopped is None:
+        return
+    detail = (stopped.detail or "").strip()
+    detail = detail.splitlines()[0][:300] if detail else stopped.status
+    try:
+        sys.stderr.write(f"dkify auto: {stopped.status}: {stopped.phase.command}: {detail}\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def _stopped(exc: BaseException) -> typer.Exit:
+    """The line a pipeline that stopped early leaves on stderr, and its exit code (#349).
+
+    Written with a bare `write`, not Rich: this runs on the way out of a signal or an
+    unexpected error, and must not depend on anything that could itself fail there.
+    """
+    from dkify.runtime.agent_process import describe, exit_code, is_interrupt
+    what = "stopped" if is_interrupt(exc) else "failed"
+    try:
+        sys.stderr.write(f"dkify auto: {what}: {describe(exc)}. Any in-flight phase and the pipeline "
+                         "run are recorded as ended; `dkify auto status` shows where it stopped.\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    return typer.Exit(exit_code(exc))
+
+
 @auto_app.command("run")
 def cmd_run(
     brief: str = typer.Argument("", help="A brief file or a description. Passed to /dk-specify."),
@@ -66,6 +98,8 @@ def cmd_run(
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
+    except BaseException as exc:
+        raise _stopped(exc) from exc
 
     console.print()
     _render(outcomes)
@@ -74,6 +108,7 @@ def cmd_run(
     else:
         console.print("\n  [dim]preview only — no run was allocated[/dim]")
 
+    _reason(outcomes)
     failed = [o for o in outcomes if o.status == "failed"]
     if failed:
         console.print(
@@ -111,8 +146,11 @@ def cmd_resume(
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
+    except BaseException as exc:
+        raise _stopped(exc) from exc
     console.print()
     _render(outcomes)
+    _reason(outcomes)
     if any(o.status in ("failed", "blocked") for o in outcomes):
         raise typer.Exit(1)
 
