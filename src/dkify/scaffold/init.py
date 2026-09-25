@@ -299,8 +299,14 @@ def _record_initial_manifest(
     templates_dir: Path,
     agents: list[str],
     install_distributor: bool,
+    extras: dict[str, list[str]] | None = None,
 ) -> None:
     """Hash everything the core plan owns and write `.dk/manifest.json`. Best-effort.
+
+    `extras` is each agent's `scaffold_extras` output, recorded the way `upgrade` records it
+    (`upgrade._record_extra`). Left out, a fresh goose project's first `upgrade --check`
+    reported its own three goose files as pending writes (#297): true of the manifest, and
+    noise to anyone who had just run `init`.
 
     Wrapped broadly on purpose: bookkeeping must never be the reason a scaffold fails. A
     project without a manifest still works — `upgrade` rebuilds it on the next run — so the
@@ -338,6 +344,13 @@ def _record_initial_manifest(
                 version=__version__,
                 volatile=art.volatile,
             )
+        from dkify.scaffold.upgrade import _record_extra
+
+        for agent_name, paths in (extras or {}).items():
+            integration = INTEGRATIONS[agent_name]()
+            volatile = integration.volatile_extras()
+            for rel in paths:
+                _record_extra(m, project_root, rel, agent=agent_name, volatile=rel in volatile)
         mf.save(project_root, m, dkify_version=__version__)
     except Exception:  # pragma: no cover — never fail an init over bookkeeping
         pass
@@ -1187,6 +1200,7 @@ def init_command(
             ref_dest.write_text(content)
             files_created.append(str(ref_dest.relative_to(project_root)))
 
+    extras_by_agent: dict[str, list[str]] = {}
     for agent_name in agents:
         integration_cls = INTEGRATIONS[agent_name]
         integration = integration_cls()
@@ -1216,6 +1230,10 @@ def init_command(
         # Step 5b: Generate agent-specific extras (hooks, settings, goose's /dk-status recipe)
         extras = integration.scaffold_extras(project_root)
         files_created.extend(extras)
+        # Claude's extras are plan artifacts (settings.json merges), recorded with the plan;
+        # everyone else's are recorded as `upgrade` records them.
+        if agent_name != "claude":
+            extras_by_agent[agent_name] = list(extras)
 
     # Step 5c: Register dkify's own MCP server with every agent that has an MCP surface.
     # Merge-aware, so this never clobbers a server the project already declared. Without
@@ -1333,7 +1351,9 @@ def init_command(
     # Recorded from what is ON DISK rather than from a second render: the files were written
     # moments ago by the code above, and hashing the artefact is the only way to be sure the
     # record matches the bytes rather than matching a re-render that might differ.
-    _record_initial_manifest(project_root, config, templates_dir, agents, distributor_on)
+    _record_initial_manifest(
+        project_root, config, templates_dir, agents, distributor_on, extras=extras_by_agent
+    )
 
     # Step 6b: the ignore rules — OUTSIDE the `--no-git` guard, deliberately.
     #

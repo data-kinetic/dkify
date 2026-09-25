@@ -941,6 +941,52 @@ EXTRAS = (
 )
 
 
+def _listed(output: str) -> set[str]:
+    return {
+        line.split(maxsplit=1)[1].strip()
+        for line in output.splitlines()
+        if line.strip().startswith(("+ ", "~ ")) and ".goose/" in line
+    }
+
+
+def test_check_reports_the_goose_extras_the_real_upgrade_writes(tmp_path, templates, monkeypatch):
+    """#297. `--check` skipped `scaffold_extras` outright, because the method writes. So on a
+    fresh goose project it listed none of the three goose files the real upgrade then added,
+    and a CI gate built on it could pass with writes pending. Previewed now, writing nothing."""
+    root = tmp_path / "goose-check"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    assert runner.invoke(
+        app, ["init", "g", "--ai", "goose", "--no-git", "--no-runtime", "--no-interactive"]
+    ).exit_code == 0
+    # A fresh init records its extras, so it starts clean...
+    fresh = runner.invoke(app, ["upgrade", "--check"])
+    assert fresh.exit_code == 0, fresh.output
+    # ...but a project whose manifest predates that (every goose project before #297) has
+    # no record of them, and the real upgrade adds all three.
+    m = mf.load(root)
+    for rel in EXTRAS:
+        m.entries.pop(rel, None)
+    mf.save(root, m, dkify_version="0.0.0-test")
+    before = {p: p.read_bytes() for p in (root / ".goose").rglob("*") if p.is_file()}
+    manifest_before = (root / ".dk" / "manifest.json").read_bytes()
+
+    check = runner.invoke(app, ["upgrade", "--check", "-v"])
+    assert check.exit_code == 1, check.output
+    previewed = _listed(check.output)
+    assert set(EXTRAS) <= previewed, check.output
+    after = {p: p.read_bytes() for p in (root / ".goose").rglob("*") if p.is_file()}
+    assert after == before, "--check wrote into .goose/"
+    assert (root / ".dk" / "manifest.json").read_bytes() == manifest_before
+
+    real = runner.invoke(app, ["upgrade", "-v"])
+    assert real.exit_code == 0, real.output
+    assert _listed(real.output) == previewed, (check.output, real.output)
+
+    settled = runner.invoke(app, ["upgrade", "--check"])
+    assert settled.exit_code == 0, settled.output
+
+
 def test_scaffold_extras_are_manifest_tracked(tmp_path, templates, monkeypatch):
     """The root cause. Untracked, these were written every run and recorded nowhere."""
     root = _goose_project(tmp_path, templates, monkeypatch)

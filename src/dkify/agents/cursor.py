@@ -92,6 +92,9 @@ description: {description}
         path.parent.mkdir(parents=True, exist_ok=True)
         return [str(path.relative_to(project_root))] if merge_json_mcp(path, "mcpServers", shaped) else []
 
+    def extras_inputs(self) -> tuple[str, ...]:
+        return (".cursor/rules/dk.mdc",)
+
     def scaffold_extras(self, project_root: Path) -> list[str]:
         """A rules file pointing at AGENTS.md.
 

@@ -189,6 +189,61 @@ def _ensure_mesh_block(config: dict) -> bool:
     return True
 
 
+def _preview_extras(
+    m: mf.Manifest,
+    project_root: Path,
+    integration,
+    pending: dict[str, bytes],
+) -> list[tuple[str, str]]:
+    """What `scaffold_extras` WOULD write, as `(rel, added|updated|skipped)`, writing nothing.
+
+    #297. `--check` used to skip the extras loop entirely, because `scaffold_extras` writes.
+    So on a goose project `--check` reported one pending file while the real upgrade then
+    added three more, and the CI gate this command is meant to be could exit 0 with writes
+    pending.
+
+    The method is run for real, against a scratch root holding a copy of what it reads
+    (`integration.extras_inputs()`) plus `pending` — the plan's own writes for this agent,
+    which the real run lands before its extras (goose globs its recipes to build the
+    slash-command block). Each output is then classified exactly as `_record_extra` would
+    classify it after the real write, so the two cannot disagree about the count.
+    """
+    import tempfile
+
+    from dkify.scaffold import manifest as mf
+
+    volatile = integration.volatile_extras()
+    with tempfile.TemporaryDirectory(prefix="dkify-extras-") as tmp:
+        scratch = Path(tmp)
+        for rel in integration.extras_inputs():
+            src = project_root / rel
+            dst = scratch / rel
+            if src.is_dir():
+                shutil.copytree(src, dst, symlinks=True)
+            elif src.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+        for rel, payload in pending.items():
+            dst = scratch / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(payload)
+
+        out: list[tuple[str, str]] = []
+        for rel in integration.scaffold_extras(scratch):
+            written = scratch / rel
+            if not written.is_file():
+                continue
+            previous = m.entries.get(rel)
+            if previous is None:
+                outcome = "added"
+            elif rel in volatile or previous.sha256 == mf.sha256_file(written):
+                outcome = "skipped"
+            else:
+                outcome = "updated"
+            out.append((rel, outcome))
+        return out
+
+
 def _record_extra(
     m: mf.Manifest,
     project_root: Path,
@@ -839,7 +894,24 @@ def run_upgrade(
             continue
         # Claude is excluded: its extras are in the plan, where settings.json gets merge
         # handling. `scaffold_extras()` would clobber the user's entries.
-        if agent_name != "claude" and not check_only:
+        if agent_name != "claude" and check_only:
+            # Previewed, not skipped (#297): `--check` is the CI gate, and extras the real
+            # run would write are drift like any other pending write.
+            integration = INTEGRATIONS[agent_name]()
+            pending: dict[str, bytes] = {}
+            for o in report.of(Status.ADD, Status.UPDATE, Status.MERGED):
+                if o.artifact.agent != agent_name:
+                    continue
+                target = project_root / o.artifact.rel
+                if o.artifact.kind == "merge" and o.artifact.merge is not None:
+                    pending[o.artifact.rel] = o.artifact.merge(
+                        target.read_bytes() if target.exists() else None
+                    )
+                else:
+                    pending[o.artifact.rel] = o.artifact.render()
+            for rel, outcome in _preview_extras(manifest_obj, project_root, integration, pending):
+                {"added": added, "updated": extras_updated, "skipped": skipped}[outcome].append(rel)
+        elif agent_name != "claude":
             integration = INTEGRATIONS[agent_name]()
             volatile = integration.volatile_extras()
             for path in integration.scaffold_extras(project_root):
