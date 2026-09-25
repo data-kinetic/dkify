@@ -170,7 +170,9 @@ Changed:
   by `dkify init` gets `'on'`. To turn it on, run
   `dkify config set execution.escalate on`, and edit `escalation_chain` if the default
   aliases (`impl-mid` → `impl-premium`, and `docs-cheap` → `impl-mid` for docs) are not
-  the ladder you want. See [Escalation](implement.md#escalation).
+  the ladder you want. A row's `[model:]` marker (what `/dk-allocate` writes) is the
+  rung a failed task climbs from, not a pin. Only `--model` on the command line pins a
+  run and turns escalation off for it. See [Escalation](implement.md#escalation).
 
 ### `.dk/gates.yaml`
 

@@ -213,13 +213,15 @@ execution:
   read the way dkd reads it (`[kind:]`, `[docs]`, `[intent:verify]`, the phase, the
   declared paths, the leading verb). A kind with no chain never escalates.
 - **Where a retry goes: one rung up, never down.** A retry climbs from the first
-  attempt's *effective* alias, recorded on its run as `model_alias`:
+  attempt's *effective* alias, recorded on its run as `model_alias`. When the attempt
+  recorded none, it climbs from the row's `[model:]` marker. A marker is the chain's
+  starting rung, not a pin, as in `dkify distributor run` (#407):
   - An alias on the chain moves to the next entry.
   - An alias not on the chain moves to the first entry with a strictly higher
     `.dk/models.yaml` tier (`bulk` < `cheap` < `mid` < `premium`).
   - An alias with no known tier doesn't escalate. Neither does a run on the agent's
-    default model, which has no alias at all. Give it `--model` (or routing) if you
-    want escalation.
+    default model with no marker on the row, which has no rung at all. Give the row a
+    `[model:]` marker (or use routing) if you want escalation.
   - Where tiers are known, a target must be strictly higher, so a chain written out of
     order can't step down. A run warns about a chain that descends or repeats an alias.
   - A retry never skips a rung: with `max_escalations: 1`, a `docs-cheap` task goes to
@@ -229,8 +231,10 @@ execution:
     there's no escalation, and the reason is recorded.
   - A retry that still can't be dispatched (a routing refusal, an unknown alias) is
     recorded on the failed attempt and never aborts the batch.
-  - A row pinned with `[model:]` never escalates, with or without `--model`: the pin
-    wins.
+  - `--model` on the command line is an operator override: it pins the run, and no task
+    in it escalates. A `[model:]` marker on a row doesn't pin it. When routing doesn't
+    list the marked row's next rung as a candidate, there's no escalation, and the
+    reason is recorded.
 
   The chain names `.dk/models.yaml` aliases, which each agent CLI resolves. dkd's own
   `escalation_chain` in `.dk/distributor.yaml` names distributor-registry aliases

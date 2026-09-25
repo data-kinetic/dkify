@@ -55,7 +55,9 @@ what it reports, and decide what to do about a conflict.
    `execution.escalate: on`, a lane whose task failed for a model reason has already
    retried it inside its own worktree, one rung up `execution.escalation_chain.<kind>`
    (see `/dk-implement`, Escalation); the row is the last attempt, and the attempts it
-   superseded are in the ledger with `superseded_by`. Lanes escalate independently.
+   superseded are in the ledger with `superseded_by`. Lanes escalate independently. A
+   row's `[model:]` marker is its lane's starting rung, not a pin; only `--model` pins
+   the run.
 
 4. **On a conflict**, the merge is aborted and the paths are named. Nothing is
    auto-resolved. Decide with the user: re-run the losing task sequentially with
