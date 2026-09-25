@@ -334,7 +334,103 @@ def release() -> None:
     _STOPPING.clear()
 
 
-def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
+class IdleTimeout(subprocess.TimeoutExpired):
+    """The agent went `timeout` seconds without output or a file change (#373).
+
+    A `TimeoutExpired`, so every caller that handles the wall clock handles this too;
+    `reason` is what tells the two apart.
+    """
+
+    reason = "idle"
+
+
+#: Seconds between idle checks. Each check is two lengths and one bounded mtime walk.
+IDLE_POLL_S = 15.0
+
+#: Directories an idle check never descends into: VCS internals, dependency trees and
+#: caches. Large, and not where an agent's own work lands.
+_SKIP_DIRS = frozenset({
+    ".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache",
+    ".ruff_cache", ".tox", ".nox", ".next", ".cache", ".gradle", "target",
+})
+
+#: Most entries one idle check stats per root. At ~15s intervals this bounds the cost on
+#: a very large tree; entries past the cap go unseen, which can only delay an idle stop.
+MTIME_WALK_LIMIT = 20_000
+
+
+def newest_mtime(root, limit: int = MTIME_WALK_LIMIT) -> int:
+    """The newest mtime (ns) of any file or directory under `root`, breadth first, capped.
+
+    Directory mtimes are included, so creating, deleting or renaming a file counts as
+    activity as well as writing one. Missing or unreadable paths contribute nothing.
+    """
+    from collections import deque
+    newest, seen = 0, 0
+    queue = deque([os.fspath(root)])
+    while queue and seen < limit:
+        current = queue.popleft()
+        try:
+            newest = max(newest, os.stat(current).st_mtime_ns)
+            entries = os.scandir(current)
+        except OSError:
+            continue
+        with entries:
+            for entry in entries:
+                seen += 1
+                if seen > limit:
+                    break
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if entry.name not in _SKIP_DIRS:
+                            queue.append(entry.path)
+                    else:
+                        newest = max(newest, entry.stat(follow_symlinks=False).st_mtime_ns)
+                except OSError:
+                    continue
+    return newest
+
+
+def tree_activity(paths):
+    """A probe for `run(activity=...)`: the newest mtime under each of `paths`."""
+    paths = tuple(dict.fromkeys(os.fspath(p) for p in paths if p))
+    return lambda: tuple(newest_mtime(p) for p in paths)
+
+
+def _wait(proc, argv, input, timeout, idle_timeout, activity, poll):
+    """`proc.communicate(input, timeout)`, and also stop waiting once the agent is idle.
+
+    Idle means: no growth in stdout or stderr and no change in `activity()` for
+    `idle_timeout` seconds. `communicate` may be called again after it times out, and its
+    `TimeoutExpired` carries everything read so far, so the output lengths come from that.
+    """
+    if not idle_timeout:
+        return proc.communicate(input, timeout=timeout)
+    start = time.monotonic()
+    deadline = start + timeout if timeout else None
+    last = (0, 0, activity() if activity else None)
+    changed = start
+    while True:
+        now = time.monotonic()
+        wait = min(poll, changed + idle_timeout - now)
+        if deadline is not None:
+            wait = min(wait, deadline - now)
+        try:
+            return proc.communicate(input, timeout=max(wait, 0.01))
+        except subprocess.TimeoutExpired as exc:
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                raise subprocess.TimeoutExpired(argv, timeout) from None
+            current = (len(exc.output or b""), len(exc.stderr or b""),
+                       activity() if activity else None)
+            if current != last:
+                last, changed = current, now
+            elif now - changed >= idle_timeout:
+                raise IdleTimeout(argv, idle_timeout) from None
+
+
+def run(argv, *, cwd=None, input=None, timeout=None, env=None, idle_timeout=None,
+        activity=None, poll=None) -> AgentExit:
     """`subprocess.run(capture_output=True, text=True)` for an agent, owned on every path.
 
     Returns an `AgentExit`. Raises `subprocess.TimeoutExpired` carrying the output
@@ -342,6 +438,11 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
     that interrupts the wait, always after the agent's group is gone. Registered for
     `terminate_all` while it runs; refused (cancelled, nothing started) while a stop is
     in progress.
+
+    `timeout` is the wall clock. `idle_timeout` (#373) stops an agent that has produced
+    no output and caused no change in `activity()` (a cheap fingerprint, e.g.
+    `tree_activity`) for that many seconds, raising `IdleTimeout`, checked every `poll`
+    seconds. A falsy value disables either.
     """
     if _STOPPING.is_set():
         return AgentExit("", "not started: the pipeline is being interrupted", -signal.SIGTERM, True)
@@ -372,14 +473,15 @@ def run(argv, *, cwd=None, input=None, timeout=None, env=None) -> AgentExit:
             agent.cancelled = True
             terminate(proc)
         try:
-            stdout, stderr = proc.communicate(input, timeout=timeout)
-        except subprocess.TimeoutExpired:
+            stdout, stderr = _wait(proc, argv, input, timeout or None, idle_timeout, activity,
+                                   IDLE_POLL_S if poll is None else poll)
+        except subprocess.TimeoutExpired as exc:
             terminate(proc)
             try:
                 stdout, stderr = proc.communicate(timeout=GRACE_S)
             except (subprocess.TimeoutExpired, ValueError, OSError):
                 stdout, stderr = "", ""
-            raise subprocess.TimeoutExpired(argv, timeout, output=stdout, stderr=stderr) from None
+            raise type(exc)(argv, exc.timeout, output=stdout, stderr=stderr) from None
         # The agent exited; anything it left running in its group (an MCP server, a
         # background tool) goes with it, after its own grace period.
         if _signal_group(proc.pid, 0):

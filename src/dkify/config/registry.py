@@ -347,9 +347,21 @@ MODELS_SCHEMA = Mapping({
 EXECUTION_MODES = ("headless", "interactive")
 DEFAULT_EXECUTION_MODE = "headless"
 
+#: `execution.timeout_s` / `execution.idle_timeout_s` (#373) — how long one headless agent
+#: may run, and how long it may sit with no output and no file change, before its process
+#: group is stopped and the run recorded as `timeout`. `0` disables either. Read by
+#: `dkify.config.agent_timeouts`.
+DEFAULT_AGENT_TIMEOUT_S = 1800
+DEFAULT_AGENT_IDLE_TIMEOUT_S = 600
+
 _EXECUTION = Mapping({
     "mode": Field(Enum(EXECUTION_MODES), default=DEFAULT_EXECUTION_MODE,
                   doc="headless spawns the agent CLI; interactive runs in the caller's session"),
+    "timeout_s": Field(Int(minimum=0), default=DEFAULT_AGENT_TIMEOUT_S,
+                       doc="wall-clock seconds one headless agent may run; 0 disables"),
+    "idle_timeout_s": Field(Int(minimum=0), default=DEFAULT_AGENT_IDLE_TIMEOUT_S,
+                            doc="seconds with no agent output and no file change before it is "
+                                "stopped; 0 disables"),
 })
 
 #: `jev:` — the TypeSafe Jev semantic gate (`.dk/scripts/typesafe/dk_jev.py`, the LAST gate

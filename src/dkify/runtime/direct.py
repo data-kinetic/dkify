@@ -61,7 +61,9 @@ def main():
     data = json.load(sys.stdin)
     root = Path.cwd()
     config = DistributorConfig.load(root / distributor_config(root)["config_path"])
-    timeout = data.get("timeout_s", config.policy.per_task_timeout_s)
+    # 0 (or none) is `execution.timeout_s: 0`, the wall clock disabled (#373): the loop
+    # keeps dkd's own per-task cap rather than stopping at once.
+    timeout = data.get("timeout_s") or config.policy.per_task_timeout_s
     if type(timeout) is not int or timeout < 1:
         raise ValueError("Direct timeout must be a positive integer")
     config = replace(config, policy=replace(config.policy, per_task_timeout_s=min(timeout, config.policy.per_task_timeout_s)))

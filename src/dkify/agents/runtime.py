@@ -117,7 +117,9 @@ class InvocationSpec:
     #: resolves it, because the same alias is a different string for every agent.
     model: str | None = None
     budget_usd: float | None = None
+    #: Wall clock and idle limit, in seconds (#373). `0` disables either.
     timeout_s: int = 1800
+    idle_timeout_s: int = 600
     worktree: WorktreeSpec | None = None
     resume_token: str | None = None
     #: A JSON Schema for the `payload` field of the result. Passed natively where the

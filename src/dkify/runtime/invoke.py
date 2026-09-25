@@ -91,7 +91,8 @@ def build(
     arguments: str = "",
     model: str | None = None,
     budget_usd: float | None = None,
-    timeout_s: int = 1800,
+    timeout_s: int | None = None,
+    idle_timeout_s: int | None = None,
     worktree=None,
     resume_token: str | None = None,
     result_schema: dict | None = None,
@@ -104,8 +105,16 @@ def build(
 
     Separated so `--dry-run` can print the exact command line, and so a test can assert
     on the argv without a binary present. Nothing here spends anything.
+
+    `timeout_s` (wall) and `idle_timeout_s` default to the project's `execution:` block
+    (#373); `0` disables either.
     """
     integration_for(agent)
+    if timeout_s is None or idle_timeout_s is None:
+        from dkify.config import agent_timeouts
+        wall, idle = agent_timeouts(Path(project_root))
+        timeout_s = wall if timeout_s is None else timeout_s
+        idle_timeout_s = idle if idle_timeout_s is None else idle_timeout_s
 
     body_override = body is not None
     if body is None:
@@ -171,6 +180,7 @@ def build(
         model=model,
         budget_usd=budget_usd,
         timeout_s=timeout_s,
+        idle_timeout_s=idle_timeout_s,
         worktree=worktree,
         resume_token=resume_token,
         result_schema=result_schema,
@@ -324,20 +334,32 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     """Run the agent to completion and close the record. The caller owns early exits."""
     from dkify.runtime import agent_process
     cancelled = False
+    timeout_error = None
     try:
         stdout, stderr, rc, cancelled = agent_process.run(
             argv.argv,
             cwd=str(argv.cwd) if argv.cwd else None,
             input=argv.stdin,
-            timeout=spec.timeout_s,
+            timeout=spec.timeout_s or None,
             env=child_environment(argv.env),
+            idle_timeout=spec.idle_timeout_s or None,
+            activity=agent_process.tree_activity(_activity_paths(spec, argv, integration)),
         )
     except subprocess.TimeoutExpired as exc:
         stdout = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         stderr = exc.stderr.decode() if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         rc = 124
         run.outcome = "timeout"
-        tx.event("timeout", timeout_s=spec.timeout_s)
+        # #373: `timeout` is the one wire outcome for both; the reason tells them apart in
+        # the record (`result.timeout`), the transcript event, and the error the run
+        # message and the implement table print.
+        reason = getattr(exc, "reason", "wall")
+        limit = spec.idle_timeout_s if reason == "idle" else spec.timeout_s
+        run.result["timeout"] = {"reason": reason, "limit_s": limit}
+        timeout_error = (f"timeout (idle): no output or file change for {limit}s"
+                         if reason == "idle" else f"timeout (wall): ran longer than {limit}s")
+        run.error = timeout_error
+        tx.event("timeout", reason=reason, timeout_s=limit)
     except FileNotFoundError:
         run.outcome = "model_error"
         run.error = f"{integration.cli_binary} is not on PATH"
@@ -371,8 +393,7 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
         # let the early-exit handler relabel the timeout as `model_error` (#363, Bugbot).
         return _closed_unparsed(run, tx, ledger, stdout, stderr, rc, command=command,
                                 argv=argv, finalize_export=finalize_export, outcome="timeout",
-                                error=f"agent timed out after {spec.timeout_s}s; its output "
-                                      "could not be read")
+                                error=f"{timeout_error}; its output could not be read")
 
     run.ended_at = utc_now()
     run.turns = envelope.turns
@@ -414,6 +435,20 @@ def _await_agent(spec, argv, run, tx, ledger, integration, *, command, writes, f
     ledger.save(run, export=finalize_export)
 
     return Completed(run=run, result=result, argv=argv.argv, stdout=stdout, stderr=stderr, exit_code=rc)
+
+
+def _activity_paths(spec, argv, integration) -> list:
+    """Where an agent's progress shows up besides its output: the tree it works in, and
+    any transcript its CLI keeps elsewhere (claude's session log, which grows every turn
+    while `--output-format json` keeps stdout empty until the end)."""
+    paths = [argv.cwd or spec.cwd]
+    extra = getattr(integration, "activity_paths", None)
+    if extra is not None:
+        try:
+            paths.extend(extra(spec, argv))
+        except Exception:
+            pass  # best effort: a probe that cannot be located only makes idle stricter
+    return [p for p in paths if p]
 
 
 def _cancelled(run, tx, ledger, stdout, stderr, rc, *, command, argv, finalize_export) -> Completed:

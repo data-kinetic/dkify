@@ -465,6 +465,24 @@ class ClaudeIntegration(AgentIntegration):
             argv.append("--dangerously-skip-permissions")
         return ArgvSpec(argv=argv, cwd=spec.cwd)
 
+    def activity_paths(self, spec: InvocationSpec, argv: ArgvSpec) -> list[Path]:
+        """Claude's session log for this cwd, for the idle timeout (#373).
+
+        `--output-format json` prints nothing until the run ends, so a working agent's
+        only steady sign of life besides the files it writes is this transcript, which
+        grows every turn. The directory is the cwd with each non-alphanumeric character
+        replaced by `-`, under `$CLAUDE_CONFIG_DIR` (default `~/.claude`).
+        """
+        import os
+        import re
+
+        cwd = argv.cwd or spec.cwd
+        if cwd is None:
+            return []
+        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        names = {re.sub(r"[^A-Za-z0-9]", "-", str(p)) for p in (Path(cwd), Path(cwd).resolve())}
+        return [base / name for name in sorted(names)]
+
     def parse_envelope(self, stdout: str, stderr: str, returncode: int) -> Envelope:
         import json as _json
 
