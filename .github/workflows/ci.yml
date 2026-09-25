@@ -52,7 +52,7 @@ concurrency:
 
 jobs:
   test:
-    name: tests · py${{ matrix.python }} · ${{ matrix.shard }}/3
+    name: tests · py${{ matrix.python }} · ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false          # the floor failing must not hide a break on current
@@ -60,31 +60,57 @@ jobs:
         # The floor, one in the middle, and the newest we build against. The floor is the
         # point: it is what `requires-python` promises and what nobody develops on.
         python: ["3.11", "3.13", "3.14"]
-        # The engine suite in three disjoint slices per version (`--shard`, tests/conftest.py):
-        # one job took 10-13 minutes; each slice takes about a third.
-        shard: [1, 2, 3]
+        # The engine suite in six disjoint slices per version (`--shard`, tests/conftest.py),
+        # packed by the measured per-test times in tests/.test-durations.json so the slices
+        # finish together: the slowest slice is the wall clock of the whole PR check. Each
+        # job also pays ~25s that does not split (setup, and every xdist worker importing
+        # and collecting the whole suite before deselecting), which is what caps how far
+        # more slices pay. Six puts a slice at about the scaffold job's length, the next floor.
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
+      # Shallow (the checkout default): no test reads this repo's history or tags — the
+      # ones that exercise git build their own repositories under tmp_path.
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # uv provides the interpreter too (python-build-standalone, cached on the runner),
+      # so there is no separate setup-python: `activate-environment` creates .venv on the
+      # requested version and puts it first on PATH for every later step. install.sh
+      # requires uv, and tests/test_release_installer.py runs the real script, so the
+      # runner needs uv on PATH regardless.
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
-          cache: pip
-      # install.sh requires uv: it resolves the Python 3.11+ the installer needs rather
-      # than depending on whatever the host ships. tests/test_release_installer.py runs
-      # the real script, so the runner needs uv on PATH.
-      - uses: astral-sh/setup-uv@v6
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+            templates/scaffold-distributor/pyproject.toml
       - name: Install (editable — how the suite is developed)
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-          pip install -e "templates/scaffold-distributor[dev]"
+        run: uv pip install -e ".[dev]" -e "templates/scaffold-distributor[dev]"
       - name: Test
-        # -n auto: ubuntu-latest gives 4 vCPUs; pytest-xdist splits the ~3.5k tests across
-        # them. -p no:cacheprovider avoids workers racing on the shared .pytest_cache dir.
-        run: pytest tests/ -q -n auto -p no:cacheprovider --shard=${{ matrix.shard }}/3
+        # -n auto: two workers — a private repo's ubuntu-latest has 2 vCPUs, and the suite is
+        # CPU-bound enough that oversubscribing (-n 4 was measured) buys nothing.
+        # --dist worksteal: idle workers take queued tests from busy ones, so one long test
+        # near the end of a worker's queue does not become the slice's tail.
+        # -p no:cacheprovider avoids workers racing on the shared .pytest_cache dir.
+        # --store-durations: this slice's measured times, uploaded from main (below).
+        run: >-
+          pytest tests/ -q -n auto --dist worksteal -p no:cacheprovider
+          --shard=${{ matrix.shard }}/6
+          --store-durations="$RUNNER_TEMP/durations-py${{ matrix.python }}-${{ matrix.shard }}.json"
+      # Fresh weights for the next `scripts/merge_test_durations.py` refresh. Main only:
+      # that is the suite as merged, and a PR's timings are for a tree that may never land.
+      - name: Upload measured test durations
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-durations-py${{ matrix.python }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/durations-py${{ matrix.python }}-${{ matrix.shard }}.json
+          retention-days: 30
+          if-no-files-found: warn
       - name: Vendored distributor regression suite
-        # ~1 minute single-process already; not worth the collection/worker-startup
-        # overhead of xdist for a suite this small. Once per version, not per shard.
+        # ~10s single-process; not worth the collection/worker-startup overhead of xdist
+        # for a suite this small. Once per version, not per shard.
         if: matrix.shard == 1
         run: pytest templates/scaffold-distributor/tests -q
       # The tag gate, on THIS tree. The runtime job below proves the gate can fail on a
@@ -474,11 +500,14 @@ jobs:
           # this workflow and the one it ships, plus the distributor's redaction test, whose
           # whole job is to prove a secret-shaped string gets stripped. Excluded by exact path
           # rather than by directory — a real key committed anywhere else in those trees, this
-          # test file included on any other line, still fails.
+          # test file included on any other line, still fails. Also the generated test
+          # weights: its keys are pytest node ids, and the redaction tests' parametrize ids
+          # are fake key shapes those tests assemble at runtime so their source never holds one.
           if git grep -nE '(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)' \
                -- . ':(exclude).github/workflows/ci.yml' \
                     ':(exclude)templates/scaffold/github-ci.yml' \
-                    ':(exclude)templates/scaffold-distributor/tests/test_safety.py'; then
+                    ':(exclude)templates/scaffold-distributor/tests/test_safety.py' \
+                    ':(exclude)tests/.test-durations.json'; then
             echo "::error::a credential-shaped string is committed"
             exit 1
           fi

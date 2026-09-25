@@ -341,6 +341,14 @@ def api():
     server.shutdown()
 
 
+def _go_offline(server):
+    """Stop the API AND close its socket. `shutdown()` alone leaves the port listening, so
+    the client's connect succeeds and it sits out the full read timeout (10s a test) before
+    failing — the same failure path, reached by refusal instead of by waiting."""
+    server.shutdown()
+    server.server_close()
+
+
 def _backend(server, tmp_path, **kwargs):
     host, port = server.server_address
     return HttpBackend(
@@ -417,7 +425,7 @@ def test_a_read_falls_back_to_cache_and_says_it_is_stale(api, tmp_path):
     backend = _backend(server, tmp_path)
     assert backend.digest().projects == 3
 
-    server.shutdown()
+    _go_offline(server)
     offline = backend.digest()
     assert offline.projects == 3
     # Said out loud. A brief that silently serves a week-old cache is worse than one
@@ -428,7 +436,7 @@ def test_a_read_falls_back_to_cache_and_says_it_is_stale(api, tmp_path):
 def test_a_read_with_no_cache_raises_rather_than_inventing_an_answer(api, tmp_path):
     server, _handler = api
     backend = _backend(server, tmp_path)
-    server.shutdown()
+    _go_offline(server)
     with pytest.raises(MeshUnavailable):
         backend.list_projects()
 
@@ -438,7 +446,7 @@ def test_an_offline_write_is_queued_and_the_command_still_succeeds(api, tmp_path
     publishing."""
     server, handler = api
     backend = _backend(server, tmp_path)
-    server.shutdown()
+    _go_offline(server)
     backend.put_status(MeshStatus(project="p", notes="offline note"))
     assert backend.pending() == 1
 
@@ -462,7 +470,7 @@ def test_the_queue_replays_with_the_key_it_first_minted(api, tmp_path):
 def test_offline_fail_mode_raises_instead_of_queueing(api, tmp_path):
     server, _handler = api
     backend = _backend(server, tmp_path, offline="fail")
-    server.shutdown()
+    _go_offline(server)
     with pytest.raises(MeshUnavailable):
         backend.put_status(MeshStatus(project="p"))
 

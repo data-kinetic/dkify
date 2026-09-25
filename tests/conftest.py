@@ -105,21 +105,70 @@ requires_delegated_execution = pytest.mark.skipif(
 # --- CI sharding: `pytest --shard=i/n` runs the i-th of n disjoint slices ----------------
 #
 # CI splits the engine suite across a matrix of shards per Python version (one job took
-# 10-13 minutes). Round-robin over the SORTED node ids: deterministic across processes,
-# xdist workers and Python versions, balanced by count, and the slices partition the suite
-# exactly (tests/test_ci_shard.py). No plugin dependency.
+# 10-13 minutes). Slices are balanced by MEASURED TIME, not by count: `tests/.test-durations.json`
+# maps node id -> seconds, and `shard_select` packs the suite greedily, longest test first onto
+# the least-loaded shard (LPT). Count-balanced round-robin left the slowest slice ~30% over the
+# fastest, and the slowest slice is the wall clock. A test the file does not know (new, renamed)
+# weighs the mean. Deterministic across processes, xdist workers and Python versions, and the
+# slices partition the suite exactly (tests/test_ci_shard.py). No plugin dependency.
+#
+# Refreshing the weights: `pytest tests -n auto --store-durations` rewrites the file from the
+# run it just did (merged over the entries it did not run). CI uploads fresh per-shard files
+# from every push to main as the `test-durations` artifact; `scripts/merge_test_durations.py`
+# folds a downloaded set into the committed file. Stale weights only cost balance, never
+# correctness: every test still lands in exactly one shard.
+
+DURATIONS_FILE = Path(__file__).with_name(".test-durations.json")
+
+#: Shard 1 also runs the vendored distributor suite and the tag check after pytest (ci.yml),
+#: ~10s of wall clock. In the packing's units (per-test seconds, run two at a time by the
+#: job's two xdist workers) that is ~20s, so shard 1 starts the packing that far behind.
+SHARD_ONE_HEAD_START_S = 20.0
 
 
-def shard_select(nodeids: list[str], index: int, total: int) -> set[str]:
-    """The node ids in shard `index` (1-based) of `total`."""
+def load_durations(path: Path = DURATIONS_FILE) -> dict[str, float]:
+    import json
+
+    try:
+        return {str(k): float(v) for k, v in json.loads(path.read_text()).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def shard_select(nodeids: list[str], index: int, total: int,
+                 durations: dict[str, float] | None = None,
+                 head_start: float = 0.0) -> set[str]:
+    """The node ids in shard `index` (1-based) of `total`, packed by duration (LPT).
+
+    `head_start` is load shard 1 carries before packing begins: work its CI job does
+    outside pytest, which the packing should route around rather than pile onto.
+    """
     if total < 1 or not 1 <= index <= total:
         raise ValueError(f"shard {index}/{total} is out of range")
-    return {nodeid for rank, nodeid in enumerate(sorted(nodeids)) if rank % total == index - 1}
+    ids = sorted(set(nodeids))
+    known = [durations[n] for n in ids if durations and n in durations]
+    mean = sum(known) / len(known) if known else 1.0
+    weight = {n: durations.get(n, mean) if durations else mean for n in ids}
+    # Longest first, ties by node id: a total order, so every process computes the same split.
+    order = sorted(ids, key=lambda n: (-weight[n], n))
+    loads = [head_start] + [0.0] * (total - 1)
+    mine: set[str] = set()
+    for nodeid in order:
+        # Least-loaded shard, lowest index on a tie. With equal weights this is round-robin.
+        target = min(range(total), key=lambda i: (loads[i], i))
+        loads[target] += weight[nodeid]
+        if target == index - 1:
+            mine.add(nodeid)
+    return mine
 
 
 def pytest_addoption(parser):
     parser.addoption("--shard", default=None, metavar="I/N",
                      help="run only the I-th of N disjoint, deterministic slices of the suite")
+    parser.addoption("--store-durations", nargs="?", const=str(DURATIONS_FILE), default=None,
+                     metavar="PATH",
+                     help="write per-test durations (setup+call+teardown, seconds) to PATH "
+                          f"(default {DURATIONS_FILE.name}), merged over its existing entries")
 
 
 def pytest_collection_modifyitems(config, items):
@@ -127,7 +176,29 @@ def pytest_collection_modifyitems(config, items):
     if not spec:
         return
     index, _, total = spec.partition("/")
-    keep = shard_select([item.nodeid for item in items], int(index), int(total))
+    keep = shard_select([item.nodeid for item in items], int(index), int(total),
+                        load_durations(), head_start=SHARD_ONE_HEAD_START_S)
     deselected = [item for item in items if item.nodeid not in keep]
     items[:] = [item for item in items if item.nodeid in keep]
     config.hook.pytest_deselected(items=deselected)
+
+
+_measured: dict[str, float] = {}
+
+
+def pytest_runtest_logreport(report):
+    # Under xdist this also fires on the controller for every worker's reports, which is
+    # the one process that writes the file.
+    _measured[report.nodeid] = _measured.get(report.nodeid, 0.0) + report.duration
+
+
+def pytest_sessionfinish(session):
+    import json
+
+    dest = session.config.getoption("--store-durations")
+    if not dest or hasattr(session.config, "workerinput") or not _measured:
+        return
+    path = Path(dest)
+    merged = load_durations(path) if path.exists() else {}
+    merged.update({k: round(v, 3) for k, v in _measured.items()})
+    path.write_text(json.dumps(dict(sorted(merged.items())), indent=0) + "\n")
