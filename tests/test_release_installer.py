@@ -198,6 +198,8 @@ def test_dev_channel_names_a_dkify_that_shadows_the_new_install(tmp_path):
 
 
 def test_dev_channel_is_quiet_when_path_resolves_to_the_new_install(tmp_path):
+    """Issue #410: identical path strings must never reach the resolved-path fallback
+    at all — this is the exact false warning DK-OS-v3 reported."""
     bin_dir, _ = _stub_uv(tmp_path)
     _fake_dkify(bin_dir)
 
@@ -206,6 +208,38 @@ def test_dev_channel_is_quiet_when_path_resolves_to_the_new_install(tmp_path):
     assert result.returncode == 0, result.stderr
     assert 'Run: dkify --version' in result.stdout
     assert 'PATH' not in result.stderr
+
+
+def test_dev_channel_is_quiet_when_path_is_a_symlink_to_the_new_install(tmp_path):
+    """Issue #410: a symlink ahead of `bin` on PATH that resolves to the same binary is
+    not a shadowing install either, once the strings differ but the target does not."""
+    bin_dir, _ = _stub_uv(tmp_path)
+    real = _fake_dkify(bin_dir)
+    link_dir = tmp_path / 'linked'
+    link_dir.mkdir()
+    (link_dir / 'dkify').symlink_to(real)
+
+    result = _install_with_path(tmp_path, bin_dir, link_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert 'Run: dkify --version' in result.stdout
+    assert 'PATH' not in result.stderr
+
+
+def test_dev_channel_still_warns_when_a_different_binary_shadows_it_by_symlink(tmp_path):
+    """A symlink does not launder a genuinely different, earlier binary into a match."""
+    bin_dir, _ = _stub_uv(tmp_path)
+    _fake_dkify(bin_dir)
+    stale = _fake_dkify(tmp_path / 'stale')
+    link_dir = tmp_path / 'linked'
+    link_dir.mkdir()
+    (link_dir / 'dkify').symlink_to(stale)
+
+    result = _install_with_path(tmp_path, bin_dir, link_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert f"'dkify' on PATH is {link_dir / 'dkify'}" in result.stderr
+    assert 'Run: dkify --version' not in result.stdout
 
 
 def test_dev_channel_without_uv_says_how_to_get_it(tmp_path):

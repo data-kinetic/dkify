@@ -112,22 +112,57 @@ fetch_ref() {
   fi
 }
 
+resolved_path() {
+  # A best-effort canonical path for $1, or empty when nothing on the host can produce
+  # one. `-ef` alone is not enough here (see `report_path`): this is what a genuine
+  # difference is confirmed against once the two strings are not already identical.
+  # `realpath`, then `readlink -f` (GNU and modern BSD, macOS included), then a Python
+  # fallback so a minimal host with neither still resolves correctly.
+  local target="$1" out
+  if command -v realpath >/dev/null 2>&1; then
+    out="$(realpath -- "$target" 2>/dev/null)" && [ -n "$out" ] && { printf '%s\n' "$out"; return; }
+  fi
+  if command -v readlink >/dev/null 2>&1; then
+    out="$(readlink -f -- "$target" 2>/dev/null)" && [ -n "$out" ] && { printf '%s\n' "$out"; return; }
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    out="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' \
+      "$target" 2>/dev/null)" && [ -n "$out" ] && { printf '%s\n' "$out"; return; }
+  fi
+}
+
 report_path() {
   # uv installs into one bin directory, but what runs is whatever `dkify` is first on
   # PATH. A stale pip or venv install ahead of it keeps answering, so the new build
   # looks installed while every session still runs the old one. Say so here rather
   # than leaving `dkify --version` to reveal it later.
-  local bin="$1" found
+  #
+  # `[ "$found" -ef "$target" ]` used to decide this alone, and gave a false warning for
+  # the identical path: `-ef` is unsupported by some shells' `test`, and either side can
+  # fail to resolve at the moment this runs (a dangling or not-yet-created uv shim).
+  # Equal strings are the same binary without needing `-ef` at all; anything else is
+  # compared by resolved path, and only reported apart when that comparison actually
+  # differs.
+  local bin="$1" found target
   found="$(command -v dkify 2>/dev/null || true)"
+  target="$bin/dkify"
   if [ -z "$found" ]; then
     echo "dkify install: $bin is not on PATH, so 'dkify' will not be found." >&2
     echo "  Run 'uv tool update-shell' and open a new shell, or call $bin/dkify directly." >&2
-  elif ! [ "$found" -ef "$bin/dkify" ]; then
-    echo "dkify install: 'dkify' on PATH is $found, not the one just installed at $bin/dkify." >&2
-    echo "  Remove $found, or put $bin earlier on PATH." >&2
-  else
-    echo "Run: dkify --version   (uv's tool bin: $bin)"
+    return
   fi
+  if [ "$found" != "$target" ]; then
+    local resolved_found resolved_target
+    resolved_found="$(resolved_path "$found")"
+    resolved_target="$(resolved_path "$target")"
+    if [ -z "$resolved_found" ] || [ -z "$resolved_target" ] \
+        || [ "$resolved_found" != "$resolved_target" ]; then
+      echo "dkify install: 'dkify' on PATH is $found, not the one just installed at $target." >&2
+      echo "  Remove $found, or put $bin earlier on PATH." >&2
+      return
+    fi
+  fi
+  echo "Run: dkify --version   (uv's tool bin: $bin)"
 }
 
 install_certified() {
