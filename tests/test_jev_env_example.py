@@ -57,7 +57,7 @@ def test_upgrade_backfills_the_key_once_and_check_only_reports_it(tmp_path, monk
     example.write_text("# an older project's template\nOTHER=\n")
 
     check = runner.invoke(app, ["upgrade", "--check"])
-    assert f"would add {JEV_ENV_VAR}=" in check.output
+    assert check.exit_code == 1 and f"would add {JEV_ENV_VAR}=" in check.output
     assert _key_lines(tmp_path) == []
 
     first = runner.invoke(app, ["upgrade"])
@@ -88,4 +88,18 @@ def test_upgrade_adds_nothing_once_jev_is_switched_off(tmp_path, monkeypatch):
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert config["jev"]["mode"] == "off"
     runner.invoke(app, ["upgrade"])
+    assert _key_lines(tmp_path) == []
+
+
+def test_check_counts_a_missing_key_as_drift_and_exits_non_zero(tmp_path, monkeypatch):
+    # Bugbot on #399: the only pending change was the key, and --check said "Up to date".
+    monkeypatch.chdir(tmp_path)
+    _init(tmp_path)
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    clean = runner.invoke(app, ["upgrade", "--check"])
+    assert clean.exit_code == 0, clean.output
+    (tmp_path / ".env.example").write_text("# template\n")
+    pending = runner.invoke(app, ["upgrade", "--check"])
+    assert pending.exit_code == 1, pending.output
+    assert "Drift found" in pending.output
     assert _key_lines(tmp_path) == []
