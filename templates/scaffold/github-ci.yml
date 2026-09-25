@@ -89,9 +89,12 @@ jobs:
         run: |
           # Narrow on purpose: a broad grep over a repo full of identifiers matches constantly,
           # and a check that cries wolf gets skipped. These are the shapes that are always a
-          # credential.
+          # credential. dkify's vendored trees' own tests carry fake tokens on purpose
+          # (they test the secret filters), so those directories are excluded — nothing else.
           if git grep -nE '(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)' \
-               -- . ':(exclude).github/workflows/ci.yml'; then
+               -- . ':(exclude).github/workflows/ci.yml' \
+               ':(exclude).dk/distributor/tests' ':(exclude).dk/plane/tests' \
+               ':(exclude).dk/runtime-base/tests'; then
             echo "::error::a credential-shaped string is committed"
             exit 1
           fi
