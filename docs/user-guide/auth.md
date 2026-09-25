@@ -199,14 +199,8 @@ The check is deliberately narrow — a broad pattern over a repo carrying financ
 matches account numbers constantly, and a check that cries wolf is one people learn to
 skip.
 
-## Legacy TypeScript dk-cli
-
-`dkify auth migrate --from typescript-dk-cli --org ORG --dry-run` previews import of
-`~/.dk/config.yaml`; omit `--dry-run` to retain its credentials, refresh material,
-Doppler token and settings in a separate profile. This is distinct from the Python
-scaffold migration `dkify migrate --from tumeke-tools`. The original file remains
-unchanged. See [the migration contract](../../contracts/cli-migration.md) for collision,
-profile and legacy platform-token behavior and the supported `dk` compatibility shim.
+See [the credential storage contract](../../contracts/credential-storage.md) for
+storage, fallback and profile-binding behavior.
 
 ### Short-lived GitHub grants from Carbon
 

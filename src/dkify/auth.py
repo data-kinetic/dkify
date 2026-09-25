@@ -325,9 +325,6 @@ def forget(profile: str = "default") -> bool:
     if not had_profile and not had_oauth and not removed_broker:
         return False
     profiles.pop(profile, None)
-    legacy = ((data.get("legacy") or {}).get("typescript-dk-cli") or {}).get(profile)
-    if isinstance(legacy, dict):
-        legacy.pop("auth", None)
     # The refresh token outlives the access token, so leaving it behind would mean a
     # logout that did not log anything out.
     oauth_ns.pop(profile, None)
