@@ -9,7 +9,7 @@ below is a call into the shared policy (`dkd/retry_policy.py`, loaded by
 `dkify.pipeline.retry_policy.policy()`), never a copy of it.
 
 ONE ATTEMPT = ONE `implement_task` CALL, in the SAME checkout. The FIRST attempt runs
-exactly as it would with escalation off: the same `--model`, pin, routing choice or agent
+exactly as it would with escalation off: the same `--model`, routing choice or agent
 default. The chain is consulted only afterwards, to pick a RETRY target. A failed attempt
 is saved to `refs/dkify/attempts/<run>/<task>` and rolled back (#259); a reviewer-rejected
 attempt is saved and rolled back too — files it created included — when, and only when,
@@ -25,7 +25,8 @@ WHAT DOES NOT ESCALATE
   * `execution.escalate: off` (the default for a config without the key) — `implement_task`
     is called exactly as before, nothing else runs.
   * a kind with no `execution.escalation_chain.<kind>` — the same single call.
-  * a `[model:]`-pinned row, with or without `--model`: the pin wins.
+  * an operator override: `--model` on the command line pins the run, and no task in it
+    escalates (#407). A row's `[model:]` marker is NOT a pin — see below.
   * an outcome the policy does not call retryable (sandbox_violation, conflict,
     budget_halt, reviewer_unavailable, gate_unavailable, rejected, deferred, …).
   * a stop (#349): an `interrupted` attempt, or `agent_process.stopping()`, ends the task.
@@ -44,9 +45,11 @@ the agent CLIs resolve. dkd's own `escalation_chain` (`.dk/distributor.yaml`) na
 distributor-registry aliases, which `claude --model` cannot take.
 
 WHERE A RETRY GOES — ONE RUNG, NEVER DOWN. From the first attempt's EFFECTIVE alias, as
-recorded on its run (`model_alias`: the `--model` it was given, or the alias routing
-selected). No alias (the agent's own default model) has no known rung: no escalation. On
-the chain: the next entry after it. Off the chain: the first entry strictly more capable by
+recorded on its run (`model_alias`: the alias routing selected). A row's `[model:]` marker
+is the chain's STARTING RUNG, as in dkd, where `run_with_escalation` escalates by
+replacing the marker (#407): it is the rung when the attempt recorded no alias, and it
+never blocks escalation. No alias and no marker (the agent's own default model) has no
+known rung: no escalation. On the chain: the next entry after it. Off the chain: the first entry strictly more capable by
 `.dk/models.yaml` tier (bulk < cheap < mid < premium); with no known tier, no escalation.
 Where both tiers are known a target must be strictly higher, so a chain written out of
 order never steps down (and `escalation_warnings` says so). The target must resolve for
@@ -124,7 +127,7 @@ _GATE_TAIL_CHARS = 2_000
 
 
 def task_kind(project_root: Path, feature: str, task_id: str) -> tuple[str | None, str | None]:
-    """`(kind, [model:] pin)` for a row, read the way dkd reads it (the packaged
+    """`(kind, [model:] marker)` for a row, read the way dkd reads it (the packaged
     `dkd/tasks.py`, so `[kind:]`, `[docs]`, `[intent:verify]`, phase, paths and leading
     verb all count). `(None, None)` when the row cannot be read: no kind, no chain."""
     path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
@@ -310,8 +313,8 @@ def next_target(
 
     if used is None:
         return None, ("the attempt ran on the agent's default model, whose rung on "
-                      f"escalation_chain.{kind} is unknown; give it a model (--model, or "
-                      ".dk/routing.yaml) to escalate")
+                      f"escalation_chain.{kind} is unknown; give the row a [model:] marker "
+                      "(or use .dk/routing.yaml) to escalate")
     if used in chain:
         targets, reason = P.escalation_targets(chain, used, kind)
         targets = P.never_down(targets, used, rank)
@@ -395,7 +398,7 @@ def implement_task_escalating(
 
     if not settings.enabled:
         return single()
-    kind, pin = task_kind(main, feature, task_id)
+    kind, marker = task_kind(main, feature, task_id)
     chain = tuple(settings.chain.get(kind or "", ()))
     if not chain:
         return single()
@@ -441,13 +444,15 @@ def implement_task_escalating(
                 return _Decision(retry=True, model=current)
             return _Decision(reason=f"environment failure ({env.category}): {env.reason}",
                              env=env)
-        if pin:
-            return _Decision(reason=f"the row is pinned with [model:{pin}]; a pinned row "
+        if model is not None:
+            # #407: only the OPERATOR pins. A row's [model:] marker is a starting rung.
+            return _Decision(reason=f"--model {model} pins this run; an operator override "
                                     "never escalates")
         if escalations >= settings.max_escalations:
             return _Decision(reason=f"execution.max_escalations "
                                     f"({settings.max_escalations}) reached")
-        used = record.get("model_alias") or None
+        # The rung: the alias the attempt recorded, else the row's [model:] marker (#407).
+        used = record.get("model_alias") or marker or None
         target, why = next_target(chain, used, kind=kind or "", agent=agent,
                                   project_root=main, tried=tried | {used})
         if target is None:
@@ -474,6 +479,10 @@ def implement_task_escalating(
                 gate_root=gate_root, prior_attempts=prior_text,
                 escalation_attempt=len(history) + 1 if history else 0,
                 on_rejected=on_rejected, **({"run_id": next_id} if next_id else {}),
+                # A retry is routed as if the row's marker named its rung, as dkd's
+                # `_replace_marker` does; otherwise routing reads the ORIGINAL marker as a
+                # pin and refuses the retry's model (#407).
+                **({"retry_marker": current} if history and current else {}),
                 **kwargs)
         except Exception as exc:
             if not history:

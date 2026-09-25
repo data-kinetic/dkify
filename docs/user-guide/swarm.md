@@ -71,8 +71,9 @@ Two rules, both structural:
   [Saved attempts](implement.md#saved-attempts)).
 - **Escalation** — with `execution.escalate: on`, a task that failed for a model reason
   is retried inside its own lane's worktree, one rung up its kind's chain, before the
-  lane reports. Lanes escalate independently. The row shows the last attempt, and the
-  superseded attempts are in the ledger. See [Escalation](implement.md#escalation).
+  lane reports. Lanes escalate independently. A row's `[model:]` marker is its lane's
+  starting rung, not a pin; only `--model` pins the run and turns escalation off. The
+  row shows the last attempt, and the superseded attempts are in the ledger. See [Escalation](implement.md#escalation).
 - **Budget / turn halts** — `budget_halt` in the ledger; the run stops, work already merged
   stays merged, and the run resumes from the first incomplete wave.
 

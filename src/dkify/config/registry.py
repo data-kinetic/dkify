@@ -404,8 +404,9 @@ _EXECUTION = Mapping({
                       default=DEFAULT_ESCALATE,
                       doc="on: a task that fails for a model reason (gate_failed, "
                           "reviewer_rejected, model_error, timeout, stuck_loop, turn_halt) "
-                          "runs again on the next alias of escalation_chain.<kind>; off: one "
-                          "attempt per task"),
+                          "runs again on the next alias of escalation_chain.<kind>, climbing "
+                          "from its [model:] marker (a starting rung, not a pin; only "
+                          "--model pins a run); off: one attempt per task"),
     "max_escalations": Field(Int(minimum=0), default=DEFAULT_MAX_ESCALATIONS,
                              doc="how many times one task may move up its chain"),
     "escalation_chain": Field(_CHAIN, default=None,
