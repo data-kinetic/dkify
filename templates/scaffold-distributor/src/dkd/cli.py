@@ -347,7 +347,22 @@ def cmd_run(
         int,
         typer.Option("--parallel", help="Max [P] tasks in flight when --feature is set."),
     ] = 1,
-    model_override: Annotated[str | None, typer.Option("--model")] = None,
+    force_model: Annotated[
+        str | None,
+        typer.Option("--force-model", help="Every task on this lane, pinned (no escalation); "
+                     "overrides the allocation."),
+    ] = None,
+    escalate_to: Annotated[
+        str | None,
+        typer.Option("--escalate-to", help="Stuck tasks retry on this lane instead of their "
+                     "[fallback:] lane or the kind's chain."),
+    ] = None,
+    no_escalate: Annotated[
+        bool, typer.Option("--no-escalate", help="One attempt per task for this run."),
+    ] = False,
+    model_override: Annotated[
+        str | None, typer.Option("--model", hidden=True, help="Deprecated: --force-model."),
+    ] = None,
     no_commit: Annotated[bool, typer.Option("--no-commit")] = False,
     allow_dirty: Annotated[bool, typer.Option("--allow-dirty")] = False,
     allow_self_review: Annotated[bool, typer.Option("--allow-self-review")] = False,
@@ -361,20 +376,53 @@ def cmd_run(
     repo_root = _repo_root()
     config = _load_config_and_env(repo_root)
 
+    # #414: `--model` is the deprecated spelling of `--force-model`.
     if model_override:
+        err_console.print("[yellow]warning:[/yellow] --model is deprecated and will be "
+                          "removed: use --force-model (the same behaviour — every task on "
+                          "that lane, pinned).")
+        if force_model and force_model != model_override:
+            console.print("[red]error:[/red] --model and --force-model disagree; pass one.")
+            raise typer.Exit(2)
+        force_model = force_model or model_override
+    if force_model and (escalate_to or no_escalate):
+        console.print("[red]error:[/red] --force-model already pins every task (no "
+                      "escalation); drop --escalate-to / --no-escalate.")
+        raise typer.Exit(2)
+    if escalate_to and no_escalate:
+        console.print("[red]error:[/red] --escalate-to and --no-escalate contradict each "
+                      "other; pass one.")
+        raise typer.Exit(2)
+    force_flag = "--force-model" if not model_override else "--model (now --force-model)"
+    for flag, lane in ((force_flag, force_model), ("--escalate-to", escalate_to)):
+        if not lane:
+            continue
         # Validated once, before anything runs — including the `--plan-first` planner, which
-        # is a premium call: an unknown alias is a usage error, not a failure to discover
+        # is a premium call: an unknown lane is a usage error, not a failure to discover
         # after the planner or the first task of a wave has already spent money.
         try:
-            config.registry.get(model_override)
+            config.registry.get(lane)
         except RegistryError as exc:
-            console.print(f"[red]error:[/red] --model: {_escape_markup(str(exc))}")
+            console.print(f"[red]error:[/red] {flag}: {_escape_markup(str(exc))}")
             raise typer.Exit(2) from exc
-        if plan_first:
-            console.print(
-                "[yellow]warning:[/yellow] --model overrides the planner's per-task model "
-                f"recommendations; every task runs on {_escape_markup(model_override)}."
-            )
+    model_override = config.registry.get(force_model).alias if force_model else None
+    if model_override:
+        console.print(
+            f"[yellow]warning:[/yellow] --force-model {_escape_markup(model_override)} "
+            "overrides the allocation: every task runs on it, ignoring \\[model:] markers, "
+            "/dk-allocate's lanes"
+            + (" and the planner's per-task recommendations" if plan_first else "")
+            + ", and no task escalates."
+        )
+    # Passed only when set: a caller (or test) that replaced `run_with_escalation` with its
+    # own function keeps working with the pre-3.0 keywords.
+    esc_kwargs: dict = {}
+    if model_override:
+        esc_kwargs["pinned"] = True
+    if escalate_to:
+        esc_kwargs["escalate_to"] = config.registry.get(escalate_to).alias
+    if no_escalate:
+        esc_kwargs["escalate"] = False
 
     if not allow_dirty and not working_tree_clean(repo_root):
         console.print(
@@ -426,6 +474,7 @@ def cmd_run(
             no_commit=no_commit,
             dry_run=dry_run,
             budget=budget,
+            esc_kwargs=esc_kwargs,
         )
         return
 
@@ -473,6 +522,7 @@ def cmd_run(
             do_commit=not no_commit,
             principles_path=repo_root / ".dk" / "memory" / "principles.md",
             budget=budget,
+            **esc_kwargs,
         )
     except GateConfigError as exc:
         console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
@@ -647,6 +697,7 @@ def _walk_feature(
     no_commit: bool,
     dry_run: bool,
     budget=None,
+    esc_kwargs: dict | None = None,
 ) -> None:
     """Walk tasks.md respecting phase order and [P] markers.
 
@@ -718,6 +769,7 @@ def _walk_feature(
                 allow_self_review=allow_self_review,
                 no_commit=no_commit,
                 budget=budget,
+                **({"esc_kwargs": esc_kwargs} if esc_kwargs else {}),
             )
             if res.outcome != "done":
                 console.print(f"[red]wave halted on {t.task_id}: {res.outcome}[/red]")
@@ -733,6 +785,7 @@ def _walk_feature(
                 allow_self_review=allow_self_review,
                 no_commit=no_commit,
                 budget=budget,
+                **({"esc_kwargs": esc_kwargs} if esc_kwargs else {}),
             )
             if any(r.outcome != "done" for r in results):
                 halted = True
@@ -790,6 +843,7 @@ def _run_one_inplace(
     allow_self_review: bool,
     no_commit: bool,
     budget=None,
+    esc_kwargs: dict | None = None,
 ) -> ExecuteResult:
     from dkd.escalation import run_with_escalation
     # Lazy AND import-error-tolerant: `run_with_escalation` is `dkd.escalation`'s own
@@ -812,6 +866,7 @@ def _run_one_inplace(
             do_commit=not no_commit,
             principles_path=principles,
             budget=budget,
+            **(esc_kwargs or {}),
         )
     except GateConfigError as exc:
         console.print(f"[red]error:[/red] {_escape_markup(str(exc))}")
@@ -864,6 +919,7 @@ def _run_wave_parallel(
     no_commit: bool,
     budget=None,
     cancel: threading.Event | None = None,
+    esc_kwargs: dict | None = None,
 ) -> list[ExecuteResult]:
     """Per-task git worktree + parallel execution + serialized merge-back."""
     from dkd.telemetry.schema import make_run_id
@@ -934,6 +990,7 @@ def _run_wave_parallel(
                 principles_path=principles,
                 budget=budget,
                 gate_root=repo_root,
+                **(esc_kwargs or {}),
             )
             res = esc.final
             if esc.exhausted and esc.stopped_reason:
@@ -1120,6 +1177,7 @@ def cmd_allocate(
                     "complexity": c.complexity,
                     "risk": c.risk,
                     "proposed_alias": c.proposed_alias,
+                    "fallback": getattr(c, "fallback", None),
                     "reason": c.reason,
                     "would_modify": _persists(c),
                     "existing_marker": c.existing_marker,
@@ -1147,6 +1205,7 @@ def cmd_allocate(
     table.add_column("cplx")
     table.add_column("risk")
     table.add_column("propose")
+    table.add_column("fallback")
     table.add_column("reason", overflow="fold")
     for c in classifications:
         if _persists(c):
@@ -1164,6 +1223,7 @@ def cmd_allocate(
             c.complexity,
             c.risk,
             f"{c.proposed_alias or '—'} {sigil}",
+            getattr(c, "fallback", None) or "—",
             c.reason,
         )
     console.print(table)
