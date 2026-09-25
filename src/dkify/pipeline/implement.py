@@ -150,6 +150,23 @@ class TaskOutcome:
     prior_run_ids: list[str] = field(default_factory=list)
 
 
+def has_task_list(project_root: Path, feature: str) -> bool:
+    """Does this feature have a `tasks.md` at all?
+
+    EXISTS BECAUSE `pending_tasks` CANNOT SAY. It returns `[]` both for "every row is
+    ticked" and for "there is no file", and those are opposite situations: one means the
+    work is finished, the other means it was never broken down. An agent loop told to
+    "drive pending rows, else continue plan-driven" read the second as the first for
+    roughly 25 consecutive cycles, because the branch it needed was unreachable and
+    nothing said so. Reported by a peer session, 2026-09-25.
+
+    Kept as a separate predicate rather than changing `pending_tasks`'s return type: its
+    callers are correct to treat both cases as "nothing to dispatch". What they must not
+    do is DESCRIBE them with the same words.
+    """
+    return (Path(project_root) / ".dk" / "specs" / feature / "tasks.md").exists()
+
+
 def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
     """`(task_id, description)` for every dispatchable unchecked row, in file order.
 
