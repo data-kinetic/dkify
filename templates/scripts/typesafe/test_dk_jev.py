@@ -255,6 +255,160 @@ def test_jev_outage_fails_open_by_default_and_never_exits_127(tmp_path: Path) ->
     assert _gate(tmp_path, down, "enforce", on_error="block") == 1
     record = json.loads((tmp_path / "gate.jsonl").read_text().splitlines()[-1])
     assert record["decision"] == "error" and "unreachable" in record["error"]
+    assert record["retried"] is False and len(down.calls) == 2  # an outage is never retried
+
+
+# --- the context budget (dkify#392) ------------------------------------------------
+
+def _big_diff(files: int = 6, total: int = 72_000) -> str:
+    """A multi-file diff of about `total` chars, each file ending in a recognisable line."""
+    per_file = total // files
+    parts = []
+    for n in range(files):
+        header = (f"diff --git a/src/mod{n}.py b/src/mod{n}.py\nindex 0000000..1111111 100644\n"
+                  f"--- a/src/mod{n}.py\n+++ b/src/mod{n}.py\n@@ -0,0 +1,999 @@\n")
+        body, i = "", 0
+        while len(header) + len(body) < per_file - 40:
+            body += f"+    value_{n}_{i} = compute({i})  # line {i}\n"
+            i += 1
+        parts.append(header + body + f"+END_OF_FILE_{n}\n")
+    return "".join(parts)
+
+
+class TooLarge(Exception):
+    """Shaped like typesafe_sdk's TypeSafeBadRequestError for the real #392 failure."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.status = 400
+        self.body = {"detail": {"error_type": "max_tokens_exceeded"}}
+
+    def __str__(self) -> str:
+        return 'POST https://openrouter.ai/api/v1/systemone: 400 {"detail":{"error_type":"max_tokens_exceeded"}}'
+
+
+class ScriptedClient:
+    """Raises or answers per call, in order; records the diff each call was sent."""
+
+    def __init__(self, *outcomes: object) -> None:
+        self.outcomes, self.diffs = list(outcomes), []
+
+    def ask(self, state: dict, questions: dict) -> dk_jev.JevResult:
+        self.diffs.append(state["diff"])
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return dk_jev.JevResult(model="typesafe/jev-1.13-test", answers=outcome,
+                                input_tokens=500, latency_ms=12)
+
+
+def _big_gate(tmp_path: Path, client: object, mode: str = "enforce", on_error: str = "open") -> int:
+    return dk_jev.run_gate(
+        task=dk_jev.TaskRow("T030", "Add six modules"), diff=_big_diff(), client=client,
+        mode=mode, on_error=on_error, log_path=tmp_path / "gate.jsonl", context={"feature": "f"},
+    )
+
+
+def _last_row(tmp_path: Path) -> dict:
+    return json.loads((tmp_path / "gate.jsonl").read_text().splitlines()[-1])
+
+
+def test_the_budget_sits_well_under_the_diff_that_overflowed_jev() -> None:
+    overflowed = 71_820  # the #392 diff that got 400 max_tokens_exceeded
+    assert dk_jev.MAX_DIFF_CHARS <= overflowed * 0.6
+    assert dk_jev.RETRY_DIFF_CHARS == dk_jev.MAX_DIFF_CHARS // 4
+
+
+def test_a_72k_multi_file_diff_is_cut_per_file_and_keeps_every_file() -> None:
+    diff = _big_diff()
+    assert len(diff) >= 71_820
+    text, truncated = dk_jev.truncate(diff)
+    assert truncated and len(text) <= dk_jev.MAX_DIFF_CHARS
+    for n in range(6):
+        assert f"diff --git a/src/mod{n}.py b/src/mod{n}.py" in text  # header kept
+        assert f"value_{n}_0 = " in text  # head of its hunks
+        assert f"END_OF_FILE_{n}" in text  # and its tail
+    assert text.count("elided for the Jev context budget") == 6
+    assert dk_jev.TRUNCATION_NOTE not in text  # never one cut that drops later files
+
+
+def test_many_files_at_the_retry_budget_all_stay_named_within_it() -> None:
+    """Headers + markers used to be emitted whole whatever the share, so ~60 files at 10k
+    overflowed and the final hard cut dropped the later files (PR #394 review)."""
+    diff = _big_diff(files=60, total=120_000)
+    text, truncated = dk_jev.truncate(diff, max_chars=dk_jev.RETRY_DIFF_CHARS)
+    assert truncated and len(text) <= dk_jev.RETRY_DIFF_CHARS
+    for n in range(60):
+        assert f"diff --git a/src/mod{n}.py b/src/mod{n}.py" in text, n
+    assert dk_jev.TRUNCATION_NOTE not in text
+
+
+def test_the_72k_case_still_keeps_head_and_tail_at_both_budgets() -> None:
+    for budget in (dk_jev.MAX_DIFF_CHARS, dk_jev.RETRY_DIFF_CHARS):
+        text, _ = dk_jev.truncate(_big_diff(), max_chars=budget)
+        assert len(text) <= budget
+        for n in range(6):
+            assert f"value_{n}_0 = " in text and f"END_OF_FILE_{n}" in text, (budget, n)
+
+
+def test_only_stubs_that_overflow_fall_back_to_one_cut() -> None:
+    text, truncated = dk_jev.truncate(_big_diff(files=60, total=120_000), max_chars=2_000)
+    assert truncated and text.endswith(dk_jev.TRUNCATION_NOTE)
+    assert len(text) <= 2_000 and "diff --git a/src/mod0.py" in text
+
+
+def test_truncation_leaves_small_files_whole_and_cuts_the_big_one() -> None:
+    small = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+tiny\n"
+    big = _big_diff(files=1, total=30_000)
+    text, truncated = dk_jev.truncate(small + big, max_chars=5_000)
+    assert truncated and len(text) <= 5_000
+    assert text.startswith(small) and "END_OF_FILE_0" in text
+
+
+def test_is_too_large_matches_the_context_error_only() -> None:
+    assert dk_jev.is_too_large(TooLarge())
+    assert not dk_jev.is_too_large(ConnectionError("openrouter unreachable"))
+    server_error = TooLarge()
+    server_error.status = 500
+    assert not dk_jev.is_too_large(server_error)
+
+
+def test_a_too_large_diff_is_retried_once_smaller_and_the_retry_verdict_counts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = ScriptedClient(TooLarge(), _answers(0.02, 0.9, 0.05, "unrelated", 0.95))
+    assert _big_gate(tmp_path, client) == 1  # the retry's confident fail, enforced
+    first, retry = client.diffs
+    assert len(retry) <= dk_jev.RETRY_DIFF_CHARS < len(first) <= dk_jev.MAX_DIFF_CHARS
+    assert all(f"END_OF_FILE_{n}" in retry for n in range(6))
+    row = _last_row(tmp_path)
+    assert row["decision"] == "fail" and row["retried"] is True
+    assert row["diff_chars"] == len(retry) and row["first_diff_chars"] == len(first)
+    assert row["truncated"] is True and "max_tokens_exceeded" in row["first_error"]
+    assert "retrying" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("on_error", "code"), [("open", 0), ("block", 1)])
+def test_two_too_large_failures_are_skipped_too_large_with_a_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], on_error: str, code: int
+) -> None:
+    client = ScriptedClient(TooLarge(), TooLarge())
+    assert _big_gate(tmp_path, client, on_error=on_error) == code
+    assert len(client.diffs) == 2  # retried once, never twice
+    row = _last_row(tmp_path)
+    assert row["decision"] == dk_jev.SKIPPED_TOO_LARGE == "skipped_too_large"
+    assert row["retried"] is True and row["task_id"] == "T030"
+    assert "max_tokens_exceeded" in row["error"]
+    out = capsys.readouterr().out
+    assert "skipped_too_large" in out and "not reviewed" in out
+
+
+def test_an_outage_on_a_large_diff_is_still_an_outage(tmp_path: Path) -> None:
+    client = ScriptedClient(ConnectionError("openrouter unreachable"))
+    assert _big_gate(tmp_path, client, on_error="block") == 1
+    row = _last_row(tmp_path)
+    assert row["decision"] == "error" and row["retried"] is False
+    assert len(client.diffs) == 1
 
 
 # --- the gate command end to end (dkify vendoring) --------------------------------

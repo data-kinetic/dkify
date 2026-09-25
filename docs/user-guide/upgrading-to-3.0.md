@@ -274,6 +274,11 @@ can add up to the gate's 90-second timeout per task. Without a key, the gate pri
 distributor off, the line reads `(needed by Jev, jev.mode=shadow) — the gate fails open
 without it`. With `jev.mode: off` and the distributor off, it goes away.
 
+**Jev on large tasks.** The gate sends Jev at most 40k chars of diff, cut per file so every
+file is still represented. A diff Jev still rejects as too large is retried once at 10k;
+if that fails too, the row says `decision: skipped_too_large` (not `error`) and stdout says
+the task was not reviewed. `on_error` decides the exit code, as for an outage.
+
 **Routing.** Tasks go to the model for their kind: setup and test to `flash`, code to
 `sonnet`, refactor to `opus`, docs to `docs`, and review to `judge`. A task that names
 an implement or test verb is routed as `code` or `test`, even when every path it
