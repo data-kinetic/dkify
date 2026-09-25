@@ -2,9 +2,14 @@
 
 `dkify auto run`/`resume` hold `.dk/runs/<id>/pipeline.lock` for as long as they walk the
 pipeline. The kernel drops the lock the moment the process dies, however it dies, so
-"is anyone holding it?" is the liveness test — no heartbeat to go stale, no pid that
-might have been reused. The file also records who took it (pid, host, when), which is
-what a refusal names.
+two walkers of one run can never overlap. The file also records who holds it (pid,
+host, when), and is emptied on a normal release.
+
+READERS NEVER LOCK. `owner()` used to probe with a shared `flock`, and a resume that
+tried to take the lock during that probe was refused as if the run were live (#415
+review: 44 of 2000). It now reads the record: an empty file is a released lock, a pid
+on this host is live exactly while that process exists, and anything it cannot judge —
+an unreadable record, another host — is reported live, the side that starts nothing.
 
 Before this, nothing distinguished a running pipeline from a dead one: both are a
 parent with no `ended_at`. `auto status` offered `resume` for a run that was still
@@ -17,6 +22,7 @@ import fcntl
 import json
 import os
 import socket
+import time
 from pathlib import Path
 from typing import IO
 
@@ -52,6 +58,11 @@ def _read(handle: IO[str]) -> dict:
         return {}
 
 
+#: How long `acquire` keeps trying before it calls the run live. Nothing takes the lock
+#: briefly any more, so this only absorbs a holder that is releasing it right now.
+_ACQUIRE_WAIT_S = 0.2
+
+
 def acquire(run_dir: Path, run_id: str) -> IO[str]:
     """Take the run's lock or raise `RunIsLive`. Keep the handle open to hold it."""
     from dkify.ledger import utc_now
@@ -59,12 +70,18 @@ def acquire(run_dir: Path, run_id: str) -> IO[str]:
     path = lock_path(run_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a+")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        owner = _read(handle)
-        handle.close()
-        raise RunIsLive(run_id, owner) from None
+    deadline = time.monotonic() + _ACQUIRE_WAIT_S
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic() < deadline:
+                time.sleep(0.02)
+                continue
+            owner = _read(handle)
+            handle.close()
+            raise RunIsLive(run_id, owner) from None
     handle.seek(0)
     handle.truncate()
     handle.write(json.dumps({"run_id": run_id, "pid": os.getpid(), "host": socket.gethostname(),
@@ -77,23 +94,49 @@ def release(handle: IO[str] | None) -> None:
     if handle is None:
         return
     try:
+        # Emptied while still held: an empty record is how a reader knows it was released.
+        handle.seek(0)
+        handle.truncate()
+        handle.flush()
+    except OSError:
+        pass
+    try:
         fcntl.flock(handle, fcntl.LOCK_UN)
     finally:
         handle.close()
 
 
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True   # exists, owned by someone else
+    return True
+
+
 def owner(run_dir: Path) -> dict | None:
     """Who holds the run's lock, or None when nobody does (finished, dead, or never locked).
 
-    Probes with a SHARED lock, so two readers never make each other look live.
+    Never takes a lock itself (see the module docstring).
     """
     path = lock_path(run_dir)
-    if not path.is_file():
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
         return None
-    with path.open("r") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return _read(handle) or {}
-        fcntl.flock(handle, fcntl.LOCK_UN)
-    return None
+    except OSError:
+        return {}
+    if not text.strip():
+        return None
+    try:
+        record = json.loads(text)
+        pid = int(record["pid"])
+    except (ValueError, TypeError, KeyError):
+        return {}
+    if not isinstance(record, dict):
+        return {}
+    if record.get("host") != socket.gethostname():
+        return record   # cannot see another host's processes: assume it is running
+    return record if _alive(pid) else None

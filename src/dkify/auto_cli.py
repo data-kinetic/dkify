@@ -20,13 +20,20 @@ console = Console()
 
 #: Off a terminal (CI, `| tee`, a background agent) Rich falls back to 80 columns, which
 #: truncated run ids to `2026-09…` — the ids `reconcile` and `adopt` need (#347). A log
-#: has no width to fit, so it gets a wide one.
+#: has no width to fit, so it gets a wide one unless COLUMNS says otherwise; run-id
+#: columns print ids whole at any width.
 _PIPED_WIDTH = 240
 
 
 @auto_app.callback()
 def _console_width() -> None:
-    console.width = None if console.is_terminal else _PIPED_WIDTH
+    """Off a terminal, an explicit COLUMNS wins; the wide default applies only when unset."""
+    import os
+    if console.is_terminal:
+        console.width = None
+        return
+    columns = os.environ.get("COLUMNS", "").strip()
+    console.width = int(columns) if columns.isdigit() and int(columns) > 0 else _PIPED_WIDTH
 
 _MARK = {"done": "[green]✓[/green]", "done_with_findings": "[yellow]✓[/yellow]", "blocked": "[yellow]≡[/yellow]",
          "failed": "[red]✗[/red]", "skipped": "[dim]·[/dim]"}
@@ -50,6 +57,25 @@ def _id_column(table: Table, header: str, ids) -> None:
                      min_width=max((len(str(i)) for i in ids if i), default=1))
 
 
+def _print_table(table: Table) -> None:
+    """Print at the console width, or wider when the table's data cannot fit in it: a
+    narrow COLUMNS may wrap the free text, never squeeze an id or an outcome away."""
+    from rich.cells import cell_len
+    from rich.measure import Measurement
+    for column in table.columns:
+        if column.no_wrap:
+            # A column that must not wrap is as wide as its widest cell, or Rich elides it.
+            texts = [str(column.header), *(str(c) for c in column._cells)]
+            column.min_width = max(column.min_width or 0, *(cell_len(t) for t in texts))
+    needed = Measurement.get(console, console.options.update(width=10_000), table).minimum
+    width = console.width
+    console.width = max(width, needed)
+    try:
+        console.print(table)
+    finally:
+        console.width = width
+
+
 def _phase_line(o) -> None:
     """One line per finished phase, as it finishes: what a log needs (#347)."""
     if o.status == "skipped":
@@ -69,13 +95,13 @@ def _render(outcomes) -> None:
     table.add_column("", width=2)
     table.add_column("phase", no_wrap=True)
     _id_column(table, "run", [o.run_id for o in outcomes])
-    table.add_column("model", style="dim")
+    table.add_column("model", style="dim", no_wrap=True)
     table.add_column("spend", justify="right", no_wrap=True)
-    table.add_column("note", style="dim")
+    table.add_column("note", style="dim", min_width=12)
     for o in outcomes:
         table.add_row(_MARK[o.status], o.phase.command, o.run_id or "—", o.model or "—",
                       _spend(o.cost_usd), o.detail)
-    console.print(table)
+    _print_table(table)
     costs = [o.cost_usd for o in outcomes if isinstance(o.cost_usd, (int, float))]
     if costs:
         console.print(f"  spend: {_spend(sum(costs))} across {len(costs)} phase run(s)", markup=False)
@@ -235,10 +261,11 @@ def cmd_status(
     # phases, because the parent only records it when the pipeline closes.
     owner = liveness.owner(ledger.run_dir(run_id))
 
-    def _shown(row: dict) -> str:
+    def _shown(row: dict, *, running: bool | None = None) -> str:
         if row.get("ended_at") or row.get("outcome") != "no_result":
             return str(row.get("outcome", "?"))
-        return "running" if owner is not None else "interrupted"
+        live = owner is not None if running is None else running
+        return "running" if live else "interrupted"
 
     feature = record.get("feature") or _feature_from(ledger, run_id)
     console.print(f"\n  [bold]{run_id}[/bold]   {_shown(record)}"
@@ -248,12 +275,18 @@ def cmd_status(
     table = Table(show_header=True, header_style="dim")
     table.add_column("phase", no_wrap=True)
     table.add_column("outcome", no_wrap=True)
-    table.add_column("reported")
-    table.add_column("attempts", justify="right")
+    table.add_column("reported", no_wrap=True)
+    table.add_column("attempts", justify="right", no_wrap=True)
     _id_column(table, "run", [row.get("run_id") for row in rows])
-    table.add_column("model")
+    table.add_column("model", no_wrap=True)
     table.add_column("spend", justify="right", no_wrap=True)
-    table.add_column("boundary")
+    table.add_column("boundary", min_width=12)
+    # Only the newest open attempt can be the one a live pipeline is running; an older
+    # open one was killed and left behind (Bugbot on #415).
+    open_rows = [row["run_id"] for row in rows
+                 if not (ledger.load(row["run_id"]) or row).get("ended_at")
+                 and row.get("outcome") == "no_result"]
+    in_flight = open_rows[-1] if open_rows and owner is not None else None
     counts: dict[str, int] = {}
     for row in rows:
         counts[str(row.get("command"))] = counts.get(str(row.get("command")), 0) + 1
@@ -270,11 +303,11 @@ def cmd_status(
             # An operator's verdict stands on this attempt; say which kind (#350).
             reported = label if reported in ("—", "adopted") else f"{label} (reported {reported})"
         spend = child.get("cost_actual_usd")
-        table.add_row(row.get("command", "?"), _shown(child), str(reported),
+        table.add_row(row.get("command", "?"), _shown(child, running=row.get("run_id") == in_flight), str(reported),
                       str(counts.get(str(row.get("command")), 1)), row.get("run_id", ""),
                       child.get("model_id") or child.get("model_alias") or "—",
                       _spend(spend), detail(child))
-    console.print(table)
+    _print_table(table)
     console.print("phases: " + ", ".join(str(row.get("command")) for row in rows), markup=False)
 
     for boundary in record.get("blockers") or []:

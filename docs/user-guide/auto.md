@@ -19,8 +19,9 @@ dkify auto show                     # the declared pipeline
 `auto run` and `auto resume` print a line as each phase starts and another as it
 finishes (`done  dk-plan  <run_id>  $0.4100  <model>`), then the phase table with a
 spend column and the total spend. Off a terminal (CI, `| tee`, a background agent) the
-output is rendered wide instead of at 80 columns, and run ids are never truncated, so
-the ids `reconcile` and `adopt` need can be read back from the log.
+output is rendered 240 wide unless `COLUMNS` is set, and run ids, phases and outcomes
+are never truncated at any width (a table too wide for `COLUMNS` overflows it rather
+than eliding them), so the ids `reconcile` and `adopt` need can be read back from the log.
 
 ## Why it is shaped this way
 
@@ -43,9 +44,12 @@ a die mid-run leaves a queryable trail from which `resume` continues.
 
 After each phase that succeeds, `auto` commits what it produced, so a later task's
 rollback can never erase the plan: `dk-auto: checkpoint <phase> artifacts`, with the
-pipeline and phase run ids in the body. It stages only the feature directory, the paths
-the phase reported, and `.dk/tags.yaml`; an unrelated file of yours under `.dk/plans/`
-or `.dk/memory/` stays out of it. `auto reconcile --outcome done` and `auto adopt`
+pipeline and phase run ids in the body. It stages only the files the phase reported
+inside its feature directory (feature memory included), `.dk/graph/graph.json` for the
+graph phase, and `.dk/tags.yaml` — never a reported directory's contents and never a
+reported path elsewhere, so your uncommitted `src/` work or a note under `.dk/plans/`
+stays out of it. It commits as the project's attribution identity, so a machine with
+no git identity configured still checkpoints. `auto reconcile --outcome done` and `auto adopt`
 checkpoint the artifacts they verified the same way. A checkpoint that cannot commit
 (a refusing hook, say) prints a one-line warning and does not fail the phase.
 
@@ -143,7 +147,12 @@ dies. So `auto status` can tell the two cases apart: while the lock is held it s
 the open phase as `running`, names the process, and offers no resume; once nothing
 holds it, a phase with no end is `interrupted` and the resume hint is printed.
 `auto resume` of a run that is still live is refused, and so is a second resume while
-the first is going, so a dead pipeline is resumed exactly once. The header's feature is
+the first is going, so a dead pipeline is resumed exactly once. `auto status` never
+takes the lock; it reads the recorded pid and checks that process (a record from
+another host counts as live). One pipeline runs per working tree: a new `run`, or a
+resume of a different run, is refused while another is live, because specify cuts a
+feature number and switches branch. Use a separate `git worktree` for a second one.
+`reconcile` and `adopt` also refuse a live run. The header's feature is
 read from the phases, so it appears as soon as specify has recorded one.
 
 New runs retain the original brief in a private local
@@ -299,7 +308,8 @@ interactive`): it never picks an option itself, and every answer is recorded as 
 user answer, never as an autonomous assumption. `dkify auto` runs each phase headless,
 where nobody can be asked, so clarify writes its questions into the spec as pending and
 stops at a `blocked` boundary on purpose; answer with `dkify auto resume <run_id>
---answer '…'`, one boundary at a time. Each clarify attempt records the mode it ran
+--answer '…'`, one boundary at a time. Only `dk-clarify` asks questions, so `decisions`
+on any other phase in `auto.yaml` is refused when the pipeline loads. Each clarify attempt records the mode it ran
 under in `result.decisions`. This is a separate axis from `execution.mode`, which says
 *where* a phase runs, not who answers it.
 
