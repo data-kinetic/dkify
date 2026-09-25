@@ -1,7 +1,11 @@
 """The generated context block — the first file every agent reads, kept honest.
 
-`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md`, `.goosehints` are the one file each named CLI
-loads before it does anything else. They were produced by a single hardcoded body on
+`AGENTS.md` is the one complete context file (#299): claude, cursor, codex and opencode all
+read it, and it describes every configured agent. `GEMINI.md`, `QWEN.md` and `.goosehints`
+carry a copy for the CLIs that read only their own filename. `CLAUDE.md` is not rendered —
+see `reconcile_claude_md` for what happens to one a project already has.
+
+These are the one file each named CLI loads before it does anything else. They were produced by a single hardcoded body on
 `AgentIntegration.render_context`, written once at `init` and never touched again. Two
 consequences, both found by reading a real deployment's files rather than the generator:
 
@@ -399,6 +403,37 @@ def _attribution_lines(project_root) -> list[str]:
         ]
     return lines
 
+def _copies_sentence(agents: Sequence[str], project_root: Path | None) -> str:
+    """Name the per-agent copies this project really has, and why each exists."""
+    from dkify.agents import INTEGRATIONS
+
+    copies: list[tuple[str, str]] = []
+    for name in agents:
+        cls = INTEGRATIONS.get(name)
+        if cls is None:
+            continue
+        if name == "claude":
+            # Resolved here rather than through the integration, so a block rendered with no
+            # project root never reads whatever `.dk/config.yaml` the cwd happens to hold.
+            rel = CLAUDE_MD_REL if claude_md_wanted(project_root) else CANONICAL_CONTEXT_REL
+        else:
+            rel = cls().context_file_path(Path(".")).name
+        if rel != CANONICAL_CONTEXT_REL and all(rel != r for _, r in copies):
+            copies.append((name, rel))
+    pointer = ""
+    if "claude" in agents and not claude_md_wanted(project_root):
+        pointer = (" `CLAUDE.md` only imports it (`@AGENTS.md`), for a Claude Code that reads "
+                   "nothing else.")
+    if not copies:
+        return pointer
+    files = ", ".join(f"`{rel}`" for _, rel in copies)
+    who = ", ".join(name for name, _ in copies)
+    return pointer + (
+        f" {files} {'carries' if len(copies) == 1 else 'carry'} a copy of this block, "
+        f"because {who} {'reads' if len(copies) == 1 else 'read'} only {'its' if len(copies) == 1 else 'their'} own file."
+    )
+
+
 def render_generated_block(
     project_name: str,
     agents: Iterable[str],
@@ -463,12 +498,10 @@ def render_generated_block(
     out.append(f"Agents configured for this project: {', '.join(agent_list)}.")
     out.append("")
     out.append(
-        "This block is generated into `AGENTS.md` and into each agent's own context file "
-        "(`CLAUDE.md`, `GEMINI.md`, `QWEN.md`, `.goosehints`). `AGENTS.md` is the canonical "
-        "copy — an agent with no file of its own should read that one. The per-agent copies "
-        "are not pointers because each of those files is what its CLI loads AUTOMATICALLY, "
-        "and trading a certainty for a hope is not worth the duplicated bytes. "
-        "`dkify context refresh` rewrites all of them from one function, so they cannot drift."
+        "`AGENTS.md` is the one complete context file: it describes every agent configured "
+        "here, and each of them reads it."
+        + _copies_sentence(agent_list, project_root)
+        + " `dkify context refresh` rewrites every copy from one function, so they cannot drift."
     )
     out.append("")
 
@@ -539,7 +572,7 @@ def render_generated_block(
             "- `.dk/plans/`, `.dk/bugs/` — ad-hoc plans and bug investigations",
             "- `.dk/scripts/bash/` — helper scripts the commands call",
             "- `.dk/commands/<name>.md` — canonical command body; the per-agent surface"
-            " (CLAUDE.md skills, goose recipes, …) is rendered FROM it. Edit the canonical"
+            " (`.claude/skills/`, goose recipes, …) is rendered FROM it. Edit the canonical"
             " copy, then run `dkify upgrade` — never `--adopt` unless you mean to bless the"
             " rendered bytes as canonical",
             "- `.dk/packs/<slug>/` — an installed domain pack (config, runtime, processes);"
@@ -671,6 +704,12 @@ def context_owners(project_root: Path, integration, agents: Iterable[str]) -> li
     from dkify.agents import INTEGRATIONS
 
     target = integration.context_file_path(project_root)
+    if target == Path(project_root) / CANONICAL_CONTEXT_REL:
+        # Nobody in particular owns AGENTS.md: it is the one complete file, so it carries
+        # every configured agent's lines, whoever writes it (#299).
+        # Unfiltered, exactly as `render_generated_block` defaults `owners`, so the canonical
+        # route and this one render byte-identical blocks.
+        return list(agents)
     owners = []
     for name in agents:
         cls = INTEGRATIONS.get(name)
@@ -688,11 +727,28 @@ def splice(existing: str, block: str) -> str:
     begin = _BEGIN_RE.search(existing)
     end = _END_RE.search(existing, begin.end() if begin else 0)
 
+    # The file's own line endings win: a CRLF file stays CRLF, block included.
+    nl = "\r\n" if "\r\n" in existing else "\n"
+    if nl == "\r\n" and "\r\n" not in block:
+        block = block.replace("\n", "\r\n")
+
     if begin and end:
         # `rstrip` on the block, not on the tail: the block always ends in a newline of its own,
         # and keeping both would add one blank line to the file per regeneration.
-        tail = existing[end.end() :] or "\n"
-        return existing[: begin.start()] + block.rstrip("\n") + tail
+        tail = existing[end.end() :] or nl
+        # A second complete block further down (two refreshes that each appended one, or a
+        # hand-merged file) collapses into the first: two blocks are two answers.
+        while True:
+            b2 = _BEGIN_RE.search(tail)
+            e2 = _END_RE.search(tail, b2.end()) if b2 else None
+            if not (b2 and e2):
+                break
+            after = tail[e2.end():]
+            after = after[len(nl):] if after.startswith(nl) else after
+            before = tail[: b2.start()]
+            before = before[: -len(nl)] if before.endswith(nl + nl) else before
+            tail = before + after
+        return existing[: begin.start()] + block.rstrip("\r\n") + tail
     if begin and not end:
         raise ContextBlockError(
             "found `dk:generated:begin` with no matching `dk:generated:end`. Refusing to write: "
@@ -709,7 +765,7 @@ def splice(existing: str, block: str) -> str:
     # Neither marker — every project that predates this code. Append, keep every existing byte.
     if not existing.strip():
         return block
-    return existing.rstrip("\n") + "\n\n" + block
+    return existing.rstrip("\r\n") + nl + nl + block
 
 
 def refresh_context(
@@ -749,6 +805,9 @@ def refresh_context(
     )
 
     path = integration.context_file_path(project_root)
+    if path.is_symlink():
+        # Never write through a link: `CLAUDE.md -> AGENTS.md` would land the block in AGENTS.md.
+        return False
     existing = path.read_text() if path.exists() else ""
     updated = splice(existing, block)
     if updated == existing:
@@ -773,27 +832,18 @@ def refresh_canonical_context(
 ) -> bool:
     """Regenerate the block in `AGENTS.md`. True if bytes changed.
 
-    WHY THIS IS NOT `refresh_context` WITH AN ADAPTER. `refresh_context` narrows `owners`
-    to the agents that write the file it is given, which is right for `CLAUDE.md` — a
-    claude user reading it wants claude's discipline notes, not goose's. Nobody in
-    particular owns `AGENTS.md`: it is addressed to whoever turns up, so the union view is
-    the correct one and there is no adapter to derive it from.
+    WHY THIS IS NOT `refresh_context` WITH AN ADAPTER. Nobody in particular owns
+    `AGENTS.md`: it is addressed to whoever turns up, so the union view is the correct one
+    and there is no adapter to derive it from.
 
-    A no-op when a configured agent already writes this path (codex, opencode, cursor),
-    because `refresh_context` will have rendered the same block through the owner-narrowed
-    route — and a second write with a different `owners` would flip the file back and
-    forth on alternate runs.
+    It used to be a no-op when a configured agent wrote this path (cursor, codex, opencode),
+    leaving the file owner-narrowed: on a cursor project it named only cursor, and Claude's
+    PreToolUse hook and goose's `/dk-status` never appeared in it (#299). `context_owners`
+    now returns every agent for this path, so both routes render the same block and a
+    second write is a no-op rather than a flip.
     """
-    from dkify.agents import INTEGRATIONS
-
     agent_list = list(agents)
     path = Path(project_root) / CANONICAL_CONTEXT_REL
-    for name in agent_list:
-        cls = INTEGRATIONS.get(name)
-        if cls is not None and cls().context_file_path(Path(project_root)) == path:
-            return False
-
-    import yaml
 
     cfg = config
     if cfg is None:
@@ -809,6 +859,9 @@ def refresh_canonical_context(
         config=cfg,
         project_root=Path(project_root),
     )
+    if path.is_symlink():
+        # The one symlink rule (`link_status`): never write through a managed context file.
+        return False
     existing = path.read_text() if path.exists() else ""
     updated = splice(existing, block)
     if updated == existing:
@@ -816,3 +869,216 @@ def refresh_canonical_context(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(updated)
     return True
+
+
+# ---------- symlinked context files: one rule for all of them ----------
+#
+# A managed context file (AGENTS.md, CLAUDE.md, GEMINI.md, QWEN.md, .goosehints) that is a
+# symlink is NEVER written through. Writing through `CLAUDE.md -> AGENTS.md` spliced the
+# pointer into AGENTS.md; writing through the 2.x `AGENTS.md -> CLAUDE.md` put the full block
+# into CLAUDE.md, and then the pointer on top of it — AGENTS.md became a self-import, and the
+# two artifacts fought over the same bytes on every upgrade.
+#
+# A link whose target is the real AGENTS.md is a fine layout (the block reaches it) and is
+# left alone silently. The one layout dkify repairs is `AGENTS.md -> CLAUDE.md` when CLAUDE.md
+# holds nothing but dkify's block: the link is replaced by a real AGENTS.md and CLAUDE.md
+# becomes the pointer, and nothing the project wrote is lost. With notes in CLAUDE.md, those
+# notes are what every AGENTS.md reader sees today, so it is left alone and DK028 names the
+# manual fix. Every other link — and a loop — is left alone and reported.
+
+
+def _resolve(path: Path) -> Path | None:
+    try:
+        return path.resolve(strict=True)
+    except (OSError, RuntimeError):   # a loop, or a dangling link
+        return None
+
+
+def link_status(project_root: Path, rel: str) -> str | None:
+    """None (not a symlink), "to-agents" (resolves to the real AGENTS.md: fine),
+    "agents-to-claude" (the 2.x `AGENTS.md -> CLAUDE.md`), "loop"/"dangling", or "other"."""
+    root = Path(project_root)
+    path = root / rel
+    if not path.is_symlink():
+        return None
+    target = _resolve(path)
+    if target is None:
+        return "loop" if _is_loop(path) else "dangling"
+    agents = root / CANONICAL_CONTEXT_REL
+    if rel != CANONICAL_CONTEXT_REL and not agents.is_symlink() and target == _resolve(agents):
+        return "to-agents"
+    if rel == CANONICAL_CONTEXT_REL and not (root / CLAUDE_MD_REL).is_symlink() and \
+            target == _resolve(root / CLAUDE_MD_REL):
+        return "agents-to-claude"
+    return "other"
+
+
+def _is_loop(path: Path) -> bool:
+    seen: set[str] = set()
+    current = path
+    for _ in range(64):
+        if not current.is_symlink():
+            return False
+        key = str(current.absolute())
+        if key in seen:
+            return True
+        seen.add(key)
+        current = current.parent / current.readlink()
+    return True
+
+
+def managed_context_rels(project_root: Path, agents: Iterable[str]) -> list[str]:
+    """Every context file dkify manages here: AGENTS.md, CLAUDE.md, and each agent's own."""
+    from dkify.agents import INTEGRATIONS
+
+    agent_list = list(agents)
+    rels = [CANONICAL_CONTEXT_REL]
+    if "claude" in agent_list:
+        rels.append(CLAUDE_MD_REL)
+    for name in agent_list:
+        cls = INTEGRATIONS.get(name)
+        if cls is None:
+            continue
+        rel = cls().context_file_path(Path(project_root)).name
+        if rel not in rels:
+            rels.append(rel)
+    return rels
+
+
+def agents_link_repairable(project_root: Path, agents: Iterable[str]) -> bool:
+    """`AGENTS.md -> CLAUDE.md`, and CLAUDE.md holds nothing but dkify's block."""
+    if "claude" not in list(agents) or claude_md_wanted(project_root):
+        return False
+    if link_status(project_root, CANONICAL_CONTEXT_REL) != "agents-to-claude":
+        return False
+    text = (Path(project_root) / CLAUDE_MD_REL).read_text()
+    return not outside_generated_block(text).strip()
+
+
+def repair_agents_link(project_root: Path, agents: Iterable[str], *, dry: bool = False) -> bool:
+    """Replace a repairable `AGENTS.md -> CLAUDE.md` link with a real file. True if it did (or,
+    under `dry`, would). The caller then renders AGENTS.md's block and CLAUDE.md's pointer the
+    ordinary way — nothing is lost, because CLAUDE.md held only dkify's block."""
+    if not agents_link_repairable(project_root, agents):
+        return False
+    if not dry:
+        link = Path(project_root) / CANONICAL_CONTEXT_REL
+        block_text = (Path(project_root) / CLAUDE_MD_REL).read_text()
+        link.unlink()
+        link.write_text(block_text)   # a real file now; the refresh re-renders its block
+    return True
+
+
+# ---------- CLAUDE.md (#299) ----------
+
+CLAUDE_MD_REL = "CLAUDE.md"
+
+#: What dkify puts between CLAUDE.md's markers: the import, and nothing else of dkify's.
+#: AGENTS.md stays the ONE complete context file. The pointer exists because Claude Code
+#: does not read AGENTS.md everywhere: not on Bedrock/Vertex/Foundry, not before v2.1.277,
+#: not when `/config` restricts it to CLAUDE.md. A pointer is one line that cannot drift; a
+#: copy of the block is the duplicate this issue removed.
+CLAUDE_POINTER_BLOCK = (
+    f"{BEGIN_MARKER}\n"
+    "@AGENTS.md\n"
+    "\n"
+    "dkify's project context is `AGENTS.md`, imported above — one file for every agent.\n"
+    f"{END_MARKER}\n"
+)
+#: The name the first round shipped; kept so an import of it does not break.
+CLAUDE_BRIDGE_BLOCK = CLAUDE_POINTER_BLOCK
+
+
+def claude_md_wanted(project_root: Path | None) -> bool:
+    """True when `.dk/config.yaml` sets `claude.context_file: CLAUDE.md` — the escape hatch
+    that renders the full block into CLAUDE.md instead of the pointer."""
+    if project_root is None:
+        return False
+    from dkify.config import read_config
+
+    try:
+        cfg = read_config(Path(project_root)) or {}
+    except Exception:  # noqa: BLE001 — an unreadable config is DK006's to report
+        return False
+    block = cfg.get("claude")
+    return isinstance(block, dict) and block.get("context_file") == CLAUDE_MD_REL
+
+
+def claude_md_is_link(project_root: Path) -> bool:
+    """A CLAUDE.md that is a symlink (usually `CLAUDE.md -> AGENTS.md`) is left alone: writing
+    through it would splice the pointer into its TARGET and replace AGENTS.md's block with an
+    import of itself. Whatever it points at, the project chose that on purpose."""
+    return (Path(project_root) / CLAUDE_MD_REL).is_symlink()
+
+
+def _generated_block(text: str) -> str | None:
+    begin = _BEGIN_RE.search(text)
+    end = _END_RE.search(text, begin.end() if begin else 0)
+    if not (begin and end):
+        return None
+    return text[begin.start(): end.end()]
+
+
+def outside_generated_block(text: str) -> str:
+    """`text` with its `dk:generated` block (markers included) removed; `text` unchanged
+    when it does not carry a complete pair."""
+    block = _generated_block(text)
+    return text if block is None else text.replace(block, "", 1)
+
+
+def pointer_merge(current: bytes | None) -> bytes:
+    """CLAUDE.md's merge: splice the pointer in, keeping every byte outside the markers and
+    the file's own line endings. REFUSES RATHER THAN RAISES, like every context merge."""
+    existing = current.decode() if current is not None else ""
+    try:
+        return splice(existing, CLAUDE_POINTER_BLOCK).encode()   # splice keeps CRLF
+    except ContextBlockError:
+        return current if current is not None else CLAUDE_POINTER_BLOCK.encode()
+
+
+def claude_md_status(project_root: Path, agents: Iterable[str]) -> str | None:
+    """What CLAUDE.md needs, without changing it.
+
+      None       nothing: claude not configured, the escape hatch is on, or it is a symlink
+      "missing"  there is none; the pointer is (re)written by `upgrade`
+      "stale"    its dkify block is not the pointer — typically the full 2.x block, which
+                 Claude reads INSTEAD of AGENTS.md and nothing refreshes any more
+      "unlinked" it holds the project's notes and no dkify block at all
+      "pointer"  current
+      "broken"   half a marker pair (DK021's case)
+    """
+    if "claude" not in list(agents) or claude_md_wanted(project_root):
+        return None
+    if claude_md_is_link(project_root):
+        return None
+    if Path(project_root, CANONICAL_CONTEXT_REL).is_symlink():
+        # AGENTS.md is a link (to CLAUDE.md, or anywhere): writing the pointer into CLAUDE.md
+        # could turn AGENTS.md into a self-import. `link_status`/DK028 speak for this layout.
+        return "agents-link"
+    path = Path(project_root) / CLAUDE_MD_REL
+    if not path.is_file():
+        return "missing"
+    text = path.read_text()
+    try:
+        merged = pointer_merge(text.encode()).decode()
+        splice(text, "")
+    except ContextBlockError:
+        return "broken"
+    if merged == text:
+        return "pointer"
+    return "stale" if _generated_block(text) is not None else "unlinked"
+
+
+def reconcile_claude_md(project_root: Path, agents: Iterable[str], *, dry: bool = False) -> str | None:
+    """Write the pointer into CLAUDE.md (creating it if absent). Returns "written" or None.
+
+    Never touches a byte outside the markers, never writes through a symlink, never runs
+    when the escape hatch renders the full block there instead.
+    """
+    status = claude_md_status(project_root, agents)
+    if status not in ("missing", "stale", "unlinked"):
+        return None
+    if not dry:
+        path = Path(project_root) / CLAUDE_MD_REL
+        path.write_bytes(pointer_merge(path.read_bytes() if path.exists() else None))
+    return "written"

@@ -235,6 +235,16 @@ class AgentIntegration(ABC):
         """Generate any extra files beyond commands and context. Returns relative paths created."""
         return []
 
+    def extras_inputs(self) -> tuple[str, ...]:
+        """Project paths (files or directories) `scaffold_extras` reads or writes.
+
+        `upgrade --check` previews the extras by running `scaffold_extras` against a scratch
+        copy of exactly these paths, because the method writes and `--check` must not (#297).
+        An integration whose extras depend on something outside this list would be previewed
+        wrongly, so declare everything it looks at — existence checks included.
+        """
+        return ()
+
     def volatile_extras(self) -> frozenset[str]:
         """Extras whose content is a function of the absolute checkout path.
 

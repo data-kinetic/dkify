@@ -54,6 +54,21 @@ dkify upgrade --check       # now exits 0 ("Up to date")
 dkify check                 # validate the result
 ```
 
+A project with no `.dk/manifest.json` (scaffolded before 2.x recorded one) reports its
+files as `untracked` under `--check`. Record them first, then upgrade:
+
+```bash
+dkify upgrade --adopt       # writes .dk/manifest.json and nothing else; lists what is pending
+git add .dk/manifest.json && git commit -m "chore: record the dkify manifest"
+dkify upgrade               # applies the pending adds and updates
+```
+
+`--adopt` records what dkify would have written for each file already on disk, so your
+edits stay yours. Before 3.0 it also applied the whole upgrade in the same step (#287).
+
+`upgrade --check` counts every pending write, including goose's `.goose/` extras
+(`dk-status.yaml`, `slash-commands.yaml`, `env.sh`), which it used to skip (#297).
+
 Then finish the one-time steps that apply to you:
 
 ```bash
@@ -65,7 +80,11 @@ dkify graph build                          # existing graphs read as stale once
 - `setup-runtime.sh` is needed when `.dk/gates.yaml` uses the default ruff, mypy and
   pytest gates. They resolve their tools through `.dk/.venv`, and `dkify check` now
   FAILs until that venv exists. Gates that run something else, such as `uv run …`
-  against your own venv, are unaffected.
+  against your own venv, are unaffected. With `uv` on PATH the script builds the venv with
+  uv and takes its interpreter from `uv python find 3.12` (installing one if uv has none),
+  so a machine whose system `python3` is older than 3.11, such as Ubuntu 22.04, still
+  builds it. Without uv it falls back to the newest system `python3.11+` and pip (#273).
+  `DK_UV=` forces the pip path; `PYTHON=/path/to/python` still overrides the interpreter.
 - `distributor bootstrap --force` replaces an old `dkify-engine.pth` that put the
   engine's stdlib on dkd's path (#294).
 - `graph build` is needed because the graph fingerprint changed (#303). Rebuild once and
@@ -195,6 +214,18 @@ every gate sees: `DK_TASK_ID`, `DK_FEATURE`, `DK_PRE_SHA`, `DK_RUN_ID` and `DK_V
     must_exit: 0
     timeout_s: 90
 ```
+
+A NEW project's file follows its stack (#269): `dkify init` activates the Python gates
+only when it finds `pyproject.toml` or `setup.cfg`, the Node gates for `package.json` with
+a pnpm/npm/yarn lockfile, the Go gates for `go.mod`, and none for anything else. An
+existing project's file is never re-targeted; `upgrade` prints a `dkify config set
+gates.preset <stack> --force` hint when a Node or Go repo still runs the Python gates. The
+CI workflow `init` writes gains a `project` job running the same Node or Go checks. In a
+repo whose root `Makefile` is its own (dkify leaves it alone), that workflow reaches dkify's
+targets through `make -f "$RUNNER_TEMP/dk.mk"` instead of running the repo's `make test`,
+and its suite guard now fails unless `lint-suites` names the planted suite — a missing
+target no longer passes it (#417). An existing `ci.yml` is never rewritten; compare it
+with a fresh `dkify init` if your repo has its own Makefile.
 
 This file is now the only gate definition. dkd, `dkify implement` and swarm all run it.
 Two keys you can address through `dkify config` are new. `gates.reviewer.enabled` and
@@ -355,6 +386,33 @@ Re-run `/dk-allocate` (or `dkify distributor allocate`) after upgrading. Allocat
 sidecars written by 2.5.1 (schema v1) are ignored.
 
 ## 5. Behaviour changes you will notice
+
+**`AGENTS.md` is the one context file; `CLAUDE.md` is a pointer to it (#299).** dkify
+renders the full block into `AGENTS.md` only, and it describes every configured agent —
+including Claude's plan-before-edit hook and goose's `/dk-status`, even on a cursor, codex
+or opencode project. `CLAUDE.md` holds just `@AGENTS.md` between dkify's markers: Claude
+Code reads `AGENTS.md` by itself only on the Anthropic API from v2.1.277, not on Bedrock,
+Vertex or Foundry, not on older versions, and not with a CLAUDE.md-only `/config`.
+`GEMINI.md`, `QWEN.md` and `.goosehints` still get a copy of the block. `dkify upgrade`
+never touches a byte outside the `dk:generated` markers:
+
+| your `CLAUDE.md` | what `upgrade` does |
+|---|---|
+| the full 2.x block | the block becomes the pointer (a warning if you edited inside it) |
+| your notes, with or without dkify's block | notes kept; the pointer block is added or replaces the old one |
+| deleted | recreated as the pointer only — it is one dkify-owned line |
+| a symlink (e.g. to `AGENTS.md`) | left alone; nothing is written through it |
+
+The same rule holds for every context file dkify manages (`AGENTS.md`, `CLAUDE.md`,
+`GEMINI.md`, `QWEN.md`, `.goosehints`): a symlink is never written through. A link to the
+real `AGENTS.md` is fine and silent. The 2.x `AGENTS.md -> CLAUDE.md` link is repaired only
+when `CLAUDE.md` holds nothing but dkify's block: `AGENTS.md` becomes a real file with the
+block and `CLAUDE.md` the pointer. With your notes in `CLAUDE.md` it is left alone, and
+`DK028` gives the manual fix. Any other link, or a loop, is reported by `DK028`.
+
+Line endings are kept, and a file with two dkify blocks collapses to one. `dkify doctor`
+reports a `CLAUDE.md` that is not the pointer as `DK028`. To render the full block into
+`CLAUDE.md` instead, set `dkify config set claude.context_file CLAUDE.md`.
 
 **Hung agents.** A headless agent is stopped when it passes the wall clock
 (`execution.timeout_s`, 1800s) or goes idle (`execution.idle_timeout_s`). Its whole process
@@ -565,16 +623,11 @@ These are the open issues in the GitHub milestone
 | #311 | The engine's worktree landing makes a `dkify: merge` commit; dkd's path is linear. |
 | #260 | Task and merge commits from `dkify implement` skip the attribution trailer, and merges use the local git user. |
 | #326 | `kept your X; dkify ships an updated one` doesn't say what changed. It also fires after `config set` edits, and on every run. |
-| #297 | `upgrade --check` skips goose `scaffold_extras`, so their pending writes don't show. |
-| #287 | `upgrade --adopt` says it writes nothing, but writes the whole upgrade on a project with no manifest. |
 | #323 | Small Jev gaps: quoted `"no"`/`"false"` modes are read differently by `dkify check`, the parse note prints twice, and early signals aren't handled. |
-| #269 | `init` ships active Python gates and a `make test` CI workflow, even in a non-Python project. |
 | #261 | dkify's own gate can't go green, and the `DK_VENV` the gate sets breaks one of its tests. |
-| #273 | `setup-runtime.sh` builds `.dk/.venv` with pip, not uv. |
 | #248 | Goose on macOS: the config path is fixed (#251), but the error still suggests `config set goose.provider`, which `config set` refuses. |
 | #245 | There's no project default for staying on the current branch (`feature_branch: new \| current`), so `dkify auto` can't do it without a flag. `--no-branch` shipped (#339). |
 | #243 | `dkify auto` can't run with a human answering clarify questions. |
-| #299 | `CLAUDE.md` is still generated in full; `AGENTS.md` isn't yet the one complete context file. |
 | #290 | Command-kind tags ignore scope, so plan-activated tags can block edits before their targets exist. |
 | #225 | The tag check walks build output and tool caches. |
 | #224 | `command` tags can't run in a stack-neutral CI job (exit 127). |

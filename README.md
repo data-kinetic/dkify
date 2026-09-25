@@ -46,6 +46,11 @@ cd your-repo
 dkify init your-project --ai claude,codex --profile dev
 ```
 
+`init` reads the repo's stack (`pyproject.toml`/`setup.cfg`, `package.json` plus a lockfile,
+or `go.mod`) and activates that stack's gates in `.dk/gates.yaml`; the generated
+`.github/workflows/ci.yml` runs the same checks. A repo it does not recognise gets no active
+language gate rather than gates whose tools are missing.
+
 By default `init` also builds `.dk/.venv`, the environment the gates run in. This needs the
 network: it pip-installs the gate tools (ruff, mypy, pytest) and your project in editable mode,
 which runs your project's build backend. The build is capped at 15 minutes and never fails
@@ -206,7 +211,7 @@ certified for *headless* execution — all seven get artifacts regardless.
 
 | agent       | commands land at                   | context file    | tier             |
 | ----------- | ---------------------------------- | --------------- | ---------------- |
-| Claude Code | `.claude/skills/<name>/SKILL.md` | `CLAUDE.md`   | A — certified   |
+| Claude Code | `.claude/skills/<name>/SKILL.md` | `AGENTS.md`   | A — certified   |
 | Codex       | `.codex/skills/<name>/SKILL.md`  | `AGENTS.md`   | A — certified   |
 | goose       | `.goose/recipes/<name>.yaml`     | `.goosehints` | A — certified   |
 | Cursor      | `.cursor/commands/<name>.md`     | `AGENTS.md`   | B — best effort |
@@ -267,8 +272,11 @@ dkify pack add gtm                  # a domain pack, on any profile
 `.dk/manifest.json` records the hash of **what dkify wrote**, not what the template holds.
 So `dkify upgrade` can tell a file you edited from one that simply drifted, and leaves
 yours alone. A file you changed *and* a template that moved is reported as a conflict and
-nothing is written. Generated blocks inside files you own — `CLAUDE.md`, `AGENTS.md` — are
+nothing is written. Generated blocks inside files you own — `AGENTS.md`, `.goosehints` — are
 marker-spliced, and a half-present marker pair raises rather than truncating your prose.
+`AGENTS.md` is the one complete context file; `CLAUDE.md` is a dkify-managed pointer
+(`@AGENTS.md` between the markers) for Claude Code builds that read only `CLAUDE.md`. Your
+notes around it are kept, and a symlinked `CLAUDE.md` is never written through.
 
 **Restore is `dkify context refresh`, never `git checkout AGENTS.md CLAUDE.md`.**
 The restore path for a stale or damaged context file is to re-splice the generated block:

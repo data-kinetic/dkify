@@ -189,6 +189,61 @@ def _ensure_mesh_block(config: dict) -> bool:
     return True
 
 
+def _preview_extras(
+    m: mf.Manifest,
+    project_root: Path,
+    integration,
+    pending: dict[str, bytes],
+) -> list[tuple[str, str]]:
+    """What `scaffold_extras` WOULD write, as `(rel, added|updated|skipped)`, writing nothing.
+
+    #297. `--check` used to skip the extras loop entirely, because `scaffold_extras` writes.
+    So on a goose project `--check` reported one pending file while the real upgrade then
+    added three more, and the CI gate this command is meant to be could exit 0 with writes
+    pending.
+
+    The method is run for real, against a scratch root holding a copy of what it reads
+    (`integration.extras_inputs()`) plus `pending` — the plan's own writes for this agent,
+    which the real run lands before its extras (goose globs its recipes to build the
+    slash-command block). Each output is then classified exactly as `_record_extra` would
+    classify it after the real write, so the two cannot disagree about the count.
+    """
+    import tempfile
+
+    from dkify.scaffold import manifest as mf
+
+    volatile = integration.volatile_extras()
+    with tempfile.TemporaryDirectory(prefix="dkify-extras-") as tmp:
+        scratch = Path(tmp)
+        for rel in integration.extras_inputs():
+            src = project_root / rel
+            dst = scratch / rel
+            if src.is_dir():
+                shutil.copytree(src, dst, symlinks=True)
+            elif src.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+        for rel, payload in pending.items():
+            dst = scratch / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(payload)
+
+        out: list[tuple[str, str]] = []
+        for rel in integration.scaffold_extras(scratch):
+            written = scratch / rel
+            if not written.is_file():
+                continue
+            previous = m.entries.get(rel)
+            if previous is None:
+                outcome = "added"
+            elif rel in volatile or previous.sha256 == mf.sha256_file(written):
+                outcome = "skipped"
+            else:
+                outcome = "updated"
+            out.append((rel, outcome))
+        return out
+
+
 def _record_extra(
     m: mf.Manifest,
     project_root: Path,
@@ -409,6 +464,27 @@ def _ensure_plane_block(
     return True
 
 
+def _gates_nag_applies(path: Path, project_root: Path) -> bool:
+    """Whether "dkify ships an updated gates.yaml — compare with the template" is honest here.
+
+    The template is the PYTHON stack's file (#269). A TS, Go or unknown-stack project was
+    given its own stack's render at `init`, so pointing it at the Python template on every
+    upgrade is noise that sends it the wrong way. Such a file matches its stack's render, or
+    was edited on purpose; either way there is nothing to compare. The stack hint
+    (`stack.preset_hint`) is what speaks to a real mismatch.
+    """
+    from dkify.scaffold.stack import detect_stack, render_gates_yaml
+
+    stack = detect_stack(project_root)
+    if stack.name != "python":
+        return False
+    try:
+        template = (_find_templates_dir() / "scaffold" / "gates.yaml").read_text()
+        return path.read_text() != render_gates_yaml(template, stack)
+    except OSError:
+        return False
+
+
 def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
     """Where to point someone at dkify's newer version of a kept seed, or `None` to say
     nothing rather than point somewhere wrong.
@@ -429,6 +505,32 @@ def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
     if art.source.startswith("templates/"):
         return str(templates_dir / art.source[len("templates/") :])
     return None
+
+
+def _adopt_summary(report, added: list[str], extras_updated: list[str], blocked: list[str],
+                   *, verbose: bool) -> None:
+    """What `--adopt` did — wrote the manifest — and what it left for `dkify upgrade` (#287).
+
+    Every other entry in `added` is a legacy path previewed under `dry`, not a write.
+    """
+    wrote = [p for p in added if p == ".dk/manifest.json"]
+    pending = [o.artifact.rel for o in report.outcomes if o.note == "pending"]
+    pending += [p for p in added if p != ".dk/manifest.json"] + list(extras_updated)
+    adopted = [o for o in report.outcomes if o.note == "adopted"]
+
+    console.print("\n[bold]Adopt summary[/bold]  [dim](only .dk/manifest.json is written)[/dim]")
+    console.print(f"  [dim]adopted[/dim]:   {len(adopted)}  [dim](on disk with no record; recorded, left as they are)[/dim]")
+    console.print(f"  [cyan]pending[/cyan]:   {len(pending)}  [dim](adds and updates for `dkify upgrade`)[/dim]")
+    if verbose:
+        for rel in pending:
+            console.print(f"    [cyan]>[/cyan] {rel}")
+    for reason in blocked:
+        console.print(f"\n[yellow]Blocked:[/yellow] {reason}")
+    if wrote:
+        console.print("\n[green]Manifest written.[/green] Commit .dk/manifest.json, then run "
+                      "[cyan]dkify upgrade[/cyan]" + (" to apply the pending changes." if pending else "."))
+    else:
+        console.print("\n[green]Manifest already current.[/green]")
 
 
 def run_upgrade(
@@ -561,6 +663,10 @@ def run_upgrade(
         raise typer.Exit(1)
 
     templates_dir = _find_templates_dir()
+    # `--adopt` writes `.dk/manifest.json` and nothing else (#287), so every legacy write path
+    # below that `--check` already guards is guarded for it too. `check_only` alone still
+    # decides the summary wording and the exit code.
+    dry = check_only or adopt
     added: list[str] = []
     skipped: list[str] = []
     #: `scaffold_extras` outputs whose recorded hash moved — reported separately from
@@ -572,7 +678,7 @@ def run_upgrade(
         if dest.exists():
             skipped.append(str(dest.relative_to(project_root)))
             return
-        if check_only:
+        if dry:
             # `--check` is a promise that running it changes nothing. These legacy paths
             # (distributor + plane vendoring, per-agent extras) are not manifest-governed yet,
             # so the guard has to be here rather than in `refresh.apply`.
@@ -621,7 +727,7 @@ def run_upgrade(
         dst = project_root / dst_rel
         existed = dst.exists()
         try:
-            if check_only:
+            if dry:
                 # `--check` promises to write nothing, and the vendor writes. Computing the
                 # orphans and the diff only reads, so both are still reported.
                 orphans = vendored_orphans(tree, project_root, templates_dir)
@@ -667,6 +773,13 @@ def run_upgrade(
             "  Nothing will be overwritten. [cyan]dkify upgrade --adopt[/cyan] rebuilds it."
         )
 
+    # The 2.x `AGENTS.md -> CLAUDE.md` link, when CLAUDE.md holds only dkify's block: made a
+    # real file BEFORE planning, so AGENTS.md gets the block and CLAUDE.md the pointer.
+    from dkify.scaffold.context import repair_agents_link
+
+    if repair_agents_link(project_root, agents, dry=dry):
+        added.append("AGENTS.md (symlink to CLAUDE.md replaced by a real file)")
+
     core_plan = build_core_plan(
         project_root,
         config,
@@ -704,6 +817,24 @@ def run_upgrade(
             n += 1
         backup_dir = project_root / ".dk" / ".upgrade-backup" / f"{n:03d}"
 
+    # #299: CLAUDE.md's dkify block becomes the `@AGENTS.md` pointer. Replacing what is
+    # between the markers is the marker contract — but when the file no longer matches what
+    # dkify recorded, somebody edited it, and they should hear that the block they edited
+    # is being replaced. Everything outside the markers is kept either way.
+    from dkify.scaffold.context import CLAUDE_MD_REL, claude_md_status
+
+    if claude_md_status(project_root, agents) == "stale":
+        entry = manifest_obj.entries.get(CLAUDE_MD_REL)
+        on_disk = mf.sha256_file(project_root / CLAUDE_MD_REL)
+        if entry is not None and entry.sha256 is not None and entry.sha256 != on_disk:
+            verb = "would replace" if dry else "replacing"
+            console.print(
+                f"[yellow]CLAUDE.md: {verb} a hand-edited dkify block with the `@AGENTS.md` "
+                "pointer.[/yellow] Text inside the dk:generated markers is dkify's; move "
+                "anything you need outside them (your notes there are kept).",
+                highlight=False, soft_wrap=True,
+            )
+
     report = apply(
         [*core_plan, *pack_plan],
         manifest_obj,
@@ -716,7 +847,8 @@ def run_upgrade(
         backup_dir=backup_dir,
     )
     for o in report.of(Status.ADD, Status.MERGED):
-        added.append(o.artifact.rel)
+        if o.note != "pending":
+            added.append(o.artifact.rel)
     for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
         skipped.append(o.artifact.rel)
 
@@ -733,6 +865,8 @@ def run_upgrade(
             continue
         seed_path = project_root / o.artifact.rel
         if not seed_path.exists():
+            continue
+        if o.artifact.rel == ".dk/gates.yaml" and not _gates_nag_applies(seed_path, project_root):
             continue
         if o.artifact.render() != seed_path.read_bytes():
             # "edited" would be a lie here: this also fires for a seed nobody ever touched
@@ -769,7 +903,7 @@ def run_upgrade(
         project_root,
         prefixes=command_prefixes,
         retired=RETIRED_SEEDED,
-        mode=Mode.CHECK if check_only else Mode.UPGRADE,
+        mode=Mode.CHECK if dry else Mode.UPGRADE,
     )
 
     # 3a. Distributor configs (only if --distributor=on was passed OR distributor
@@ -788,12 +922,12 @@ def run_upgrade(
         # they live at `.dk/` root, are classified SEEDED in `artifacts.py`, and hold a
         # project's own routes and budgets. Only the code tree refreshes.
         _vendor_guarded("distributor")
-        if not check_only:
+        if not dry:
             (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
         # Register the vendored suite with the build system. 27 test modules ship in this tree
         # and nothing ran them; `lint-suites` now fails the build if this registration is
         # missing, which is the point — see `makefiles.VENDORED_SUITES`.
-        registered = makefiles.install_vendored(project_root, "distributor", dry_run=check_only)
+        registered = makefiles.install_vendored(project_root, "distributor", dry_run=dry)
         if registered:
             added.append(registered)
 
@@ -816,7 +950,7 @@ def run_upgrade(
         #      unforced path, so the venv survives.
         _vendor_guarded("plane")
         # 18 test modules, previously unrun. See the distributor registration above.
-        registered = makefiles.install_vendored(project_root, "plane", dry_run=check_only)
+        registered = makefiles.install_vendored(project_root, "plane", dry_run=dry)
         if registered:
             added.append(registered)
         # Plane scaffold assets routed to their subdirs (skip-if-exists: user data).
@@ -839,7 +973,24 @@ def run_upgrade(
             continue
         # Claude is excluded: its extras are in the plan, where settings.json gets merge
         # handling. `scaffold_extras()` would clobber the user's entries.
-        if agent_name != "claude" and not check_only:
+        if agent_name != "claude" and dry:
+            # Previewed, not skipped (#297): `--check` is the CI gate, and extras the real
+            # run would write are drift like any other pending write.
+            integration = INTEGRATIONS[agent_name]()
+            pending: dict[str, bytes] = {}
+            for o in report.of(Status.ADD, Status.UPDATE, Status.MERGED):
+                if o.artifact.agent != agent_name:
+                    continue
+                target = project_root / o.artifact.rel
+                if o.artifact.kind == "merge" and o.artifact.merge is not None:
+                    pending[o.artifact.rel] = o.artifact.merge(
+                        target.read_bytes() if target.exists() else None
+                    )
+                else:
+                    pending[o.artifact.rel] = o.artifact.render()
+            for rel, outcome in _preview_extras(manifest_obj, project_root, integration, pending):
+                {"added": added, "updated": extras_updated, "skipped": skipped}[outcome].append(rel)
+        elif agent_name != "claude":
             integration = INTEGRATIONS[agent_name]()
             volatile = integration.volatile_extras()
             for path in integration.scaffold_extras(project_root):
@@ -855,7 +1006,7 @@ def run_upgrade(
     # dkify's own MCP server, for a project that predates it. Merge-aware and idempotent,
     # so this is a no-op on every run after the first — and skipped under `--check`, which
     # promises to write nothing.
-    if not check_only:
+    if not dry:
         from dkify.mcp import register as register_core_mcp
 
         added.extend(register_core_mcp(project_root, agents))
@@ -885,7 +1036,7 @@ def run_upgrade(
         try:
             # Probed even under --check (it only reads to compute orphans), but the vendor
             # itself writes and must not run when we promised to write nothing.
-            if check_only:
+            if dry:
                 orphans = runtime_base_orphans(project_root, templates_dir)
                 if orphans:
                     raise RuntimeBaseDivergence(divergence_message(project_root, orphans))
@@ -952,9 +1103,9 @@ def run_upgrade(
     # (#399, Bugbot); under `--check` it is a dry run, like everything else.
     from dkify.jev import JEV_ENV_VAR, ensure_jev_env_example
 
-    if ensure_jev_env_example(project_root, config, dry_run=check_only):
+    if ensure_jev_env_example(project_root, config, dry_run=dry):
         added.append(f".env.example ({JEV_ENV_VAR}=, for the Jev gate)")
-        console.print(f"[cyan]{'would add' if check_only else 'added'} {JEV_ENV_VAR}= to "
+        console.print(f"[cyan]{'would add' if dry else 'added'} {JEV_ENV_VAR}= to "
                       ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
                       "it off)", highlight=False, soft_wrap=True)
 
@@ -979,7 +1130,11 @@ def run_upgrade(
 
     # `--check` writes NOTHING: not the files, not the config, not the manifest. Anything less
     # and it stops being usable in CI, where the whole value is that running it changes nothing.
-    if not check_only:
+    # `--adopt` writes the manifest and only the manifest (#287).
+    if adopt and not check_only:
+        if mf.save(project_root, manifest_obj, dkify_version=__version__):
+            added.append(".dk/manifest.json")
+    elif not check_only:
         if config_changed:
             # The comment-preserving writer `config set` uses (#321): a plain `yaml.dump`
             # here dropped every comment in the file and could reorder its keys, on every
@@ -1032,6 +1187,10 @@ def run_upgrade(
         if mf.save(project_root, manifest_obj, dkify_version=__version__):
             added.append(".dk/manifest.json")
 
+    if adopt and not check_only:
+        _adopt_summary(report, added, extras_updated, blocked, verbose=verbose)
+        return
+
     updated = report.of(Status.UPDATE)
     conflicts = report.of(Status.CONFLICT)
     untracked = report.of(Status.UNTRACKED)
@@ -1056,9 +1215,9 @@ def run_upgrade(
     # operator can check, and this edits files they wrote by hand.
     from dkify.config.migrate import normalize_command_ids
 
-    migrated = normalize_command_ids(project_root, apply=not check_only)
+    migrated = normalize_command_ids(project_root, apply=not dry)
     if migrated:
-        verb = "would rewrite" if check_only else "rewrote"
+        verb = "would rewrite" if dry else "rewrote"
         console.print(f"  [cyan]{verb}[/cyan]:  {len(migrated)} retired command id(s)")
         for rewrite in migrated:
             console.print(f"      [dim]{rewrite.describe()}[/dim]")
@@ -1108,8 +1267,9 @@ def run_upgrade(
         else:
             console.print(
                 "  Run [cyan]dkify upgrade --adopt[/cyan] once, then commit .dk/manifest.json. "
-                "It writes no files; it records what dkify would have written, so your edits stay "
-                "yours and the next template change is reported instead of applied."
+                "It writes only .dk/manifest.json: it records what dkify would have written, so "
+                "your edits stay yours and the next template change is reported instead of "
+                "applied. The pending adds and updates land on the `dkify upgrade` after it."
             )
 
     if conflicts:
@@ -1210,6 +1370,17 @@ def run_upgrade(
     except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
         pass
 
+    # #269: gates.yaml running another stack's gates. The file is the project's, so this is a
+    # hint (on --check too, and never drift), not a rewrite.
+    try:
+        from dkify.scaffold.stack import preset_hint
+
+        hint = preset_hint(project_root)
+        if hint:
+            console.print(f"\n[yellow]{hint}[/yellow]", highlight=False, soft_wrap=True)
+    except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
+        pass
+
     if backup_dir is not None and backup_dir.exists():
         console.print(f"\n[dim]Overwritten files backed up to {backup_dir.relative_to(project_root)}/[/dim]")
 
@@ -1232,7 +1403,8 @@ def run_upgrade(
         # `added` is the summary list: vendored-tree refreshes and `_install_if_missing`
         # land here without going through `report.has_drift` (#285). `extras_updated`
         # is the same for scaffold_extras whose recorded hash moved.
-        if report.has_drift or blocked or config_changed or stale_paths or added or extras_updated:
+        if (report.has_drift or blocked or config_changed or stale_paths or added
+                or extras_updated):
             console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)
         console.print("\n[green]Up to date.[/green]")
@@ -1276,7 +1448,7 @@ def upgrade_command(
     adopt: bool = typer.Option(
         False,
         "--adopt",
-        help="Seed the manifest for a project that predates it, writing no files. Run this once, commit .dk/manifest.json, then upgrade normally.",
+        help="Seed .dk/manifest.json for a project that predates it. Writes the manifest and nothing else: files already on disk are recorded, and pending adds and updates are listed and left for the next `dkify upgrade`. Run this once, commit .dk/manifest.json, then upgrade normally.",
     ),
     show_diff: bool = typer.Option(
         False, "--diff", help="Show a unified diff for each conflicting file."

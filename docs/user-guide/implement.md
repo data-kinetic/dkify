@@ -55,10 +55,21 @@ gates:
     timeout_s: 180
 ```
 
-- **No gates is a legitimate state.** A fresh scaffold has not chosen its toolchain yet.
-  The loader does *not* invent `pytest -x -q` for what might be a Go project — a gate that
-  fails for the wrong reason on every task is worse than no gate. (The scaffold ships the
-  Python defaults commented out, plus stubs for TypeScript/Node and Go.)
+- **`dkify init` activates the gates for the stack it finds.** `pyproject.toml` or
+  `setup.cfg` means Python (ruff, mypy, pytest through `.dk/.venv`); `package.json` with a
+  pnpm, npm or yarn lockfile means TypeScript/Node (`lint`, `tsc`, `test`, each only when
+  the project has something for it to run, spelled for its package manager); `go.mod`
+  means Go (`go vet`, `go test`). The other stacks' rows stay as commented stubs. A bun
+  lockfile with no pnpm/npm/yarn one, a `package.json` with no lockfile, and a root
+  `go.work` with no `go.mod` are not detected: they get the "unknown" file.
+- **No gates is a legitimate state.** When `init` recognises no stack it activates no
+  language gate, and says so at the top of the file. The loader does *not* invent
+  `pytest -x -q` for what might be a Go project — a gate that fails for the wrong reason
+  on every task is worse than no gate. `dkify config set gates.preset python|ts|go` fills
+  one in later.
+- **`upgrade` never re-targets the file.** It is the project's. When its gates are
+  Python's and the repo is detectably Node or Go, `upgrade` prints the `config set
+  gates.preset` line that would swap them.
 - Each gate result is recorded in the ledger (`GateResult`: name, command, exit code,
   elapsed ms, bounded stdout/stderr tails).
 - `gates.yaml` is consulted by `dkify implement` and — when the distributor is enabled —

@@ -43,17 +43,24 @@ def test_upgrade_preserves_user_content(tmp_path, monkeypatch):
 
 
 def test_upgrade_preserves_user_claude_md(tmp_path, monkeypatch):
-    """CLAUDE.md with user additions stays untouched."""
+    """A CLAUDE.md of the user's own keeps every byte; only a dkify block is added (#299) —
+    the one-line `@AGENTS.md` import, because Claude Code reads CLAUDE.md INSTEAD of
+    AGENTS.md while one exists."""
+    from dkify.scaffold.context import CLAUDE_BRIDGE_BLOCK
+
     monkeypatch.chdir(tmp_path)
     _init_project(tmp_path)
-
     claude_md = tmp_path / "CLAUDE.md"
-    original = claude_md.read_text()
-    custom = original + "\n## My custom section\nSome important notes.\n"
+    assert claude_md.read_text() == CLAUDE_BRIDGE_BLOCK, "init writes only the pointer"
+    custom = "# notes\n\n## My custom section\nSome important notes.\n"
     claude_md.write_text(custom)
 
     runner.invoke(app, ["upgrade"])
-    assert claude_md.read_text() == custom
+    body = claude_md.read_text()
+    assert body.startswith(custom)
+    assert body == custom + "\n" + CLAUDE_BRIDGE_BLOCK
+    runner.invoke(app, ["upgrade"])
+    assert claude_md.read_text() == body, "idempotent"
 
 
 def test_upgrade_adds_missing_command(tmp_path, monkeypatch):
@@ -283,10 +290,15 @@ def test_adopt_over_config_less_dk_seeds_minimal_config_and_manifest(tmp_path, m
     assert not (tmp_path / "AGENTS.md").exists()
 
     # The repo can now finish reaching the current scaffold (SC-001): a second --adopt now
-    # that config.yaml exists records what dkify would write and creates the missing scaffold
-    # files (root AGENTS.md) — but never overwrites the user's existing root CLAUDE.md or the
-    # docs-only .dk/, with no hand-copied backup and no failed restore step.
+    # that config.yaml exists records what dkify would write — and writes only the manifest
+    # (#287) — then `dkify upgrade` creates the missing scaffold files (root AGENTS.md). Neither
+    # overwrites the user's existing root CLAUDE.md or the docs-only .dk/, with no hand-copied
+    # backup and no failed restore step.
     result = runner.invoke(app, ["upgrade", "--adopt"])
+    assert result.exit_code == 0, result.output
+    assert not (tmp_path / "AGENTS.md").exists(), "adopt writes only the manifest"
+    assert "pending" in result.output
+    result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
     assert mf.load(tmp_path).entries, "the manifest should have recorded the scaffold"
     assert (tmp_path / "AGENTS.md").exists(), "the scaffold includes a root AGENTS.md"

@@ -48,7 +48,7 @@ import typer
 from rich.console import Console
 
 context_app = typer.Typer(
-    help="Regenerate the agent context files (CLAUDE.md, AGENTS.md, GEMINI.md, …).",
+    help="Regenerate the agent context files (AGENTS.md, GEMINI.md, .goosehints, …).",
     no_args_is_help=True,
 )
 console = Console()
@@ -80,6 +80,9 @@ def cmd_refresh(
         raise typer.Exit(1)
 
     agents = [a for a in (cfg.get("ai") or []) if a in INTEGRATIONS]
+    # Every block is rendered for the WHOLE configured set, even under `--agent`: AGENTS.md is
+    # several agents' file, and rendering it for one would drop the others' lines.
+    configured = list(agents)
     if agent:
         if agent not in INTEGRATIONS:
             console.print(f"[red]Unknown agent: {agent}[/red]  (known: {', '.join(INTEGRATIONS)})")
@@ -97,6 +100,20 @@ def cmd_refresh(
     project_name = cfg.get("name") or project_root.name
 
     written, unchanged, blocked = [], [], []
+
+    from dkify.scaffold.context import repair_agents_link
+
+    # A layout repair is ALL OR NOTHING, whatever `--agent` says. Replacing the 2.x
+    # `AGENTS.md -> CLAUDE.md` link is only half the change: AGENTS.md then needs its block
+    # and CLAUDE.md its pointer, or `--agent gemini` leaves CLAUDE.md holding the full block
+    # (which Claude reads instead of AGENTS.md) beside an AGENTS.md nobody re-rendered. Both
+    # halves touch only dkify's bytes — the repair runs only when CLAUDE.md holds nothing but
+    # dkify's block — so finishing it is safe, and it makes the result independent of which
+    # agent was named. (Leaving the link to DK028 on a partial refresh would also be
+    # consistent, but it would make `--agent claude` and a plain refresh disagree.)
+    layout_repaired = repair_agents_link(project_root, configured)
+    if layout_repaired:
+        written.append("AGENTS.md")
     for name in agents:
         integration = INTEGRATIONS[name]()
         target = integration.context_file_path(project_root)
@@ -105,7 +122,7 @@ def cmd_refresh(
                 project_root,
                 integration,
                 project_name=project_name,
-                agents=agents,
+                agents=configured,
                 packs=packs,
                 config=cfg,
             )
@@ -114,21 +131,35 @@ def cmd_refresh(
             continue
         (written if changed else unchanged).append(target.name)
 
-    # The canonical copy, unless a configured agent already writes it.
-    if not agent:
+    # #299: CLAUDE.md is the `@AGENTS.md` pointer (never through a symlink).
+    if not agent or agent == "claude" or layout_repaired:
+        from dkify.scaffold.context import reconcile_claude_md
+
+        if reconcile_claude_md(project_root, configured):
+            written.append("CLAUDE.md")
+
+    # The canonical copy — every agent's lines, whoever else writes it. Also on a partial
+    # refresh that just repaired the layout (above): the new real AGENTS.md needs its block.
+    if not agent or layout_repaired:
         from dkify.scaffold.context import (
             CANONICAL_CONTEXT_REL,
             refresh_canonical_context,
         )
 
-        if refresh_canonical_context(
-            project_root,
-            project_name=project_name,
-            agents=agents,
-            packs=packs,
-            config=cfg,
-        ):
-            written.append(CANONICAL_CONTEXT_REL)
+        try:
+            if refresh_canonical_context(
+                project_root,
+                project_name=project_name,
+                agents=configured,
+                packs=packs,
+                config=cfg,
+            ):
+                written.append(CANONICAL_CONTEXT_REL)
+        except ContextBlockError as exc:
+            # Already reported when an agent that writes AGENTS.md hit the same file.
+            msg = f"{CANONICAL_CONTEXT_REL}: {exc}"
+            if msg not in blocked:
+                blocked.append(msg)
 
     # Two agents can share one file — codex and opencode both write AGENTS.md — so report
     # files rather than agents, or the same path is claimed twice.

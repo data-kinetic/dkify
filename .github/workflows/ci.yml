@@ -454,8 +454,11 @@ jobs:
               fail.append("migrate left the profile implied rather than writing it")
           if not tags.get("NOLOG", {}).get("active"):
               fail.append("an active tag from tags.md did not survive the migration")
-          if "`[NOLOG]`" not in pathlib.Path("CLAUDE.md").read_text():
-              fail.append("the agent context does not name the migrated tag")
+          # #299: AGENTS.md is the one complete context file; CLAUDE.md is a pointer to it.
+          if "`[NOLOG]`" not in pathlib.Path("AGENTS.md").read_text():
+              fail.append("the agent context (AGENTS.md) does not name the migrated tag")
+          if "\n@AGENTS.md\n" not in pathlib.Path("CLAUDE.md").read_text():
+              fail.append("CLAUDE.md does not import AGENTS.md")
           for f in fail:
               print(f"::error::{f}")
           sys.exit(1 if fail else 0)

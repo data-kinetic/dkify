@@ -304,6 +304,12 @@ def apply(
             continue
 
         write = status in (Status.ADD, Status.UPDATE, Status.MERGED)
+        if adopt and write:
+            # --adopt writes the manifest and nothing else (#287): an add, an update or a
+            # merge is reported as pending and left to the next `dkify upgrade`, which is
+            # the two-step flow the flag's help and `--check`'s advice both promise.
+            report.outcomes.append(Outcome(art, status, diff, note="pending"))
+            continue
         if status in (Status.CONFLICT, Status.UNTRACKED) and force:
             write = True
             if backup_dir is not None and path.exists():
