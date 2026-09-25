@@ -50,6 +50,10 @@ that shape, none of them fixable by editing the prompt:
    dkify auto resume <run_id>           # continue from the first incomplete phase
    ```
 
+   Resume only a run that `auto status` does not show as live. A live run (`running`,
+   with the pid and host holding it) is still going: wait for it. `auto resume` refuses
+   a live run, so it never starts a second agent on the same phase.
+
    A resume does **not** re-run `/dk-specify`: that phase creates a numbered feature
    directory and a branch, and its `guard: feature_absent` is checked against the ledger.
 

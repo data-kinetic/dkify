@@ -436,6 +436,68 @@ def test_auto_status_reports_a_run(project):
     assert "dkify auto resume" in result.output
 
 
+class _Observer(FakeInvoker):
+    """Looks at the run from outside while dk-plan is in flight: `auto status`, and a
+    concurrent `auto resume` of the same run."""
+
+    def __call__(self, agent, command, **kwargs):
+        if command == "dk-plan" and not hasattr(self, "status"):
+            rid = kwargs["parent_run_id"]
+            Ledger(kwargs["project_root"]).save(Run(
+                run_id=make_run_id(command, agent), command=command, kind="phase", agent=agent,
+                parent_run_id=rid, started_at=utc_now()))
+            self.status = runner.invoke(app, ["auto", "status", rid])
+            second = FakeInvoker()
+            try:
+                run_pipeline(kwargs["project_root"], agent=agent, resume_run_id=rid, invoke=second)
+            except PipelineError as exc:
+                self.refused = str(exc)
+            self.second_calls = second.calls
+        return super().__call__(agent, command, **kwargs)
+
+
+def test_status_of_a_live_run_says_running_and_offers_no_resume(project):
+    """#344: while the pipeline is in a phase, status must not read it as a dead run and
+    hand out a resume that starts a second agent on the same phase."""
+    inv = _Observer()
+    rid, _ = run_pipeline(project, agent="claude", brief="b", invoke=inv)
+    out = inv.status.output
+    assert inv.status.exit_code == 0, out
+    header = out.strip().splitlines()[0]
+    assert "running" in header and "001-auto" in header
+    assert "no_result" not in out
+    assert "dkify auto resume" not in out
+    assert f"run {rid} is live (pid" in " ".join(out.split())
+    assert "is live" in inv.refused
+    assert inv.second_calls == []
+
+
+def test_a_dead_run_reads_interrupted_and_resumes_exactly_once(project):
+    """#344: a run whose process is gone shows its open phase as interrupted and offers
+    resume; while one resume holds the run, a second is refused."""
+    from dkify.pipeline import liveness
+    with pytest.raises(KeyboardInterrupt):
+        run_pipeline(project, agent="claude", brief="b", invoke=_KilledClarify())
+    rid = Ledger(project).latest(command="dk-auto")["run_id"]
+    status = runner.invoke(app, ["auto", "status", rid])
+    assert status.exit_code == 0
+    assert "interrupted" in status.output
+    assert "no_result" not in status.output
+    assert f"dkify auto resume {rid}" in status.output
+
+    held = liveness.acquire(Ledger(project).run_dir(rid), rid)
+    try:
+        with pytest.raises(PipelineError, match="is live"):
+            run_pipeline(project, agent="claude", resume_run_id=rid, invoke=FakeInvoker())
+        assert Ledger(project).load(rid)["outcome"] == "interrupted"   # untouched
+    finally:
+        liveness.release(held)
+    resumed = FakeInvoker()
+    run_pipeline(project, agent="claude", resume_run_id=rid, invoke=resumed)
+    assert _commands(resumed)[0] == "dk-clarify"
+    assert liveness.owner(Ledger(project).run_dir(rid)) is None
+
+
 def test_auto_requires_explicit_agent(tmp_path, monkeypatch):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     monkeypatch.chdir(tmp_path)

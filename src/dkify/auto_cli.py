@@ -178,8 +178,21 @@ def cmd_status(
         console.print(f"[red]No run {run_id}.[/red]")
         raise typer.Exit(1)
 
-    console.print(f"\n  [bold]{run_id}[/bold]   {record.get('outcome')}"
-                  f"   [dim]{record.get('feature') or 'no feature recorded'}[/dim]\n")
+    from dkify.pipeline import liveness
+    from dkify.pipeline.auto import _completed, _feature_from
+    # #344: a record with no `ended_at` is either still going or dead, and only the
+    # run's lock can say which. The feature is read the way resume reads it, from the
+    # phases, because the parent only records it when the pipeline closes.
+    owner = liveness.owner(ledger.run_dir(run_id))
+
+    def _shown(row: dict) -> str:
+        if row.get("ended_at") or row.get("outcome") != "no_result":
+            return str(row.get("outcome", "?"))
+        return "running" if owner is not None else "interrupted"
+
+    feature = record.get("feature") or _feature_from(ledger, run_id)
+    console.print(f"\n  [bold]{run_id}[/bold]   {_shown(record)}"
+                  f"   [dim]{feature or 'no feature recorded'}[/dim]\n")
     table = Table(show_header=True, header_style="dim")
     table.add_column("phase")
     table.add_column("outcome")
@@ -203,7 +216,7 @@ def cmd_status(
         child = ledger.load(row["run_id"]) or row
         reported = (child.get("result") or {}).get("reported_outcome") or "—"
         spend = child.get("cost_actual_usd")
-        table.add_row(row.get("command", "?"), row.get("outcome", "?"), str(reported),
+        table.add_row(row.get("command", "?"), _shown(child), str(reported),
                       str(counts.get(str(row.get("command")), 1)), row.get("run_id", ""),
                       child.get("model_id") or child.get("model_alias") or "—",
                       f"${spend:.4f}" if isinstance(spend, (int, float)) else "—", detail(child))
@@ -214,11 +227,15 @@ def cmd_status(
         console.print(boundary, markup=False)
 
     pipeline = load_pipeline(root)
-    from dkify.pipeline.auto import _completed
     done = _completed(ledger, run_id)
     remaining = [p.command for p in pipeline.phases if p.command not in done]
     if remaining:
         console.print(f"\n  remaining: {', '.join(remaining)}")
+        if owner is not None:
+            # Resuming a live run starts a second agent on the same phase (#344).
+            console.print(f"  run {run_id} is live ({liveness.describe(owner)}); "
+                          "wait for it, or stop it before resuming.\n", markup=False)
+            return
         console.print(f"  dkify auto resume {run_id}\n")
         console.print("  For a blocked clarification: append --answer 'your answer'.")
 

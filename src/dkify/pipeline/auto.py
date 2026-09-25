@@ -584,6 +584,7 @@ def run_pipeline(project_root: Path, *, agent: str, model: str | None = None,
     # neither kill the process nor skip the close (Bugbot on #363). A second signal that
     # lands before the shield is up raises here instead; the close is idempotent, so it
     # simply runs again.
+    from dkify.pipeline import liveness
     with interrupts():
         try:
             return _run_pipeline(project_root, agent=agent, model=model, budget_usd=budget_usd,
@@ -599,6 +600,10 @@ def run_pipeline(project_root: Path, *, agent: str, model: str | None = None,
                     except (KeyboardInterrupt, Interrupted):
                         continue
             raise
+        finally:
+            # Held until the parent is closed, whichever way: `auto status` reads a
+            # released lock with no `ended_at` as a pipeline that died (#344).
+            liveness.release(state.pop("lock", None))
 
 
 def _close_stopped_pipeline(ledger: Ledger, state: dict, *, agent: str, model: str | None,
@@ -678,6 +683,7 @@ def _run_pipeline(
         return "", [PhaseOutcome(phase, None, "skipped", "dry run") for phase in pipeline.phases]
 
     ledger = Ledger(project_root)
+    from dkify.pipeline import liveness
 
     saved = None
     if resume_run_id:
@@ -688,6 +694,13 @@ def _run_pipeline(
         if canonical_name(str(record.get("command") or "")) != "dk-auto":
             raise PipelineError("Only dk-auto runs can be resumed as a pipeline")
         parent_id = resume_run_id
+        # One process walks a run at a time (#344). Taken before anything is read for the
+        # walk, so a second resume, or a resume of a run still going, starts nothing.
+        try:
+            state["lock"] = liveness.acquire(ledger.run_dir(parent_id), parent_id)
+        except liveness.RunIsLive as exc:
+            raise PipelineError(f"{exc}; `dkify auto status {parent_id}` shows where it is") from None
+        record = ledger.load(resume_run_id) or record
         input_path = ledger.run_dir(parent_id) / "pipeline-input.json"
         if input_path.exists():
             try:
@@ -706,6 +719,7 @@ def _run_pipeline(
         # takes the parent over only when it starts its first phase (`_own_resumed`).
     else:
         parent_id = make_run_id("dk-auto", agent)
+        state["lock"] = liveness.acquire(ledger.run_dir(parent_id), parent_id)
         # Owned before it is written: a signal in the snapshot, git probe or input write
         # below must still close it (Bugbot on #363).
         state["parent_id"] = parent_id

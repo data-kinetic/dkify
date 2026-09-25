@@ -119,6 +119,16 @@ dkify auto status <run_id>      # first, to see what's incomplete
 dkify auto resume <run_id>
 ```
 
+A run is walked by one process at a time. `auto run` and `auto resume` hold an
+exclusive lock on `.dk/runs/<run_id>/pipeline.lock` (it records the pid and host) until
+the pipeline closes, and the kernel releases it when that process dies, however it
+dies. So `auto status` can tell the two cases apart: while the lock is held it shows
+the open phase as `running`, names the process, and offers no resume; once nothing
+holds it, a phase with no end is `interrupted` and the resume hint is printed.
+`auto resume` of a run that is still live is refused, and so is a second resume while
+the first is going, so a dead pipeline is resumed exactly once. The header's feature is
+read from the phases, so it appears as soon as specify has recorded one.
+
 New runs retain the original brief in a private local
 `.dk/runs/<run_id>/pipeline-input.json` before the first child starts. Resume
 restores it; the brief is not added to result summaries or telemetry. A brief
