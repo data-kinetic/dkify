@@ -17,10 +17,13 @@ from pathlib import Path
 from dkd.envscrub import project_env
 
 
-def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def _run(
+    args: list[str], cwd: Path, *, env: dict[str, str] | None = None, input: str | None = None,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
-        args, cwd=cwd, capture_output=True, text=True, check=False,
-        env=project_env(),  # project-side git: hooks (post-checkout, …) are project code
+        args, cwd=cwd, capture_output=True, text=True, check=False, input=input,
+        # project-side git: hooks (post-checkout, …) are project code
+        env={**project_env(), **(env or {})},
     )
 
 
@@ -375,8 +378,85 @@ def worktree_has_changes(wt: Worktree) -> bool:
         return True
 
 
+_AUTHOR_LINE = re.compile(r"^(author|committer) (.*) <(.*)> (\d+ [+-]\d{4})$")
+
+
+def _drop_owned_changes(wt: Worktree, onto: str, owned: tuple[str, ...]) -> str | None:
+    """Rewrite wt.branch so none of its commits changes an `owned` path, then check the
+    rewrite out in the worktree. Returns the ORIGINAL tip, or None when no commit touched
+    an owned path (nothing was rewritten).
+
+    Each commit keeps its message, author, committer and dates; only its tree changes:
+    every owned path carries the merge-base's copy (absent if the base had none). So a
+    lane that ticked, edited, deleted or renamed tasks.md lands none of that, and the
+    rebase has nothing of it to conflict on. Everything is built with plumbing into a
+    private index; the branch moves only at the end, by `reset --keep`, which refuses
+    rather than clobbering an uncommitted change. A failure before then leaves the lane
+    exactly as it was.
+    """
+    base = _run(["git", "merge-base", "HEAD", onto], cwd=wt.path)
+    orig = _run(["git", "rev-parse", "HEAD"], cwd=wt.path)
+    if base.returncode != 0 or orig.returncode != 0:
+        raise RuntimeError(_failure(f"merge_back: could not find the base of {wt.branch}",
+                                    base if base.returncode else orig))
+    base_sha, orig_sha = base.stdout.strip(), orig.stdout.strip()
+    touched = _run(["git", "rev-list", f"{base_sha}..{orig_sha}", "--", *owned], cwd=wt.path)
+    if touched.returncode != 0:
+        raise RuntimeError(_failure("merge_back: could not list the lane's commits", touched))
+    if not touched.stdout.strip():
+        return None
+
+    def git(*args: str, env: dict[str, str] | None = None, input: str | None = None) -> str:
+        proc = _run(["git", *args], cwd=wt.path, env=env, input=input)
+        if proc.returncode != 0:
+            raise RuntimeError(_failure(f"merge_back: git {args[0]} failed while dropping "
+                                        f"{wt.branch}'s changes to {', '.join(owned)}", proc))
+        return proc.stdout
+
+    base_entries = {}
+    for rel in owned:
+        entry = git("ls-tree", base_sha, "--", rel).strip()
+        if entry:
+            meta, _tab, _path = entry.partition("\t")
+            mode, _type, obj = meta.split()
+            base_entries[rel] = f"{mode},{obj},{rel}"
+
+    admin = _worktree_admin_dir(wt.path)
+    index = (admin or wt.path) / "dkd-owned-index"
+    genv = {"GIT_INDEX_FILE": str(index)}
+    rewritten: dict[str, str] = {}
+    try:
+        for line in git("rev-list", "--reverse", "--topo-order", "--parents",
+                        f"{base_sha}..{orig_sha}").splitlines():
+            sha, *parents = line.split()
+            git("read-tree", sha, env=genv)
+            for rel in owned:
+                if rel in base_entries:
+                    git("update-index", "--add", "--cacheinfo", base_entries[rel], env=genv)
+                else:
+                    git("update-index", "--force-remove", "--", rel, env=genv)
+            tree = git("write-tree", env=genv).strip()
+            raw = git("cat-file", "commit", sha)
+            headers, _sep, message = raw.partition("\n\n")
+            cenv = {}
+            for header in headers.splitlines():
+                m = _AUTHOR_LINE.match(header)
+                if m:
+                    who = "AUTHOR" if m.group(1) == "author" else "COMMITTER"
+                    cenv.update({f"GIT_{who}_NAME": m.group(2), f"GIT_{who}_EMAIL": m.group(3),
+                                 f"GIT_{who}_DATE": m.group(4)})
+            args = ["commit-tree", tree]
+            for parent in parents:
+                args += ["-p", rewritten.get(parent, parent)]
+            rewritten[sha] = git(*args, "-F", "-", env=cenv, input=message).strip()
+    finally:
+        index.unlink(missing_ok=True)
+    git("reset", "-q", "--keep", rewritten[orig_sha])
+    return orig_sha
+
+
 def merge_back(
-    repo_root: Path, wt: Worktree, *, allow_ff_only: bool = True
+    repo_root: Path, wt: Worktree, *, allow_ff_only: bool = True, owned: tuple[str, ...] = (),
 ) -> str:
     """Land wt.branch on wt.parent_branch: rebase, then fast-forward. Returns the landed
     tip (the rebased task commit).
@@ -387,14 +467,26 @@ def merge_back(
     unrelated staged changes through untouched. Every task of a wave branches from the
     same tip, so without the rebase all but the first needed a merge. A rebase conflict
     is aborted — the branch is left exactly as it was — and raised with git's output.
+
+    `owned` names files the TARGET owns (paths relative to `repo_root`): the feature's
+    tasks.md, which dkd ticks itself after the wave (#391, as swarm does since #384). The
+    lane's changes to them are dropped before the rebase (`_drop_owned_changes`), so an
+    agent that ticked or edited its own row cannot conflict with the next lane's. A
+    conflict in any other file still fails exactly as before.
     """
     with _ADMIN_LOCK:  # checkout and rebase list the worktrees (see _ADMIN_LOCK)
         _run(["git", "checkout", wt.parent_branch], cwd=repo_root)
         tip = _run(["git", "rev-parse", wt.parent_branch], cwd=repo_root).stdout.strip()
+        orig = None
+        if owned and tip:
+            prefix = _run(["git", "rev-parse", "--show-prefix"], cwd=repo_root).stdout.strip()
+            orig = _drop_owned_changes(wt, tip, tuple(prefix + rel for rel in owned))
         if allow_ff_only and tip:
             rebase = _run(["git", "rebase", tip], cwd=wt.path)
             if rebase.returncode != 0:
                 _run(["git", "rebase", "--abort"], cwd=wt.path)
+                if orig:  # put back the lane's own commits, for forensics and recovery
+                    _run(["git", "reset", "-q", "--keep", orig], cwd=wt.path)
                 raise RuntimeError(
                     f"merge_back: rebasing {wt.branch} onto {wt.parent_branch} conflicted "
                     f"(aborted, branch unchanged):\n{rebase.stdout.strip()}\n"
