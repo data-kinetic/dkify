@@ -1045,3 +1045,42 @@ def test_a_shipped_hook_wired_twice_is_deduped_keeping_the_first():
     groups = merged["hooks"]["SessionStart"]
     assert groups[0]["hooks"] == [name]
     assert groups[1]["hooks"] == [brief, mine, mine]  # the user's own duplicates are theirs
+
+
+# ---------- #418: main's version bump orders ahead of the 2.6.0 maintenance release ----------
+
+
+def test_config_yaml_version_stamp_upgrades_cleanly_from_2_6_0(project):
+    """A project last touched by the 2.6.0 maintenance release (`release/2.x`) upgrades
+    to this dkify's version without any special-casing — the stamp is just overwritten."""
+    from dkify import __version__
+
+    config_path = project / ".dk" / "config.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["version"] = "2.6.0"
+    config_path.write_text(yaml.dump(config, sort_keys=False))
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+
+    upgraded = yaml.safe_load(config_path.read_text())
+    assert upgraded["version"] == __version__ == "3.0.0"
+
+
+def test_config_yaml_already_stamped_at_current_version_is_not_treated_as_a_downgrade(project):
+    """A project already stamped at this dkify's version (e.g. re-running `upgrade` on
+    main after #418) must not be flagged as behind or rewritten as a no-op churn."""
+    from dkify import __version__
+
+    config_path = project / ".dk" / "config.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    config["version"] = __version__
+    config_path.write_text(yaml.dump(config, sort_keys=False))
+
+    result = runner.invoke(app, ["upgrade", "--check"])
+    assert result.exit_code in (0, 1), result.output
+    assert "downgrade" not in result.output.lower()
+
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert yaml.safe_load(config_path.read_text())["version"] == __version__

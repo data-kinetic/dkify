@@ -346,8 +346,13 @@ def restore_stash(root: Path, stash: Stash | None) -> None:
             _git(root, "stash", "drop", current[1], check=False)
 
 
-def commit(root: Path, message: str, *, author: str, paths: list[str] | None = None) -> str | None:
-    """Commit and return the sha, or None when there was nothing to commit."""
+def commit(root: Path, message: str, *, author: str, paths: list[str] | None = None,
+           committer: tuple[str, str] | None = None) -> str | None:
+    """Commit and return the sha, or None when there was nothing to commit.
+
+    `committer` (name, email) commits without depending on the user's git config: a repo
+    with no identity configured still commits, as `save_attempt` does.
+    """
     if paths == []:
         return None
     if paths is None:
@@ -367,7 +372,9 @@ def commit(root: Path, message: str, *, author: str, paths: list[str] | None = N
         return None
     # --only leaves unrelated staged user changes out of this commit and staged.
     scope = ["--only", "--", *paths] if paths is not None else []
-    _git(root, "commit", f"--author={author}", "-m", message, *scope)
+    env = ({"GIT_COMMITTER_NAME": committer[0], "GIT_COMMITTER_EMAIL": committer[1]}
+           if committer else None)
+    _git(root, "commit", f"--author={author}", "-m", message, *scope, env=env)
     return head_sha(root)
 
 
