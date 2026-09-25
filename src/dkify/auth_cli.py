@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import os
 from collections.abc import Mapping
 from typing import Any
@@ -12,7 +10,6 @@ import typer
 from rich.console import Console
 
 from dkify import auth
-from dkify.output import emit_json
 
 auth_app = typer.Typer(help="Credentials for Carbon mesh/CI and Data Kinetic MCP. Local execution needs no login.", no_args_is_help=True)
 console = Console()
@@ -445,28 +442,6 @@ def cmd_mcp(
     console.print(f"  [green]wrote[/green] {path}  [dim](mode 0600)[/dim]")
     if target.note:
         console.print(f"  [yellow]note[/yellow] {target.note}")
-
-
-@auth_app.command("migrate")
-def cmd_migrate(
-    source: str = typer.Option("typescript-dk-cli", "--from"),
-    source_file: Path = typer.Option(Path.home() / ".dk/config.yaml", "--source-file"),
-    org: str = typer.Option(..., "--org", help="Verified Carbon organization ID; github_org is not a tenant ID."),
-    profile: str = typer.Option("legacy-dk-cli", "--profile"),
-    dry_run: bool = typer.Option(False, "--dry-run"),
-) -> None:
-    """Preserve retired TypeScript dk-cli credentials and Doppler material in the common store."""
-    from dkify.auth_migration import migrate_typescript
-    from dkify.credential_store import CredentialStoreError
-    if source != "typescript-dk-cli":
-        raise typer.BadParameter("Use typescript-dk-cli here; Python projects use dkify migrate --from tumeke-tools")
-    try:
-        report = migrate_typescript(source_file, org_id=org, profile=profile, dry_run=dry_run)
-    except CredentialStoreError as exc:
-        console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1)
-    emit_json(data=report)
-    console.print("Legacy platform tokens remain bound to their original API. Use dkify auth login for a Carbon profile.")
 
 
 from dkify.credential_broker_cli import github_app  # noqa: E402

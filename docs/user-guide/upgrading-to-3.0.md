@@ -11,6 +11,12 @@ the [3.0 release notes](../releases-3.0.md).
 The steps below were rehearsed on projects scaffolded by dkify 2.5.1: an untouched one,
 and one with an edited `distributor.yaml` or `gates.yaml`.
 
+**The `dk` command is gone.** 3.0 retires the `dk` compatibility entry point and the
+TypeScript dk-cli credential importer (dkify#90) — there is one CLI now. Use `dkify auth
+login` / `logout` / `status` in place of `dk login` / `logout` / `whoami`. Platform
+operations that were never fully covered by the shim (provisioning, preview, promote,
+data/LLM management) live in DK-OS, not in a `dk` command.
+
 ## 1. Install the new CLI
 
 There is one `dkify` per machine, and every session on it shares that binary. Install

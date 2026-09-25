@@ -163,8 +163,8 @@ For CI, `DK_API_TOKEN` / `DK_ORG_ID` / `DK_API_BASE` override the profile select
 `DK_PROFILE` (default `default`), so a job never needs a login flow. Beware: if `DK_API_TOKEN` is set, it silently overrides whatever
 you just signed in with — `auth login` warns when it detects this. `--profile` keeps more
 than one identity on the same machine; queued operations retain their original binding.
-The supported `dk` shim and lossless TypeScript credential migration are described in
-[the CLI migration contract](contracts/cli-migration.md). Full detail in
+Storage, fallback and profile-binding behavior are described in
+[the credential storage contract](contracts/credential-storage.md). Full detail in
 [docs/user-guide/auth.md](docs/user-guide/auth.md).
 
 ### Pointing a project at the hosted mesh
