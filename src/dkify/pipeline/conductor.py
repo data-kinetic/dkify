@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
-from dkify.pipeline.implement import implement_feature, pending_tasks
+from dkify.pipeline.implement import implement_feature, runnable_pending
 from dkify.pipeline.swarm import plan_waves, run_swarm
 
 
@@ -33,7 +33,10 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
         started = utc_now()
         current = {}
 
-    remaining = pending_tasks(root, feature)
+    # Remaining work is what a plain run would dispatch (#330): the ledger's latest record
+    # decides, so a deferred or blocked task — never ticked — is not work this run will do,
+    # and counting it ended an otherwise finished run in `stuck_loop`.
+    remaining, _landed = runnable_pending(root, feature)
     if not remaining:
         final = Run(run_id, "dk-conductor", agent=agent, model_alias=model, feature=feature,
                     budget_usd=budget_usd, started_at=started, ended_at=utc_now(), outcome="done",
@@ -80,7 +83,7 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
         successful = bool(outcomes) and all(item.status == "done" for item in outcomes)
         completed = sum(1 for item in outcomes if item.status == "done")
 
-    remaining_after = len(pending_tasks(root, feature))
+    remaining_after = len(runnable_pending(root, feature)[0])
     outcome = "done" if successful and remaining_after == 0 else "blocked"
     error = None
     if completed == 0 and remaining_after >= len(remaining):

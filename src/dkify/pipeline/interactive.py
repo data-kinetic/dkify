@@ -321,10 +321,17 @@ def next_pending(project_root: Path, feature: str, *, stage_scoped: bool = True)
     "what are we shipping in this PR", and executing outside the current stage silently widens
     a PR that was sized deliberately.
     """
-    from dkify.pipeline.implement import pending_tasks
+    from dkify.pipeline.implement import runnable_pending
 
     root = Path(project_root)
-    pending = [t for t, _ in pending_tasks(root, feature)]
+    # The ledger's reading, as `implement run`/`status` use it (#330): a deferred or blocked
+    # task is never ticked, and offering it here would open work a plain run refuses.
+    # A task whose declared dependency has not landed is not offered either (#335): `run`
+    # would refuse it, and `begin` would snapshot a HEAD without the work it needs.
+    from dkify.pipeline.implement import named_task_unmet
+
+    runnable, _landed = runnable_pending(root, feature)
+    pending = [t for t, _ in runnable if not named_task_unmet(root, feature, t)]
     if not pending:
         return None
     if stage_scoped:

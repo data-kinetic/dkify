@@ -476,6 +476,18 @@ def runnable_tasks(
     return runnable, landed
 
 
+def runnable_pending(project_root: Path, feature: str,
+                     ) -> tuple[list[tuple[str, str]], dict[str, str]]:
+    """`runnable_tasks` over `pending_tasks`: what a plain run dispatches next, and what the
+    ledger says has landed (deferred and blocked included) although tasks.md shows `[ ]`.
+
+    The one reading of "remaining work" for `implement status`, `implement next` and the
+    conductor (#330): those used to read tasks.md checkboxes, so a deferred task — never
+    ticked — counted as pending work a plain run would refuse to do.
+    """
+    return runnable_tasks(project_root, feature, pending_tasks(project_root, feature))
+
+
 def declared_dependencies(project_root: Path, feature: str, *, text: str | None = None,
                           ) -> tuple[dict[str, list[str]], set[str]]:
     """`(needs, ticked)`: each task's declared `[needs:]` ids and the ticked task ids.

@@ -21,7 +21,7 @@ from dkify.pipeline.implement import (
     implement_feature,
     latest_task_outcomes,
     pending_tasks,
-    runnable_tasks,
+    runnable_pending,
 )
 from dkify.pipeline.swarm import DEFAULT_MAX_WORKERS, plan_waves, run_swarm
 
@@ -385,7 +385,7 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
     root = _root()
     name = _feature(root, feature)
     # The same split `implement run` applies (#256), so the two cannot disagree.
-    pending, landed = runnable_tasks(root, name, pending_tasks(root, name))
+    pending, landed = runnable_pending(root, name)
     console.print(f"\n  [bold]{name}[/bold] — {len(pending)} pending task(s)\n")
     held = {tid: outcome for tid, outcome in landed.items() if outcome in HELD_OUTCOMES}
     done = [tid for tid in landed if tid not in held]
@@ -914,6 +914,13 @@ def cmd_next(
         raise typer.Exit(1)
 
     task = next_pending(root, name, stage_scoped=stage)
+    # #330: deferred and blocked tasks are shown as such, never offered as next work.
+    _runnable, landed = runnable_pending(root, name)
+    held = {tid: outcome for tid, outcome in landed.items() if outcome in HELD_OUTCOMES}
+    if held:
+        console.print("  Skipped (the agent's call, per the ledger): "
+                      + ", ".join(f"{tid} {outcome}" for tid, outcome in held.items()))
+        console.print("  Re-attempt one: [bold]dkify implement run --task <id> --rerun[/bold]")
     if task is None:
         console.print(f"[dim]No pending tasks in {name}"
                       f"{' for the current stage' if stage else ''}.[/dim]")

@@ -98,7 +98,10 @@ A task's state is its **latest** record. It has landed when that record is `done
 `deferred` or `blocked`; any other outcome, including `dependency_unmet` and one this
 version does not know, means pending. `implement status` and `implement run` compute this with the same function,
 so what `status` calls pending is what `run` will dispatch. `status` also lists the
-deferred and blocked tasks a plain run skips.
+deferred and blocked tasks a plain run skips. `implement next` and the conductor read the
+same function: `next` never offers a deferred or blocked task (it lists them, with the
+`--rerun` hint) or a task whose declared dependency has not landed, and the conductor does
+not count deferred work as remaining.
 
 ## Failure modes
 
