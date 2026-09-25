@@ -1169,6 +1169,13 @@ def run_upgrade(
         gates_refresh_pending = check_only and any(
             o.artifact.rel == ".dk/gates.yaml" for o in updated
         )
+        from dkify.jev import JEV_ENV_VAR, ensure_jev_env_example
+
+        if ensure_jev_env_example(project_root, config, dry_run=check_only):
+            verb = "would add" if check_only else "added"
+            console.print(f"\n[cyan]{verb} {JEV_ENV_VAR}= to .env.example[/cyan] "
+                          "(Jev is on; `dkify config set jev.mode off` turns it off)",
+                          highlight=False, soft_wrap=True)
         if not gates_refresh_pending and has_jev_gate(project_root) is False:
             console.print(f"\n[yellow]{missing_gate_hint()}[/yellow]", highlight=False, soft_wrap=True)
         if not gates_refresh_pending and runs_dk_jev_directly(project_root):

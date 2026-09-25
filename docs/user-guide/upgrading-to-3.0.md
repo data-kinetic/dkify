@@ -84,6 +84,7 @@ kept your .dk/distributor.yaml; dkify ships an updated one — compare with <ins
 | `.dk/models.yaml` | kept for a 2.5.1 render (see below); missing bands (`bulk-mechanical`) are appended | kept; missing bands are appended |
 | `.dk/gates.yaml` | replaced; gains the `jev` gate | kept; a hint shows how to add the `jev` gate |
 | `.dk/config.yaml` | never replaced: `execution:` and `jev:` are backfilled, the dead `distributor.gates_path` and `distributor.last_bootstrapped` keys are removed, comments are kept | same |
+| `.env.example` | gains `OPENROUTER_API_KEY=` (the Jev gate's key) while `jev.mode` is not `off`; left alone if it already names the key | same |
 | `.dk/extensions.yml` | deleted (nothing ever read it) | kept as an orphan |
 | `.dk/distributor/` (vendored dkd) | refreshed; `verify/gates.py` and `tests/test_gates.py` deleted | edits to shipped files are **overwritten**. A file the template doesn't carry, or an edited `verify/gates.py`, blocks the refresh. The venv inside the tree is kept. |
 | commands, skills, hooks, scripts | refreshed | kept, reported as conflicts |

@@ -49,6 +49,8 @@ listed in the row's `skipped_questions` and named in `notes`.
   prototype's interim `.dk/jev.yaml` is no longer read — `dkify upgrade` migrates it.
 - **Key:** `OPENROUTER_API_KEY`, from the environment or `.env.local`. Missing, the gate
   fails open (or blocks, with `on_error: block`); `dkify check` warns unless mode is off.
+  While Jev is on, `.env.example` names the key (`dkify init` writes it, `dkify upgrade`
+  backfills it); `dkify config set jev.mode off` turns the gate off and needs no key.
 - **Launcher:** gates.yaml runs `python3 .dk/scripts/typesafe/jev_gate.py`, a
   stdlib-only front for `uv run --script dk_jev.py gate`. It answers `off` without uv,
   and turns "uv not found" or "uv could not start the script" into `on_error`

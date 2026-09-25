@@ -1286,6 +1286,10 @@ def init_command(
     # appended above; this guarantees the header + a template even when no packs were selected).
     env_example = ensure_env_example(project_root)
     files_created.append(str(env_example.relative_to(project_root)))
+    # Jev's key, while Jev is on: the gate is the last one in every project's gates.yaml.
+    from dkify.jev import ensure_jev_env_example
+
+    ensure_jev_env_example(project_root, config)
 
     # Step 6: Git init
     if not no_git:
