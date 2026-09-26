@@ -310,10 +310,18 @@ def recommendation_path(path: Path) -> Path:
     return path.with_name(path.stem + ".routing.json")
 
 
+#: Routing markers, the ones the certificate fingerprint strips (`dkify.graph.fingerprint.
+#: _ROUTING_MARKER_RE`; duplicated because dkd runs without dkify). Outside backticks only.
+_ROUTING_MARKER_RE = re.compile(
+    r"\s*\[(?:needs|model|model-auto|fallback|reviewer|kind):[^\]\n]*\]")
+_CODE_SPAN_RE = re.compile(r"(`[^`\n]*`)")
+
+
 def row_digests(text: str) -> dict[str, str]:
-    """Task id -> sha256 of its row with the checkbox, the status glyph and a `⏸` deferral
-    note normalised away: ticking a row (or deferring it) keeps its digest; editing its
-    text — markers included — changes it."""
+    """Task id -> sha256 of its row with the checkbox, the status glyph, a `⏸` deferral
+    note and the routing markers (outside backticks) normalised away: ticking a row,
+    deferring it, or hand-writing a `[model:]`/`[fallback:]` on it keeps its digest — a
+    row's own marker then overrides the allocation; editing its text changes it."""
     import hashlib
 
     out: dict[str, str] = {}
@@ -324,6 +332,9 @@ def row_digests(text: str) -> dict[str, str]:
         rest = m.group("rest")
         if m.group("glyph") == "⏸":
             rest = _DEFERRAL_NOTE_RE.sub(r"\g<id>", rest, count=1)
+        parts = _CODE_SPAN_RE.split(rest)
+        rest = "".join(p if i % 2 else _ROUTING_MARKER_RE.sub("", p)
+                       for i, p in enumerate(parts))
         id_match = _ID_RE.match(rest)
         if id_match:
             out.setdefault(id_match.group("id"),

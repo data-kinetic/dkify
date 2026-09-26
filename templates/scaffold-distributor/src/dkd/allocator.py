@@ -357,11 +357,13 @@ def with_fallback(c: Classification, task: Task, config: DistributorConfig) -> C
         return c  # an unknown marker: `dkd route` reports it; no rung to fall back from
     fallback = c.rule_fallback
     if fallback is not None:
-        own, theirs = rank(first), rank(fallback)
+        own, theirs = rank(first, config.lane_tiers), rank(fallback, config.lane_tiers)
         if fallback == first or (own is not None and theirs is not None and theirs <= own):
             fallback = None  # never down: the rule's fallback yields to the chain's
     if fallback is None:
-        fallback = fallback_for(first, config.escalation_chain.get(c.kind, ()))
+        # Ranked by the project's tiers, as runtime escalation ranks them (#414).
+        fallback = fallback_for(first, config.escalation_chain.get(c.kind, ()),
+                                config.lane_tiers)
     if fallback is None:
         return c
     try:

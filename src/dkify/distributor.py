@@ -733,6 +733,10 @@ class EstimateUnavailable(RuntimeError):
     """The estimate cannot be produced. The message is the sentence shown to the operator."""
 
 
+class EstimateFlagError(EstimateUnavailable):
+    """A `--force-model` lane that does not exist: a usage error (exit 2), like dkd's."""
+
+
 @dataclass(frozen=True)
 class TokenAssumption:
     """Every guess in one object, so the renderer can print exactly what it used.
@@ -981,7 +985,7 @@ def estimate_run(
         try:
             model = config.registry.get(model).alias
         except dkd.registry.RegistryError as e:
-            raise EstimateUnavailable(f"--force-model: {e}") from e
+            raise EstimateFlagError(f"--force-model: {e}") from e
 
     tasks_path, resolved_feature = _resolve_tasks_file(project_root, feature, tasks_file)
     try:
@@ -1461,6 +1465,11 @@ def cmd_run(
         # ignored or refused.
         if parallel is not None:
             console.print("[dim]--parallel does not affect the estimate[/dim]")
+        if model:
+            # On a real run dkd prints this; the estimate never reaches dkd.
+            console.print("[yellow]warning:[/yellow] --model is deprecated and will be "
+                          "removed: use --force-model (the same behaviour — every task on "
+                          "that lane, pinned).")
         try:
             result = estimate_run(
                 project_root,
@@ -1477,7 +1486,7 @@ def cmd_run(
             )
         except EstimateUnavailable as e:
             console.print(f"[red]cannot estimate:[/red] {e}")
-            raise typer.Exit(1) from e
+            raise typer.Exit(2 if isinstance(e, EstimateFlagError) else 1) from e
         render_estimate(result, project_root)
         raise typer.Exit(0)
 

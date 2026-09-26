@@ -919,3 +919,62 @@ def test_conductor_model_is_a_deprecated_force_model(monkeypatch, tmp_path):
     result = runner.invoke(app, ["conductor", "run", "--feature", "f", "--agent", "claude",
                                  "--force-model", "premium"])
     assert result.exit_code == 0 and seen["model"] == "premium"
+
+
+# ---------- #414 round 2: allocation ranks by project tiers; markers keep entries ----------
+
+
+def test_allocate_ranks_fallbacks_by_the_projects_tiers(tmp_path):
+    """Bugbot: `with_fallback` ranked by the shipped tiers, runtime by the project's."""
+    import copy
+
+    from dkd.allocator import allocate_feature
+    from dkd.config import DistributorConfig
+
+    raw = yaml.safe_load((REPO / "templates/scaffold/distributor.yaml").read_text())
+    rows = copy.deepcopy(L.DEFAULT_LANES)
+    rows["mid"]["tier"] = "premium"   # this project calls mid as capable as premium
+    config = DistributorConfig.from_dict(raw, lanes=rows)
+    tasks = tmp_path / "tasks.md"
+    tasks.write_text("## Phase 2\n\n"
+                     "- [ ] T001 [kind:code] [model:mid] Build the request parser module — `src/p.py`\n"
+                     "- [ ] T002 [kind:docs] [model:docs] Write the operator guide page — `docs/g.md`\n")
+    by_id = {c.task_id: c for c in allocate_feature(tasks, config, feature="x", kinds=None)[0]}
+    assert by_id["T001"].fallback is None      # premium is not above mid HERE
+    assert by_id["T002"].fallback == "mid"
+
+
+def test_a_hand_written_marker_keeps_the_rows_allocation_and_overrides_it(esc):
+    from dkd.allocator import allocate_feature
+
+    from dkify.pipeline.model_choice import row_lanes
+
+    tasks = esc / ".dk/specs/001-x/tasks.md"
+    allocate_feature(tasks, _shipped_dkd_config(), feature="001-x", kinds=None)
+    before = row_lanes(esc, "001-x", "T001")
+    assert before.fallback == "premium"
+    tasks.write_text(tasks.read_text().replace("T001 [kind:code]", "T001 [kind:code] [model:docs]"))
+    after = row_lanes(esc, "001-x", "T001")
+    assert after.marker == "docs"                    # the marker overrides
+    assert after.fallback == before.fallback         # the sidecar entry survived
+    tasks.write_text(tasks.read_text().replace("[model:docs]", "[model:docs] [fallback:mid]"))
+    assert row_lanes(esc, "001-x", "T001").fallback == "mid"
+
+
+def test_estimate_force_model_errors_are_usage_errors_and_model_warns(monkeypatch, tmp_path):
+    from dkify.distributor import EstimateFlagError
+
+    monkeypatch.chdir(tmp_path)
+
+    def estimate(*a, model=None, **k):
+        if model == "nope":
+            raise EstimateFlagError("--force-model: unknown alias 'nope'")
+        raise SystemExit(0)
+
+    monkeypatch.setattr("dkify.distributor.estimate_run", estimate)
+    bad = runner.invoke(app, ["distributor", "run", "--estimate", "--feature", "f",
+                              "--force-model", "nope"])
+    assert bad.exit_code == 2, bad.output
+    old = runner.invoke(app, ["distributor", "run", "--estimate", "--feature", "f",
+                              "--model", "mid"])
+    assert "--model is deprecated" in " ".join(old.output.split())
