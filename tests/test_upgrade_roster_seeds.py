@@ -267,7 +267,9 @@ def test_upgrade_names_an_edited_seed_with_an_available_update(old_project):
     # Points at the INSTALLED template path (resolved via the templates dir this run used),
     # not a repo-relative guess that would be wrong for a wheel install.
     assert "compare with" in result.output
-    assert "scaffold/distributor.yaml" in result.output
+    # Rich wraps (and folds) a long installed path — a wheel's site-packages path is long
+    # enough to split mid-path — so match it with all whitespace removed; paths have none.
+    assert "scaffold/distributor.yaml" in "".join(result.output.split()), result.output
 
 
 def test_upgrade_says_nothing_extra_for_a_seed_it_just_refreshed(old_project):
