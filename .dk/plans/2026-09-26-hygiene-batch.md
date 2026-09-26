@@ -15,6 +15,17 @@
 These amendments take precedence over conflicting examples below. Approved by the
 owner after review against `a040bfd`; implementation branch: `feat/hygiene-batch`.
 
+**Owner scope update during implementation:** only **claude, codex, goose** are
+supported going forward. This supersedes the Cursor-experimental decision and
+every future all-seven-agent matrix below. Historical fixtures keep their original
+agent lists. After behavior characterization (Tasks 1–4), PR 2 contracts the active
+agent catalog, CLI/help, docs and test matrix to these three before scaffold pruning.
+Upgrade migrates unsupported configured project targets and retires pristine
+generated surfaces with the same hash guards; locally edited surfaces are preserved
+and reported. Direct API/dkd execution is an engine, not a retired agent target.
+The owner's live-checkout `.gemini/` and `.opencode/` deletions are separate user work
+and must not be restored or swept into implementation commits.
+
 1. **Tasks 1–4:** use unique cache-copy destinations; regenerate volatile Goose
    output after copying and normalize only documented volatile fields in goldens.
    Preserve all init output when introducing the shared plan: retain compatibility
