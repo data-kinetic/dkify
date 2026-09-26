@@ -468,3 +468,26 @@ def test_an_unreadable_config_is_refused_not_skipped(tmp_path, capsys):
         path.chmod(0o644)
     assert exc.value.exit_code == 2
     assert "cannot be read" in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize("move", [
+    "git mv README.md MOVED.md",                  # a staged rename (R)
+    "git rm -q README.md",                        # a staged deletion (D)
+    "rm README.md",                               # an unstaged deletion
+    "mkdir moved && git mv README.md moved/README.md",  # into a new directory
+])
+def test_an_in_place_restore_undoes_a_move_or_removal_of_a_clean_file(tmp_path, move):
+    """#450 Bugbot: the snapshot dropped a rename's SOURCE, so the restore removed the
+    destination and left the clean original deleted, while claiming it had restored."""
+    from dkd.git.rollback import working_tree_clean
+    from dkd.worktree_setup import SetupConfig, run_setup
+
+    repo = _repo(tmp_path)
+    result = run_setup(repo, SetupConfig((f"{move}; exit 1",)),
+                       env={"PATH": "/usr/bin:/bin"}, in_place=True)
+    assert not result.ok
+    assert (repo / "README.md").read_text() == "readme\n"
+    assert not (repo / "MOVED.md").exists() and not (repo / "moved").exists()
+    assert working_tree_clean(repo), _git(repo, "status", "--porcelain")
+    assert "README.md" in result.changed
+    assert "Restored the checkout" in result.reason and "NOT restored" not in result.reason

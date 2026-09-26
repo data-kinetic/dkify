@@ -119,10 +119,20 @@ def tracked_state(root: Path, env: Mapping[str, str]) -> dict[str, str]:
         if len(entry) < 4:
             continue
         code, rel = entry[:2], entry[3:]
-        if "R" in code or "C" in code:
-            i += 1  # the rename's source path follows; the destination is the one to hash
-        state[rel] = f"{code}:{_digest(root / rel)}"
+        _add(state, rel, f"{code}:{_digest(root / rel)}")
+        if ("R" in code or "C" in code) and i < len(entries):
+            # A staged rename or copy: the SOURCE follows as its own entry. Recorded too,
+            # so a setup that `git mv`s a clean file shows both paths as changed and
+            # `restore` puts the source back, not only removes the destination.
+            source = entries[i]
+            i += 1
+            _add(state, source, f"{code}<-:{_digest(root / source)}")
     return state
+
+
+def _add(state: dict[str, str], rel: str, value: str) -> None:
+    """One path can be listed twice (a rename's source, re-created untracked)."""
+    state[rel] = f"{state[rel]}|{value}" if rel in state else value
 
 
 #: `_digest` reads a file this much at a time: an in-place run's untracked files can be a
