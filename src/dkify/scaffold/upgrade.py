@@ -1209,6 +1209,30 @@ def run_upgrade(
                       ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
                       "it off)", highlight=False, soft_wrap=True)
 
+    # #452. A machine-local file committed before its `.gitignore` rule existed stays
+    # tracked, and the rule `ensure_gitignore` adds below cannot reach it: rehome rewrites
+    # it for this machine, the tree goes dirty, and committing it gives the next machine
+    # DK001. Untracked from the index only — the file on disk is this machine's and stays.
+    # In `added`, so `--check` counts it as drift like any other pending write.
+    from dkify.scaffold.init import tracked_machine_local, untrack_machine_local
+
+    if check_only:
+        for rel in tracked_machine_local(project_root):
+            added.append(f"{rel} (would untrack)")
+            console.print(f"[cyan]would untrack {rel}[/cyan] (machine-local, but tracked "
+                          "by git: `git rm --cached`, the file stays on disk)",
+                          highlight=False, soft_wrap=True)
+    elif not adopt:
+        untracked_now, untrack_failed = untrack_machine_local(project_root)
+        for rel in untracked_now:
+            added.append(f"{rel} (untracked)")
+            console.print(f"[cyan]untracked {rel}[/cyan] (machine-local: `git rm --cached`, "
+                          "the file stays on disk — commit the removal)",
+                          highlight=False, soft_wrap=True)
+        for line in untrack_failed:
+            console.print(f"[yellow]could not untrack {_escape(line)}[/yellow] — run "
+                          "`git rm --cached` on it yourself", highlight=False, soft_wrap=True)
+
     # #414's lane migration ran before the template refresh (above); report it here.
     if lanes_done.changes:
         console.print(f"[cyan]{'would rename' if dry else 'renamed'} "

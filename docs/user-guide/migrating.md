@@ -112,4 +112,6 @@ splice exists to keep.
 - **Pack content.** Installed packs are re-vendored only with `--packs`, and the vendored
   tree divergence guard still refuses to overwrite files it did not write.
 - **`.goose/slash-commands.yaml` absolute paths** are rehomed by the same pass `upgrade`
-  uses; pass `--no-rehome` to `upgrade` if you want them left alone.
+  uses; pass `--no-rehome` to `upgrade` if you want them left alone. The file is
+  machine-local and gitignored; if it was committed, `upgrade` untracks it
+  (`git rm --cached`, the file stays on disk) and `doctor` reports it as `DK049` (#452).
