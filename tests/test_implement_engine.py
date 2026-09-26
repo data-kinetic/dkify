@@ -4155,7 +4155,8 @@ def test_blocker_references_and_lowercase_are_not_rewritten(project):
     assert record_blockers(project, "001-x", ["still blocked by B001 (legacy creds)"], "T005") == 1
     assert record_blockers(project, "001-x", ["still blocked by B001 (legacy creds)"], "T005") == 0
     assert record_blockers(project, "001-x", ["Python 3 b2 build fails"], "T006") == 1
-    assert record_blockers(project, "001-x", ["B001 legacy creds again"], "T007") == 0
+    # The same legacy blocker, repeated (same id, same text), is that blocker.
+    assert record_blockers(project, "001-x", ["B001 — legacy creds (2026-09-01)"], "T007") == 0
     text = path.read_text()
     assert "- still blocked by B001 (legacy creds)" in text
     assert "T005-B001" not in text
@@ -4183,7 +4184,7 @@ def test_a_bare_reference_resolves_to_the_tasks_scoped_blocker(project):
     assert record_blockers(project, "001-x", ["still blocked by B001"], "T004", ids) == 1
     assert ids == ["T004-B001"]
     assert record_blockers(project, "001-x", ["still blocked by B001"], "T004") == 0
-    assert record_blockers(project, "001-x", ["still blocked by T004-B001"], "T004") == 1
+    # The reference was written scoped, so the scoped spelling is the same line (round 3).
     assert record_blockers(project, "001-x", ["still blocked by T004-B001"], "T004") == 0
     text = path.read_text()
     assert "T004-B002" not in text
@@ -4208,3 +4209,65 @@ def test_the_deferred_record_names_only_ids_blockers_md_holds(project):
     for blocker_id in ("B001", "T001-B007"):
         assert blocker_id in text
     assert "T001-B001" not in text
+
+
+# ---------- #427 re-review round 3: a reference never costs a blocker ----------
+
+def _blockers(project):
+    return project / ".dk/specs/001-x/memory/blockers.md"
+
+
+def test_repeating_a_reference_resolves_to_the_scoped_id(project):
+    """Repro 1. "still blocked by B001" was written verbatim, its bare `B001` then counted
+    as a defined blocker, and repeating the reference resolved to `B001`, not T004-B001."""
+    from dkify.pipeline.implement import record_blockers
+
+    record_blockers(project, "001-x", ["B001 creds missing"], "T004")
+    for _ in range(2):
+        ids: list[str] = []
+        record_blockers(project, "001-x", ["still blocked by B001"], "T004", ids)
+        assert ids == ["T004-B001"]
+    text = _blockers(project).read_text()
+    assert text.count("- still blocked by T004-B001") == 1
+    assert "by B001" not in text
+
+
+def test_a_new_blocker_is_not_dropped_because_its_number_appears_elsewhere(project):
+    """Repro 2. After T004's reference line put a bare `B001` in the file, T005's own new
+    "B001 disk full on runner" was taken for an existing legacy blocker and dropped — the
+    agent's note is the only copy. It is recorded as T005-B001."""
+    from dkify.pipeline.implement import record_blockers
+
+    record_blockers(project, "001-x", ["B001 creds missing"], "T004")
+    record_blockers(project, "001-x", ["still blocked by B001"], "T004")
+    ids: list[str] = []
+    assert record_blockers(project, "001-x", ["B001 disk full on runner"], "T005", ids) == 1
+    assert ids == ["T005-B001"]
+    assert "- T005-B001 disk full on runner" in _blockers(project).read_text()
+
+
+def test_a_legacy_bare_definition_still_counts_as_existing(project):
+    from dkify.pipeline.implement import record_blockers
+
+    path = _blockers(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n\n- B001 — legacy creds\n")
+    ids: list[str] = []
+    assert record_blockers(project, "001-x", ["still blocked by B001"], "T004", ids) == 1
+    assert ids == ["B001"]
+    assert record_blockers(project, "001-x", ["B001 — legacy creds"], "T004") == 0
+    assert record_blockers(project, "001-x", ["B001 something else entirely"], "T006") == 1
+    text = path.read_text()
+    assert "- still blocked by B001" in text and "- T006-B001 something else entirely" in text
+
+
+def test_a_mention_in_prose_defines_no_blocker(project):
+    """A bare number in someone else's prose never makes another scope's blocker a repeat."""
+    from dkify.pipeline.implement import record_blockers
+
+    path = _blockers(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n\n- see B003 in the old tracker, not here\n")
+    ids: list[str] = []
+    assert record_blockers(project, "001-x", ["B003 flaky DNS"], "T008", ids) == 1
+    assert ids == ["T008-B003"]

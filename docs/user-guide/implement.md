@@ -180,7 +180,10 @@ nothing was run and nothing was retained.
   `memory/blockers.md` (idempotently, by id). Ids are task-scoped, `T004-B002`: an
   agent's own `B002` is prefixed with its task and an id-less note gets the task's next
   number, so parallel lanes never share an id and a `merge=union` of blockers.md keeps
-  every lane's line. No diff → no commit.
+  every lane's line. A blocker exists only where a line defines it (`- T004-B001 …` or
+  `## B001 …`); a note that refers to one ("still blocked by B001") is written once with
+  the id it resolves to (`T004-B001` inside T004) and never makes another task's new
+  `B001` look like a repeat. No diff → no commit.
 
   Deferring was the agent's decision, so a plain `implement run` skips the task from then
   on. Naming it with `--task` alone is refused, with a message that names the flag to use.

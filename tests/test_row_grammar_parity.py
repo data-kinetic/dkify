@@ -99,6 +99,11 @@ WRAPPED_FIXTURES = [
                  "  their new home [needs:T000] — `public/blog/`\n"
                  "  Note: keep `legacy/old.md`\n"
                  "- [ ] T000 Seed — `seed.py`\n", id="mid-sentence-wrap"),
+    pytest.param("- [ ] T010 Refresh the index\n"
+                 "  Careful — `src/db.py` is owned by T011\n"
+                 "- [ ] T012 Rebuild the cache\n"
+                 "  NB `src/cache.py` stays\n"
+                 "- [ ] T011 Migrate the database — `src/db.py`\n", id="notes-under-clauseless-rows"),
 ]
 
 

@@ -188,6 +188,14 @@ _CLAUSE_JOIN_RE = re.compile(r"\s(?:—|–|--)\s+`.*\s(?:and|or)\s*$")
 _CLAUSE_START_RE = re.compile(r"^(?:`(?!``)|(?:—|–|--)(?:\s|$)|,|(?:and|or)\s+`)")
 #: The row has reached its declaration clause: a ` — ` separator introducing a backtick.
 _HAS_CLAUSE_RE = re.compile(r"\s(?:—|–|--)\s+`")
+#: An indented line that opens as a note, not as more of the row (#427 re-review round 3).
+_PROSE_MARKER_RE = re.compile(
+    r"^(?:note|nb|n\.b\.|careful|caution|warning|important|beware|heads[- ]up|remember"
+    r"|see|also|todo|fixme|hint|tip|context|why|because)\b", re.IGNORECASE)
+#: What may follow a separator in a declaration clause: backticked paths joined by commas,
+#: `and`/`or`, and nothing else.
+_SEPARATOR_RE = re.compile(r"\s(?:—|–|--)\s")
+_PURE_CLAUSE_RE = re.compile(r"^\s*`[^`\n]+`(?:\s*(?:,|and|or|&)?\s*`[^`\n]+`)*\s*[.;]?\s*$")
 
 
 def continues_row(row_so_far: str, line: str) -> bool:
@@ -197,6 +205,11 @@ def continues_row(row_so_far: str, line: str) -> bool:
     text = line.strip()
     if _LIST_ITEM_RE.match(text) or text.startswith("```"):
         return False
+    if _PROSE_MARKER_RE.match(text):
+        return False  # "Note: …", "Careful — …": a note under the row
+    separators = list(_SEPARATOR_RE.finditer(text))
+    if separators and not _PURE_CLAUSE_RE.match(text[separators[-1].end():]):
+        return False  # its own clause or note ("x — `a.py` is owned by T011"), not a wrap
     head = row_so_far.rstrip()
     if not _HAS_CLAUSE_RE.search(head):
         # The row has not reached its ` — ` separator yet: a formatter wrapped it

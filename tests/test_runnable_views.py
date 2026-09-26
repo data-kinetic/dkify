@@ -140,3 +140,24 @@ def test_next_respects_the_stage_strictly(project):
                            env={"COLUMNS": "200"})
     text = " ".join(result.output.split())
     assert "No runnable task in the current stage" in text and "T003" in text
+
+
+def test_a_named_task_that_is_still_waiting_does_not_make_the_batch_done(project):
+    """#427 re-review round 3. `implement_feature(only=["T002"])` with T001 deferred ran
+    nothing and recorded the batch `done`. The CLI refuses this case (exit 2); the engine
+    records the batch `blocked`, naming what T002 waits on. An unnamed waiter is not."""
+    from dkify.pipeline.implement import implement_feature
+
+    _write_tasks(project)
+    _task_record(project, "T001", "deferred")
+    agent = FakeAgent()
+    parent, outcomes = implement_feature(project, agent="claude", feature="001-x",
+                                         only=["T002"], invoke=agent)
+    record = Ledger(project).load(parent)
+    assert outcomes == [] and agent.calls == []
+    assert record["outcome"] == "blocked"
+    assert "T002 needs T001 (deferred)" in record["error"]
+
+    parent, _ = implement_feature(project, agent="claude", feature="001-x",
+                                  invoke=FakeAgent(writes={"src/c.txt": "c\n"}))
+    assert Ledger(project).load(parent)["outcome"] == "done"

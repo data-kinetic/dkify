@@ -148,8 +148,9 @@ and says how to release it. A graph built by an earlier release reads as stale o
 upgrading, even for unchanged `tasks.md`, because the parser now also extracts held rows
 and dotfile writes (`.gitignore`, `.gitattributes`, `.env`), and reads a row's wrapped
 continuation lines as part of the row. Until the row reaches its ` — `path`` separator,
-every indented line under it (not a list item or a code fence) is the row, wrapped
-mid-sentence. After that, only a line that continues the declaration clause counts: the row
+every indented line under it is the row, wrapped mid-sentence — except a list item, a code
+fence, a line that opens as a note (`Note:`, `Careful`, `NB`, …), or a line with its own
+` — ` followed by more than paths. After that, only a line that continues the declaration clause counts: the row
 ends on its separator, a comma or a trailing `and`, or the indented line starts with a
 backticked path, a comma or `—`. A row whose `— `path`` clause
 wrapped that way declares those paths (it used to declare nothing, so the engine held it

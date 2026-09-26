@@ -19,6 +19,8 @@ In one real feature 22 of 93 rows carried 42 such tokens — `robots.txt` in a t
 respecting it, `data-model.md` in a task implementing it, `Citation.id` naming a field.
 """
 
+import pytest
+
 from dkify.graph.build import declared_paths
 
 
@@ -177,3 +179,31 @@ def test_a_row_wrapped_mid_sentence_keeps_its_clause():
     from dkify.graph.fingerprint import parse_rows
 
     assert declared_paths(parse_rows(MID_SENTENCE)[0].rest) == ["public/blog/"]
+
+
+NOTE_UNDER_A_CLAUSELESS_ROW = (
+    "- [ ] T010 Refresh the index\n"
+    "  Careful — `src/db.py` is owned by T011\n"
+    "- [ ] T011 Migrate the database — `src/db.py`\n"
+)
+
+
+@pytest.mark.parametrize("note", [
+    "  Careful — `src/db.py` is owned by T011",
+    "  Note: `src/db.py` is owned by T011",
+    "  keeps `src/db.py` stable — `src/db.py` is owned by T011",
+])
+def test_a_note_under_a_row_with_no_clause_is_not_its_output(note):
+    """#427 re-review round 3. A row with no clause of its own took in the indented note
+    below it, so `src/db.py` became T010's declared output — widening path enforcement and
+    the swarm conflict sets. A line opening as a note, or carrying its own ` — ` followed
+    by more than paths, is not a wrap."""
+    from dkify.graph.build import declared_paths, parse_tasks
+    from dkify.graph.fingerprint import parse_rows
+
+    text = NOTE_UNDER_A_CLAUSELESS_ROW.replace(
+        "  Careful — `src/db.py` is owned by T011", note)
+    row = parse_rows(text)[0]
+    assert row.continuation == "" and declared_paths(row.rest) == []
+    _nodes, edges, _ = parse_tasks(text, feature="001-x")
+    assert not [e for e in edges if e.type == "conflicts-with"]

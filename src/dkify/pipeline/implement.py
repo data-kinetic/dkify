@@ -262,6 +262,16 @@ _BLOCKER_ID_RE = re.compile(r"\b(?:(?P<task>T\d+)-)?B(?P<num>\d+)\b")
 #: ("still blocked by B001") and is never rewritten (#427 review). Uppercase only, so
 #: "Python 3 b2" is prose.
 _OWN_BLOCKER_ID_RE = re.compile(r"^[-#*\s]*(?:(?P<task>T\d+)-)?B(?P<num>\d+)\b")
+#: A line of blockers.md that DEFINES a blocker: a list item or heading that starts with
+#: its id (`- T004-B001 — …`, `## B001 — …`). An id merely mentioned in prose ("- still
+#: blocked by B001") defines nothing (#427 re-review round 3).
+_DEFINED_BLOCKER_RE = re.compile(
+    r"^\s*(?:[-*+]|#+)\s+(?:(?P<task>T\d+)-)?B(?P<num>\d+)\b(?P<rest>.*)$", re.MULTILINE)
+
+
+def _blocker_body(text: str) -> str:
+    """A blocker's text after its id, for telling a repeat from a new blocker."""
+    return " ".join(text.strip(" —–-:").split()).lower()
 
 
 #: A row's leading checkbox and optional `/dk-stage` glyph.
@@ -351,10 +361,14 @@ def _record_blockers(project_root: Path, feature: str, blockers: list[str],
         return 0
     path = Path(project_root) / ".dk" / "specs" / feature / "memory" / "blockers.md"
     existing: set[tuple[str | None, int]] = set()
+    bodies: dict[tuple[str | None, int], str] = {}
     written: set[str] = set()
     if path.exists():
         body = path.read_text()
-        existing = {_blocker_key(m) for m in _BLOCKER_ID_RE.finditer(body)}
+        for m in _DEFINED_BLOCKER_RE.finditer(body):
+            key = _blocker_key(m)
+            existing.add(key)
+            bodies.setdefault(key, _blocker_body(m.group("rest")))
         written = {line.strip() for line in body.splitlines()}
     scope = task_id or None
     next_num = max((n for t, n in existing if t == scope), default=0) + 1
@@ -369,10 +383,10 @@ def _record_blockers(project_root: Path, feature: str, blockers: list[str],
         """A reference's recorded blocker: as written, or — a bare `B001` inside this
         task's scope — this task's `T004-B001` when that exists."""
         known = existing | seen
+        if key[0] is None and scope and (scope, key[1]) in known:
+            return (scope, key[1])  # this task's own blocker first
         if key in known:
             return key
-        if key[0] is None and scope and (scope, key[1]) in known:
-            return (scope, key[1])
         return None
 
     for note in blockers:
@@ -382,9 +396,11 @@ def _record_blockers(project_root: Path, feature: str, blockers: list[str],
         own = _OWN_BLOCKER_ID_RE.match(text)
         if own:
             key = (own.group("task") or scope, int(own.group("num")))
-            # A bare id that already names a legacy (unscoped) blocker in the file is that
-            # blocker, not a new one of this task's.
-            if scope and not own.group("task") and (None, key[1]) in existing:
+            # A bare id that repeats a legacy (unscoped) blocker — same id, same text — is
+            # that blocker. Anything else is this task's own, new blocker: the agent's
+            # note is its only copy, so a matching NUMBER alone never drops it.
+            if scope and not own.group("task") and (None, key[1]) in existing and \
+                    bodies.get((None, key[1])) == _blocker_body(text[own.end():]):
                 found.append(_blocker_id((None, key[1])))
                 continue
             if key in seen or key in existing:
@@ -397,8 +413,14 @@ def _record_blockers(project_root: Path, feature: str, blockers: list[str],
             lines.append(f"- {text}")
             found.append(_blocker_id(key))
             continue
-        refs = [r for r in (resolve(_blocker_key(m)) for m in _BLOCKER_ID_RE.finditer(text)) if r]
+        matches = [(m, resolve(_blocker_key(m))) for m in _BLOCKER_ID_RE.finditer(text)]
+        refs = [r for _m, r in matches if r]
         if refs:
+            # Written with the id each reference resolves to (`still blocked by
+            # T004-B001`), never a bare id another task could take for its own.
+            for m, r in reversed(matches):
+                if r and not m.group("task") and r[0]:
+                    text = f"{text[:m.start()]}{_blocker_id(r)}{text[m.end():]}"
             # About a blocker that is already recorded ("still blocked by B001"): kept
             # verbatim, once, and given no new id of its own.
             if f"- {text}" not in written and f"- {text}" not in lines:
@@ -1814,6 +1836,16 @@ def implement_feature(
             if all(o.status in ("deferred", "done") for o in outcomes)
             else "blocked"
         )
+    # A task the caller NAMED that is still waiting did not happen: the batch is not
+    # `done`. The CLI refuses that case up front (exit 2); an engine caller gets the same
+    # answer on the batch record (#427 re-review round 3). An unnamed waiting row is not a
+    # failure — a plain run was never going to attempt it.
+    named_waiting = {tid: deps for tid, deps in waiting_now.items() if only}
+    if named_waiting:
+        parent_outcome = "blocked"
+        parent_run.error = "named task(s) waiting: " + "; ".join(
+            f"{tid} needs " + ", ".join(f"{d} ({why})" for d, why in deps)
+            for tid, deps in named_waiting.items())
     parent_run.ended_at = utc_now()
     parent_run.outcome = parent_outcome
     save_parent(parent_run)
