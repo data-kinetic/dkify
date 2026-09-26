@@ -217,7 +217,12 @@ after config examples and opt-outs are in
   writing anything if the feature branch can't be reached, and `--no-branch` keeps the
   current branch (#339).
 - `.gitignore` gains `.goose/slash-commands.yaml`, `.claude/scheduled_tasks.lock` and
-  `*.egg-info/` (#176, #286, #306).
+  `*.egg-info/` (#176, #286, #306). A project that committed `.goose/slash-commands.yaml`
+  before the rule has it untracked by `upgrade` (`git rm --cached`; the file stays on
+  disk, `--check` reports `would untrack`), and `doctor` reports it as `DK049` (#452).
+- Headless `goose run` gets `--max-turns` and `--max-tool-repetitions` from
+  `execution.goose.max_turns` (default 300) and `execution.goose.max_tool_repetitions`
+  (default 5). goose declared the turn cap but never received it (#453).
 
 ## Install, sessions and attribution
 

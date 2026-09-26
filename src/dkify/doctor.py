@@ -1006,13 +1006,17 @@ def collect(project_root: Path) -> list[Finding]:
     # into a goose recipe, and a user who reads that believes in a cap that is not there.
     _advisory = [a for a, c in drivable if not c.budget_flag]
     if _advisory:
+        # A turn cap is the weaker in-process guard some of them do have (#453).
+        _turn_capped = sorted(a for a, c in drivable if not c.budget_flag and c.turn_cap)
         findings.append(
             Finding(
                 "note",
                 "DK025",
                 f"budget is advisory for {', '.join(sorted(_advisory))}",
                 "these CLIs have no dollar ceiling of their own; dkify enforces one around "
-                "the run and a timeout is the hard stop",
+                "the run and a timeout is the hard stop"
+                + (f"; a turn cap still stops {', '.join(_turn_capped)} in-process "
+                   "(execution.goose)" if _turn_capped else ""),
                 "no action needed — this is a property of those agents",
             )
         )

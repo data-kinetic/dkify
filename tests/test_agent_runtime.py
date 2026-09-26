@@ -632,3 +632,79 @@ sys.exit(3)
     assert SECRET_ENV_VALUE not in L.transcript_path(done.run.run_id).read_text()
     assert SECRET_ENV_VALUE not in L.run_path(done.run.run_id).read_text()
     assert SECRET_ENV_VALUE not in json.dumps(L.load(done.run.run_id))
+
+
+# ---------- goose's turn caps (#453) ----------
+#
+# `turn_cap=True` was declared for goose and never passed: `headless_invoke` built no
+# `--max-turns` / `--max-tool-repetitions`, so a looping goose run had only the harness
+# wall clock to stop it, while the capability table said it would stop sooner.
+
+
+def _flag(argv: list[str], flag: str) -> str:
+    assert flag in argv, f"{flag} missing from {argv}"
+    return argv[argv.index(flag) + 1]
+
+
+def _set_goose_caps(project, **caps):
+    import yaml
+
+    path = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(path.read_text())
+    data.setdefault("execution", {})["goose"] = caps
+    path.write_text(yaml.safe_dump(data))
+
+
+@pytest.mark.parametrize("agent", [k for k in HEADLESS if INTEGRATIONS[k]().capabilities.turn_cap])
+def test_an_agent_that_declares_a_turn_cap_passes_one(project, agent):
+    """A capability that is declared and never applied is the #453 defect itself."""
+    _spec, argv, _run = build(agent, "dk-plan", project_root=project)
+    assert "--max-turns" in argv.argv, f"{agent} declares turn_cap but passes no turn limit"
+
+
+def test_goose_turn_caps_default_when_unset(project):
+    from dkify.config.registry import (
+        DEFAULT_GOOSE_MAX_TOOL_REPETITIONS,
+        DEFAULT_GOOSE_MAX_TURNS,
+    )
+
+    _spec, argv, _run = build("goose", "dk-plan", project_root=project)
+    assert _flag(argv.argv, "--max-turns") == str(DEFAULT_GOOSE_MAX_TURNS)
+    assert _flag(argv.argv, "--max-tool-repetitions") == str(DEFAULT_GOOSE_MAX_TOOL_REPETITIONS)
+
+
+def test_goose_turn_caps_come_from_config_and_show_in_agents_plan(project):
+    assert runner.invoke(app, ["config", "set", "execution.goose.max_turns", "42"]).exit_code == 0
+    assert runner.invoke(
+        app, ["config", "set", "execution.goose.max_tool_repetitions", "3"]).exit_code == 0
+    assert runner.invoke(app, ["config", "validate"]).exit_code == 0
+
+    _spec, argv, _run = build("goose", "dk-plan", project_root=project)
+    assert _flag(argv.argv, "--max-turns") == "42"
+    assert _flag(argv.argv, "--max-tool-repetitions") == "3"
+
+    shown = runner.invoke(app, ["agents", "plan", "goose", "dk-plan", "--budget", "2"])
+    assert shown.exit_code == 0, shown.output
+    line = " ".join(shown.output.split())  # rich wraps at the terminal width
+    assert "--max-turns 42" in line
+    assert "--max-tool-repetitions 3" in line
+
+
+@pytest.mark.parametrize("key", ["max_turns", "max_tool_repetitions"])
+@pytest.mark.parametrize("bad", [0, -1, "ten"])
+def test_the_registry_refuses_an_invalid_goose_turn_cap(project, key, bad):
+    _set_goose_caps(project, **{key: bad})
+    result = runner.invoke(app, ["config", "validate"])
+    assert result.exit_code != 0 and key in result.output
+
+    # The dispatch path reads leniently and falls back to the default rather than passing
+    # goose a value it would reject — `validate` (and doctor's DK006) is what reports it.
+    from dkify.config.registry import (
+        DEFAULT_GOOSE_MAX_TOOL_REPETITIONS,
+        DEFAULT_GOOSE_MAX_TURNS,
+    )
+
+    _spec, argv, _run = build("goose", "dk-plan", project_root=project)
+    default = {"max_turns": DEFAULT_GOOSE_MAX_TURNS,
+               "max_tool_repetitions": DEFAULT_GOOSE_MAX_TOOL_REPETITIONS}[key]
+    assert _flag(argv.argv, "--" + key.replace("_", "-")) == str(default)

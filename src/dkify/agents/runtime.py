@@ -19,14 +19,18 @@ than taken from documentation:
      nothing else. So the unit of invocation is the BODY, which is why v1.0 ships the
      canonical body to `.dk/commands/<name>.md` rather than only rendering per agent.
 
-  2. Only claude has a budget flag (`--max-budget-usd`). goose has turn caps; the rest
-     have neither. A budget therefore cannot be delegated — the harness owns the ceiling,
-     and `Capabilities.budget_flag` records who can also enforce it in-process so that
-     `doctor` can say plainly where a budget is advisory.
+  2. Only claude has a budget flag (`--max-budget-usd`). goose has turn caps
+     (`--max-turns`, `--max-tool-repetitions`, from `execution.goose`); the rest have
+     neither. A budget therefore cannot be delegated — the harness owns the ceiling, and
+     `Capabilities.budget_flag` records who can also enforce it in-process so that
+     `doctor` can say plainly where a budget is advisory. A turn cap is not a budget: it
+     is applied to every goose run whether or not `--budget` was given, and a budget
+     stays advisory for goose.
 
-  3. goose has no machine-readable stdout at all. Any result protocol that parses stdout
-     therefore excludes the one agent Carbon runs in production. Hence the result FILE is
-     primary and the envelope is telemetry — see `dkify.runtime.result`.
+  3. Stdout envelopes differ per vendor and per release (goose emitted none before 1.50's
+     `--output-format json`). Any result protocol that parses stdout would be hostage to
+     all of them. Hence the result FILE is primary and the envelope is telemetry — see
+     `dkify.runtime.result`.
 """
 
 from __future__ import annotations
@@ -82,7 +86,9 @@ class Capabilities:
     session_resume: bool = False
     #: Enforces a dollar ceiling itself. Claude alone.
     budget_flag: bool = False
-    #: Caps turns or tool repetitions — a weaker but real runaway guard.
+    #: Caps turns or tool repetitions — a weaker but real runaway guard. An agent that
+    #: declares it must pass the cap on every headless run (goose: `execution.goose`);
+    #: `tests/test_agent_runtime.py` holds every declaring agent to that.
     turn_cap: bool = False
     hooks: bool = False
     mcp: bool = True
@@ -171,8 +177,8 @@ class Envelope:
     completion_tokens: int | None = None
     total_cost_usd: float | None = None
     turns: int | None = None
-    #: Set when the envelope could not be parsed at all. Not an error by itself: goose
-    #: has no structured stdout and is expected to land here.
+    #: Set when the envelope could not be parsed at all. Not an error by itself: an agent
+    #: with no structured stdout is expected to land here.
     note: str = ""
 
 

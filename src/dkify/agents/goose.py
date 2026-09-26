@@ -276,6 +276,31 @@ def resolve_goose_selection(alias, project_root):
     return None, "goose-unresolved"
 
 
+def turn_caps(project_root: Path) -> tuple[int, int]:
+    """`(max_turns, max_tool_repetitions)` for one headless `goose run`, from
+    `execution.goose` in `.dk/config.yaml` (#453).
+
+    Lenient, like `dkify.config.agent_timeouts`: a missing block or key gets the default,
+    and so does a value that is not a positive integer. `dkify config validate` and doctor's
+    DK006 are what REPORT a bad value; this never hands goose one it would reject.
+    """
+    from dkify.config import read_config
+    from dkify.config.registry import (
+        DEFAULT_GOOSE_MAX_TOOL_REPETITIONS,
+        DEFAULT_GOOSE_MAX_TURNS,
+    )
+
+    execution = read_config(project_root).get("execution")
+    block = execution.get("goose") if isinstance(execution, dict) else None
+    block = block if isinstance(block, dict) else {}
+
+    def positive(raw, default: int) -> int:
+        return raw if type(raw) is int and raw >= 1 else default
+
+    return (positive(block.get("max_turns"), DEFAULT_GOOSE_MAX_TURNS),
+            positive(block.get("max_tool_repetitions"), DEFAULT_GOOSE_MAX_TOOL_REPETITIONS))
+
+
 class GooseIntegration(AgentIntegration):
     @property
     def key(self) -> str:
@@ -300,7 +325,7 @@ class GooseIntegration(AgentIntegration):
         headless=True,
         structured_stdout=True,     # Goose >=1.50 JSON usage; result FILE stays authoritative
         session_resume=True,        # -r/--resume, --session-id
-        turn_cap=True,              # --max-turns, --max-tool-repetitions
+        turn_cap=True,              # --max-turns, --max-tool-repetitions (execution.goose)
         mcp=True,
     )
 
@@ -344,6 +369,11 @@ class GooseIntegration(AgentIntegration):
                     raise UnsupportedInvocation("Custom base_url is unsupported for this Goose provider")
                 env[host_key] = selection.base_url
         argv += ["--output-format", "json"]
+        # goose's in-process runaway guard (#453). It was declared in `capabilities` and
+        # never passed, so a looping run had only the harness wall clock to stop it.
+        if self.capabilities.turn_cap:
+            max_turns, max_reps = turn_caps(cwd)
+            argv += ["--max-turns", str(max_turns), "--max-tool-repetitions", str(max_reps)]
         if spec.resume_token:
             argv += ["--session-id", spec.resume_token, "-r"]
         return ArgvSpec(argv=argv, cwd=spec.cwd, prewrite=prewrite, env=env,
