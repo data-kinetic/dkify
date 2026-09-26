@@ -141,7 +141,13 @@ def unresolvable(alias: str, agent: str, project_root: Path) -> str | None:
     """Why `agent` cannot run `alias`, or None when it can (or the agent has no lane map:
     dkd resolves its own registry, and an unknown agent is refused elsewhere)."""
     from dkify.agents import INTEGRATIONS
-    from dkify.agents.models import MODELS_REL, UnknownAlias, lane_key, load_models, resolve
+    from dkify.agents.models import (
+        MODELS_REL,
+        UnknownAlias,
+        lane_key,
+        load_models,
+        resolve,
+    )
 
     if agent not in INTEGRATIONS:
         return None

@@ -114,8 +114,8 @@ def first_above(
     row that started on `fast` climbs to `mid` on the engine and on dkd alike.
 
     `rank_of(alias)` is its capability rank (higher is more capable), or None when unknown.
-    An entry of unknown rank is skipped. When `used_alias`'s own rank is unknown nothing is known to be above
-    it: no escalation, and the reason says so.
+    An entry of unknown rank is skipped. When `used_alias`'s own rank is unknown nothing
+    is known to be above it: no escalation, and the reason says so.
     """
     if not chain:
         return [], f"no escalation_chain.{kind} is configured"
