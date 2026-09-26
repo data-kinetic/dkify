@@ -130,6 +130,12 @@ def continues_row(row_so_far: str, line: str) -> bool:
 
     Never: a line that is not indented, a list item, or a code fence.
 
+    FIRST, in every state: the line opens with an explicit note label → STOP. Labels are
+    colon or dash forms only: `Note:`, `NB:`, `Context:`, `Why:`, `See:`, `Warning:`,
+    `Careful —`/`Careful:`. Bare words (also, see, why, because, context) are not. A
+    note's backticks are never outputs, whatever follows them and whatever state the
+    row's clause is in.
+
     While the row has NOT yet reached its own ` — ` clause (a separator introducing a
     backtick):
       (a) the line contains ` — ` and the text after its LAST separator is a pure path
@@ -137,11 +143,8 @@ def continues_row(row_so_far: str, line: str) -> bool:
           opens with. A pure path clause is backticked paths separated by `,` / `and` /
           `or` / `, and` / `, or`, each optionally followed by a `(…)` annotation, with
           optional trailing punctuation;
-      (b) else the line opens with an explicit note label → STOP. Labels are colon or
-          dash forms only: `Note:`, `NB:`, `Context:`, `Why:`, `See:`, `Warning:`,
-          `Careful —`/`Careful:`. Bare words (also, see, why, because, context) are not;
-      (c) else the line contains ` — ` → STOP: a note or clause of its own;
-      (d) else → FOLD: plain prose, a mid-sentence wrap.
+      (b) else the line contains ` — ` → STOP: a note or clause of its own;
+      (c) else → FOLD: plain prose, a mid-sentence wrap.
 
     Once the row has its clause, only a clause continuation folds: the row ends on its
     separator, a comma or a trailing `and`/`or`, or the line starts with a backticked
@@ -153,16 +156,16 @@ def continues_row(row_so_far: str, line: str) -> bool:
     text = line.strip()
     if _LIST_ITEM_RE.match(text) or text.startswith("```"):
         return False
+    if _NOTE_LABEL_RE.match(text):
+        return False      # a note, in every state
     head = row_so_far.rstrip()
     if not _HAS_CLAUSE_RE.search(head):
         separators = list(_SEPARATOR_RE.finditer(text))
         if separators and _PURE_CLAUSE_RE.match(text[separators[-1].end():]):
             return True   # (a)
-        if _NOTE_LABEL_RE.match(text):
-            return False  # (b)
         if separators:
-            return False  # (c)
-        return True       # (d)
+            return False  # (b)
+        return True       # (c)
     return bool(_OPEN_CLAUSE_RE.search(head) or _CLAUSE_JOIN_RE.search(head)
                 or _CLAUSE_START_RE.match(text))
 

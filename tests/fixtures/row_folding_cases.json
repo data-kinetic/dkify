@@ -217,6 +217,60 @@
       "declared": {
         "T002": []
       }
+    },
+    {
+      "id": "careful-with-annotation",
+      "origin": "round 5 reviewer repro: label beats (a)",
+      "text": "- [ ] T010 Refresh the index\n  Careful — `src/db.py` (owned by T011)\n",
+      "declared": {
+        "T010": []
+      }
+    },
+    {
+      "id": "note-with-trailing-clause",
+      "origin": "round 5 reviewer repro: label beats (a)",
+      "text": "- [ ] T010 Refresh the index\n  Note: keep it compatible — `src/db.py`\n",
+      "declared": {
+        "T010": []
+      }
+    },
+    {
+      "id": "open-clause-then-note",
+      "origin": "round 5 Bugbot: label beats an open clause",
+      "text": "- [ ] T001 Write two things — `src/a.py`,\n  Note: `src/db.py` is owned by T011\n",
+      "declared": {
+        "T001": [
+          "src/a.py"
+        ]
+      }
+    },
+    {
+      "id": "open-clause-then-nb",
+      "origin": "round 5: label beats an open clause",
+      "text": "- [ ] T001 Write two things — `src/a.py` and\n  NB: `src/db.py` stays\n",
+      "declared": {
+        "T001": [
+          "src/a.py"
+        ]
+      }
+    },
+    {
+      "id": "open-clause-then-careful",
+      "origin": "round 5: label beats an open clause",
+      "text": "- [ ] T001 Write two things — `src/a.py`,\n  Careful — `src/db.py` is owned by T011\n",
+      "declared": {
+        "T001": [
+          "src/a.py"
+        ]
+      }
+    },
+    {
+      "id": "open-separator-then-careful",
+      "origin": "round 5: label beats an open separator",
+      "text": "- [ ] T001 Write the module —\n  Careful — `src/db.py` is owned by T011\n",
+      "declared": {
+        "T001": []
+      }
     }
   ]
 }
