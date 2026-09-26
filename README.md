@@ -69,7 +69,8 @@ language gate rather than gates whose tools are missing.
   `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*` and the PR template (at the root, in `.github/`
   or in `docs/`), commitlint `never` rules, and husky, lefthook and workflow lines that fail
   when a commit carries `Co-authored-by`. A check that requires the trailer is not a
-  conflict. It does not follow a workflow into a script it calls.
+  conflict. Each line is judged on its own: it does not follow a workflow into a script it
+  calls, and a multi-line `if grep …; then` block is not counted.
   `--attribution dkify|none` overrides the check, and `init --force` keeps a setting already
   in `.dk/config.yaml`. Change the setting later with `dkify config set attribution <mode>`
   and then `dkify upgrade`.

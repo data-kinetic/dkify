@@ -455,9 +455,12 @@ REJECTS_TRAILER = [
     (".github/workflows/trailer.yml",
      _wf("      - run: git log -1 --format=%B | grep -qi '^co-authored-by:' && exit 1\n")),
     (".github/workflows/trailer.yml",
-     _wf("      - run: |\n          if git log -1 --format=%B | grep -qi co-authored-by; then\n"
-         "            exit 1\n          fi\n")),
+     _wf("      - run: if git log -1 --format=%B | grep -qi co-authored-by; then exit 1; fi\n")),
     (".husky/commit-msg", "grep -qi 'co-authored-by' \"$1\" && exit 1\n"),
+    # Bugbot on 58cb1c8: a LATER step's `required` / `|| exit 1` must not flip this line.
+    (".github/workflows/trailer.yml",
+     _wf("      - run: if git log -1 --format=%B | grep -qi co-authored-by; then exit 1; fi\n"
+         "      - run: test -n \"$TOKEN\" || exit 1  # token required\n")),
     (".husky/commit-msg", "! grep -qi '^co-authored-by:' \"$1\"\n"),
     (".husky/commit-msg",
      "grep -qi co-authored-by \"$1\" && echo 'Co-authored-by is not allowed' >&2\n"),
@@ -478,3 +481,20 @@ def test_a_check_that_rejects_the_trailer_gives_none(tmp_path, monkeypatch, rel,
     assert detect_conflict(tmp_path) is not None
     _init(tmp_path, monkeypatch)
     assert _config(tmp_path)["attribution"] == "none"
+
+
+#: Multi-line `if` blocks are a known limit: the line with the trailer does not say what
+#: happens, so it is not counted either way — whatever the later lines hold.
+MULTI_LINE_BLOCKS = [
+    (".github/workflows/trailer.yml",
+     _wf("      - run: |\n          if git log -1 --format=%B | grep -qi co-authored-by; then\n"
+         "            exit 1\n          fi\n")),
+    (".husky/commit-msg",
+     "if grep -qi co-authored-by \"$1\"; then\n  echo ok\nelse\n  exit 1\nfi\n"),
+]
+
+
+@pytest.mark.parametrize("rel,text", MULTI_LINE_BLOCKS)
+def test_a_multi_line_if_block_is_not_counted(tmp_path, rel, text):
+    _write(tmp_path, rel, text)
+    assert detect_conflict(tmp_path) is None

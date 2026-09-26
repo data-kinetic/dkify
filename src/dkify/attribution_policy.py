@@ -39,9 +39,12 @@ CONFIG AND CHECKS:
     (`grep -q … || exit 1`, `! grep … && exit 1`, `if ! grep`, "must include", "missing")
     requires the trailer, which dkify's satisfies, so it is not a conflict. Neither is a line
     that WRITES one (`git commit`, `--trailer`, `interpret-trailers`), nor an ambiguous one.
+    Each line is classified from that line ALONE — never from the lines after it, where a
+    later step's `required` or `|| exit 1` would decide a line it has nothing to do with.
 
 KNOWN LIMITS: the detector does not follow a workflow or hook into a script it calls
-(`run: ./scripts/check-trailers.sh`). It cannot see server-side hooks or rulesets, and it does
+(`run: ./scripts/check-trailers.sh`), and it does not read a multi-line block: an `if grep …;
+then` whose `exit 1` is on a later line is ambiguous and not counted. It cannot see server-side hooks or rulesets, and it does
 not read prose outside the files named above. Any of those is a false negative, and
 `--attribution none` covers it.
 """
@@ -103,10 +106,10 @@ _REQUIRES_RE = re.compile(
 #: Fails when the trailer is PRESENT — a ban.
 _REJECTS_RE = re.compile(
     rf"{_TEST}[^;|&]*&&\s*(?:\{{[^}}]*)?{_FAIL}"             # grep -q … && exit 1
-    rf"|\bif\s+[^;]*{_TEST}[^;]*;?\s*then\b.*?{_FAIL}"      # if grep …; then … exit 1
+    rf"|\bif\s+[^;]*{_TEST}[^;]*;\s*then\b.*?{_FAIL}"       # if grep …; then exit 1 (one line)
     r"|\bgrep\s+(?:-\w*v\w*|--invert-match)\b"              # grep -v: drop the line
     rf"|(?:^|[\s\"'`:])!\s[^&;]*{_TEST}(?![^;]*(?:&&|\|\|))", # a bare `! grep …`
-    re.IGNORECASE | re.DOTALL,
+    re.IGNORECASE,
 )
 
 
@@ -221,28 +224,24 @@ def _checks(root: Path) -> str | None:
         paths += sorted(p for p in wf.iterdir()
                         if p.is_file() and p.suffix in (".yml", ".yaml"))
     for path in paths:
-        lines = _read(path).splitlines()
-        for n, line in enumerate(lines, 1):
-            if _COAUTHOR_RE.search(line) and _rejects_trailer(line, lines[n:n + 4]):
+        for n, line in enumerate(_read(path).splitlines(), 1):
+            if _COAUTHOR_RE.search(line) and _rejects_trailer(line):
                 return f"{path.relative_to(root).as_posix()}:{n}"
     return None
 
 
-def _rejects_trailer(line: str, following: list[str]) -> bool:
-    """Does this hook or workflow line fail when a commit CARRIES `Co-authored-by`?
+def _rejects_trailer(line: str) -> bool:
+    """Does this ONE hook or workflow line fail when a commit CARRIES `Co-authored-by`?
 
     Only a check that fails on the trailer's presence is a ban. One that fails on its
     absence requires it — and dkify's trailer satisfies that — so it is not a conflict. A
     line that writes the trailer is neither, and anything ambiguous does not count: a
     false `none` would strip the trailer a required-trailer check then fails on (#436).
-    `following` is the next few lines, for an `if grep …; then` whose `exit 1` comes later.
+    Nothing outside the line is read (see KNOWN LIMITS for the multi-line `if`).
     """
-    if _WRITE_RE.search(line):
+    if _WRITE_RE.search(line) or _REQUIRES_RE.search(line):
         return False
-    window = " ; ".join([line, *following])
-    if _REQUIRES_RE.search(line) or (re.search(r"\bif\b", line) and _REQUIRES_RE.search(window)):
-        return False
-    if _REJECTS_RE.search(line) or (re.search(r"\bif\b", line) and _REJECTS_RE.search(window)):
+    if _REJECTS_RE.search(line):
         return True
     # An explicit prohibition on the same line: `echo "Co-authored-by is not allowed"`.
     return bool(re.search(_TEST, line)) and bool(_PROHIBIT_RE.search(line))
