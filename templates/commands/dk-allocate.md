@@ -44,6 +44,7 @@ A lane is mapped once, per backend, in `.dk/models.yaml`, so the same allocation
 ## Hard rules
 
 - **Existing `[model:...]` markers are sacred.** The allocator never overwrites them. It still writes the row's fallback, unless the row names its own `[fallback:<lane>]`.
+- **The fallback is used only where escalation is on** — always on dkd; on the engine when `execution.escalate` is `on` (or `--escalate-to` is given).
 - **The fallback is one rung up, never down.** A matched rule's `fallback:` when it names one above the row's lane; otherwise the next entry above the row's lane on `escalation_chain.<kind>` (for the row's effective kind — a confident Jev kind included); otherwise the next lane up. A `premium` row has no fallback.
 - **Tasks below `allocator.min_description_chars` (default 8) are refused** — too short to classify; needs a human marker.
 - **Tasks below `allocator.fallback_chars` (default 20) without a kind verb, and tasks no rule matches, get their kind route** (`routes.by_task_kind[kind]`) — so allocating never routes a task below where it would go unallocated.

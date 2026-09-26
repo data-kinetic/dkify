@@ -131,6 +131,9 @@ class DistributorConfig:
     allocator: Allocator = Allocator()
     routing: Routing = Routing()
     escalation_chain: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: `alias -> tier` from the `.dk/models.yaml` rows (#414): escalation ranks by the
+    #: project's own tiers, with the shipped lane tiers as the fallback — as the engine does.
+    lane_tiers: dict[str, str] = field(default_factory=dict)
     #: Things the loader accepted but the operator should change. Printed to stderr by
     #: every `dkd` command; never fatal, so an upgraded project keeps running.
     load_warnings: tuple[str, ...] = ()
@@ -317,7 +320,10 @@ class DistributorConfig:
                     f"{alias} will not escalate. Put {alias} on the chain."
                 )
 
+        lane_tiers = {str(name): row["tier"] for name, row in (lanes or {}).items()
+                      if isinstance(row, dict) and isinstance(row.get("tier"), str)}
         return cls(
+            lane_tiers=lane_tiers,
             registry=registry,
             routes=routes,
             policy=policy,

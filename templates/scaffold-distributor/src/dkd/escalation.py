@@ -245,45 +245,37 @@ def run_with_escalation(
     )
 
 
-def _rank(alias: str) -> int | None:
-    from dkd.lanes import rank
-
-    return rank(alias)
-
-
 def retry_targets(task: Task, config: DistributorConfig, chain, used_alias: str, *,
                   escalate_to: str | None = None) -> tuple[list[str], str | None]:
     """Where a failed `task` retries, in order, and why nowhere when nowhere (#414).
 
-    `--escalate-to` alone when given. Else the row's `[fallback:]` lane first — when it is
-    above the lane that failed — then the chain's entries above it; without a usable
-    fallback, the chain's entries above the lane that failed. One rung at a time, never
-    down: where both ranks are known, every target is strictly above the one before."""
+    The shared ladder (`retry_policy.retry_ladder`, the engine's rule too), ranked by the
+    project's tiers (`config.lane_tiers`, from `.dk/models.yaml`) with the shipped lane
+    tiers as the fallback: `--escalate-to` alone when given; else the row's
+    `[fallback:]` first when it is above the lane that failed, then the chain; one rung
+    at a time, never down, and the lowest chain lane above an off-chain start."""
+    from dkd.lanes import rank
+
+    def rank_of(alias: str) -> int | None:
+        return rank(alias, config.lane_tiers)
+
     def named(alias: str, what: str) -> tuple[str | None, str | None]:
         try:
-            target = config.registry.get(alias).alias
+            return config.registry.get(alias).alias, None
         except RegistryError as exc:
             return None, f"{what} {alias!r} cannot be used: {exc}"
-        own, theirs = _rank(used_alias), _rank(target)
-        if target == used_alias or (own is not None and theirs is not None and theirs <= own):
-            return None, f"{what} {target!r} is not above {used_alias!r}; escalation never steps down"
-        return target, None
 
+    escalate, fallback = None, None
     if escalate_to:
-        target, why = named(escalate_to, "--escalate-to")
-        return ([target], None) if target else ([], why)
-    if task.fallback_marker:
-        target, why = named(task.fallback_marker, "[fallback:]")
-        if target:
-            if target in chain:
-                rest, _ = escalation_targets(chain, target, task.kind)
-            else:
-                rest, _ = retry_policy.first_above(chain, target, task.kind, _rank)
-            return [target, *retry_policy.never_down(rest, target, _rank)], None
-        if "never steps down" not in (why or ""):
+        escalate, why = named(escalate_to, "--escalate-to")
+        if why:
+            return [], why
+    elif task.fallback_marker:
+        fallback, why = named(task.fallback_marker, "[fallback:]")
+        if why:
             return [], why  # named but unusable: say so, never guess another lane
-    targets, reason = escalation_targets(chain, used_alias, task.kind)
-    return retry_policy.never_down(targets, used_alias, _rank), reason
+    return retry_policy.retry_ladder(chain, used_alias, task.kind, rank_of,
+                                     fallback=fallback, escalate_to=escalate)
 
 
 @dataclass(frozen=True)

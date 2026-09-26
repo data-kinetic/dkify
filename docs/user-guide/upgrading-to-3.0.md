@@ -354,7 +354,12 @@ re-run and no refinement certificate or graph goes stale. New rows should name l
   lane the agent can't resolve is an error before anything is dispatched.
 - `/dk-allocate` also writes a fallback lane for every row (the sidecar's `fallbacks`),
   and a row may carry `[fallback:<lane>]` itself. A failed task retries there first, then
-  one rung up its kind's chain — never down.
+  one rung up its kind's chain — never down. The engine uses it only with
+  `execution.escalate: on`, which `upgrade` leaves `off` in an existing project. Each
+  entry is bound to its own row, so a landed (ticked) task keeps the others' lanes.
+- A 2.x dkd alias in a marker (`[model:deepseek-flash]`) is ignored by the engine, as it
+  was in 2.x, with a warning naming the lane to use; dkd still honours it while its
+  registry defines it.
 - `implement status` shows each attempt's lane and where it came from (`override`,
   `escalation`, `marker`, `routing`, `default`).
 

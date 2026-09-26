@@ -277,12 +277,18 @@ execution:
   - The row's `[fallback:<lane>]` comes first — written by `/dk-allocate` (into
     `tasks.routing.json`, or by hand on the row) — when it is above the lane that
     failed. A fallback that doesn't resolve stops escalation with the reason recorded.
-    After it, the chain continues one rung at a time.
+    After it, the chain continues one rung at a time. The fallback is a retry lane, so
+    it's used only where escalation is on: with `execution.escalate: off` (what `upgrade`
+    writes into an existing project) the engine runs each task once and ignores it. dkd
+    always escalates.
   - `--escalate-to <lane>` replaces the fallback and the chain: one retry, on that lane,
     and never below the first. It escalates even when `execution.escalate` is `off`.
   - An alias on the chain moves to the next entry.
-  - An alias not on the chain moves to the first entry with a strictly higher
-    `.dk/models.yaml` tier (`bulk` < `cheap` < `mid` < `premium`).
+  - An alias not on the chain moves to the lowest entry with a strictly higher
+    `.dk/models.yaml` tier (`bulk` < `cheap` < `mid` < `premium`): a `code` row on `fast`
+    climbs to `mid`. Ranks use the project's own tiers from `.dk/models.yaml`, with the
+    shipped lane tiers as the fallback. dkd applies the same rule, from the same function
+    (`retry_policy.retry_ladder`).
   - An alias with no known tier doesn't escalate. Neither does a run on the agent's
     default model with no marker on the row, which has no rung at all. Give the row a
     `[model:]` marker (or allocate it) if you want escalation.

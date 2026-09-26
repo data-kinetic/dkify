@@ -167,14 +167,17 @@ def _resolvable(alias: str, agent: str, project_root: Path) -> bool:
 
 
 def _rank(alias: str, project_root: Path) -> int | None:
-    """`alias`'s capability band in `.dk/models.yaml` (higher is more capable), or None."""
-    from dkify.agents.models import TIERS, tier_of
+    """`alias`'s capability rank (higher is more capable), or None: the project's own tiers
+    from `.dk/models.yaml`, else the lane's shipped tier — `dkd/lanes.py`'s `rank`, the
+    rule dkd applies too (#414)."""
+    from dkify.agents.models import model_tiers
+    from dkify.pipeline.retry_policy import lanes
 
     try:
-        tier = tier_of(alias, project_root)
-    except Exception:  # noqa: BLE001 — an unreadable models file ranks nothing
-        return None
-    return TIERS.index(tier) if tier in TIERS else None
+        tiers = model_tiers(project_root)
+    except Exception:  # noqa: BLE001 — an unreadable models file: shipped tiers only
+        tiers = {}
+    return lanes().rank(alias, tiers)
 
 
 def _tools(command: str) -> set[str]:
@@ -324,58 +327,32 @@ def _usable(target: str, agent: str, project_root: Path) -> str | None:
     return _routing_allows(project_root, agent, target)
 
 
-def explicit_target(
-    target: str, used: str | None, *, agent: str, project_root: Path, what: str,
-    tried: set[str | None] = frozenset(),
-) -> tuple[str | None, str | None]:
-    """`(target, None)` when a named retry lane — a row's `[fallback:]` or the operator's
-    `--escalate-to` — may be used after `used` failed: ONE step, never down (where both
-    ranks are known it must be strictly more capable), resolvable, routing-allowed. Else
-    `(None, why not)`."""
-    if target in tried or target == used:
-        return None, f"{what} {target!r} is the lane that just failed"
-    if used is not None:
-        own, theirs = _rank(used, project_root), _rank(target, project_root)
-        if own is not None and theirs is not None and theirs <= own:
-            return None, (f"{what} {target!r} is not above {used!r}; escalation never "
-                          "steps down")
-    why = _usable(target, agent, project_root)
-    return (None, f"{what}: {why}") if why else (target, None)
-
-
 def next_target(
     chain: tuple[str, ...], used: str | None, *, kind: str, agent: str,
     project_root: Path, tried: set[str | None] = frozenset(),
+    fallback: str | None = None, escalate_to: str | None = None,
 ) -> tuple[str | None, str | None]:
-    """`(alias, None)` — ONE rung above `used` — or `(None, why not)`."""
+    """`(lane, None)` — the next rung above `used` — or `(None, why not)`.
+
+    The ladder is the shared rule (`retry_policy.retry_ladder`, which dkd walks too): the
+    operator's `--escalate-to`, else the row's `[fallback:]` when it is above `used`, else
+    one rung up the chain (the lowest chain lane above `used` when it is off the chain).
+    The target must resolve for the agent and, with a routing policy, be a candidate."""
     P = policy()
-
-    def rank(alias: str) -> int | None:
-        return _rank(alias, project_root)
-
-    if not chain:
-        return None, f"no escalation_chain.{kind} is configured"
-    if used is None:
-        return None, ("the attempt ran on the agent's default model, whose rung on "
-                      f"escalation_chain.{kind} is unknown; give the row a [model:] marker "
-                      "(or use .dk/routing.yaml) to escalate")
-    if used in chain:
-        targets, reason = P.escalation_targets(chain, used, kind)
-        targets = P.never_down(targets, used, rank)
-        if not targets and reason is None:
-            reason = f"no entry above {used!r} on escalation_chain.{kind} is more capable"
-    else:
-        targets, reason = P.first_above(chain, used, kind, rank)
-    targets = [t for t in targets if t not in tried]
-    if not targets:
+    ladder, reason = P.retry_ladder(chain, used, kind, lambda a: _rank(a, project_root),
+                                    fallback=fallback, escalate_to=escalate_to)
+    ladder = [t for t in ladder if t not in tried]
+    if not ladder:
         return None, reason or f"nothing left to try on escalation_chain.{kind}"
     # The engine's reviewer is another AGENT (`select_reviewer` refuses self-review unless
     # allowed) and escalation never changes the implementing agent, so the [FAMLY] skip
     # (`plan_queue`) has no family to compare against on this path.
-    target = targets[0]
+    target = ladder[0]
     refused = _usable(target, agent, project_root)
     if refused:
-        return None, refused
+        what = ("--escalate-to" if target == escalate_to
+                else "[fallback:]" if target == fallback else None)
+        return None, f"{what}: {refused}" if what else refused
     return target, None
 
 
@@ -499,30 +476,16 @@ def implement_task_escalating(
                                     "override never escalates")
         # The rung: the alias the attempt recorded, else the row's lane (#407, #414).
         used = record.get("model_alias") or marker or None
-        if settings.escalate_to:
+        if settings.escalate_to and escalations:
             # #414: `--escalate-to` replaces the fallback and the chain — ONE retry, there.
-            if escalations:
-                return _Decision(reason=f"--escalate-to {settings.escalate_to}: its one "
-                                        "retry has run")
-            target, why = explicit_target(settings.escalate_to, used, agent=agent,
-                                          project_root=main, what="--escalate-to",
-                                          tried=tried)
-            return (_Decision(retry=True, model=target, escalates=True) if target
-                    else _Decision(reason=why))
-        if escalations >= settings.max_escalations:
+            return _Decision(reason=f"--escalate-to {settings.escalate_to}: its one "
+                                    "retry has run")
+        if escalations >= settings.max_escalations and not settings.escalate_to:
             return _Decision(reason=f"execution.max_escalations "
                                     f"({settings.max_escalations}) reached")
-        if fallback and not escalations and fallback not in tried:
-            # #414: the row's [fallback:] lane is the FIRST rung — before the chain —
-            # unless it is not above the lane that failed (never down).
-            target, why = explicit_target(fallback, used, agent=agent, project_root=main,
-                                          what="[fallback:]", tried=tried)
-            if target:
-                return _Decision(retry=True, model=target, escalates=True)
-            if "never steps down" not in (why or "") and "just failed" not in (why or ""):
-                return _Decision(reason=why)  # named, but unusable: say so, never guess
         target, why = next_target(chain, used, kind=kind or "", agent=agent,
-                                  project_root=main, tried=tried | {used})
+                                  project_root=main, tried=tried | {used},
+                                  fallback=fallback, escalate_to=settings.escalate_to)
         if target is None:
             return _Decision(reason=why)
         return _Decision(retry=True, model=target, escalates=True)
