@@ -14,8 +14,6 @@ Two classes of test here, and they are not the same kind of thing:
 
 from __future__ import annotations
 
-import subprocess
-
 import pytest
 import yaml
 from typer.testing import CliRunner
@@ -36,19 +34,21 @@ from dkify.agents import INTEGRATIONS
 runner = CliRunner()
 
 
-def _git_init(path):
-    subprocess.run(["git", "init", str(path)], capture_output=True)
+@pytest.fixture(autouse=True)
+def _cached_init(monkeypatch, scaffold_factory):
+    monkeypatch.scaffold_factory = scaffold_factory
 
 
 def _init(tmp_path, monkeypatch, agents: str, *extra: str):
-    monkeypatch.chdir(tmp_path)
-    _git_init(tmp_path)
-    result = runner.invoke(
-        app,
-        ["init", "demo", "--profile", "full", "--ai", agents, "--profile", "full", "--no-git", "--no-interactive", *extra],
-    )
-    assert result.exit_code == 0, result.output
-    return result
+    flags = list(extra)
+    distributor = "on"
+    if "--distributor" in flags:
+        index = flags.index("--distributor")
+        distributor = flags[index + 1]
+        del flags[index:index + 2]
+    monkeypatch.scaffold_factory(profile="full", agents=tuple(agents.split(",")),
+                                 distributor=distributor, extra=flags,
+                                 destination=tmp_path)
 
 
 # ---------- completeness: the block cannot go stale ----------

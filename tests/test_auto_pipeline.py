@@ -30,12 +30,9 @@ runner = CliRunner()
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    monkeypatch.chdir(tmp_path)
-    assert runner.invoke(
-        app, ["init", "auto", "--ai", "claude", "--no-git", "--profile", "dev"]
-    ).exit_code == 0
+def project(tmp_path, monkeypatch, scaffold_factory):
+    scaffold_factory(profile="dev", agents=("claude",), distributor="on",
+                     destination=tmp_path)
     return tmp_path
 
 

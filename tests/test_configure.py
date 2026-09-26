@@ -74,16 +74,18 @@ def _init(tmp_path: Path, monkeypatch, *extra: str, distributor: str = "on", inp
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    result = _init(tmp_path, monkeypatch)
-    assert result.exit_code == 0, result.output
+def project(tmp_path, scaffold_factory):
+    scaffold_factory(profile="full", agents=("claude",), distributor="on",
+                     pre_init={"pyproject.toml": "[project]\nname = 'demo'\nversion = '0'\n"},
+                     destination=tmp_path)
     return tmp_path
 
 
 @pytest.fixture
-def project_off(tmp_path, monkeypatch):
-    result = _init(tmp_path, monkeypatch, distributor="off")
-    assert result.exit_code == 0, result.output
+def project_off(tmp_path, scaffold_factory):
+    scaffold_factory(profile="full", agents=("claude",), distributor="off",
+                     pre_init={"pyproject.toml": "[project]\nname = 'demo'\nversion = '0'\n"},
+                     destination=tmp_path)
     return tmp_path
 
 
@@ -547,4 +549,3 @@ def test_every_config_yaml_writer_keeps_comments_and_key_order(project, which):
     assert "profile: full   # pinned\n" in after
     assert list(yaml.safe_load(after)) == order
     assert yaml.safe_load(after)["packs"] == ["gtm"]
-

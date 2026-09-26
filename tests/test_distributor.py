@@ -37,11 +37,20 @@ from dkify.distributor import (
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _cached_init(monkeypatch, scaffold_factory):
+    monkeypatch.scaffold_factory = scaffold_factory
+
+
 def _git_init(path):
     subprocess.run(["git", "init", str(path)], capture_output=True)
 
 
 def _init_with_distributor_on(tmp_path, monkeypatch, *extra):
+    if not any(tmp_path.iterdir()):
+        monkeypatch.scaffold_factory(profile="full", agents=("claude",),
+                                     distributor="on", extra=extra, destination=tmp_path)
+        return
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     result = runner.invoke(
@@ -60,6 +69,10 @@ def _init_with_distributor_on(tmp_path, monkeypatch, *extra):
 
 
 def _init_with_distributor_off(tmp_path, monkeypatch):
+    if not any(tmp_path.iterdir()):
+        monkeypatch.scaffold_factory(profile="full", agents=("claude",),
+                                     distributor="off", destination=tmp_path)
+        return
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     result = runner.invoke(

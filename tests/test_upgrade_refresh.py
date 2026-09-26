@@ -39,13 +39,10 @@ def templates(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def project(tmp_path, templates, monkeypatch):
+def project(tmp_path, templates, monkeypatch, scaffold_factory):
     root = tmp_path / "proj"
-    root.mkdir()
-    subprocess.run(["git", "init", str(root)], capture_output=True)
-    monkeypatch.chdir(root)
-    result = runner.invoke(app, ["init", "demo", "--profile", "full", "--ai", "claude", "--profile", "full", "--no-git"])
-    assert result.exit_code == 0, result.output
+    scaffold_factory(profile="full", agents=("claude",), distributor="on",
+                     destination=root)
     # init does not yet write the manifest (that is a later change); adopt so these tests
     # exercise the steady state rather than the migration. The migration has its own tests.
     runner.invoke(app, ["upgrade", "--adopt"])

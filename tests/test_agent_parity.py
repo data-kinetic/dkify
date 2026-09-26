@@ -30,16 +30,14 @@ runner = CliRunner()
 AGENTS = list(INTEGRATIONS)
 
 
+@pytest.fixture(autouse=True)
+def _cached_init(monkeypatch, scaffold_factory):
+    monkeypatch.scaffold_factory = scaffold_factory
+
+
 def _init(tmp_path, monkeypatch, agent: str, *extra: str):
-    monkeypatch.chdir(tmp_path)
-    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    result = runner.invoke(
-        app,
-        ["init", "demo", "--profile", "full", "--ai", agent, "--profile", "full", "--no-git", "--no-interactive", "--distributor", "off",
-         *extra],
-    )
-    assert result.exit_code == 0, result.output
-    return result
+    monkeypatch.scaffold_factory(profile="full", agents=(agent,), distributor="off",
+                                 extra=extra, destination=tmp_path)
 
 
 # ---------- 2.2: the CLI probe ----------

@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from dkify.cli import app
@@ -21,13 +22,21 @@ from dkify.scaffold.context import BEGIN_MARKER, END_MARKER, render_generated_bl
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _cached_init(monkeypatch, scaffold_factory):
+    monkeypatch.scaffold_factory = scaffold_factory
+
+
 def _pointer() -> str:
     from dkify.scaffold.context import CLAUDE_POINTER_BLOCK
 
     return CLAUDE_POINTER_BLOCK
 
 
-def _init(root: Path, monkeypatch, ai: str = "claude") -> Path:
+def _init(root: Path, monkeypatch, ai: str = "claude", *, fresh: bool = False) -> Path:
+    if not fresh and not any(root.iterdir()):
+        return monkeypatch.scaffold_factory(agents=tuple(ai.split(",")), distributor="on",
+                                            destination=root)
     monkeypatch.chdir(root)
     result = runner.invoke(
         app, ["init", "demo", "--ai", ai, "--no-git", "--no-runtime", "--no-interactive"]
@@ -56,7 +65,7 @@ def _dk028(root: Path) -> list:
 
 
 def test_init_writes_the_pointer_and_agents_md_holds_the_block(tmp_path, monkeypatch):
-    root = _init(tmp_path, monkeypatch)
+    root = _init(tmp_path, monkeypatch, fresh=True)
     assert (root / "CLAUDE.md").read_text() == _pointer()
     body = (root / "AGENTS.md").read_text()
     assert "## Commands" in body and "plan-before-edit.sh" in body
@@ -316,7 +325,7 @@ def test_a_partial_refresh_leaves_a_notes_layout_untouched(tmp_path, monkeypatch
 
 def test_an_init_rerun_completes_the_layout_repair(tmp_path, monkeypatch):
     """Audit: `init --force` over the 2.x link lands in the 3.0 layout in one go."""
-    root = _init(tmp_path, monkeypatch, ai="claude,gemini")
+    root = _init(tmp_path, monkeypatch, ai="claude,gemini", fresh=True)
     _agents_link_layout(root)
     result = runner.invoke(app, ["init", "demo", "--ai", "claude,gemini", "--no-git",
                                  "--no-runtime", "--no-interactive", "--force"])

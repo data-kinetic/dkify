@@ -9,7 +9,6 @@ config.yaml siblings stay where they are — the routing rule is by the SECOND s
 from __future__ import annotations
 
 import importlib
-import subprocess
 import sys
 from pathlib import Path
 
@@ -46,29 +45,18 @@ def _restore_dkd_imports():
     sys.path[:] = path
 
 
-def _init(tmp_path, monkeypatch, distributor: str) -> Path:
-    subprocess.run(["git", "init", str(tmp_path)], capture_output=True, check=False)
-    # A Python project: `init` writes the gates for the stack it detects (#269), and these
-    # tests are about the Python preset the template ships.
-    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'demo'\nversion = '0'\n")
-    monkeypatch.chdir(tmp_path)
-    result = runner.invoke(
-        app,
-        ["init", "demo", "--ai", "claude", "--no-git", "--no-interactive", "--no-runtime",
-         "--profile", "full", "--distributor", distributor],
-    )
-    assert result.exit_code == 0, result.output
-    return tmp_path
+@pytest.fixture
+def project(tmp_path, scaffold_factory):
+    return scaffold_factory(profile="full", agents=("claude",), distributor="on",
+                            pre_init={"pyproject.toml": "[project]\nname = 'demo'\nversion = '0'\n"},
+                            destination=tmp_path)
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    return _init(tmp_path, monkeypatch, "on")
-
-
-@pytest.fixture
-def project_off(tmp_path, monkeypatch):
-    return _init(tmp_path, monkeypatch, "off")
+def project_off(tmp_path, scaffold_factory):
+    return scaffold_factory(profile="full", agents=("claude",), distributor="off",
+                            pre_init={"pyproject.toml": "[project]\nname = 'demo'\nversion = '0'\n"},
+                            destination=tmp_path)
 
 
 def _comments(text: str) -> int:

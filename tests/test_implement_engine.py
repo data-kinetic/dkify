@@ -36,12 +36,9 @@ TASKS = """## Phase 1 — Setup
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    subprocess.run(["git", "init", "-b", "main", str(tmp_path)], capture_output=True)
-    monkeypatch.chdir(tmp_path)
-    assert runner.invoke(
-        app, ["init", "impl", "--ai", "claude", "--no-git", "--profile", "dev"]
-    ).exit_code == 0
+def project(tmp_path, monkeypatch, scaffold_factory):
+    scaffold_factory(profile="dev", agents=("claude",), distributor="on",
+                     destination=tmp_path)
     d = tmp_path / ".dk" / "specs" / "001-x"
     d.mkdir(parents=True, exist_ok=True)
     (d / "tasks.md").write_text(TASKS)

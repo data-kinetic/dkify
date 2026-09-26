@@ -25,16 +25,29 @@ runner = CliRunner()
 
 
 @pytest.fixture(autouse=True)
+def _cached_init(monkeypatch, scaffold_factory):
+    monkeypatch.scaffold_factory = scaffold_factory
+
+
+@pytest.fixture(autouse=True)
 def _isolate_uv_tool_receipts(tmp_path, monkeypatch):
     monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path / "uv-tools"))
 
 
 def _init(root: Path, monkeypatch, *args: str, ai: str = "claude") -> None:
     root.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "init", str(root)], capture_output=True)
-    monkeypatch.chdir(root)
-    result = runner.invoke(app, ["init", "demo", "--ai", ai, "--profile", "full", "--no-git", *args])
-    assert result.exit_code == 0, result.output
+    if any(root.iterdir()):
+        # Some doctor cases deliberately supply project files before init.
+        subprocess.run(["git", "init", str(root)], capture_output=True)
+        monkeypatch.chdir(root)
+        result = runner.invoke(app, ["init", "demo", "--ai", ai, "--profile", "full",
+                                     "--no-git", *args])
+        assert result.exit_code == 0, result.output
+        return
+    distributor = "off" if ("--distributor", "off") == args[:2] else "on"
+    extra = args[2:] if args[:2] == ("--distributor", "off") else args
+    monkeypatch.scaffold_factory(profile="full", agents=tuple(ai.split(",")),
+                                 distributor=distributor, extra=extra, destination=root)
 
 
 def _codes(root: Path) -> set[str]:
