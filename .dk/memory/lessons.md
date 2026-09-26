@@ -408,7 +408,7 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Context**: Retiring unsupported agent context files during scaffold upgrade.
 **What happened**: Review caught deletion of edits inside generated markers; a later ownership preflight found legacy whole-file hashes could also authorize deletion of user keys in shared MCP settings.
 **Root cause**: Marker syntax and historical full-file hashes were mistaken for complete ownership. Legacy extras even classified shared settings as generated.
-**Lesson**: Generated markers identify a region, not pristine content. Require path-specific trusted hashes for whole-file/block retirement; shared paths must remove only recognized contributions even if a legacy manifest class says generated. Hook contribution matching must include enclosing matcher/metadata and preserve unrelated empty groups. Test in-marker edits, preexisting user keys with matching legacy hashes, missing/corrupt manifests, and CHECK/apply preservation.
+**Lesson**: Generated markers identify a region, not pristine content. Require path-specific trusted hashes for whole-file/block retirement; shared paths must remove only recognized contributions even if a legacy manifest class says generated. Hook contribution matching must include enclosing matcher/metadata and preserve unrelated empty groups. Match makefile registrations exactly, never by a substring that can occur in user recipes. Test in-marker edits, preexisting user keys with matching legacy hashes, missing/corrupt manifests, and CHECK/apply preservation.
 **Tags**: scaffold, upgrade, retirement, provenance, preservation, testing, NOLOG
 
 
@@ -419,3 +419,21 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Shell mode parsing treated every value other than literal `off` as enabled and the mesh reader could select another feature's mode.
 **Lesson**: Execute installed command text in isolated enabled/disabled/transition fixtures. Read the intended stanza, handle serialized quotes and comments, and run only recognized enabled modes. Assert output, exit status, and stderr without calling live providers.
 **Tags**: scaffold, hooks, goose, shell, yaml, testing, NOLOG
+
+
+## 2026-09-26 — Golden capture needs behavioral gates
+
+**Context**: Expanding scaffold ownership and updating historical upgrade/doctor snapshots.
+**What happened**: Snapshot capture could accept a nonconverged upgrade or a swallowed comparison error. Retired-agent init setups also failed silently or left cached fixture destinations that caused misleading later collisions.
+**Root cause**: Snapshot equality and fixture setup were treated as sufficient evidence without explicit success assertions.
+**Lesson**: Assert setup success, post-upgrade CHECK exit zero, and absence of swallowed diagnostic errors before capturing goldens. Preserve historical input bytes, review output deltas by path, and rerun contaminated fixture modules in a fresh process after fixing the original setup failure.
+**Tags**: scaffold, goldens, fixtures, testing, upgrade, NOLOG
+
+
+## 2026-09-26 — Validate the complete backup path
+
+**Context**: Backing up edited retired scaffold files before removal.
+**What happened**: Review reproduced a write outside the project through a linked `.dk`, despite checks on `.upgrade-backup` and its children.
+**Root cause**: The ancestry check began below the first project-relative component.
+**Lesson**: Validate every component from the project root and resolved containment before creating backup directories or retiring files. Cover linked `.dk`, backup-root and intermediate links, and preexisting backup collisions; byte verification alone does not establish a safe destination.
+**Tags**: scaffold, backup, symlink, retirement, preservation, NOLOG

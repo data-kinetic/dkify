@@ -387,11 +387,14 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
 
 ### Task 5: Stop writing the no-regret files, retire them from existing projects, and manifest the rest
 
-Implementation is split into three sequential reviewed parts within PR 2: **5A** contracts supported project targets and safely retires old agent surfaces; **5B** prunes redundant and disabled-feature scaffold files; **5C** completes manifest ownership and consolidates merge writers. Task 5 completes only after all three.
+Implementation is split into three sequential reviewed parts within PR 2: **5A** contracts supported project targets and safely retires old agent surfaces; **5B** prunes redundant and disabled-feature scaffold files; **5C** completes manifest ownership and consolidates merge writers. All three parts are reviewed complete; group acceptance remains after Task 6.
 
-**Task 5A verified:** the active catalog and adapters now support Claude, Codex and Goose. Historical target migration, explicit repair paths and guarded retirement are implemented in `bb201a4`/`f1003f3`/`00ceea6`. The broad scoped suite passed 527 tests; the reviewed context-preservation fix passed 26 focused tests, and the follow-up legacy shared-settings fix passed 13 preservation tests. Independent review and scoped re-review passed. Historical archives and frozen schemas are unchanged. Manifest completion remains in 5C.
+**Task 5A verified:** the active catalog and adapters now support Claude, Codex and Goose. Historical target migration, explicit repair paths and guarded retirement are implemented in `bb201a4`/`f1003f3`/`00ceea6`. The broad scoped suite passed 527 tests; the reviewed context-preservation fix passed 26 focused tests, and the follow-up legacy shared-settings fix passed 13 preservation tests. Independent review and scoped re-review passed. Historical archives and frozen schemas are unchanged.
 
-**Task 5B verified:** redundant and disabled-feature scaffold files are pruned in `a23f7a6`, with reviewed hook-preservation and status-mode fixes in `be678d8`. The scoped implementation run passed 328 tests; corrected historical-fixture regressions passed 46. The fix passed 78 tests (two skips) and 11 golden checks. Independent review and scoped re-review passed. One minor debug-template instruction issue remains recorded for final review. Task 5C manifest ownership is in progress; PR 2 acceptance follows Task 6.
+**Task 5B verified:** redundant and disabled-feature scaffold files are pruned in `a23f7a6`, with reviewed hook-preservation and status-mode fixes in `be678d8`. The scoped implementation run passed 328 tests; corrected historical-fixture regressions passed 46. The fix passed 78 tests (two skips) and 11 golden checks. Independent review and scoped re-review passed. One minor debug-template instruction issue remains recorded for final review. PR 2 acceptance follows Task 6.
+
+
+**Task 5C verified:** complete inventory and shared provenance are implemented in `4037f0e`, with reviewed refusal-reporting fixes in `51bfe46`. Unknown seeds retain null origin, shared files record contribution hashes, and CHECK previews the planned writers. Final scoped checks passed 103 context/upgrade/pruning, 78 pack/build/MCP, and 15 seed tests; fixes passed 25 refusal tests and 26 ordinary golden comparisons. Independent review and scoped re-review passed. Deferred minor lifecycle coverage and interactive-configure error handling remain recorded for final review. Historical input archives and the three frozen execution contracts are unchanged.
 
 **Files:**
 - Modify `src/dkify/scaffold/artifacts.py`:
@@ -412,7 +415,7 @@ Implementation is split into three sequential reviewed parts within PR 2: **5A**
 - `RETIRED_UNTRACKED: dict[str, frozenset[str]]`.
 - `PROJECT_OWNED_UNMANIFESTED = {".dk/config.yaml", ".dk/manifest.json"}` is the only allowed gap. The 125 `.dk/distributor/` files are handled by retirement (Tasks 6 and 9), not by manifest entries.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_scaffold_prune.py
@@ -465,10 +468,10 @@ def test_upgrade_retires_pristine_copies_and_keeps_edited(rc1_project, monkeypat
     assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
 ```
 
-- [ ] **Step 2: Verify fail.** The files exist today, and the manifest gap is 22 files.
-- [ ] **Step 3: Implement.** Both init and upgrade change, through the one plan built in Task 3.
-- [ ] **Step 4: Verify pass.** Update the golden captures from PR 1 in the same commit. Show the diff; it must list only pruned or added-to-manifest rels.
-- [ ] **Step 5: Commit** `feat(scaffold): prune logos, debug templates, CI duplicate, typesafe tests and off-feature files; manifest the rest`.
+- [x] **Step 2: Verify fail.** The files exist today, and the manifest gap is 22 files.
+- [x] **Step 3: Implement.** Both init and upgrade change, through the one plan built in Task 3.
+- [x] **Step 4: Verify pass.** Update the golden captures from PR 1 in the same commit. Show the diff; it must list only pruned or added-to-manifest rels.
+- [x] **Step 5: Commit** `feat(scaffold): prune logos, debug templates, CI duplicate, typesafe tests and off-feature files; manifest the rest`.
 
 **Size:** M–L
 
