@@ -161,7 +161,7 @@ def install_pack(project_root: Path, slug: str, manifest: dict) -> str | None:
     services = (manifest.get("requires") or {}).get("services") or []
     from dkify import __version__
     from dkify.scaffold import manifest as mf
-    from dkify.scaffold.refresh import Artifact, apply
+    from dkify.scaffold.refresh import Artifact, IncompleteSetupError, Status, apply
 
     art = Artifact(str(target.relative_to(project_root)), "seeded", lambda: pack_mk(
         slug, str(runtime.relative_to(project_root)), services,
@@ -170,6 +170,9 @@ def install_pack(project_root: Path, slug: str, manifest: dict) -> str | None:
     m = mf.load(project_root)
     report = apply([art], m, project_root, dkify_version=__version__)
     mf.save(project_root, m, dkify_version=__version__)
+    if report.of(Status.BLOCKED):
+        raise IncompleteSetupError((o.artifact.rel for o in report.of(Status.BLOCKED)),
+                                   retry="the setup command")
     return art.rel if report.wrote_anything else None
 
 

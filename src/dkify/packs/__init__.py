@@ -189,16 +189,17 @@ def ensure_env_example(project_root: Path) -> Path:
     return example
 
 
-def _aggregate_env(project_root: Path, manifest: dict) -> None:
+def _aggregate_env(project_root: Path, manifest: dict):
     """Append a pack's required env vars to .env.example (idempotent)."""
     from dkify import __version__
     from dkify.scaffold import manifest as mf
     from dkify.scaffold.owned import env_artifact
     from dkify.scaffold.refresh import apply
     m = mf.load(project_root)
-    apply([env_artifact(project_root, _read_project_config(project_root), [manifest])],
-          m, project_root, dkify_version=__version__)
+    report = apply([env_artifact(project_root, _read_project_config(project_root), [manifest])],
+                   m, project_root, dkify_version=__version__)
     mf.save(project_root, m, dkify_version=__version__)
+    return report
 
 
 # ---------- the reusable scaffolder ----------
@@ -714,7 +715,10 @@ def scaffold_pack(
     # integration's merge is add-only and rewrites its config file, so calling it three times
     # for three servers means three reads and three writes of the same file to reach a state
     # one call produces.
-    _aggregate_env(project_root, manifest)
+    from dkify.scaffold.refresh import IncompleteSetupError, Status
+
+    env_report = _aggregate_env(project_root, manifest)
+    blocked = [o.artifact.rel for o in env_report.of(Status.BLOCKED)]
     if _pack_mcp_servers(manifest, dest):
         from dkify import __version__
         from dkify.scaffold import manifest as mf
@@ -724,7 +728,8 @@ def scaffold_pack(
         m = mf.load(project_root)
         report = apply([mcp_artifact(project_root, agent, extra_packs=[manifest])
                         for agent in agents], m, project_root, dkify_version=__version__)
-        created.extend(o.artifact.rel for o in report.outcomes if o.status.value == "merged")
+        created.extend(o.artifact.rel for o in report.of(Status.MERGED))
+        blocked.extend(o.artifact.rel for o in report.of(Status.BLOCKED))
         mf.save(project_root, m, dkify_version=__version__)
 
     # 6. Write the manifest INTO the installed pack.
@@ -749,7 +754,11 @@ def scaffold_pack(
     #    make loud, and it can only do that if `pack add` registers what it installs.
     from dkify.scaffold import makefiles
 
-    registered = makefiles.install_pack(project_root, slug, manifest)
+    try:
+        registered = makefiles.install_pack(project_root, slug, manifest)
+    except IncompleteSetupError as exc:
+        blocked.extend(exc.paths)
+        registered = None
     if registered:
         created.append(registered)
 
@@ -760,6 +769,8 @@ def scaffold_pack(
     # means it is not a refresh. Recording here (rather than making the caller do it) keeps the
     # invariant simple: whoever writes a file records it in the same breath.
     _record_pack_manifest(project_root, manifest, agents, templates_dir)
+    if blocked:
+        raise IncompleteSetupError(blocked, retry=f"dkify pack add {name} --yes")
 
     return created
 

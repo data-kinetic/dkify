@@ -797,5 +797,11 @@ def run_init(**flags) -> None:
     from dkify.scaffold.init_steps import INIT_STEPS, InitCtx
 
     ctx = InitCtx(**flags)
-    for step in INIT_STEPS:
-        step.run(ctx)
+    from dkify.scaffold.refresh import IncompleteSetupError
+
+    try:
+        for step in INIT_STEPS:
+            step.run(ctx)
+    except IncompleteSetupError as exc:
+        console.print(str(exc), style="red", markup=False)
+        raise typer.Exit(1) from exc

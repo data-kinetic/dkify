@@ -186,4 +186,4 @@ def test_inline_toml_mcp_is_preserved_and_reported(tmp_path):
     report = apply([mcp_artifact(tmp_path, 'codex')], m, tmp_path, force=True)
     assert report.has_drift
     assert path.read_bytes() == content
-    assert not m.entries
+    assert m.entries[".codex/config.toml"].sha256 is None

@@ -79,6 +79,19 @@ class MergeRefused(ValueError):
     """A co-owned document cannot be merged without losing user data."""
 
 
+class IncompleteSetupError(ValueError):
+    """Required setup refused shared output; successful writes remain recorded."""
+
+    def __init__(self, paths: Iterable[str], *, retry: str):
+        self.paths = tuple(sorted(set(paths)))
+        super().__init__(
+            "Setup incomplete: blocked " + ", ".join(self.paths) + ". "
+            "Blocked files were preserved; successful writes were retained and recorded. "
+            "Repair the named files (including any symlink or custom server conflict), "
+            "then rerun " + retry + "."
+        )
+
+
 class Mode(str, Enum):
     #: Init writes managed files, while preserving the few write-if-absent seeds.
     INIT = "init"
@@ -348,6 +361,11 @@ def apply(
         if mode is Mode.CHECK:
             report.outcomes.append(Outcome(art, status, diff))
             continue
+
+        if status is Status.BLOCKED and art.kind == "merge":
+            # A former descriptor is not proof that the refused contribution is present.
+            # CHECK exits above without changing even this in-memory provenance.
+            _record(m, art, None, dkify_version, merge_verified=False)
 
         # --adopt records what dkify WOULD write, then leaves the file alone. See the module
         # docstring for why it must not be the on-disk hash.

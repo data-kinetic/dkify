@@ -769,6 +769,7 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
         _build_claude_settings,
     )
     from dkify.scaffold.upgrade import _merge_settings_json
+    from dkify.scaffold.refresh import MergeRefused
 
     def merge_settings(current: bytes | None) -> bytes:
         target = _build_claude_settings(project_root)
@@ -776,10 +777,10 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
             return (json.dumps(target, indent=2) + "\n").encode()
         try:
             existing = json.loads(current.decode())
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return current
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise MergeRefused("invalid Claude settings JSON") from exc
         if not isinstance(existing, dict):
-            return current
+            raise MergeRefused("Claude settings must be a JSON object")
         from dkify.agents.claude import MESH_SESSION_START_HOOK
         mesh_hook = MESH_SESSION_START_HOOK["hooks"][0]
         if not any(

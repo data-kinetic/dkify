@@ -101,9 +101,20 @@ class InitCtx:
 
 
 def _apply_core(ctx: InitCtx, artifacts: list[Any]):
-    from dkify.scaffold.refresh import Mode, apply
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.refresh import IncompleteSetupError, Mode, Status, apply
 
-    return apply(artifacts, ctx.init_manifest, ctx.project_root, mode=Mode.INIT)
+    # Pack installation may have added receipts since the preceding init phase.
+    ctx.init_manifest = mf.load(ctx.project_root)
+    report = apply(artifacts, ctx.init_manifest, ctx.project_root, mode=Mode.INIT,
+                   dkify_version=__version__)
+    mf.save(ctx.project_root, ctx.init_manifest, dkify_version=__version__)
+    blocked = report.of(Status.BLOCKED)
+    if blocked:
+        raise IncompleteSetupError((o.artifact.rel for o in blocked),
+                                   retry="the same dkify init command with --force")
+    return report
 
 
 def parse_flags(ctx: InitCtx) -> None:
@@ -542,6 +553,16 @@ def agent_surfaces(ctx: InitCtx) -> None:
         ctx.files_created.extend(extras)
         if agent_name != "claude":
             ctx.extras_by_agent[agent_name] = list(extras)
+            from dkify import __version__
+            from dkify.scaffold import manifest as mf
+            from dkify.scaffold.upgrade_steps import _record_extra
+
+            ctx.init_manifest = mf.load(ctx.project_root)
+            volatile = integration.volatile_extras()
+            for rel in extras:
+                _record_extra(ctx.init_manifest, ctx.project_root, rel,
+                              agent=agent_name, volatile=rel in volatile)
+            mf.save(ctx.project_root, ctx.init_manifest, dkify_version=__version__)
 
 
 def mcp(ctx: InitCtx) -> None:
