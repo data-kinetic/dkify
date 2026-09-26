@@ -529,43 +529,53 @@ def _task_rows(project_root: Path, feature: str) -> list[dict]:
             and row.get("task_id")]
 
 
-#: At most this many unticked, merged-or-not worker `done` rows are checked one
-#: `git merge-base --is-ancestor` each; above it, ONE bounded `git rev-list` answers them all.
+#: At most this many unticked worker `done` rows are checked one `git merge-base
+#: --is-ancestor` each; above it, ONE `git rev-list` answers them all.
 ANCESTRY_PER_COMMIT_MAX = 4
 
 
-def merged_commits(project_root: Path, candidates: dict[str, str | None]) -> set[str]:
-    """Which of `candidates` (sha → the earliest time its lane could have committed, an
-    ISO timestamp, or None) are in HEAD's history — in a BOUNDED number of git calls
-    (#427 round 7: one `merge-base` per row made a merged 300-task feature cost 600 git
-    calls and ~12 s per `status`).
+def _is_ancestor_exact(root: Path, sha: str) -> bool:
+    """`git merge-base --is-ancestor`, with a git FAILURE raised, never read as "no"."""
+    proc = gitops._git(root, "merge-base", "--is-ancestor", sha, "HEAD", check=False)
+    if proc.returncode in (0, 1):
+        return proc.returncode == 0
+    raise gitops.GitError(
+        f"cannot tell whether swarm lane commit {sha[:12]} is merged: git merge-base "
+        f"--is-ancestor exited {proc.returncode}: {(proc.stderr or proc.stdout).strip()}")
 
-    Up to `ANCESTRY_PER_COMMIT_MAX` candidates: one `git merge-base --is-ancestor` each
-    (exact). More: ONE `git rev-list HEAD --since=<earliest candidate time − 1 day>` into
-    a set. A lane's commit is made during its run, so its commit date is after the run
-    started; the day of slack covers clock skew. Unknown times drop the `--since` bound.
+
+def merged_commits(project_root: Path, candidates: dict[str, str | None]) -> set[str]:
+    """Which of `candidates` (lane commit sha → the lane's BASE sha, the commit its
+    worktree started from, or None) are in HEAD's history. EXACT — it agrees with
+    `gitops.is_ancestor`, which `recover` uses — and BOUNDED in git calls (#427 rounds
+    7-8: one `merge-base` per row cost 600 calls for 300 tasks; a `--since` date filter
+    was fast but wrong, because `rev-list` stops at the first commit older than the
+    cutoff, and a skewed committer date hid merged lanes). No dates are parsed or
+    compared anywhere on this path.
+
+    - Up to `ANCESTRY_PER_COMMIT_MAX` candidates: one `git merge-base --is-ancestor` each.
+    - More, every candidate's base known: ONE `git rev-list HEAD --not <bases…>`. A lane
+      commit descends from its base, so it is in that range exactly when HEAD contains
+      it; the walk is bounded by the commits since the oldest base.
+    - More, some base unknown: ONE `git rev-list HEAD` into a set (exact, unbounded).
+    - The batched `rev-list` failed: per-row `merge-base --is-ancestor`, exact. A failure
+      there RAISES `GitError` naming it: a lane is never silently called unmerged, which
+      `recover` (exact) would then refuse as landed.
     """
     shas = [sha for sha in candidates if sha]
     if not shas:
         return set()
     root = Path(project_root)
-    if len(shas) <= ANCESTRY_PER_COMMIT_MAX:
-        return {sha for sha in shas if gitops.is_ancestor(root, sha)}
-    from datetime import datetime, timedelta
-
-    times = []
-    for stamp in candidates.values():
-        try:
-            times.append(datetime.fromisoformat(str(stamp).replace("Z", "+00:00")))
-        except (TypeError, ValueError):
-            times = []
-            break
-    args = ["rev-list", "HEAD"]
-    if times and len(times) == len(candidates):
-        args.append(f"--since={(min(times) - timedelta(days=1)).isoformat()}")
-    proc = gitops._git(root, *args, check=False)
-    history = set(proc.stdout.split()) if proc.returncode == 0 else set()
-    return {sha for sha in shas if sha in history}
+    if len(shas) > ANCESTRY_PER_COMMIT_MAX:
+        bases = [candidates[sha] for sha in shas]
+        args = ["rev-list", "HEAD"]
+        if all(bases):
+            args += ["--not", *sorted(set(bases))]
+        proc = gitops._git(root, *args, check=False)
+        if proc.returncode == 0:
+            history = set(proc.stdout.split())
+            return {sha for sha in shas if sha in history}
+    return {sha for sha in shas if _is_ancestor_exact(root, sha)}
 
 
 def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
@@ -577,7 +587,7 @@ def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
     deferred, blocked and failures alike — with one difference: its `done` lands only
     when the lane's work reached the target (#362's rule): its row is ticked (checked
     FIRST: no git call), or its commit is in HEAD's history (`merged_commits`, a bounded
-    number of git calls for all such rows together). Otherwise it reads
+    number of git calls for all such rows together, exact). Otherwise it reads
     `awaiting_merge`: not landed, and not dispatched again.
     """
     latest: dict[str, dict] = {}
@@ -599,7 +609,8 @@ def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
         records = {tid: ledger.load(str(row["run_id"])) or {} for tid, row in pending.items()}
         shas = {tid: rec.get("commit_sha") for tid, rec in records.items()}
         merged = merged_commits(project_root, {
-            sha: records[tid].get("started_at") for tid, sha in shas.items() if sha})
+            sha: (records[tid].get("result") or {}).get("base_sha")
+            for tid, sha in shas.items() if sha})
         for tid, sha in shas.items():
             if not (sha and sha in merged):
                 out[tid] = AWAITING_MERGE
@@ -714,6 +725,11 @@ def task_view(project_root: Path, feature: str, *, rerun: set[str] | frozenset[s
     waiting = {t: blockers(t, frozenset({t})) for t in open_ids}
     waiting = {t: w for t, w in waiting.items() if w}
     runnable = [task for task in candidates if task[0] not in waiting]
+    # Rows `pending_tasks` withholds behind a ⏸/⛔ row — by `[needs:]` or by PHASE order —
+    # are waiting too, and say so. Leaving them out made a feature whose later phases sit
+    # behind a held row look finished to status, next, run and the conductor (Bugbot,
+    # #427 round 8).
+    waiting.update(_held_waiting(root, feature))
     out_of_stage: list[str] = []
     if stage_scoped:
         from dkify.pipeline.stage import read_stage_status
@@ -725,6 +741,27 @@ def task_view(project_root: Path, feature: str, *, rerun: set[str] | frozenset[s
                 out_of_stage = [t for t, _ in runnable if t not in in_stage]
                 runnable = [task for task in runnable if task[0] in in_stage]
     return TaskView(runnable, landed, waiting, out_of_stage)
+
+
+def _held_waiting(root: Path, feature: str) -> dict[str, list[tuple[str, str]]]:
+    """Open rows held back behind a ⏸/⛔ row, each mapped to `(held id, reason)`, e.g.
+    `("T002", "held ⏸ deferred, earlier phase")`."""
+    from dkify.graph.fingerprint import HELD_GLYPHS, held_back, parse_rows, waiting_on_held
+
+    path = root / ".dk" / "specs" / feature / "tasks.md"
+    try:
+        rows = parse_rows(path.read_text())
+    except (OSError, UnicodeDecodeError):
+        return {}
+    by_id = {r.task_id: r for r in rows}
+    by_needs = waiting_on_held(rows)
+    out: dict[str, list[tuple[str, str]]] = {}
+    for tid, held in held_back(rows).items():
+        via = "" if tid in by_needs else ", earlier phase"
+        out[tid] = [(h, f"held {HELD_GLYPHS.get(by_id[h].status or '', '')} "
+                        f"{by_id[h].status}{via}".replace("  ", " "))
+                    for h in held]
+    return out
 
 
 def runnable_pending(project_root: Path, feature: str,
@@ -1311,6 +1348,10 @@ def implement_task(
         **({"routing_decision": routing_decision} if routing_decision is not None else {}),
     )
     run = completed.run
+    # The commit the task started from: a lane's commit descends from it, which is what
+    # lets `merged_commits` answer "is this lane on the target?" in one exact git call.
+    if pre_sha:
+        run.result = {**(run.result or {}), "base_sha": pre_sha}
     run.kind = "task"
     run.task_id = task_id
     run.feature = feature

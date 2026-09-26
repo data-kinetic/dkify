@@ -636,10 +636,11 @@ def _latest_task_outcomes(repo_root: Path, feature: str, ticked: set[str] | None
                                 .read_text(encoding="utf-8"))
         except (OSError, ValueError):
             record = {}
-        candidates[tid] = (record.get("commit_sha"), record.get("started_at"))
-    merged = _merged_commits(repo_root, {sha: start for sha, start in candidates.values()
+        candidates[tid] = (record.get("commit_sha"),
+                           (record.get("result") or {}).get("base_sha"))
+    merged = _merged_commits(repo_root, {sha: base for sha, base in candidates.values()
                                          if sha})
-    for tid, (sha, _start) in candidates.items():
+    for tid, (sha, _base) in candidates.items():
         if not (sha and sha in merged):
             out[tid] = "awaiting_merge"
     return out
@@ -647,35 +648,39 @@ def _latest_task_outcomes(repo_root: Path, feature: str, ticked: set[str] | None
 
 def _merged_commits(repo_root: Path, candidates: dict[str, str | None]) -> set[str]:
     """Mirrors `dkify.pipeline.implement.merged_commits`, stdlib only: which candidate
-    shas are in HEAD's history, in a bounded number of git calls — one `merge-base
-    --is-ancestor` each for up to 4, else ONE `git rev-list HEAD --since=<earliest run
-    start − 1 day>` into a set."""
+    lane commits (sha → the lane's base sha, or None) are in HEAD's history — exact, in a
+    bounded number of git calls: one `merge-base --is-ancestor` each for up to 4; else
+    ONE `git rev-list HEAD --not <bases…>` when every base is known, or ONE plain `git
+    rev-list HEAD`. No date filter. If the batched rev-list fails, per-row `merge-base`;
+    a git failure there raises, never reads as "not merged"."""
     import subprocess
-    from datetime import datetime, timedelta
 
     from dkd.envscrub import project_env
+
+    def exact(sha: str) -> bool:
+        proc = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+                              cwd=repo_root, capture_output=True, text=True,
+                              env=project_env())
+        if proc.returncode in (0, 1):
+            return proc.returncode == 0
+        raise RuntimeError(f"cannot tell whether swarm lane commit {sha[:12]} is merged: "
+                           f"git merge-base --is-ancestor exited {proc.returncode}: "
+                           f"{(proc.stderr or proc.stdout).strip()}")
 
     shas = [sha for sha in candidates if sha]
     if not shas:
         return set()
-    if len(shas) <= 4:
-        return {sha for sha in shas if subprocess.run(
-            ["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=repo_root,
-            capture_output=True, env=project_env()).returncode == 0}
-    times = []
-    for stamp in candidates.values():
-        try:
-            times.append(datetime.fromisoformat(str(stamp).replace("Z", "+00:00")))
-        except (TypeError, ValueError):
-            times = []
-            break
-    args = ["git", "rev-list", "HEAD"]
-    if times and len(times) == len(candidates):
-        args.append(f"--since={(min(times) - timedelta(days=1)).isoformat()}")
-    proc = subprocess.run(args, cwd=repo_root, capture_output=True, text=True,
-                          env=project_env())
-    history = set(proc.stdout.split()) if proc.returncode == 0 else set()
-    return {sha for sha in shas if sha in history}
+    if len(shas) > 4:
+        bases = [candidates[sha] for sha in shas]
+        args = ["git", "rev-list", "HEAD"]
+        if all(bases):
+            args += ["--not", *sorted(set(bases))]
+        proc = subprocess.run(args, cwd=repo_root, capture_output=True, text=True,
+                              env=project_env())
+        if proc.returncode == 0:
+            history = set(proc.stdout.split())
+            return {sha for sha in shas if sha in history}
+    return {sha for sha in shas if exact(sha)}
 
 
 def _unmet_dependencies(repo_root: Path, feature: str, task_id: str, tasks) -> list[str]:

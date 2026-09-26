@@ -111,7 +111,13 @@ record, whichever is newer. It has landed when that record is `done`, `deferred`
 `blocked`; any other outcome, including `dependency_unmet` and one this version does not
 know, means pending. A lane's `done` lands only once its work reached the target (its
 commit is in HEAD's history, or, with nothing to commit, its row is ticked); until then it
-reads `awaiting_merge`: not landed, not run again, and `implement run --task` refuses it. `implement status` and `implement run` compute this with the same function,
+reads `awaiting_merge`: not landed, not run again, and `implement run --task` refuses it.
+The check is exact and costs at most one git call for all such lanes together (a ticked
+row costs none); a git failure is reported, never read as "not merged".
+
+Rows held back behind a `⏸`/`⛔` row, by `[needs:]` or by phase order, are listed as
+waiting too (`T003 needs T001 (held ⏸ deferred, earlier phase)`) by `status`, `next`,
+`run` and the conductor's `result.waiting`. `implement status` and `implement run` compute this with the same function,
 so what `status` calls pending is what `run` will dispatch. `status` also lists the
 deferred and blocked tasks a plain run skips, and the tasks waiting on them. One function,
 `task_view`, decides what is runnable for `status`, `next`, `run`, the conductor, the MCP
