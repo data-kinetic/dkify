@@ -51,6 +51,22 @@ or `go.mod`) and activates that stack's gates in `.dk/gates.yaml`; the generated
 `.github/workflows/ci.yml` runs the same checks. A repo it does not recognise gets no active
 language gate rather than gates whose tools are missing.
 
+**Existing repos.** `init` leaves a repo's own conventions alone:
+
+- **CI.** If `.github/workflows/` already holds any workflow (`*.yml` or `*.yaml`), `init`
+  adds no `ci.yml`. It prints one line naming the workflows it found. Pass `--github-ci` to
+  install dkify's workflow beside them anyway. `upgrade` never adds `ci.yml`.
+- **Attribution.** `attribution: dkify | none` in `.dk/config.yaml` decides whether agents
+  commit as `Dkify by Data Kinetic` with the Dkify trailer (`dkify`, the default) or follow
+  the repo's own authorship policy (`none`). With `none`, the generated Attribution section,
+  `.dk/memory/attribution.md` and principles §6 carry no author or trailer rule, and commits
+  dkify makes carry no trailer. `init` picks `none`, and prints where it looked, when it
+  finds a rule against co-author or tool trailers. It checks for a prohibiting line in
+  `AGENTS.md`, `CLAUDE.md` or `CONTRIBUTING*.md` (at the root, in `.github/` or in `docs/`),
+  and for a commitlint config or a GitHub workflow that mentions `Co-authored-by`. The
+  check is simple and can miss a policy. `--attribution dkify|none` overrides it either way.
+  Change the setting later with `dkify config set attribution <mode>` and then `dkify upgrade`.
+
 By default `init` also builds `.dk/.venv`, the environment the gates run in. This needs the
 network: it pip-installs the gate tools (ruff, mypy, pytest) and your project in editable mode,
 which runs your project's build backend. The build is capped at 15 minutes and never fails
