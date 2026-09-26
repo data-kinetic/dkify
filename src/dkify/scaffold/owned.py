@@ -43,7 +43,14 @@ def env_artifact(root, config, extra_packs=()):
     groups = [(f"{slug} pack", (p.get('requires') or {}).get('env') or []) for slug, p in sorted(manifests.items())]
 
     def merge(current):
-        text = current.decode() if current is not None else ENV_EXAMPLE_HEADER
+        if current is not None and not groups and jev_settings(config)["mode"] == "off":
+            # With no contributions to add, preserve project bytes even when
+            # this file is not UTF-8 text.
+            return current
+        try:
+            text = current.decode() if current is not None else ENV_EXAMPLE_HEADER
+        except UnicodeDecodeError as exc:
+            raise MergeRefused(".env.example is not UTF-8 text") from exc
         variables = {line.split('=', 1)[0].strip() for line in text.splitlines() if '=' in line and not line.lstrip().startswith('#')}
         for title, names in groups:
             missing = [name for name in names if name not in variables]

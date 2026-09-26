@@ -1110,11 +1110,20 @@ def apply_plan(ctx: UpgradeCtx) -> None:
     from dkify.scaffold.refresh import apply, Mode, Status
     from dkify.jev import JEV_ENV_VAR, jev_settings
 
-    env_path = project_root / ".env.example"
-    env_before = env_path.read_text() if env_path.is_file() else ""
-    jev_key_pending = (jev_settings(ctx.config)["mode"] != "off" and
-                       not any(line.startswith(f"{JEV_ENV_VAR}=")
-                               for line in env_before.splitlines()))
+    jev_key_pending = False
+    if jev_settings(ctx.config)["mode"] != "off":
+        env_path = project_root / ".env.example"
+        # This read only controls a diagnostic. Let refresh.apply issue its
+        # controlled BLOCKED result for linked or unreadable targets.
+        if not env_path.is_symlink():
+            try:
+                env_before = env_path.read_text() if env_path.is_file() else ""
+            except (OSError, UnicodeDecodeError):
+                env_before = None
+            if env_before is not None:
+                jev_key_pending = not any(
+                    line.startswith(f"{JEV_ENV_VAR}=") for line in env_before.splitlines()
+                )
     report = apply(
         [*core_plan, *pack_plan],
         manifest_obj,

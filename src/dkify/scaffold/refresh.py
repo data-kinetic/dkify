@@ -192,7 +192,10 @@ def classify(
     # always safe to run and there is no conflict state to be in.
     if art.kind == "merge":
         assert art.merge is not None, f"{art.rel} declared merge with no merge function"
-        current = path.read_bytes() if path.exists() else None
+        try:
+            current = path.read_bytes() if path.exists() else None
+        except OSError:
+            return Status.BLOCKED, None
         try:
             merged = art.merge(current)
         except MergeRefused:

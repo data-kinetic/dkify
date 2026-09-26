@@ -103,3 +103,62 @@ def test_check_counts_a_missing_key_as_drift_and_exits_non_zero(tmp_path, monkey
     assert pending.exit_code == 1, pending.output
     assert "Drift found" in pending.output
     assert _key_lines(tmp_path) == []
+
+
+def test_upgrade_blocks_a_linked_undecodable_example_without_reading_its_target(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _init(tmp_path)
+    target = tmp_path / "outside-example"
+    original = b"\xff\xfe\x00private bytes"
+    target.write_bytes(original)
+    example = tmp_path / ".env.example"
+    example.unlink()
+    example.symlink_to(target)
+
+    for args in (["upgrade", "--check"], ["upgrade"]):
+        result = runner.invoke(app, args)
+        assert result.exception is None or isinstance(result.exception, SystemExit), result.output
+        assert "blocked" in result.output.lower(), result.output
+        assert target.read_bytes() == original
+        assert example.is_symlink()
+
+
+def test_jev_off_preserves_an_undecodable_example_without_a_merge(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _init(tmp_path, "--jev", "off")
+    example = tmp_path / ".env.example"
+    original = b"\xff\xfe\x00project bytes"
+    example.write_bytes(original)
+
+    for args in (["upgrade", "--check"], ["upgrade"]):
+        result = runner.invoke(app, args)
+        assert result.exception is None, result.output
+        assert result.exit_code == 0, result.output
+        assert example.read_bytes() == original
+
+
+def test_an_unreadable_example_is_reported_as_blocked(tmp_path, monkeypatch):
+    from dkify.scaffold import manifest as mf
+
+    monkeypatch.chdir(tmp_path)
+    _init(tmp_path)
+    example = tmp_path / ".env.example"
+    original = b"OTHER=\n"
+    example.write_bytes(original)
+    recorded = mf.load(tmp_path).entries[".env.example"].sha256
+    read_bytes = Path.read_bytes
+
+    def unreadable(path):
+        if path == example:
+            raise PermissionError("unreadable example")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", unreadable)
+    for args, expected_record in ((["upgrade", "--check"], recorded),
+                                  (["upgrade"], None)):
+        result = runner.invoke(app, args)
+        assert result.exception is None or isinstance(result.exception, SystemExit), result.output
+        assert "blocked" in result.output.lower(), result.output
+        with example.open("rb") as source:
+            assert source.read() == original
+        assert mf.load(tmp_path).entries[".env.example"].sha256 == expected_record
