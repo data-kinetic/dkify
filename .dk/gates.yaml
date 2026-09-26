@@ -49,7 +49,7 @@ gates:
       python -m pytest tests -q -p no:cacheprovider -n auto --dist worksteal < /dev/null
       && env -u VIRTUAL_ENV COLUMNS=80
       uv run --quiet --extra dev --with-editable 'templates/scaffold-distributor[dev]'
-      python -m pytest templates/scaffold-distributor/tests -q -p no:cacheprovider < /dev/null
+      python -m pytest tests/dkd -q -p no:cacheprovider < /dev/null
     must_exit: 0
     timeout_s: 1200
     forbid_output: ["no tests ran"]
