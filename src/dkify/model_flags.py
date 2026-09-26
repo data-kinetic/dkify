@@ -38,6 +38,27 @@ class ModelFlags:
                 *(["--no-escalate"] if self.no_escalate else [])]
 
 
+def _lane(name: str | None) -> str | None:
+    from dkify.pipeline.retry_policy import lanes
+
+    return lanes().canonical(name) if name else name
+
+
+def contradiction(*, force_model: str | None, model: str | None, escalate_to: str | None,
+                  no_escalate: bool) -> str | None:
+    """Why this combination cannot run, or None. Names are compared as lanes: `--model
+    sonnet --force-model mid` agree."""
+    if model and force_model and _lane(model) != _lane(force_model):
+        return f"--model {model} and --force-model {force_model} disagree; pass one."
+    forced = force_model or model
+    if forced and (escalate_to or no_escalate):
+        return ("--force-model already pins every task (no escalation); drop "
+                + ("--escalate-to." if escalate_to else "--no-escalate."))
+    if escalate_to and no_escalate:
+        return "--escalate-to and --no-escalate contradict each other; pass one."
+    return None
+
+
 def resolve_flags(*, force_model: str | None, model: str | None, escalate_to: str | None,
                   no_escalate: bool, warn) -> ModelFlags:
     """Validate the combination and print the warnings. `warn(text)` prints one line.
@@ -45,17 +66,12 @@ def resolve_flags(*, force_model: str | None, model: str | None, escalate_to: st
     if model:
         warn("--model is deprecated and will be removed: use --force-model (the same "
              "behaviour — every task on that lane, pinned).")
-        if force_model and force_model != model:
-            warn(f"--model {model} and --force-model {force_model} disagree; pass one.")
-            raise typer.Exit(2)
-        force_model = force_model or model
-    if force_model and (escalate_to or no_escalate):
-        warn("--force-model already pins every task (no escalation); drop "
-             + ("--escalate-to." if escalate_to else "--no-escalate."))
+    problem = contradiction(force_model=force_model, model=model, escalate_to=escalate_to,
+                            no_escalate=no_escalate)
+    if problem:
+        warn(problem)
         raise typer.Exit(2)
-    if escalate_to and no_escalate:
-        warn("--escalate-to and --no-escalate contradict each other; pass one.")
-        raise typer.Exit(2)
+    force_model = force_model or model
     if force_model:
         warn(f"--force-model {force_model} overrides the allocation: every task runs on "
              f"{force_model}, ignoring [model:] markers and /dk-allocate's lanes, and no task "

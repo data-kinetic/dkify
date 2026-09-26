@@ -879,3 +879,43 @@ def test_allocations_survive_a_ticked_row_and_die_only_with_their_own_row(esc):
     assert row_lanes(esc, "001-x", "T002").fallback is None
     tasks.write_text(tasks.read_text().replace("tests for b carefully", "tests for b"))
     assert row_lanes(esc, "001-x", "T003").recommendation is None
+
+
+# ---------- #414 round 1: flag spellings, --estimate, conductor ----------
+
+
+def test_model_and_force_model_naming_the_same_lane_agree(esc, monkeypatch):
+    result, seen = _cli(monkeypatch, "--model", "sonnet", "--force-model", "mid")
+    assert result.exit_code == 0, result.output
+    assert seen["model"] == "mid"
+
+
+@pytest.mark.parametrize("args", [
+    ("--force-model", "mid", "--no-escalate"),
+    ("--escalate-to", "mid", "--no-escalate"),
+    ("--model", "mid", "--force-model", "premium"),
+])
+def test_distributor_estimate_refuses_contradictory_flags(monkeypatch, tmp_path, args):
+    called: list = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("dkify.distributor.estimate_run",
+                        lambda *a, **k: called.append(1))
+    result = runner.invoke(app, ["distributor", "run", "--estimate", "--feature", "f", *args])
+    assert result.exit_code == 2, result.output
+    assert not called
+
+
+def test_conductor_model_is_a_deprecated_force_model(monkeypatch, tmp_path):
+    seen: dict = {}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("dkify.conductor_cli.run_conductor",
+                        lambda root, **kw: seen.update(kw) or ("r", "done"))
+    result = runner.invoke(app, ["conductor", "run", "--feature", "f", "--agent", "claude",
+                                 "--model", "mid"])
+    assert result.exit_code == 0, result.output
+    flat = " ".join(result.output.split())
+    assert "--model is deprecated" in flat and "overrides the allocation" in flat
+    assert seen["model"] == "mid"
+    result = runner.invoke(app, ["conductor", "run", "--feature", "f", "--agent", "claude",
+                                 "--force-model", "premium"])
+    assert result.exit_code == 0 and seen["model"] == "premium"

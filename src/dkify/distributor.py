@@ -1440,6 +1440,15 @@ def cmd_run(
     # override and deprecation warnings, and pins or escalates. `--estimate` prices the
     # forced plan when a lane is forced.
     forced = force_model or model
+    # The same contradictions dkd refuses, refused here too — before `--estimate` answers
+    # in-process and never reaches dkd.
+    from dkify.model_flags import contradiction
+
+    problem = contradiction(force_model=force_model, model=model, escalate_to=escalate_to,
+                            no_escalate=no_escalate)
+    if problem:
+        console.print(f"[red]error:[/red] {problem}")
+        raise typer.Exit(2)
     if estimate:
         # Handled entirely in-process: no venv, no network, no spend. `--task` is ignored on
         # purpose — pricing a single row is `route`'s job, and silently pricing the whole

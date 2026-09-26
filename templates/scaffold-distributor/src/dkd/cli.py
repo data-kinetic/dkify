@@ -381,7 +381,9 @@ def cmd_run(
         err_console.print("[yellow]warning:[/yellow] --model is deprecated and will be "
                           "removed: use --force-model (the same behaviour — every task on "
                           "that lane, pinned).")
-        if force_model and force_model != model_override:
+        from dkd.lanes import canonical as _lane
+
+        if force_model and _lane(force_model) != _lane(model_override):
             console.print("[red]error:[/red] --model and --force-model disagree; pass one.")
             raise typer.Exit(2)
         force_model = force_model or model_override
