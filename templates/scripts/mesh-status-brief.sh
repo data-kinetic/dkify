@@ -18,11 +18,18 @@ if [[ ! -f "$CONFIG" ]]; then
   exit 0
 fi
 
-# Crude grep-based mode check. Avoids a Python startup cost.
-MODE="$(grep -E '^\s+mode:' "$CONFIG" 2>/dev/null | head -n1 | awk '{print $2}' | tr -d '"')"
-if [[ -z "$MODE" || "$MODE" == "off" ]]; then
-  exit 0
-fi
+# Read mesh.mode specifically; another feature can have its own mode first.
+MODE="$(awk '
+  /^mesh:/ { in_block=1; next }
+  in_block && /^[a-zA-Z]/ { in_block=0 }
+  in_block && /^[[:space:]]+mode:/ { sub(/^[[:space:]]+mode:[[:space:]]*/, ""); print; exit }
+' "$CONFIG")"
+MODE="${MODE%%#*}"
+MODE="$(printf '%s' "$MODE" | tr -d "'\"[:space:]")"
+case "$MODE" in
+  on-local|on-git|on-http|on-sqlite|on-gh-default|on-gh-custom) ;;
+  *) exit 0 ;;
+esac
 
 # Defer to the Typer CLI for the actual digest.
 # --brief keeps output short; CLI already no-ops if mesh dir missing.

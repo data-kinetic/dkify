@@ -30,8 +30,10 @@ MODE="$(awk '
   in_block && /^[a-zA-Z]/ { in_block=0 }
   in_block && /^[[:space:]]+mode:/ { sub(/^[[:space:]]+mode:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }
 ' "$CONFIG")"
+MODE="${MODE%%#*}"
+MODE="$(printf '%s' "$MODE" | tr -d "'\"[:space:]")"
 
-if [[ -z "$MODE" || "$MODE" == "off" ]]; then
+if [[ "$MODE" != "on" ]]; then
   exit 0
 fi
 

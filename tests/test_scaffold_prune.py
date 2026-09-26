@@ -2,9 +2,12 @@
 
 import hashlib
 import json
+import os
+import re
 import subprocess
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from dkify.agents.claude import _build_claude_settings
@@ -28,6 +31,51 @@ def _state(root):
     index = subprocess.run(["git", "ls-files", "-s"], cwd=root, check=True,
                            capture_output=True).stdout
     return tree, hashlib.sha256(index).hexdigest()
+
+
+def _goose_status_shell(root):
+    recipe = yaml.safe_load((root / ".goose/recipes/dk-status.yaml").read_text())
+    block = re.search(r"```bash\n(.*?)\n```", recipe["instructions"], re.S)
+    assert block, recipe["instructions"]
+    return block.group(1)
+
+
+def _run_shell(root, command, *, env):
+    return subprocess.run(["bash", "-c", command], cwd=root, env=env,
+                          capture_output=True, text=True, check=False)
+
+
+def _brief_env(tmp_path):
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    executable = fakebin / "dkify"
+    executable.write_text(
+        "#!/bin/sh\n"
+        "case \"$*\" in\n"
+        "  'mesh status --brief') echo 'mesh brief: one handoff' ;;\n"
+        "  'distributor status --brief') echo 'distributor brief: budget 7' ;;\n"
+        "  *) echo 'unexpected status call' >&2; exit 9 ;;\n"
+        "esac\n"
+    )
+    executable.chmod(0o755)
+    return {**os.environ, "PATH": f"{fakebin}:{os.environ['PATH']}"}
+
+
+def _replace_mode_line(root, section, value):
+    config = root / ".dk/config.yaml"
+    lines = config.read_text().splitlines(keepends=True)
+    in_section = False
+    for index, line in enumerate(lines):
+        if line == f"{section}:\n":
+            in_section = True
+        elif in_section and line and not line[0].isspace():
+            break
+        elif in_section and re.match(r"^\s+mode:", line):
+            indent = line[:len(line) - len(line.lstrip())]
+            lines[index] = f"{indent}mode: {value}\n"
+            config.write_text("".join(lines))
+            return
+    raise AssertionError(f"No {section}.mode in installed config")
 
 
 def test_fresh_off_prunes_and_on_installs_feature_helpers(scaffold_factory):
@@ -167,6 +215,102 @@ def test_mesh_off_keeps_user_modified_claude_hook(scaffold_factory):
         for group in json.loads(settings.read_text())["hooks"]["SessionStart"]
         for hook in group["hooks"]
     ]
+
+
+def test_mesh_retirement_preserves_custom_groups_and_unrelated_empty_group(scaffold_factory):
+    root = scaffold_factory(agents=("claude",), distributor="off",
+                            extra=("--mesh-mode", "on-local"))
+    assert runner.invoke(app, ["config", "set", "mesh.session_start_hook", "true"]).exit_code == 0
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    settings_path = root / ".claude/settings.json"
+    settings = json.loads(settings_path.read_text())
+    shipped_hook = {"type": "command", "command": "bash .dk/scripts/bash/mesh-status-brief.sh"}
+    groups = settings["hooks"]["SessionStart"]
+    assert any(group.get("matcher") == ".*" and shipped_hook in group.get("hooks", [])
+               for group in groups)
+    customized_matcher = {"matcher": "resume", "hooks": [shipped_hook]}
+    customized_metadata = {"matcher": ".*", "timeout": 42, "hooks": [shipped_hook]}
+    unrelated_empty = {"matcher": "empty-local", "hooks": [], "owner": "project"}
+    unrelated_empty_default = {"matcher": ".*", "hooks": []}
+    groups.extend((customized_matcher, customized_metadata, unrelated_empty,
+                   unrelated_empty_default))
+    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+    assert runner.invoke(app, ["config", "set", "mesh.mode", "off"]).exit_code == 0
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    actual = json.loads(settings_path.read_text())["hooks"]["SessionStart"]
+    assert not any(group.get("matcher") == ".*" and set(group) == {"matcher", "hooks"}
+                   and shipped_hook in group.get("hooks", []) for group in actual)
+    for group in (customized_matcher, customized_metadata, unrelated_empty,
+                  unrelated_empty_default):
+        assert group in actual
+
+
+def test_installed_status_commands_execute_off_on_and_after_transition(scaffold_factory, tmp_path):
+    env = _brief_env(tmp_path)
+    off = scaffold_factory(agents=("claude", "goose"), distributor="off")
+    off_shell = _goose_status_shell(off)
+    disabled = _run_shell(off, off_shell, env=env)
+    assert disabled.returncode == 0
+    assert disabled.stdout == disabled.stderr == ""
+    off_settings = json.loads((off / ".claude/settings.json").read_text())
+    assert not any(
+        hook.get("command") == "bash .dk/scripts/bash/mesh-status-brief.sh"
+        for group in off_settings.get("hooks", {}).get("SessionStart", [])
+        for hook in group.get("hooks", [])
+    )
+
+    on = scaffold_factory(agents=("claude", "goose"), distributor="on",
+                          extra=("--mesh-mode", "on-local"))
+    assert runner.invoke(app, ["config", "set", "mesh.session_start_hook", "true"]).exit_code == 0
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    settings_path = on / ".claude/settings.json"
+    settings = json.loads(settings_path.read_text())
+    mesh_hooks = [
+        hook["command"]
+        for group in settings["hooks"]["SessionStart"]
+        for hook in group["hooks"]
+        if hook.get("command") == "bash .dk/scripts/bash/mesh-status-brief.sh"
+    ]
+    assert mesh_hooks == ["bash .dk/scripts/bash/mesh-status-brief.sh"]
+    enabled_hook = _run_shell(on, mesh_hooks[0], env=env)
+    assert (enabled_hook.returncode, enabled_hook.stdout, enabled_hook.stderr) == (
+        0, "mesh brief: one handoff\n", "",
+    )
+    on_shell = _goose_status_shell(on)
+    enabled_recipe = _run_shell(on, on_shell, env=env)
+    assert (enabled_recipe.returncode, enabled_recipe.stdout, enabled_recipe.stderr) == (
+        0, "mesh brief: one handoff\ndistributor brief: budget 7\n", "",
+    )
+
+    assert runner.invoke(app, ["config", "set", "mesh.mode", "off"]).exit_code == 0
+    _replace_mode_line(on, "mesh", "'off' # project note")
+    disabled_mesh_hook = _run_shell(on, mesh_hooks[0], env=env)
+    assert (disabled_mesh_hook.returncode, disabled_mesh_hook.stdout,
+            disabled_mesh_hook.stderr) == (0, "", "")
+    distributor_only = _run_shell(on, on_shell, env=env)
+    assert (distributor_only.returncode, distributor_only.stdout,
+            distributor_only.stderr) == (0, "distributor brief: budget 7\n", "")
+    assert runner.invoke(app, ["config", "set", "mesh.mode", "on-local"]).exit_code == 0
+    _replace_mode_line(on, "mesh", '"on-local" # project note')
+    assert runner.invoke(app, ["config", "set", "distributor.mode", "off"]).exit_code == 0
+    _replace_mode_line(on, "distributor", "'off' # project note")
+    mesh_only = _run_shell(on, on_shell, env=env)
+    assert (mesh_only.returncode, mesh_only.stdout, mesh_only.stderr) == (
+        0, "mesh brief: one handoff\n", "",
+    )
+    assert runner.invoke(app, ["config", "set", "mesh.mode", "off"]).exit_code == 0
+    transitioned = runner.invoke(app, ["upgrade"])
+    assert transitioned.exit_code == 0, transitioned.output
+    assert not (on / ".dk/scripts/bash/mesh-status-brief.sh").exists()
+    updated_settings = json.loads(settings_path.read_text())
+    assert not any(
+        hook.get("command") == mesh_hooks[0]
+        for group in updated_settings["hooks"]["SessionStart"]
+        for hook in group["hooks"]
+    )
+    after = _run_shell(on, _goose_status_shell(on), env=env)
+    assert (after.returncode, after.stdout, after.stderr) == (0, "", "")
 
 
 def test_feature_on_to_off_retires_pristine_files_and_hook(scaffold_factory):

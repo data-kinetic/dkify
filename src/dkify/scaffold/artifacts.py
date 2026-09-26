@@ -745,16 +745,16 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
             groups = existing_hooks.get("SessionStart", []) if isinstance(existing_hooks, dict) else []
             if isinstance(groups, list):
                 for group in groups:
-                    if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                    if (
+                        isinstance(group, dict)
+                        and set(group) == {"matcher", "hooks"}
+                        and group.get("matcher") == MESH_SESSION_START_HOOK["matcher"]
+                        and isinstance(group.get("hooks"), list)
+                    ):
                         group["hooks"] = [
                             hook for hook in group["hooks"]
                             if hook != mesh_hook
                         ]
-                if isinstance(existing_hooks, dict) and "SessionStart" in existing_hooks:
-                    existing_hooks["SessionStart"] = [
-                        group for group in groups
-                        if not (isinstance(group, dict) and group.get("hooks") == [])
-                    ]
         merged, _ = _merge_settings_json(existing, target)
         return (json.dumps(merged, indent=2) + "\n").encode()
 
