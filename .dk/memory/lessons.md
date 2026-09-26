@@ -437,3 +437,12 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: The ancestry check began below the first project-relative component.
 **Lesson**: Validate every component from the project root and resolved containment before creating backup directories or retiring files. Cover linked `.dk`, backup-root and intermediate links, and preexisting backup collisions; byte verification alone does not establish a safe destination.
 **Tags**: scaffold, backup, symlink, retirement, preservation, NOLOG
+
+
+## 2026-09-26 — Lazy imports can capture a temporary test patch
+
+**Context**: Shared scaffold steps and moved dkd tests joined the main suite.
+**What happened**: Pack catalog and template override tests passed alone but failed together; a lazy step-module import had captured an earlier test's patched finder.
+**Root cause**: Import-time alias binding outlived the monkeypatch that supplied it; process-wide imported dkd modules could also retain an earlier vendored source.
+**Lesson**: Resolve patchable template owners dynamically and exercise the leaking test order in one process. Tests comparing packaged and standalone dkd must establish explicit import provenance rather than trust an arbitrary cached module.
+**Tags**: imports, monkeypatch, isolation, templates, testing, NOLOG
