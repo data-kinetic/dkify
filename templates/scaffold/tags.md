@@ -23,7 +23,7 @@
 > | `[NOMDL]` | Commit subject/body MUST NOT contain LLM model names | tests/test_commit.py::test_no_model_names_leak |
 > | `[FAMLY]` | Reviewer's family:* MUST differ from implementer's | tests/test_reviewer.py::test_family_separation_enforced |
 > | `[CHEAP]` | setup/test routes start on a `cheap`-tagged alias; every escalation chain only climbs in price and stays on one provider | tests/test_default_routes_are_cost_first.py |
-> | `[ATTRB]` | Commits use Dkify identity + canonical trailer | tests/test_commit.py::test_author_and_trailer_pinned |
+> | `[ATTRB]` | Commits use the author and trailer `.dk/memory/attribution.md` names | tests/test_commit.py::test_author_and_trailer_pinned |
 > ```
 >
 > `[CHEAP]`'s price/provider invariant describes dkify's *shipped default* roster; a project

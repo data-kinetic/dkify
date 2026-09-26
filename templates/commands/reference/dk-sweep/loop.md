@@ -73,12 +73,12 @@ repeat or stop. Read this when running the loop.
 
      <optional body>
 
-     Buy the ticket. Take the ride.
-
-     Co-Authored-By: Dkify <dkify@datakinetic.com>
+     <the trailer block .dk/memory/attribution.md requires, if it requires one>
      ```
 
-     Sub-agents MUST invoke `git commit` with `--author="Dkify by Data Kinetic <dkify@datakinetic.com>"`. See `.dk/memory/attribution.md`.
+     Sub-agents MUST follow `.dk/memory/attribution.md` for the commit author and trailer. It
+     names both, or, when the project sets `attribution: none`, defers to this repository's
+     own authorship policy.
 
    - Sub-agents must run all `validation.scripts` from config before committing
    - Sub-agents must NOT merge PRs — only create them

@@ -173,6 +173,16 @@ jev:
   on_error: open                    # open | block
 ```
 
+Added in 3.0.0: `attribution: dkify | none` (#434). `upgrade` writes `attribution: dkify`
+into a project that lacks it, which keeps its current behaviour, and it never changes a value
+that is already set. `none` means dkify adds no author, trailer or banned-phrase rule; the
+repository's own policy applies. See **Attribution** under section 5.
+
+`.dk/memory/principles.md` §6 now points at `.dk/memory/attribution.md` instead of
+restating the Dkify rule, so a switch of `attribution:` reaches it. `upgrade` replaces §6
+only when it is byte for byte a section dkify shipped. If you edited §6, upgrade leaves it
+and prints a warning naming the file.
+
 Changed:
 
 - **Keys are typed.** A key dkify does not declare makes `config validate` fail, makes
@@ -580,6 +590,20 @@ current branch. `/dk-specify` passes it when asked.
   a settings merge, so it works as a CI gate.
 - `dkify init` builds `.dk/.venv` (network, capped at 15 minutes). Use `--no-runtime` or
   `DKIFY_SKIP_RUNTIME_SETUP=1` to skip it.
+- `dkify init` in a repo that already has a workflow in `.github/workflows/` (any
+  `*.yml`/`*.yaml`, not only `ci.yml`) adds no `ci.yml`. It prints one line naming the
+  existing workflows. `--github-ci` installs dkify's workflow beside them (#433).
+- **Attribution.** `dkify init` sets `attribution: none` when the repo already forbids
+  co-author or tool trailers, and prints the file and line where it found the rule. A
+  sentence or list item in `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*` or the PR template has
+  to both prohibit something and name co-authors or tool attribution. A ban on one named
+  tool, such as `Co-Authored-By: Claude`, is not a conflict. commitlint `never` rules,
+  and husky, lefthook or workflow lines that fail when a commit carries `Co-authored-by`
+  also count. A check that requires the trailer does not.
+  With `none`, the generated Attribution section and `.dk/memory/attribution.md` say to
+  follow the repository's own policy. Commits dkify makes use the repository's git identity
+  and carry no trailer. `--attribution dkify|none` overrides the check, and `init --force`
+  keeps an existing setting (#434).
 - `init --interactive` walks the `dkify configure` steps and then packs. Scripts that
   pipe answers into it need new answers. Prefer
   `dkify init … --no-interactive` followed by `dkify configure --non-interactive key=value …`.

@@ -223,6 +223,11 @@ after config examples and opt-outs are in
 - Agent session naming, `~/.dk/namespace.yaml` and `dkify namespace` (#185, #186).
 - `.dk/memory/attribution.md` is read: commits dkify makes use its identity and
   trailer, and the rule is written inline into every agent's context file (#220–#222).
+- `attribution: dkify | none` in `.dk/config.yaml`. `init` picks `none` when the repo
+  already forbids co-author or tool trailers, and `--attribution` overrides it. `upgrade`
+  backfills `dkify` and never flips the value (#434).
+- `init` adds no `ci.yml` to a repo that already has any GitHub workflow, unless
+  `--github-ci` is passed (#433).
 
 ## Other fixes
 
