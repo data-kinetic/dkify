@@ -260,10 +260,10 @@ Modify `src/dkify/telemetry/project.py:72-114` and `run_sync.py`: additive optio
 
 Tasks 1–6 are one PR (P0); 7–10 one PR (P1); 11–13 one PR (P2); 14–16 one PR (P3). Each PR follows `04-round-protocol.md`: watcher on every head, reviewer with fail-first verification, merge only on green + clean Bugbot + approve + up to date with main.
 
-## Open decisions (from the brief, unchanged)
+## Decisions (Nick, 2026-09-26, in-session) — all five assumptions confirmed
 
-1. Default `capture.mode`: `failures` assumed here.
-2. Agents draft issues; only a human or the conductor with `--create` files them. Assumed here.
-3. Counts-only summary to DK-OS: opt-in assumed (Task 15 ships it behind `telemetry.capture_summary: true`).
-4. Session→run bridge lives in `~/.dk/sessions.jsonl` (assumed; Task 13).
-5. Retention defaults: bundles 14 days (failed 60), transcripts 30, rows never (Task 14).
+1. Default `capture.mode` = `failures` (identity, invocation and config snapshot always written).
+2. Agents draft issues; only a human, or the conductor with an explicit `--create`, files them.
+3. Counts-only summary to DK-OS is opt-in behind `telemetry.capture_summary: true` (Task 15).
+4. The session→run bridge lives in `~/.dk/sessions.jsonl` (Task 13).
+5. Retention: bundles 14 days (failed 60), transcripts 30, run rows never (Task 14).

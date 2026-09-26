@@ -83,3 +83,21 @@ Recommendation: DK-OS should **not** become the org registry. Git marketplaces p
 
 **Ordering**
 11. Do the hygiene items in step 1 go **before 3.1**? Recommended: yes for the scaffold prune, the init/upgrade split and the `harnesses.py` retirement.
+
+## 7. Decisions (Nick, 2026-09-26, in-session)
+
+| # | Decision |
+|---|---|
+| 1 | **Enforce the version pin.** dkify refuses to run when the installed version ≠ `config.yaml: version`; `uvx dkify@<pin>` or `dkify upgrade` is the remedy. Per-project pins; `~/.dk/runtimes/<ver>/` for multi-version machines. |
+| 2 | **`.dk/commands/` is a pure copy → move central.** Bodies are read from the installed wheel; a project overrides one command via `.dk/overrides/commands/<name>.md`. |
+| 3 | **Hosted worker trusts a wheel-digest pin** instead of tracked command bodies. DK-OS pins the digest in its runner image. |
+| 4 | **dkd's own tests leave consumer CI.** They stay in the dkify repo and wheel acceptance only. |
+| 5 | **Centralise `prices.yaml` / `models.yaml`** (sparse per-project overrides on packaged defaults), **and refresh them from OpenRouter's latest whenever dkify starts** (the existing `distributor sync-models` path becomes automatic, cached, offline-tolerant). `gates.yaml` also becomes sparse. |
+| 6 | **`cursor` is experimental:** keep it working, label it experimental in `--help` and docs, no CI-coverage guarantee. |
+| 7 | **`<name>-<verb>` everywhere** for rendered commands (core, plugins, harnesses). |
+| 8 | **Native Claude/Codex catalog generated in 3.2**, dkify stays the resolver; **no native catalogs for customer-scoped repos** by default. |
+| 9 | **DK-OS:** `Workflow kind=pack` (ops/gtm/cf) become harnesses; a DK-OS Connector is the server-side twin of a dkify plugin (a plugin declares the Connector it needs). |
+| 10 | **DK-OS renames `PluginRelease`** (e.g. `ClientRelease`) now, before GA, with the glossary fix. |
+| 11 | **Hygiene batch before 3.1:** scaffold prune + central dkd, split init/upgrade/doctor, retire `harnesses.py`, cached test scaffold, backlog close/merge. |
+
+Decisions 9–10 are DK-OS work; dkify files them on DK-OS. Decision 5's auto-refresh is a new item (not in the research above) and needs its own issue: startup refresh with a TTL, an offline/no-key fallback to the packaged snapshot, and a `--no-refresh` flag for CI.
