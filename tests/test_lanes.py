@@ -220,6 +220,47 @@ def test_an_unresolvable_lane_is_a_clear_error_before_anything_runs(esc):
     assert agent.calls == []
 
 
+def test_an_unknown_name_lists_the_valid_lanes_and_suggests_no_column(esc):
+    _mark(esc, "foo")
+    with pytest.raises(ModelResolutionError) as info:
+        implement_feature(esc, agent="claude", feature="001-x", only=["T001"],
+                          invoke=Scripted({"T001": [{}]}))
+    text = str(info.value)
+    assert "Valid lanes: fast, docs, mid, premium" in text
+    assert "column" not in text
+
+
+@pytest.mark.parametrize("marker, lane", [("deepseek-flash", "fast"),
+                                          ("claude-sonnet-impl", "mid")])
+def test_a_2x_dkd_alias_marker_is_ignored_on_the_engine_with_a_warning(esc, capsys, marker,
+                                                                       lane):
+    """#414 review 3: a feature allocated under 2.x carries dkd aliases the engine never
+    ran. They must not refuse the batch: ignored, as before, with the lane to use."""
+    _mark(esc, marker)
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "good\n"}}]})
+    _parent, outcomes = implement_feature(esc, agent="claude", feature="001-x",
+                                          only=["T001"], invoke=agent)
+    assert outcomes[0].status == "done", outcomes[0].detail
+    assert [c["model"] for c in agent.calls] == [None]
+    err = capsys.readouterr().err
+    assert f"[model:{marker}]" in err and f"[model:{lane}]" in err
+    assert Ledger(esc).load(outcomes[0].run_id)["model_source"] == "default"
+
+
+def test_a_projects_own_dkd_alias_is_ignored_on_the_engine(esc, capsys):
+    dist = esc / ".dk/distributor.yaml"
+    data = yaml.safe_load(dist.read_text()) if dist.exists() else {}
+    data.setdefault("models", {})["my-extra"] = {"provider": "openrouter", "id": "x/y",
+                                                 "ctx": 1000, "tags": ["family:x"]}
+    dist.write_text(yaml.safe_dump(data))
+    _commit(esc, "extra")
+    _mark(esc, "my-extra")
+    agent = Scripted({"T001": [{"writes": {"src/a.txt": "good\n"}}]})
+    implement_feature(esc, agent="claude", feature="001-x", only=["T001"], invoke=agent)
+    assert [c["model"] for c in agent.calls] == [None]
+    assert "[model:my-extra] is a dkd alias" in capsys.readouterr().err
+
+
 def test_a_lane_the_agent_has_no_mapping_for_is_a_clear_error(esc):
     """`judge` is a lane, but dkd-only: the claude agent cannot run it."""
     _mark(esc, "judge")

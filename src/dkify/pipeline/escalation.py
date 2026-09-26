@@ -443,7 +443,11 @@ def implement_task_escalating(
     from dkify.pipeline.model_choice import row_lanes
 
     row = row_lanes(main, feature, task_id)
-    kind, marker, fallback = row.kind, row.marker or row.recommendation, row.fallback
+    from dkify.pipeline.model_choice import dkd_only
+
+    marker = next((m for m in (row.marker, row.recommendation)
+                   if m and not dkd_only(m, main)), None)  # a dkd-only alias is no rung here
+    kind, fallback = row.kind, row.fallback
     chain = tuple(settings.chain.get(kind or "", ()))
     if not (chain or fallback or settings.escalate_to):
         return single()

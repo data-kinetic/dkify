@@ -890,9 +890,10 @@ def implement_task(
 
     # #414: the attempt's lane and why — override, escalation, the row's marker, the
     # allocation, routing, or the agent default — one path, with or without routing.yaml.
-    from dkify.pipeline.model_choice import choose, require_resolvable
+    from dkify.pipeline.model_choice import choose, require_resolvable, warn_once
     choice = choose(gate_root or root, feature=feature, task_id=task_id, model=model,
                     retry_marker=retry_marker)
+    warn_once(choice.warning)
     model, model_source = choice.alias, choice.source
     require_resolvable(model, agent, root, what=f"{task_id} ({model_source})")
 

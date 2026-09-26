@@ -79,6 +79,29 @@ LEGACY_ALIASES: dict[str, str] = {
     "judge": "judge",
 }
 
+#: dkd aliases earlier releases shipped in `.dk/distributor.yaml` that are NOT the names of a
+#: capability band (so not renamed): what each is closest to, for a message. A tasks.md
+#: allocated under 2.x may carry them. dkd honours one while its registry still defines it;
+#: the engine never could, and ignores it with a warning naming the lane to use instead.
+RETIRED_DKD_ALIASES: dict[str, str] = {
+    "deepseek-flash": "fast",
+    "claude-haiku-cheap": "fast",
+    "qwen-coder-or": "fast",
+    "qwen-3.5-122b": "fast",
+    "gemini-flash-lite": "docs",
+    "gemini-flash-impl": "mid",
+    "grok-fast-impl": "mid",
+    "glm-5.1": "mid",
+    "claude-sonnet-impl": "mid",
+    "qwen-coder-480b": "mid",
+    "deepseek-pro": "premium",
+    "plan-premium": "premium",
+    "claude-opus-reviewer": "judge",
+    "gemini-pro-reviewer": "judge",
+    "glm-5.1-reviewer": "judge",
+    "gpt-codex-reviewer": "judge",
+}
+
 #: The shipped per-backend mapping. `dkify init` renders it into `.dk/models.yaml`; dkd
 #: falls back to its `dkd` column only when a project configures no model anywhere.
 #: OpenRouter ids are fixed (never a floating `~…-latest`): `.dk/prices.yaml` prices each
