@@ -107,6 +107,10 @@ class Manifest:
     #:   future   written by a newer dkify; refuse to interpret rather than rewrite it down
     state: Literal["ok", "absent", "corrupt", "future"] = "absent"
 
+    def entries_digest(self) -> dict[str, str | None]:
+        """Stable recorded file hashes for upgrade characterization."""
+        return {rel: entry.sha256 for rel, entry in sorted(self.entries.items())}
+
 
 # ---------- hashing ----------
 

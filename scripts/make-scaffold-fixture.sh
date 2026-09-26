@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Reproduce the released rc1 consumer scaffold from its tag. [NOLOG]
+# Reproduce a released consumer scaffold from a pinned tag. [NOLOG]
+# Usage: make-scaffold-fixture.sh [output.tar.gz] [tag]
 set -euo pipefail
 
 repo="$(git rev-parse --show-toplevel)"
 out="${1:-$repo/tests/fixtures/scaffold-3.0.0rc1.tar.gz}"
+tag="${2:-v3.0.0rc1}"
 mkdir -p "$(dirname "$out")"
 work="$(mktemp -d)"
 checkout="$work/dkify-rc1"
@@ -16,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-git -C "$repo" worktree add --detach "$checkout" v3.0.0rc1
+git -C "$repo" worktree add --detach "$checkout" "$tag"
 mkdir "$consumer"
 (
     cd "$consumer"
@@ -24,6 +26,6 @@ mkdir "$consumer"
         --ai claude,codex,cursor,gemini,goose,opencode,qwen \
         --profile dev --distributor on --no-git --no-interactive
 )
-tar -C "$consumer" -czf "$out" \
+COPYFILE_DISABLE=1 tar -C "$consumer" -czf "$out" \
     --exclude='./.dk/.venv' --exclude='*.sqlite' \
     --exclude='./.goose/slash-commands.yaml' .

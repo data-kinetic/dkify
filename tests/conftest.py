@@ -117,7 +117,8 @@ def rc1_project(tmp_path, monkeypatch):
     """A released rc1 consumer project with a baseline commit. [NOLOG]"""
     archive = Path(__file__).parent / "fixtures/scaffold-3.0.0rc1.tar.gz"
     with tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(tmp_path, filter="data")
+        tar.extractall(tmp_path, members=(m for m in tar.getmembers()
+                       if not Path(m.name).name.startswith("._")), filter="data")
     subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True,
                    capture_output=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
@@ -125,6 +126,43 @@ def rc1_project(tmp_path, monkeypatch):
                     "commit", "-qm", "rc1 fixture"], cwd=tmp_path, check=True, capture_output=True)
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+def _released_project(tmp_path, monkeypatch, version):
+    """Unpack a complete tagged-release scaffold as a consumer checkout. [NOLOG]"""
+    from dkify.agents.goose import GooseIntegration
+    from dkify.scaffold import manifest as mf
+
+    archive = Path(__file__).parent / f"fixtures/scaffold-{version}.tar.gz"
+    with tarfile.open(archive, "r:gz") as tar:
+        tar.extractall(tmp_path, members=(m for m in tar.getmembers()
+                       if not Path(m.name).name.startswith("._")), filter="data")
+    if (tmp_path / ".goose").exists():
+        GooseIntegration().scaffold_extras(tmp_path)
+        manifest = mf.load(tmp_path)
+        if ".goose/slash-commands.yaml" in manifest.entries:
+            manifest.entries[".goose/slash-commands.yaml"].sha256 = mf.sha256_file(
+                tmp_path / ".goose/slash-commands.yaml"
+            )
+            mf.save(tmp_path, manifest, dkify_version=manifest.dkify_version)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True,
+                   capture_output=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "released fixture"],
+                   cwd=tmp_path, check=True, capture_output=True)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def scaffold_251(tmp_path, monkeypatch):
+    return _released_project(tmp_path, monkeypatch, "2.5.1")
+
+
+@pytest.fixture
+def scaffold_260(tmp_path, monkeypatch):
+    return _released_project(tmp_path, monkeypatch, "2.6.0")
 
 
 @pytest.fixture()

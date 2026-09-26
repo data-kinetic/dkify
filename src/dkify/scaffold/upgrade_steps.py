@@ -1,0 +1,1807 @@
+"""Ordered, behavior-preserving upgrade phases. [NOLOG]"""
+
+
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+import stat
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import typer
+import yaml
+from rich.console import Console
+
+from dkify.agents import INTEGRATIONS
+from dkify.config import (
+    default_execution_block,
+    default_store_block,
+    default_telemetry_block,
+    read_config,
+    write_config,
+)
+from dkify.distributor import DEFAULT_DISTRIBUTOR_BLOCK, VESTIGIAL_DISTRIBUTOR_KEYS
+from dkify.jev import ensure_jev_block, migrate_legacy_jev_yaml
+from dkify.mesh import DEFAULT_HANDOFF_EXPIRY_DAYS
+from dkify.scaffold import makefiles
+
+if TYPE_CHECKING:
+    from dkify.scaffold.refresh import Artifact
+from dkify.scaffold.init import (
+    DISTRIBUTOR_MEMORY_FILE,
+    SCAFFOLD_TO_DK_ROOT,
+    SCAFFOLD_TO_MEMORY,
+    SCAFFOLD_TO_TEMPLATES,
+    VALID_DISTRIBUTOR_MODES,
+    VALID_MESH_MODES,
+    _find_templates_dir,
+    _read_template,
+    default_plane_block,
+)
+
+console = Console()
+
+
+def _merge_settings_json(existing: dict, new: dict) -> tuple[dict, int]:
+    """Deep-merge `new` into `existing`, adding only missing entries.
+
+    Returns (merged, additions_count). Entries are matched by their `matcher` field under
+    each hook category (PreToolUse, SessionStart, etc.), and within a matching entry the
+    `hooks` array is merged by command.
+
+    That second half is the fix for a hook that shares a matcher with one already there.
+    Matching on the matcher ALONE skipped the whole entry, so `cross-repo-edit.sh` — which
+    rides the same `Edit|Write` entry as `plan-before-edit.sh`, because one blocks an
+    unplanned edit and the other warns that the edit leaves the project — could reach a
+    fresh `init` and never reach an upgrade. Plan 6.2's first hard trigger was dead in every
+    existing project, with the script sitting on disk unwired.
+
+    The conservatism it replaces was the right instinct aimed one level too high: what must
+    not be clobbered is a hook a human added, not the entry it happens to live in. So a
+    command already present is left exactly as it is, nothing is removed or reordered, and
+    only commands dkify ships and the file lacks are appended. The one removal: a command
+    dkify ships that appears more than once under an event keeps its first copy (earlier
+    upgrades wired `session-name.sh` twice). The count covers additions and removals.
+    """
+    result = copy.deepcopy(existing) if existing else {}
+    hooks_old = result.setdefault("hooks", {})
+    hooks_new = new.get("hooks", {})
+    added = 0
+    for category, entries_new in hooks_new.items():
+        entries_old = hooks_old.setdefault(category, [])
+        # Upgrades before #298 appended a shipped command to a second same-matcher group, so
+        # existing projects run it twice. Drop repeat copies of commands dkify ships (first
+        # wins); a hook the user added, duplicated or not, is theirs and stays.
+        shipped = {
+            h.get("command")
+            for e in entries_new if isinstance(e, dict)
+            for h in e.get("hooks", []) if isinstance(h, dict)
+        }
+        seen: set = set()
+        for e in entries_old:
+            if not (isinstance(e, dict) and isinstance(e.get("hooks"), list)):
+                continue
+            kept = []
+            for h in e["hooks"]:
+                command = h.get("command") if isinstance(h, dict) else None
+                if command in shipped and command in seen:
+                    added += 1
+                    continue
+                seen.add(command)
+                kept.append(h)
+            e["hooks"] = kept
+        by_matcher = {e.get("matcher"): e for e in entries_old if isinstance(e, dict)}
+        # Present anywhere under this event, not just in the entry `by_matcher` picked: two
+        # `.*` SessionStart groups (dkify's and the distributor brief) kept only the last,
+        # so `session-name.sh` was appended to it again and ran twice.
+        present = {
+            h.get("command")
+            for e in entries_old if isinstance(e, dict) and isinstance(e.get("hooks"), list)
+            for h in e["hooks"] if isinstance(h, dict)
+        }
+        for entry in entries_new:
+            missing = [
+                h for h in entry.get("hooks", [])
+                if isinstance(h, dict) and h.get("command") not in present
+            ]
+            if not missing:
+                continue
+            current = by_matcher.get(entry.get("matcher"))
+            if current is None:
+                entries_old.append({**copy.deepcopy(entry), "hooks": copy.deepcopy(missing)})
+                by_matcher[entry.get("matcher")] = entries_old[-1]
+                present.update(h.get("command") for h in missing)
+                added += 1
+                continue
+            commands = current.setdefault("hooks", [])
+            if not isinstance(commands, list):
+                continue
+            for hook in missing:
+                if hook.get("command") not in present:
+                    commands.append(copy.deepcopy(hook))
+                    present.add(hook.get("command"))
+                    added += 1
+    return result, added
+
+
+#: The `mesh:` block a project should have. Values are the ones `mesh.mesh_config()` applies
+#: when a key is absent, so backfilling any of them is a no-op at runtime — the point is that
+#: the key becomes visible in the file people edit.
+#:
+#: `default_remote: None` is deliberate and safe: null means "use whatever remote this dkify
+#: ships" (`mesh_config()` reads it as `m.get("default_remote") or DEFAULT_GH_REMOTE`), so an
+#: upgraded project keeps following the shipped coordinator instead of being frozen to the URL
+#: that happened to be current on the day it was upgraded.
+DEFAULT_MESH_BLOCK: dict = {
+    "mode": "off",
+    "tag": "default",
+    "remote": None,
+    "default_remote": None,
+    "read_only": False,
+    "stale_days": 7,
+    "handoff_expiry_days": DEFAULT_HANDOFF_EXPIRY_DAYS,
+    "session_start_hook": False,
+}
+
+
+def _ensure_mesh_block(config: dict) -> bool:
+    """Add a default `mesh:` block, or backfill missing keys into an existing one.
+
+    Return True if changed.
+
+    Backfill, not replace. An existing block's values are the project's — `mode: on-gh-custom`
+    with a `remote` set is a decision somebody made and an upgrade that reset it to `off` would
+    silently unenrol them from the mesh. Only keys absent from the block are written, which is
+    the same rule `_ensure_plane_block` follows for the same reason.
+
+    Before this, the function returned early whenever a `mesh:` block existed at all — so every
+    project scaffolded before `default_remote` / `read_only` / `handoff_expiry_days` were added
+    could never learn those keys exist. They worked (`mesh_config()` defaults all three), but
+    the only way to discover them was to read the source of `dkify`.
+    """
+    block = config.get("mesh")
+    if isinstance(block, dict):
+        changed = False
+        for key, value in DEFAULT_MESH_BLOCK.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+        return changed
+    config["mesh"] = dict(DEFAULT_MESH_BLOCK)
+    return True
+
+
+def _preview_extras(
+    m: mf.Manifest,
+    project_root: Path,
+    integration,
+    pending: dict[str, bytes],
+) -> list[tuple[str, str]]:
+    """What `scaffold_extras` WOULD write, as `(rel, added|updated|skipped)`, writing nothing.
+
+    #297. `--check` used to skip the extras loop entirely, because `scaffold_extras` writes.
+    So on a goose project `--check` reported one pending file while the real upgrade then
+    added three more, and the CI gate this command is meant to be could exit 0 with writes
+    pending.
+
+    The method is run for real, against a scratch root holding a copy of what it reads
+    (`integration.extras_inputs()`) plus `pending` — the plan's own writes for this agent,
+    which the real run lands before its extras (goose globs its recipes to build the
+    slash-command block). Each output is then classified exactly as `_record_extra` would
+    classify it after the real write, so the two cannot disagree about the count.
+    """
+    import tempfile
+
+    from dkify.scaffold import manifest as mf
+
+    volatile = integration.volatile_extras()
+    with tempfile.TemporaryDirectory(prefix="dkify-extras-") as tmp:
+        scratch = Path(tmp)
+        for rel in integration.extras_inputs():
+            src = project_root / rel
+            dst = scratch / rel
+            if src.is_dir():
+                shutil.copytree(src, dst, symlinks=True)
+            elif src.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+        for rel, payload in pending.items():
+            dst = scratch / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(payload)
+
+        out: list[tuple[str, str]] = []
+        for rel in integration.scaffold_extras(scratch):
+            written = scratch / rel
+            if not written.is_file():
+                continue
+            previous = m.entries.get(rel)
+            if previous is None:
+                outcome = "added"
+            elif rel in volatile or previous.sha256 == mf.sha256_file(written):
+                outcome = "skipped"
+            else:
+                outcome = "updated"
+            out.append((rel, outcome))
+        return out
+
+
+def _record_extra(
+    m: mf.Manifest,
+    project_root: Path,
+    rel: str,
+    *,
+    agent: str,
+    volatile: bool,
+) -> str:
+    """Manifest-track one `scaffold_extras` output. Returns added|updated|skipped.
+
+    WHY THIS EXISTS (010 T123 / 009 T081). These files were written on every upgrade
+    and recorded nowhere, which produced three symptoms from one cause:
+
+      1. `upgrade` appended each one to `added` unconditionally, so a no-op run
+         reported `added: 3` forever. A count that is always wrong is a count people
+         stop reading, and it was the loudest thing in the output.
+      2. `reconcile_dropped` only reconciles entries the manifest knows, so these
+         could never be pruned — `.goose/recipes/dk-status.yaml` stays after the
+         recipe stops being generated, and `scaffold_extras` globs that directory to
+         build the slash-command block, so an orphan re-registers as a live command.
+      3. Nothing could tell a file the user had edited from one dkify wrote, because
+         there was no recorded hash to compare against.
+
+    Tracking them fixes all three, and the classification is what makes the count
+    honest: a file identical to what we last wrote is `skipped`, not `added`.
+
+    `volatile` entries are recorded and never hash-compared — see `volatile_extras`.
+    """
+    # BOTH IMPORTED LOCALLY, like every other use in this module. `mf` and
+    # `__version__` are not module-level names here, and assuming they were cost
+    # three separate NameErrors on the one code path that reaches this helper.
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+
+    path = project_root / rel
+    if not path.is_file():
+        return "skipped"
+
+    digest = mf.sha256_file(path)
+    previous = m.entries.get(rel)
+    if previous is None:
+        outcome = "added"
+    elif volatile or previous.sha256 == digest:
+        # A volatile file is "as we left it" by definition — its bytes are a function
+        # of where the checkout lives, so a difference says nothing about whether
+        # anybody touched it.
+        outcome = "skipped"
+    else:
+        outcome = "updated"
+
+    mf.record(m, rel, mf.Entry(
+        sha256=digest,
+        cls="generated",
+        source=f"{agent}:scaffold_extras",
+        owner="core",
+        agent=agent,
+        version=__version__,
+        volatile=volatile,
+    ))
+    return outcome
+
+
+def _ensure_distributor_block(config: dict, *, mode: str = "off") -> bool:
+    """Add a `distributor:` block to the config if missing. Return True if changed.
+
+    Also strips the keys the block no longer declares. That is not tidying: once a key
+    stops being declared, `additionalProperties: false` (D104) makes it an ERROR rather
+    than something ignored, so every project that ever ran `init` would start failing
+    `dkify config validate` over two values dkify itself wrote. Removing a key from a
+    schema and removing it from the files on disk are one change, not two.
+    """
+    if "distributor" in config and isinstance(config["distributor"], dict):
+        block = config["distributor"]
+        changed = False
+        for key in VESTIGIAL_DISTRIBUTOR_KEYS:
+            if key in block:
+                del block[key]
+                changed = True
+        # Update mode if caller requested an override
+        if mode != "off" and block.get("mode") != mode:
+            block["mode"] = mode
+            block["session_start_hook"] = mode == "on"
+            return True
+        return changed
+    block = dict(DEFAULT_DISTRIBUTOR_BLOCK)
+    block["mode"] = mode
+    block["session_start_hook"] = mode == "on"
+    config["distributor"] = block
+    return True
+
+
+def _ensure_telemetry_block(config: dict) -> bool:
+    """Add a default `telemetry:` block, or backfill missing keys into an existing one.
+
+    Return True if changed.
+
+    Backfill, not replace — the same rule `_ensure_mesh_block` and `_ensure_plane_block`
+    follow, for the same reason: a block that exists holds decisions somebody made.
+    `enabled: true` with an `org_id` is consent, and an upgrade that reset those to the
+    defaults would silently unconsent a project while looking like nothing happened. Only
+    keys absent from the block are written — at the top level and inside the `otlp` /
+    `events` sinks — so the consent gate always finds the per-sink `enabled` key it reads.
+    """
+    default = default_telemetry_block()
+    block = config.get("telemetry")
+    if isinstance(block, dict):
+        changed = False
+        for key, value in default.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+            elif isinstance(value, dict) and isinstance(block[key], dict):
+                for sub_key, sub_value in value.items():
+                    if sub_key not in block[key]:
+                        block[key][sub_key] = sub_value
+                        changed = True
+        return changed
+    config["telemetry"] = default
+    return True
+
+
+def _ensure_execution_block(config: dict) -> bool:
+    """Add the `execution:` block at its default, or backfill missing keys into it.
+
+    Backfill, not replace: `mode: interactive` or `escalate: on` is a decision somebody
+    made. Written so each option is visible in the file (brief item 5); the readers
+    already default them. `escalate` is backfilled OFF — an upgrade must not start
+    re-running failed tasks on a pricier model in a project that never asked for it (a new
+    project gets `on` from `init`). `dkify config set execution.escalate on` turns it on;
+    the backfilled `escalation_chain` is what it climbs.
+    """
+    default = default_execution_block()
+    block = config.get("execution")
+    if isinstance(block, dict):
+        missing = {k: v for k, v in default.items() if k not in block}
+        block.update(missing)
+        return bool(missing)
+    if block is not None:
+        return False  # not a mapping: `config validate` reports it; upgrade does not guess
+    config["execution"] = default
+    return True
+
+
+def _migrate_legacy_goose_max_turns(config: dict) -> str | None:
+    """Move a pre-3.0 `goose.max_turns` to `execution.goose.max_turns` (#453). Returns a
+    one-line `old -> new` description of the change, or None.
+
+    Older scaffolds wrote `goose.max_turns` (usually `null`) and nothing read it. A positive
+    int is moved unless `execution.goose.max_turns` is already set, in which case that one
+    wins and the legacy key is dropped; a `null` is dropped. Any other value is left where it
+    is — moving it would only relocate a `config validate` failure. An `execution.goose`
+    that is `null` or not a mapping is replaced by one holding the moved value.
+    """
+    goose = config.get("goose")
+    if not isinstance(goose, dict) or "max_turns" not in goose:
+        return None
+    raw = goose["max_turns"]
+    if raw is None:
+        del goose["max_turns"]
+        return "goose.max_turns: null -> dropped (it was never read)"
+    if type(raw) is not int or raw < 1:
+        return None
+    execution = config.get("execution")
+    if execution is not None and not isinstance(execution, dict):
+        return None
+    execution = config.setdefault("execution", {})
+    target = execution.get("goose")
+    if not isinstance(target, dict):
+        # A `null` (or any non-mapping, which `config validate` already rejects) is replaced
+        # by assignment, as `_ensure_execution_block` does for `execution` itself;
+        # `setdefault` would keep the null and the membership test below would raise.
+        target = execution["goose"] = {}
+    del goose["max_turns"]
+    if "max_turns" in target:
+        return f"goose.max_turns: {raw} -> dropped (execution.goose.max_turns is already set)"
+    target["max_turns"] = raw
+    return f"goose.max_turns: {raw} -> execution.goose.max_turns"
+
+
+def _ensure_store_block(config: dict) -> bool:
+    """Add or backfill the `store:` block. Merge-not-clobber nested maps."""
+    default = default_store_block()
+    block = config.get("store")
+    if isinstance(block, dict):
+        changed = False
+        for key, value in default.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+            elif isinstance(value, dict) and isinstance(block.get(key), dict):
+                for sub_key, sub_value in value.items():
+                    if sub_key not in block[key]:
+                        block[key][sub_key] = sub_value
+                        changed = True
+                    elif isinstance(sub_value, dict) and isinstance(block[key].get(sub_key), dict):
+                        for k3, v3 in sub_value.items():
+                            if k3 not in block[key][sub_key]:
+                                block[key][sub_key][k3] = v3
+                                changed = True
+        return changed
+    config["store"] = default
+    return True
+
+
+def _ensure_plane_block(
+    config: dict, *, enable: bool = False, agent: str | None = None,
+    model: str | None = None,
+) -> bool:
+    """Add or backfill the `plane:` block. Return True if changed.
+
+    Plane is opt-in: the block lands dormant so the dk-plane / dk-business /
+    dk-bind commands scaffold for every agent but self-gate until the user flips
+    `plane.enabled`, fills `.dk/plane-bindings.yaml`, and bootstraps the vendored
+    client at `.dk/plane/`. When `enable=True` (i.e. `dkify upgrade --plane=on`),
+    flip `enabled` on.
+
+    For an existing block, backfill any missing top-level keys from the canonical
+    default so older projects gain the richer schema (rate limits, profiles,
+    populate/lifecycle/overview) without clobbering user-set values.
+
+    Also migrates a legacy `linear:` block away (the Linear MCP orchestrator was
+    retired in favor of Plane).
+    """
+    changed = False
+    if "linear" in config:
+        del config["linear"]
+        changed = True
+    default = default_plane_block(enabled=enable)
+    block = config.get("plane")
+    if isinstance(block, dict):
+        legacy_spawn = block.pop("spawn_cmd", None)
+        if legacy_spawn is not None:
+            inferred = str(legacy_spawn).strip().split(maxsplit=1)[0] or None
+            legacy_model = block.pop("model", None)
+            block.setdefault("driver", {
+                "agent": inferred if block.get("enabled") else None,
+                "model": legacy_model if block.get("enabled") else None,
+            })
+            changed = True
+        for key, value in default.items():
+            if key not in block:
+                block[key] = value
+                changed = True
+        if agent is not None:
+            driver = block.setdefault("driver", {"agent": None, "model": None})
+            if driver.get("agent") != agent or driver.get("model") != model:
+                driver.update(agent=agent, model=model)
+                changed = True
+        if enable and not block.get("enabled"):
+            block["enabled"] = True
+            changed = True
+        return changed
+    config["plane"] = default
+    return True
+
+
+def _gates_nag_applies(path: Path, project_root: Path) -> bool:
+    """Whether "dkify ships an updated gates.yaml — compare with the template" is honest here.
+
+    The template is the PYTHON stack's file (#269). A TS, Go or unknown-stack project was
+    given its own stack's render at `init`, so pointing it at the Python template on every
+    upgrade is noise that sends it the wrong way. Such a file matches its stack's render, or
+    was edited on purpose; either way there is nothing to compare. The stack hint
+    (`stack.preset_hint`) is what speaks to a real mismatch.
+    """
+    from dkify.scaffold.stack import detect_stack, render_gates_yaml
+
+    stack = detect_stack(project_root)
+    if stack.name != "python":
+        return False
+    try:
+        template = (_find_templates_dir() / "scaffold" / "gates.yaml").read_text()
+        return path.read_text() != render_gates_yaml(template, stack)
+    except OSError:
+        return False
+
+
+def _old_dkd_stays(project_root: Path, templates_dir: Path, install_distributor: bool,
+                   *, dry: bool) -> str | None:
+    """Why a vendored dkd that predates lanes (#414) is still `.dk/distributor/` after this
+    upgrade's vendoring, or None when there is none or it was (would be) refreshed.
+
+    Decided from the OUTCOME, never from a flag: a real run vendors `.dk/distributor/`
+    first (`_vendor_guarded`) and this reads what is on disk afterwards — whatever blocked
+    it (a file, a directory, a symlink), the answer is right. `--check` cannot vendor, so it
+    predicts from the orphans that would block (and `--check` never takes `--force`)."""
+    from dkify.packs import VENDORED_TREES, vendored_orphans
+
+    template_rel, dst_rel = VENDORED_TREES["distributor"]
+    dst = project_root / dst_rel
+    if not (dst / "src" / "dkd").is_dir() or (dst / "src" / "dkd" / "lanes.py").exists():
+        return None
+    if not (templates_dir / template_rel / "src" / "dkd" / "lanes.py").exists():
+        return None
+    if not install_distributor:
+        return (f"the distributor is off, so {dst_rel}/ is not refreshed; "
+                "`dkify upgrade --distributor on` refreshes it.")
+    orphans = vendored_orphans("distributor", project_root, templates_dir)
+    if dry and not orphans:
+        return None
+    return (f"{dst_rel}/ could not be refreshed: it holds "
+            + (f"path(s) the new dkd does not carry ({', '.join(orphans)}). "
+               if orphans else "content the refresh could not replace. ")
+            + f"Upstream them into templates/{template_rel}/, or run `dkify upgrade "
+            "--force` (it backs them up to .dk/.upgrade-backup/ first); a directory or a "
+            "symlink there has to be moved by hand.")
+
+
+def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
+    """Where to point someone at dkify's newer version of a kept seed, or `None` to say
+    nothing rather than point somewhere wrong.
+
+    File-backed seeds (`distributor.yaml`, `prices.yaml`) are copied byte for byte from a
+    template (`_file_artifact`'s `source` is `templates/<rel-to-templates-dir>`), so the
+    useful pointer is the INSTALLED template path — the same `templates_dir` this very run
+    resolved via `_find_templates_dir()` — not a repo-relative guess (`templates/scaffold/
+    distributor.yaml`) that is simply wrong once dkify is installed from a wheel rather than
+    run from a checkout.
+
+    `.dk/models.yaml` is rendered from `dkify.agents.models.DEFAULT_MODELS` (`source` is the
+    Python symbol `dkify.agents.models:DEFAULT_MODELS`, not a template path), and no command
+    renders, prints, or diffs it today — `dkify models …` is the OpenRouter catalog
+    scorecard, an unrelated feature. Naming a command that does not exist would be worse than
+    naming nothing, so this returns `None` for it.
+    """
+    if art.source.startswith("templates/"):
+        return str(templates_dir / art.source[len("templates/") :])
+    return None
+
+
+def _adopt_summary(report, added: list[str], extras_updated: list[str], blocked: list[str],
+                   *, verbose: bool) -> None:
+    """What `--adopt` did — wrote the manifest — and what it left for `dkify upgrade` (#287).
+
+    Every other entry in `added` is a legacy path previewed under `dry`, not a write.
+    """
+    wrote = [p for p in added if p == ".dk/manifest.json"]
+    pending = [o.artifact.rel for o in report.outcomes if o.note == "pending"]
+    pending += [p for p in added if p != ".dk/manifest.json"] + list(extras_updated)
+    adopted = [o for o in report.outcomes if o.note == "adopted"]
+
+    console.print("\n[bold]Adopt summary[/bold]  [dim](only .dk/manifest.json is written)[/dim]")
+    console.print(f"  [dim]adopted[/dim]:   {len(adopted)}  [dim](on disk with no record; recorded, left as they are)[/dim]")
+    console.print(f"  [cyan]pending[/cyan]:   {len(pending)}  [dim](adds and updates for `dkify upgrade`)[/dim]")
+    if verbose:
+        for rel in pending:
+            console.print(f"    [cyan]>[/cyan] {rel}")
+    for reason in blocked:
+        console.print(f"\n[yellow]Blocked:[/yellow] {reason}")
+    if wrote:
+        console.print("\n[green]Manifest written.[/green] Commit .dk/manifest.json, then run "
+                      "[cyan]dkify upgrade[/cyan]" + (" to apply the pending changes." if pending else "."))
+    else:
+        console.print("\n[green]Manifest already current.[/green]")
+
+
+
+
+from dataclasses import dataclass, field
+from collections.abc import Callable
+from dkify.scaffold import manifest as mf
+from dkify.scaffold.refresh import Artifact, Orphan, Report
+from dkify.config.lane_migrate import LaneMigration
+from dkify import __version__
+
+
+@dataclass
+class UpgradeCtx:
+    project_root: Path
+    verbose: bool = False
+    distributor: str = ""
+    plane: str = ""
+    plane_agent: str | None = None
+    plane_model: str | None = None
+    check_only: bool = False
+    force: bool = False
+    adopt: bool = False
+    show_diff: bool = False
+    refresh_packs: bool = False
+    no_rehome: bool = False
+    fix_hint: str = "dkify upgrade"
+    dry: bool = False
+    stopped: bool = False
+    config: dict = field(default_factory=dict)
+    agents: list[str] = field(default_factory=list)
+    templates_dir: Path | None = None
+    manifest: mf.Manifest | None = None
+    effective_distributor_mode: str = "off"
+    install_distributor: bool = False
+    install_plane: bool = False
+    core_plan: list[Artifact] = field(default_factory=list)
+    pack_plan: list[Artifact] = field(default_factory=list)
+    backup_dir: Path | None = None
+    report: Report | None = None
+    dropped: list[Orphan] = field(default_factory=list)
+    dkd_vendored_early: bool = False
+    held_for_dkd: str | None = None
+    lanes_done: LaneMigration | None = None
+    jev_migrated: list[str] | None = None
+    config_changed: bool = False
+    added: list[str] = field(default_factory=list)
+    blocked: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    extras_updated: list[str] = field(default_factory=list)
+
+    @classmethod
+    def from_flags(cls, root: Path, **flags) -> "UpgradeCtx":
+        ctx = cls(project_root=root, **flags)
+        ctx.dry = ctx.check_only or ctx.adopt
+        return ctx
+
+    def install_if_missing(self, dest: Path, src: Path, *, executable: bool = False) -> None:
+        project_root, dry = self.project_root, self.dry
+        added, skipped = self.added, self.skipped
+        if dest.exists():
+            skipped.append(str(dest.relative_to(project_root)))
+            return
+        if dry:
+            # `--check` is a promise that running it changes nothing. These legacy paths
+            # (distributor + plane vendoring, per-agent extras) are not manifest-governed yet,
+            # so the guard has to be here rather than in `refresh.apply`.
+            added.append(str(dest.relative_to(project_root)))
+            return
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        if executable:
+            dest.chmod(dest.stat().st_mode | stat.S_IEXEC)
+        added.append(str(dest.relative_to(project_root)))
+
+    def vendor_guarded(self, tree: str) -> None:
+        """Re-vendor one of `pack.VENDORED_TREES`, reporting a divergence instead of raising.
+
+        WHY THIS EXISTS AT ALL. `.dk/distributor/` was `if src.is_dir() and not dst.exists()` —
+        install-if-absent, never refreshed — while `.dk/plane/` was re-vendored every run and
+        `.dk/runtime-base/` was re-vendored behind an orphan guard. Three vendored trees, three
+        different policies, and the one that was frozen is the largest: a provider layer talking
+        to three paid APIs, the router, the gates and the price table. A provider fix or a
+        pricing correction shipped in dkify reached no existing project at all — every project
+        ran whatever version it was born at, and nothing anywhere said so.
+
+        CAUGHT, NOT PROPAGATED, for the reason the runtime-base call below already records:
+        divergence is a real and expected state for a project that added something under a
+        vendored tree and has not upstreamed it. Uncaught, one such tree would end the whole
+        upgrade in a traceback and the project could not pick up any of the other changes until
+        it was resolved. It is one finding among many; report it, name the fix, let the rest land.
+        """
+        project_root, templates_dir = self.project_root, self.templates_dir
+        dry, force, backup_dir = self.dry, self.force, self.backup_dir
+        added, skipped, blocked = self.added, self.skipped, self.blocked
+        from dkify.packs import (
+            VENDORED_TREES,
+            VendoredTreeDivergence,
+            vendor_tree,
+            vendored_divergence_message,
+            vendored_orphans,
+            vendored_retired,
+        )
+
+        from dkify.packs import _tree_differs
+
+        template_rel, dst_rel = VENDORED_TREES[tree]
+        src = templates_dir / template_rel
+        if not src.is_dir():
+            return
+        dst = project_root / dst_rel
+        existed = dst.exists()
+        try:
+            if dry:
+                # `--check` promises to write nothing, and the vendor writes. Computing the
+                # orphans and the diff only reads, so both are still reported.
+                orphans = vendored_orphans(tree, project_root, templates_dir)
+                if orphans:
+                    raise VendoredTreeDivergence(
+                        vendored_divergence_message(tree, project_root, orphans)
+                    )
+                changed = (
+                    not existed
+                    or _tree_differs(src, dst)
+                    or bool(vendored_retired(tree, project_root, templates_dir))
+                )
+            else:
+                orphans = vendored_orphans(tree, project_root, templates_dir)
+                if orphans and force and backup_dir is not None:
+                    # `--force` means what its help says: overwrite, having backed up. The
+                    # files the refresh would delete are copied to the backup first, then
+                    # removed, and the tree vendors normally — its venv left standing.
+                    for rel in orphans:
+                        target = dst / rel
+                        if target.is_file() and not target.is_symlink():
+                            saved = backup_dir / dst_rel / rel
+                            saved.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(target, saved)
+                            target.unlink()
+                changed = vendor_tree(tree, project_root, templates_dir)
+        except VendoredTreeDivergence as e:
+            blocked.append(str(e))
+            return
+        # Reported only when it moved. An unconditional "(refreshed)" line is what stops the
+        # summary ever reading `Already up to date` on a distributor-enabled project, and a
+        # summary that always has an entry in it is one people stop reading.
+        if not changed:
+            skipped.append(dst_rel)
+        else:
+            added.append(f"{dst_rel}/ (refreshed)" if existed else dst_rel)
+
+
+def preflight(ctx: UpgradeCtx) -> None:
+    check_only = ctx.check_only
+    force = ctx.force
+    adopt = ctx.adopt
+    distributor = ctx.distributor
+    plane = ctx.plane
+    plane_agent = ctx.plane_agent
+    config = ctx.config
+    agents = ctx.agents
+    effective_distributor_mode = ctx.effective_distributor_mode
+    install_distributor = ctx.install_distributor
+    install_plane = ctx.install_plane
+    templates_dir = ctx.templates_dir
+    dry = ctx.dry
+    added, skipped = ctx.added, ctx.skipped
+    extras_updated, blocked = ctx.extras_updated, ctx.blocked
+    # Two flag pairs that cannot both be honoured. Rejected rather than silently resolved,
+    # because either resolution is a defensible guess and guessing about `--force` is how a
+    # tool overwrites something the operator was only asking about.
+    if check_only and force:
+        console.print("[red]--check and --force contradict each other: one writes nothing, the other overwrites.[/red]")
+        raise typer.Exit(1)
+    if adopt and force:
+        console.print("[red]--adopt and --force contradict each other: adopt exists to avoid overwriting.[/red]")
+        raise typer.Exit(1)
+
+    project_root = ctx.project_root
+    dk_dir = project_root / ".dk"
+    if not dk_dir.exists():
+        console.print("[red]No .dk/ directory found. Run `dkify init <name>` first.[/red]")
+        raise typer.Exit(1)
+
+    config_path = dk_dir / "config.yaml"
+    if not config_path.exists():
+        # A `.dk/` with no `config.yaml` predates dkify's config file altogether — the
+        # "rocksteady" shape: a repo that carries a `.dk/` directory and a root `CLAUDE.md`
+        # but never had a config seeded, so there is nothing here to merge into.
+        _contents = sorted(f"{p.name}/" if p.is_dir() else p.name for p in dk_dir.iterdir())
+        if check_only:
+            # `--check` promises to write nothing, and the adopt seed below writes. Report the
+            # drift and let CI decide, exactly like every other `--check` drift path.
+            console.print(
+                f"[red].dk/config.yaml not found ({', '.join(_contents) or 'empty'})[/red] — "
+                "[cyan]dkify upgrade --adopt[/cyan] would seed a minimal config + manifest."
+            )
+            raise typer.Exit(1)
+        if not adopt:
+            # FR-001: without `--adopt`, exit non-zero with a diagnosis that names the files
+            # `.dk/` actually contains and the next command. Never route this state to
+            # `init --force` — that overwrites, and the whole point of adopt is that it does not.
+            console.print(
+                f"[red].dk/config.yaml not found.[/red]\n"
+                f"  `.dk/` currently contains: {', '.join(_contents) or '(nothing)'}\n"
+                f"  This is a dkify project that predates `.dk/config.yaml`; there is no config to upgrade.\n"
+                f"  Next step:\n"
+                f"    [cyan]dkify upgrade --adopt[/cyan]   — seeds a minimal config + manifest, writes nothing else\n"
+                f"    [cyan]dkify init --force[/cyan]        — fresh scaffold (backs up non-scaffold files first)"
+            )
+            raise typer.Exit(1)
+
+        # `--adopt` over a config-less `.dk/`: seed a minimal config + manifest and stop.
+        # Deliberately SEEDS, not merges — the normal path below adds mesh/distributor/plane/
+        # packs blocks, rewrites .gitignore and rehomes paths, none of which is "minimal" and
+        # none of which belongs in a first touch of a repo that predates config.yaml. The
+        # seeded project is not born invalid: `name`, `ai`, `version` is a config
+        # `read_config`/`doctor`/later `upgrade` all understand, and the manifest is valid.
+        _seed = {"name": project_root.name, "ai": ["default"], "version": __version__}
+        config_path.write_text(yaml.dump(_seed, default_flow_style=False, sort_keys=False))
+        mf.save(project_root, mf.load(project_root), dkify_version=__version__)
+        console.print(
+            "\n[bold]Adopted a config-less .dk/[/bold]\n"
+            "  Seeded [cyan].dk/config.yaml[/cyan] (minimal: name, ai, version) and "
+            "[cyan].dk/manifest.json[/cyan]. Nothing else was written.\n"
+            "  Run [cyan]dkify upgrade --adopt[/cyan] once more to record the scaffold, then "
+            "commit .dk/manifest.json."
+        )
+        ctx.stopped = True
+        return
+
+    config = read_config(project_root)  # T027
+    agents = config.get("ai", ["claude"])
+    if isinstance(agents, str):
+        agents = [agents]
+
+    if distributor and distributor not in VALID_DISTRIBUTOR_MODES:
+        console.print(f"[red]Invalid --distributor: {distributor}. Must be one of {', '.join(VALID_DISTRIBUTOR_MODES)}.[/red]")
+        raise typer.Exit(1)
+
+    # Resolve the effective distributor mode for THIS upgrade run:
+    # - If user passed --distributor on/off, use it (and persist to config later).
+    # - Otherwise read the existing block.
+    if distributor:
+        effective_distributor_mode = distributor
+    else:
+        effective_distributor_mode = (config.get("distributor") or {}).get("mode") or "off"
+    install_distributor = effective_distributor_mode == "on"
+
+    # Resolve the effective Plane mode for THIS run (mirrors the distributor flow):
+    # explicit --plane wins, else fall back to the existing plane.enabled flag.
+    if plane and plane not in VALID_DISTRIBUTOR_MODES:
+        console.print(f"[red]Invalid --plane: {plane}. Must be one of {', '.join(VALID_DISTRIBUTOR_MODES)}.[/red]")
+        raise typer.Exit(1)
+    if plane:
+        install_plane = plane == "on"
+    else:
+        install_plane = bool((config.get("plane") or {}).get("enabled"))
+    plane_block = config.get("plane") or {}
+    configured_plane_agent = (plane_block.get("driver") or {}).get("agent")
+    if install_plane and not (plane_agent or configured_plane_agent):
+        legacy = " Legacy plane.spawn_cmd cannot be used for dispatch." if plane_block.get("spawn_cmd") else ""
+        console.print(
+            "[red]Enabling Plane requires --plane-agent (or plane.driver.agent)."
+            f"{legacy}[/red]"
+        )
+        raise typer.Exit(1)
+    if plane_agent and plane_agent not in agents:
+        console.print("[red]--plane-agent must also be present in the project's ai list.[/red]")
+        raise typer.Exit(1)
+
+    templates_dir = _find_templates_dir()
+    # `--adopt` writes `.dk/manifest.json` and nothing else (#287), so every legacy write path
+    # below that `--check` already guards is guarded for it too. `check_only` alone still
+    # decides the summary wording and the exit code.
+    dry = ctx.dry
+    manifest_obj = mf.load(project_root)
+    if manifest_obj.state == "future":
+        console.print(
+            f"[red].dk/manifest.json was written by a newer dkify (schema {manifest_obj.schema}; "
+            f"this build understands {mf.SCHEMA_VERSION}).[/red]\n"
+            "  Refusing to interpret it — upgrading dkify is the fix: [cyan]pip install -U dkify[/cyan]"
+        )
+        raise typer.Exit(1)
+    if manifest_obj.state == "corrupt":
+        console.print(
+            "[yellow].dk/manifest.json is unreadable; treating every file as yours for this run.[/yellow]\n"
+            "  Nothing will be overwritten. [cyan]dkify upgrade --adopt[/cyan] rebuilds it."
+        )
+    ctx.config = config
+    ctx.agents = agents
+    ctx.effective_distributor_mode = effective_distributor_mode
+    ctx.install_distributor = install_distributor
+    ctx.install_plane = install_plane
+    ctx.templates_dir = templates_dir
+    ctx.manifest = manifest_obj
+
+
+def core_plan(ctx: UpgradeCtx) -> None:
+    project_root = ctx.project_root
+    config = ctx.config
+    agents = ctx.agents
+    templates_dir = ctx.templates_dir
+    install_distributor = ctx.install_distributor
+    refresh_packs = ctx.refresh_packs
+    force = ctx.force
+    dry = ctx.dry
+    added = ctx.added
+    blocked = ctx.blocked
+    manifest_obj = ctx.manifest
+    from dkify.scaffold.artifacts import build_core_plan, build_pack_plan
+    from dkify.scaffold.refresh import Status
+    # The 2.x `AGENTS.md -> CLAUDE.md` link, when CLAUDE.md holds only dkify's block: made a
+    # real file BEFORE planning, so AGENTS.md gets the block and CLAUDE.md the pointer.
+    from dkify.scaffold.context import repair_agents_link
+
+    if repair_agents_link(project_root, agents, dry=dry):
+        added.append("AGENTS.md (symlink to CLAUDE.md replaced by a real file)")
+
+    core_plan = build_core_plan(
+        project_root,
+        config,
+        templates_dir,
+        agents=agents,
+        install_distributor=install_distributor,
+    )
+
+    pack_plan = []
+    if refresh_packs:
+        from dkify.packs import available_packs
+
+        registry = available_packs(templates_dir)
+        for slug in config.get("packs") or []:
+            entry = registry.get(slug) or next(
+                (m for m in registry.values() if m.get("slug") == slug), None
+            )
+            if entry is None:
+                blocked.append(
+                    f"pack '{slug}' is installed but this dkify ships no template for it, "
+                    f"so its files cannot be refreshed. Its own .dk/packs/{slug}/pack.yaml still "
+                    f"describes it for `dkify check`."
+                )
+                continue
+            pack_plan.extend(
+                build_pack_plan(project_root, slug, entry, templates_dir, agents=agents)
+            )
+
+    backup_dir = None
+    if force:
+        # A timestamp would be nicer, but the manifest is deliberately timestamp-free and a
+        # counter keeps the directory greppable without importing clock state into the tests.
+        n = 0
+        while (project_root / ".dk" / ".upgrade-backup" / f"{n:03d}").exists():
+            n += 1
+        backup_dir = project_root / ".dk" / ".upgrade-backup" / f"{n:03d}"
+
+    # #299: CLAUDE.md's dkify block becomes the `@AGENTS.md` pointer. Replacing what is
+    # between the markers is the marker contract — but when the file no longer matches what
+    # dkify recorded, somebody edited it, and they should hear that the block they edited
+    # is being replaced. Everything outside the markers is kept either way.
+    from dkify.scaffold.context import CLAUDE_MD_REL, claude_md_status
+
+    if claude_md_status(project_root, agents) == "stale":
+        entry = manifest_obj.entries.get(CLAUDE_MD_REL)
+        on_disk = mf.sha256_file(project_root / CLAUDE_MD_REL)
+        if entry is not None and entry.sha256 is not None and entry.sha256 != on_disk:
+            verb = "would replace" if dry else "replacing"
+            console.print(
+                f"[yellow]CLAUDE.md: {verb} a hand-edited dkify block with the `@AGENTS.md` "
+                "pointer.[/yellow] Text inside the dk:generated markers is dkify's; move "
+                "anything you need outside them (your notes there are kept).",
+                highlight=False, soft_wrap=True,
+            )
+    ctx.core_plan = core_plan
+    ctx.pack_plan = pack_plan
+    ctx.backup_dir = backup_dir
+
+
+def lane_migration(ctx: UpgradeCtx) -> None:
+    project_root = ctx.project_root
+    templates_dir = ctx.templates_dir
+    install_distributor = ctx.install_distributor
+    dry = ctx.dry
+    force = ctx.force
+    config = ctx.config
+    added = ctx.added
+    core_plan = ctx.core_plan
+    manifest_obj = ctx.manifest
+    from dkify.scaffold.refresh import Status
+    # #414: one model-lane vocabulary. Pre-3.0 aliases (`impl-mid`, `sonnet`, …) in
+    # models.yaml, distributor.yaml, prices.yaml, routing.yaml and the config's escalation
+    # chains become lanes; tasks.md is never touched. It runs BEFORE the refresh below: a
+    # pristine distributor.yaml the refresh replaces must first give up its provider blocks
+    # to models.yaml, or they are gone. A seed the refresh will replace is migrated from
+    # the bytes the refresh writes (`pending`), so `--check` and the real run compute the
+    # same thing from the same inputs.
+    from rich.markup import escape as _escape
+
+    from dkify.config.lane_migrate import LANE_FILES, migrate_lanes
+    from dkify.scaffold.refresh import classify as _classify
+
+    # The migration and the dkd vendoring are one unit (#414 round 2): a vendored dkd that
+    # predates lanes reads distributor.yaml's `models:` and its old names, and nothing else.
+    # When that dkd will still be on disk after this upgrade — the refresh of
+    # `.dk/distributor/` is blocked, or the distributor is not being refreshed — its files
+    # keep their pre-3.0 shape (no rename, no move, no template refresh) until it is.
+    # Vendor `.dk/distributor/` FIRST, then decide from what is actually on disk (#414
+    # round 3): a flag is not proof the old dkd is gone — an orphan directory or symlink
+    # still blocks a forced refresh.
+    dkd_vendored_early = False
+    if install_distributor:
+        ctx.vendor_guarded("distributor")
+        dkd_vendored_early = True
+    held_for_dkd = _old_dkd_stays(project_root, templates_dir, install_distributor, dry=dry)
+    if held_for_dkd:
+        core_plan = [a for a in core_plan
+                     if a.rel not in (".dk/distributor.yaml", ".dk/prices.yaml")]
+
+    pending: dict[str, bytes] = {}
+    for art in core_plan:
+        if art.rel in LANE_FILES:
+            status, proposed = _classify(art, manifest_obj, project_root)
+            if proposed is not None and (status in (Status.ADD, Status.UPDATE) or (
+                    force and status in (Status.CONFLICT, Status.UNTRACKED))):
+                pending[art.rel] = proposed
+    lanes_done = migrate_lanes(project_root, config, apply=not dry, pending=pending,
+                               hold_distributor=bool(held_for_dkd))
+    added.extend(lanes_done.files)
+    ctx.core_plan = core_plan
+    ctx.dkd_vendored_early = dkd_vendored_early
+    ctx.held_for_dkd = held_for_dkd
+    ctx.lanes_done = lanes_done
+
+
+def apply_plan(ctx: UpgradeCtx) -> None:
+    project_root = ctx.project_root
+    core_plan = ctx.core_plan
+    pack_plan = ctx.pack_plan
+    manifest_obj = ctx.manifest
+    check_only = ctx.check_only
+    force = ctx.force
+    adopt = ctx.adopt
+    show_diff = ctx.show_diff
+    backup_dir = ctx.backup_dir
+    added = ctx.added
+    skipped = ctx.skipped
+    templates_dir = ctx.templates_dir
+    from dkify.scaffold.refresh import apply, Mode, Status
+    report = apply(
+        [*core_plan, *pack_plan],
+        manifest_obj,
+        project_root,
+        mode=Mode.CHECK if check_only else Mode.UPGRADE,
+        force=force,
+        adopt=adopt,
+        want_diff=show_diff,
+        dkify_version=__version__,
+        backup_dir=backup_dir,
+    )
+    for o in report.of(Status.ADD, Status.MERGED):
+        if o.note != "pending":
+            added.append(o.artifact.rel)
+    for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
+        skipped.append(o.artifact.rel)
+
+    # A seed that opted into refresh (`artifacts.REFRESH_UNTOUCHED_SEEDS`) but was left alone
+    # anyway — edited, or its recorded hash is not provably dkify's — used to be indistinguishable
+    # from every other untouched, unremarkable seed lumped into `skipped` above. That hid a real
+    # update from the one person who could act on it: told only "unchanged", never that dkify
+    # ships something newer. Reported here instead, and only when there is something to say — the
+    # newer render actually differs from what's on disk. An edited copy that already matches the
+    # current template gets no line, and neither does a seed that never opted in. Never suggests
+    # deleting the file: deleting a seed tombstones it, and that is not what "compare this" means.
+    for o in report.of(Status.SEEDED_PRESENT):
+        if not o.artifact.refresh_untouched:
+            continue
+        seed_path = project_root / o.artifact.rel
+        if not seed_path.exists():
+            continue
+        if o.artifact.rel == ".dk/gates.yaml" and not _gates_nag_applies(seed_path, project_root):
+            continue
+        if o.artifact.render() != seed_path.read_bytes():
+            # "edited" would be a lie here: this also fires for a seed nobody ever touched
+            # (its recorded hash just isn't independently known to be dkify's), so the
+            # wording stays neutral about why the seed wasn't refreshed. `_seed_update_
+            # pointer` returns `None` when there is nowhere honest to point (see its
+            # docstring — no command renders `.dk/models.yaml`), in which case the line
+            # says only that an update exists, without a broken or invented pointer.
+            pointer = _seed_update_pointer(o.artifact, templates_dir)
+            suffix = f" — compare with {pointer}" if pointer else ""
+            console.print(
+                f"  [dim]kept your {o.artifact.rel}; dkify ships an updated one{suffix}[/dim]"
+            )
+    ctx.report = report
+
+
+def reconcile_dropped(ctx: UpgradeCtx) -> None:
+    project_root = ctx.project_root
+    agents = ctx.agents
+    core_plan = ctx.core_plan
+    pack_plan = ctx.pack_plan
+    manifest_obj = ctx.manifest
+    dry = ctx.dry
+    from dkify.scaffold.artifacts import RETIRED_SEEDED
+    from dkify.scaffold.refresh import reconcile_dropped, Mode
+    # Commands that dropped out of the plan because the profile changed. Same rule as every
+    # other write here: removed only if the file still is what dkify wrote, reported and left
+    # alone if it was edited. Scoped to the command surface — a broader sweep would also
+    # catch files that dropped out for reasons with their own handling.
+    from dkify.agents import INTEGRATIONS as _INTEGRATIONS
+
+    command_prefixes = tuple(
+        sorted(
+            {".dk/commands/"}
+            | {
+                str(_INTEGRATIONS[a]().command_dir(project_root).relative_to(project_root)) + "/"
+                for a in agents
+                if a in _INTEGRATIONS
+            }
+        )
+    )
+    dropped = reconcile_dropped(
+        [*core_plan, *pack_plan],
+        manifest_obj,
+        project_root,
+        prefixes=command_prefixes,
+        retired=RETIRED_SEEDED,
+        mode=Mode.CHECK if dry else Mode.UPGRADE,
+    )
+    ctx.dropped = dropped
+
+
+def distributor(ctx: UpgradeCtx) -> None:
+    install_distributor = ctx.install_distributor
+    dry = ctx.dry
+    dkd_vendored_early = ctx.dkd_vendored_early
+    project_root = ctx.project_root
+    added = ctx.added
+    scaffold_src = ctx.templates_dir / "scaffold"
+    dk_dir = ctx.project_root / ".dk"
+    # 3a. Distributor configs (only if --distributor=on was passed OR distributor
+    # was already on in config). Skipped silently otherwise.
+    if install_distributor:
+        for fname in SCAFFOLD_TO_DK_ROOT:
+            src = scaffold_src / fname
+            if src.exists():
+                ctx.install_if_missing(dk_dir / fname, src)
+        # distributor-readme.md → .dk/memory/distributor.md (rename on copy)
+        memory_src = scaffold_src / DISTRIBUTOR_MEMORY_FILE
+        if memory_src.exists():
+            ctx.install_if_missing(dk_dir / "memory" / "distributor.md", memory_src)
+        # Vendor the runtime tree into .dk/distributor/, refreshing it rather than only
+        # installing it. `distributor.yaml`, `prices.yaml` and `gates.yaml` are NOT touched:
+        # they live at `.dk/` root, are classified SEEDED in `artifacts.py`, and hold a
+        # project's own routes and budgets. Only the code tree refreshes.
+        if not dkd_vendored_early:
+            ctx.vendor_guarded("distributor")
+        if not dry:
+            (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
+        # Register the vendored suite with the build system. 27 test modules ship in this tree
+        # and nothing ran them; `lint-suites` now fails the build if this registration is
+        # missing, which is the point — see `makefiles.VENDORED_SUITES`.
+        registered = makefiles.install_vendored(project_root, "distributor", dry_run=dry)
+        if registered:
+            added.append(registered)
+
+
+def plane(ctx: UpgradeCtx) -> None:
+    install_plane = ctx.install_plane
+    project_root = ctx.project_root
+    dry = ctx.dry
+    added = ctx.added
+    scaffold_src = ctx.templates_dir / "scaffold"
+    dk_dir = ctx.project_root / ".dk"
+    # 3b. Plane orchestrator (only if --plane=on was passed OR plane was already
+    # enabled in config). Vendors the dkplane client + sync engine and the
+    # Plane-specific scaffold assets. Re-vendors the package tree idempotently so
+    # an upgrade refreshes the client; user data (bindings, manifest) is never
+    # clobbered.
+    if install_plane:
+        # Same guard as the distributor, and it had the same two hazards — worse, in fact,
+        # because this one ran on every upgrade rather than never:
+        #
+        #   1. `rmtree(plane_dst)` then `copytree`, with no orphan check. Anything a project
+        #      added under `.dk/plane/` and had not upstreamed went silently, which is exactly
+        #      the B001 mechanism `RuntimeBaseDivergence` was written for, one directory over.
+        #   2. `plane-bootstrap.sh` builds `.dk/plane/.venv`, INSIDE the tree being rmtree'd.
+        #      So `dkify upgrade` un-bootstrapped the Plane client every time it ran, and the
+        #      symptom — `plane: command not found`, days later — points at anything but the
+        #      upgrade that caused it. `vendor_tree` no longer deletes the destination on the
+        #      unforced path, so the venv survives.
+        ctx.vendor_guarded("plane")
+        # 18 test modules, previously unrun. See the distributor registration above.
+        registered = makefiles.install_vendored(project_root, "plane", dry_run=dry)
+        if registered:
+            added.append(registered)
+        # Plane scaffold assets routed to their subdirs (skip-if-exists: user data).
+        integ_dir = dk_dir / "integrations" / "plane"
+        manifest_src = scaffold_src / "example-populate.yaml"
+        if manifest_src.exists():
+            ctx.install_if_missing(integ_dir / "example-populate.yaml", manifest_src)
+        lifecycle_src = scaffold_src / "plane-lifecycle-template.yaml"
+        if lifecycle_src.exists():
+            ctx.install_if_missing(dk_dir / "templates" / "plane-lifecycle-template.yaml", lifecycle_src)
+
+
+def agent_extras(ctx: UpgradeCtx) -> None:
+    templates_dir = ctx.templates_dir
+    agents = ctx.agents
+    dry = ctx.dry
+    report = ctx.report
+    project_root = ctx.project_root
+    manifest_obj = ctx.manifest
+    added = ctx.added
+    extras_updated = ctx.extras_updated
+    skipped = ctx.skipped
+    from dkify.scaffold.refresh import Status
+    # Steps 4-7 (debug templates, brand asset, every agent's command surface, and Claude's
+    # hook/skill/settings) now come from `build_core_plan` above — see the plan-driven block.
+    # What remains here is per-agent extras that are not single files, and the brand asset's
+    # second home under .claude/.
+    asset_src = templates_dir / "assets" / "dk-blk.png"
+    for agent_name in agents:
+        if agent_name not in INTEGRATIONS:
+            console.print(f"[yellow]Unknown agent '{agent_name}' in config; skipping.[/yellow]")
+            continue
+        # Claude is excluded: its extras are in the plan, where settings.json gets merge
+        # handling. `scaffold_extras()` would clobber the user's entries.
+        if agent_name != "claude" and dry:
+            # Previewed, not skipped (#297): `--check` is the CI gate, and extras the real
+            # run would write are drift like any other pending write.
+            integration = INTEGRATIONS[agent_name]()
+            pending: dict[str, bytes] = {}
+            for o in report.of(Status.ADD, Status.UPDATE, Status.MERGED):
+                if o.artifact.agent != agent_name:
+                    continue
+                target = project_root / o.artifact.rel
+                if o.artifact.kind == "merge" and o.artifact.merge is not None:
+                    pending[o.artifact.rel] = o.artifact.merge(
+                        target.read_bytes() if target.exists() else None
+                    )
+                else:
+                    pending[o.artifact.rel] = o.artifact.render()
+            for rel, outcome in _preview_extras(manifest_obj, project_root, integration, pending):
+                {"added": added, "updated": extras_updated, "skipped": skipped}[outcome].append(rel)
+        elif agent_name != "claude":
+            integration = INTEGRATIONS[agent_name]()
+            volatile = integration.volatile_extras()
+            for path in integration.scaffold_extras(project_root):
+                outcome = _record_extra(
+                    manifest_obj, project_root, path,
+                    agent=agent_name, volatile=path in volatile,
+                )
+                # Its OWN accumulator: `updated` is not bound until the plan report is
+                # built, hundreds of lines below, and reaching for it here is a
+                # NameError that only fires on the agent path that reaches this loop.
+                {"added": added, "updated": extras_updated, "skipped": skipped}[outcome].append(path)
+
+    # dkify's own MCP server, for a project that predates it. Merge-aware and idempotent,
+    # so this is a no-op on every run after the first — and skipped under `--check`, which
+    # promises to write nothing.
+    if not dry:
+        from dkify.mcp import register as register_core_mcp
+
+        added.extend(register_core_mcp(project_root, agents))
+
+    if "claude" in agents and asset_src.exists():
+        ctx.install_if_missing(project_root / ".claude" / "dk-blk.png", asset_src)
+
+
+def packs(ctx: UpgradeCtx) -> None:
+    config = ctx.config
+    dry = ctx.dry
+    project_root = ctx.project_root
+    templates_dir = ctx.templates_dir
+    added = ctx.added
+    skipped = ctx.skipped
+    blocked = ctx.blocked
+    # 7c. Packs: ensure the `packs:` key exists and refresh the CLI-managed
+    # shared runtime base (safe to overwrite — it is generated code, not user
+    # content). Pack memory/processes are NOT touched here; re-run
+    # `dkify pack add <name>` to refresh a pack's templates.
+    installed_packs = list(config.get("packs") or [])
+    if installed_packs:
+        from dkify.packs import (
+            RuntimeBaseDivergence,
+            divergence_message,
+            runtime_base_orphans,
+            vendor_runtime_base,
+        )
+
+        # Caught, not propagated. `vendor_runtime_base` raises when the project's runtime-base
+        # holds files this template does not — which is a real, expected state for any project
+        # that added a connector and has not upstreamed it yet. Uncaught, it ended the whole
+        # upgrade in a traceback, so a project in that state could not pick up ANY of the other
+        # changes above until it was resolved. It is one finding among many; report it, name the
+        # fix, and let the rest of the upgrade land.
+        try:
+            # Probed even under --check (it only reads to compute orphans), but the vendor
+            # itself writes and must not run when we promised to write nothing.
+            if dry:
+                orphans = runtime_base_orphans(project_root, templates_dir)
+                if orphans:
+                    raise RuntimeBaseDivergence(divergence_message(project_root, orphans))
+            else:
+                # Reported only when it moved, for the reason `_vendor_guarded` records: an
+                # unconditional "(refreshed)" line means the summary never reads clean, and a
+                # summary that always has an entry is one people stop reading.
+                if vendor_runtime_base(project_root, templates_dir):
+                    added.append(".dk/runtime-base/ (refreshed)")
+                else:
+                    skipped.append(".dk/runtime-base")
+        except RuntimeBaseDivergence as e:
+            blocked.append(str(e))
+
+
+def config_blocks(ctx: UpgradeCtx) -> None:
+    config = ctx.config
+    lanes_done = ctx.lanes_done
+    effective_distributor_mode = ctx.effective_distributor_mode
+    install_plane = ctx.install_plane
+    plane_agent = ctx.plane_agent
+    plane_model = ctx.plane_model
+    project_root = ctx.project_root
+    dry = ctx.dry
+    templates_dir = ctx.templates_dir
+    installed_packs = list(config.get("packs") or [])
+    # 8. Merge missing `mesh:` block + bump version
+    config_changed = lanes_done.config_changed  # #414: escalation chains renamed above
+    if "packs" not in config:
+        config["packs"] = installed_packs
+        config_changed = True
+    # #434. Backfilled as `dkify` — what a project without the key was already doing — and
+    # never re-detected: upgrade does not flip an existing project's authorship rule.
+    if "attribution" not in config:
+        config["attribution"] = "dkify"
+        config_changed = True
+    if _ensure_mesh_block(config):
+        config_changed = True
+
+    if _ensure_distributor_block(config, mode=effective_distributor_mode):
+        config_changed = True
+
+    if _ensure_plane_block(
+        config, enable=install_plane, agent=plane_agent, model=plane_model
+    ):
+        config_changed = True
+
+    if _ensure_execution_block(config):
+        config_changed = True
+    goose_moved = _migrate_legacy_goose_max_turns(config)
+    if goose_moved:
+        config_changed = True
+        console.print(f"[cyan]{'would migrate' if dry else 'migrated'}[/cyan] {goose_moved}",
+                      highlight=False, soft_wrap=True)
+
+    if ensure_jev_block(config):
+        config_changed = True
+    # The prototype's interim `.dk/jev.yaml`, folded in where config.yaml made no choice.
+    # The file stays (it is the project's); the note below says it is no longer read.
+    jev_migrated = migrate_legacy_jev_yaml(project_root, config)
+    if jev_migrated:
+        config_changed = True
+
+    if _ensure_telemetry_block(config):
+        config_changed = True
+
+    if _ensure_store_block(config):
+        config_changed = True
+
+    # Validate mesh.mode if present
+    mode = (config.get("mesh") or {}).get("mode")
+    if mode and mode not in VALID_MESH_MODES:
+        console.print(f"[yellow]mesh.mode '{mode}' is invalid; leaving as-is but flagging.[/yellow]")
+
+    # Validate distributor.mode if present
+    dist_mode = (config.get("distributor") or {}).get("mode")
+    if dist_mode and dist_mode not in VALID_DISTRIBUTOR_MODES:
+        console.print(f"[yellow]distributor.mode '{dist_mode}' is invalid; leaving as-is but flagging.[/yellow]")
+    ctx.config_changed = config_changed
+    ctx.jev_migrated = jev_migrated
+
+
+def pin(ctx: UpgradeCtx) -> None:
+    config = ctx.config
+    config_changed = ctx.config_changed
+    if config.get("version") != __version__:
+        config["version"] = __version__
+        config_changed = True
+    ctx.config_changed = config_changed
+
+
+def principles(ctx: UpgradeCtx) -> None:
+    project_root = ctx.project_root
+    templates_dir = ctx.templates_dir
+    dry = ctx.dry
+    added = ctx.added
+    # Principles §6 used to restate the attribution rule; it now points at attribution.md
+    # (#434). Only a §6 dkify shipped is swapped — see `attribution.migrate_principles`.
+    from dkify import attribution as attribution_rule
+
+    swapped, edited = attribution_rule.migrate_principles(
+        project_root, templates_dir / "scaffold" / "principles.md", dry=dry)
+    if swapped:
+        added.append(".dk/memory/principles.md (Attribution now points at attribution.md)")
+    if edited:
+        console.print(f"[yellow]{edited}[/yellow]", highlight=False, soft_wrap=True)
+
+
+def env_example(ctx: UpgradeCtx) -> None:
+    project_root = ctx.project_root
+    config = ctx.config
+    dry = ctx.dry
+    added = ctx.added
+    # Jev's key in `.env.example`, while Jev is on. Outside the hints `try` and into `added`,
+    # so `--check` counts it as drift (exit 1) and a real upgrade reports what it wrote
+    # (#399, Bugbot); under `--check` it is a dry run, like everything else.
+    from dkify.jev import JEV_ENV_VAR, ensure_jev_env_example
+
+    if ensure_jev_env_example(project_root, config, dry_run=dry):
+        added.append(f".env.example ({JEV_ENV_VAR}=, for the Jev gate)")
+        console.print(f"[cyan]{'would add' if dry else 'added'} {JEV_ENV_VAR}= to "
+                      ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
+                      "it off)", highlight=False, soft_wrap=True)
+
+
+def untrack_machine_local(ctx: UpgradeCtx) -> None:
+    check_only = ctx.check_only
+    adopt = ctx.adopt
+    project_root = ctx.project_root
+    added = ctx.added
+    from rich.markup import escape as _escape
+    # #452. A machine-local file committed before its `.gitignore` rule existed stays
+    # tracked, and the rule `ensure_gitignore` adds below cannot reach it: rehome rewrites
+    # it for this machine, the tree goes dirty, and committing it gives the next machine
+    # DK001. Untracked from the index only — the file on disk is this machine's and stays.
+    # In `added`, so `--check` counts it as drift like any other pending write.
+    from dkify.scaffold.init import tracked_machine_local, untrack_machine_local
+
+    if check_only:
+        for rel in tracked_machine_local(project_root):
+            added.append(f"{rel} (would untrack)")
+            console.print(f"[cyan]would untrack {rel}[/cyan] (machine-local, but tracked "
+                          "by git: `git rm --cached`, the file stays on disk)",
+                          highlight=False, soft_wrap=True)
+    elif not adopt:
+        untracked_now, untrack_failed = untrack_machine_local(project_root)
+        for rel in untracked_now:
+            added.append(f"{rel} (untracked)")
+            console.print(f"[cyan]untracked {rel}[/cyan] (machine-local: `git rm --cached`, "
+                          "the file stays on disk — commit the removal)",
+                          highlight=False, soft_wrap=True)
+        for line in untrack_failed:
+            console.print(f"[yellow]could not untrack {_escape(line)}[/yellow] — run "
+                          "`git rm --cached` on it yourself", highlight=False, soft_wrap=True)
+
+
+def lane_report(ctx: UpgradeCtx) -> None:
+    lanes_done = ctx.lanes_done
+    dry = ctx.dry
+    held_for_dkd = ctx.held_for_dkd
+    from rich.markup import escape as _escape
+    # #414's lane migration ran before the template refresh (above); report it here.
+    if lanes_done.changes:
+        console.print(f"[cyan]{'would rename' if dry else 'renamed'} "
+                      f"{len(lanes_done.changes)} pre-3.0 model name(s) to lanes[/cyan]")
+        for line in lanes_done.changes:
+            console.print(f"    [dim]{_escape(line)}[/dim]", highlight=False, soft_wrap=True)
+    for note in lanes_done.notes:
+        console.print(f"[yellow]lanes:[/yellow] {_escape(note)}", highlight=False,
+                      soft_wrap=True)
+    if held_for_dkd:
+        console.print(
+            f"[yellow]lanes:[/yellow] {'would keep' if dry else 'kept'} .dk/distributor.yaml "
+            "and .dk/prices.yaml in their pre-3.0 shape (their `models:` and old names): "
+            f"{_escape(held_for_dkd)} The dkd there cannot read .dk/models.yaml's lanes; "
+            "once it is refreshed, `dkify upgrade` migrates these too.",
+            highlight=False, soft_wrap=True)
+
+
+def commit_state(ctx: UpgradeCtx) -> None:
+    adopt = ctx.adopt
+    check_only = ctx.check_only
+    project_root = ctx.project_root
+    manifest_obj = ctx.manifest
+    config_changed = ctx.config_changed
+    config = ctx.config
+    added = ctx.added
+    no_rehome = ctx.no_rehome
+    # `--check` writes NOTHING: not the files, not the config, not the manifest. Anything less
+    # and it stops being usable in CI, where the whole value is that running it changes nothing.
+    # `--adopt` writes the manifest and only the manifest (#287).
+    if adopt and not check_only:
+        if mf.save(project_root, manifest_obj, dkify_version=__version__):
+            added.append(".dk/manifest.json")
+    elif not check_only:
+        if config_changed:
+            # The comment-preserving writer `config set` uses (#321): a plain `yaml.dump`
+            # here dropped every comment in the file and could reorder its keys, on every
+            # upgrade that backfilled a block.
+            write_config(project_root, config)
+            added.append(".dk/config.yaml (merged)")
+
+        # Ignore rules. Not gated on git: `.gitignore` is where the pack-secrets and credential
+        # rules live, and upgrade never touched it — so every project created before those rules
+        # existed stayed exposed no matter how many times it was upgraded.
+        from dkify.scaffold.init import ensure_gitignore
+
+        if ensure_gitignore(project_root):
+            added.append(".gitignore (rules added)")
+
+        # Merge rules. Same append-only contract: a project created before the union rule
+        # existed would otherwise keep conflicting on every concurrent blockers.md append.
+        from dkify.scaffold.init import ensure_gitattributes
+
+        if ensure_gitattributes(project_root):
+            added.append(".gitattributes (rules added)")
+
+        # Model aliases. Same reason as the ignore rules above: `init` writes
+        # `.dk/models.yaml` only when missing and upgrade never rewrote it, so a
+        # capability band added after a project was created reached new projects only.
+        # Append-only — an existing row is the project's, not ours.
+        from dkify.agents.models import ensure_model_aliases
+
+        new_aliases = ensure_model_aliases(project_root)
+        if new_aliases:
+            added.append(f".dk/models.yaml ({', '.join(new_aliases)} added)")
+
+        from dkify.store.db import db_path, init_store
+
+        store_path = db_path(project_root, config)
+        existed = store_path.exists()
+        init_store(project_root, config)
+        if not existed:
+            added.append(".dk/dkify.sqlite")
+
+        # Repair absolute paths left behind by a clone or a move. Runs automatically because
+        # the symptom otherwise appears far from the cause: goose says "recipe not found", which
+        # reads as a missing recipe rather than a wrong root.
+        if not no_rehome:
+            from dkify.scaffold.rehome import rehome as _rehome
+
+            for rel in _rehome(project_root):
+                added.append(f"{rel} (rehomed)")
+
+        if mf.save(project_root, manifest_obj, dkify_version=__version__):
+            added.append(".dk/manifest.json")
+
+
+def summary(ctx: UpgradeCtx) -> None:
+    adopt = ctx.adopt
+    check_only = ctx.check_only
+    report = ctx.report
+    added = ctx.added
+    extras_updated = ctx.extras_updated
+    blocked = ctx.blocked
+    verbose = ctx.verbose
+    skipped = ctx.skipped
+    dropped = ctx.dropped
+    project_root = ctx.project_root
+    dry = ctx.dry
+    show_diff = ctx.show_diff
+    jev_migrated = ctx.jev_migrated
+    backup_dir = ctx.backup_dir
+    no_rehome = ctx.no_rehome
+    config_changed = ctx.config_changed
+    fix_hint = ctx.fix_hint
+    force = ctx.force
+    from dkify.scaffold.refresh import Status
+    if adopt and not check_only:
+        _adopt_summary(report, added, extras_updated, blocked, verbose=verbose)
+        return
+
+    updated = report.of(Status.UPDATE)
+    conflicts = report.of(Status.CONFLICT)
+    untracked = report.of(Status.UNTRACKED)
+    local = [o for o in report.of(Status.LOCAL) if o.note == "adopted"]
+
+    console.print("\n[bold]Upgrade summary[/bold]" + ("  [dim](--check: nothing written)[/dim]" if check_only else ""))
+    console.print(f"  [green]added[/green]:     {len(added)}")
+    console.print(f"  [cyan]updated[/cyan]:   {len(updated)}")
+    console.print(f"  [dim]unchanged[/dim]: {len(skipped)}")
+    if conflicts:
+        console.print(f"  [yellow]conflicts[/yellow]: {len(conflicts)}")
+    if untracked:
+        console.print(f"  [yellow]untracked[/yellow]: {len(untracked)}")
+    if blocked:
+        console.print(f"  [yellow]blocked[/yellow]:   {len(blocked)}")
+    if local:
+        console.print(f"  [dim]adopted[/dim]:   {len(local)}")
+    # T070. The migration the 2.5.1 rename omitted: every project that wrote a
+    # `dk.specify` before the rename still has one, and `CommandId` normalizes it on
+    # every read while reporting a deprecation nobody acts on. Reported per rewrite
+    # rather than as a count, because "3 config values migrated" is not something an
+    # operator can check, and this edits files they wrote by hand.
+    from dkify.config.migrate import normalize_command_ids
+
+    migrated = normalize_command_ids(project_root, apply=not dry)
+    if migrated:
+        verb = "would rewrite" if dry else "rewrote"
+        console.print(f"  [cyan]{verb}[/cyan]:  {len(migrated)} retired command id(s)")
+        for rewrite in migrated:
+            console.print(f"      [dim]{rewrite.describe()}[/dim]")
+
+    removed = [o for o in dropped if o.action == "removed"]
+    kept = [o for o in dropped if o.action == "kept"]
+    if removed:
+        console.print(f"  [yellow]removed[/yellow]:   {len(removed)}  [dim](left this profile)[/dim]")
+    if kept:
+        console.print(f"  [yellow]orphans[/yellow]:   {len(kept)}  [dim](left this profile but edited — kept)[/dim]")
+        for o in kept:
+            console.print(f"      [dim]{o.rel}[/dim]")
+
+    if verbose:
+        for p in added:
+            console.print(f"    [green]+[/green] {p}")
+        for o in updated:
+            console.print(f"    [cyan]~[/cyan] {o.artifact.rel}")
+        for p in skipped:
+            console.print(f"    [dim]·[/dim] {p}")
+
+    if untracked:
+        # UNDER `--force` THESE WERE WRITTEN. `refresh.apply` writes an UNTRACKED artifact
+        # when force is set, so the "nothing was written, run --adopt" wording below was a
+        # flat contradiction of what had just happened — printed immediately above the line
+        # naming the backup directory it had just filled.
+        if force:
+            console.print(
+                "\n[yellow]Replaced, with no prior record[/yellow] — this project predates "
+                "`.dk/manifest.json`, so dkify could not tell its own output from your edits "
+                "and `--force` said to take dkify's:"
+            )
+        else:
+            console.print(
+                "\n[yellow]No record of these files[/yellow] — this project predates "
+                "`.dk/manifest.json`, so dkify cannot tell its own output from your edits:"
+            )
+        for o in untracked[:20]:
+            console.print(f"    [yellow]?[/yellow] {o.artifact.rel}")
+        if len(untracked) > 20:
+            console.print(f"    [dim]… and {len(untracked) - 20} more[/dim]")
+        if force:
+            console.print(
+                "  Every one of them is in [cyan].dk/.upgrade-backup/[/cyan], and "
+                "`git diff` shows the rest."
+            )
+        else:
+            console.print(
+                "  Run [cyan]dkify upgrade --adopt[/cyan] once, then commit .dk/manifest.json. "
+                "It writes only .dk/manifest.json: it records what dkify would have written, so "
+                "your edits stay yours and the next template change is reported instead of "
+                "applied. The pending adds and updates land on the `dkify upgrade` after it."
+            )
+
+    if conflicts:
+        console.print(
+            "\n[yellow]Both you and the template changed these[/yellow] — nothing was written:"
+        )
+        for o in conflicts:
+            console.print(f"    [yellow]![/yellow] {o.artifact.rel}")
+            if o.diff:
+                console.print(o.diff, highlight=False, markup=False)
+        if not show_diff:
+            console.print("  See what differs: [cyan]dkify upgrade --check --diff[/cyan]")
+        console.print(
+            "  Take the template's version: [cyan]dkify upgrade --force[/cyan] "
+            "(your copies are saved under .dk/.upgrade-backup/ first)"
+        )
+
+    for reason in blocked:
+        console.print(f"\n[yellow]Blocked:[/yellow] {reason}")
+
+    # DK-OS PR 4: `.dk/gates.yaml` is the one gate definition. distributor.yaml is the
+    # project's own file (SEEDED), so a leftover `gates:` block is reported, never rewritten,
+    # on --check as well — and does not change --check's exit code: it is inert, not drift.
+    from dkify.distributor import LEGACY_GATES_WARNING, has_legacy_gates
+
+    if has_legacy_gates(project_root):
+        # Under --check a pristine distributor.yaml is listed as `~` updated: the real upgrade
+        # replaces it with the template, block and all. "Move any gate ... delete the block"
+        # would be wrong advice for a file dkify is about to rewrite itself.
+        if check_only and any(o.artifact.rel == ".dk/distributor.yaml" for o in updated):
+            console.print(
+                "\n[yellow]Deprecated:[/yellow] .dk/distributor.yaml `gates:` is deprecated "
+                "and ignored — `dkify upgrade` will replace this file (dropping the block).",
+                highlight=False,
+            )
+        else:
+            console.print(
+                f"\n[yellow]Deprecated:[/yellow] {LEGACY_GATES_WARNING}", highlight=False
+            )
+
+    # M4: gates need a venv that is absent — a one-line hint, printed on `--check` as well
+    # as a real upgrade (it only reads). Bookkeeping-style: never worth failing the upgrade
+    # over, so any exception here (including an invalid gates.yaml) is swallowed and the
+    # hint is simply not shown.
+    try:
+        import os
+
+        from dkify.pipeline import gates as gates_mod
+
+        gate_specs = gates_mod.load_gates(project_root)
+        if gates_mod.venv_findings(gate_specs, project_root):
+            venv_path = gates_mod.gate_venv_dir(project_root, os.environ) if os.environ.get("DK_VENV") else ".dk/.venv"
+            console.print(
+                f"\n[yellow]gates need {venv_path}, which is missing or incomplete[/yellow] — "
+                f"run `{gates_mod.SETUP_RUNTIME_REMEDY}`",
+                highlight=False,
+            )
+    except Exception:
+        pass
+
+    # Jev. `.dk/gates.yaml` is the project's file, so the gate is never added to it here —
+    # but a project with no gate running Jev should hear, once, what to add. `None` (no
+    # file, or one `load_gates` rejects) says nothing rather than guess.
+    try:
+        from dkify.jev import (
+            DIRECT_GATE_HINT,
+            LEGACY_JEV_YAML_REL,
+            MIGRATED_NOTE,
+            has_jev_gate,
+            missing_gate_hint,
+            runs_dk_jev_directly,
+        )
+
+        if jev_migrated:
+            if check_only:
+                console.print(
+                    f"\n[cyan]would migrate {LEGACY_JEV_YAML_REL} into config.yaml `jev:`[/cyan] "
+                    f"({', '.join(jev_migrated)})",
+                    highlight=False, soft_wrap=True,
+                )
+            else:
+                console.print(f"\n[yellow]{MIGRATED_NOTE}[/yellow]", highlight=False, soft_wrap=True)
+        elif jev_migrated is not None:
+            console.print(
+                f"\n[yellow]{LEGACY_JEV_YAML_REL} is no longer read[/yellow] — "
+                "config.yaml `jev:` holds the Jev settings; delete it",
+                highlight=False, soft_wrap=True,
+            )
+        # Under --check a pristine gates.yaml is listed as `~` updated: the real upgrade
+        # replaces it with the template, jev gate and all, so the hint would be wrong advice.
+        gates_refresh_pending = check_only and any(
+            o.artifact.rel == ".dk/gates.yaml" for o in updated
+        )
+        if not gates_refresh_pending and has_jev_gate(project_root) is False:
+            console.print(f"\n[yellow]{missing_gate_hint()}[/yellow]", highlight=False, soft_wrap=True)
+        if not gates_refresh_pending and runs_dk_jev_directly(project_root):
+            console.print(f"\n[yellow]{DIRECT_GATE_HINT}[/yellow]", highlight=False, soft_wrap=True)
+    except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
+        pass
+
+    # #269: gates.yaml running another stack's gates. The file is the project's, so this is a
+    # hint (on --check too, and never drift), not a rewrite.
+    try:
+        from dkify.scaffold.stack import preset_hint
+
+        hint = preset_hint(project_root)
+        if hint:
+            console.print(f"\n[yellow]{hint}[/yellow]", highlight=False, soft_wrap=True)
+    except Exception:  # noqa: BLE001 — a hint is never worth failing an upgrade over
+        pass
+
+    if backup_dir is not None and backup_dir.exists():
+        console.print(f"\n[dim]Overwritten files backed up to {backup_dir.relative_to(project_root)}/[/dim]")
+
+    stale_paths = []
+    if check_only and not no_rehome:
+        from dkify.scaffold.rehome import scan as _scan_stale
+
+        stale_paths = _scan_stale(project_root)
+        if stale_paths:
+            console.print(
+                "\n[yellow]Absolute paths pointing at another checkout[/yellow] "
+                "— these break as soon as the repo is cloned or moved:"
+            )
+            for s_ in stale_paths[:10]:
+                console.print(f"    [yellow]→[/yellow] {s_.rel} [dim]({s_.locator})[/dim]")
+            console.print("  Fix: [cyan]dkify upgrade[/cyan] (rehomes automatically)")
+
+    if check_only:
+        # Non-zero when there is anything to do, so this is usable as a CI gate.
+        # `added` is the summary list: vendored-tree refreshes and `_install_if_missing`
+        # land here without going through `report.has_drift` (#285). `extras_updated`
+        # is the same for scaffold_extras whose recorded hash moved.
+        if (report.has_drift or blocked or config_changed or stale_paths or added
+                or extras_updated):
+            console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
+            raise typer.Exit(1)
+        console.print("\n[green]Up to date.[/green]")
+        return
+
+    if added or updated:
+        console.print("\n[green]Upgrade complete.[/green]")
+    else:
+        console.print("\n[green]Already up to date.[/green]")
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    run: Callable[[UpgradeCtx], None]
+
+
+UPGRADE_STEPS: tuple[Step, ...] = (
+    Step("preflight", preflight),
+    Step("core_plan", core_plan),
+    Step("lane_migration", lane_migration),
+    Step("apply_plan", apply_plan),
+    Step("reconcile_dropped", reconcile_dropped),
+    Step("distributor", distributor),
+    Step("plane", plane),
+    Step("agent_extras", agent_extras),
+    Step("packs", packs),
+    Step("config_blocks", config_blocks),
+    Step("pin", pin),
+    Step("principles", principles),
+    Step("env_example", env_example),
+    Step("untrack_machine_local", untrack_machine_local),
+    Step("lane_report", lane_report),
+    Step("commit_state", commit_state),
+    Step("summary", summary),
+)
