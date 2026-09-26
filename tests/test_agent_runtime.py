@@ -796,3 +796,29 @@ def test_upgrade_drops_a_legacy_null_goose_max_turns(project):
     data = yaml.safe_load(path.read_text())
     assert "max_turns" not in data["goose"]
     assert "goose" not in (data.get("execution") or {})
+
+
+@pytest.mark.parametrize("existing", [None, "fast"])
+def test_upgrade_migrates_into_an_execution_goose_that_is_null_or_not_a_mapping(
+        project, existing):
+    """Bugbot on #455: `setdefault` kept a null `execution.goose`, and the membership test
+    after it raised TypeError, aborting both `upgrade` and `upgrade --check`."""
+    import yaml
+
+    path = _set_legacy_goose(project, 25)
+    data = yaml.safe_load(path.read_text())
+    data.setdefault("execution", {})["goose"] = existing
+    path.write_text(yaml.safe_dump(data))
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exception is None or isinstance(check.exception, SystemExit), check.exception
+    assert "would migrate goose.max_turns: 25 -> execution.goose.max_turns" in " ".join(
+        check.output.split())
+    assert check.exit_code == 1
+
+    done = runner.invoke(app, ["upgrade"])
+    assert done.exception is None or isinstance(done.exception, SystemExit), done.exception
+    assert done.exit_code == 0, done.output
+    data = yaml.safe_load(path.read_text())
+    assert data["execution"]["goose"] == {"max_turns": 25}
+    assert "max_turns" not in data["goose"]

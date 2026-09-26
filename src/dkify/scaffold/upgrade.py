@@ -394,7 +394,8 @@ def _migrate_legacy_goose_max_turns(config: dict) -> str | None:
     Older scaffolds wrote `goose.max_turns` (usually `null`) and nothing read it. A positive
     int is moved unless `execution.goose.max_turns` is already set, in which case that one
     wins and the legacy key is dropped; a `null` is dropped. Any other value is left where it
-    is — moving it would only relocate a `config validate` failure.
+    is — moving it would only relocate a `config validate` failure. An `execution.goose`
+    that is `null` or not a mapping is replaced by one holding the moved value.
     """
     goose = config.get("goose")
     if not isinstance(goose, dict) or "max_turns" not in goose:
@@ -410,9 +411,11 @@ def _migrate_legacy_goose_max_turns(config: dict) -> str | None:
         return None
     execution = config.setdefault("execution", {})
     target = execution.get("goose")
-    if target is not None and not isinstance(target, dict):
-        return None
-    target = execution.setdefault("goose", {})
+    if not isinstance(target, dict):
+        # A `null` (or any non-mapping, which `config validate` already rejects) is replaced
+        # by assignment, as `_ensure_execution_block` does for `execution` itself;
+        # `setdefault` would keep the null and the membership test below would raise.
+        target = execution["goose"] = {}
     del goose["max_turns"]
     if "max_turns" in target:
         return f"goose.max_turns: {raw} -> dropped (execution.goose.max_turns is already set)"
