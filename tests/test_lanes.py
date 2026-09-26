@@ -574,10 +574,10 @@ def test_dkify_distributor_run_passes_the_flags_through(monkeypatch, tmp_path):
     monkeypatch.setattr("dkify.distributor._passthrough",
                         lambda args, bootstrap=None: seen.append(args) or 0)
     monkeypatch.setattr("dkify.distributor.vendored_dkd_is_stale", lambda root: False)
-    result = runner.invoke(app, ["distributor", "run", "--feature", "f", "--escalate-to",
-                                 "premium", "--no-escalate", "--force-model", "mid"])
-    assert result.exit_code == 0, result.output
-    assert seen and {"--force-model", "--escalate-to", "--no-escalate"} <= set(seen[0])
+    for flags in (["--force-model", "mid"], ["--escalate-to", "premium"], ["--no-escalate"]):
+        result = runner.invoke(app, ["distributor", "run", "--feature", "f", *flags])
+        assert result.exit_code == 0, result.output
+        assert flags[0] in seen[-1]
 
 
 def test_dkd_registry_answers_for_either_spelling(dkd_project):
