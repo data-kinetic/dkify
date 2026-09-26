@@ -401,3 +401,12 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Test processes inherited machine settings, process restrictions, and import paths that crossed isolation boundaries.
 **Lesson**: Disable signing only for fixture processes, isolate `DKIFY_UPDATE_HOME`, and distinguish sandbox failures with a targeted permitted rerun. Give a disposable checkout its own editable test environment instead of exporting its source through `PYTHONPATH`; child wheel tests must import their installed package. Never change global Git settings or label harness failures product regressions.
 **Tags**: testing, baseline, git, sandbox, PTY, imports, wheel, NOLOG
+
+
+## 2026-09-26 — Generated markers do not authorize deleting local edits
+
+**Context**: Retiring unsupported agent context files during scaffold upgrade.
+**What happened**: Review caught marker-based removal that would erase user edits inside a generated block, despite preserving prose outside it.
+**Root cause**: Marker syntax was treated as content provenance; flat-file retirement had hash guards but context-block retirement did not.
+**Lesson**: Generated markers identify the editable region; they do not prove its contents are pristine. Require path-specific trusted block hashes before retirement, preserve and report unknown or edited blocks, and test CHECK/apply with in-marker edits plus missing/corrupt manifests.
+**Tags**: scaffold, upgrade, retirement, provenance, preservation, testing, NOLOG

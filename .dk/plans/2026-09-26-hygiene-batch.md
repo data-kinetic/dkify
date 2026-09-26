@@ -389,6 +389,8 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
 
 Implementation is split into three sequential reviewed parts within PR 2: **5A** contracts supported project targets and safely retires old agent surfaces; **5B** prunes redundant and disabled-feature scaffold files; **5C** completes manifest ownership and consolidates merge writers. Task 5 completes only after all three.
 
+**Task 5A verified:** the active catalog and adapters now support Claude, Codex and Goose. Historical target migration, explicit repair paths and guarded retirement are implemented in `bb201a4`/`f1003f3`. The broad scoped suite passed 527 tests; the reviewed context-preservation fix passed 26 focused tests. Independent review and scoped re-review passed. Historical archives and frozen schemas are unchanged. General pruning and manifest completion remain in 5B/5C.
+
 **Files:**
 - Modify `src/dkify/scaffold/artifacts.py`:
   - `:258` `script_files`: the `typesafe/` bundle ships only `jev_gate.py`, `jev_run.py` and `dk_jev.py`;
@@ -1160,15 +1162,15 @@ def test_only_one_dkd_loader_exists():
 
 **Size:** S–M
 
-### Task 19: Small consumer-reported fixes (#460, #464) and cursor's status
+### Task 19: Small consumer-reported fixes (#460, #464)
 
 **Files:**
 - `src/dkify/ledger/store.py:209-247` and `pipeline/implement.py:1680-1691`: when worktree task runs are imported into SQLite, also append them to `index.jsonl` (#460); `store repair` remains the recovery path.
 - `src/dkify/graph_cli.py`: `graph adopt` infers the feature the way implement's `_feature()` does; `--feature` stays as an override (#464).
-- `src/dkify/scaffold/init.py` `--ai` help and `docs/`: list `cursor` as **experimental** (decision 6); the render test matrix includes it so it cannot silently break, marked experimental in the test name.
-- Tests: `test_worktree_runs_reach_index_jsonl`, `test_graph_adopt_infers_the_feature`, `test_init_help_lists_cursor_as_experimental`.
+- Agent support is already narrowed in Task 5A; the owner superseded the earlier Cursor-experimental proposal.
+- Tests: `test_worktree_runs_reach_index_jsonl`, `test_graph_adopt_infers_the_feature`.
 
-**Commit:** `fix: worktree runs reach index.jsonl (#460); graph adopt infers the feature (#464); cursor labelled experimental`
+**Commit:** `fix: worktree runs reach index.jsonl (#460); graph adopt infers the feature (#464)`
 
 **Size:** S
 
