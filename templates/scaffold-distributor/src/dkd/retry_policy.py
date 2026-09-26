@@ -22,7 +22,8 @@ WHAT IS HERE
     (`render_prior_attempts`, `top_error_pattern`);
   * the canonical error-signature normalisation (`canonicalize`, `signature_for`), and a
     small, conservative classifier of ENVIRONMENT failures no model can fix
-    (`classify_environment_failure`).
+    (`classify_environment_failure`), plus the one environment failure that needs no
+    classifying: a task worktree's setup hook failed (`worktree_setup_failure`, #424).
 
 Nothing here does I/O, spawns anything or reads config: a caller passes values in.
 """
@@ -437,11 +438,14 @@ IMPORT_PATH = "import_path"
 TOOL_MISSING = "tool_missing"
 CREDENTIALS = "credentials"
 QUOTA = "quota"
+#: `execution.worktree_setup` failed, timed out or changed tracked files (#424): the lane
+#: never reached an agent, so there is nothing a model could do differently.
+WORKTREE_SETUP = "worktree_setup"
 
 
 @dataclass(frozen=True)
 class EnvironmentFailure:
-    category: str        # import_path | tool_missing | credentials | quota
+    category: str        # import_path | tool_missing | credentials | quota | worktree_setup
     signature: str       # the normalised line that matched
     reason: str          # what is wrong, for the blocker
     retry_later: bool = False  # quota: back off and retry the same model, once
@@ -542,6 +546,16 @@ def _leaked_frame(path: str, roots: Sequence[str]) -> bool:
         return False
     ours = {v for v in (_python_version(r.rstrip("/") + "/") for r in roots) if v}
     return bool(ours) and frame not in ours
+
+
+def worktree_setup_failure(reason: str, output: str = "") -> EnvironmentFailure:
+    """The environment failure of a task worktree whose setup hook failed (#424).
+
+    Known without classifying — the setup is the project's environment by definition — so
+    it takes the same path a classified failure does: stop with a blocker, never escalate.
+    The signature is the last line the setup printed (else the reason), normalised."""
+    lines = _lines(output)
+    return _hit(WORKTREE_SETUP, lines[-1] if lines else reason, reason)
 
 
 def classify_environment_failure(
