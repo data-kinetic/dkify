@@ -69,7 +69,7 @@ Read only what the decision needs:
 3. `FEATURE_DIR/tasks.md` — pending vs done rows, `[P]` markers, `[US]` tags, `[model:]` markers.
 4. `FEATURE_DIR/stage-status.md` if present — current stage, range, gate type, next-action line.
 5. `dkify graph waves`, `dkify graph critical-path`, and `dkify graph blast-radius <frontier-file>` — safe orders and the conflict surface.
-6. The run ledger (`dkify auto status <run_id>` / `dkify implement status`) and ambient briefs (`.dk/scripts/bash/mesh-status-brief.sh`, `.dk/scripts/bash/distributor-status-brief.sh`) for anything that changes the options — a handoff that unblocks a task, a blocked dependency.
+6. The run ledger (`dkify auto status <run_id>` / `dkify implement status`) and, when installed for enabled features, ambient briefs (`.dk/scripts/bash/mesh-status-brief.sh`, `.dk/scripts/bash/distributor-status-brief.sh`) for anything that changes the options — a handoff that unblocks a task, a blocked dependency.
 
 The run ledger owns lifecycle state. Show its pending questions before later-phase
 advice, even if context or the decision log advanced. Append corrections; preserve history.

@@ -313,6 +313,7 @@ def write_config(ctx: InitCtx) -> None:
             profile=ctx.profile,
             distributor_on=ctx.distributor == "on",
             plane_on=ctx.plane,
+            mesh_on=ctx.mesh_mode != "off",
         )
         if backup_dir is not None:
             overwritten_set = set(overwritten)
@@ -395,6 +396,8 @@ def core_plan(ctx: InitCtx) -> None:
         ctx.templates_dir,
         agents=ctx.agents,
         install_distributor=ctx.distributor_on,
+        install_mesh=ctx.mesh_mode != "off",
+        install_plane=ctx.plane,
     )
     ctx.init_manifest = load(ctx.project_root)
     console.print("[dim]Installing scripts...[/dim]")
@@ -434,6 +437,12 @@ def core_plan(ctx: InitCtx) -> None:
                 ):
                     continue
                 if scaffold_file.name in PLANE_SCAFFOLD_ASSETS:
+                    continue
+                if scaffold_file.name == "github-ci.yml":
+                    continue
+                if scaffold_file.name == "mesh.md" and ctx.mesh_mode == "off":
+                    continue
+                if scaffold_file.name == "plane.md" and not ctx.plane:
                     continue
                 if scaffold_file.name in SCAFFOLD_TO_TEMPLATES:
                     dest = ctx.dk_dir / "templates" / scaffold_file.name
@@ -533,19 +542,6 @@ def stack_answers(ctx: InitCtx) -> None:
                 f"[yellow]Could not apply {exc.key}: {exc.cause}[/yellow]\n  [dim]The scaffold keeps the shipped value; change it with `dkify configure`.[/dim]",
                 soft_wrap=True,
             )
-    _apply_core(
-        ctx,
-        [
-            art
-            for art in ctx.core_artifacts
-            if art.rel
-            in {
-                ".dk/dk-blk.png",
-                ".dk/debug-e2e-config.template.json",
-                ".dk/debug-sweep-config.template.json",
-            }
-        ],
-    )
     sweep_template_src = ctx.templates_dir / "debug-sweep-config.template.json"
     if sweep_template_src.exists():
         sweep_config_dst = ctx.dk_dir / "debug-sweep-config.json"
@@ -645,6 +641,8 @@ def context_files(ctx: InitCtx) -> None:
         ctx.templates_dir,
         agents=ctx.agents,
         install_distributor=ctx.distributor_on,
+        install_mesh=ctx.mesh_mode != "off",
+        install_plane=ctx.plane,
     )
     context = [
         art
@@ -739,6 +737,8 @@ def record_manifest(ctx: InitCtx) -> None:
         ctx.templates_dir,
         ctx.agents,
         ctx.distributor_on,
+        install_mesh=ctx.mesh_mode != "off",
+        install_plane=ctx.plane,
         extras=ctx.extras_by_agent,
     )
 

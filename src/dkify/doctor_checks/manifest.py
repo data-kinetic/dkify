@@ -149,6 +149,8 @@ def manifest(ctx: "DoctorCtx") -> list[Finding]:
                     agents=agents,
                     install_distributor=(config.get("distributor") or {}).get("mode")
                     == "on",
+                    install_mesh=(config.get("mesh") or {}).get("mode", "off") != "off",
+                    install_plane=bool((config.get("plane") or {}).get("enabled")),
                 )
                 registry = available_packs(templates_dir)
                 pack_plan = []

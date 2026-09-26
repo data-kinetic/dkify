@@ -427,9 +427,17 @@ def reconcile_dropped(
     planned_owners = {a.owner for a in plan}
     orphans: list[Orphan] = []
 
-    for rel, entry in sorted(m.entries.items()):
+    from dkify.scaffold.artifacts import KNOWN_PRISTINE_UNTRACKED, RETIRED_UNTRACKED
+    from dkify.scaffold.retired_scaffold_hashes import RETIRED_RELEASE_HASHES
+
+    # Released files may predate the manifest (or have a damaged one). Exact
+    # path-and-byte provenance still lets us retire those copies safely.
+    candidates = set(m.entries) | set(retired) | set(RETIRED_UNTRACKED)
+    for rel in sorted(candidates):
+        entry = m.entries.get(rel)
         is_retired = rel in retired
-        if rel in planned or entry.owner not in planned_owners:
+        is_untracked_retired = rel in RETIRED_UNTRACKED
+        if rel in planned or (entry is not None and entry.owner not in planned_owners):
             continue
         # A `scaffold_extras` output is regenerated every upgrade by a different
         # mechanism and is NEVER in the plan, so a plan-driven orphan sweep would
@@ -437,30 +445,52 @@ def reconcile_dropped(
         # it as `added` forever. Prunable orphans are plan artifacts: a recipe left
         # behind when its COMMAND leaves the profile still has a template source and
         # is still reconciled here.
-        if entry.source.endswith(EXTRAS_SOURCE_SUFFIX):
+        if entry is not None and entry.source.endswith(EXTRAS_SOURCE_SUFFIX) and not (is_retired or is_untracked_retired):
             continue
-        if entry.cls != "generated" and not is_retired:
+        if entry is None and not (is_retired or is_untracked_retired):
+            continue
+        if entry is not None and entry.cls != "generated" and not (is_retired or is_untracked_retired):
             continue
         # A retired file is named outright, so it does not have to sit under one of the
         # command prefixes to be reconciled — that scoping exists to stop a general
         # sweep, and an explicit list is not a sweep.
-        if not is_retired and not rel.startswith(prefixes):
+        if not (is_retired or is_untracked_retired) and not rel.startswith(prefixes):
             continue
 
         path = project_root / rel
+        if is_retired or is_untracked_retired:
+            # A symlink at the file or any ancestor could lead outside the project.
+            cursor = project_root
+            if any(part in {".", ".."} for part in Path(rel).parts):
+                continue
+            linked = False
+            for part in Path(rel).parts:
+                cursor /= part
+                if cursor.is_symlink():
+                    linked = True
+                    break
+            if linked:
+                orphans.append(Orphan(rel, "kept"))
+                continue
         on_disk = mf.sha256_file(path)
         if on_disk is None:
             # Already gone. Drop the record so the manifest stops describing a file that
             # is not there; nothing to report to the user about it.
             if mode is not Mode.CHECK:
-                del m.entries[rel]
+                m.entries.pop(rel, None)
             continue
 
-        if on_disk == entry.sha256:
+        pristine = (
+            (entry is not None and not is_untracked_retired and on_disk == entry.sha256)
+            or (is_retired and on_disk in RETIRED_RELEASE_HASHES.get(rel, frozenset()))
+            or (is_retired and on_disk in KNOWN_PRISTINE_UNTRACKED.get(rel, frozenset()))
+            or (is_untracked_retired and on_disk in RETIRED_UNTRACKED[rel])
+        )
+        if pristine:
             orphans.append(Orphan(rel, "removed"))
             if mode is not Mode.CHECK:
                 path.unlink()
-                del m.entries[rel]
+                m.entries.pop(rel, None)
                 # Claude and Codex put each command in its own directory; leaving an empty
                 # one behind reads as a command that failed to render.
                 parent = path.parent
@@ -468,5 +498,7 @@ def reconcile_dropped(
                     parent.rmdir()
         else:
             orphans.append(Orphan(rel, "kept"))
+            if (is_retired or is_untracked_retired) and mode is not Mode.CHECK:
+                m.entries.pop(rel, None)
 
     return orphans

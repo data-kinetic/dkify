@@ -1,8 +1,8 @@
 """Jev ships with dkify (DK-OS-v3 brief, item 2).
 
-`templates/scripts/typesafe/` — `dk_jev.py`, its tests, its README and the 11 calibration
-cases — lands in `.dk/scripts/typesafe/` as GENERATED files (dkify's code, refreshed on
-upgrade), and the scaffold's `gates.yaml` runs it as the LAST gate.
+`templates/scripts/typesafe/` installs only the three runtime modules into
+`.dk/scripts/typesafe/`; tests, README and calibration cases stay in the wheel.
+The scaffold's `gates.yaml` runs Jev as the last gate.
 
 The upgrade path that matters most is DK-OS-v3's own: it hand-copied the prototype to the
 exact vendored path, so dkify finds files it has no manifest record of. Known prototype
@@ -62,26 +62,25 @@ def _forget(root: Path, rels: list[str]) -> None:
 
 
 def _shipped_files() -> list[str]:
-    return sorted(
-        p.relative_to(SHIPPED).as_posix() for p in SHIPPED.rglob("*")
-        if p.is_file() and "__pycache__" not in p.parts
-    )
+    return ["dk_jev.py", "jev_gate.py", "jev_run.py"]
 
 
 # ---------- init ----------
 
 def test_the_bundle_is_what_ships():
     files = _shipped_files()
-    assert {"dk_jev.py", "jev_gate.py", "test_dk_jev.py", "test_jev_gate.py", "README.md"} <= set(files)
-    assert len([f for f in files if f.startswith("cases/")]) == 11
+    assert set(files) == {"dk_jev.py", "jev_gate.py", "jev_run.py"}
+    assert (SHIPPED / "README.md").is_file()  # source remains in the wheel
 
 
-def test_init_installs_the_whole_bundle_and_records_it_as_generated(project):
+def test_init_installs_runtime_modules_and_records_them_as_generated(project):
     entries = _manifest(project)
     for rel in _shipped_files():
         dest = project / TYPESAFE / rel
         assert dest.read_bytes() == (SHIPPED / rel).read_bytes(), rel
         assert entries[f"{TYPESAFE}/{rel}"]["class"] == "generated", rel
+    assert not (project / TYPESAFE / "README.md").exists()
+    assert not (project / TYPESAFE / "cases").exists()
 
 
 def test_init_gates_yaml_runs_jev_last(project):
@@ -144,6 +143,10 @@ def test_upgrade_replaces_a_pristine_prototype_and_records_it(project):
     assert result.exit_code == 0, result.output
     entries = _manifest(project)
     for rel in rels:
+        if rel.removeprefix(f"{TYPESAFE}/") not in _shipped_files():
+            assert not (project / rel).exists(), rel
+            assert rel not in entries
+            continue
         shipped = (SHIPPED / rel.removeprefix(f"{TYPESAFE}/")).read_bytes()
         assert (project / rel).read_bytes() == shipped, rel
         assert entries[rel]["sha256"] == hashlib.sha256(shipped).hexdigest(), rel
@@ -172,7 +175,7 @@ def test_upgrade_keeps_an_edited_prototype_and_reports_it(project):
     assert f"{TYPESAFE}/dk_jev.py" in result.output
     # The untouched siblings still converge.
     readme = project / TYPESAFE / "README.md"
-    assert readme.read_bytes() == (SHIPPED / "README.md").read_bytes()
+    assert not readme.exists()
     assert set(rels) >= {f"{TYPESAFE}/README.md"}
 
 

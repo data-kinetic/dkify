@@ -40,7 +40,7 @@ def test_init_creates_dk_directory(tmp_path, monkeypatch):
     assert (dk_dir / "memory" / "tags.md").is_file()
     assert (dk_dir / "memory" / "decisions.md").is_file()
     assert (dk_dir / "memory" / "stack.md").is_file()
-    assert (dk_dir / "debug-e2e-config.template.json").is_file()
+    assert not (dk_dir / "debug-e2e-config.template.json").exists()
     # Deleted in 009 (T040/FR-009), and asserted absent rather than simply dropped
     # from the list above: a seeded file that quietly comes back is exactly how it
     # survived three releases documenting a hook runner nothing ever wrote.
@@ -513,20 +513,21 @@ def test_init_scaffolds_sweep_command_and_config(tmp_path, monkeypatch):
     assert "principles.md" in content  # inherits principles preamble convention
     assert ".dk/bugs/" in content  # integrates with bugs directory
 
-    # Config template copied to .dk/ (committed reference)
+    # The template stays in the wheel; only the live project config is seeded.
     sweep_config_template = tmp_path / ".dk" / "debug-sweep-config.template.json"
-    assert sweep_config_template.is_file()
+    assert not sweep_config_template.exists()
 
     # Working config also bootstrapped (gitignored, user-editable)
     sweep_config = tmp_path / ".dk" / "debug-sweep-config.json"
     assert sweep_config.is_file(), "working config must be bootstrapped by init"
 
-    # Both files should be identical on fresh init
-    assert sweep_config.read_text() == sweep_config_template.read_text()
+    # The live file starts from the packaged template.
+    from dkify.scaffold.init import _find_templates_dir
+    assert sweep_config.read_bytes() == (_find_templates_dir() / "debug-sweep-config.template.json").read_bytes()
 
     # Template should have placeholder values, not real infrastructure
     import json
-    config = json.loads(sweep_config_template.read_text())
+    config = json.loads(sweep_config.read_text())
     assert config["grafana"]["url"] == "https://grafana.example.com"
     assert config["grafana"]["datasources"]["loki_uid"] == ""
     assert "execution" in config
@@ -581,11 +582,8 @@ def test_init_command_templates_embed_principles(tmp_path, monkeypatch):
         assert "principles.md" in skill_file.read_text(), f"{cmd} missing principles preamble"
 
 
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-
-
-def test_init_installs_dk_blk_png_to_dk_dir(tmp_path, monkeypatch):
-    """Dkify brand asset lands at .dk/dk-blk.png (agent-agnostic) for every agent."""
+def test_init_omits_dk_blk_png_from_dk_dir(tmp_path, monkeypatch):
+    """The redundant brand asset is no longer installed for any agent."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
@@ -597,20 +595,18 @@ def test_init_installs_dk_blk_png_to_dk_dir(tmp_path, monkeypatch):
         runner.invoke(app, ["init", "test-project", "--ai", agent, "--profile", "full", "--no-git", "--force"])
 
         asset = dk_dir / "dk-blk.png"
-        assert asset.is_file(), f"Missing .dk/dk-blk.png for agent {agent}"
-        assert asset.read_bytes()[:8] == PNG_MAGIC, f"Not a PNG for agent {agent}"
+        assert not asset.exists(), agent
 
 
-def test_init_claude_installs_dk_blk_png(tmp_path, monkeypatch):
-    """Claude integration also drops the brand asset at .claude/dk-blk.png."""
+def test_init_claude_omits_dk_blk_png(tmp_path, monkeypatch):
+    """Claude no longer receives a duplicate brand asset."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     asset = tmp_path / ".claude" / "dk-blk.png"
-    assert asset.is_file()
-    assert asset.read_bytes()[:8] == PNG_MAGIC
+    assert not asset.exists()
 
 
 def test_init_non_claude_skips_claude_avatar(tmp_path, monkeypatch):
@@ -677,7 +673,7 @@ def test_init_installs_mesh_memory_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--mesh-mode", "on-local"])
 
     mesh_md = tmp_path / ".dk" / "memory" / "mesh.md"
     assert mesh_md.is_file()
@@ -691,7 +687,7 @@ def test_init_installs_mesh_scripts(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--mesh-mode", "on-local"])
 
     scripts_dir = tmp_path / ".dk" / "scripts" / "bash"
     brief = scripts_dir / "mesh-status-brief.sh"

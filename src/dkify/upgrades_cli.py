@@ -76,7 +76,11 @@ def _scan_one(repo: Path, *, packs: bool = True) -> dict:
         templates = _find_templates_dir()
         distributor = config.get("distributor") or {}
         enabled = distributor.get("mode") in ("on", True) if isinstance(distributor, dict) else False
-        plan = build_core_plan(repo, config, templates, agents=ai, install_distributor=enabled)
+        plan = build_core_plan(
+            repo, config, templates, agents=ai, install_distributor=enabled,
+            install_mesh=(config.get("mesh") or {}).get("mode", "off") != "off",
+            install_plane=bool((config.get("plane") or {}).get("enabled")),
+        )
         blocked = []
         if packs:
             registry = available_packs(templates)

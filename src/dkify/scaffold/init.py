@@ -289,6 +289,8 @@ def _record_initial_manifest(
     templates_dir: Path,
     agents: list[str],
     install_distributor: bool,
+    install_mesh: bool = False,
+    install_plane: bool = False,
     extras: dict[str, list[str]] | None = None,
 ) -> None:
     """Hash everything the core plan owns and write `.dk/manifest.json`. Best-effort.
@@ -313,6 +315,8 @@ def _record_initial_manifest(
             templates_dir,
             agents=agents,
             install_distributor=install_distributor,
+            install_mesh=install_mesh,
+            install_plane=install_plane,
         )
         # LOAD, don't create. `scaffold_pack` runs earlier in init and records the pack's own
         # rows; starting from a fresh Manifest here silently dropped every one of them, so
@@ -536,6 +540,7 @@ def _force_overwrite_surface(
     profile: str,
     distributor_on: bool,
     plane_on: bool,
+    mesh_on: bool = False,
 ) -> tuple[set[str], tuple[str, ...]]:
     """Paths under `.dk/` that `init --force` replaces or deletes unconditionally.
 
@@ -556,6 +561,10 @@ def _force_overwrite_surface(
     from dkify.scaffold.artifacts import script_files
 
     for _src, rel, _executable in script_files(templates_dir):
+        if not mesh_on and rel in {".dk/scripts/bash/mesh-git-sync.sh", ".dk/scripts/bash/mesh-status-brief.sh"}:
+            continue
+        if not plane_on and rel == ".dk/scripts/bash/plane-bootstrap.sh":
+            continue
         dests.add(rel)
 
     scaffold_src = templates_dir / "scaffold"
@@ -568,6 +577,12 @@ def _force_overwrite_surface(
             if sf.name in SCAFFOLD_TO_DK_ROOT and not distributor_on:
                 continue
             if sf.name == DISTRIBUTOR_MEMORY_FILE and not distributor_on:
+                continue
+            if sf.name == "github-ci.yml":
+                continue
+            if sf.name == "mesh.md" and not mesh_on:
+                continue
+            if sf.name == "plane.md" and not plane_on:
                 continue
             if sf.name in PLANE_SCAFFOLD_ASSETS:
                 if not plane_on:
@@ -590,12 +605,6 @@ def _force_overwrite_surface(
                 dests.add(f".dk/{subdir}/{destname}")
             else:
                 dests.add(f".dk/{sf.name}")
-
-    # Brand asset + the debug config templates. The LIVING debug-sweep-config.json is a
-    # bootstrap: written once when missing, never overwritten — its users edit it.
-    dests.add(".dk/dk-blk.png")
-    dests.add(".dk/debug-e2e-config.template.json")
-    dests.add(".dk/debug-sweep-config.template.json")
 
     # The canonical command bodies + their reference bundle — init rewrites these every run.
     specs = commands.resolve(commands.load_catalog(templates_dir), profile, {})
@@ -639,6 +648,7 @@ def _backup_foreign_dk(
     profile: str,
     distributor_on: bool,
     plane_on: bool,
+    mesh_on: bool = False,
 ) -> tuple[Path | None, list[str], list[str]]:
     """Snapshot every non-scaffold file under an existing `.dk/` before `init --force` writes.
 
@@ -681,6 +691,7 @@ def _backup_foreign_dk(
         profile=profile,
         distributor_on=distributor_on,
         plane_on=plane_on,
+        mesh_on=mesh_on,
     )
 
     # A vendored tree that is byte-identical to the shipped template is dkify's own output

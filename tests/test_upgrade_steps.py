@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,22 @@ from dkify.scaffold import manifest as mf
 
 runner = CliRunner()
 GOLDEN = Path(__file__).parent / "golden" / "upgrade"
+
+
+@pytest.mark.parametrize("fixture,version", [
+    ("scaffold_251", "2.5.1"), ("scaffold_260", "2.6.0"),
+])
+def test_released_goose_nonvolatile_files_match_archive(fixture, version, request):
+    root = request.getfixturevalue(fixture)
+    archive = Path(__file__).parent / f"fixtures/scaffold-{version}.tar.gz"
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar.getmembers():
+            rel = Path(member.name)
+            if not member.isfile() or ".goose" not in rel.parts:
+                continue
+            if rel.name == "slash-commands.yaml":
+                continue
+            assert (root / rel).read_bytes() == tar.extractfile(member).read(), rel
 
 
 def _tree_hash(root: Path) -> str:

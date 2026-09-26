@@ -463,12 +463,12 @@ def test_it_names_the_agents_that_never_receive_the_session_brief(tmp_path, monk
     a line of it. Report the agents, never the flag.
     """
     proj = tmp_path / "proj"
-    _init(proj, monkeypatch, ai="claude,codex,gemini")
+    _init(proj, monkeypatch, ai="claude,codex,goose")
 
     finding = _finding(proj, "DK023")
     assert finding.level == "info"
-    assert "1 of 3" in finding.title, finding.title
-    assert "codex" in finding.detail and "gemini" in finding.detail
+    assert "2 of 3" in finding.title, finding.title
+    assert "codex" in finding.detail
     # claude has a surface and is not named as unreached.
     assert "claude" not in finding.detail.split(" have no session-hook")[0]
 

@@ -109,6 +109,7 @@ def test_upgrade_adds_session_start_hook_when_mesh_enabled(tmp_path, monkeypatch
     config_path = tmp_path / ".dk" / "config.yaml"
     cfg = yaml.safe_load(config_path.read_text())
     cfg["mesh"]["session_start_hook"] = True
+    cfg["mesh"]["mode"] = "on-local"
     cfg.setdefault("distributor", {})["session_start_hook"] = False
     config_path.write_text(yaml.dump(cfg, default_flow_style=False, sort_keys=False))
 

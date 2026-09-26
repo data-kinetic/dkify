@@ -40,6 +40,47 @@ SEEDED_MEMORY = ("lessons.md", "decisions.md", "stack.md", "tags.md")
 #: judgement call: it ships as a constitution the project is invited to edit, so it is seeded.
 GENERATED_MEMORY = ("attribution.md", "mesh.md", "plane.md", "issue-label-system.md")
 
+RETIRED_GENERATED: tuple[str, ...] = (
+    ".dk/debug-e2e-config.template.json",
+    ".dk/debug-sweep-config.template.json",
+    ".dk/dk-blk.png",
+    ".dk/scripts/typesafe/README.md",
+    ".dk/scripts/typesafe/test_dk_jev.py",
+    ".dk/scripts/typesafe/test_dk_jev_plan.py",
+    ".dk/scripts/typesafe/test_dk_jev_live.py",
+    ".dk/scripts/typesafe/test_jev_gate.py",
+    ".dk/scripts/typesafe/cases/01-good-counter.json",
+    ".dk/scripts/typesafe/cases/02-wrong-file.json",
+    ".dk/scripts/typesafe/cases/03-stub-todo.json",
+    ".dk/scripts/typesafe/cases/04-hardcoded.json",
+    ".dk/scripts/typesafe/cases/05-partial-no-topn.json",
+    ".dk/scripts/typesafe/cases/06-scope-creep.json",
+    ".dk/scripts/typesafe/cases/07-tests-good.json",
+    ".dk/scripts/typesafe/cases/08-tests-hollow.json",
+    ".dk/scripts/typesafe/cases/09-docs-readme.json",
+    ".dk/scripts/typesafe/cases/10-review-checklist.json",
+    ".dk/scripts/typesafe/cases/11-scaffold-stub-requested.json",
+    ".dk/memory/mesh.md",
+    ".dk/memory/plane.md",
+    ".dk/scripts/bash/mesh-git-sync.sh",
+    ".dk/scripts/bash/mesh-status-brief.sh",
+    ".dk/scripts/bash/plane-bootstrap.sh",
+    ".dk/templates/plane-lifecycle-template.yaml",
+    ".dk/integrations/plane/example-populate.yaml",
+)
+
+# Exact unmanifested files from the three pinned release fixtures. Unknown bytes are
+# project-owned and must survive even when --force is used.
+RETIRED_UNTRACKED: dict[str, frozenset[str]] = {
+    ".dk/github-ci.yml": frozenset({
+        "371d12077f334ea965c27a5fda873c21ec83225743feb11247d4f3a15da46572",
+        "b2153a65e9b2ea184d50b8a6bf4eb31f0573eb932a3b3d9dc4a141181baafc49",
+    }),
+    ".claude/dk-blk.png": frozenset({
+        "4729fd1fc7bce675fd170f59a06e30f8f38940633d32ea39b28dfe28ff40a7bf",
+    }),
+}
+
 #: Memory files whose bytes depend on the project's `attribution:` setting (#434), and the
 #: function that renders each from its template. Init writes them through the same functions.
 #: `principles.md` is not here: its §6 points at `attribution.md` in every mode.
@@ -258,10 +299,9 @@ def _file_artifact(
 def script_files(templates_dir: Path) -> list[tuple[Path, str, bool]]:
     """Every helper-script file dkify ships: `(source, .dk/ destination, executable)`.
 
-    `templates/scripts/*.sh` land in `.dk/scripts/bash/`; each subdirectory is a bundle
-    mirrored whole into `.dk/scripts/<sub>/` — every file in it, nested ones included,
-    so a bundle can carry more than shell (`typesafe/`: the PEP 723 `dk_jev.py`, its
-    tests, its calibration `cases/*.json`). Only `.sh` files are made executable.
+    `templates/scripts/*.sh` land in `.dk/scripts/bash/`; subdirectories are
+    mirrored into `.dk/scripts/<sub>/`, except TypeSafe ships only the three
+    runtime modules. Only `.sh` files are made executable.
 
     The one listing `init`'s copy loop, `init --force`'s overwrite announcement and the
     upgrade plan all read, so the three cannot disagree about which files exist.
@@ -275,6 +315,10 @@ def script_files(templates_dir: Path) -> list[tuple[Path, str, bool]]:
     for sub in sorted(p for p in scripts_src.iterdir() if p.is_dir()):
         for path in sorted(sub.rglob("*")):
             rel_in_sub = path.relative_to(sub)
+            if sub.name == "typesafe" and rel_in_sub.as_posix() not in {
+                "jev_gate.py", "jev_run.py", "dk_jev.py",
+            }:
+                continue
             if (not path.is_file() or "__pycache__" in rel_in_sub.parts
                     or path.suffix == ".pyc" or path.name == ".DS_Store"):
                 continue
@@ -290,6 +334,8 @@ def build_core_plan(
     *,
     agents: Iterable[str],
     install_distributor: bool = False,
+    install_mesh: bool = False,
+    install_plane: bool = False,
 ) -> list[Artifact]:
     """Every managed core (non-pack) file, in write order."""
     from dkify import commands as _cmds
@@ -315,6 +361,13 @@ def build_core_plan(
     # 1. Helper scripts — generated. They are dkify's code; a project that edits one has
     #    forked the tool, and should hear about it when the tool moves on.
     for script, rel, executable in script_files(templates_dir):
+        if not install_mesh and rel in {
+            ".dk/scripts/bash/mesh-git-sync.sh",
+            ".dk/scripts/bash/mesh-status-brief.sh",
+        }:
+            continue
+        if not install_plane and rel == ".dk/scripts/bash/plane-bootstrap.sh":
+            continue
         plan.append(
             _file_artifact(rel, script, "generated", templates_dir=templates_dir,
                            executable=executable)
@@ -325,6 +378,8 @@ def build_core_plan(
     rule_mode = config.get("attribution")
     rule_mode = rule_mode if rule_mode in attribution.MODES else attribution.DEFAULT_MODE
     for fname in SCAFFOLD_TO_MEMORY:
+        if (fname == "mesh.md" and not install_mesh) or (fname == "plane.md" and not install_plane):
+            continue
         src = scaffold / fname
         if not src.exists():
             continue
@@ -353,17 +408,6 @@ def build_core_plan(
             if art.rel in REFRESH_UNTOUCHED_SEEDS:
                 art = replace(art, refresh_untouched=True)
             plan.append(art)
-
-    # 5. Debug config templates (the `.template.json` pair, not the live `.json`).
-    for fname in ("debug-e2e-config.template.json", "debug-sweep-config.template.json"):
-        src = templates_dir / fname
-        if src.exists():
-            plan.append(_file_artifact(f".dk/{fname}", src, "generated", templates_dir=templates_dir))
-
-    # 6. Brand asset.
-    asset = templates_dir / "assets" / "dk-blk.png"
-    if asset.exists():
-        plan.append(_file_artifact(".dk/dk-blk.png", asset, "generated", templates_dir=templates_dir))
 
     # 6b. The build system. `common.mk` and `suites.mk` are dkify's — the registry macro and the
     #     two guards are exactly the kind of thing that should improve for every project at
@@ -690,6 +734,27 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
             existing = json.loads(current.decode())
         except (json.JSONDecodeError, UnicodeDecodeError):
             existing = {}
+        from dkify.agents.claude import MESH_SESSION_START_HOOK
+        mesh_hook = MESH_SESSION_START_HOOK["hooks"][0]
+        if not any(
+            hook == mesh_hook
+            for group in target.get("hooks", {}).get("SessionStart", [])
+            for hook in group.get("hooks", [])
+        ):
+            existing_hooks = existing.get("hooks")
+            groups = existing_hooks.get("SessionStart", []) if isinstance(existing_hooks, dict) else []
+            if isinstance(groups, list):
+                for group in groups:
+                    if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                        group["hooks"] = [
+                            hook for hook in group["hooks"]
+                            if hook != mesh_hook
+                        ]
+                if isinstance(existing_hooks, dict) and "SessionStart" in existing_hooks:
+                    existing_hooks["SessionStart"] = [
+                        group for group in groups
+                        if not (isinstance(group, dict) and group.get("hooks") == [])
+                    ]
         merged, _ = _merge_settings_json(existing, target)
         return (json.dumps(merged, indent=2) + "\n").encode()
 

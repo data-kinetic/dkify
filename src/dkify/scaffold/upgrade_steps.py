@@ -950,6 +950,7 @@ def core_plan(ctx: UpgradeCtx) -> None:
     agents = ctx.agents
     templates_dir = ctx.templates_dir
     install_distributor = ctx.install_distributor
+    install_plane = ctx.install_plane
     refresh_packs = ctx.refresh_packs
     force = ctx.force
     dry = ctx.dry
@@ -971,6 +972,8 @@ def core_plan(ctx: UpgradeCtx) -> None:
         templates_dir,
         agents=agents,
         install_distributor=install_distributor,
+        install_mesh=(config.get("mesh") or {}).get("mode", "off") != "off",
+        install_plane=install_plane,
     )
 
     pack_plan = []
@@ -1149,7 +1152,7 @@ def reconcile_dropped(ctx: UpgradeCtx) -> None:
     pack_plan = ctx.pack_plan
     manifest_obj = ctx.manifest
     dry = ctx.dry
-    from dkify.scaffold.artifacts import RETIRED_SEEDED
+    from dkify.scaffold.artifacts import RETIRED_SEEDED, RETIRED_GENERATED
     from dkify.scaffold.refresh import reconcile_dropped, Mode
     # Commands that dropped out of the plan because the profile changed. Same rule as every
     # other write here: removed only if the file still is what dkify wrote, reported and left
@@ -1167,12 +1170,20 @@ def reconcile_dropped(ctx: UpgradeCtx) -> None:
             }
         )
     )
+    plane_assets = {
+        ".dk/templates/plane-lifecycle-template.yaml",
+        ".dk/integrations/plane/example-populate.yaml",
+    }
+    retired = RETIRED_SEEDED + tuple(
+        rel for rel in RETIRED_GENERATED
+        if not (ctx.install_plane and rel in plane_assets)
+    )
     dropped = reconcile_dropped(
         [*core_plan, *pack_plan],
         manifest_obj,
         project_root,
         prefixes=command_prefixes,
-        retired=RETIRED_SEEDED,
+        retired=retired,
         mode=Mode.CHECK if dry else Mode.UPGRADE,
     )
     ctx.dropped = dropped
@@ -1279,7 +1290,6 @@ def agent_extras(ctx: UpgradeCtx) -> None:
     # hook/skill/settings) now come from `build_core_plan` above — see the plan-driven block.
     # What remains here is per-agent extras that are not single files, and the brand asset's
     # second home under .claude/.
-    asset_src = templates_dir / "assets" / "dk-blk.png"
     for agent_name in agents:
         if agent_name not in INTEGRATIONS:
             console.print(f"[yellow]Unknown agent '{agent_name}' in config; skipping.[/yellow]")
@@ -1324,8 +1334,6 @@ def agent_extras(ctx: UpgradeCtx) -> None:
 
         added.extend(register_core_mcp(project_root, agents))
 
-    if "claude" in agents and asset_src.exists():
-        ctx.install_if_missing(project_root / ".claude" / "dk-blk.png", asset_src)
 
 
 def packs(ctx: UpgradeCtx) -> None:
@@ -1674,6 +1682,8 @@ def summary(ctx: UpgradeCtx) -> None:
     kept = [o for o in dropped if o.action == "kept"]
     if removed:
         console.print(f"  [yellow]removed[/yellow]:   {len(removed)}  [dim](left this profile)[/dim]")
+        for o in removed:
+            console.print(f"      [dim]{o.rel}[/dim]", highlight=False)
     if kept:
         console.print(f"  [yellow]orphans[/yellow]:   {len(kept)}  [dim](left this profile but edited — kept)[/dim]")
         for o in kept:
@@ -1851,7 +1861,7 @@ def summary(ctx: UpgradeCtx) -> None:
         # `added` is the summary list: vendored-tree refreshes and `_install_if_missing`
         # land here without going through `report.has_drift` (#285). `extras_updated`
         # is the same for scaffold_extras whose recorded hash moved.
-        if (report.has_drift or blocked or config_changed or stale_paths or added
+        if (report.has_drift or blocked or config_changed or stale_paths or added or removed
                 or extras_updated):
             console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)

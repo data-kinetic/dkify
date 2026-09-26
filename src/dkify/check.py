@@ -82,6 +82,9 @@ def _print_updates_report(project_root: Path) -> None:
 
     plan = build_core_plan(
         project_root, config, templates_dir, agents=ai,
+        install_distributor=(config.get("distributor") or {}).get("mode") == "on",
+        install_mesh=(config.get("mesh") or {}).get("mode", "off") != "off",
+        install_plane=bool((config.get("plane") or {}).get("enabled")),
     )
     report = apply(plan, m, project_root, mode=Mode.CHECK, dkify_version=__version__)
 
@@ -110,6 +113,7 @@ def _print_updates_report(project_root: Path) -> None:
 def check_command(
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show detailed check results"),
     updates: bool = typer.Option(False, "--updates", help="Report files behind the current dkify templates (offline; no network)."),
+    debug_config: bool = typer.Option(False, "--debug-config", help="Seed missing end-to-end and sweep debug configs from packaged templates."),
 ):
     """Validate the DK project setup and agent command files."""
     project_root = Path.cwd()
@@ -123,6 +127,17 @@ def check_command(
     if not config_path.exists():
         console.print("[red].dk/config.yaml not found.[/red]")
         raise typer.Exit(1)
+
+    if debug_config:
+        for name in ("debug-e2e-config", "debug-sweep-config"):
+            destination = dk_dir / f"{name}.json"
+            source = _find_templates_dir() / f"{name}.template.json"
+            if destination.is_symlink():
+                console.print(f"[red].dk/{name}.json is a symlink; leaving it unchanged.[/red]")
+                raise typer.Exit(1)
+            if not destination.exists():
+                destination.write_bytes(source.read_bytes())
+                console.print(f"[green]Seeded .dk/{name}.json[/green]")
 
     with open(config_path) as f:
         config = yaml.safe_load(f)
@@ -202,7 +217,6 @@ def check_command(
         # Whether the file is implemented or deleted is D111/FR-009, decided in
         # Phase 4 (T040). This removes the false assurance now rather than
         # carrying it until then.
-        "debug-e2e-config.template.json",
     ]:
         checks_total += 1
         path = dk_dir / scaffold_file

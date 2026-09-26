@@ -2,7 +2,6 @@
 
 import copy
 import json
-import shutil
 import stat
 from pathlib import Path
 
@@ -45,7 +44,7 @@ def _build_claude_settings(project_root: Path) -> dict:
         # is `{}`, because a broken config must not stop a session hook.
         cfg = read_config(project_root)
         mesh_cfg = cfg.get("mesh") or {}
-        if mesh_cfg.get("session_start_hook"):
+        if mesh_cfg.get("session_start_hook") and mesh_cfg.get("mode", "off") != "off":
             settings.setdefault("hooks", {}).setdefault("SessionStart", []).append(
                 copy.deepcopy(MESH_SESSION_START_HOOK)
             )
@@ -600,15 +599,6 @@ description: {json.dumps(description)}
         # `.claude/skills/lessons-learned/SKILL.md` used to be written here. It is now rendered
         # for EVERY agent from `base.SHARED_SKILLS` through the ordinary command path — it was
         # never a Claude capability, it was a dk capability that only Claude could see.
-
-        # .claude/dk-blk.png — Dkify brand asset (also installed agent-agnostic at .dk/dk-blk.png)
-        from dkify.scaffold.init import _find_templates_dir
-        asset_src = _find_templates_dir() / "assets" / "dk-blk.png"
-        if asset_src.exists():
-            asset_dest = project_root / ".claude" / "dk-blk.png"
-            asset_dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(asset_src, asset_dest)
-            created.append(str(asset_dest.relative_to(project_root)))
 
         return created
 

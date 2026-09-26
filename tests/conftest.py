@@ -138,7 +138,22 @@ def _released_project(tmp_path, monkeypatch, version):
         tar.extractall(tmp_path, members=(m for m in tar.getmembers()
                        if not Path(m.name).name.startswith("._")), filter="data")
     if (tmp_path / ".goose").exists():
+        # Only slash-commands.yaml is volatile. Current scaffold_extras also
+        # rewrites the stable status recipe and env.sh; restore the archived
+        # bytes so a released fixture remains a faithful historical input.
+        stable = {
+            path.relative_to(tmp_path): path.read_bytes()
+            for path in (tmp_path / ".goose").rglob("*")
+            if path.is_file() and path.relative_to(tmp_path).as_posix()
+            != ".goose/slash-commands.yaml"
+        }
         GooseIntegration().scaffold_extras(tmp_path)
+        for path in (tmp_path / ".goose").rglob("*"):
+            rel = path.relative_to(tmp_path)
+            if path.is_file() and rel not in stable and rel.as_posix() != ".goose/slash-commands.yaml":
+                path.unlink()
+        for rel, content in stable.items():
+            (tmp_path / rel).write_bytes(content)
         manifest = mf.load(tmp_path)
         if ".goose/slash-commands.yaml" in manifest.entries:
             manifest.entries[".goose/slash-commands.yaml"].sha256 = mf.sha256_file(
