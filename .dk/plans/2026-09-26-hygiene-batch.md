@@ -389,7 +389,9 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
 
 Implementation is split into three sequential reviewed parts within PR 2: **5A** contracts supported project targets and safely retires old agent surfaces; **5B** prunes redundant and disabled-feature scaffold files; **5C** completes manifest ownership and consolidates merge writers. Task 5 completes only after all three.
 
-**Task 5A verified:** the active catalog and adapters now support Claude, Codex and Goose. Historical target migration, explicit repair paths and guarded retirement are implemented in `bb201a4`/`f1003f3`. The broad scoped suite passed 527 tests; the reviewed context-preservation fix passed 26 focused tests. Independent review and scoped re-review passed. Historical archives and frozen schemas are unchanged. General pruning and manifest completion remain in 5B/5C.
+**Task 5A verified:** the active catalog and adapters now support Claude, Codex and Goose. Historical target migration, explicit repair paths and guarded retirement are implemented in `bb201a4`/`f1003f3`/`00ceea6`. The broad scoped suite passed 527 tests; the reviewed context-preservation fix passed 26 focused tests, and the follow-up legacy shared-settings fix passed 13 preservation tests. Independent review and scoped re-review passed. Historical archives and frozen schemas are unchanged. Manifest completion remains in 5C.
+
+**Task 5B verified:** redundant and disabled-feature scaffold files are pruned in `a23f7a6`, with reviewed hook-preservation and status-mode fixes in `be678d8`. The scoped implementation run passed 328 tests; corrected historical-fixture regressions passed 46. The fix passed 78 tests (two skips) and 11 golden checks. Independent review and scoped re-review passed. One minor debug-template instruction issue remains recorded for final review. Task 5C manifest ownership is in progress; PR 2 acceptance follows Task 6.
 
 **Files:**
 - Modify `src/dkify/scaffold/artifacts.py`:

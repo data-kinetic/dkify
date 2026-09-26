@@ -406,7 +406,16 @@ Tags: CLI, contracts, output, testing, NOLOG
 ## 2026-09-26 — Generated markers do not authorize deleting local edits
 
 **Context**: Retiring unsupported agent context files during scaffold upgrade.
-**What happened**: Review caught marker-based removal that would erase user edits inside a generated block, despite preserving prose outside it.
-**Root cause**: Marker syntax was treated as content provenance; flat-file retirement had hash guards but context-block retirement did not.
-**Lesson**: Generated markers identify the editable region; they do not prove its contents are pristine. Require path-specific trusted block hashes before retirement, preserve and report unknown or edited blocks, and test CHECK/apply with in-marker edits plus missing/corrupt manifests.
+**What happened**: Review caught deletion of edits inside generated markers; a later ownership preflight found legacy whole-file hashes could also authorize deletion of user keys in shared MCP settings.
+**Root cause**: Marker syntax and historical full-file hashes were mistaken for complete ownership. Legacy extras even classified shared settings as generated.
+**Lesson**: Generated markers identify a region, not pristine content. Require path-specific trusted hashes for whole-file/block retirement; shared paths must remove only recognized contributions even if a legacy manifest class says generated. Hook contribution matching must include enclosing matcher/metadata and preserve unrelated empty groups. Test in-marker edits, preexisting user keys with matching legacy hashes, missing/corrupt manifests, and CHECK/apply preservation.
 **Tags**: scaffold, upgrade, retirement, provenance, preservation, testing, NOLOG
+
+
+## 2026-09-26 — Execute installed optional-feature commands
+
+**Context**: Pruning disabled mesh files while preserving Claude hooks and Goose status recipes.
+**What happened**: String assertions passed, but executing the installed recipe revealed that quoted `off` values triggered a brief; an inline YAML comment exposed the same error.
+**Root cause**: Shell mode parsing treated every value other than literal `off` as enabled and the mesh reader could select another feature's mode.
+**Lesson**: Execute installed command text in isolated enabled/disabled/transition fixtures. Read the intended stanza, handle serialized quotes and comments, and run only recognized enabled modes. Assert output, exit status, and stderr without calling live providers.
+**Tags**: scaffold, hooks, goose, shell, yaml, testing, NOLOG
