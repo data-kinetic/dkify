@@ -167,7 +167,7 @@ def cmd_conformance(
 
         if caps.headless:
             try:
-                _spec, argv, _run = build(key, "dk-plan", project_root=project_root, model="impl-mid")
+                _spec, argv, _run = build(key, "dk-plan", project_root=project_root, model="mid")
                 if not argv.argv:
                     problems.append("headless_invoke produced an empty argv")
                 elif argv.argv[0] != it.cli_binary:

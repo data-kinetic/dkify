@@ -148,7 +148,22 @@ def test_a_seed_whose_bytes_moved_is_left_alone(old_project):
 
     runner.invoke(app, ["upgrade"])
 
-    assert models.read_text() == moved
+    # Kept, not replaced: the project's own line survives. #414's migration still renames
+    # its pre-3.0 rows to lanes, in place.
+    _assert_kept_with_lane_renames(models.read_text(), moved)
+
+
+def _assert_kept_with_lane_renames(text: str, mine: str) -> None:
+    """`text` is `mine`, edited only by #414's lane migration: every line of `mine` is
+    still there with its pre-3.0 row key renamed to its lane (`impl-mid:` -> `mid:`)."""
+    renames = {"impl-premium": "premium", "impl-mid": "mid", "docs-cheap": "docs",
+               "bulk-mechanical": "fast"}
+    for line in mine.splitlines():
+        key = line.strip().rstrip(":")
+        if line.startswith("  ") and not line.startswith("   ") and key in renames:
+            line = line.replace(key, renames[key])
+        assert line in text.splitlines(), line
+    assert not any(line.strip().rstrip(":") in renames for line in text.splitlines())
 
 
 # ---- Regressions: "recorded == on-disk" alone is not proof dkify wrote the bytes --------
@@ -199,7 +214,7 @@ def test_init_force_keeping_an_edited_models_yaml_never_authorizes_a_later_upgra
     result = runner.invoke(app, ["upgrade"])
 
     assert result.exit_code == 0, result.output
-    assert models.read_text() == mine
+    _assert_kept_with_lane_renames(models.read_text(), mine)
 
 
 # ---- Regressions: an edited-and-skipped seed is reported, never suggested for deletion --
@@ -290,7 +305,8 @@ def test_upgrade_names_a_pristine_seed_without_calling_it_edited(old_project):
     result = runner.invoke(app, ["upgrade"])
 
     assert result.exit_code == 0, result.output
-    assert prices.read_text() == pristine_old  # left alone — not authorized, correctly
+    # Left alone — not authorized, correctly — but for #414's rename of the row to its lane.
+    assert prices.read_text() == pristine_old.replace("flash:", "fast:")
     assert "kept your .dk/prices.yaml; dkify ships an updated one" in result.output
     assert "kept your edited" not in result.output
 

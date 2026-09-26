@@ -1,4 +1,5 @@
-"""`dkd run --model` is validated BEFORE `--plan-first` spends a planner call.
+"""`dkd run --force-model` (formerly `--model`, #414) is validated BEFORE `--plan-first`
+spends a planner call.
 
 Final review M1: an unknown `--model` alias with `--plan-first` used to run the premium
 planner first and only then exit 2 on the alias — money spent on a run that was never going
@@ -61,11 +62,11 @@ def test_an_unknown_model_alias_exits_before_the_planner_runs(
         monkeypatch.setattr("dkify.pipeline.refinement.require_refinement", lambda *a, **k: {})
 
     with pytest.raises(typer.Exit) as exc_info:
-        _run(model_override="no-such-alias")
+        _run(force_model="no-such-alias")
 
     assert exc_info.value.exit_code == 2
-    assert planned == [], "the planner ran before --model was validated"
-    assert "--model" in capsys.readouterr().out
+    assert planned == [], "the planner ran before --force-model was validated"
+    assert "--force-model" in capsys.readouterr().out
 
 
 def test_plan_first_with_a_valid_model_warns_that_model_overrides_the_planner(
@@ -81,7 +82,26 @@ def test_plan_first_with_a_valid_model_warns_that_model_overrides_the_planner(
     # Stop just past the flag handling: the warning must already have been printed.
     monkeypatch.setattr(cli, "_find_tasks_file", stop)
     with pytest.raises(_Stop):
-        _run(model_override=alias)
+        _run(force_model=alias)
 
     out = " ".join(capsys.readouterr().out.split())
-    assert "--model" in out and "overrid" in out and "planner" in out
+    assert "--force-model" in out and "overrid" in out and "planner" in out
+
+
+def test_the_deprecated_model_flag_still_forces_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: DistributorConfig,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """#414: `--model` is kept as a deprecated alias of `--force-model`."""
+    _wire(monkeypatch, tmp_path, config)
+    alias = config.registry.aliases()[0]
+
+    def stop(*a: object, **k: object) -> None:
+        raise _Stop
+
+    monkeypatch.setattr(cli, "_find_tasks_file", stop)
+    with pytest.raises(_Stop):
+        _run(model_override=alias)
+    captured = capsys.readouterr()
+    text = " ".join((captured.out + captured.err).split())
+    assert "--model is deprecated" in text and "--force-model" in text

@@ -50,6 +50,16 @@
         }
       ]
     },
+    "model_source": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "model_id": {
       "anyOf": [
         {

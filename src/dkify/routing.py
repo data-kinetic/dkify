@@ -167,6 +167,9 @@ def evaluate(root: Path, command: str, body: str, arguments: str, *, output_toke
         if p.is_file() and p.resolve().is_relative_to(root):
             text += "\n" + p.read_text()
     pin = re.search(r"\[model:([^\]]+)\]", arguments)
+    if pin:
+        from dkify.agents.models import canonical as _lane
+    explicit = _lane(pin.group(1)) if pin else None
     signal = (arguments + " " + " ".join(paths)).lower()
     high_risk = bool(re.search(r"auth|credential|migration|rollback|payment|tenant|security|encrypt", signal))
     # `command` arrives in either spelling. Catalog commands are dashed (`dk-plan`); the
@@ -194,7 +197,7 @@ def evaluate(root: Path, command: str, body: str, arguments: str, *, output_toke
     # UTF-8 bytes is a deliberately conservative upper estimate for input tokenizers.
     result = Evidence(command, kind, "high" if complex_work else "low" if kind == "docs" else "medium",
                     "high" if high_risk else "normal", len(text.encode()) + 1024, output_tokens,
-                    ("shell", "files"), digest, pin.group(1) if pin else None, tuple(sorted(paths)))
+                    ("shell", "files"), digest, explicit, tuple(sorted(paths)))
     _EVIDENCE_CACHE[digest] = result
     if len(_EVIDENCE_CACHE) > 256:
         _EVIDENCE_CACHE.popitem(last=False)
@@ -346,6 +349,7 @@ def _mapping(path: Path, *, optional=False) -> dict:
 def _history(root: Path, evidence: Evidence, candidates: list[Candidate], days: int) -> list[Candidate]:
     """Use only actual, dimension-matched finalized ledger observations; never migrate."""
     import sqlite3
+    from dkify.agents.models import canonical as _lane
     from datetime import datetime, timedelta, timezone
     from dkify.store.db import db_path
     from dkify.config import read_config
@@ -393,7 +397,8 @@ def _history(root: Path, evidence: Evidence, candidates: list[Candidate], days: 
         relevant.append(row)
     result = []
     for c in candidates:
-        rows = [r for r in relevant if r.get("agent") == c.agent and r.get("model_alias") == c.alias and r.get("model_id") == c.model]
+        # A run recorded under a pre-3.0 alias is evidence for its lane (#414).
+        rows = [r for r in relevant if r.get("agent") == c.agent and _lane(r.get("model_alias")) == c.alias and r.get("model_id") == c.model]
         passed = [r for r in rows if r.get("outcome") == "done" and r.get("gates") and all(type(g.get("exit_code")) is int and g["exit_code"] == 0 for g in r["gates"]) and (evidence.kind != "code" or r.get("commit_sha"))]
         costs = [_number(r.get("cost_actual_usd"), "history.cost_actual_usd") for r in rows]
         result.append(replace(c, samples=len(rows), pass_rate=len(passed) / len(rows) if rows else None,
@@ -424,6 +429,8 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
     evidence = evaluate(root, command, body, arguments, output_tokens=output_tokens, policy_fingerprint=policy_fingerprint,
                         row_marker=row_marker)
     if model:
+        from dkify.agents.models import canonical as _lane
+        model = _lane(model)
         if evidence.explicit_alias and evidence.explicit_alias != model:
             raise RoutingError("CLI model and task model pin disagree")
         evidence = replace(evidence, explicit_alias=model)
@@ -435,12 +442,16 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
                if (root / MODELS_REL).exists() else load_models(root))
     if not isinstance(aliases, dict):
         raise RoutingError("models.yaml requires a models mapping")
+    from dkify.agents.models import canonical as _lane, dkd_roster, lane_key
     direct = {}
     direct_path = root / ".dk/distributor.yaml"
     if direct_path.exists():
         direct = _registered(DISTRIBUTOR_REL, root)
         if not isinstance(direct.get("models", {}), dict) or not isinstance(direct.get("providers", {}), dict):
             raise RoutingError("distributor models/providers must be mappings")
+    # dkd's registry: the `dkd` column of every models.yaml lane, then distributor.yaml's
+    # own extras (#414) — the roster dkd itself builds.
+    roster = dkd_roster(root)[0]
     keys = set()
     for row in entries:
         if not isinstance(row, dict) or not isinstance(row.get("agent"), str) or row["agent"] not in {*INTEGRATIONS, "dkd"}:
@@ -448,12 +459,14 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
         name, alias = row["agent"], row.get("alias")
         if not isinstance(alias, str) or not alias:
             raise RoutingError("candidate alias is required")
+        alias = _lane(alias)  # a pre-3.0 alias is its lane (#414)
         if row.get("reasoning") is not None:
             raise RoutingError("model-specific reasoning is not supported by routing execution")
         if (name, alias) in keys:
             raise RoutingError("duplicate routing candidate")
         keys.add((name, alias))
-        source = (direct.get("models", {}).get(alias) if name == "dkd" else aliases.get(alias)) or {}
+        source = (roster.get(lane_key(roster, alias) or "") if name == "dkd"
+                  else aliases.get(lane_key(aliases, alias) or "")) or {}
         if not isinstance(source, dict):
             raise RoutingError("model alias definition must be a mapping")
         mapping = source if name == "dkd" else source.get(name)
@@ -506,7 +519,7 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
     defaults = config.get("defaults", {})
     if not isinstance(defaults, dict):
         raise RoutingError("defaults must be an agent-to-alias mapping")
-    default = model or default_alias or defaults.get(agent) or config.get("default_alias")
+    default = _lane(model or default_alias or defaults.get(agent) or config.get("default_alias"))
     incumbent = next((c for c in candidates if c.agent == agent and c.alias == default), None)
     if incumbent is None:
         raise RoutingError("routing default_alias must name a candidate for the requested agent")
@@ -530,7 +543,7 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
     if review is not None:
         if not isinstance(review, dict):
             raise RoutingError("reviewer must identify an agent and alias")
-        reviewer = next((c for c in candidates if c.agent == review.get("agent") and c.alias == review.get("alias")), None)
+        reviewer = next((c for c in candidates if c.agent == review.get("agent") and c.alias == _lane(review.get("alias"))), None)
         if reviewer is None or not reviewer.available:
             raise RoutingError("independent reviewer candidate is unavailable")
     return select(evidence, candidates, incumbent, mode=config.get("mode", "shadow"),

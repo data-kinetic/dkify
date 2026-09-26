@@ -1396,7 +1396,7 @@ def test_batch_preserves_start_budget_model_and_unknown_usage(project, monkeypat
             raise KeyboardInterrupt()
         return fake(*args, **kwargs)
     args = dict(agent="claude", feature="001-x", only=["T001"], invoke=invoke,
-                model="chosen-model", budget_usd=4.25)
+                model="premium", budget_usd=4.25)
     if interrupted:
         with pytest.raises(KeyboardInterrupt):
             implement_feature(project, **args)
@@ -1407,7 +1407,7 @@ def test_batch_preserves_start_budget_model_and_unknown_usage(project, monkeypat
     parent = parents[-1]
     assert datetime.fromisoformat(parent["started_at"]) == start
     assert datetime.fromisoformat(parent["ended_at"]) == end
-    assert parent["model_alias"] == "chosen-model"
+    assert parent["model_alias"] == "premium"
     assert parent["budget_usd"] == 4.25
     assert parent["tokens"]["prompt"] is None and parent["tokens"]["completion"] is None
 

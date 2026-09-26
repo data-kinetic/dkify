@@ -95,9 +95,16 @@ def run_with_escalation(
     principles_path: Path | None = None,
     budget=None,
     gate_root=None,
+    escalate: bool = True,
+    escalate_to: str | None = None,
+    pinned: bool = False,
 ) -> EscalationResult:
-    """Execute `task`. On retryable failure, walk `escalation_chain.<kind>`
-    until success, exhaustion, or a non-retryable outcome.
+    """Execute `task`. On retryable failure, retry on the row's `[fallback:]` lane, then
+    walk `escalation_chain.<kind>` — one rung at a time, never down (#414) — until success,
+    exhaustion, or a non-retryable outcome.
+
+    `pinned` (`--force-model`) and `escalate=False` (`--no-escalate`) make it one attempt;
+    `escalate_to` (`--escalate-to`) replaces the fallback and the chain with that one lane.
 
     Each successful retry updates each prior attempt's `Run.superseded_by`
     file in `runs_dir/<prior_run_id>.json` so the audit trail is reachable
@@ -165,11 +172,17 @@ def run_with_escalation(
     attempts.append(first)
     if first.outcome == "done" or first.outcome not in _RETRYABLE_OUTCOMES:
         return EscalationResult(final=first, attempts=tuple(attempts))
+    if pinned or not escalate:
+        return EscalationResult(
+            final=first, attempts=tuple(attempts), exhausted=True,
+            stopped_reason=("--force-model pins this run; an operator override never "
+                            "escalates") if pinned else "--no-escalate: one attempt per task")
 
-    # Build the retry queue: only the chain entries above the alias just used,
-    # honoring [FAMLY].
+    # Build the retry queue: the fallback, then the chain entries above it — honoring
+    # [FAMLY], and never below the alias just used.
     used_alias = first.impl_decision.alias
-    targets, stopped_reason = escalation_targets(chain, used_alias, task.kind)
+    targets, stopped_reason = retry_targets(task, config, chain, used_alias,
+                                            escalate_to=escalate_to)
     queue, skipped, stopped_reason = retry_policy.plan_queue(
         targets, used_alias=used_alias, kind=task.kind, reviewer_family=reviewer_family,
         family_of=lambda alias: _family(config, alias), stopped_reason=stopped_reason)
@@ -230,6 +243,39 @@ def run_with_escalation(
         skipped_aliases=tuple(skipped),
         stopped_reason=stopped_reason,
     )
+
+
+def retry_targets(task: Task, config: DistributorConfig, chain, used_alias: str, *,
+                  escalate_to: str | None = None) -> tuple[list[str], str | None]:
+    """Where a failed `task` retries, in order, and why nowhere when nowhere (#414).
+
+    The shared ladder (`retry_policy.retry_ladder`, the engine's rule too), ranked by the
+    project's tiers (`config.lane_tiers`, from `.dk/models.yaml`) with the shipped lane
+    tiers as the fallback: `--escalate-to` alone when given; else the row's
+    `[fallback:]` first when it is above the lane that failed, then the chain; one rung
+    at a time, never down, and the lowest chain lane above an off-chain start."""
+    from dkd.lanes import rank
+
+    def rank_of(alias: str) -> int | None:
+        return rank(alias, config.lane_tiers)
+
+    def named(alias: str, what: str) -> tuple[str | None, str | None]:
+        try:
+            return config.registry.get(alias).alias, None
+        except RegistryError as exc:
+            return None, f"{what} {alias!r} cannot be used: {exc}"
+
+    escalate, fallback = None, None
+    if escalate_to:
+        escalate, why = named(escalate_to, "--escalate-to")
+        if why:
+            return [], why
+    elif task.fallback_marker:
+        fallback, why = named(task.fallback_marker, "[fallback:]")
+        if why:
+            return [], why  # named but unusable: say so, never guess another lane
+    return retry_policy.retry_ladder(chain, used_alias, task.kind, rank_of,
+                                     fallback=fallback, escalate_to=escalate)
 
 
 @dataclass(frozen=True)

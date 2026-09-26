@@ -1,4 +1,7 @@
-"""DK-OS PR 1: the OpenRouter-only scaffold and the fixed five-alias roster.
+"""DK-OS PR 1: the OpenRouter-only scaffold and the fixed five-lane roster.
+
+Since #414 the roster is the `dkd` column of `.dk/models.yaml`'s lanes (fast, docs, mid,
+premium, judge), not a `models:` block in distributor.yaml.
 
 Owner decisions 1 and 2 (dkos-handoff.md). Every assertion reads what `dkify init`
 actually writes into a project, not the template, because the scaffold is what ships.
@@ -18,9 +21,9 @@ from dkify.cli import app
 runner = CliRunner()
 
 ROSTER = {
-    "flash": ("deepseek/deepseek-v4.1-flash", "deepseek", 1048576, 0.30, 1.20),
-    "sonnet": ("anthropic/claude-sonnet-5", "anthropic", 1000000, 2.00, 10.00),
-    "opus": ("anthropic/claude-opus-5.5", "anthropic", 1000000, 4.00, 20.00),
+    "fast": ("deepseek/deepseek-v4.1-flash", "deepseek", 1048576, 0.30, 1.20),
+    "mid": ("anthropic/claude-sonnet-5", "anthropic", 1000000, 2.00, 10.00),
+    "premium": ("anthropic/claude-opus-5.5", "anthropic", 1000000, 4.00, 20.00),
     "docs": ("google/gemini-3.5-flash-lite", "google", 1048576, 0.30, 2.50),
     "judge": ("openai/gpt-6-sol", "openai", 1050000, 2.00, 10.00),
 }
@@ -43,6 +46,12 @@ def _yaml(project, rel):
     return yaml.safe_load((project / rel).read_text())
 
 
+def _dkd_column(project):
+    """dkd's roster: the `dkd` column of every models.yaml lane."""
+    return {lane: row["dkd"] for lane, row in _yaml(project, ".dk/models.yaml")["models"].items()
+            if "dkd" in row}
+
+
 def test_openrouter_is_the_only_live_provider(project):
     data = _yaml(project, ".dk/distributor.yaml")
     assert set(data["providers"]) == {"openrouter"}
@@ -56,7 +65,8 @@ def test_nvidia_and_openai_stay_documented_as_opt_in_blocks(project):
 
 
 def test_the_roster_is_exactly_the_five_fixed_aliases(project):
-    models = _yaml(project, ".dk/distributor.yaml")["models"]
+    assert "models" not in _yaml(project, ".dk/distributor.yaml")
+    models = _dkd_column(project)
     assert set(models) == set(ROSTER)
     for alias, (model_id, family, ctx, _, _) in ROSTER.items():
         body = models[alias]
@@ -68,7 +78,7 @@ def test_the_roster_is_exactly_the_five_fixed_aliases(project):
 
 
 def test_only_the_judge_is_reviewer_eligible(project):
-    models = _yaml(project, ".dk/distributor.yaml")["models"]
+    models = _dkd_column(project)
     reviewers = {a for a, b in models.items() if {"review", "judge"} & set(b["tags"])}
     assert reviewers == {"judge"}
 
@@ -76,23 +86,26 @@ def test_only_the_judge_is_reviewer_eligible(project):
 def test_routes_chains_rules_and_policy_match_the_brief(project):
     data = _yaml(project, ".dk/distributor.yaml")
     assert data["routes"] == {
-        "default": "sonnet",
-        "by_task_kind": {"setup": "flash", "test": "flash", "code": "sonnet",
-                         "refactor": "opus", "docs": "docs", "review": "judge"},
+        "default": "mid",
+        "by_task_kind": {"setup": "fast", "test": "fast", "code": "mid",
+                         "refactor": "premium", "docs": "docs", "review": "judge"},
     }
     assert data["escalation_chain"] == {
-        "setup": ["flash", "sonnet"], "test": ["flash", "sonnet"],
-        "code": ["sonnet", "opus"], "docs": ["docs", "sonnet"], "refactor": ["opus"],
+        "setup": ["fast", "mid"], "test": ["fast", "mid"],
+        "code": ["mid", "premium"], "docs": ["docs", "mid"], "refactor": ["premium"],
     }
     assert data["allocator"]["rules"] == [
-        {"alias": "opus", "when": {"complexity": "high"}},
-        {"alias": "opus", "when": {"risk": "high"}},
-        {"alias": "flash", "when": {"kind": "setup"}},
-        {"alias": "flash", "when": {"kind": "test"}},
+        {"alias": "premium", "when": {"complexity": "high"}},
+        {"alias": "premium", "when": {"risk": "high"}},
+        {"alias": "fast", "when": {"kind": "setup"}},
+        {"alias": "fast", "when": {"kind": "test"}},
         {"alias": "docs", "when": {"kind": "docs"}},
-        {"alias": "opus", "when": {"kind": "refactor"}},
-        {"alias": "sonnet", "when": {"kind": "code"}},
+        {"alias": "premium", "when": {"kind": "refactor"}},
+        {"alias": "mid", "when": {"kind": "code"}},
     ]
+    # One vocabulary (#414): the engine's chains are dkd's chains.
+    assert _yaml(project, ".dk/config.yaml")["execution"]["escalation_chain"] == \
+        data["escalation_chain"]
     assert data["routing"]["mode"] == "static"
     assert data["policy"]["budget_usd_per_run"] == 15.00
 
@@ -204,7 +217,7 @@ def test_a_provider_the_project_opts_into_is_required_again(project, monkeypatch
     data = yaml.safe_load(path.read_text())
     data["providers"]["nvidia"] = {"base_url": "https://integrate.api.nvidia.com/v1",
                                    "api_key_env": "NVIDIA_API_KEY"}
-    data["models"]["deepseek-pro"] = {"provider": "nvidia", "id": "deepseek-ai/deepseek-v4-pro",
+    data.setdefault("models", {})["deepseek-pro"] = {"provider": "nvidia", "id": "deepseek-ai/deepseek-v4-pro",
                                       "ctx": 131072, "tags": ["code", "family:deepseek"]}
     path.write_text(yaml.dump(data, sort_keys=False))
 
@@ -232,16 +245,16 @@ def test_a_declared_provider_no_model_uses_is_optional(project, monkeypatch):
 
 def test_models_yaml_names_no_retired_goose_id(project):
     models = _yaml(project, ".dk/models.yaml")["models"]
-    goose_ids = {row["goose"]["model"] for row in models.values()}
+    goose_ids = {row["goose"]["model"] for row in models.values() if "goose" in row}
     assert "deepseek/deepseek-v4-flash-0731:batch" not in goose_ids
-    assert models["docs-cheap"]["goose"] == {
+    assert models["docs"]["goose"] == {
         "provider": "openrouter", "model": "google/gemini-3.5-flash-lite",
     }
 
 
 def test_models_yaml_opencode_rows_use_current_anthropic_ids(project):
     models = _yaml(project, ".dk/models.yaml")["models"]
-    assert models["impl-premium"]["opencode"] == "anthropic/claude-opus-5-5"
-    assert models["impl-mid"]["opencode"] == "anthropic/claude-sonnet-5"
-    assert models["docs-cheap"]["opencode"] == "anthropic/claude-haiku-4-5"
-    assert models["bulk-mechanical"]["opencode"] == "anthropic/claude-haiku-4-5"
+    assert models["premium"]["opencode"] == "anthropic/claude-opus-5-5"
+    assert models["mid"]["opencode"] == "anthropic/claude-sonnet-5"
+    assert models["docs"]["opencode"] == "anthropic/claude-haiku-4-5"
+    assert models["fast"]["opencode"] == "anthropic/claude-haiku-4-5"

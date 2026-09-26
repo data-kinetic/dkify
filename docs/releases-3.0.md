@@ -10,6 +10,22 @@ after config examples and opt-outs are in
 
 ## Breaking changes
 
+- **One model-lane vocabulary; markers are honoured; `--model` becomes `--force-model`
+  (#414).** Models are named by lane — `fast`, `docs`, `mid`, `premium`, and `judge` for
+  dkd's reviewer — mapped once per backend in `.dk/models.yaml` (a column per agent CLI,
+  and a `dkd` column that is dkd's registry; `distributor.yaml` no longer has a `models:`
+  block). The vocabulary lives in `dkd/lanes.py`, the one standard-library file the engine
+  and the vendored dkd both read. A row's `[model:<lane>]` is its first model on the
+  engine and on dkd, with or without `.dk/routing.yaml`; an unresolvable lane is an error
+  before dispatch. `/dk-allocate` writes a per-row fallback lane, which escalation uses
+  before the kind's chain (one rung, never down). `--force-model` pins every task and
+  warns that it overrides the allocation, `--escalate-to` sends stuck tasks to one lane,
+  `--no-escalate` gives one attempt; `--model` is a deprecated `--force-model`. The run
+  records the lane and its source. `dkify upgrade` renames every 2.x name (`sonnet`→`mid`,
+  `opus`→`premium`, `flash`→`fast`, `impl-mid`→`mid`, `impl-premium`→`premium`,
+  `docs-cheap`→`docs`, `bulk-mechanical`→`fast`) in config, never in tasks.md, whose
+  old markers keep resolving. See
+  [Upgrading](user-guide/upgrading-to-3.0.md#one-model-lane-vocabulary).
 - **The default roster is OpenRouter-only (#270).** The scaffold `distributor.yaml`
   declares one provider, `openrouter`, and five aliases: `flash`, `sonnet`, `opus`, `docs`
   and `judge`. NVIDIA and OpenAI are commented-out, opt-in blocks that no route or

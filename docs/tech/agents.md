@@ -5,7 +5,7 @@ dkify renders one canonical command pipeline into every agent runtime a project 
 
 ```bash
 dkify agents list                              # what each CLI can do, and whether it is here
-dkify agents plan claude dk-plan -m impl-mid   # the exact command line; spends nothing
+dkify agents plan claude dk-plan -m mid        # the exact command line; spends nothing
 dkify agents conformance                       # does each adapter honour its own declaration
 ```
 
@@ -51,29 +51,39 @@ timeout as the hard stop — and `doctor` (`DK025`) says plainly where a budget 
 `dk-swarm` used to write `--max-budget-usd 10` into a **goose recipe**, and a goose user
 reading that believed in a cap that was not there.
 
-## Model aliases
+## Model lanes
 
-`.dk/models.yaml` maps one alias to seven concrete ids:
+`.dk/models.yaml` maps one **lane** (`fast`, `docs`, `mid`, `premium`, `judge`) to a
+concrete id per backend — the seven agent CLIs, and a `dkd` column with the provider block
+`dkify distributor run` calls (#414). The vocabulary, its tiers and the shipped table live
+in `templates/scaffold-distributor/src/dkd/lanes.py`, the one standard-library file the
+engine and the vendored dkd both read:
 
 ```yaml
 models:
-  impl-mid:
+  mid:
     tier: mid
     claude: sonnet
     codex: gpt-5.6-terra
-    cursor: sonnet-4-thinking
-    goose: {provider: anthropic, model: claude-sonnet-4-5}
+    cursor: grok-4.3
+    goose: {provider: openrouter, model: deepseek/deepseek-v4.1-flash}
+    dkd: {provider: openrouter, id: anthropic/claude-sonnet-5, ctx: 1000000,
+          tags: [reasoning, code, long, "family:anthropic"]}
 ```
+
+Pre-3.0 names (`impl-mid`, `sonnet`, …) resolve to their lane, and a models file written
+with them still answers for the lane; `dkify upgrade` renames them.
 
 goose is an **object** rather than a string because it does not read `ANTHROPIC_API_KEY`
 and cannot select a provider from a flag — it needs a provider block written to its config
 before dispatch, which the adapter does for you.
 
-An unknown alias **raises**. There is no fallback to the agent's default: a run that
+An unknown lane **raises**, and `dkify implement` checks every lane a batch will use
+before it dispatches anything. There is no fallback to the agent's default: a run that
 silently used a different model produces a leaderboard row, a cost figure, and a review
 verdict all attributed to the wrong thing.
 
-Tiers (`cheap`, `mid`, `premium`) are what the `MDLFL` efficiency budget clamps against,
+Tiers (`bulk`, `cheap`, `mid`, `premium`) are what the `MDLFL` efficiency budget clamps against,
 so a docs task cannot route to a premium model.
 
 ## How a result comes back

@@ -174,8 +174,12 @@ def run_swarm(
     allow_self_review: bool = False,
     no_review: bool = False,
     parent_run_id: str | None = None,
+    escalate_to: str | None = None,
+    no_escalate: bool = False,
 ) -> tuple[str, list[WaveOutcome]]:
-    """Run each wave's tasks in isolated worktrees, then merge them back."""
+    """Run each wave's tasks in isolated worktrees, then merge them back.
+
+    `model` is `--force-model`; `escalate_to` / `no_escalate` are the other #414 flags."""
     from dkify.runtime.invoke import run_headless
 
     invoke = invoke or run_headless
@@ -196,6 +200,10 @@ def run_swarm(
 
     waves = plan_waves(root, feature=feature, max_workers=max_workers,
                        stage_scoped=stage_scoped)
+    # #414: refuse lanes the agent cannot resolve before any worktree or agent exists.
+    from dkify.pipeline.model_choice import preflight
+    preflight(root, feature=feature, task_ids=[t for wave in waves for t in wave],
+              agent=agent, force_model=model, escalate_to=escalate_to)
 
     parent_id = make_run_id("dk-swarm", agent)
     ledger.save(Run(
@@ -219,7 +227,7 @@ def run_swarm(
             for t in (waves[0] if waves else [])
         ])]
     descriptions = dict(pending_tasks(root, feature))
-    escalation = escalation_settings(root)
+    escalation = escalation_settings(root, escalate_to=escalate_to, no_escalate=no_escalate)
     for warning in escalation_warnings(root, escalation):
         if on_event:
             on_event("warn", warning)

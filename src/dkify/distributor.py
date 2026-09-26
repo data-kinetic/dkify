@@ -55,6 +55,7 @@ import yaml
 from rich.console import Console
 from rich.table import Table
 
+from dkify.model_flags import ESCALATE_TO_HELP, FORCE_HELP, MODEL_HELP, NO_ESCALATE_HELP
 from dkify.output import emit_json
 
 console = Console()
@@ -204,15 +205,29 @@ def configured_providers(project_root: Optional[Path] = None) -> list[str]:
     return sorted((_read_distributor_yaml(project_root).get("providers") or {}).keys())
 
 
+def _roster(project_root: Optional[Path] = None) -> dict:
+    """dkd's registry (#414): the `dkd` column of every `.dk/models.yaml` lane, then
+    distributor.yaml's own extra `models:` — the same merge dkd applies."""
+    from dkify.agents.models import dkd_roster
+
+    return dkd_roster(Path(project_root) if project_root else Path.cwd())[0]
+
+
 def configured_aliases(project_root: Optional[Path] = None) -> list[str]:
-    return sorted((_read_distributor_yaml(project_root).get("models") or {}).keys())
+    return sorted(_roster(project_root))
 
 
-def _providers_in_use(yaml_data: dict) -> set[str]:
-    """Providers at least one model alias names. Only these need a key."""
+def _providers_in_use(yaml_data: dict, project_root: Optional[Path] = None) -> set[str]:
+    """Providers at least one model lane names (`yaml_data`'s own `models:` and the
+    lanes' `dkd` column, #414). Only these need a key."""
+    bodies = list((yaml_data.get("models") or {}).values())
+    try:
+        bodies += list(_roster(project_root).values())
+    except Exception:  # noqa: BLE001 — an unreadable models file names no provider
+        pass
     return {
         str(body["provider"])
-        for body in (yaml_data.get("models") or {}).values()
+        for body in bodies
         if isinstance(body, dict) and body.get("provider")
     }
 
@@ -248,7 +263,7 @@ def missing_env_vars(project_root: Optional[Path] = None) -> list[str]:
     env_local = read_env_local(root)
     missing: list[str] = []
     yaml_data = _read_distributor_yaml(root)
-    in_use = _providers_in_use(yaml_data)
+    in_use = _providers_in_use(yaml_data, root)
     for provider_name, body in (yaml_data.get("providers") or {}).items():
         if not isinstance(body, dict) or provider_name not in in_use:
             continue
@@ -271,7 +286,7 @@ def optional_env_vars(project_root: Optional[Path] = None) -> list[str]:
     root = project_root or Path.cwd()
     env_local = read_env_local(root)
     yaml_data = _read_distributor_yaml(root)
-    in_use = _providers_in_use(yaml_data)
+    in_use = _providers_in_use(yaml_data, root)
     declared = yaml_data.get("providers") or {}
     out: list[str] = []
     for name in sorted(set(PROVIDER_ENV_VARS) | set(declared)):
@@ -718,6 +733,10 @@ class EstimateUnavailable(RuntimeError):
     """The estimate cannot be produced. The message is the sentence shown to the operator."""
 
 
+class EstimateFlagError(EstimateUnavailable):
+    """A `--force-model` lane that does not exist: a usage error (exit 2), like dkd's."""
+
+
 @dataclass(frozen=True)
 class TokenAssumption:
     """Every guess in one object, so the renderer can print exactly what it used.
@@ -943,7 +962,7 @@ def estimate_run(
     estimate must describe the run you would actually get, not the one you would have got had
     you started from scratch.
 
-    `model`, when given, prices the FORCED plan `dkd run --model` would actually produce:
+    `model`, when given, prices the FORCED plan `dkd run --force-model` would produce:
     every task's alias is overridden, including one carrying an explicit `[model:...]`
     marker — the same override `dkd.cli._replace_marker` applies before routing, done here
     without importing `dkd.cli` (which pulls in typer/openai; `_vendored_dkd` is stdlib +
@@ -964,9 +983,9 @@ def estimate_run(
 
     if model:
         try:
-            config.registry.get(model)
+            model = config.registry.get(model).alias
         except dkd.registry.RegistryError as e:
-            raise EstimateUnavailable(f"--model: {e}") from e
+            raise EstimateFlagError(f"--force-model: {e}") from e
 
     tasks_path, resolved_feature = _resolve_tasks_file(project_root, feature, tasks_file)
     try:
@@ -1294,8 +1313,9 @@ def cmd_check():
             data = yaml.safe_load(config_path.read_text()) or {}
             if not data.get("providers"):
                 issues.append(f"{block['config_path']}: no providers configured")
-            if not data.get("models"):
-                issues.append(f"{block['config_path']}: no models configured")
+            if not _roster(project_root):
+                issues.append(f"{block['config_path']}: no models configured "
+                              "(map a lane's `dkd` column in .dk/models.yaml)")
         except yaml.YAMLError as e:
             issues.append(f"{block['config_path']}: invalid YAML ({e})")
 
@@ -1401,9 +1421,10 @@ def cmd_run(
         min=1,
         help="Max tasks in flight per wave with --feature (capped by policy.max_parallel).",
     ),
-    model: Optional[str] = typer.Option(
-        None, "--model", help="Run with this model alias instead of the routed one."
-    ),
+    force_model: Optional[str] = typer.Option(None, "--force-model", help=FORCE_HELP),
+    escalate_to: Optional[str] = typer.Option(None, "--escalate-to", help=ESCALATE_TO_HELP),
+    no_escalate: bool = typer.Option(False, "--no-escalate", help=NO_ESCALATE_HELP),
+    model: Optional[str] = typer.Option(None, "--model", help=MODEL_HELP, hidden=True),
     no_commit: bool = typer.Option(
         False, "--no-commit", help="Leave green work uncommitted in the tree."
     ),
@@ -1419,6 +1440,19 @@ def cmd_run(
 ):
     """Dispatch a task or feature through the router."""
     project_root = Path.cwd()
+    # #414: the flags go to dkd as given; dkd validates the combination, prints the
+    # override and deprecation warnings, and pins or escalates. `--estimate` prices the
+    # forced plan when a lane is forced.
+    forced = force_model or model
+    # The same contradictions dkd refuses, refused here too — before `--estimate` answers
+    # in-process and never reaches dkd.
+    from dkify.model_flags import contradiction
+
+    problem = contradiction(force_model=force_model, model=model, escalate_to=escalate_to,
+                            no_escalate=no_escalate)
+    if problem:
+        console.print(f"[red]error:[/red] {problem}")
+        raise typer.Exit(2)
     if estimate:
         # Handled entirely in-process: no venv, no network, no spend. `--task` is ignored on
         # purpose — pricing a single row is `route`'s job, and silently pricing the whole
@@ -1431,12 +1465,17 @@ def cmd_run(
         # ignored or refused.
         if parallel is not None:
             console.print("[dim]--parallel does not affect the estimate[/dim]")
+        if model:
+            # On a real run dkd prints this; the estimate never reaches dkd.
+            console.print("[yellow]warning:[/yellow] --model is deprecated and will be "
+                          "removed: use --force-model (the same behaviour — every task on "
+                          "that lane, pinned).")
         try:
             result = estimate_run(
                 project_root,
                 feature=feature,
                 tasks_file=tasks_file,
-                model=model,
+                model=forced,
                 assumption=TokenAssumption(
                     prompt=prompt_tokens,
                     completion=completion_tokens,
@@ -1447,7 +1486,7 @@ def cmd_run(
             )
         except EstimateUnavailable as e:
             console.print(f"[red]cannot estimate:[/red] {e}")
-            raise typer.Exit(1) from e
+            raise typer.Exit(2 if isinstance(e, EstimateFlagError) else 1) from e
         render_estimate(result, project_root)
         raise typer.Exit(0)
 
@@ -1466,8 +1505,14 @@ def cmd_run(
         args.append("--plan-first")
     if parallel is not None:
         args.extend(["--parallel", str(parallel)])
+    if force_model:
+        args.extend(["--force-model", force_model])
     if model:
-        args.extend(["--model", model])
+        args.extend(["--model", model])  # deprecated: dkd says so
+    if escalate_to:
+        args.extend(["--escalate-to", escalate_to])
+    if no_escalate:
+        args.append("--no-escalate")
     if no_commit:
         args.append("--no-commit")
     if allow_dirty:
@@ -1539,8 +1584,9 @@ def cmd_drift(
         raise typer.Exit(0)
 
     configured: dict[str, str] = {}
-    if dist_path.is_file():
-        models = (_registered(".dk/distributor.yaml", project_root) or {}).get("models") or {}
+    if dist_path.is_file() or models_path.is_file():
+        # dkd's registry: each lane's `dkd` column, then distributor.yaml extras (#414).
+        models = _roster(project_root)
         configured.update({
             alias: body["id"] for alias, body in models.items()
             if isinstance(body, dict) and body.get("provider") == "openrouter" and body.get("id")
@@ -1549,7 +1595,7 @@ def cmd_drift(
     if models_path.is_file():
         agent_models = (_registered(".dk/models.yaml", project_root) or {}).get("models") or {}
         for alias, body in agent_models.items():
-            goose = (body or {}).get("goose")
+            goose = (body or {}).get("goose") if isinstance(body, dict) else None
             if isinstance(goose, dict) and goose.get("provider") == "openrouter" and goose.get("model"):
                 configured[f"{alias} (goose)"] = goose["model"]
 

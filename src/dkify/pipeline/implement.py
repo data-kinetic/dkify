@@ -1148,17 +1148,30 @@ def implement_task(
 
     from dkify.pipeline.reviewer import select_reviewer, review_task
 
+    # #414: the attempt's lane and why — override, escalation, the row's marker, the
+    # allocation, routing, or the agent default — one path, with or without routing.yaml.
+    from dkify.pipeline.model_choice import choose, require_resolvable, warn_once
+    choice = choose(gate_root or root, feature=feature, task_id=task_id, model=model,
+                    retry_marker=retry_marker)
+    warn_once(choice.warning)
+    model, model_source = choice.alias, choice.source
+    require_resolvable(model, agent, root, what=f"{task_id} ({model_source})")
+
     routing_decision = None
     if invoke is run_headless:
         from dkify.routing import project_decision
         from dkify.commands import strip_frontmatter
         command_path = root / ".dk/commands/dk-implement.md"
         body = strip_frontmatter(command_path.read_text())[1] if command_path.exists() else ""
+        # The chosen lane is routed as the row's marker (as dkd's `_replace_marker` does),
+        # so routing's candidate rules judge THAT lane; tasks.md is never rewritten.
         routing_decision = project_decision(root, "dk-implement", body,
                                             f"{feature} {task_id}", agent, model, budget_usd,
-                                            row_marker=retry_marker)
+                                            row_marker=model or retry_marker)
         if routing_decision is not None:
             agent, model = routing_decision.selected.agent, routing_decision.selected.alias
+            if model_source == "default":
+                model_source = "routing"
 
     # Provider adapters supply their independently resolved reviewer while retaining
     # this engine's review, ownership and commit lifecycle. [NOLOG]
@@ -1207,6 +1220,7 @@ def implement_task(
     if model and not run.model_alias:
         # The alias this attempt was dispatched with; escalation reads its rung from here.
         run.model_alias = model
+    run.model_source = model_source
 
     def conflict_outcome(extra: list[str] | None = None) -> TaskOutcome | None:
         # Pipeline-owned paths are not user work, so a change to one is never a conflict.
@@ -1572,8 +1586,13 @@ def implement_feature(
     parent_run_id: str | None = None,
     rerun: list[str] | None = None,
     waiting: dict[str, list[tuple[str, str]]] | None = None,
+    escalate_to: str | None = None,
+    no_escalate: bool = False,
 ) -> tuple[str, list[TaskOutcome]]:
     """Every pending task in the feature, each through the gated cycle.
+
+    `model` is `--force-model` (every task on that lane, pinned); `escalate_to` and
+    `no_escalate` are `--escalate-to` / `--no-escalate` (#414, `pipeline/escalation.py`).
 
     `skipped` is an optional out-list: filled with the task ids the ledger says have
     already landed, so the CLI can print a resume count. Kept out of the return value
@@ -1652,6 +1671,18 @@ def implement_feature(
         parent_run.result["rerun"] = list(requested.values())
         save_parent(parent_run)
 
+    # #414: every lane this batch runs on must resolve for the agent — refused here, before
+    # a checkpoint, a worktree or an agent, never discovered mid-batch.
+    from dkify.pipeline.model_choice import ModelResolutionError, preflight
+    try:
+        preflight(root, feature=feature, task_ids=[tid for tid, _ in tasks], agent=agent,
+                  force_model=model, escalate_to=escalate_to)
+    except ModelResolutionError as exc:
+        parent_run.ended_at, parent_run.outcome, parent_run.error = (
+            utc_now(), "config_error", str(exc))
+        save_parent(parent_run)
+        raise
+
     # Pipeline-owned planning artifacts are part of the target revision. Checkpoint
     # those before branching, but refuse unrelated user changes rather than stashing or
     # sweeping them into a task commit.
@@ -1693,7 +1724,7 @@ def implement_feature(
         escalation_warnings,
         implement_task_escalating,
     )
-    escalation = escalation_settings(root)
+    escalation = escalation_settings(root, escalate_to=escalate_to, no_escalate=no_escalate)
     for warning in escalation_warnings(root, escalation):
         import sys
         sys.stderr.write(f"dkify: {warning}\n")
