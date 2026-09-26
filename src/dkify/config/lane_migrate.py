@@ -245,7 +245,7 @@ def _drop_entries(dist_text: str, keys: set[str]) -> str:
 
 def migrate_lanes(project_root: Path, config: dict | None = None, *,
                   apply: bool = True, pending: dict[str, bytes] | None = None,
-                  ) -> LaneMigration:
+                  hold_distributor: bool = False) -> LaneMigration:
     """Rename every pre-3.0 model alias in project config to its lane (see module doc).
 
     `config` is the caller's in-memory `.dk/config.yaml` (upgrade writes it once, with
@@ -257,7 +257,12 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
     bytes`), for the seeds it will replace. The migration runs BEFORE that refresh, so a
     distributor.yaml about to be replaced still gives up its provider blocks; and a file
     about to be replaced is migrated from its NEW bytes, written only when the migration
-    changes them (a project's own id moved in), otherwise left for the refresh."""
+    changes them (a project's own id moved in), otherwise left for the refresh.
+
+    `hold_distributor`: a vendored dkd that predates lanes stays on disk, and it reads
+    distributor.yaml's `models:` and prices.yaml by their old names. Both files are then
+    left exactly as they are; models.yaml still gains the `dkd` columns (a copy — the old
+    dkd never reads that file), so the next upgrade, with dkd refreshed, only strips."""
     L = _lanes()
     root = Path(project_root)
     out = LaneMigration()
@@ -273,11 +278,17 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
         return _load(root / rel)
 
     def write(rel: str, text: str) -> None:
-        if not apply:
-            return
         if rel in pending and text.encode("utf-8") == pending[rel]:
             return  # exactly what the refresh writes: leave it to the refresh
-        (root / rel).write_text(text, encoding="utf-8")
+        if rel in pending:
+            # A seed the refresh was about to replace now carries the project's own values,
+            # so it is kept — and from here on it is the project's, never auto-refreshed.
+            out.notes.append(f"{rel} now carries your own values moved in from 3.0's "
+                             "migration, so it is yours: dkify will not refresh it "
+                             "automatically any more (`dkify upgrade` reports newer "
+                             "defaults instead).")
+        if apply:
+            (root / rel).write_text(text, encoding="utf-8")
 
     # --- .dk/config.yaml: execution.escalation_chain ---------------------------------
     execution = (config or {}).get("execution")
@@ -373,7 +384,7 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
                 write(MODELS_REL, render_yaml(wanted, text))
 
     # distributor.yaml: drop what moved, rename every reference.
-    if isinstance(dist_doc, dict):
+    if isinstance(dist_doc, dict) and not hold_distributor:
         new_dist = copy.deepcopy(dist_doc)
         own = dist_doc.get("models") if isinstance(dist_doc.get("models"), dict) else {}
         gone = {k for k in own if k in moved}
@@ -424,7 +435,7 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
 
     # prices.yaml: top-level row keys.
     prices_text, prices_doc = current(PRICES_REL)
-    if isinstance(prices_doc, dict):
+    if isinstance(prices_doc, dict) and not hold_distributor:
         renames = {k: _rename(k) for k in prices_doc
                    if _rename(k) != k and _rename(k) not in prices_doc}
         if renames:

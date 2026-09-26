@@ -143,3 +143,20 @@ def test_a_lane_with_no_dkd_column_falls_back_to_the_shipped_one(tmp_path):
     assert config.registry.get("mid").id == "my/mid"               # the project's own
     assert config.registry.get("premium").id == "anthropic/claude-opus-5.5"  # shipped
     assert config.registry.get("judge").family == "openai"
+
+
+def test_moving_a_projects_own_id_into_a_refreshable_models_yaml_says_it_is_now_theirs(
+        tmp_path, monkeypatch):
+    root = _project(tmp_path, monkeypatch, "scaffold-pre-lanes")
+    dist = root / ".dk/distributor.yaml"
+    dist.write_text(dist.read_text().replace(
+        "    id: anthropic/claude-sonnet-5\n", "    id: my/custom-sonnet\n", 1))
+    check = runner.invoke(app, ["upgrade", "--check"])
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    for output in (check.output, result.output):
+        flat = " ".join(output.split())
+        assert ".dk/models.yaml now carries your own values" in flat
+        assert "will not refresh it automatically" in flat
+    models = yaml.safe_load((root / ".dk/models.yaml").read_text())["models"]
+    assert models["mid"]["dkd"]["id"] == "my/custom-sonnet"

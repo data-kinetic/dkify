@@ -343,6 +343,16 @@ comments), and `dkify upgrade --check` reports each rename as drift:
 - `.dk/prices.yaml` — row keys. `.dk/routing.yaml` — candidate, default and reviewer
   aliases.
 
+**When `.dk/distributor/` can't be refreshed.** The migration and the vendored dkd move
+together. A dkd older than 3.0 reads `distributor.yaml`'s `models:` and the old names, so
+while that dkd stays on disk — the refresh is blocked because `.dk/distributor/` holds a
+file the new dkd doesn't carry, or the distributor is off — `distributor.yaml` and
+`prices.yaml` keep their pre-3.0 shape, and `upgrade` says why. The block names the files.
+Upstream them, or run `dkify upgrade --force`, which copies them to
+`.dk/.upgrade-backup/` before removing them. Then `dkify upgrade` finishes the migration.
+A stock 2.6.0 project isn't blocked: the files 2.6.0 shipped and 3.0 retired
+(`src/dkd/verify/gates.py`, `tests/test_gates.py`) are recognised and removed.
+
 **What it never touches: tasks.md.** Your `[model:sonnet]` and `[model:impl-mid]`
 markers keep working — every reader maps them to their lane — so there is nothing to
 re-run and no refinement certificate or graph goes stale. New rows should name lanes.
