@@ -495,6 +495,16 @@ def cmd_run(
     if not dry_run and (task_id in _reconcile_landed(repo_root, resolved_feature) or task.done):
         console.print(f"  [green]✓[/green] {task.task_id} already landed; nothing to do.")
         return
+    own = _latest_task_outcomes(repo_root, resolved_feature,
+                                ticked={t.task_id for t in tasks if t.done}).get(task_id)
+    if own == "awaiting_merge":
+        # Bugbot (#427 round 7): a fresh attempt from HEAD would collide with the lane's
+        # finished work, which is waiting to merge. Refused, as `implement run --task` is.
+        console.print(f"[red]error:[/red] {task_id} is done in a swarm lane that has not "
+                      "merged; re-running it would redo that work. Merge the lane, or adopt "
+                      f"or discard it: dkify implement recover <swarm run> --adopt-commit "
+                      f"{task_id}", soft_wrap=True)
+        raise typer.Exit(2)
     unmet = _unmet_dependencies(repo_root, resolved_feature, task_id, tasks)
     if unmet:
         # #335: `dkd run T002` used to launch T002 while T001, which it needs, had not
@@ -596,7 +606,6 @@ def _latest_task_outcomes(repo_root: Path, feature: str, ticked: set[str] | None
     except Exception:  # noqa: BLE001 — a store dkify cannot read: fall back to the archive
         pass
     import json
-    import subprocess
 
     runs = Path(repo_root) / ".dk" / "runs"
     index = runs / "index.jsonl"
@@ -616,26 +625,57 @@ def _latest_task_outcomes(repo_root: Path, feature: str, ticked: set[str] | None
                 and row.get("task_id"):
             latest[str(row["task_id"])] = row
     out: dict[str, str] = {}
+    candidates: dict[str, tuple[str | None, str | None]] = {}
     for tid, row in latest.items():
         outcome = str(row.get("outcome") or "no_result")
-        if row.get("kind") == "worker" and outcome == "done":
-            try:
-                record = json.loads((runs / str(row.get("run_id")) / "run.json")
-                                    .read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                record = {}
-            sha = record.get("commit_sha")
-            if sha:
-                from dkd.envscrub import project_env
-                merged = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"],
-                                        cwd=repo_root, capture_output=True,
-                                        env=project_env()).returncode == 0
-            else:
-                merged = tid in (ticked or set())
-            if not merged:
-                outcome = "awaiting_merge"
         out[tid] = outcome
+        if row.get("kind") != "worker" or outcome != "done" or tid in (ticked or set()):
+            continue  # a ticked row is landed: no git call (dkify #427 round 7)
+        try:
+            record = json.loads((runs / str(row.get("run_id")) / "run.json")
+                                .read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            record = {}
+        candidates[tid] = (record.get("commit_sha"), record.get("started_at"))
+    merged = _merged_commits(repo_root, {sha: start for sha, start in candidates.values()
+                                         if sha})
+    for tid, (sha, _start) in candidates.items():
+        if not (sha and sha in merged):
+            out[tid] = "awaiting_merge"
     return out
+
+
+def _merged_commits(repo_root: Path, candidates: dict[str, str | None]) -> set[str]:
+    """Mirrors `dkify.pipeline.implement.merged_commits`, stdlib only: which candidate
+    shas are in HEAD's history, in a bounded number of git calls — one `merge-base
+    --is-ancestor` each for up to 4, else ONE `git rev-list HEAD --since=<earliest run
+    start − 1 day>` into a set."""
+    import subprocess
+    from datetime import datetime, timedelta
+
+    from dkd.envscrub import project_env
+
+    shas = [sha for sha in candidates if sha]
+    if not shas:
+        return set()
+    if len(shas) <= 4:
+        return {sha for sha in shas if subprocess.run(
+            ["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=repo_root,
+            capture_output=True, env=project_env()).returncode == 0}
+    times = []
+    for stamp in candidates.values():
+        try:
+            times.append(datetime.fromisoformat(str(stamp).replace("Z", "+00:00")))
+        except (TypeError, ValueError):
+            times = []
+            break
+    args = ["git", "rev-list", "HEAD"]
+    if times and len(times) == len(candidates):
+        args.append(f"--since={(min(times) - timedelta(days=1)).isoformat()}")
+    proc = subprocess.run(args, cwd=repo_root, capture_output=True, text=True,
+                          env=project_env())
+    history = set(proc.stdout.split()) if proc.returncode == 0 else set()
+    return {sha for sha in shas if sha in history}
 
 
 def _unmet_dependencies(repo_root: Path, feature: str, task_id: str, tasks) -> list[str]:
@@ -658,6 +698,11 @@ def _unmet_dependencies(repo_root: Path, feature: str, task_id: str, tasks) -> l
     lines = [f"{task_id} needs {deps}, which has not landed; its worktree would be cut "
              "from a HEAD without that work."]
     for dep, why in unmet:
+        if why == "awaiting_merge":
+            # Running it is the refused command: its lane finished and waits to merge.
+            lines.append(f"Merge {dep}'s swarm lane, or adopt it: dkify implement recover "
+                         f"<swarm run> --adopt-commit {dep}")
+            continue
         lines.append(f"Land it first: dkify implement run --task {dep} --rerun"
                      if why in ("deferred", "blocked") else f"Land it first: dkd run {dep}")
     lines.append("If its work is already on this branch: `dkify implement recover <run> "

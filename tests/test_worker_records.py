@@ -7,6 +7,7 @@ all dispatched it again. A worker `done` lands only when its work reached the ta
 """
 import builtins
 import functools
+from pathlib import Path
 import subprocess
 
 import pytest
@@ -160,3 +161,121 @@ def test_dkd_reads_worker_records_the_same_way_standalone(project, monkeypatch, 
 
     monkeypatch.setattr(builtins, "__import__", no_dkify)
     assert dkd_cli._latest_task_outcomes(project, "001-x", ticked=set()) == expected
+
+
+# ---------- #427 round 7: bounded git calls, and awaiting-merge remedies ----------
+
+def _count_git(monkeypatch):
+    calls: list[tuple] = []
+    real = gitops._git
+
+    def counting(root, *args, **kwargs):
+        calls.append(args)
+        return real(root, *args, **kwargs)
+
+    monkeypatch.setattr(gitops, "_git", counting)
+    return calls
+
+
+def _many(project, n: int, *, ticked: bool, merged: bool):
+    rows = "".join(f"- [{'x' if ticked else ' '}] T{i:03d} Lane {i} — `src/f{i}.txt`\n"
+                   for i in range(1, n + 1))
+    _write_tasks(project, "## Phase 1 — Core\n\n" + rows)
+    sha = gitops.head_sha(project) if merged else _unmerged_commit(project)
+    for i in range(1, n + 1):
+        _worker(project, f"T{i:03d}", "done", commit_sha=sha)
+
+
+@pytest.mark.parametrize("ticked, merged", [(True, True), (False, True), (False, False)])
+def test_worker_done_rows_cost_a_bounded_number_of_git_calls(project, monkeypatch,
+                                                             ticked, merged):
+    """300 merged swarm tasks cost 600 `git merge-base` calls (~12 s) per task_view. A
+    ticked row now costs no git call at all, and all unticked ones together cost one."""
+    from dkify.pipeline.implement import task_view
+
+    n = 30
+    _many(project, n, ticked=ticked, merged=merged)
+    calls = _count_git(monkeypatch)
+    view = task_view(project, "001-x")
+    git_calls = [c for c in calls if c and c[0] in ("merge-base", "rev-list")]
+    assert len(git_calls) == (0 if ticked else 1), git_calls
+    if not ticked:
+        expected = "done" if merged else "awaiting_merge"
+        assert set(view.landed.values()) == {expected}
+        assert view.runnable == []
+
+
+def test_dkd_standalone_reader_is_bounded_too(project, monkeypatch):
+    dkd_cli = pytest.importorskip("dkd.cli")
+    import subprocess as sp
+
+    _many(project, 30, ticked=False, merged=True)
+    real_run = sp.run
+    calls: list = []
+
+    def counting(args, *a, **k):
+        if args and args[0] == "git":
+            calls.append(args)
+        return real_run(args, *a, **k)
+
+    real_import = builtins.__import__
+
+    def no_dkify(name, *args, **kwargs):
+        if name == "dkify" or name.startswith("dkify."):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(sp, "run", counting)
+    monkeypatch.setattr(builtins, "__import__", no_dkify)
+    out = dkd_cli._latest_task_outcomes(project, "001-x", ticked=set())
+    assert set(out.values()) == {"done"} and len(calls) == 1, calls
+    calls.clear()
+    out = dkd_cli._latest_task_outcomes(project, "001-x",
+                                        ticked={f"T{i:03d}" for i in range(1, 31)})
+    assert len(calls) == 0
+
+
+def test_a_dependency_awaiting_merge_says_merge_or_adopt_not_run(project):
+    """Bugbot Low: the remedy for a dependency whose lane waits to merge told the operator
+    to run the dependency — exactly the refused command."""
+    _write_tasks(project, TASKS3)
+    _worker(project, "T001", "done", commit_sha=_unmerged_commit(project))
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--feature",
+                                 "001-x", "--task", "T002", "--headless"],
+                           env={"COLUMNS": "300"})
+    assert result.exit_code == 2
+    text = " ".join(result.output.split())
+    assert "T002 needs T001 (awaiting_merge)" in text
+    assert "--adopt-commit T001" in text
+    assert "--task T001" not in text  # never "run the dependency"
+
+
+def test_dkd_run_refuses_a_lane_awaiting_merge_and_names_the_remedy(project, monkeypatch,
+                                                                    capsys):
+    """Bugbot Medium: `dkd run T001` for a lane that is done but not merged started a fresh
+    attempt from HEAD. It refuses (exit 2), like `implement run --task`; and a task whose
+    dependency awaits merge is told to merge or adopt it, not to run it."""
+    dkd_cli = pytest.importorskip("dkd.cli")
+    import typer
+    from dkd.config import DistributorConfig
+
+    _write_tasks(project, TASKS3)
+    _worker(project, "T001", "done", commit_sha=_unmerged_commit(project))
+    config_path = next(Path(dkd_cli.__file__).resolve().parents[2].glob("tests/fixtures/registry.yaml"))
+    config = DistributorConfig.load(config_path)
+    tasks_path = project / ".dk/specs/001-x/tasks.md"
+    monkeypatch.setattr(dkd_cli, "_repo_root", lambda: project)
+    monkeypatch.setattr(dkd_cli, "_load_config_and_env", lambda root: config)
+    monkeypatch.setattr(dkd_cli, "_find_tasks_file", lambda root, feature: (tasks_path, "001-x"))
+    monkeypatch.setattr(dkd_cli, "resolve_for_project",
+                        lambda *a, **k: pytest.fail("a lane awaiting merge was routed"))
+    for task_id, needle in (("T001", "has not merged"), ("T002", "--adopt-commit T001")):
+        with pytest.raises(typer.Exit) as exc:
+            dkd_cli.cmd_run(task_id=task_id, feature="001-x", parallel=1, model_override=None,
+                            no_commit=False, allow_dirty=True, allow_self_review=False,
+                            dry_run=True, plan_first=False)
+        assert exc.value.exit_code == 2
+        out = " ".join(capsys.readouterr().out.split())
+        assert needle in out, out
+        if task_id == "T002":
+            assert "dkd run T001" not in out

@@ -529,6 +529,45 @@ def _task_rows(project_root: Path, feature: str) -> list[dict]:
             and row.get("task_id")]
 
 
+#: At most this many unticked, merged-or-not worker `done` rows are checked one
+#: `git merge-base --is-ancestor` each; above it, ONE bounded `git rev-list` answers them all.
+ANCESTRY_PER_COMMIT_MAX = 4
+
+
+def merged_commits(project_root: Path, candidates: dict[str, str | None]) -> set[str]:
+    """Which of `candidates` (sha → the earliest time its lane could have committed, an
+    ISO timestamp, or None) are in HEAD's history — in a BOUNDED number of git calls
+    (#427 round 7: one `merge-base` per row made a merged 300-task feature cost 600 git
+    calls and ~12 s per `status`).
+
+    Up to `ANCESTRY_PER_COMMIT_MAX` candidates: one `git merge-base --is-ancestor` each
+    (exact). More: ONE `git rev-list HEAD --since=<earliest candidate time − 1 day>` into
+    a set. A lane's commit is made during its run, so its commit date is after the run
+    started; the day of slack covers clock skew. Unknown times drop the `--since` bound.
+    """
+    shas = [sha for sha in candidates if sha]
+    if not shas:
+        return set()
+    root = Path(project_root)
+    if len(shas) <= ANCESTRY_PER_COMMIT_MAX:
+        return {sha for sha in shas if gitops.is_ancestor(root, sha)}
+    from datetime import datetime, timedelta
+
+    times = []
+    for stamp in candidates.values():
+        try:
+            times.append(datetime.fromisoformat(str(stamp).replace("Z", "+00:00")))
+        except (TypeError, ValueError):
+            times = []
+            break
+    args = ["rev-list", "HEAD"]
+    if times and len(times) == len(candidates):
+        args.append(f"--since={(min(times) - timedelta(days=1)).isoformat()}")
+    proc = gitops._git(root, *args, check=False)
+    history = set(proc.stdout.split()) if proc.returncode == 0 else set()
+    return {sha for sha in shas if sha in history}
+
+
 def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
     """Each task's LATEST record outcome in the ledger — the one reading of task state
     that `landed_task_ids`, `runnable_tasks`, `task_view` and `implement status` share
@@ -536,30 +575,34 @@ def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
 
     A `worker` (swarm lane) record holds the task exactly as a `task` record does —
     deferred, blocked and failures alike — with one difference: its `done` lands only
-    when the lane's work reached the target (#362's rule): its commit is in HEAD's
-    history, or it is a no-commit `done` whose row is ticked. Otherwise it reads
+    when the lane's work reached the target (#362's rule): its row is ticked (checked
+    FIRST: no git call), or its commit is in HEAD's history (`merged_commits`, a bounded
+    number of git calls for all such rows together). Otherwise it reads
     `awaiting_merge`: not landed, and not dispatched again.
     """
-    rows = _task_rows(project_root, feature)
     latest: dict[str, dict] = {}
-    for row in rows:
+    for row in _task_rows(project_root, feature):
         latest[str(row["task_id"])] = row
     out: dict[str, str] = {}
+    pending: dict[str, dict] = {}
     ticked: set[str] | None = None
-    ledger = Ledger(project_root)
     for tid, row in latest.items():
         outcome = str(row.get("outcome") or "no_result")
         if row.get("kind") == "worker" and outcome == "done":
-            sha = (ledger.load(str(row["run_id"])) or {}).get("commit_sha")
-            if sha:
-                merged = gitops.is_ancestor(Path(project_root), sha)
-            else:
-                if ticked is None:
-                    ticked = _ticked_ids(project_root, feature)
-                merged = tid in ticked
-            if not merged:
-                outcome = AWAITING_MERGE
+            if ticked is None:
+                ticked = _ticked_ids(project_root, feature)
+            if tid not in ticked:
+                pending[tid] = row
         out[tid] = outcome
+    if pending:
+        ledger = Ledger(project_root)
+        records = {tid: ledger.load(str(row["run_id"])) or {} for tid, row in pending.items()}
+        shas = {tid: rec.get("commit_sha") for tid, rec in records.items()}
+        merged = merged_commits(project_root, {
+            sha: records[tid].get("started_at") for tid, sha in shas.items() if sha})
+        for tid, sha in shas.items():
+            if not (sha and sha in merged):
+                out[tid] = AWAITING_MERGE
     return out
 
 
@@ -587,6 +630,7 @@ def runnable_tasks(
     tasks: list[tuple[str, str]],
     *,
     rerun: set[str] | frozenset[str] = frozenset(),
+    latest: dict[str, str] | None = None,
 ) -> tuple[list[tuple[str, str]], dict[str, str]]:
     """Split `tasks` into what a run dispatches and what the ledger says has landed.
 
@@ -594,9 +638,11 @@ def runnable_tasks(
     outcome. The run's filter and `implement status` both call this, so they cannot
     disagree about what is pending (#256). A task in `rerun` whose latest outcome is
     deferred or blocked stays runnable: the operator named it and asked. A `done` task
-    is skipped even then; re-running landed work is out of scope.
+    is skipped even then; re-running landed work is out of scope. `latest` reuses
+    outcomes the caller already read (`task_view` reads them once).
     """
-    latest = latest_task_outcomes(project_root, feature)
+    if latest is None:
+        latest = latest_task_outcomes(project_root, feature)
     runnable: list[tuple[str, str]] = []
     landed: dict[str, str] = {}
     for task in tasks:
@@ -643,11 +689,11 @@ def task_view(project_root: Path, feature: str, *, rerun: set[str] | frozenset[s
     a plain run. With `stage_scoped`, only the current stage's range, strictly.
     """
     root = Path(project_root)
+    latest = latest_task_outcomes(root, feature)  # once per view (#427 round 7)
     candidates, landed = runnable_tasks(root, feature, pending_tasks(root, feature),
-                                        rerun=rerun)
+                                        rerun=rerun, latest=latest)
     open_ids = {t for t, _ in candidates}
     needs, ticked = declared_dependencies(root, feature)
-    latest = latest_task_outcomes(root, feature)
     memo: dict[str, list[tuple[str, str]]] = {}
 
     def blockers(task_id: str, trail: frozenset[str]) -> list[tuple[str, str]]:
@@ -780,12 +826,20 @@ def dependency_remedy(task_id: str, unmet: list[tuple[str, str]], *,
     deps = ", ".join(f"{dep} ({why})" for dep, why in unmet)
     lines = [f"{task_id} needs {deps}, which has not landed; its worktree would be cut "
              "from a HEAD without that work."]
+    runnable = [(dep, why) for dep, why in unmet if why != AWAITING_MERGE]
     for dep, why in unmet:
+        if why == AWAITING_MERGE:
+            # Running it again is the refused command: its lane finished, and its work
+            # waits to merge (Bugbot, #427 round 7).
+            lines.append(f"Merge {dep}'s swarm lane, or adopt it: dkify implement recover "
+                         f"<swarm run> --adopt-commit {dep}")
+            continue
         rerun = " --rerun" if why in HELD_OUTCOMES else ""
         lines.append(f"Land it first: {run} --task {dep}{rerun}")
-    ids = " ".join(f"--task {dep}" for dep, _ in unmet)
-    rerun = " --rerun" if any(why in HELD_OUTCOMES for _, why in unmet) else ""
-    lines.append(f"Or run them together: {run} {ids} --task {task_id}{rerun}")
+    if runnable and len(runnable) == len(unmet):
+        ids = " ".join(f"--task {dep}" for dep, _ in runnable)
+        rerun = " --rerun" if any(why in HELD_OUTCOMES for _, why in runnable) else ""
+        lines.append(f"Or run them together: {run} {ids} --task {task_id}{rerun}")
     lines.append("If its work is already on this branch or a retained attempt: "
                  "`dkify implement recover <run_id> --adopt-commit <task>` records it as "
                  "landed; or reconcile by ticking its row in tasks.md.")
