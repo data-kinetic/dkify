@@ -194,7 +194,11 @@ def test_the_shipped_bytes_are_not_mistaken_for_a_prototype():
     if it ever matched one, that row would be pointless rather than wrong — but it would
     mean the vendored adaptation had been lost."""
     from dkify.scaffold.artifacts import KNOWN_PRISTINE_UNTRACKED
+    from dkify.store.db import schema_sql
 
     for rel, hashes in KNOWN_PRISTINE_UNTRACKED.items():
-        shipped = SHIPPED / rel.removeprefix(f"{TYPESAFE}/")
-        assert hashlib.sha256(shipped.read_bytes()).hexdigest() not in hashes, rel
+        if rel == ".dk/store/schema.sql":
+            shipped = schema_sql().encode()
+        else:
+            shipped = (SHIPPED / rel.removeprefix(f"{TYPESAFE}/")).read_bytes()
+        assert hashlib.sha256(shipped).hexdigest() not in hashes, rel

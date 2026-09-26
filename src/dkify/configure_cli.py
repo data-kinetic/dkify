@@ -375,7 +375,13 @@ def _interactive(root: Path) -> None:
         if answers["github_ci"]:
             from dkify.scaffold.init import _find_templates_dir
 
-            written = steps.install_github_ci(root, _find_templates_dir())
+            from dkify.scaffold.refresh import IncompleteSetupError
+
+            try:
+                written = steps.install_github_ci(root, _find_templates_dir(), restore_missing=True)
+            except IncompleteSetupError as exc:
+                console.print(f"[red]{exc}[/red]", soft_wrap=True)
+                raise typer.Exit(1) from exc
             if written:
                 console.print(f"[green]{written}[/green]  installed")
         else:

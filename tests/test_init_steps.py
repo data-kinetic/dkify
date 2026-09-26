@@ -66,6 +66,7 @@ def test_init_matches_golden(tmp_path, monkeypatch, profile, agents, distributor
     got = snapshot(root)
     path = GOLDEN / f"{profile}-{agents}-{distributor}.json"
     if os.environ.get("DKIFY_CAPTURE_GOLDEN") == "1":
+        path = Path(os.environ.get("DKIFY_GOLDEN_DIR", str(GOLDEN))) / path.name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(got, sort_keys=True, indent=2) + "\n")
     assert got == json.loads(path.read_text())

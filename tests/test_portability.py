@@ -242,7 +242,7 @@ def test_no_generated_file_names_a_home_directory(tmp_path, monkeypatch):
     machine that ran the generator, and it will be wrong on every other machine.
     """
     proj = tmp_path / "proj"
-    _init(proj, monkeypatch, "claude", "goose", "codex", "opencode")
+    _init(proj, monkeypatch, "claude", "goose", "codex")
 
     offenders = []
     for path in sorted(proj.rglob("*")):

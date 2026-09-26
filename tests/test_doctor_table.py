@@ -45,6 +45,7 @@ def test_doctor_findings_match_golden(request, fixture_name, scaffold_factory):
     actual = [[f.code, f.level, f.title] for f in findings]
     path = GOLDEN_DIR / f"{fixture_name}.json"
     if os.environ.get("DKIFY_CAPTURE_GOLDEN") == "1":
+        path = Path(os.environ.get("DKIFY_GOLDEN_DIR", str(GOLDEN_DIR))) / path.name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(actual, indent=2) + "\n")
     assert actual == json.loads(path.read_text())

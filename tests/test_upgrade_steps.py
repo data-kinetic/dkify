@@ -93,6 +93,9 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
         "snapshot": _snapshot(root),
     }
     if os.environ.get("DKIFY_CAPTURE_GOLDEN") == "1":
-        GOLDEN.mkdir(parents=True, exist_ok=True)
-        (GOLDEN / f"{fixture}.json").write_text(json.dumps(got, sort_keys=True, indent=2) + "\n")
-    assert got == json.loads((GOLDEN / f"{fixture}.json").read_text())
+        target = Path(os.environ.get("DKIFY_GOLDEN_DIR", str(GOLDEN))) / f"{fixture}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(got, sort_keys=True, indent=2) + "\n")
+    else:
+        target = GOLDEN / f"{fixture}.json"
+    assert got == json.loads(target.read_text())

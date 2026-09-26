@@ -38,7 +38,6 @@ from dkify.scaffold.init import (
     SCAFFOLD_TO_TEMPLATES,
     VALID_DISTRIBUTOR_MODES,
     _backup_foreign_dk,
-    _find_templates_dir,
     _record_initial_manifest,
     console,
     default_plane_block,
@@ -147,7 +146,12 @@ def existing_dk(ctx: InitCtx) -> None:
     if ctx.dk_dir.exists() and (not ctx.force):
         console.print("[red].dk/ already exists. Use --force to overwrite.[/red]")
         raise typer.Exit(1)
-    ctx.templates_dir = _find_templates_dir()
+    # Resolve through the module at call time. A test or embedding caller may
+    # change the template finder before this step first imports; capturing it
+    # here would retain that temporary override for the process lifetime.
+    from dkify.scaffold import init as init_module
+
+    ctx.templates_dir = init_module._find_templates_dir()
 
 
 def resolve_packs(ctx: InitCtx) -> None:

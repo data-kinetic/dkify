@@ -468,7 +468,7 @@ def ci_skipped_line(workflows: list[str]) -> str:
             f"{', '.join(workflows)}. Pass --github-ci to install dkify's workflow beside it.")
 
 
-def install_github_ci(project_root: Path, templates_dir: Path) -> str | None:
+def install_github_ci(project_root: Path, templates_dir: Path, *, restore_missing: bool = False) -> str | None:
     """Write the shipped workflow, rendered for this project. Never overwrites an existing
     one — someone else's CI is not ours to replace. Returns the path written, or None.
 
@@ -487,9 +487,15 @@ def install_github_ci(project_root: Path, templates_dir: Path) -> str | None:
     art = Artifact(CI_REL, "seeded", lambda: render_ci(src.read_text(), project_root).encode(),
                    "templates/scaffold/github-ci.yml")
     m = mf.load(project_root)
+    # A configure answer of yes supersedes an earlier deletion. Automatic init
+    # and upgrade retain the ordinary seeded-file tombstone policy.
+    if restore_missing:
+        m.entries.pop(CI_REL, None)
+        if CI_REL in m.tombstones:
+            m.tombstones.remove(CI_REL)
     report = apply([art], m, project_root, dkify_version=__version__)
-    mf.save(project_root, m, dkify_version=__version__)
     if report.of(Status.BLOCKED):
         raise IncompleteSetupError((o.artifact.rel for o in report.of(Status.BLOCKED)),
                                    retry="the setup command")
+    mf.save(project_root, m, dkify_version=__version__)
     return CI_REL if report.wrote_anything else None

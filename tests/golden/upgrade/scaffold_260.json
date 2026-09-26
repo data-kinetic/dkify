@@ -5,7 +5,7 @@
   "post_check_writes_nothing": true,
   "snapshot": {
     "config_sha256": "aae742d2992f61a960d54b6f378ad6cdc5a42d878a5cf345788b617f0c825a58",
-    "distributor_tree": "merkle:4af97522cc7212c1d04e74367d4bdc5bfefba7646c8691763bd6437e29696c26",
+    "distributor_tree": "merkle:0d7fa718b794d3c653ea5915306d788aa53286f23f6f8a96b5b966b389efcf63",
     "entries": {
       ".claude/hooks/cross-repo-edit.sh": "6e78f088a556302467a8ae0a225474b3e77e51dd14a51b88988d9006820ddd03",
       ".claude/hooks/plan-before-edit.sh": "8b002bffda21a5eaf2fa0cb6e84cd5a8466885e72e81e66fa9062a6752b40cce",
@@ -91,8 +91,7 @@
       ".dk/distributor.yaml": "163095a4ccd88dd51a60e30a394da7d15211008682c84b7558ec5f13690dba54",
       ".dk/gates.yaml": "01f23ac1ad57413745514b3624d5e21587b2ca6428e0dd651e6c837ce6ec9fd5",
       ".dk/make/common.mk": "bcd5976843052460cd0a240a2492b7a26fc962d62597e7f5f2fef4fbaa58075d",
-      ".dk/make/distributor.mk": "adbfa2a65d0e73ab6a16ade0702e682502bc32023d2710df1a5ef0189e62c0eb",
-      ".dk/make/suites.mk": "267fb05bf93d47652aea5d2f03f3cc1f0b9c8240949ed1ac0f33c3cba45af51d",
+      ".dk/make/suites.mk": "bbc1cf181c3b457e065b72ff9284aba2faec91c402cd5936a8b8f3653ff98701",
       ".dk/memory/attribution.md": "8f0e44ca368df52ba8b5eb519d7653ad4e510afe2548dfddf97bec5abdfe4016",
       ".dk/memory/decisions.md": "33aed3c5de550fe8a0d434cb6dc67982cd5bebddd5e3791bad85e9f8348a127e",
       ".dk/memory/distributor.md": null,

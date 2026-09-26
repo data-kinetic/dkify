@@ -51,10 +51,6 @@ def _make_templates_with_pack(tmp_path: Path) -> Path:
 
 def _use_templates(monkeypatch, templates: Path):
     monkeypatch.setenv("DK_TEMPLATES_DIR", str(templates))
-    # _find_templates_dir prefers the dev path (repo root); force the env path.
-    import dkify.scaffold.init as init_mod
-
-    monkeypatch.setattr(init_mod, "_find_templates_dir", lambda: templates)
 
 
 def test_available_packs_discovers_manifest(tmp_path):

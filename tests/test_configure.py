@@ -358,7 +358,55 @@ def test_the_walk_installs_the_ci_workflow_the_way_init_does(project):
     answers = [""] * 15 + ["y"]
     result = runner.invoke(app, ["configure"], input="\n".join(answers) + "\n")
     assert result.exit_code == 0, result.output
+    assert ci.is_file(), result.output
+
+
+def test_an_automatic_ci_install_respects_a_deleted_seed(project):
+    from dkify.scaffold.init import _find_templates_dir
+
+    ci = project / steps.CI_REL
     assert ci.is_file()
+    ci.unlink()
+    assert steps.install_github_ci(project, _find_templates_dir()) is None
+    assert not ci.exists()
+
+
+def test_a_blocked_explicit_ci_restore_keeps_the_manifest(project, tmp_path):
+    from dkify.scaffold.init import _find_templates_dir
+    from dkify.scaffold.refresh import IncompleteSetupError
+
+    ci = project / steps.CI_REL
+    ci.unlink()
+    manifest = project / ".dk/manifest.json"
+    before = manifest.read_bytes()
+    workflows = ci.parent
+    workflows.rmdir()
+    outside = tmp_path / "outside-workflows"
+    outside.mkdir()
+    workflows.symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(IncompleteSetupError) as caught:
+        steps.install_github_ci(project, _find_templates_dir(), restore_missing=True)
+    assert steps.CI_REL in str(caught.value)
+    assert manifest.read_bytes() == before
+    assert not ci.exists()
+
+
+def test_the_walk_reports_a_blocked_ci_install_without_a_traceback(project, monkeypatch):
+    from dkify.scaffold.refresh import IncompleteSetupError
+
+    ci = project / steps.CI_REL
+    ci.unlink()
+
+    def blocked(*_args, **_kwargs):
+        raise IncompleteSetupError([steps.CI_REL], retry="dkify configure")
+
+    monkeypatch.setattr(steps, "install_github_ci", blocked)
+    result = runner.invoke(app, ["configure"], input="\n".join([""] * 15 + ["y"]) + "\n")
+    assert result.exit_code == 1
+    assert "Setup incomplete" in result.output
+    assert steps.CI_REL in result.output
+    assert "Traceback" not in result.output
 
 
 def test_a_custom_mesh_remote_is_required_and_the_walk_names_mesh_init(project):

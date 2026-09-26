@@ -11,7 +11,6 @@ vendored copy differs from the one dkify ships.
 from __future__ import annotations
 
 import ast
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -24,8 +23,23 @@ from dkify.pipeline.retry_policy import packaged_dkd_path, policy
 
 REPO = Path(__file__).resolve().parents[1]
 SRC = REPO / "templates" / "scaffold-distributor" / "src"
-if importlib.util.find_spec("dkd") is None:
-    sys.path.insert(0, str(SRC))
+
+
+@pytest.fixture(autouse=True)
+def shipped_dkd_import(monkeypatch):
+    """Use the current shipped dkd even if another test imported an older vendored one."""
+    previous = {name: module for name, module in sys.modules.items()
+                if name == "dkd" or name.startswith("dkd.")}
+    for name in previous:
+        del sys.modules[name]
+    monkeypatch.syspath_prepend(str(SRC))
+    try:
+        yield
+    finally:
+        for name in list(sys.modules):
+            if name == "dkd" or name.startswith("dkd."):
+                del sys.modules[name]
+        sys.modules.update(previous)
 
 runner = CliRunner()
 

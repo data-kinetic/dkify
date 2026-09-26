@@ -70,8 +70,10 @@ def test_orchestrate_alias_enables_block(tmp_path, monkeypatch):
 
 def test_plane_memory_and_bindings_land(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
+    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane", "--plane-agent", "claude"])
+    assert result.exit_code == 0, result.output
     assert (tmp_path / ".dk" / "memory" / "plane.md").is_file()
+    assert (tmp_path / ".dk" / "plane-bindings.yaml").is_file()
 
 
 def test_no_linear_artifacts(tmp_path, monkeypatch):
@@ -125,7 +127,8 @@ def test_plane_client_not_vendored_without_flag(tmp_path, monkeypatch):
 
 def test_plane_bootstrap_script_lands(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off"])
+    result = runner.invoke(app, ["init", "p", "--ai", "claude", "--profile", "full", "--no-git", "--distributor", "off", "--plane", "--plane-agent", "claude"])
+    assert result.exit_code == 0, result.output
     assert (tmp_path / ".dk" / "scripts" / "bash" / "plane-bootstrap.sh").is_file()
 
 

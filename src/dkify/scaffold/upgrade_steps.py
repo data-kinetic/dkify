@@ -740,6 +740,7 @@ class UpgradeCtx:
             added.append(f"{dst_rel}/ (refreshed)" if existed else dst_rel)
             for rel in edited_retired:
                 added.append(f"{dst_rel}/{rel} (edited retired file backed up)")
+                console.print(f"[yellow]{dst_rel}/{rel}: edited retired file backed up before refresh[/yellow]", highlight=False)
 
 
 def preflight(ctx: UpgradeCtx) -> None:
@@ -893,8 +894,10 @@ def preflight(ctx: UpgradeCtx) -> None:
     gates_path = dk_dir / "gates.yaml"
     if gates_path.is_file():
         try:
-            gates = yaml.safe_load(gates_path.read_text()) or {}
-        except yaml.YAMLError:
+            from dkify.config.resolve import read_raw
+
+            gates = read_raw(".dk/gates.yaml", project_root) or {}
+        except (ValueError, yaml.YAMLError):
             gates = None  # Existing config diagnostics own malformed YAML.
         reviewer = gates.get("reviewer") if isinstance(gates, dict) else None
         if isinstance(reviewer, dict) and reviewer.get("agent") in retired:
@@ -910,8 +913,10 @@ def preflight(ctx: UpgradeCtx) -> None:
     routing_path = dk_dir / "routing.yaml"
     if routing_path.is_file():
         try:
-            routing = yaml.safe_load(routing_path.read_text()) or {}
-        except yaml.YAMLError:
+            from dkify.config.resolve import read_raw
+
+            routing = read_raw(".dk/routing.yaml", project_root) or {}
+        except (ValueError, yaml.YAMLError):
             routing = None  # Do not turn an existing malformed policy into a traceback.
         if isinstance(routing, dict):
             stale = [f"candidates[{i}].agent" for i, row in enumerate(routing.get("candidates") or [])
@@ -1103,6 +1108,13 @@ def apply_plan(ctx: UpgradeCtx) -> None:
     skipped = ctx.skipped
     templates_dir = ctx.templates_dir
     from dkify.scaffold.refresh import apply, Mode, Status
+    from dkify.jev import JEV_ENV_VAR, jev_settings
+
+    env_path = project_root / ".env.example"
+    env_before = env_path.read_text() if env_path.is_file() else ""
+    jev_key_pending = (jev_settings(ctx.config)["mode"] != "off" and
+                       not any(line.startswith(f"{JEV_ENV_VAR}=")
+                               for line in env_before.splitlines()))
     report = apply(
         [*core_plan, *pack_plan],
         manifest_obj,
@@ -1119,6 +1131,8 @@ def apply_plan(ctx: UpgradeCtx) -> None:
     for o in report.of(Status.ADD, Status.MERGED, Status.RECORDED):
         if o.note != "pending":
             added.append(o.artifact.rel + (" (manifest bookkeeping)" if o.status is Status.RECORDED else ""))
+        if o.artifact.rel == ".env.example" and jev_key_pending and o.status in (Status.ADD, Status.MERGED):
+            console.print(f"[cyan]{'would add' if check_only else 'added'} {JEV_ENV_VAR}=[/cyan] to .env.example")
     for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
         skipped.append(o.artifact.rel)
 
@@ -1560,7 +1574,9 @@ def commit_state(ctx: UpgradeCtx) -> None:
 
             gates_path = project_root / ".dk/gates.yaml"
             original = gates_path.read_text()
-            gates = yaml.safe_load(original)
+            from dkify.config.resolve import read_raw
+
+            gates = read_raw(".dk/gates.yaml", project_root)
             gates["reviewer"]["agent"] = None
             write_yaml(gates_path, gates, original=original)
         if config_changed:

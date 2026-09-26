@@ -2630,10 +2630,10 @@ def test_an_explicit_agent_wins_and_a_typo_is_refused(project):
     assert "Unknown agent" in typo.output
 
     ok = runner.invoke(app, ["implement", "begin", "--task", "T001", "--feature", "001-x",
-                             "--agent", "gemini"])
+                             "--agent", "codex"])
     assert ok.exit_code == 0, ok.output
     from dkify.pipeline.interactive import open_runs
-    assert open_runs(project, "001-x")[0]["agent"] == "gemini"
+    assert open_runs(project, "001-x")[0]["agent"] == "codex"
 
 
 def test_gates_receive_the_task_context(project, tmp_path_factory):

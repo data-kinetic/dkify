@@ -87,25 +87,25 @@ def test_a_stock_260_project_vendors_the_new_dkd_and_it_loads_every_lane(project
     assert _vendored_dkd_lanes(project) == list(LANES)
 
 
-def test_a_blocked_refresh_keeps_distributor_yaml_for_the_old_dkd_and_names_the_fix(project):
+def test_an_edited_retired_file_is_backed_up_before_lane_migration(project):
     _as_260(project, edit_gates=True)
-    before = {rel: (project / rel).read_bytes()
-              for rel in (".dk/distributor.yaml", ".dk/prices.yaml")}
+    edited = project / ".dk/distributor/src/dkd/verify/gates.py"
+    before = edited.read_bytes()
     check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1, check.output
+    assert "src/dkd/verify/gates.py" in check.output
+    assert edited.read_bytes() == before
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    flat = " ".join(result.output.split())
-    assert "src/dkd/verify/gates.py" in flat and "dkify upgrade --force" in flat
-    assert "kept .dk/distributor.yaml and .dk/prices.yaml in their pre-3.0 shape" in flat
-    assert "would keep .dk/distributor.yaml" in " ".join(check.output.split())
-    # The old dkd reads exactly what it read before: nothing it depends on moved.
-    for rel, data in before.items():
-        assert (project / rel).read_bytes() == data, rel
-    assert yaml.safe_load(before[".dk/distributor.yaml"])["models"]
-    assert not (project / ".dk/distributor/src/dkd/lanes.py").exists()
-    # models.yaml has the lanes (with dkd columns) ready for when dkd is refreshed.
+    assert "src/dkd/verify/gates.py" in result.output
+    backups = list((project / ".dk/.upgrade-backup").rglob("gates.py"))
+    assert backups and backups[0].read_bytes() == before
+    assert not edited.exists()
+    assert (project / ".dk/distributor/src/dkd/lanes.py").exists()
+    assert "models" not in yaml.safe_load((project / ".dk/distributor.yaml").read_text())
     models = yaml.safe_load((project / ".dk/models.yaml").read_text())["models"]
     assert all("dkd" in models[lane] for lane in LANES)
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
 
 
 def test_force_backs_up_an_edited_file_and_vendors_the_new_dkd(project):
