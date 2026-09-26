@@ -291,12 +291,12 @@ def _git(project, *args, env=None):
                           text=True, env={**os.environ, **(env or {})}).stdout.strip()
 
 
-def _merged_lanes(project, n: int, *, lane_date: str | None = None):
+def _merged_lanes(project, n: int, *, lane_date: str | None = None, first: int = 1):
     """`n` real lane commits, each on its own branch from one base and merged into main,
     as swarm does. Returns `(base, [lane shas])`."""
     base = gitops.head_sha(project)
     shas = []
-    for i in range(1, n + 1):
+    for i in range(first, first + n):
         _git(project, "checkout", "-q", "-b", f"lane{i}", base)
         (project / "src").mkdir(exist_ok=True)
         (project / f"src/f{i}.txt").write_text(f"{i}\n")
@@ -371,7 +371,8 @@ def test_exact_ancestry_still_costs_one_git_call(project, monkeypatch, record_ba
     calls = _count_git(monkeypatch)
     view = task_view(project, "001-x")
     git_calls = [c for c in calls if c and c[0] in ("merge-base", "rev-list")]
-    assert len(git_calls) == 1, git_calls
+    # With bases: `merge-base --octopus` + one `rev-list` (round 9); without: one `rev-list`.
+    assert len(git_calls) == (2 if record_base else 1), git_calls
     assert view.landed == {**{f"T{i:03d}": "done" for i in range(1, 7)}, "T007": "awaiting_merge"}
 
 
@@ -494,3 +495,57 @@ def test_phase_held_rows_are_reported_as_waiting(project, monkeypatch):
     assert [w["task_id"] for w in waiting] == ["T003", "T004"]
     assert waiting[0]["waiting_on"] == [{"task_id": "T001",
                                          "outcome": "held ⏸ deferred, earlier phase"}]
+
+
+# ---------- #427 round 9: a later wave's base contains the earlier waves' lanes ----------
+
+def _waves(project, sizes: list[int]) -> dict[str, tuple[str, str]]:
+    """Consecutive swarm waves, each branching from HEAD after the last merged; every
+    lane merged, no row ticked (the crash `_reconcile_landed` exists for)."""
+    lanes: dict[str, tuple[str, str]] = {}
+    first = 1
+    for size in sizes:
+        base, shas = _merged_lanes(project, size, first=first)
+        for offset, sha in enumerate(shas):
+            lanes[f"T{first + offset:03d}"] = (sha, base)
+        first += size
+    rows = "".join(f"- [ ] {tid} Lane — `src/f{int(tid[1:])}.txt`\n" for tid in lanes)
+    _write_tasks(project, "## Phase 1 — Core\n\n" + rows)
+    for tid, (sha, base) in lanes.items():
+        _worker(project, tid, "done", commit_sha=sha, base_sha=base)
+    return lanes
+
+
+@pytest.mark.parametrize("sizes", [[4, 2], [3, 2, 2]], ids=["two-waves", "three-waves"])
+def test_earlier_waves_are_not_hidden_by_a_later_waves_base(project, monkeypatch, sizes):
+    """Reviewer repro: wave 1 (T001–T004, base B1) merged but unticked, wave 2 (T005–T006)
+    based on B2 = HEAD after wave 1. `rev-list HEAD --not B1 B2` excluded wave 1's lanes,
+    which B2 contains: they read `awaiting_merge`, `--task` exited 2, and recover said
+    "already landed". Only the bases' common ancestor is excluded now. dkd standalone
+    agrees, and so does `recover`'s exact check."""
+    from dkify.implement_cli import _already_merged
+    from dkify.pipeline.implement import latest_task_outcomes
+
+    lanes = _waves(project, sizes)
+    out = latest_task_outcomes(project, "001-x")
+    assert out == {tid: "done" for tid in lanes}, out
+    ledger = Ledger(project)
+    for row in ledger.index():
+        if row.get("kind") == "worker":
+            assert _already_merged(project, ledger.load(row["run_id"]))
+
+
+@pytest.mark.parametrize("sizes", [[4, 2], [3, 2, 2]], ids=["two-waves", "three-waves"])
+def test_dkd_standalone_does_not_hide_earlier_waves_either(project, monkeypatch, sizes):
+    dkd_cli = pytest.importorskip("dkd.cli")
+    lanes = _waves(project, sizes)
+    out = {tid: "done" for tid in lanes}
+    real_import = builtins.__import__
+
+    def no_dkify(name, *args, **kwargs):
+        if name == "dkify" or name.startswith("dkify."):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_dkify)
+    assert dkd_cli._latest_task_outcomes(project, "001-x", ticked=set()) == out

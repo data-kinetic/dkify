@@ -554,10 +554,12 @@ def merged_commits(project_root: Path, candidates: dict[str, str | None]) -> set
     compared anywhere on this path.
 
     - Up to `ANCESTRY_PER_COMMIT_MAX` candidates: one `git merge-base --is-ancestor` each.
-    - More, every candidate's base known: ONE `git rev-list HEAD --not <bases…>`. A lane
-      commit descends from its base, so it is in that range exactly when HEAD contains
-      it; the walk is bounded by the commits since the oldest base.
-    - More, some base unknown: ONE `git rev-list HEAD` into a set (exact, unbounded).
+    - More, every candidate's base known: `git merge-base --octopus <bases…>` (their
+      common ancestor), then ONE `git rev-list HEAD --not <that ancestor>`. Every lane
+      commit descends from its base, which descends from the common ancestor, so it is
+      in that range exactly when HEAD contains it. Excluding the bases themselves was
+      wrong: a later wave's base contains the earlier waves' lanes (round 9).
+    - More, some base unknown, or no common ancestor: ONE `git rev-list HEAD` (exact).
     - The batched `rev-list` failed: per-row `merge-base --is-ancestor`, exact. A failure
       there RAISES `GitError` naming it: a lane is never silently called unmerged, which
       `recover` (exact) would then refuse as landed.
@@ -567,10 +569,17 @@ def merged_commits(project_root: Path, candidates: dict[str, str | None]) -> set
         return set()
     root = Path(project_root)
     if len(shas) > ANCESTRY_PER_COMMIT_MAX:
-        bases = [candidates[sha] for sha in shas]
+        bases = sorted({candidates[sha] for sha in shas if candidates[sha]})
         args = ["rev-list", "HEAD"]
-        if all(bases):
-            args += ["--not", *sorted(set(bases))]
+        if bases and all(candidates[sha] for sha in shas):
+            # Only the common ancestor of ALL bases may be excluded: excluding every base
+            # dropped wave-1 lanes that a wave-2 base (HEAD after wave 1) contains (#427
+            # round 9). Every lane commit descends from its own base, which descends from
+            # this one, so none is reachable from it.
+            common = gitops._git(root, "merge-base", "--octopus", *bases, check=False)
+            floor = common.stdout.strip() if common.returncode == 0 else ""
+            if floor:
+                args += ["--not", floor]
         proc = gitops._git(root, *args, check=False)
         if proc.returncode == 0:
             history = set(proc.stdout.split())

@@ -650,8 +650,8 @@ def _merged_commits(repo_root: Path, candidates: dict[str, str | None]) -> set[s
     """Mirrors `dkify.pipeline.implement.merged_commits`, stdlib only: which candidate
     lane commits (sha → the lane's base sha, or None) are in HEAD's history — exact, in a
     bounded number of git calls: one `merge-base --is-ancestor` each for up to 4; else
-    ONE `git rev-list HEAD --not <bases…>` when every base is known, or ONE plain `git
-    rev-list HEAD`. No date filter. If the batched rev-list fails, per-row `merge-base`;
+    `git merge-base --octopus <bases…>` and ONE `git rev-list HEAD --not <that common
+    ancestor>` when every base is known, or ONE plain `git rev-list HEAD`. No date filter. If the batched rev-list fails, per-row `merge-base`;
     a git failure there raises, never reads as "not merged"."""
     import subprocess
 
@@ -671,10 +671,17 @@ def _merged_commits(repo_root: Path, candidates: dict[str, str | None]) -> set[s
     if not shas:
         return set()
     if len(shas) > 4:
-        bases = [candidates[sha] for sha in shas]
+        bases = sorted({candidates[sha] for sha in shas if candidates[sha]})
         args = ["git", "rev-list", "HEAD"]
-        if all(bases):
-            args += ["--not", *sorted(set(bases))]
+        if bases and all(candidates[sha] for sha in shas):
+            # Only the common ancestor of ALL bases: a later wave's base contains the
+            # earlier waves' lanes (dkify #427 round 9).
+            common = subprocess.run(["git", "merge-base", "--octopus", *bases],
+                                    cwd=repo_root, capture_output=True, text=True,
+                                    env=project_env())
+            floor = common.stdout.strip() if common.returncode == 0 else ""
+            if floor:
+                args += ["--not", floor]
         proc = subprocess.run(args, cwd=repo_root, capture_output=True, text=True,
                               env=project_env())
         if proc.returncode == 0:
