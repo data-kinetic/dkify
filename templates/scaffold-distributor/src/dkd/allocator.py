@@ -393,19 +393,19 @@ def write_markers(
     """Persist recommendations separately; explicit task pins remain untouched. [NOLOG]"""
     import hashlib
     import json
-    from dkd.tasks import RECOMMENDATIONS_SCHEMA, recommendation_path
-    digest = hashlib.sha256(tasks_path.read_bytes()).hexdigest()
+    from dkd.tasks import (
+        RECOMMENDATIONS_SCHEMA,
+        live_sidecar,
+        recommendation_path,
+        row_digests,
+    )
+    raw = tasks_path.read_bytes()
+    text = raw.decode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    digests = row_digests(text)
     path = recommendation_path(tasks_path)
-    old = {}
-    saved_fallbacks: dict = {}
-    if path.exists():
-        try:
-            saved = json.loads(path.read_text())
-            if saved.get("tasks_sha256") == digest:
-                old = saved.get("recommendations", {})
-                saved_fallbacks = saved.get("fallbacks") or {}
-        except (ValueError, OSError):
-            pass
+    saved = live_sidecar(tasks_path, text)
+    old, saved_fallbacks = saved["recommendations"], saved["fallbacks"]
     # Only persist proposals that came from an explicit allocator.rules match (or an
     # external planner, which defaults from_rule=True). A bare kind-route fallback is
     # NOT persisted: the router reaches the same alias dynamically via
@@ -420,6 +420,10 @@ def write_markers(
     fallbacks = {c.task_id: c.fallback for c in classifications if c.fallback}
     modified += sum(saved_fallbacks.get(k) != v for k, v in fallbacks.items())
     payload = {"schema": RECOMMENDATIONS_SCHEMA, "tasks_sha256": digest,
+               # Each entry is bound to its own row (#414): ticking a row, or editing
+               # another, keeps it; editing this row drops it.
+               "rows": {c.task_id: digests[c.task_id] for c in classifications
+                        if c.task_id in digests},
                "recommendations": recommendations,
                "fallbacks": fallbacks,
                # Where each row's kind came from (marker / jev / regex), so a lane can be

@@ -298,33 +298,88 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
 
 #: v2: fallbacks propose the kind route. A v1 sidecar was written by an allocator that
 #: proposed `routes.default` for every unmatched row, so it is ignored, not honoured.
-RECOMMENDATIONS_SCHEMA = "dk.routing.recommendations.v2"
+#: v3 (#414): entries are bound to their own ROW (`rows`: task id -> `row_digest`), not to
+#: the whole file. v2 bound them to the whole file's sha256, so the first task to land —
+#: which ticks its checkbox — silently dropped every other row's lane and fallback.
+RECOMMENDATIONS_SCHEMA = "dk.routing.recommendations.v3"
+#: Still read, the way it was written: whole-file bound.
+RECOMMENDATIONS_SCHEMA_V2 = "dk.routing.recommendations.v2"
 
 
 def recommendation_path(path: Path) -> Path:
     return path.with_name(path.stem + ".routing.json")
 
 
-def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
+def row_digests(text: str) -> dict[str, str]:
+    """Task id -> sha256 of its row with the checkbox, the status glyph and a `⏸` deferral
+    note normalised away: ticking a row (or deferring it) keeps its digest; editing its
+    text — markers included — changes it."""
+    import hashlib
+
+    out: dict[str, str] = {}
+    for raw in text.lstrip("\ufeff").splitlines():
+        m = _TASK_RE.match(raw.strip())
+        if not m:
+            continue
+        rest = m.group("rest")
+        if m.group("glyph") == "⏸":
+            rest = _DEFERRAL_NOTE_RE.sub(r"\g<id>", rest, count=1)
+        id_match = _ID_RE.match(rest)
+        if id_match:
+            out.setdefault(id_match.group("id"),
+                           hashlib.sha256(" ".join(rest.split()).encode()).hexdigest())
+    return out
+
+
+def live_sidecar(path: Path | str, text: str | None = None) -> dict[str, dict[str, str]]:
+    """The sidecar entries that still apply to `path`'s rows: `{"recommendations": …,
+    "fallbacks": …}`. v3: each entry whose row digest still matches. v2: all of them while
+    the whole file is unchanged. Anything else (v1, unreadable, missing): none."""
     import hashlib
     import json
-    from dataclasses import replace
+
     path = Path(path)
-    tasks = parse_tasks_md(path.read_text(encoding="utf-8"), feature=feature)
+    empty: dict[str, dict[str, str]] = {"recommendations": {}, "fallbacks": {}}
     try:
         saved = json.loads(recommendation_path(path).read_text())
-        if (saved.get("schema") != RECOMMENDATIONS_SCHEMA
-                or saved.get("tasks_sha256") != hashlib.sha256(path.read_bytes()).hexdigest()):
-            return tasks
-        rows = saved.get("recommendations", {})
-        # `fallbacks` (#414) is additive: a sidecar written before it has none, and a
-        # row's own `[fallback:]` marker always wins over the allocator's.
-        fallbacks = saved.get("fallbacks") or {}
-        return [replace(t, model_recommendation=rows.get(t.task_id, t.model_recommendation),
-                        fallback_marker=t.fallback_marker or fallbacks.get(t.task_id))
-                for t in tasks]
-    except (OSError, ValueError, AttributeError):
+        text = path.read_text(encoding="utf-8") if text is None else text
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(saved, dict):
+        return empty
+    schema = saved.get("schema")
+    if schema == RECOMMENDATIONS_SCHEMA:
+        digests = row_digests(text)
+        rows = saved.get("rows") or {}
+        live = {tid for tid, digest in rows.items() if digests.get(tid) == digest}
+    elif schema == RECOMMENDATIONS_SCHEMA_V2 and saved.get("tasks_sha256") == \
+            hashlib.sha256(path.read_bytes()).hexdigest():
+        live = None
+    else:
+        return empty
+
+    def keep(name: str) -> dict[str, str]:
+        block = saved.get(name) or {}
+        if not isinstance(block, dict):
+            return {}
+        return {k: v for k, v in block.items() if live is None or k in live}
+
+    return {"recommendations": keep("recommendations"), "fallbacks": keep("fallbacks")}
+
+
+def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
+    from dataclasses import replace
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    tasks = parse_tasks_md(text, feature=feature)
+    saved = live_sidecar(path, text)
+    rows, fallbacks = saved["recommendations"], saved["fallbacks"]
+    if not rows and not fallbacks:
         return tasks
+    # A row's own `[fallback:]` marker always wins over the allocator's (#414).
+    return [replace(t, model_recommendation=rows.get(t.task_id, t.model_recommendation),
+                    fallback_marker=t.fallback_marker or fallbacks.get(t.task_id))
+            for t in tasks]
 
 
 def held_refusal(task: Task) -> str | None:

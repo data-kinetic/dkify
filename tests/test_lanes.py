@@ -796,3 +796,45 @@ def test_a_copy_of_dk_os_v3_migrates_and_every_marker_resolves(tmp_path):
             assert unresolvable(lane, "claude", root) is None, task.task_id
             assert dist.registry.get(task.model_marker).alias == lane
     assert marked >= 163
+
+
+# ---------- #414 round 1: allocations survive a landed task ----------
+
+
+def test_allocations_survive_a_ticked_row_and_die_only_with_their_own_row(esc):
+    """The sidecar used to be bound to tasks.md's whole-file hash, and `mark_done` ticks
+    tasks.md: the first task to land dropped every other row's lane and fallback."""
+    from dkd.allocator import allocate_feature
+    from dkd.router import resolve
+    from dkd.tasks import load_tasks_md
+
+    from dkify.pipeline.implement import mark_done
+    from dkify.pipeline.model_choice import row_lanes
+
+    tasks = esc / ".dk/specs/001-x/tasks.md"
+    tasks.write_text(
+        "## Phase 2 — Core\n\n"
+        "- [ ] T001 [kind:code] Write a — `src/a.txt`\n"
+        "- [ ] T002 [kind:code] Write b — `src/b.txt`\n"
+        "- [ ] T003 [kind:test] Write the tests for b carefully — `tests/test_b.py`\n")
+    config = _shipped_dkd_config()
+    allocate_feature(tasks, config, feature="001-x", kinds=None)
+    before = {t: row_lanes(esc, "001-x", t) for t in ("T002", "T003")}
+    assert before["T003"].recommendation == "fast" and before["T003"].fallback == "mid"
+    assert before["T002"].fallback == "premium"
+
+    mark_done(esc, "001-x", "T001")
+    assert "- [x] T001" in tasks.read_text()
+    for task_id, lanes_before in before.items():  # the engine's path
+        assert row_lanes(esc, "001-x", task_id) == lanes_before, task_id
+    rows = {t.task_id: t for t in load_tasks_md(tasks, feature="001-x")}  # dkd's path
+    assert rows["T003"].model_recommendation == "fast"
+    assert rows["T003"].fallback_marker == "mid"
+    assert resolve(rows["T003"], config).predicate == "recommendation"
+
+    # Editing ANOTHER row keeps T003's entries; editing T003 itself drops them.
+    tasks.write_text(tasks.read_text().replace("Write b —", "Write b properly —"))
+    assert row_lanes(esc, "001-x", "T003") == before["T003"]
+    assert row_lanes(esc, "001-x", "T002").fallback is None
+    tasks.write_text(tasks.read_text().replace("tests for b carefully", "tests for b"))
+    assert row_lanes(esc, "001-x", "T003").recommendation is None
