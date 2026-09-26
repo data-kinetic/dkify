@@ -598,7 +598,8 @@ current branch. `/dk-specify` passes it when asked.
   sentence or list item in `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*` or the PR template has
   to both prohibit something and name co-authors or tool attribution. A ban on one named
   tool, such as `Co-Authored-By: Claude`, is not a conflict. commitlint `never` rules,
-  husky and lefthook hooks, and workflow lines that check for `Co-authored-by` also count.
+  and husky, lefthook or workflow lines that fail when a commit carries `Co-authored-by`
+  also count. A check that requires the trailer does not.
   With `none`, the generated Attribution section and `.dk/memory/attribution.md` say to
   follow the repository's own policy. Commits dkify makes use the repository's git identity
   and carry no trailer. `--attribution dkify|none` overrides the check, and `init --force`

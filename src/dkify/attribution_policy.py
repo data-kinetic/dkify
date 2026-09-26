@@ -33,9 +33,12 @@ CONFIG AND CHECKS:
     `package.json`): `never` near `co-authored-by`. That is a rule rejecting the trailer; an
     `always` rule requires it and is not a ban.
   * git hooks (`.husky/*`, `lefthook.y*ml`) and GitHub workflows (`.github/workflows/*.y*ml`,
-    top level only, which is all GitHub runs): a line that tests for `co-authored-by`
-    (`grep`, `rg`, `=~`, `exit 1`). A line that WRITES one (`git commit`, `--trailer`,
-    `interpret-trailers`) is not a ban.
+    top level only, which is all GitHub runs): a line mentioning `co-authored-by` that FAILS
+    ON ITS PRESENCE — `grep -q … && exit 1`, `if grep …; then … exit 1`, `grep -v`, a bare
+    `! grep …`, or a prohibition word on the line. A check that fails on its ABSENCE
+    (`grep -q … || exit 1`, `! grep … && exit 1`, `if ! grep`, "must include", "missing")
+    requires the trailer, which dkify's satisfies, so it is not a conflict. Neither is a line
+    that WRITES one (`git commit`, `--trailer`, `interpret-trailers`), nor an ambiguous one.
 
 KNOWN LIMITS: the detector does not follow a workflow or hook into a script it calls
 (`run: ./scripts/check-trailers.sh`). It cannot see server-side hooks or rulesets, and it does
@@ -84,8 +87,27 @@ _COAUTHOR_RE = re.compile(r"co-?authored-by", re.IGNORECASE)
 _COMMITLINT_BAN_RE = re.compile(
     r"never['\"]?\s*,\s*\[?\s*['\"]co-?authored-by", re.IGNORECASE
 )
-_CHECK_RE = re.compile(r"\bgrep\b|\brg\b|=~|\bexit\s+1\b", re.IGNORECASE)
 _WRITE_RE = re.compile(r"git\s+commit|--trailer|interpret-trailers", re.IGNORECASE)
+#: A test for the trailer: `grep`/`rg`, or bash's `=~`.
+_TEST = r"(?:\b(?:grep|rg)\b|=~)"
+_FAIL = r"(?:exit\s+[1-9]|false\b)"
+#: Fails when the trailer is ABSENT — a check that REQUIRES it. dkify's trailer satisfies
+#: it, so it is no reason for `none`. Checked first: it wins over anything below.
+_REQUIRES_RE = re.compile(
+    rf"\|\|\s*(?:\{{[^}}]*)?{_FAIL}"                       # grep -q … || exit 1
+    rf"|\bif\s+!"                                            # if ! grep …; then exit 1
+    rf"|!\s[^;&]*{_TEST}[^;]*&&\s*(?:\{{[^}}]*)?{_FAIL}"      # ! grep … && exit 1
+    r"|must (?:include|contain|have|carry)|\brequired?\b|\bmissing\b",
+    re.IGNORECASE,
+)
+#: Fails when the trailer is PRESENT — a ban.
+_REJECTS_RE = re.compile(
+    rf"{_TEST}[^;|&]*&&\s*(?:\{{[^}}]*)?{_FAIL}"             # grep -q … && exit 1
+    rf"|\bif\s+[^;]*{_TEST}[^;]*;?\s*then\b.*?{_FAIL}"      # if grep …; then … exit 1
+    r"|\bgrep\s+(?:-\w*v\w*|--invert-match)\b"              # grep -v: drop the line
+    rf"|(?:^|[\s\"'`:])!\s[^&;]*{_TEST}(?![^;]*(?:&&|\|\|))", # a bare `! grep …`
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def _read(path: Path) -> str:
@@ -199,11 +221,31 @@ def _checks(root: Path) -> str | None:
         paths += sorted(p for p in wf.iterdir()
                         if p.is_file() and p.suffix in (".yml", ".yaml"))
     for path in paths:
-        for n, line in enumerate(_read(path).splitlines(), 1):
-            if _COAUTHOR_RE.search(line) and _CHECK_RE.search(line) \
-                    and not _WRITE_RE.search(line):
+        lines = _read(path).splitlines()
+        for n, line in enumerate(lines, 1):
+            if _COAUTHOR_RE.search(line) and _rejects_trailer(line, lines[n:n + 4]):
                 return f"{path.relative_to(root).as_posix()}:{n}"
     return None
+
+
+def _rejects_trailer(line: str, following: list[str]) -> bool:
+    """Does this hook or workflow line fail when a commit CARRIES `Co-authored-by`?
+
+    Only a check that fails on the trailer's presence is a ban. One that fails on its
+    absence requires it — and dkify's trailer satisfies that — so it is not a conflict. A
+    line that writes the trailer is neither, and anything ambiguous does not count: a
+    false `none` would strip the trailer a required-trailer check then fails on (#436).
+    `following` is the next few lines, for an `if grep …; then` whose `exit 1` comes later.
+    """
+    if _WRITE_RE.search(line):
+        return False
+    window = " ; ".join([line, *following])
+    if _REQUIRES_RE.search(line) or (re.search(r"\bif\b", line) and _REQUIRES_RE.search(window)):
+        return False
+    if _REJECTS_RE.search(line) or (re.search(r"\bif\b", line) and _REJECTS_RE.search(window)):
+        return True
+    # An explicit prohibition on the same line: `echo "Co-authored-by is not allowed"`.
+    return bool(re.search(_TEST, line)) and bool(_PROHIBIT_RE.search(line))
 
 
 def detect_conflict(project_root: Path | str = ".") -> str | None:

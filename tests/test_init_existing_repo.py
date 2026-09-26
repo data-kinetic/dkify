@@ -428,3 +428,53 @@ def test_every_shipped_principles_section_is_known():
         section = attribution.principles_section(text)
         assert section is not None
         assert attribution._section_hash(section) in attribution.KNOWN_PRINCIPLES_SECTIONS
+
+
+# ---------- round 3: a check that REQUIRES the trailer is not a ban (#436 Bugbot) ----------
+
+
+def _wf(step: str) -> str:
+    return f"on: pull_request\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n{step}"
+
+
+REQUIRES_TRAILER = [
+    (".github/workflows/trailer.yml",
+     _wf("      - run: git log -1 --format=%B | grep -qi '^co-authored-by:' || exit 1\n")),
+    (".github/workflows/trailer.yml",
+     _wf("      - run: \"! git log -1 --format=%B | grep -qi co-authored-by && exit 1\"\n")),
+    (".github/workflows/trailer.yml",
+     _wf("      - run: |\n          if ! git log -1 --format=%B | grep -qi co-authored-by; then\n"
+         "            echo 'every commit must include a Co-authored-by trailer'\n"
+         "            exit 1\n          fi\n")),
+    (".husky/commit-msg",
+     "grep -qi 'co-authored-by' \"$1\" || { echo 'Co-authored-by trailer missing'; exit 1; }\n"),
+    (".husky/commit-msg", "if ! grep -qi '^co-authored-by:' \"$1\"; then exit 1; fi\n"),
+]
+
+REJECTS_TRAILER = [
+    (".github/workflows/trailer.yml",
+     _wf("      - run: git log -1 --format=%B | grep -qi '^co-authored-by:' && exit 1\n")),
+    (".github/workflows/trailer.yml",
+     _wf("      - run: |\n          if git log -1 --format=%B | grep -qi co-authored-by; then\n"
+         "            exit 1\n          fi\n")),
+    (".husky/commit-msg", "grep -qi 'co-authored-by' \"$1\" && exit 1\n"),
+    (".husky/commit-msg", "! grep -qi '^co-authored-by:' \"$1\"\n"),
+    (".husky/commit-msg",
+     "grep -qi co-authored-by \"$1\" && echo 'Co-authored-by is not allowed' >&2\n"),
+]
+
+
+@pytest.mark.parametrize("rel,text", REQUIRES_TRAILER)
+def test_a_check_that_requires_the_trailer_keeps_dkify(tmp_path, monkeypatch, rel, text):
+    _write(tmp_path, rel, text)
+    assert detect_conflict(tmp_path) is None
+    _init(tmp_path, monkeypatch)
+    assert _config(tmp_path)["attribution"] == "dkify"
+
+
+@pytest.mark.parametrize("rel,text", REJECTS_TRAILER)
+def test_a_check_that_rejects_the_trailer_gives_none(tmp_path, monkeypatch, rel, text):
+    _write(tmp_path, rel, text)
+    assert detect_conflict(tmp_path) is not None
+    _init(tmp_path, monkeypatch)
+    assert _config(tmp_path)["attribution"] == "none"

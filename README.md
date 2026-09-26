@@ -67,8 +67,9 @@ language gate rather than gates whose tools are missing.
   co-authors or tool attribution. A ban on one named tool's trailer, such as
   `Co-Authored-By: Claude`, does not count, because dkify bans those too. It reads
   `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*` and the PR template (at the root, in `.github/`
-  or in `docs/`), commitlint rules, husky and lefthook hooks, and workflow lines that check
-  for `Co-authored-by`. It does not follow a workflow into a script it calls.
+  or in `docs/`), commitlint `never` rules, and husky, lefthook and workflow lines that fail
+  when a commit carries `Co-authored-by`. A check that requires the trailer is not a
+  conflict. It does not follow a workflow into a script it calls.
   `--attribution dkify|none` overrides the check, and `init --force` keeps a setting already
   in `.dk/config.yaml`. Change the setting later with `dkify config set attribution <mode>`
   and then `dkify upgrade`.
