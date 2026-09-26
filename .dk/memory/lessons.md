@@ -393,3 +393,11 @@ assertions with nothing wrong. Normalise colour in `conftest.py` so the suite te
 the code, and assert the product property separately where it actually lives.
 
 Tags: CLI, contracts, output, testing, NOLOG
+
+## 2026-09-26 — Isolate local machine settings before measuring the test baseline
+
+**Context**: Hygiene-batch baseline on macOS with an agent filesystem sandbox.
+**What happened**: Fixture commits failed under inherited GPG signing; runtime tests could not open the machine updater lock; PTY signal tests failed in the sandbox and passed outside it.
+**Root cause**: The test environment inherited developer-machine settings and process restrictions that CI does not have.
+**Lesson**: Disable commit signing for fixture processes only, use a temporary `DKIFY_UPDATE_HOME`, and distinguish sandbox failures with a targeted permitted rerun. Never change the user's global Git settings or label those failures product regressions.
+**Tags**: testing, baseline, git, sandbox, PTY, NOLOG
