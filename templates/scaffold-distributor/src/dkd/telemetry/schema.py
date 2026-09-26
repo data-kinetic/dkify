@@ -111,6 +111,9 @@ class Run:
     task_kind: str | None = None
     # Why the run failed, as `dkd.errors.describe_error` renders it. None on success.
     error: str | None = None
+    # #435: declared outputs a `done` row left unchanged (it touched at least one). The
+    # engine records the same list on its run as `untouched_declared`.
+    untouched_declared: list[str] = field(default_factory=list)
 
     def to_json_dict(self) -> dict[str, Any]:
         d = asdict(self)

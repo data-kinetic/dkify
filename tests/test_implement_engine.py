@@ -4277,3 +4277,123 @@ def test_a_mention_in_prose_defines_no_blocker(project):
     ids: list[str] = []
     assert record_blockers(project, "001-x", ["B003 flaky DNS"], "T008", ids) == 1
     assert ids == ["T008-B003"]
+
+
+# ---------- #435: a partial declared-output change lands with a recorded warning ----------
+
+PARTIAL_TASKS = """## Phase 1 — Setup
+
+- [ ] T088 Wire the optional variable — `src/config.ts`, `test/support/env.ts`
+"""
+
+
+def _partial_project(project, row: str = PARTIAL_TASKS) -> None:
+    (project / ".dk/specs/001-x/tasks.md").write_text(row)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    _gates_committed(project, "true")
+
+
+def test_a_row_touching_one_of_two_declared_outputs_lands_with_a_warning(project, monkeypatch):
+    """#435, the T088/T107 shape. `test/support/env.ts` needed no change (the variable is
+    optional), the gate is green, so the row lands. The unchanged output is recorded on the
+    run and shown by `implement run` and `implement status`."""
+    import functools
+
+    _partial_project(project)
+    monkeypatch.setattr("dkify.implement_cli.implement_feature", functools.partial(
+        implement_feature, invoke=FakeAgent(writes={"src/config.ts": "export {}\n"})))
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--feature", "001-x",
+                                 "--headless"], env={"COLUMNS": "200"})
+    assert result.exit_code == 0, result.output
+    warning = "T088 landed; declared but unchanged: test/support/env.ts"
+    assert f"warning: {warning}" in result.output
+
+    rows = [r for r in Ledger(project).index() if r.get("task_id") == "T088"]
+    assert [r.get("outcome") for r in rows] == ["done"]
+    record = Ledger(project).load(rows[0]["run_id"]) or {}
+    assert record["result"]["untouched_declared"] == ["test/support/env.ts"]
+    assert "- [x] T088" in (project / ".dk/specs/001-x/tasks.md").read_text()
+
+    status = runner.invoke(app, ["implement", "status", "--feature", "001-x"],
+                           env={"COLUMNS": "200"})
+    assert status.exit_code == 0, status.output
+    assert f"warning: {warning}" in status.output
+
+
+def test_a_partial_change_outcome_carries_the_untouched_outputs(project):
+    _partial_project(project)
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T088"],
+                                       invoke=FakeAgent(writes={"src/config.ts": "x\n"}))
+    assert outcomes[0].status == "done", outcomes[0].detail
+    assert outcomes[0].untouched_declared == ["test/support/env.ts"]
+    assert outcomes[0].detail == "T088 landed; declared but unchanged: test/support/env.ts"
+
+
+def test_a_row_touching_every_declared_output_lands_without_a_warning(project):
+    _partial_project(project)
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T088"],
+        invoke=FakeAgent(writes={"src/config.ts": "x\n", "test/support/env.ts": "y\n"}))
+    assert outcomes[0].status == "done", outcomes[0].detail
+    assert outcomes[0].untouched_declared == [] and outcomes[0].detail == ""
+    record = Ledger(project).load(outcomes[0].run_id) or {}
+    assert "untouched_declared" not in (record.get("result") or {})
+
+
+def test_a_row_touching_none_of_its_declared_outputs_is_still_rejected(project):
+    """#435 keeps G3: two declared outputs, neither touched, is the wrong work."""
+    _partial_project(project)
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T088"],
+                                       invoke=FakeAgent(writes={"src/other.ts": "x\n"}))
+    assert outcomes[0].status == "rejected"
+    assert ("declared output(s) not touched: src/config.ts, test/support/env.ts"
+            in outcomes[0].detail)
+
+
+def test_a_partial_change_whose_gate_fails_does_not_land(project):
+    """The warning path is not a bypass: the full gate still decides."""
+    (project / ".dk/specs/001-x/tasks.md").write_text(PARTIAL_TASKS)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    _gates_committed(project, "false")
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T088"],
+                                       invoke=FakeAgent(writes={"src/config.ts": "x\n"}))
+    assert outcomes[0].status == "gate_failed"
+    assert outcomes[0].untouched_declared == []
+
+
+def test_a_docs_row_is_unchanged_by_the_partial_rule(project):
+    """A docs row never had its declared outputs enforced; it still lands without a warning."""
+    _partial_project(project, "- [ ] T001 [kind:docs] Document it — `README.md`, `docs/x.md`\n")
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                       invoke=FakeAgent(writes={"README.md": "# ok\n"}))
+    assert outcomes[0].status == "done", outcomes[0].detail
+    assert outcomes[0].untouched_declared == []
+
+
+class _EvidenceAgent(FakeAgent):
+    def __init__(self, artifacts: list[str], **kwargs):
+        super().__init__(**kwargs)
+        self.artifacts = artifacts
+
+    def __call__(self, *args, **kwargs):
+        completed = super().__call__(*args, **kwargs)
+        completed.run.result = {"artifacts": self.artifacts} if self.artifacts else {}
+        Ledger(kwargs["project_root"]).save(completed.run)
+        return completed
+
+
+@pytest.mark.parametrize("artifacts, expected", [(["notes/finding.md"], "done"), ([], "rejected")])
+def test_a_verify_row_is_unchanged_by_the_partial_rule(project, artifacts, expected):
+    """A verify row is judged by its evidence, not its declared outputs: with evidence it
+    lands (no warning), without it is rejected for the evidence, as before."""
+    _partial_project(project, VERIFY_TASKS.replace("`notes/finding.md`",
+                                                   "`notes/finding.md`, `notes/more.md`"))
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=_EvidenceAgent(artifacts, writes={"notes/finding.md": "found\n"}))
+    assert outcomes[0].status == expected, outcomes[0].detail
+    assert outcomes[0].untouched_declared == []
+    if expected == "rejected":
+        assert "verify task produced no evidence" in outcomes[0].detail
