@@ -568,12 +568,14 @@ def test_upgrade_appends_a_missing_alias_without_touching_existing_rows(tmp_path
 
     added = ensure_model_aliases(tmp_path)
 
-    assert "bulk-mechanical" in added
+    # #414: lanes. The pre-3.0 `impl-premium` row answers for `premium`, so no second
+    # premium row is added; every other lane is.
+    assert "fast" in added and "premium" not in added
     models = load_models(tmp_path)
-    assert models["bulk-mechanical"]["tier"] == "bulk"
+    assert models["fast"]["tier"] == "bulk"
     # the hand-edited row survives untouched
     assert models["impl-premium"]["claude"] == "my-own-choice"
-    assert set(DEFAULT_MODELS) <= set(models)
+    assert set(DEFAULT_MODELS) - {"premium"} <= set(models)
 
 
 def test_appending_aliases_is_idempotent(tmp_path):

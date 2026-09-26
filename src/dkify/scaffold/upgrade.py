@@ -485,6 +485,37 @@ def _gates_nag_applies(path: Path, project_root: Path) -> bool:
         return False
 
 
+def _old_dkd_stays(project_root: Path, templates_dir: Path, install_distributor: bool,
+                   *, dry: bool) -> str | None:
+    """Why a vendored dkd that predates lanes (#414) is still `.dk/distributor/` after this
+    upgrade's vendoring, or None when there is none or it was (would be) refreshed.
+
+    Decided from the OUTCOME, never from a flag: a real run vendors `.dk/distributor/`
+    first (`_vendor_guarded`) and this reads what is on disk afterwards — whatever blocked
+    it (a file, a directory, a symlink), the answer is right. `--check` cannot vendor, so it
+    predicts from the orphans that would block (and `--check` never takes `--force`)."""
+    from dkify.packs import VENDORED_TREES, vendored_orphans
+
+    template_rel, dst_rel = VENDORED_TREES["distributor"]
+    dst = project_root / dst_rel
+    if not (dst / "src" / "dkd").is_dir() or (dst / "src" / "dkd" / "lanes.py").exists():
+        return None
+    if not (templates_dir / template_rel / "src" / "dkd" / "lanes.py").exists():
+        return None
+    if not install_distributor:
+        return (f"the distributor is off, so {dst_rel}/ is not refreshed; "
+                "`dkify upgrade --distributor on` refreshes it.")
+    orphans = vendored_orphans("distributor", project_root, templates_dir)
+    if dry and not orphans:
+        return None
+    return (f"{dst_rel}/ could not be refreshed: it holds "
+            + (f"path(s) the new dkd does not carry ({', '.join(orphans)}). "
+               if orphans else "content the refresh could not replace. ")
+            + f"Upstream them into templates/{template_rel}/, or run `dkify upgrade "
+            "--force` (it backs them up to .dk/.upgrade-backup/ first); a directory or a "
+            "symlink there has to be moved by hand.")
+
+
 def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
     """Where to point someone at dkify's newer version of a kept seed, or `None` to say
     nothing rather than point somewhere wrong.
@@ -741,6 +772,18 @@ def run_upgrade(
                     or bool(vendored_retired(tree, project_root, templates_dir))
                 )
             else:
+                orphans = vendored_orphans(tree, project_root, templates_dir)
+                if orphans and force and backup_dir is not None:
+                    # `--force` means what its help says: overwrite, having backed up. The
+                    # files the refresh would delete are copied to the backup first, then
+                    # removed, and the tree vendors normally — its venv left standing.
+                    for rel in orphans:
+                        target = dst / rel
+                        if target.is_file() and not target.is_symlink():
+                            saved = backup_dir / dst_rel / rel
+                            saved.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(target, saved)
+                            target.unlink()
                 changed = vendor_tree(tree, project_root, templates_dir)
         except VendoredTreeDivergence as e:
             blocked.append(str(e))
@@ -835,6 +878,46 @@ def run_upgrade(
                 highlight=False, soft_wrap=True,
             )
 
+    # #414: one model-lane vocabulary. Pre-3.0 aliases (`impl-mid`, `sonnet`, …) in
+    # models.yaml, distributor.yaml, prices.yaml, routing.yaml and the config's escalation
+    # chains become lanes; tasks.md is never touched. It runs BEFORE the refresh below: a
+    # pristine distributor.yaml the refresh replaces must first give up its provider blocks
+    # to models.yaml, or they are gone. A seed the refresh will replace is migrated from
+    # the bytes the refresh writes (`pending`), so `--check` and the real run compute the
+    # same thing from the same inputs.
+    from rich.markup import escape as _escape
+
+    from dkify.config.lane_migrate import LANE_FILES, migrate_lanes
+    from dkify.scaffold.refresh import classify as _classify
+
+    # The migration and the dkd vendoring are one unit (#414 round 2): a vendored dkd that
+    # predates lanes reads distributor.yaml's `models:` and its old names, and nothing else.
+    # When that dkd will still be on disk after this upgrade — the refresh of
+    # `.dk/distributor/` is blocked, or the distributor is not being refreshed — its files
+    # keep their pre-3.0 shape (no rename, no move, no template refresh) until it is.
+    # Vendor `.dk/distributor/` FIRST, then decide from what is actually on disk (#414
+    # round 3): a flag is not proof the old dkd is gone — an orphan directory or symlink
+    # still blocks a forced refresh.
+    dkd_vendored_early = False
+    if install_distributor:
+        _vendor_guarded("distributor")
+        dkd_vendored_early = True
+    held_for_dkd = _old_dkd_stays(project_root, templates_dir, install_distributor, dry=dry)
+    if held_for_dkd:
+        core_plan = [a for a in core_plan
+                     if a.rel not in (".dk/distributor.yaml", ".dk/prices.yaml")]
+
+    pending: dict[str, bytes] = {}
+    for art in core_plan:
+        if art.rel in LANE_FILES:
+            status, proposed = _classify(art, manifest_obj, project_root)
+            if proposed is not None and (status in (Status.ADD, Status.UPDATE) or (
+                    force and status in (Status.CONFLICT, Status.UNTRACKED))):
+                pending[art.rel] = proposed
+    lanes_done = migrate_lanes(project_root, config, apply=not dry, pending=pending,
+                               hold_distributor=bool(held_for_dkd))
+    added.extend(lanes_done.files)
+
     report = apply(
         [*core_plan, *pack_plan],
         manifest_obj,
@@ -921,7 +1004,8 @@ def run_upgrade(
         # installing it. `distributor.yaml`, `prices.yaml` and `gates.yaml` are NOT touched:
         # they live at `.dk/` root, are classified SEEDED in `artifacts.py`, and hold a
         # project's own routes and budgets. Only the code tree refreshes.
-        _vendor_guarded("distributor")
+        if not dkd_vendored_early:
+            _vendor_guarded("distributor")
         if not dry:
             (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
         # Register the vendored suite with the build system. 27 test modules ship in this tree
@@ -1052,7 +1136,7 @@ def run_upgrade(
             blocked.append(str(e))
 
     # 8. Merge missing `mesh:` block + bump version
-    config_changed = False
+    config_changed = lanes_done.config_changed  # #414: escalation chains renamed above
     if "packs" not in config:
         config["packs"] = installed_packs
         config_changed = True
@@ -1108,6 +1192,23 @@ def run_upgrade(
         console.print(f"[cyan]{'would add' if dry else 'added'} {JEV_ENV_VAR}= to "
                       ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
                       "it off)", highlight=False, soft_wrap=True)
+
+    # #414's lane migration ran before the template refresh (above); report it here.
+    if lanes_done.changes:
+        console.print(f"[cyan]{'would rename' if dry else 'renamed'} "
+                      f"{len(lanes_done.changes)} pre-3.0 model name(s) to lanes[/cyan]")
+        for line in lanes_done.changes:
+            console.print(f"    [dim]{_escape(line)}[/dim]", highlight=False, soft_wrap=True)
+    for note in lanes_done.notes:
+        console.print(f"[yellow]lanes:[/yellow] {_escape(note)}", highlight=False,
+                      soft_wrap=True)
+    if held_for_dkd:
+        console.print(
+            f"[yellow]lanes:[/yellow] {'would keep' if dry else 'kept'} .dk/distributor.yaml "
+            "and .dk/prices.yaml in their pre-3.0 shape (their `models:` and old names): "
+            f"{_escape(held_for_dkd)} The dkd there cannot read .dk/models.yaml's lanes; "
+            "once it is refreshed, `dkify upgrade` migrates these too.",
+            highlight=False, soft_wrap=True)
 
     # `--check` writes NOTHING: not the files, not the config, not the manifest. Anything less
     # and it stops being usable in CI, where the whole value is that running it changes nothing.

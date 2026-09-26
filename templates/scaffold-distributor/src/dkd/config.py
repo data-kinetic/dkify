@@ -12,6 +12,7 @@ from typing import Any
 
 import yaml
 
+from dkd.lanes import merge_rosters
 from dkd.registry import Registry, RegistryError
 
 __all__ = [
@@ -101,6 +102,9 @@ class AllocatorRule:
     when_risk: str | None = None
     when_description_contains: tuple[str, ...] = ()
     when_path_contains: tuple[str, ...] = ()
+    #: The lane a row this rule matches falls back to (`[fallback:]`, #414). None: one rung
+    #: above the rule's lane on the kind's chain.
+    fallback: str | None = None
 
 
 @dataclass(frozen=True)
@@ -127,20 +131,28 @@ class DistributorConfig:
     allocator: Allocator = Allocator()
     routing: Routing = Routing()
     escalation_chain: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: `alias -> tier` from the `.dk/models.yaml` rows (#414): escalation ranks by the
+    #: project's own tiers, with the shipped lane tiers as the fallback — as the engine does.
+    lane_tiers: dict[str, str] = field(default_factory=dict)
     #: Things the loader accepted but the operator should change. Printed to stderr by
     #: every `dkd` command; never fatal, so an upgraded project keeps running.
     load_warnings: tuple[str, ...] = ()
 
     @classmethod
     def load(cls, path: Path | str = ".dk/distributor.yaml") -> DistributorConfig:
-        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        """`.dk/distributor.yaml`, with the model lanes of its sibling `.dk/models.yaml`
+        (#414: the one file both execution paths read; its `dkd` column is this registry)."""
+        path = Path(path)
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise RegistryError(f"{path}: top level must be a mapping")
-        return cls.from_dict(raw)
+        return cls.from_dict(raw, lanes=load_lanes(path.parent / "models.yaml"))
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> DistributorConfig:
-        registry = Registry.from_dict(raw)
+    def from_dict(cls, raw: dict[str, Any], *, lanes: dict[str, Any] | None = None,
+                  ) -> DistributorConfig:
+        roster, roster_warnings = merge_rosters(lanes, raw.get("models"))
+        registry = Registry.from_dict({**raw, "models": roster})
 
         routes_raw = raw.get("routes") or {}
         if "default" not in routes_raw:
@@ -150,15 +162,17 @@ class DistributorConfig:
         # `raw.get(key)`, not `key in raw`: an explicit empty block (`gates: []`) was already
         # a no-op under the old parser, and warning about it would be noise, not signal.
         warnings: list[str] = [msg for key, msg in DEPRECATED_KEYS.items() if raw.get(key)]
+        warnings.extend(roster_warnings)
+        # Every reference is normalised to the roster's own key (#414): a route written
+        # `sonnet` and a marker written `mid` must be the same rung, or escalation cannot
+        # find one on the chain the other names.
         routes = Routes(
-            default=default_alias,
-            by_task_kind={k: str(v) for k, v in (routes_raw.get("by_task_kind") or {}).items()},
-            planner=str(routes_raw["planner"]) if routes_raw.get("planner") else None,
+            default=registry.get(default_alias).alias,
+            by_task_kind={str(k): registry.get(str(v)).alias
+                          for k, v in (routes_raw.get("by_task_kind") or {}).items()},
+            planner=registry.get(str(routes_raw["planner"])).alias
+            if routes_raw.get("planner") else None,
         )
-        if routes.planner:
-            registry.get(routes.planner)
-        for tgt in routes.by_task_kind.values():
-            registry.get(tgt)  # validate every target alias exists
         if "by_phase_label" in routes_raw:
             # Unreachable since kinds became total: every task has one of six kinds and
             # each is a by_task_kind key, so the phase table was never consulted.
@@ -234,8 +248,10 @@ class DistributorConfig:
         for rule_raw in allocator_raw.get("rules") or []:
             if "alias" not in rule_raw:
                 raise RegistryError("allocator.rules[]: missing alias")
-            target_alias = str(rule_raw["alias"])
-            registry.get(target_alias)  # validate exists
+            target_alias = registry.get(str(rule_raw["alias"])).alias  # validate + normalise
+            fallback_raw = rule_raw.get("fallback")
+            rule_fallback = (registry.get(str(fallback_raw)).alias
+                             if fallback_raw is not None else None)
             when = rule_raw.get("when") or {}
             rules.append(
                 AllocatorRule(
@@ -245,6 +261,7 @@ class DistributorConfig:
                     when_risk=when.get("risk"),
                     when_description_contains=tuple(when.get("description_contains") or ()),
                     when_path_contains=tuple(when.get("path_contains") or ()),
+                    fallback=rule_fallback,
                 )
             )
         allocator = Allocator(
@@ -270,7 +287,7 @@ class DistributorConfig:
         escalation_chain: dict[str, tuple[str, ...]] = {}
         for kind, alias_list in chains_raw.items():
             kind_s = str(kind)
-            chain_aliases = tuple(str(a) for a in alias_list or ())
+            chain_aliases = tuple(registry.get(str(a)).alias for a in alias_list or ())
             seen_aliases: set[str] = set()
             warned_dupes: set[str] = set()
             for a in chain_aliases:
@@ -303,7 +320,10 @@ class DistributorConfig:
                     f"{alias} will not escalate. Put {alias} on the chain."
                 )
 
+        lane_tiers = {str(name): row["tier"] for name, row in (lanes or {}).items()
+                      if isinstance(row, dict) and isinstance(row.get("tier"), str)}
         return cls(
+            lane_tiers=lane_tiers,
             registry=registry,
             routes=routes,
             policy=policy,
@@ -313,3 +333,15 @@ class DistributorConfig:
             escalation_chain=escalation_chain,
             load_warnings=tuple(warnings),
         )
+
+
+def load_lanes(path: Path) -> dict[str, Any] | None:
+    """The `models:` rows of a `.dk/models.yaml`, or None when there is no readable one.
+    An unreadable file is not fatal here: the registry then comes from distributor.yaml
+    alone, as it did before 3.0, and `dkify doctor` reports the file."""
+    try:
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    rows = raw.get("models") if isinstance(raw, dict) else None
+    return rows if isinstance(rows, dict) else None

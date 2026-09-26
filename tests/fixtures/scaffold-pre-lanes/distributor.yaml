@@ -1,0 +1,154 @@
+# Distributor registry, routes, policy, and escalation.
+#
+# Conventions
+# -----------
+# - `routes.by_task_kind` keys are EXACT match against the inferred Task.kind.
+# - Each model alias's `tags` MUST contain exactly one `family:<name>` tag.
+# - Reviewer aliases additionally carry `review` (or `judge`) in `tags`.
+# - Reviewer's `family:*` MUST differ from implementer's (FR-014, [FAMLY])
+#   unless `--allow-self-review` is passed.
+#
+# Provider env vars, in your shell or .env.local:
+#   OPENROUTER_API_KEY    — https://openrouter.ai   REQUIRED: every default alias uses it
+#   NVIDIA_API_KEY        — optional; only if you enable the nvidia block below
+#   OPENAI_API_KEY        — optional; only if you enable the openai block below
+
+providers:
+  openrouter:
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    default_headers:
+      HTTP-Referer: https://datakinetic.com
+      X-Title: dkify
+  # Opt-in providers. Nothing routes to them by default, and `dkify check` reports their
+  # keys as "optional, not configured" until a model below names the provider.
+  # To use one: uncomment its block, add a model with `provider: <name>`, add its row to
+  # .dk/prices.yaml, then name the alias in a route or chain.
+  # nvidia:
+  #   base_url: https://integrate.api.nvidia.com/v1
+  #   api_key_env: NVIDIA_API_KEY
+  # openai:
+  #   base_url: https://api.openai.com/v1
+  #   api_key_env: OPENAI_API_KEY
+
+models:
+  # --- OpenRouter roster (verified 2026-09-22 against openrouter.ai/api/v1/models) ---
+  # Fixed ids, never a floating `~…-latest`: .dk/prices.yaml prices these aliases, and a
+  # floating id changes the model (and the rate) behind a row without anything noticing.
+  # All five support tools, tool_choice and reasoning on OpenRouter.
+  flash:                                  # setup, test, bulk
+    provider: openrouter
+    id: deepseek/deepseek-v4.1-flash
+    thinking: true
+    ctx: 1048576
+    tags: [code, fast, cheap, long, "family:deepseek"]
+  sonnet:                                 # primary implementer (code)
+    provider: openrouter
+    id: anthropic/claude-sonnet-5
+    thinking: true
+    ctx: 1000000
+    tags: [reasoning, code, long, "family:anthropic"]
+  opus:                                   # refactor, long context, top of every chain
+    provider: openrouter
+    id: anthropic/claude-opus-5.5
+    thinking: true
+    ctx: 1000000
+    tags: [reasoning, code, long, "family:anthropic"]
+  docs:                                   # documentation
+    provider: openrouter
+    id: google/gemini-3.5-flash-lite
+    thinking: true
+    ctx: 1048576
+    tags: [docs, cheap, long, "family:google"]
+  # The judge's family is shared by NO implementer alias above, which is what lets
+  # [FAMLY] pass for every task without --allow-self-review.
+  judge:                                  # reviewer
+    provider: openrouter
+    id: openai/gpt-6-sol
+    thinking: true
+    ctx: 1050000
+    tags: [review, judge, reasoning, long, "family:openai"]
+
+  # --- Opt-in example: needs the nvidia provider block above ---
+  # deepseek-pro:
+  #   provider: nvidia
+  #   id: deepseek-ai/deepseek-v4-pro
+  #   thinking: true
+  #   ctx: 131072
+  #   tags: [reasoning, code, long, "family:deepseek"]
+
+routes:
+  default: sonnet
+  by_task_kind:
+    setup:    flash
+    test:     flash
+    code:     sonnet
+    refactor: opus
+    docs:     docs
+    review:   judge
+
+policy:
+  max_parallel: 4
+  per_task_timeout_s: 600
+  # Shared across the whole `--feature` walk, not per task.
+  budget_usd_per_run: 15.00
+  auto_commit: true
+  stuck_loop_streak_threshold: 3
+  commit_identity:
+    author: "Dkify by Data Kinetic <dkify@datakinetic.com>"
+    trailer_lines:
+      - ""
+      - "Buy the ticket. Take the ride."
+      - ""
+      - "Co-Authored-By: Dkify <dkify@datakinetic.com>"
+  retry:
+    on: [rate_limit, network, empty_response]
+    max_attempts: 3
+    backoff: exponential
+
+# Gates are NOT configured here. `.dk/gates.yaml` is the one definition, run by dkd,
+# `dkify implement` and swarm alike. A `gates:` block in this file is ignored, with a warning.
+
+sandbox:
+  denylist_patterns:
+    - '^\s*sudo\b'
+    - '^\s*rm\s+-rf?\s+/(\s|$)'
+    - '^\s*rm\s+-rf?\s+~/?(\s|$)'
+    - '^\s*rm\s+-rf?\s+\$HOME(\s|$)'
+    - '\bgit\s+push\b'
+    - '\bgit\s+remote\s+(add|set-url)\b'
+    - '\bcurl\s+http'
+    - '\bwget\s+http'
+    - '\bssh\b'
+    - '\bscp\b'
+    - '\bnc\s+-l\b'
+
+allocator:
+  min_description_chars: 8
+  fallback_chars: 20
+  # Mirrors routes.by_task_kind, so `/dk-allocate` can never route a task somewhere worse
+  # than the kind table would. First match wins; complexity and risk come first.
+  rules:
+    - {alias: opus,   when: {complexity: high}}
+    - {alias: opus,   when: {risk: high}}
+    - {alias: flash,  when: {kind: setup}}
+    - {alias: flash,  when: {kind: test}}
+    - {alias: docs,   when: {kind: docs}}
+    - {alias: opus,   when: {kind: refactor}}
+    - {alias: sonnet, when: {kind: code}}
+
+routing:
+  mode: static                 # static | leaderboard | hybrid
+  pass_rate_floor: 0.80
+  cold_start_min_runs: 5
+  cost_preference: cheapest    # cheapest | fastest | balanced
+
+escalation_chain:
+  # Implementer-only, enforced by the loader: any alias tagged `review`/`judge` here makes
+  # DistributorConfig.load() raise. Every chain only climbs, cheap -> premium, and stays on
+  # one provider (OpenRouter).
+  setup:    [flash, sonnet]
+  test:     [flash, sonnet]
+  code:     [sonnet, opus]
+  docs:     [docs, sonnet]
+  refactor: [opus]

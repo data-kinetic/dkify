@@ -69,20 +69,22 @@ def _static_resolve(task: Task, config: DistributorConfig) -> RouteDecision:
     """marker > recommendation > by_task_kind > default."""
     routes = config.routes
     if task.model_marker:
-        config.registry.get(task.model_marker)
+        # The roster's own name for the lane (#414): `[model:sonnet]` and `[model:mid]`
+        # are one rung, whichever spelling the roster uses.
+        alias = config.registry.get(task.model_marker).alias
         return RouteDecision(
             task_id=task.task_id,
-            alias=task.model_marker,
+            alias=alias,
             predicate="marker",
             matched_value=task.model_marker,
             explanation=f"explicit [model:{task.model_marker}] marker on {task.task_id}",
             chosen_alias_came_from="static",
         )
     if task.model_recommendation:
-        config.registry.get(task.model_recommendation)
+        rec_alias = config.registry.get(task.model_recommendation).alias
         return RouteDecision(
             task_id=task.task_id,
-            alias=task.model_recommendation,
+            alias=rec_alias,
             predicate="recommendation",
             matched_value=task.model_recommendation,
             explanation=(
@@ -214,8 +216,7 @@ def resolve_reviewer(
 ) -> RouteDecision:
     """Pick a reviewer alias; enforce family difference unless overridden."""
     if task.reviewer_marker:
-        reviewer_alias = task.reviewer_marker
-        config.registry.get(reviewer_alias)
+        reviewer_alias = config.registry.get(task.reviewer_marker).alias
         explanation = f"explicit [reviewer:{reviewer_alias}] marker on {task.task_id}"
     else:
         reviewer_alias = config.routes.by_task_kind.get("review", "")

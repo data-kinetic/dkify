@@ -9,8 +9,9 @@ below is a call into the shared policy (`dkd/retry_policy.py`, loaded by
 `dkify.pipeline.retry_policy.policy()`), never a copy of it.
 
 ONE ATTEMPT = ONE `implement_task` CALL, in the SAME checkout. The FIRST attempt runs
-exactly as it would with escalation off: the same `--model`, routing choice or agent
-default. The chain is consulted only afterwards, to pick a RETRY target. A failed attempt
+exactly as it would with escalation off: `--force-model`, else the row's `[model:<lane>]`,
+else its allocation or routing, else the agent default (`pipeline/model_choice.py`, #414).
+The fallback and the chain are consulted only afterwards, to pick a RETRY target. A failed attempt
 is saved to `refs/dkify/attempts/<run>/<task>` and rolled back (#259); a reviewer-rejected
 attempt is saved and rolled back too — files it created included — when, and only when,
 a retry will follow. That decision is made ONCE per attempt, from the attempt's recorded
@@ -25,8 +26,9 @@ WHAT DOES NOT ESCALATE
   * `execution.escalate: off` (the default for a config without the key) — `implement_task`
     is called exactly as before, nothing else runs.
   * a kind with no `execution.escalation_chain.<kind>` — the same single call.
-  * an operator override: `--model` on the command line pins the run, and no task in it
-    escalates (#407). A row's `[model:]` marker is NOT a pin — see below.
+  * an operator override: `--force-model` on the command line pins the run, and no task
+    in it escalates (#407). A row's `[model:]` marker is NOT a pin — see below.
+  * `--no-escalate` (`EscalationSettings.disabled`): one attempt for this run.
   * an outcome the policy does not call retryable (sandbox_violation, conflict,
     budget_halt, reviewer_unavailable, gate_unavailable, rejected, deferred, …).
   * a stop (#349): an `interrupted` attempt, or `agent_process.stopping()`, ends the task.
@@ -40,9 +42,15 @@ WHAT DOES NOT ESCALATE
   on the failed attempt and ends the task; it never aborts the batch.
 
 WHERE THE CHAIN COMES FROM. `execution.escalation_chain` in `.dk/config.yaml`, with dkd's
-shape (`kind: [alias, …]`, cheap to premium) but in `.dk/models.yaml` aliases — the names
-the agent CLIs resolve. dkd's own `escalation_chain` (`.dk/distributor.yaml`) names
-distributor-registry aliases, which `claude --model` cannot take.
+shape (`kind: [lane, …]`, cheap to premium) and, since #414, dkd's vocabulary: lanes,
+which each agent CLI resolves through its column of `.dk/models.yaml` (pre-3.0 names are
+read as their lane).
+
+WHERE A RETRY GOES FIRST (#414). `--escalate-to <lane>` when given: that lane, one retry,
+never below the first — even with `execution.escalate: off`. Else the row's
+`[fallback:<lane>]` (a marker, or `/dk-allocate`'s sidecar `fallbacks`) when it is above
+the lane that failed; a fallback that does not resolve stops escalation with the reason.
+After it, the chain continues from the fallback.
 
 WHERE A RETRY GOES — ONE RUNG, NEVER DOWN. From the first attempt's EFFECTIVE alias, as
 recorded on its run (`model_alias`: the alias routing selected). A row's `[model:]` marker
@@ -80,14 +88,21 @@ from dkify.pipeline.retry_policy import packaged_dkd_module, policy
 
 @dataclass(frozen=True)
 class EscalationSettings:
-    """`execution.escalate` / `max_escalations` / `escalation_chain`, read leniently."""
+    """`execution.escalate` / `max_escalations` / `escalation_chain`, read leniently, plus
+    this run's operator flags (#414): `--escalate-to <lane>` (`escalate_to`) and
+    `--no-escalate` (`disabled`)."""
 
     enabled: bool = False
     max_escalations: int = 1
     chain: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: `--escalate-to`: a stuck task retries on THIS lane instead of its fallback/chain.
+    escalate_to: str | None = None
+    #: `--no-escalate`: one attempt per task for this run, whatever the config says.
+    disabled: bool = False
 
 
-def escalation_settings(project_root_or_config) -> EscalationSettings:
+def escalation_settings(project_root_or_config, *, escalate_to: str | None = None,
+                        no_escalate: bool = False) -> EscalationSettings:
     """The engine's escalation settings, from `.dk/config.yaml` `execution:`.
 
     Lenient like `dkify.config.agent_timeouts`: a missing block or key gets the default,
@@ -111,11 +126,14 @@ def escalation_settings(project_root_or_config) -> EscalationSettings:
     declared = {"setup": chains.get("setup"), "code": chains.get("code"),
                 "test": chains.get("test"), "docs": chains.get("docs"),
                 "refactor": chains.get("refactor")}
-    chain = {kind: tuple(aliases) for kind, aliases in declared.items()
+    # Lanes (#414): a chain written with pre-3.0 names (`impl-mid`) climbs the same rungs.
+    from dkify.agents.models import canonical
+    chain = {kind: tuple(canonical(a) for a in aliases) for kind, aliases in declared.items()
              if isinstance(aliases, list) and aliases
              and all(isinstance(a, str) and a for a in aliases)}
     return EscalationSettings(enabled=raw is True or raw == "on", max_escalations=cap,
-                              chain=chain)
+                              chain=chain, escalate_to=canonical(escalate_to),
+                              disabled=bool(no_escalate))
 
 
 #: Rollback failures `implement_task` writes into `run.error`. After any of them the tree
@@ -127,19 +145,15 @@ _GATE_TAIL_CHARS = 2_000
 
 
 def task_kind(project_root: Path, feature: str, task_id: str) -> tuple[str | None, str | None]:
-    """`(kind, [model:] marker)` for a row, read the way dkd reads it (the packaged
+    """`(kind, first lane)` for a row, read the way dkd reads it (the packaged
     `dkd/tasks.py`, so `[kind:]`, `[docs]`, `[intent:verify]`, phase, paths and leading
-    verb all count). `(None, None)` when the row cannot be read: no kind, no chain."""
-    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
-    try:
-        rows = packaged_dkd_module("tasks").parse_tasks_md(
-            path.read_text(encoding="utf-8"), feature=feature)
-    except Exception:  # noqa: BLE001 — an unreadable row is "no chain", never a crash
-        return None, None
-    for row in rows:
-        if row.task_id == task_id:
-            return row.kind, row.model_marker
-    return None, None
+    verb all count). The lane is the row's `[model:]` marker, else its `/dk-allocate`
+    recommendation, as a lane. `(None, None)` when the row cannot be read: no kind, no
+    chain."""
+    from dkify.pipeline.model_choice import row_lanes
+
+    row = row_lanes(project_root, feature, task_id)
+    return row.kind, row.marker or row.recommendation
 
 
 def _resolvable(alias: str, agent: str, project_root: Path) -> bool:
@@ -153,14 +167,17 @@ def _resolvable(alias: str, agent: str, project_root: Path) -> bool:
 
 
 def _rank(alias: str, project_root: Path) -> int | None:
-    """`alias`'s capability band in `.dk/models.yaml` (higher is more capable), or None."""
-    from dkify.agents.models import TIERS, tier_of
+    """`alias`'s capability rank (higher is more capable), or None: the project's own tiers
+    from `.dk/models.yaml`, else the lane's shipped tier — `dkd/lanes.py`'s `rank`, the
+    rule dkd applies too (#414)."""
+    from dkify.agents.models import model_tiers
+    from dkify.pipeline.retry_policy import lanes
 
     try:
-        tier = tier_of(alias, project_root)
-    except Exception:  # noqa: BLE001 — an unreadable models file ranks nothing
-        return None
-    return TIERS.index(tier) if tier in TIERS else None
+        tiers = model_tiers(project_root)
+    except Exception:  # noqa: BLE001 — an unreadable models file: shipped tiers only
+        tiers = {}
+    return lanes().rank(alias, tiers)
 
 
 def _tools(command: str) -> set[str]:
@@ -294,46 +311,48 @@ def _routing_allows(root: Path, agent: str, alias: str) -> str | None:
         data = config_load(ROUTING_REL, root).data or {}
     except ConfigError as exc:
         return f"{ROUTING_REL} could not be read ({exc})"
+    from dkify.agents.models import canonical
+
     rows = data.get("candidates") if isinstance(data, dict) else None
-    if any(isinstance(r, dict) and r.get("agent") == agent and r.get("alias") == alias
-           for r in rows or []):
+    if any(isinstance(r, dict) and r.get("agent") == agent
+           and canonical(r.get("alias")) == canonical(alias) for r in rows or []):
         return None
     return f"{alias!r} is not a .dk/routing.yaml candidate for {agent}"
+
+
+def _usable(target: str, agent: str, project_root: Path) -> str | None:
+    """None when the retry can be dispatched on `target`; else why not."""
+    if not _resolvable(target, agent, project_root):
+        return f"{target!r} does not resolve for {agent} in .dk/models.yaml"
+    return _routing_allows(project_root, agent, target)
 
 
 def next_target(
     chain: tuple[str, ...], used: str | None, *, kind: str, agent: str,
     project_root: Path, tried: set[str | None] = frozenset(),
+    fallback: str | None = None, escalate_to: str | None = None,
 ) -> tuple[str | None, str | None]:
-    """`(alias, None)` — ONE rung above `used` — or `(None, why not)`."""
+    """`(lane, None)` — the next rung above `used` — or `(None, why not)`.
+
+    The ladder is the shared rule (`retry_policy.retry_ladder`, which dkd walks too): the
+    operator's `--escalate-to`, else the row's `[fallback:]` when it is above `used`, else
+    one rung up the chain (the lowest chain lane above `used` when it is off the chain).
+    The target must resolve for the agent and, with a routing policy, be a candidate."""
     P = policy()
-
-    def rank(alias: str) -> int | None:
-        return _rank(alias, project_root)
-
-    if used is None:
-        return None, ("the attempt ran on the agent's default model, whose rung on "
-                      f"escalation_chain.{kind} is unknown; give the row a [model:] marker "
-                      "(or use .dk/routing.yaml) to escalate")
-    if used in chain:
-        targets, reason = P.escalation_targets(chain, used, kind)
-        targets = P.never_down(targets, used, rank)
-        if not targets and reason is None:
-            reason = f"no entry above {used!r} on escalation_chain.{kind} is more capable"
-    else:
-        targets, reason = P.first_above(chain, used, kind, rank)
-    targets = [t for t in targets if t not in tried]
-    if not targets:
+    ladder, reason = P.retry_ladder(chain, used, kind, lambda a: _rank(a, project_root),
+                                    fallback=fallback, escalate_to=escalate_to)
+    ladder = [t for t in ladder if t not in tried]
+    if not ladder:
         return None, reason or f"nothing left to try on escalation_chain.{kind}"
     # The engine's reviewer is another AGENT (`select_reviewer` refuses self-review unless
     # allowed) and escalation never changes the implementing agent, so the [FAMLY] skip
     # (`plan_queue`) has no family to compare against on this path.
-    target = targets[0]
-    if not _resolvable(target, agent, project_root):
-        return None, f"{target!r} does not resolve for {agent} in .dk/models.yaml"
-    refused = _routing_allows(project_root, agent, target)
+    target = ladder[0]
+    refused = _usable(target, agent, project_root)
     if refused:
-        return None, refused
+        what = ("--escalate-to" if target == escalate_to
+                else "[fallback:]" if target == fallback else None)
+        return None, f"{what}: {refused}" if what else refused
     return target, None
 
 
@@ -396,11 +415,18 @@ def implement_task_escalating(
         return _implement.implement_task(root, agent=agent, feature=feature, task_id=task_id,
                                          model=model, gate_root=gate_root, **kwargs)
 
-    if not settings.enabled:
+    if settings.disabled or not (settings.enabled or settings.escalate_to):
         return single()
-    kind, marker = task_kind(main, feature, task_id)
+    from dkify.pipeline.model_choice import row_lanes
+
+    row = row_lanes(main, feature, task_id)
+    from dkify.pipeline.model_choice import dkd_only
+
+    marker = next((m for m in (row.marker, row.recommendation)
+                   if m and not dkd_only(m, main)), None)  # a dkd-only alias is no rung here
+    kind, fallback = row.kind, row.fallback
     chain = tuple(settings.chain.get(kind or "", ()))
-    if not chain:
+    if not (chain or fallback or settings.escalate_to):
         return single()
 
     P = policy()
@@ -446,15 +472,20 @@ def implement_task_escalating(
                              env=env)
         if model is not None:
             # #407: only the OPERATOR pins. A row's [model:] marker is a starting rung.
-            return _Decision(reason=f"--model {model} pins this run; an operator override "
-                                    "never escalates")
-        if escalations >= settings.max_escalations:
+            return _Decision(reason=f"--force-model {model} pins this run; an operator "
+                                    "override never escalates")
+        # The rung: the alias the attempt recorded, else the row's lane (#407, #414).
+        used = record.get("model_alias") or marker or None
+        if settings.escalate_to and escalations:
+            # #414: `--escalate-to` replaces the fallback and the chain — ONE retry, there.
+            return _Decision(reason=f"--escalate-to {settings.escalate_to}: its one "
+                                    "retry has run")
+        if escalations >= settings.max_escalations and not settings.escalate_to:
             return _Decision(reason=f"execution.max_escalations "
                                     f"({settings.max_escalations}) reached")
-        # The rung: the alias the attempt recorded, else the row's [model:] marker (#407).
-        used = record.get("model_alias") or marker or None
         target, why = next_target(chain, used, kind=kind or "", agent=agent,
-                                  project_root=main, tried=tried | {used})
+                                  project_root=main, tried=tried | {used},
+                                  fallback=fallback, escalate_to=settings.escalate_to)
         if target is None:
             return _Decision(reason=why)
         return _Decision(retry=True, model=target, escalates=True)

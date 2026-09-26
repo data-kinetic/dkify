@@ -2,14 +2,17 @@
 #
 # Conventions
 # -----------
+# - Every route, rule and chain names a LANE from .dk/models.yaml (fast, docs, mid,
+#   premium, judge). Pre-3.0 names (flash, sonnet, opus) still resolve; `dkify upgrade`
+#   renames them.
 # - `routes.by_task_kind` keys are EXACT match against the inferred Task.kind.
-# - Each model alias's `tags` MUST contain exactly one `family:<name>` tag.
-# - Reviewer aliases additionally carry `review` (or `judge`) in `tags`.
+# - Each lane's `dkd` block `tags` MUST contain exactly one `family:<name>` tag.
+# - Reviewer lanes additionally carry `review` (or `judge`) in `tags`.
 # - Reviewer's `family:*` MUST differ from implementer's (FR-014, [FAMLY])
 #   unless `--allow-self-review` is passed.
 #
 # Provider env vars, in your shell or .env.local:
-#   OPENROUTER_API_KEY    — https://openrouter.ai   REQUIRED: every default alias uses it
+#   OPENROUTER_API_KEY    — https://openrouter.ai   REQUIRED: every default lane uses it
 #   NVIDIA_API_KEY        — optional; only if you enable the nvidia block below
 #   OPENAI_API_KEY        — optional; only if you enable the openai block below
 
@@ -22,8 +25,8 @@ providers:
       X-Title: dkify
   # Opt-in providers. Nothing routes to them by default, and `dkify check` reports their
   # keys as "optional, not configured" until a model below names the provider.
-  # To use one: uncomment its block, add a model with `provider: <name>`, add its row to
-  # .dk/prices.yaml, then name the alias in a route or chain.
+  # To use one: uncomment its block, point a lane's `dkd` column in .dk/models.yaml at it
+  # (or add an extra alias below), add its row to .dk/prices.yaml, then name it in a route.
   # nvidia:
   #   base_url: https://integrate.api.nvidia.com/v1
   #   api_key_env: NVIDIA_API_KEY
@@ -31,59 +34,27 @@ providers:
   #   base_url: https://api.openai.com/v1
   #   api_key_env: OPENAI_API_KEY
 
-models:
-  # --- OpenRouter roster (verified 2026-09-22 against openrouter.ai/api/v1/models) ---
-  # Fixed ids, never a floating `~…-latest`: .dk/prices.yaml prices these aliases, and a
-  # floating id changes the model (and the rate) behind a row without anything noticing.
-  # All five support tools, tool_choice and reasoning on OpenRouter.
-  flash:                                  # setup, test, bulk
-    provider: openrouter
-    id: deepseek/deepseek-v4.1-flash
-    thinking: true
-    ctx: 1048576
-    tags: [code, fast, cheap, long, "family:deepseek"]
-  sonnet:                                 # primary implementer (code)
-    provider: openrouter
-    id: anthropic/claude-sonnet-5
-    thinking: true
-    ctx: 1000000
-    tags: [reasoning, code, long, "family:anthropic"]
-  opus:                                   # refactor, long context, top of every chain
-    provider: openrouter
-    id: anthropic/claude-opus-5.5
-    thinking: true
-    ctx: 1000000
-    tags: [reasoning, code, long, "family:anthropic"]
-  docs:                                   # documentation
-    provider: openrouter
-    id: google/gemini-3.5-flash-lite
-    thinking: true
-    ctx: 1048576
-    tags: [docs, cheap, long, "family:google"]
-  # The judge's family is shared by NO implementer alias above, which is what lets
-  # [FAMLY] pass for every task without --allow-self-review.
-  judge:                                  # reviewer
-    provider: openrouter
-    id: openai/gpt-6-sol
-    thinking: true
-    ctx: 1050000
-    tags: [review, judge, reasoning, long, "family:openai"]
-
-  # --- Opt-in example: needs the nvidia provider block above ---
-  # deepseek-pro:
-  #   provider: nvidia
-  #   id: deepseek-ai/deepseek-v4-pro
-  #   thinking: true
-  #   ctx: 131072
-  #   tags: [reasoning, code, long, "family:deepseek"]
+# Models are LANES (fast | docs | mid | premium, and judge for the reviewer), mapped once in
+# .dk/models.yaml: dkd builds its registry from each lane's `dkd` column there, and the
+# agent CLIs read the other columns of the same rows. There is no `models:` block here any
+# more. To add an alias only dkd can use (an opt-in provider), a `models:` block here still
+# works for names no lane covers:
+#
+# models:
+#   deepseek-pro:                       # needs the nvidia provider block above
+#     provider: nvidia
+#     id: deepseek-ai/deepseek-v4-pro
+#     thinking: true
+#     ctx: 131072
+#     tags: [reasoning, code, long, "family:deepseek"]
 
 routes:
-  default: sonnet
+  default: mid
   by_task_kind:
-    setup:    flash
-    test:     flash
-    code:     sonnet
-    refactor: opus
+    setup:    fast
+    test:     fast
+    code:     mid
+    refactor: premium
     docs:     docs
     review:   judge
 
@@ -128,14 +99,16 @@ allocator:
   fallback_chars: 20
   # Mirrors routes.by_task_kind, so `/dk-allocate` can never route a task somewhere worse
   # than the kind table would. First match wins; complexity and risk come first.
+  # Each row also gets a `[fallback:<lane>]` — the lane it retries on first when it fails:
+  # a rule's `fallback:` when it names one, else one rung up the kind's escalation_chain.
   rules:
-    - {alias: opus,   when: {complexity: high}}
-    - {alias: opus,   when: {risk: high}}
-    - {alias: flash,  when: {kind: setup}}
-    - {alias: flash,  when: {kind: test}}
-    - {alias: docs,   when: {kind: docs}}
-    - {alias: opus,   when: {kind: refactor}}
-    - {alias: sonnet, when: {kind: code}}
+    - {alias: premium, when: {complexity: high}}
+    - {alias: premium, when: {risk: high}}
+    - {alias: fast,    when: {kind: setup}}
+    - {alias: fast,    when: {kind: test}}
+    - {alias: docs,    when: {kind: docs}}
+    - {alias: premium, when: {kind: refactor}}
+    - {alias: mid,     when: {kind: code}}
 
 routing:
   mode: static                 # static | leaderboard | hybrid
@@ -144,11 +117,12 @@ routing:
   cost_preference: cheapest    # cheapest | fastest | balanced
 
 escalation_chain:
-  # Implementer-only, enforced by the loader: any alias tagged `review`/`judge` here makes
-  # DistributorConfig.load() raise. Every chain only climbs, cheap -> premium, and stays on
-  # one provider (OpenRouter).
-  setup:    [flash, sonnet]
-  test:     [flash, sonnet]
-  code:     [sonnet, opus]
-  docs:     [docs, sonnet]
-  refactor: [opus]
+  # Lanes, implementer-only (enforced by the loader: a lane tagged `review`/`judge` here
+  # makes DistributorConfig.load() raise). A failing task retries on its row's
+  # [fallback:] lane first, then one rung up this chain — never down. Every chain only
+  # climbs, cheap -> premium, and matches execution.escalation_chain in .dk/config.yaml.
+  setup:    [fast, mid]
+  test:     [fast, mid]
+  code:     [mid, premium]
+  docs:     [docs, mid]
+  refactor: [premium]

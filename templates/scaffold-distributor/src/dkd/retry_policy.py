@@ -109,13 +109,13 @@ def first_above(
     chain: Sequence[str], used_alias: str, kind: str,
     rank_of: Callable[[str], int | None],
 ) -> tuple[list[str], str | None]:
-    """For an alias NOT on the chain (the engine only; dkd does not escalate from one):
-    the first chain entry strictly more capable than it, and nothing further — one rung.
+    """For an alias NOT on the chain: the LOWEST-ranked chain entry strictly more capable
+    than it (ties: chain order), and nothing further — one rung. Both paths (#414): a code
+    row that started on `fast` climbs to `mid` on the engine and on dkd alike.
 
     `rank_of(alias)` is its capability rank (higher is more capable), or None when unknown.
-    The first entry ranked strictly above `used_alias` is the target; an entry of unknown
-    rank is skipped. When `used_alias`'s own rank is unknown nothing is known to be above
-    it: no escalation, and the reason says so.
+    An entry of unknown rank is skipped. When `used_alias`'s own rank is unknown nothing
+    is known to be above it: no escalation, and the reason says so.
     """
     if not chain:
         return [], f"no escalation_chain.{kind} is configured"
@@ -123,10 +123,11 @@ def first_above(
     if used_rank is None:
         return [], (f"{used_alias!r} is not in escalation_chain.{kind} and has no known "
                     "tier, so no entry is known to be above it")
-    for alias in chain:
-        rank = rank_of(alias)
-        if alias != used_alias and rank is not None and rank > used_rank:
-            return [alias], None
+    above = [(rank_of(alias), i, alias) for i, alias in enumerate(chain)
+             if alias != used_alias and rank_of(alias) is not None
+             and rank_of(alias) > used_rank]
+    if above:
+        return [min(above)[2]], None
     return [], (f"no entry in escalation_chain.{kind} is more capable than "
                 f"{used_alias!r}")
 
@@ -144,6 +145,61 @@ def never_down(
     if used_rank is None:
         return list(targets)
     return [t for t in targets if (rank_of(t) is None or rank_of(t) > used_rank)]
+
+
+def retry_ladder(
+    chain: Sequence[str], used_alias: str | None, kind: str,
+    rank_of: Callable[[str], int | None], *, fallback: str | None = None,
+    escalate_to: str | None = None,
+) -> tuple[list[str], str | None]:
+    """`(ladder, reason)`: every lane a task that failed on `used_alias` may retry on, in
+    order, one rung at a time — THE rule both paths apply (#414). dkd walks the ladder; the
+    engine takes its first rung per retry (and asks again from there, which gives the same
+    ladder), capped by `execution.max_escalations`.
+
+      * `escalate_to` (`--escalate-to`): that lane alone, if it is above `used_alias`.
+      * else the row's `fallback` first, when it is above `used_alias` (a fallback that is
+        not is ignored — never down), then the chain from the fallback;
+      * else the chain from `used_alias`: the next entry above it when it is on the chain
+        (`escalation_targets`, `never_down`), the lowest entry above it when it is not
+        (`first_above`), and so on up.
+
+    "Above" is strictly higher rank where both ranks are known; an unknown rank decides
+    nothing, so the chain's own order stands for it."""
+    def above(target: str, base: str) -> bool:
+        a, b = rank_of(target), rank_of(base)
+        return target != base and (a is None or b is None or a > b)
+
+    if escalate_to is not None:
+        if used_alias is not None and not above(escalate_to, used_alias):
+            return [], (f"--escalate-to {escalate_to!r} is not above {used_alias!r}; "
+                        "escalation never steps down")
+        return [escalate_to], None
+    if used_alias is None:
+        return [], ("the attempt ran on the agent's default model, whose rung on "
+                    f"escalation_chain.{kind} is unknown; give the row a [model:] marker "
+                    "(or allocate it) to escalate")
+    ladder: list[str] = []
+    base = used_alias
+    if fallback is not None and above(fallback, used_alias):
+        ladder.append(fallback)
+        base = fallback
+    reason = None
+    while True:
+        if base in chain:
+            targets, reason = escalation_targets(chain, base, kind)
+            targets = never_down(targets, base, rank_of)
+            if not targets and reason is None:
+                reason = (f"no entry above {base!r} on escalation_chain.{kind} is more "
+                          "capable")
+        else:
+            targets, reason = first_above(chain, base, kind, rank_of)
+        targets = [t for t in targets if t not in ladder and t != used_alias]
+        if not targets:
+            break
+        ladder.append(targets[0])
+        base = targets[0]
+    return ladder, (None if ladder else reason)
 
 
 def chain_warnings(

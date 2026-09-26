@@ -208,7 +208,9 @@ def test_retried_calls_record_a_telemetry_event_per_retry(tmp_path, monkeypatch)
 
 
 def _second_alias(cfg, task, tmp_path):
-    """An implementer alias other than the routed one, outside the reviewer's family."""
+    """An implementer alias other than the routed one, outside the reviewer's family, and
+    not below it (#414: escalation never steps down)."""
+    from dkd.lanes import rank
     from dkd.router import resolve_for_project, resolve_reviewer
 
     first = resolve_for_project(task, cfg, tmp_path)
@@ -218,6 +220,7 @@ def _second_alias(cfg, task, tmp_path):
         if a != first.alias
         and not cfg.registry.get(a).is_reviewer_eligible
         and cfg.registry.get(a).family != reviewer.family
+        and (rank(a) or 0) > (rank(first.alias) or 0)
     )
     return first.alias, second
 

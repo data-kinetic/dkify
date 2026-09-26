@@ -1,0 +1,51 @@
+# Model aliases — one name per capability, mapped to what each agent calls it.
+#
+# Commands and routing rules name an ALIAS, never a provider's model id: the same
+# capability is a different string in every CLI, and a `[model:...]` marker in a
+# tasks.md row has to mean the same thing whichever agent picks the row up.
+#
+# `tier` is the capability band (cheap | mid | premium). Efficiency budgets set
+# floors and ceilings against these names, so a docs task cannot silently route to
+# a premium model.
+#
+# Goose mappings select both --provider and --model for the child process.
+# No global config is rewritten and credentials remain in Goose/environment.
+# Without --model, optional goose.provider/model in .dk/config.yaml wins over
+# active Goose environment/config. Configure the model your provider supports.
+#
+# Model ids move. `dkify doctor` reports an alias its agent no longer recognises.
+
+models:
+  impl-premium:
+    tier: premium
+    claude: opus
+    codex: gpt-6-astra
+    cursor: claude-opus-4-8
+    gemini: gemini-2.5-pro
+    qwen: qwen3-coder-plus
+    opencode: anthropic/claude-opus-4-8
+    goose:
+      provider: anthropic
+      model: claude-opus-4-8
+  impl-mid:
+    tier: mid
+    claude: sonnet
+    codex: gpt-5.6-terra
+    cursor: sonnet-4-thinking
+    gemini: gemini-2.5-flash
+    qwen: qwen3-coder-plus
+    opencode: anthropic/claude-sonnet-4-5
+    goose:
+      provider: anthropic
+      model: claude-sonnet-4-5
+  docs-cheap:
+    tier: cheap
+    claude: haiku
+    codex: gpt-5.6-luna
+    cursor: sonnet-4-thinking
+    gemini: gemini-2.5-flash-lite
+    qwen: qwen3-coder-flash
+    opencode: anthropic/claude-haiku-4-5
+    goose:
+      provider: anthropic
+      model: claude-haiku-4-5

@@ -1,0 +1,116 @@
+# Per-alias pricing for telemetry cost estimates.
+#
+# Units: USD per 1,000,000 tokens.
+# `last_verified`: ISO date the row was confirmed against the provider's pricing page.
+# Rows older than 30 days are flagged with `~$est` in `dkd report`.
+#
+# Refresh against:
+#   - build.nvidia.com pricing (NVIDIA does not expose unit prices via API)
+#   - platform.openai.com/pricing
+#   - openrouter.ai/{slug} provider pages
+
+# `_meta` is not a model alias — the loaders skip any key without price fields.
+# `last_synced` is written by `dkify distributor sync-models` and is the ONLY record that
+# anyone has swept this file. Past 90 days, `dkify distributor status`, `check` and
+# `run --estimate` all say so, because a cost quoted off year-old rates otherwise renders
+# exactly as confidently as a correct one.
+_meta:
+  last_synced: null
+
+# --- NVIDIA-hosted ---
+deepseek-pro:
+  prompt_per_mtok: 0.55
+  completion_per_mtok: 2.19
+  thinking_per_mtok: 2.19
+  last_verified: 2026-04-30
+
+deepseek-flash:
+  prompt_per_mtok: 0.14
+  completion_per_mtok: 0.55
+  thinking_per_mtok: 0.0
+  last_verified: 2026-04-30
+
+qwen-coder-480b:
+  prompt_per_mtok: 0.90
+  completion_per_mtok: 1.80
+  thinking_per_mtok: 0.0
+  last_verified: 2026-04-30
+
+qwen-3.5-122b:
+  prompt_per_mtok: 0.30
+  completion_per_mtok: 0.90
+  thinking_per_mtok: 0.0
+  last_verified: 2026-04-30
+
+glm-5.1:
+  prompt_per_mtok: 0.50
+  completion_per_mtok: 1.50
+  thinking_per_mtok: 1.50
+  last_verified: 2026-04-30
+
+glm-5.1-reviewer:
+  prompt_per_mtok: 0.50
+  completion_per_mtok: 1.50
+  thinking_per_mtok: 1.50
+  last_verified: 2026-04-30
+
+# --- OpenRouter ---
+claude-opus-reviewer:
+  prompt_per_mtok: 5.00
+  completion_per_mtok: 25.00
+  thinking_per_mtok: 25.00
+  last_verified: 2026-05-03
+
+plan-premium:
+  prompt_per_mtok: 5.00
+  completion_per_mtok: 25.00
+  thinking_per_mtok: 25.00
+  last_verified: 2026-05-03
+
+claude-sonnet-impl:
+  prompt_per_mtok: 3.00
+  completion_per_mtok: 15.00
+  thinking_per_mtok: 15.00
+  last_verified: 2026-05-03
+
+claude-haiku-cheap:
+  prompt_per_mtok: 1.00
+  completion_per_mtok: 5.00
+  thinking_per_mtok: 5.00
+  last_verified: 2026-05-03
+
+gpt-codex-reviewer:
+  prompt_per_mtok: 1.75
+  completion_per_mtok: 14.00
+  thinking_per_mtok: 14.00
+  last_verified: 2026-05-03
+
+gemini-pro-reviewer:
+  prompt_per_mtok: 2.00
+  completion_per_mtok: 12.00
+  thinking_per_mtok: 12.00
+  last_verified: 2026-05-03
+
+gemini-flash-impl:
+  prompt_per_mtok: 0.50
+  completion_per_mtok: 3.00
+  thinking_per_mtok: 3.00
+  last_verified: 2026-05-03
+
+gemini-flash-lite:
+  prompt_per_mtok: 0.25
+  completion_per_mtok: 1.50
+  thinking_per_mtok: 1.50
+  last_verified: 2026-05-03
+
+grok-fast-impl:
+  prompt_per_mtok: 0.20
+  completion_per_mtok: 0.50
+  thinking_per_mtok: 0.50
+  last_verified: 2026-05-03
+
+qwen-coder-or:
+  prompt_per_mtok: 0.12
+  completion_per_mtok: 0.80
+  thinking_per_mtok: 0.80
+  last_verified: 2026-05-03

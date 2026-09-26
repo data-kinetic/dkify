@@ -323,8 +323,10 @@ VENDORED_TREES = {
 #:       git cat-file -e $c:templates/<template>/<path> 2>/dev/null &&
 #:         git show $c:templates/<template>/<path> | shasum -a 256
 #:     done
-#: (the deleting commit has no blob and is skipped). Both files below had exactly one
-#: committed version, added in 187e144 and deleted in 6997e27.
+#: (the deleting commit has no blob and is skipped). Each file below had two committed
+#: versions: 187e144 (v1.0) and 7e75e0b, the one v2.6.0 shipped. The second was missing
+#: until #414's fix round 2, so every stock 2.6.0 project's `.dk/distributor/` read as
+#: "edited" and never refreshed — leaving it on a dkd that cannot read 3.0's lanes.
 #:
 #: Retiring another file: add it here with every hash that command prints. Re-adding a file
 #: to its template: remove its entry (`test_every_retired_file_is_absent_from_the_current_
@@ -332,10 +334,12 @@ VENDORED_TREES = {
 RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
     "distributor": {
         "src/dkd/verify/gates.py": frozenset({
-            "377041248af9971e27cd24c2abfbb54de8db658a28cd109677cbfe526ac0148b",
+            "377041248af9971e27cd24c2abfbb54de8db658a28cd109677cbfe526ac0148b",  # 187e144
+            "1f6f8c38c0bf805a7e1e10422f9b211a555bbf83ac223f972a2740ec7b3ffaf9",  # v2.6.0
         }),
         "tests/test_gates.py": frozenset({
-            "ef1eeab710101434790d4b634382756414f22b5e3999bd9522d0a0e8d7f0acdf",
+            "ef1eeab710101434790d4b634382756414f22b5e3999bd9522d0a0e8d7f0acdf",  # 187e144
+            "70566ee647299da38bab586208179bb41b91ca0f309d6ed20c547767151e445f",  # v2.6.0
         }),
     },
 }
@@ -456,8 +460,8 @@ def vendored_divergence_message(tree: str, project_root: Path, orphans: list[str
     return (
         f"{dst} holds {len(orphans)} file(s) this template does not carry, and vendoring "
         f"would delete them: {', '.join(orphans)}. Upstream them into "
-        f"templates/{template_rel}/ first, or re-run with force=True having read "
-        f"that list."
+        f"templates/{template_rel}/ first, or run `dkify upgrade --force` having read "
+        f"that list: it copies them to .dk/.upgrade-backup/ before removing them."
     )
 
 
