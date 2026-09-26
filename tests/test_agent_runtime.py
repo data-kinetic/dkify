@@ -68,15 +68,6 @@ def test_goose_claims_verified_json_usage():
     assert INTEGRATIONS["goose"]().capabilities.structured_stdout is True
 
 
-def test_cursor_is_a_runtime_and_its_binary_is_not_its_key():
-    """Cursor was assumed emit-only. `cursor-agent --help` says otherwise — and the CLI
-    is `cursor-agent`, not `cursor`, which is exactly what `cli_binary` exists for."""
-    it = INTEGRATIONS["cursor"]()
-    assert it.cli_binary == "cursor-agent"
-    assert it.capabilities.headless
-    assert it.capabilities.worktree_native
-
-
 # ---------- the invocation contract ----------
 
 @pytest.mark.parametrize("agent", HEADLESS)
@@ -120,7 +111,7 @@ def test_an_unsupported_constraint_is_refused_not_dropped(project):
     no such flag, so the user reads a cap they do not have. A constraint that cannot be
     honoured is refused here, and the caller decides whether to degrade deliberately.
     """
-    it = INTEGRATIONS["qwen"]()
+    it = INTEGRATIONS["goose"]()
     spec = InvocationSpec(
         command="dk-plan", body="x", run_id="r", result_path=Path("/tmp/r.json"),
         worktree=WorktreeSpec(name="w"),
@@ -131,7 +122,7 @@ def test_an_unsupported_constraint_is_refused_not_dropped(project):
 
 def test_a_harness_made_worktree_is_accepted_by_an_agent_without_the_flag(project):
     """The refusal is about the FLAG, not about worktrees. Pass a path and it is fine."""
-    it = INTEGRATIONS["qwen"]()
+    it = INTEGRATIONS["goose"]()
     spec = InvocationSpec(
         command="dk-plan", body="x", run_id="r", result_path=Path("/tmp/r.json"),
         worktree=WorktreeSpec(name="w", path=Path("/tmp/wt")),
@@ -440,7 +431,8 @@ def test_conformance_passes_for_every_registered_agent(project):
 def test_agents_list_names_the_binary_not_the_key(project):
     result = runner.invoke(app, ["agents", "list"])
     assert result.exit_code == 0
-    assert "cursor-agent" in result.output
+    assert "goose" in result.output
+    assert "cursor-agent" not in result.output
 
 
 def test_agents_plan_spends_nothing_and_shows_the_real_argv(project):

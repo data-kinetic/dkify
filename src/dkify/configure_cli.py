@@ -305,6 +305,11 @@ def _current(root: Path) -> dict[str, Any]:
     from dkify.config import resolve_profile
 
     values = {opt.key: opt.value for opt in resolve_options(root)}
+    # Collecting typed resolution can discard an invalid legacy `ai` list.
+    # Show its actual names in the prompt so the operator must replace them.
+    raw = read_raw(entry_for(CONFIG_REL), root)
+    if "ai" in raw:
+        values["ai"] = raw["ai"] if isinstance(raw["ai"], list) else []
     doc = _config_document(root)
     for key in ("mesh.tag", "mesh.remote", "mesh.default_remote", "plane.driver.agent"):
         found = doc.explain(key)

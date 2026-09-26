@@ -726,7 +726,7 @@ def _backup_foreign_dk(
 
 def init_command(
     name: str = typer.Argument(help="Project name"),
-    ai: str = typer.Option("claude", "--ai", "-a", help="AI agent(s), comma-separated: claude,codex,gemini,goose,opencode,qwen"),
+    ai: str = typer.Option("claude", "--ai", "-a", help="AI agent(s), comma-separated: claude,codex,goose"),
     force: bool = typer.Option(False, "--force", "-f", help="Overwrite existing .dk/ directory"),
     no_git: bool = typer.Option(False, "--no-git", help="Skip git initialization"),
     branch_numbering: str = typer.Option("sequential", "--branch-numbering", help="Branch numbering: sequential or timestamp"),

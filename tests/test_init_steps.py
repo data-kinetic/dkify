@@ -14,7 +14,7 @@ from dkify.scaffold import manifest as mf
 
 GOLDEN = Path(__file__).parent / "golden" / "init"
 RUNNER = CliRunner()
-ALL_AGENTS = "claude,codex,cursor,gemini,goose,opencode,qwen"
+ALL_AGENTS = "claude,codex,goose"
 
 
 def snapshot(root: Path) -> dict:
@@ -38,13 +38,13 @@ def snapshot(root: Path) -> dict:
 
 
 @pytest.mark.parametrize("profile", ["dev", "full"])
-@pytest.mark.parametrize("agents", ["claude", "all7"])
+@pytest.mark.parametrize("agents", ["claude", "three"])
 @pytest.mark.parametrize("distributor", ["on", "off"])
 def test_init_matches_golden(tmp_path, monkeypatch, profile, agents, distributor):
     root = tmp_path / "project"
     root.mkdir()
     monkeypatch.chdir(root)
-    selected = ALL_AGENTS if agents == "all7" else "claude"
+    selected = ALL_AGENTS if agents == "three" else "claude"
     result = RUNNER.invoke(
         app,
         [

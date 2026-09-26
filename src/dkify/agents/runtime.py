@@ -115,7 +115,7 @@ class InvocationSpec:
     body: str
     run_id: str
     #: Where the agent is told to write its structured result. ALWAYS set — this is the
-    #: only channel that works for all seven, goose included.
+    #: only channel that works for every supported target, goose included.
     result_path: Path
     arguments: str = ""
     cwd: Path | None = None

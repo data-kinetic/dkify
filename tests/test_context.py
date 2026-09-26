@@ -147,7 +147,7 @@ def test_block_states_plan_before_edit_for_agents_that_cannot_enforce_it():
     enforced = render_generated_block("proj", ["claude"], (), config={})
     assert "plan-before-edit.sh" in enforced
 
-    stated = render_generated_block("proj", ["qwen"], (), config={})
+    stated = render_generated_block("proj", ["goose"], (), config={})
     assert "plan-before-edit.sh" not in stated
     assert "write the plan first" in stated
 
@@ -262,8 +262,8 @@ def test_shared_agents_md_block_names_both_owners(tmp_path):
     line. The block is therefore a function of the FILE — every configured agent that resolves
     to that path is an owner and is named — so writing it twice is a no-op instead of a race.
     """
-    codex, opencode = INTEGRATIONS["codex"](), INTEGRATIONS["opencode"]()
-    agents = ["codex", "opencode"]
+    codex, claude = INTEGRATIONS["codex"](), INTEGRATIONS["claude"]()
+    agents = ["codex", "claude"]
     assert context_owners(tmp_path, codex, agents) == agents
 
     refresh_context(
@@ -273,12 +273,12 @@ def test_shared_agents_md_block_names_both_owners(tmp_path):
     # The second writer produces identical bytes — that is the property, not the ordering.
     assert (
         refresh_context(
-            tmp_path, opencode, project_name="demo", agents=agents, packs=[], config={}
+            tmp_path, claude, project_name="demo", agents=agents, packs=[], config={}
         )
         is False
     )
     assert (tmp_path / "AGENTS.md").read_text() == first
-    assert "`codex`" in first and "`opencode`" in first
+    assert "`codex`" in first and "`claude`" in first
 
 
 def test_a_shared_file_still_names_every_configured_agent_in_its_header(tmp_path):
@@ -287,12 +287,12 @@ def test_a_shared_file_still_names_every_configured_agent_in_its_header(tmp_path
         tmp_path,
         INTEGRATIONS["codex"](),
         project_name="demo",
-        agents=["claude", "codex", "opencode"],
+        agents=["claude", "codex", "goose"],
         packs=[],
         config={},
     )
     body = (tmp_path / "AGENTS.md").read_text()
-    assert "claude, codex, opencode" in body
+    assert "claude, codex, goose" in body
     # #299: claude reads AGENTS.md too, and it is the one complete file — so claude's hook is
     # named in it whichever agent wrote it.
     assert "plan-before-edit.sh" in body
@@ -415,7 +415,7 @@ def test_block_carries_the_session_naming_convention():
 def test_session_naming_reaches_every_agent_surface():
     """A convention that only Claude is told about is not a convention. The failure it
     prevents — an unreadable roster — is shared by every agent that holds a session."""
-    for agent in ("claude", "goose", "codex", "gemini", "qwen", "cursor", "opencode"):
+    for agent in INTEGRATIONS:
         block = render_generated_block("proj", [agent], (), config={})
         assert "## Session naming" in block, agent
 

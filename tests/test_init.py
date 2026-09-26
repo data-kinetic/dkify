@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import yaml
+import pytest
 from typer.testing import CliRunner
 
 from dkify.cli import app
@@ -95,23 +96,16 @@ def test_init_claude_creates_skills(tmp_path, monkeypatch):
     assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text(), "#299: CLAUDE.md is the pointer"
 
 
-def test_init_gemini_creates_toml(tmp_path, monkeypatch):
+@pytest.mark.parametrize("retired", ["cursor", "gemini", "opencode", "qwen"])
+def test_init_rejects_retired_target(tmp_path, monkeypatch, retired):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "gemini", "--profile", "full", "--no-git"])
-
-    commands_dir = tmp_path / ".gemini" / "commands"
-    assert commands_dir.is_dir()
-
-    toml_file = commands_dir / "dk-specify.toml"
-    assert toml_file.is_file()
-    content = toml_file.read_text()
-    assert "name = " in content
-    assert "{{args}}" in content
-    assert "$ARGUMENTS" not in content
-
-    assert (tmp_path / "GEMINI.md").is_file()
+    result = runner.invoke(app, ["init", "test-project", "--ai", retired, "--profile", "full", "--no-git"])
+    assert result.exit_code == 1
+    assert f"Unknown agent: {retired}" in result.output
+    assert "claude, codex, goose" in result.output
+    assert not (tmp_path / ".dk").exists()
 
 
 def test_init_memory_system(tmp_path, monkeypatch):
@@ -144,13 +138,13 @@ def test_init_multi_agent(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude,gemini", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude,codex", "--no-git"])
 
     assert (tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md").is_file()
-    assert (tmp_path / ".gemini" / "commands" / "dk-specify.toml").is_file()
+    assert (tmp_path / ".codex" / "skills" / "dk-specify" / "SKILL.md").is_file()
     assert (tmp_path / "AGENTS.md").is_file()
     assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text()
-    assert (tmp_path / "GEMINI.md").is_file()
+    assert not (tmp_path / "GEMINI.md").exists()
 
 
 def test_init_scripts_are_executable(tmp_path, monkeypatch):
@@ -330,10 +324,10 @@ def test_init_all_agents_reference_principles(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude,codex,gemini,qwen", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude,codex,goose", "--no-git"])
 
     assert "@AGENTS.md" in (tmp_path / "CLAUDE.md").read_text()
-    for context_file in ["AGENTS.md", "GEMINI.md", "QWEN.md"]:
+    for context_file in ["AGENTS.md", ".goosehints"]:
         path = tmp_path / context_file
         assert path.is_file(), f"Missing context file: {context_file}"
         content = path.read_text()
@@ -428,15 +422,14 @@ def test_init_scaffolds_dk_stage_across_all_agents(tmp_path, monkeypatch):
 
     runner.invoke(
         app,
-        ["init", "test-project", "--ai", "claude,codex,gemini,qwen", "--no-git"],
+        ["init", "test-project", "--ai", "claude,codex,goose", "--no-git"],
     )
 
     # 1. dk-stage command file exists for each agent
     expected_command_paths = [
         tmp_path / ".claude" / "skills" / "dk-stage" / "SKILL.md",
         tmp_path / ".codex" / "skills" / "dk-stage" / "SKILL.md",
-        tmp_path / ".gemini" / "commands" / "dk-stage.toml",
-        tmp_path / ".qwen" / "commands" / "dk-stage.toml",
+        tmp_path / ".goose" / "recipes" / "dk-stage.yaml",
     ]
     for path in expected_command_paths:
         assert path.is_file(), f"Missing dk-stage command at {path}"
@@ -455,15 +448,7 @@ def test_init_scaffolds_dk_stage_across_all_agents(tmp_path, monkeypatch):
         assert path.is_file(), f"Missing stage script: {script}"
         assert path.stat().st_mode & stat.S_IEXEC, f"{script} not executable"
 
-    # 4. Gemini/Qwen rendering converted $ARGUMENTS → {{args}}
-    gemini_stage = (tmp_path / ".gemini" / "commands" / "dk-stage.toml").read_text()
-    assert "{{args}}" in gemini_stage, "Gemini dk-stage missing {{args}} placeholder"
-    assert "$ARGUMENTS" not in gemini_stage, "Gemini dk-stage still has $ARGUMENTS"
-
-    qwen_stage = (tmp_path / ".qwen" / "commands" / "dk-stage.toml").read_text()
-    assert "{{args}}" in qwen_stage
-
-    # 5. dk-stage references the agent-agnostic .dk/templates/ paths — in its bundle
+    # 4. dk-stage references the agent-agnostic .dk/templates/ paths — in its bundle
     #    since the split, which is still a path every agent reads from.
     claude_stage = _command_text(tmp_path, "dk-stage")
     assert ".dk/templates/stage-status-template.md" in claude_stage
@@ -581,15 +566,14 @@ def test_init_command_templates_embed_principles(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "claude,gemini", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "claude,codex", "--no-git"])
 
     # Claude markdown command should contain the reference
     claude_specify = tmp_path / ".claude" / "skills" / "dk-specify" / "SKILL.md"
     assert "principles.md" in claude_specify.read_text()
 
-    # Gemini TOML command should embed the reference inside the prompt string
-    gemini_specify = tmp_path / ".gemini" / "commands" / "dk-specify.toml"
-    assert "principles.md" in gemini_specify.read_text()
+    codex_specify = tmp_path / ".codex" / "skills" / "dk-specify" / "SKILL.md"
+    assert "principles.md" in codex_specify.read_text()
 
     # Verify all 5 workflow commands carry the preamble (Claude)
     for cmd in ["dk-specify", "dk-plan", "dk-tasks", "dk-implement", "dk-swarm"]:
@@ -605,7 +589,7 @@ def test_init_installs_dk_blk_png_to_dk_dir(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    for agent in ["claude", "gemini", "codex", "qwen"]:
+    for agent in ["claude", "codex", "goose"]:
         # Clean .dk/ between runs so each agent exercises the copy path
         dk_dir = tmp_path / ".dk"
         if dk_dir.exists():
@@ -634,7 +618,7 @@ def test_init_non_claude_skips_claude_avatar(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
-    runner.invoke(app, ["init", "test-project", "--ai", "gemini", "--profile", "full", "--no-git"])
+    runner.invoke(app, ["init", "test-project", "--ai", "codex", "--profile", "full", "--no-git"])
 
     assert not (tmp_path / ".claude" / "dk-blk.png").exists()
 

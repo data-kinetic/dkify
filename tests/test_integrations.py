@@ -6,9 +6,7 @@ import yaml
 
 from dkify.agents.claude import ClaudeIntegration
 from dkify.agents.codex import CodexIntegration
-from dkify.agents.gemini import GeminiIntegration
 from dkify.agents.goose import GooseIntegration
-from dkify.agents.qwen import QwenIntegration
 
 
 def test_claude_render():
@@ -42,44 +40,6 @@ def test_codex_paths():
     root = Path("/tmp/project")
     assert integration.command_path(root, "dk-plan") == root / ".codex" / "skills" / "dk-plan" / "SKILL.md"
     assert integration.context_file_path(root) == root / "AGENTS.md"
-
-
-def test_gemini_render():
-    integration = GeminiIntegration()
-    result = integration.render_command(
-        "dk-specify",
-        "Generate a specification",
-        "## Body\n\n$ARGUMENTS should be used",
-    )
-    assert "name = " in result
-    assert "dk-specify" in result
-    assert "{{args}}" in result
-    assert "$ARGUMENTS" not in result
-
-
-def test_gemini_paths():
-    integration = GeminiIntegration()
-    root = Path("/tmp/project")
-    assert integration.command_path(root, "dk-specify") == root / ".gemini" / "commands" / "dk-specify.toml"
-    assert integration.context_file_path(root) == root / "GEMINI.md"
-
-
-def test_qwen_render():
-    integration = QwenIntegration()
-    result = integration.render_command(
-        "dk-tasks",
-        "Generate tasks",
-        "## Tasks\n\n$ARGUMENTS here",
-    )
-    assert "{{args}}" in result
-    assert "$ARGUMENTS" not in result
-
-
-def test_qwen_paths():
-    integration = QwenIntegration()
-    root = Path("/tmp/project")
-    assert integration.command_path(root, "dk-tasks") == root / ".qwen" / "commands" / "dk-tasks.toml"
-    assert integration.context_file_path(root) == root / "QWEN.md"
 
 
 def test_goose_render():

@@ -275,7 +275,7 @@ def test_adopt_over_config_less_dk_seeds_minimal_config_and_manifest(tmp_path, m
 
     cfg = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert cfg["name"] == tmp_path.name
-    assert cfg["ai"] == ["default"]
+    assert cfg["ai"] == ["claude"]
     assert cfg["version"] == __version__
     assert set(cfg) == {"name", "ai", "version"}, f"config must stay minimal: {sorted(cfg)}"
 
@@ -302,7 +302,8 @@ def test_adopt_over_config_less_dk_seeds_minimal_config_and_manifest(tmp_path, m
     assert result.exit_code == 0, result.output
     assert mf.load(tmp_path).entries, "the manifest should have recorded the scaffold"
     assert (tmp_path / "AGENTS.md").exists(), "the scaffold includes a root AGENTS.md"
-    assert claude_md.read_text() == "# my existing project notes\n"
+    assert claude_md.read_text().startswith("# my existing project notes\n")
+    assert "@AGENTS.md" in claude_md.read_text()
     assert doc.read_text() == "existing project docs\n"
 
 

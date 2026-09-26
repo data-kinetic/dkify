@@ -628,6 +628,8 @@ class UpgradeCtx:
     lanes_done: LaneMigration | None = None
     jev_migrated: list[str] | None = None
     config_changed: bool = False
+    target_config_changed: bool = False
+    clear_disabled_reviewer: bool = False
     added: list[str] = field(default_factory=list)
     blocked: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
@@ -800,7 +802,7 @@ def preflight(ctx: UpgradeCtx) -> None:
         # none of which belongs in a first touch of a repo that predates config.yaml. The
         # seeded project is not born invalid: `name`, `ai`, `version` is a config
         # `read_config`/`doctor`/later `upgrade` all understand, and the manifest is valid.
-        _seed = {"name": project_root.name, "ai": ["default"], "version": __version__}
+        _seed = {"name": project_root.name, "ai": ["claude"], "version": __version__}
         config_path.write_text(yaml.dump(_seed, default_flow_style=False, sort_keys=False))
         mf.save(project_root, mf.load(project_root), dkify_version=__version__)
         console.print(
@@ -817,6 +819,27 @@ def preflight(ctx: UpgradeCtx) -> None:
     agents = config.get("ai", ["claude"])
     if isinstance(agents, str):
         agents = [agents]
+    if not isinstance(agents, list) or not agents or any(not isinstance(a, str) for a in agents):
+        console.print("[red].dk/config.yaml:ai must be a nonempty list of supported agents.[/red]")
+        raise typer.Exit(1)
+    retired = {"cursor", "gemini", "opencode", "qwen"}
+    unknown = [a for a in agents if a not in INTEGRATIONS and a not in retired]
+    if unknown:
+        console.print(f"[red].dk/config.yaml:ai has unknown agent(s): {', '.join(unknown)}.[/red]")
+        raise typer.Exit(1)
+    supported = list(dict.fromkeys(a for a in agents if a in INTEGRATIONS))
+    if not supported:
+        console.print("[red].dk/config.yaml:ai has no supported agent. Select claude, codex, or goose with `dkify config set ai '[claude,codex,goose]'` or `dkify configure --non-interactive 'ai=[claude,codex,goose]'`, then rerun upgrade.[/red]")
+        raise typer.Exit(1)
+    if supported != agents:
+        if config_path.is_symlink():
+            console.print("[red].dk/config.yaml is a symlink; select supported ai targets in its owner before upgrade.[/red]")
+            raise typer.Exit(1)
+        config["ai"] = supported
+        agents = supported
+        ctx.target_config_changed = True
+        ctx.added.append(".dk/config.yaml:ai (retired targets removed)")
+        console.print(f"[cyan]{'would migrate' if ctx.dry else 'migrating'} .dk/config.yaml:ai to {', '.join(supported)}[/cyan]")
 
     if distributor and distributor not in VALID_DISTRIBUTOR_MODES:
         console.print(f"[red]Invalid --distributor: {distributor}. Must be one of {', '.join(VALID_DISTRIBUTOR_MODES)}.[/red]")
@@ -842,6 +865,11 @@ def preflight(ctx: UpgradeCtx) -> None:
         install_plane = bool((config.get("plane") or {}).get("enabled"))
     plane_block = config.get("plane") or {}
     configured_plane_agent = (plane_block.get("driver") or {}).get("agent")
+    if not install_plane and configured_plane_agent in retired:
+        console.print("[yellow].dk/config.yaml:plane.driver.agent is an inert retired target; select a supported --plane-agent before enabling Plane.[/yellow]")
+    if install_plane and (plane_agent or configured_plane_agent) not in INTEGRATIONS:
+        console.print("[red].dk/config.yaml:plane.driver.agent requires an explicit supported --plane-agent in the ai list.[/red]")
+        raise typer.Exit(1)
     if install_plane and not (plane_agent or configured_plane_agent):
         legacy = " Legacy plane.spawn_cmd cannot be used for dispatch." if plane_block.get("spawn_cmd") else ""
         console.print(
@@ -852,6 +880,42 @@ def preflight(ctx: UpgradeCtx) -> None:
     if plane_agent and plane_agent not in agents:
         console.print("[red]--plane-agent must also be present in the project's ai list.[/red]")
         raise typer.Exit(1)
+
+    # These fields select execution targets, unlike model/provider names. An
+    # enabled reviewer or routing candidate needs an operator choice, not a
+    # guessed replacement. An inert disabled reviewer can be cleared safely.
+    gates_path = dk_dir / "gates.yaml"
+    if gates_path.is_file():
+        try:
+            gates = yaml.safe_load(gates_path.read_text()) or {}
+        except yaml.YAMLError:
+            gates = None  # Existing config diagnostics own malformed YAML.
+        reviewer = gates.get("reviewer") if isinstance(gates, dict) else None
+        if isinstance(reviewer, dict) and reviewer.get("agent") in retired:
+            if gates_path.is_symlink():
+                console.print("[red].dk/gates.yaml is a symlink with a retired reviewer; edit its owner before upgrade.[/red]")
+                raise typer.Exit(1)
+            if reviewer.get("enabled"):
+                console.print("[red].dk/gates.yaml:reviewer.agent selects a retired target. Set a supported reviewer with `dkify config set gates.reviewer.agent <agent>`, or clear it with `dkify config set gates.reviewer.agent null` and explicitly disable review.[/red]")
+                raise typer.Exit(1)
+            ctx.clear_disabled_reviewer = True
+            ctx.added.append(".dk/gates.yaml:reviewer.agent (disabled retired target cleared)")
+            console.print(f"[cyan]{'would clear' if ctx.dry else 'clearing'} .dk/gates.yaml:reviewer.agent (disabled retired target)[/cyan]")
+    routing_path = dk_dir / "routing.yaml"
+    if routing_path.is_file():
+        try:
+            routing = yaml.safe_load(routing_path.read_text()) or {}
+        except yaml.YAMLError:
+            routing = None  # Do not turn an existing malformed policy into a traceback.
+        if isinstance(routing, dict):
+            stale = [f"candidates[{i}].agent" for i, row in enumerate(routing.get("candidates") or [])
+                     if isinstance(row, dict) and row.get("agent") in retired]
+            reviewer = routing.get("reviewer") or {}
+            if isinstance(reviewer, dict) and reviewer.get("agent") in retired:
+                stale.append("reviewer.agent")
+            if stale:
+                console.print(f"[red].dk/routing.yaml has retired target selections at {', '.join(stale)}. Explicitly remove or replace those rows before upgrade.[/red]")
+                raise typer.Exit(1)
 
     templates_dir = _find_templates_dir()
     # `--adopt` writes `.dk/manifest.json` and nothing else (#287), so every legacy write path
@@ -1114,6 +1178,18 @@ def reconcile_dropped(ctx: UpgradeCtx) -> None:
     ctx.dropped = dropped
 
 
+def retire_agent_targets(ctx: UpgradeCtx) -> None:
+    """Remove only provably generated surfaces of the four retired targets."""
+    from dkify.scaffold.retire_targets import retire
+
+    removed, kept = retire(ctx.project_root, ctx.manifest, dry=ctx.dry)
+    for rel in removed:
+        ctx.added.append(f"{rel} (retired target)")
+        console.print(f"[cyan]{'would retire' if ctx.dry else 'retired'} {rel}[/cyan]", highlight=False)
+    for rel in kept:
+        console.print(f"[yellow]kept local retired-target file: {rel}[/yellow]", highlight=False)
+
+
 def distributor(ctx: UpgradeCtx) -> None:
     install_distributor = ctx.install_distributor
     dry = ctx.dry
@@ -1310,7 +1386,7 @@ def config_blocks(ctx: UpgradeCtx) -> None:
     templates_dir = ctx.templates_dir
     installed_packs = list(config.get("packs") or [])
     # 8. Merge missing `mesh:` block + bump version
-    config_changed = lanes_done.config_changed  # #414: escalation chains renamed above
+    config_changed = lanes_done.config_changed or ctx.target_config_changed  # #414: escalation chains renamed above
     if "packs" not in config:
         config["packs"] = installed_packs
         config_changed = True
@@ -1478,6 +1554,14 @@ def commit_state(ctx: UpgradeCtx) -> None:
         if mf.save(project_root, manifest_obj, dkify_version=__version__):
             added.append(".dk/manifest.json")
     elif not check_only:
+        if ctx.clear_disabled_reviewer:
+            from dkify.config.yaml_write import write_yaml
+
+            gates_path = project_root / ".dk/gates.yaml"
+            original = gates_path.read_text()
+            gates = yaml.safe_load(original)
+            gates["reviewer"]["agent"] = None
+            write_yaml(gates_path, gates, original=original)
         if config_changed:
             # The comment-preserving writer `config set` uses (#321): a plain `yaml.dump`
             # here dropped every comment in the file and could reorder its keys, on every
@@ -1792,6 +1876,7 @@ UPGRADE_STEPS: tuple[Step, ...] = (
     Step("lane_migration", lane_migration),
     Step("apply_plan", apply_plan),
     Step("reconcile_dropped", reconcile_dropped),
+    Step("retire_agent_targets", retire_agent_targets),
     Step("distributor", distributor),
     Step("plane", plane),
     Step("agent_extras", agent_extras),

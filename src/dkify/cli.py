@@ -7,7 +7,7 @@ from dkify import BANNER, __version__
 
 app = typer.Typer(
     name="dkify",
-    help="DK — Spec-Driven Development CLI. Initialize and manage spec-driven projects across Claude, Codex, Gemini, goose, opencode, and Qwen.",
+    help="DK — Spec-Driven Development CLI. Initialize and manage spec-driven projects across Claude, Codex, and goose.",
     no_args_is_help=True,
 )
 console = Console()

@@ -117,6 +117,8 @@ def stage_typed(entry: ConfigFile, raw: dict, key: str, text: str, root: Path) -
     Returns `(previous, written)`. Mutates `raw`; raises `FieldError` for a bad value.
     """
     parsed = parse_value(text)
+    if entry.rel == CONFIG_REL and key == "ai" and not parsed:
+        raise ConfigError("ai requires at least one supported agent")
     cursor = raw
     parts = key.split(".")
     for part in parts[:-1]:
@@ -182,7 +184,10 @@ def _stage_one(batch: Batch, key: str, text: str, *, force: bool, entry: ConfigF
     if route is None:
         target = entry or entry_for(CONFIG_REL)
         f = _file(batch, target, "typed")
-        check_declared(target, key, root)
+        # A legacy project may contain retired execution targets.  Replacing `ai`
+        # must validate the resulting file, not reject the old list first.
+        if not (target.rel == CONFIG_REL and key == "ai"):
+            check_declared(target, key, root)
         previous, new = stage_typed(target, f.raw, key, text, root)
         _record(batch, f, key, previous, new)
         return
@@ -202,7 +207,10 @@ def _stage_one(batch: Batch, key: str, text: str, *, force: bool, entry: ConfigF
             f.preset_plan = (with_new, final)
             _record(batch, f, key, previous, preset)
             return
-        check_declared(target, route.key, root)
+        # A disabled legacy reviewer can likewise be repaired through the public
+        # qualified setting without accepting invalid values elsewhere.
+        if route.key != "reviewer.agent":
+            check_declared(target, route.key, root)
         previous, new = stage_typed(target, f.raw, route.key, text, root)
         _record(batch, f, key, previous, new)
         return

@@ -132,7 +132,8 @@ def step_agents(w: Walk) -> None:
     from dkify import commands
 
     _heading(w, "Agents and profile", "which agents get a command surface, and which commands")
-    current = list(w.values.get("ai") or ["claude"])
+    raw_current = w.values.get("ai")
+    current = list(raw_current) if isinstance(raw_current, list) else []
     while True:
         answer = w.prompter.ask("agents (comma-separated)", ",".join(current)).strip()
         agents = [a.strip().lower() for a in answer.split(",") if a.strip()]

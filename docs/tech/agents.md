@@ -9,7 +9,7 @@ dkify agents plan claude dk-plan -m mid        # the exact command line; spends 
 dkify agents conformance                       # does each adapter honour its own declaration
 ```
 
-## The seven
+## Supported project targets
 
 Every flag below was read from `--help` on an installed binary, not from documentation.
 
@@ -18,29 +18,15 @@ Every flag below was read from `--help` on an installed binary, not from documen
 | claude | `claude` | A | `-p` | ✓ | ✓ | **✓** | ✓ |
 | codex | `codex` | A | `exec` | ✓ | | | ✓ |
 | goose | `goose` | A | `run --recipe` | | | | ✓ |
-| cursor | **`cursor-agent`** | B | `-p` | ✓ | ✓ | | ✓ |
-| gemini | `gemini` | B | `-p` | ✓ | | | |
-| qwen | `qwen` | B | `-p` | ✓ | | | |
-| opencode | `opencode` | C | — | | | | |
-
-Cursor's CLI is **`cursor-agent`**; `cursor` is the editor. That is exactly the hazard
-`cli_binary` exists for — a PATH probe that assumed the key would report a working install
-as missing.
 
 ## Tiers
 
-Emitting for seven agents is cheap. *Certifying* seven headless runtimes is not — each
-needs a conformance suite, a model-alias map, and a maintained answer to "what changed in
-their CLI this month".
+Each supported runtime has a conformance suite, a model-lane map, and a maintained
+headless invocation contract.
 
 - **A — certified.** claude, codex, goose. Covered in CI. `dk-swarm` and `dkify auto` will
   bet a budget on these.
-- **B — best effort.** cursor, gemini, qwen. They work; conformance is advisory.
-- **C — emit only.** opencode. Command files are written; headless execution is not
-  claimed. It is C because nobody has run the suite against a real binary, not because it
-  cannot work.
-
-All seven get artifacts regardless of tier.
+Only these three receive new project command artifacts.
 
 ## Budget cannot be delegated
 
@@ -54,7 +40,7 @@ reading that believed in a cap that was not there.
 ## Model lanes
 
 `.dk/models.yaml` maps one **lane** (`fast`, `docs`, `mid`, `premium`, `judge`) to a
-concrete id per backend — the seven agent CLIs, and a `dkd` column with the provider block
+concrete id per backend — the supported agent CLIs, and a `dkd` column with the provider block
 `dkify distributor run` calls (#414). The vocabulary, its tiers and the shipped table live
 in `templates/scaffold-distributor/src/dkd/lanes.py`, the one standard-library file the
 engine and the vendored dkd both read:
@@ -65,7 +51,6 @@ models:
     tier: mid
     claude: sonnet
     codex: gpt-5.6-terra
-    cursor: grok-4.3
     goose: {provider: openrouter, model: deepseek/deepseek-v4.1-flash}
     dkd: {provider: openrouter, id: anthropic/claude-sonnet-5, ctx: 1000000,
           tags: [reasoning, code, long, "family:anthropic"]}
@@ -91,7 +76,7 @@ so a docs task cannot route to a premium model.
 Four channels, in order:
 
 1. **The result file** — `.dk/runs/<run_id>/result.json`. Universal. The only channel that
-   works for all seven, because goose has no machine-readable stdout at all — and goose is
+   works for all three, because goose has no machine-readable stdout at all — and goose is
    what Carbon runs in production.
 2. **The native envelope** — telemetry, not the result: tokens, cost, session id. Five
    vendors, five shapes, churning between releases.
@@ -114,14 +99,13 @@ budget and a wish.
 
 ## Context files, and which one is canonical
 
-**`AGENTS.md` is the one complete context file** (#299). claude, codex, opencode and
-cursor all read it natively — Claude Code since v2.1.277, when a project has no
+**`AGENTS.md` is the one complete context file** (#299). claude and codex
+read it natively — Claude Code since v2.1.277, when a project has no
 `CLAUDE.md` — and it carries the union: every configured agent's discipline and session
 brief lines, whichever agent's refresh wrote it. It is written for every project.
 
-`GEMINI.md`, `QWEN.md` and `.goosehints` get a copy of the block, because those CLIs read
-only their own file; each copy names its own agent's discipline. `dkify context refresh`
-rewrites all of them from one function, so they cannot drift.
+`.goosehints` gets a copy of the block for goose. `dkify context refresh`
+rewrites active context files from one function, so they cannot drift.
 
 `CLAUDE.md` is a thin, dkify-managed pointer: `@AGENTS.md` between the markers and nothing
 else of dkify's, because Claude Code does not read `AGENTS.md` everywhere (Bedrock, Vertex,
@@ -133,9 +117,8 @@ block there instead.
 
 ## The rendered surface, measured
 
-*Measured 2026-09-20 against a `--profile full` scaffold carrying all six per-command
-agent surfaces (212 files). Reproduce with `dkify init <name> --ai
-claude,codex,gemini,goose,opencode,qwen --profile full`.*
+*Historical measurement from 2026-09-20 against a six-surface scaffold (212 files).
+The retired surfaces below describe that earlier release, not current init output.*
 
 | surface | files | bytes | vs canonical |
 |---|---:|---:|---:|
@@ -181,7 +164,7 @@ measurement has **not** been made, and this section exists so the next person do
 mistake the claim below for it.
 
 What *is* verified, in `agents/runtime.py`, is that **`/dk-plan` slash syntax** does not
-resolve in most agents' headless mode — codex, gemini, qwen, cursor and opencode take a
+resolve in codex's headless mode — codex takes a
 prompt and nothing else. That is a different question from the one T120 asks. A pointer
 render would not use slash syntax; it would be a body whose text says *read
 `.dk/commands/dk-plan.md` and follow it*. Whether that works turns on whether the agent has
@@ -195,13 +178,8 @@ command's declared `writes` artifacts appear:
 printf 'Read .dk/commands/dk-specify.md and follow it exactly.\n' > /tmp/pointer.txt
 claude   -p "$(cat /tmp/pointer.txt)"
 codex    exec "$(cat /tmp/pointer.txt)"
-gemini   -p "$(cat /tmp/pointer.txt)"
-qwen     -p "$(cat /tmp/pointer.txt)"
-opencode run "$(cat /tmp/pointer.txt)"      # tier C; may have no headless mode at all
 goose    run --recipe .goose/recipes/dk-specify.yaml
 ```
 
-Only `claude` is installed in the container this was measured in, so one data point out of
-seven proves nothing about the other six — and a blanket change on one agent's behaviour is
-exactly what D207 forbids. **T122 stays open until all seven are measured on a machine that
-has them.**
+The 2026-09-20 measurement covered only `claude`. Pointer behavior for the
+other supported runtimes remains unmeasured; T122 still requires direct probes.

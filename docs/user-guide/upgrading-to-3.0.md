@@ -133,8 +133,8 @@ Pre-2.5.1 dotted command spellings in `.dk/pipelines/auto.yaml` (`dk.specify`) a
 rewritten in place.
 
 In the rehearsal, an untouched 2.5.1 `models.yaml` was reported as `kept`. Only the
-`bulk-mechanical` band was appended. The 3.0 goose, cursor and opencode rows didn't
-reach it, so compare it with a fresh `dkify init` if you use those agents.
+`bulk-mechanical` band was appended. This rehearsal predates the three-target
+catalog; compare retained goose rows with a fresh `dkify init` if you use goose.
 
 ## 4. Config keys: added, changed, removed
 
@@ -445,11 +445,12 @@ sidecars written by 2.5.1 (schema v1) are ignored.
 
 **`AGENTS.md` is the one context file; `CLAUDE.md` is a pointer to it (#299).** dkify
 renders the full block into `AGENTS.md` only, and it describes every configured agent —
-including Claude's plan-before-edit hook and goose's `/dk-status`, even on a cursor, codex
-or opencode project. `CLAUDE.md` holds just `@AGENTS.md` between dkify's markers: Claude
+including Claude's plan-before-edit hook and goose's `/dk-status`, even on a codex
+project. `CLAUDE.md` holds just `@AGENTS.md` between dkify's markers: Claude
 Code reads `AGENTS.md` by itself only on the Anthropic API from v2.1.277, not on Bedrock,
 Vertex or Foundry, not on older versions, and not with a CLAUDE.md-only `/config`.
-`GEMINI.md`, `QWEN.md` and `.goosehints` still get a copy of the block. `dkify upgrade`
+`.goosehints` gets a copy of the block. Legacy `GEMINI.md` and `QWEN.md` generated
+blocks are retired while prose outside them is preserved. `dkify upgrade`
 never touches a byte outside the `dk:generated` markers:
 
 | your `CLAUDE.md` | what `upgrade` does |

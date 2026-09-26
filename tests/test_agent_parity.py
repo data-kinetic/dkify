@@ -1,4 +1,4 @@
-"""Six agents are registered. Every dk capability must reach all six, or say why not.
+"""Every supported agent receives the same dk capabilities.
 
 The registry (`INTEGRATIONS`) is the only list allowed to name agents. Everything else — the
 CLI probe in `check`, the lessons-learned skill, the context block — is derived from it, and
@@ -57,14 +57,14 @@ def test_every_registered_agent_declares_its_cli(agent):
 
 def test_the_cli_probe_reads_the_integration_not_a_local_map(tmp_path, monkeypatch):
     """Renaming an agent's binary must change what `check` looks for, with no edit to check.py."""
-    _init(tmp_path, monkeypatch, "opencode")
+    _init(tmp_path, monkeypatch, "goose")
     monkeypatch.setattr(
-        type(INTEGRATIONS["opencode"]()),
+        type(INTEGRATIONS["goose"]()),
         "cli_binary",
-        property(lambda self: "opencode-nightly"),
+        property(lambda self: "goose-nightly"),
     )
     result = runner.invoke(app, ["check"])
-    assert "opencode-nightly CLI" in result.output
+    assert "goose-nightly CLI" in result.output
 
 
 def test_a_missing_agent_cli_does_not_dent_the_check_ratio(tmp_path, monkeypatch):
@@ -73,7 +73,7 @@ def test_a_missing_agent_cli_does_not_dent_the_check_ratio(tmp_path, monkeypatch
     So a laptop without the goose binary showed "58/59 checks passed" on a project with nothing
     wrong with it, and a ratio that drops for a non-failure teaches people to ignore the ratio.
     """
-    _init(tmp_path, monkeypatch, "gemini")
+    _init(tmp_path, monkeypatch, "goose")
     # DK-OS-v3: `check` FAILs a venv-bound gate whose tool isn't an executable in
     # `.dk/.venv` (this suite never builds it — see conftest.DKIFY_SKIP_RUNTIME_SETUP).
     # `make_fake_venv` (executable stubs, not just present files) also sidesteps an

@@ -146,8 +146,8 @@ def test_goose_gets_refreshed(tmp_path, monkeypatch):
 
 
 def test_agents_sharing_one_file_are_reported_once(tmp_path, monkeypatch):
-    """codex and opencode both write AGENTS.md; reporting per agent claims it twice."""
-    _project(tmp_path, monkeypatch, ai="codex,opencode")
+    """codex and claude both write AGENTS.md; reporting per agent claims it twice."""
+    _project(tmp_path, monkeypatch, ai="codex,claude")
     result = runner.invoke(app, ["context", "refresh"])
     assert result.exit_code == 0, result.output
     assert result.output.count("AGENTS.md") == 1, result.output
