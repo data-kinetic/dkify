@@ -38,7 +38,7 @@ If `routing.mode` is `leaderboard` or `hybrid` and the alias has ≥`cold_start_
 ```
 LLM loop ──▶ gates (ruff/mypy/pytest) ──▶ reviewer (LLM-as-judge, different family)
    │                                              │
-   └── stuck-loop detector (3 consecutive          ├─ pass ──▶ auto-commit (Dkify identity)
+   └── stuck-loop detector (3 consecutive          ├─ pass ──▶ auto-commit (attribution.md)
        identical tool/error tuples halts run)     └─ fail ──▶ rollback + escalation_chain retry
 ```
 
@@ -136,7 +136,7 @@ arguments.
 | `[NOMDL]` | Commit subject/body MUST NOT contain LLM model names |
 | `[FAMLY]` | Reviewer's `family:*` MUST differ from implementer's |
 | `[CHEAP]` | setup/test start on a `cheap` alias; escalation chains only climb in price and stay on one provider |
-| `[ATTRB]` | Commits use Dkify identity + canonical trailer |
+| `[ATTRB]` | Commits use the author and trailer `.dk/memory/attribution.md` names |
 
 `[CHEAP]`'s price/provider invariant describes dkify's shipped default roster, not every
 possible registry — a project's own `.dk/distributor.yaml` is free to retune it.

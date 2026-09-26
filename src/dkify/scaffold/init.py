@@ -824,9 +824,16 @@ def init_command(
     # #434: whose authorship rule applies. Decided before anything is written, so the
     # detection reads the repo as it was, not as init is about to leave it.
     from dkify import attribution as attribution_rule
+    from dkify.attribution_policy import detect_conflict
+    from dkify.config import read_config
 
+    # `init --force` over an existing scaffold keeps a choice already made: re-detecting
+    # would silently flip a project somebody set by hand.
+    kept = read_config(project_root).get("attribution") if dk_dir.exists() else None
+    if attribution_mode is None and kept in attribution_rule.MODES:
+        attribution_mode = kept
     if attribution_mode is None:
-        conflict = attribution_rule.detect_conflict(project_root)
+        conflict = detect_conflict(project_root)
         attribution_mode = "none" if conflict else attribution_rule.DEFAULT_MODE
         if conflict:
             console.print(

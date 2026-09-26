@@ -1103,6 +1103,17 @@ def run_upgrade(
         config["version"] = __version__
         config_changed = True
 
+    # Principles §6 used to restate the attribution rule; it now points at attribution.md
+    # (#434). Only a §6 dkify shipped is swapped — see `attribution.migrate_principles`.
+    from dkify import attribution as attribution_rule
+
+    swapped, edited = attribution_rule.migrate_principles(
+        project_root, templates_dir / "scaffold" / "principles.md", dry=dry)
+    if swapped:
+        added.append(".dk/memory/principles.md (Attribution now points at attribution.md)")
+    if edited:
+        console.print(f"[yellow]{edited}[/yellow]", highlight=False, soft_wrap=True)
+
     # Jev's key in `.env.example`, while Jev is on. Outside the hints `try` and into `added`,
     # so `--check` counts it as drift (exit 1) and a real upgrade reports what it wrote
     # (#399, Bugbot); under `--check` it is a dry run, like everything else.

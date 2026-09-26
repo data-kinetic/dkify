@@ -58,14 +58,20 @@ language gate rather than gates whose tools are missing.
   install dkify's workflow beside them anyway. `upgrade` never adds `ci.yml`.
 - **Attribution.** `attribution: dkify | none` in `.dk/config.yaml` decides whether agents
   commit as `Dkify by Data Kinetic` with the Dkify trailer (`dkify`, the default) or follow
-  the repo's own authorship policy (`none`). With `none`, the generated Attribution section,
-  `.dk/memory/attribution.md` and principles §6 carry no author or trailer rule, and commits
-  dkify makes carry no trailer. `init` picks `none`, and prints where it looked, when it
-  finds a rule against co-author or tool trailers. It checks for a prohibiting line in
-  `AGENTS.md`, `CLAUDE.md` or `CONTRIBUTING*.md` (at the root, in `.github/` or in `docs/`),
-  and for a commitlint config or a GitHub workflow that mentions `Co-authored-by`. The
-  check is simple and can miss a policy. `--attribution dkify|none` overrides it either way.
-  Change the setting later with `dkify config set attribution <mode>` and then `dkify upgrade`.
+  the repo's own authorship policy (`none`). `.dk/memory/attribution.md` is the one
+  statement of the rule; principles §6 and every command body point at it. With `none`,
+  that file and the generated Attribution section carry no author or trailer rule. Commits
+  dkify makes then use the repo's own git identity and carry no trailer.
+  `init` picks `none` when it finds a rule against co-author or tool trailers, and prints
+  the file and line. A sentence or list item has to both prohibit something and name
+  co-authors or tool attribution. A ban on one named tool's trailer, such as
+  `Co-Authored-By: Claude`, does not count, because dkify bans those too. It reads
+  `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*` and the PR template (at the root, in `.github/`
+  or in `docs/`), commitlint rules, husky and lefthook hooks, and workflow lines that check
+  for `Co-authored-by`. It does not follow a workflow into a script it calls.
+  `--attribution dkify|none` overrides the check, and `init --force` keeps a setting already
+  in `.dk/config.yaml`. Change the setting later with `dkify config set attribution <mode>`
+  and then `dkify upgrade`.
 
 By default `init` also builds `.dk/.venv`, the environment the gates run in. This needs the
 network: it pip-installs the gate tools (ruff, mypy, pytest) and your project in editable mode,

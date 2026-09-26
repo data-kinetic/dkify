@@ -426,7 +426,8 @@ def github_ci_installed(project_root: Path) -> bool:
 
 
 def existing_workflows(project_root: Path) -> list[str]:
-    """Every GitHub Actions workflow already in the repo (`*.yml` / `*.yaml`), by name.
+    """Every GitHub Actions workflow already in the repo (`*.yml` / `*.yaml`), by name,
+    except dkify's own `ci.yml`.
 
     The question init asks before adding `ci.yml` (#433) is "does this repo have CI?", not
     "does it have a file at dkify's path?". A repo whose CI is `cicd.yml` has CI, and a
@@ -438,7 +439,21 @@ def existing_workflows(project_root: Path) -> list[str]:
     if not wf.is_dir():
         return []
     return sorted(p.name for p in wf.iterdir()
-                  if p.is_file() and p.suffix in (".yml", ".yaml"))
+                  if p.is_file() and p.suffix in (".yml", ".yaml") and not _dkify_ci(p))
+
+
+def _dkify_ci(path: Path) -> bool:
+    """dkify's own `ci.yml` (every shipped version runs `.dk/` scripts) is not the repo's CI.
+
+    Left out of `existing_workflows` so `init --force` never reports "already has ci.yml"
+    about the file dkify itself wrote; `install_github_ci` never overwrites it either way.
+    """
+    if path.name != Path(CI_REL).name:
+        return False
+    try:
+        return ".dk/" in path.read_text()
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def ci_default(project_root: Path) -> bool:

@@ -42,9 +42,9 @@ GENERATED_MEMORY = ("attribution.md", "mesh.md", "plane.md", "issue-label-system
 
 #: Memory files whose bytes depend on the project's `attribution:` setting (#434), and the
 #: function that renders each from its template. Init writes them through the same functions.
+#: `principles.md` is not here: its §6 points at `attribution.md` in every mode.
 MODE_RENDERED_MEMORY = {
     "attribution.md": attribution.render_rule_file,
-    "principles.md": attribution.render_principles,
 }
 
 #: Written once, then the project's: a live config whose values are the project's own.
@@ -130,6 +130,8 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             # DK-OS PR4 task 4 — drops the repo-wide `gates:` block; `.dk/gates.yaml` is
             # the one gate definition now.
             "042800fe68186f270cb2ee22dc27280d70205546d635853f18037737bfbffa52",
+            # #434 — `commit_identity` says it is not what commits use (attribution.md is).
+            "e5d50375239cf531c26a24f81b90c86011bcf91c9e66c47cfbd7fb4af1c42524",
         }
     ),
     ".dk/prices.yaml": frozenset(
@@ -309,8 +311,8 @@ def build_core_plan(
                            executable=executable)
         )
 
-    # 2. Memory — split by ownership, not by directory. `attribution.md` and principles §6
-    #    follow the project's `attribution:` setting (#434), so `none` survives an upgrade.
+    # 2. Memory — split by ownership, not by directory. `attribution.md` follows the
+    #    project's `attribution:` setting (#434), so `none` survives an upgrade.
     rule_mode = config.get("attribution")
     rule_mode = rule_mode if rule_mode in attribution.MODES else attribution.DEFAULT_MODE
     for fname in SCAFFOLD_TO_MEMORY:

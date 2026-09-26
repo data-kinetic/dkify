@@ -52,12 +52,14 @@ RULE_FILE = Path(".dk") / "memory" / "attribution.md"
 MODES = ("dkify", "none")
 DEFAULT_MODE = "dkify"
 
-#: What `.dk/memory/attribution.md` and principles §6 say under `attribution: none`. The
-#: generated context block says the same thing, so no copy can contradict another.
+#: What `.dk/memory/attribution.md` says under `attribution: none`. The generated context
+#: block says the same thing, and principles §6 only points at the file, so no copy can
+#: contradict another.
 NONE_POLICY = (
     "This project sets `attribution: none` in `.dk/config.yaml`, so dkify adds no author "
-    "identity, trailer or banned-phrase rule to commits or PRs. Agents follow this "
-    "repository's own authorship policy (its AGENTS.md, CONTRIBUTING and CI checks). "
+    "identity, trailer or banned-phrase rule to commits or PRs. Commits dkify makes use this "
+    "repository's own git identity and carry no trailer. Agents follow this repository's own "
+    "authorship policy (its AGENTS.md, CONTRIBUTING and CI checks). "
     "`dkify config set attribution dkify` switches the Dkify rule on."
 )
 NONE_RULE_FILE = (
@@ -77,6 +79,27 @@ class AttributionError(ValueError):
     """`attribution.md` exists but does not say what it claims to say."""
 
 
+def _git_identity(project_root: Path | str) -> str | None:
+    """`Name <email>` as git resolves it for this repo, or None when it has none.
+
+    Under `attribution: none` the author of a commit dkify makes is the repository's own
+    identity, not Dkify's. The Dkify default remains the fallback only because some commits
+    (dkd's preserved attempts, bookkeeping on a bare CI runner) must have an author.
+    """
+    import subprocess
+
+    def get(key: str) -> str:
+        try:
+            out = subprocess.run(["git", "config", "--get", key], cwd=project_root,
+                                 capture_output=True, text=True, timeout=10, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return out.stdout.strip() if out.returncode == 0 else ""
+
+    name, email = get("user.name"), get("user.email")
+    return f"{name} <{email}>" if name and email else None
+
+
 def mode(project_root: Path | str = ".") -> str:
     """`dkify` or `none`, from `.dk/config.yaml`; anything else reads as `dkify`."""
     from dkify.config import read_config
@@ -90,83 +113,66 @@ def render_rule_file(template: bytes, rule_mode: str) -> bytes:
     return NONE_RULE_FILE.encode() if rule_mode == "none" else template
 
 
-_PRINCIPLES_SECTION_RE = re.compile(r"(### 6\. Attribution\n).*?(?=\n### |\n## |\Z)", re.DOTALL)
-
-
-def render_principles(template: bytes, rule_mode: str) -> bytes:
-    """`principles.md` with §6 matching the mode — the Dkify rule, or the repo's own."""
-    if rule_mode != "none":
-        return template
-    text = template.decode()
-    return _PRINCIPLES_SECTION_RE.sub(
-        lambda m: m.group(1) + "\n" + NONE_POLICY + "\n", text, count=1
-    ).encode()
-
-
-# ---------- does the repo already have a policy of its own? (#434) ----------
+# ---------- principles §6: a pointer, not a second copy of the rule ----------
 #
-# Deliberately simple, and biased the safe way: a false negative leaves today's behaviour
-# (and `--attribution none` fixes it); a false positive only means dkify writes no rule of
-# its own. What must never happen is dkify appending a rule the repo's text forbids.
-#
-# Signals, in the order they are reported:
-#   1. AGENTS.md / CLAUDE.md / CONTRIBUTING*.md (root, `.github/`, `docs/`): one line that
-#      both PROHIBITS (never, do not, must not, no, forbid, reject, …) and names a TRAILER
-#      (co-author(ed-by), AI/tool/bot attribution or trailer, `Generated with`). dkify's
-#      own generated block is cut out first — it bans Claude/GPT trailers, which is not a
-#      policy against dkify's.
-#   2. A commitlint config mentioning `co-authored-by` at all.
-#   3. A GitHub workflow mentioning `co-authored-by` at all — dkify's own `ci.yml` does not.
+# §6 used to RESTATE the Dkify rule. `principles.md` is seeded — the project's once it lands
+# — so a restatement could never follow `attribution:` when it changed: `config set
+# attribution none` left §6 demanding the Dkify trailer. §6 now points at `attribution.md`,
+# the one file that is re-rendered for the mode. `upgrade` swaps an old §6 for the pointer
+# only when it is byte for byte a §6 dkify shipped; a §6 somebody wrote is theirs.
 
-_POLICY_DOCS = ("AGENTS.md", "CLAUDE.md")
-_POLICY_DIRS = ("", ".github", "docs")
-_PROHIBIT_RE = re.compile(
-    r"\b(never|do not|don't|must not|mustn't|should not|shall not|may not|not allowed|"
-    r"no|prohibit\w*|forbid\w*|disallow\w*|reject\w*|ban|banned)\b",
-    re.IGNORECASE,
-)
-_TRAILER_WORD_RE = re.compile(
-    r"co-?authored-by|co-?author\b|\b(ai|tool|agent|bot|llm)\b[^\n]{0,40}"
-    r"\b(attribution|trailer|signature)s?\b|generated with",
-    re.IGNORECASE,
-)
-_COAUTHOR_RE = re.compile(r"co-?authored-by", re.IGNORECASE)
-_COMMITLINT_GLOBS = ("commitlint.config.*", ".commitlintrc", ".commitlintrc.*")
+_SECTION_RE = re.compile(r"### \d+\. Attribution\n.*?(?=\n### |\n## |\Z)", re.DOTALL)
+
+#: sha256 of every §6 dkify has written, trailing whitespace stripped. MAINTENANCE RULE:
+#: when the template's §6 changes, add the old hash here and never remove one;
+#: `test_every_shipped_principles_section_is_known` fails until the current one is listed.
+KNOWN_PRINCIPLES_SECTIONS: dict[str, str] = {
+    # 187e1448 (v1.0) … 27380a3: the Dkify rule, restated in full.
+    "42c9728e573122c8222776cf36ac1149a30fb23cb636772c44ce797b9e911692": "dkify rule",
+    # #436 before review: the `attribution: none` restatement.
+    "eb23b1db3b904fc9c9db6ff536b1aa5aa47f276f1079ada4729848fb8df926cc": "none rule",
+    # Now: the pointer.
+    "fcbcbe30f14d03dd4e2ba5dd71ffdb3b2259abc5d8f42ab5470fd4c7ae504c3d": "pointer",
+}
 
 
-def _strip_generated(text: str) -> str:
-    return re.sub(r"<!--\s*dk:generated:begin\b.*?<!--\s*dk:generated:end\s*-->", "",
-                  text, flags=re.DOTALL)
+def _section_hash(section: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(section.rstrip().encode()).hexdigest()
 
 
-def _read(path: Path) -> str:
+def principles_section(text: str) -> str | None:
+    """`principles.md`'s Attribution section, or None if it has none."""
+    match = _SECTION_RE.search(text)
+    return match.group(0) if match else None
+
+
+def migrate_principles(project_root: Path | str, template: Path, *, dry: bool) -> tuple[bool, str | None]:
+    """Point an old dkify §6 at `attribution.md`. Returns (changed, warning).
+
+    Replaced only when the section on disk is one dkify shipped (`KNOWN_PRINCIPLES_SECTIONS`)
+    and differs from the template's. A §6 anyone edited is left alone and named in the
+    warning, because it may now say something `attribution.md` does not.
+    """
+    path = Path(project_root) / ".dk" / "memory" / "principles.md"
     try:
-        return path.read_text()
+        text = path.read_text()
+        want = principles_section(template.read_text())
     except (OSError, UnicodeDecodeError):
-        return ""
-
-
-def detect_conflict(project_root: Path | str = ".") -> str | None:
-    """Where the repo forbids co-author/tool trailers, as `path:line`, or None."""
-    root = Path(project_root)
-    docs: list[Path] = []
-    for sub in _POLICY_DIRS:
-        base = root / sub if sub else root
-        docs += [base / name for name in _POLICY_DOCS]
-        docs += sorted(base.glob("CONTRIBUTING*.md")) if base.is_dir() else []
-    for path in docs:
-        text = _strip_generated(_read(path))
-        for n, line in enumerate(text.splitlines(), 1):
-            if _PROHIBIT_RE.search(line) and _TRAILER_WORD_RE.search(line):
-                return f"{path.relative_to(root).as_posix()}:{n}"
-
-    configs = [p for g in _COMMITLINT_GLOBS for p in sorted(root.glob(g)) if p.is_file()]
-    wf = root / ".github" / "workflows"
-    workflows = sorted(p for p in wf.glob("*.y*ml") if p.is_file()) if wf.is_dir() else []
-    for path in configs + workflows:
-        if _COAUTHOR_RE.search(_read(path)):
-            return path.relative_to(root).as_posix()
-    return None
+        return False, None
+    have = principles_section(text)
+    if have is None or want is None or have.rstrip() == want.rstrip():
+        return False, None
+    if _section_hash(have) not in KNOWN_PRINCIPLES_SECTIONS:
+        return False, (
+            f"{path.relative_to(project_root).as_posix()}: the Attribution section was edited, "
+            f"so upgrade left it. The rule lives in .dk/memory/attribution.md; replace the "
+            f"section with the pointer in a fresh `dkify init` so the two cannot disagree."
+        )
+    if not dry:
+        path.write_text(text.replace(have.rstrip(), want.rstrip(), 1))
+    return True, None
 
 
 @dataclass(frozen=True)
@@ -180,8 +186,8 @@ class Attribution:
     #: Set only when a present file could not be parsed. The caller still gets a usable
     #: Attribution — the defaults — and the error travels with it instead of vanishing.
     error: str | None = None
-    #: `dkify` or `none` (#434). Under `none` the trailer is empty and nothing is banned;
-    #: `identity` stays the default so a pipeline commit still has an author to pass.
+    #: `dkify` or `none` (#434). Under `none` the trailer is empty, nothing is banned, and
+    #: `identity` is the repo's own git identity (Dkify's only when git has none).
     mode: str = DEFAULT_MODE
 
 
@@ -236,7 +242,8 @@ def load(project_root: Path | str = ".") -> Attribution:
     or present and malformed (defaults, plus an error that must be reported).
     """
     if mode(project_root) == "none":
-        return Attribution(DEFAULT_IDENTITY, "", (), "config: attribution none", mode="none")
+        return Attribution(_git_identity(project_root) or DEFAULT_IDENTITY, "", (),
+                           "config: attribution none", mode="none")
     path = Path(project_root) / RULE_FILE
     try:
         text = path.read_text()
