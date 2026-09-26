@@ -276,6 +276,46 @@ def resolve_goose_selection(alias, project_root):
     return None, "goose-unresolved"
 
 
+def turn_caps(project_root: Path) -> tuple[int, int]:
+    """`(max_turns, max_tool_repetitions)` for one headless `goose run`, from
+    `execution.goose` in `.dk/config.yaml` (#453).
+
+    Lenient, like `dkify.config.agent_timeouts`: a missing block or key gets the default,
+    and so does a value that is not a positive integer. `dkify config validate` and doctor's
+    DK006 are what REPORT a bad value; this never hands goose one it would reject.
+
+    A pre-3.0 scaffold wrote `goose.max_turns` (untyped, never read until now). A positive
+    int there is honoured when `execution.goose.max_turns` is not set, with a deprecation
+    line on stderr; `dkify upgrade` moves it.
+    """
+    from dkify.config import read_config
+    from dkify.config.registry import (
+        DEFAULT_GOOSE_MAX_TOOL_REPETITIONS,
+        DEFAULT_GOOSE_MAX_TURNS,
+    )
+
+    config = read_config(project_root)
+    execution = config.get("execution")
+    block = execution.get("goose") if isinstance(execution, dict) else None
+    block = block if isinstance(block, dict) else {}
+
+    def positive(raw) -> bool:
+        return type(raw) is int and raw >= 1
+
+    max_turns = block.get("max_turns")
+    if not positive(max_turns):
+        legacy = config.get("goose")
+        legacy = legacy.get("max_turns") if isinstance(legacy, dict) else None
+        if positive(legacy):
+            print("dkify: goose.max_turns is deprecated; set execution.goose.max_turns "
+                  "(`dkify upgrade` moves it)", file=sys.stderr)
+            max_turns = legacy
+        else:
+            max_turns = DEFAULT_GOOSE_MAX_TURNS
+    max_reps = block.get("max_tool_repetitions")
+    return max_turns, max_reps if positive(max_reps) else DEFAULT_GOOSE_MAX_TOOL_REPETITIONS
+
+
 class GooseIntegration(AgentIntegration):
     @property
     def key(self) -> str:
@@ -300,7 +340,7 @@ class GooseIntegration(AgentIntegration):
         headless=True,
         structured_stdout=True,     # Goose >=1.50 JSON usage; result FILE stays authoritative
         session_resume=True,        # -r/--resume, --session-id
-        turn_cap=True,              # --max-turns, --max-tool-repetitions
+        turn_cap=True,              # --max-turns, --max-tool-repetitions (execution.goose)
         mcp=True,
     )
 
@@ -344,6 +384,11 @@ class GooseIntegration(AgentIntegration):
                     raise UnsupportedInvocation("Custom base_url is unsupported for this Goose provider")
                 env[host_key] = selection.base_url
         argv += ["--output-format", "json"]
+        # goose's in-process runaway guard (#453). It was declared in `capabilities` and
+        # never passed, so a looping run had only the harness wall clock to stop it.
+        if self.capabilities.turn_cap:
+            max_turns, max_reps = turn_caps(cwd)
+            argv += ["--max-turns", str(max_turns), "--max-tool-repetitions", str(max_reps)]
         if spec.resume_token:
             argv += ["--session-id", spec.resume_token, "-r"]
         return ArgvSpec(argv=argv, cwd=spec.cwd, prewrite=prewrite, env=env,

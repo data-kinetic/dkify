@@ -46,6 +46,7 @@ DK030–DK035 the distributor ·
 DK040–DK044 the mesh ·
 DK045 telemetry state (beside DK027) ·
 DK046 local sqlite store · DK047 launcher ownership · DK048 shared venv behind the project's declared dependencies ·
+DK049 a machine-local file (`.goose/slash-commands.yaml`) tracked by git ·
 DK050–DK053 the agent session roster: the namespace registry, names it does not recognise,
 two sessions in one working tree, and sessions past their declared exit criteria.
 """
@@ -1005,13 +1006,17 @@ def collect(project_root: Path) -> list[Finding]:
     # into a goose recipe, and a user who reads that believes in a cap that is not there.
     _advisory = [a for a, c in drivable if not c.budget_flag]
     if _advisory:
+        # A turn cap is the weaker in-process guard some of them do have (#453).
+        _turn_capped = sorted(a for a, c in drivable if not c.budget_flag and c.turn_cap)
         findings.append(
             Finding(
                 "note",
                 "DK025",
                 f"budget is advisory for {', '.join(sorted(_advisory))}",
                 "these CLIs have no dollar ceiling of their own; dkify enforces one around "
-                "the run and a timeout is the hard stop",
+                "the run and a timeout is the hard stop"
+                + (f"; a turn cap still stops {', '.join(_turn_capped)} in-process "
+                   "(execution.goose)" if _turn_capped else ""),
                 "no action needed — this is a property of those agents",
             )
         )
@@ -1668,6 +1673,26 @@ def collect(project_root: Path) -> list[Finding]:
                     "git rm --cached .env.local   # then rotate anything it contained",
                 )
             )
+
+    # ---- DK049 machine-local files tracked by git (#452) -------------------
+    # `.gitignore` names them, but a rule cannot untrack a file committed before it existed,
+    # so every machine rewrites the tracked copy with its own absolute paths: a dirty tree
+    # here, DK001 on the next checkout that pulls it.
+    from dkify.scaffold.init import tracked_machine_local
+
+    for rel in tracked_machine_local(project_root):
+        findings.append(
+            Finding(
+                "warn",
+                "DK049",
+                f"{rel} is machine-local but tracked by git",
+                "Every machine writes its own copy (absolute paths), and `.gitignore` has no "
+                "effect on a tracked file. Rehome rewrites it here and the tree goes dirty; "
+                "commit that and the next checkout reports DK001.",
+                f"git rm --cached {rel}   # or `dkify upgrade`; the file stays on disk. "
+                "Then commit",
+            )
+        )
 
     return findings
 

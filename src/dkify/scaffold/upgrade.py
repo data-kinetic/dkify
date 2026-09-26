@@ -387,6 +387,42 @@ def _ensure_execution_block(config: dict) -> bool:
     return True
 
 
+def _migrate_legacy_goose_max_turns(config: dict) -> str | None:
+    """Move a pre-3.0 `goose.max_turns` to `execution.goose.max_turns` (#453). Returns a
+    one-line `old -> new` description of the change, or None.
+
+    Older scaffolds wrote `goose.max_turns` (usually `null`) and nothing read it. A positive
+    int is moved unless `execution.goose.max_turns` is already set, in which case that one
+    wins and the legacy key is dropped; a `null` is dropped. Any other value is left where it
+    is — moving it would only relocate a `config validate` failure. An `execution.goose`
+    that is `null` or not a mapping is replaced by one holding the moved value.
+    """
+    goose = config.get("goose")
+    if not isinstance(goose, dict) or "max_turns" not in goose:
+        return None
+    raw = goose["max_turns"]
+    if raw is None:
+        del goose["max_turns"]
+        return "goose.max_turns: null -> dropped (it was never read)"
+    if type(raw) is not int or raw < 1:
+        return None
+    execution = config.get("execution")
+    if execution is not None and not isinstance(execution, dict):
+        return None
+    execution = config.setdefault("execution", {})
+    target = execution.get("goose")
+    if not isinstance(target, dict):
+        # A `null` (or any non-mapping, which `config validate` already rejects) is replaced
+        # by assignment, as `_ensure_execution_block` does for `execution` itself;
+        # `setdefault` would keep the null and the membership test below would raise.
+        target = execution["goose"] = {}
+    del goose["max_turns"]
+    if "max_turns" in target:
+        return f"goose.max_turns: {raw} -> dropped (execution.goose.max_turns is already set)"
+    target["max_turns"] = raw
+    return f"goose.max_turns: {raw} -> execution.goose.max_turns"
+
+
 def _ensure_store_block(config: dict) -> bool:
     """Add or backfill the `store:` block. Merge-not-clobber nested maps."""
     default = default_store_block()
@@ -1158,6 +1194,11 @@ def run_upgrade(
 
     if _ensure_execution_block(config):
         config_changed = True
+    goose_moved = _migrate_legacy_goose_max_turns(config)
+    if goose_moved:
+        config_changed = True
+        console.print(f"[cyan]{'would migrate' if dry else 'migrated'}[/cyan] {goose_moved}",
+                      highlight=False, soft_wrap=True)
 
     if ensure_jev_block(config):
         config_changed = True
@@ -1208,6 +1249,30 @@ def run_upgrade(
         console.print(f"[cyan]{'would add' if dry else 'added'} {JEV_ENV_VAR}= to "
                       ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
                       "it off)", highlight=False, soft_wrap=True)
+
+    # #452. A machine-local file committed before its `.gitignore` rule existed stays
+    # tracked, and the rule `ensure_gitignore` adds below cannot reach it: rehome rewrites
+    # it for this machine, the tree goes dirty, and committing it gives the next machine
+    # DK001. Untracked from the index only — the file on disk is this machine's and stays.
+    # In `added`, so `--check` counts it as drift like any other pending write.
+    from dkify.scaffold.init import tracked_machine_local, untrack_machine_local
+
+    if check_only:
+        for rel in tracked_machine_local(project_root):
+            added.append(f"{rel} (would untrack)")
+            console.print(f"[cyan]would untrack {rel}[/cyan] (machine-local, but tracked "
+                          "by git: `git rm --cached`, the file stays on disk)",
+                          highlight=False, soft_wrap=True)
+    elif not adopt:
+        untracked_now, untrack_failed = untrack_machine_local(project_root)
+        for rel in untracked_now:
+            added.append(f"{rel} (untracked)")
+            console.print(f"[cyan]untracked {rel}[/cyan] (machine-local: `git rm --cached`, "
+                          "the file stays on disk — commit the removal)",
+                          highlight=False, soft_wrap=True)
+        for line in untrack_failed:
+            console.print(f"[yellow]could not untrack {_escape(line)}[/yellow] — run "
+                          "`git rm --cached` on it yourself", highlight=False, soft_wrap=True)
 
     # #414's lane migration ran before the template refresh (above); report it here.
     if lanes_done.changes:

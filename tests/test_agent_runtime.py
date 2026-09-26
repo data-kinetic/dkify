@@ -632,3 +632,193 @@ sys.exit(3)
     assert SECRET_ENV_VALUE not in L.transcript_path(done.run.run_id).read_text()
     assert SECRET_ENV_VALUE not in L.run_path(done.run.run_id).read_text()
     assert SECRET_ENV_VALUE not in json.dumps(L.load(done.run.run_id))
+
+
+# ---------- goose's turn caps (#453) ----------
+#
+# `turn_cap=True` was declared for goose and never passed: `headless_invoke` built no
+# `--max-turns` / `--max-tool-repetitions`, so a looping goose run had only the harness
+# wall clock to stop it, while the capability table said it would stop sooner.
+
+
+def _flag(argv: list[str], flag: str) -> str:
+    assert flag in argv, f"{flag} missing from {argv}"
+    return argv[argv.index(flag) + 1]
+
+
+def _set_goose_caps(project, **caps):
+    import yaml
+
+    path = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(path.read_text())
+    data.setdefault("execution", {})["goose"] = caps
+    path.write_text(yaml.safe_dump(data))
+
+
+@pytest.mark.parametrize("agent", [k for k in HEADLESS if INTEGRATIONS[k]().capabilities.turn_cap])
+def test_an_agent_that_declares_a_turn_cap_passes_one(project, agent):
+    """A capability that is declared and never applied is the #453 defect itself."""
+    _spec, argv, _run = build(agent, "dk-plan", project_root=project)
+    assert "--max-turns" in argv.argv, f"{agent} declares turn_cap but passes no turn limit"
+
+
+def test_goose_turn_caps_default_when_unset(project):
+    from dkify.config.registry import (
+        DEFAULT_GOOSE_MAX_TOOL_REPETITIONS,
+        DEFAULT_GOOSE_MAX_TURNS,
+    )
+
+    # 100, not goose's 1000: the cap has to bite well inside execution.timeout_s (1800s).
+    assert (DEFAULT_GOOSE_MAX_TURNS, DEFAULT_GOOSE_MAX_TOOL_REPETITIONS) == (100, 5)
+    _spec, argv, _run = build("goose", "dk-plan", project_root=project)
+    assert _flag(argv.argv, "--max-turns") == str(DEFAULT_GOOSE_MAX_TURNS)
+    assert _flag(argv.argv, "--max-tool-repetitions") == str(DEFAULT_GOOSE_MAX_TOOL_REPETITIONS)
+
+
+def test_goose_turn_caps_come_from_config_and_show_in_agents_plan(project):
+    assert runner.invoke(app, ["config", "set", "execution.goose.max_turns", "42"]).exit_code == 0
+    assert runner.invoke(
+        app, ["config", "set", "execution.goose.max_tool_repetitions", "3"]).exit_code == 0
+    assert runner.invoke(app, ["config", "validate"]).exit_code == 0
+
+    _spec, argv, _run = build("goose", "dk-plan", project_root=project)
+    assert _flag(argv.argv, "--max-turns") == "42"
+    assert _flag(argv.argv, "--max-tool-repetitions") == "3"
+
+    shown = runner.invoke(app, ["agents", "plan", "goose", "dk-plan", "--budget", "2"])
+    assert shown.exit_code == 0, shown.output
+    line = " ".join(shown.output.split())  # rich wraps at the terminal width
+    assert "--max-turns 42" in line
+    assert "--max-tool-repetitions 3" in line
+
+
+@pytest.mark.parametrize("key", ["max_turns", "max_tool_repetitions"])
+@pytest.mark.parametrize("bad", [0, -1, "ten"])
+def test_the_registry_refuses_an_invalid_goose_turn_cap(project, key, bad):
+    _set_goose_caps(project, **{key: bad})
+    result = runner.invoke(app, ["config", "validate"])
+    assert result.exit_code != 0 and key in result.output
+
+    # The dispatch path reads leniently and falls back to the default rather than passing
+    # goose a value it would reject — `validate` (and doctor's DK006) is what reports it.
+    from dkify.config.registry import (
+        DEFAULT_GOOSE_MAX_TOOL_REPETITIONS,
+        DEFAULT_GOOSE_MAX_TURNS,
+    )
+
+    _spec, argv, _run = build("goose", "dk-plan", project_root=project)
+    default = {"max_turns": DEFAULT_GOOSE_MAX_TURNS,
+               "max_tool_repetitions": DEFAULT_GOOSE_MAX_TOOL_REPETITIONS}[key]
+    assert _flag(argv.argv, "--" + key.replace("_", "-")) == str(default)
+
+
+# ---------- the pre-3.0 `goose.max_turns` key (#453 review) ----------
+#
+# Older scaffolds wrote an untyped `goose.max_turns` that nothing read. Someone who set it
+# expected a cap; until `upgrade` moves it, it is honoured (with a deprecation line).
+
+
+def _set_legacy_goose(project, value, comment: str = ""):
+    import yaml
+
+    path = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["goose"] = {"provider": None, "model": None, "max_turns": value}
+    path.write_text(comment + yaml.safe_dump(data))
+    return path
+
+
+def test_a_legacy_goose_max_turns_is_honoured_with_a_deprecation_warning(project, capsys):
+    from dkify.agents.goose import turn_caps
+
+    _set_legacy_goose(project, 25)
+    assert turn_caps(project)[0] == 25
+    err = capsys.readouterr().err
+    assert "goose.max_turns is deprecated" in err and "execution.goose.max_turns" in err
+
+    _spec, argv, _run = build("goose", "dk-plan", project_root=project)
+    assert _flag(argv.argv, "--max-turns") == "25"
+
+
+def test_execution_goose_max_turns_wins_over_the_legacy_key(project, capsys):
+    from dkify.agents.goose import turn_caps
+
+    _set_legacy_goose(project, 25)
+    assert runner.invoke(app, ["config", "set", "execution.goose.max_turns", "40"]).exit_code == 0
+    capsys.readouterr()
+    assert turn_caps(project)[0] == 40
+    assert "deprecated" not in capsys.readouterr().err
+
+
+def test_a_legacy_null_goose_max_turns_is_ignored(project, capsys):
+    from dkify.agents.goose import turn_caps
+    from dkify.config.registry import DEFAULT_GOOSE_MAX_TURNS
+
+    _set_legacy_goose(project, None)
+    assert turn_caps(project)[0] == DEFAULT_GOOSE_MAX_TURNS
+    assert "deprecated" not in capsys.readouterr().err
+
+
+def test_upgrade_moves_a_legacy_goose_max_turns_and_check_reports_it_first(project):
+    import yaml
+
+    path = _set_legacy_goose(project, 25, comment="# kept: a person wrote this\n")
+    before = path.read_text()
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert "would migrate goose.max_turns: 25 -> execution.goose.max_turns" in " ".join(
+        check.output.split())
+    assert check.exit_code == 1
+    assert path.read_text() == before, "--check writes nothing"
+
+    done = runner.invoke(app, ["upgrade"])
+    assert done.exit_code == 0, done.output
+    assert "migrated goose.max_turns: 25 -> execution.goose.max_turns" in " ".join(
+        done.output.split())
+    text = path.read_text()
+    assert "# kept: a person wrote this" in text, "the comment-preserving writer is used"
+    data = yaml.safe_load(text)
+    assert data["execution"]["goose"]["max_turns"] == 25
+    assert "max_turns" not in data["goose"]
+    assert runner.invoke(app, ["config", "validate"]).exit_code == 0
+
+    again = runner.invoke(app, ["upgrade", "--check"])
+    assert "migrate" not in again.output
+
+
+def test_upgrade_drops_a_legacy_null_goose_max_turns(project):
+    import yaml
+
+    path = _set_legacy_goose(project, None)
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert "would migrate goose.max_turns: null -> dropped" in " ".join(check.output.split())
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    data = yaml.safe_load(path.read_text())
+    assert "max_turns" not in data["goose"]
+    assert "goose" not in (data.get("execution") or {})
+
+
+@pytest.mark.parametrize("existing", [None, "fast"])
+def test_upgrade_migrates_into_an_execution_goose_that_is_null_or_not_a_mapping(
+        project, existing):
+    """Bugbot on #455: `setdefault` kept a null `execution.goose`, and the membership test
+    after it raised TypeError, aborting both `upgrade` and `upgrade --check`."""
+    import yaml
+
+    path = _set_legacy_goose(project, 25)
+    data = yaml.safe_load(path.read_text())
+    data.setdefault("execution", {})["goose"] = existing
+    path.write_text(yaml.safe_dump(data))
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exception is None or isinstance(check.exception, SystemExit), check.exception
+    assert "would migrate goose.max_turns: 25 -> execution.goose.max_turns" in " ".join(
+        check.output.split())
+    assert check.exit_code == 1
+
+    done = runner.invoke(app, ["upgrade"])
+    assert done.exception is None or isinstance(done.exception, SystemExit), done.exception
+    assert done.exit_code == 0, done.output
+    data = yaml.safe_load(path.read_text())
+    assert data["execution"]["goose"] == {"max_turns": 25}
+    assert "max_turns" not in data["goose"]

@@ -124,6 +124,11 @@ also get the session hooks `session-name.sh`, `session-end.sh` and `cross-repo-e
 merged into `.claude/settings.json` without removing your own hooks. The new
 `.gitattributes` line is `.dk/specs/*/memory/blockers.md merge=union`. `.gitignore`
 gains `.goose/slash-commands.yaml`, `.claude/scheduled_tasks.lock` and `*.egg-info/`.
+A rule has no effect on a file git already tracks. So if your project committed
+`.goose/slash-commands.yaml`, which holds this machine's absolute paths, `upgrade`
+untracks it with `git rm --cached`. The file stays on disk. Commit the staged removal with
+the rest of the upgrade. `upgrade --check` reports it as `would untrack`, and `dkify doctor`
+reports it as `DK049` until it is done (#452).
 Pre-2.5.1 dotted command spellings in `.dk/pipelines/auto.yaml` (`dk.specify`) are
 rewritten in place.
 
@@ -168,6 +173,9 @@ execution:
     code: [mid, premium]            # and setup, test, refactor, docs
   # worktree_setup: pnpm install --prefer-offline && pnpm -r build   # optional (#424)
   # worktree_setup_timeout_s: 600
+  # goose:                          # optional (#453); these are the defaults
+  #   max_turns: 100                # goose run --max-turns
+  #   max_tool_repetitions: 5       # goose run --max-tool-repetitions
 jev:
   mode: shadow                      # off | shadow | enforce
   model: ~typesafe/jev-latest
@@ -224,6 +232,17 @@ Changed:
   setup may only write gitignored files, and one that fails stops the task as an
   environment failure that never escalates. See
   [Worktree setup](implement.md#worktree-setup).
+- `execution.goose.max_turns` and `execution.goose.max_tool_repetitions` (#453) are new
+  and optional. `upgrade` does not write them. Every headless `goose run` now passes
+  `--max-turns` (default 100) and `--max-tool-repetitions` (default 5), so a looping goose
+  run stops before the wall clock does. A looping run keeps printing, so the idle stop never
+  fires on it; 100 turns stays inside `timeout_s` (1800s) at up to 18 seconds a turn. Both
+  must be positive integers; `config validate` and `doctor` (`DK006`) reject anything
+  else. `dkify agents plan goose <command>` shows the flags. A turn cap is not a budget:
+  `--budget` stays advisory for goose. Older scaffolds wrote `goose.max_turns`, which
+  nothing read. A positive value there is now honoured, with a deprecation warning, until
+  `upgrade` moves it to `execution.goose.max_turns`. `upgrade` also drops a
+  `goose.max_turns: null`, and `upgrade --check` reports either change as `would migrate`.
 
 ### `.dk/gates.yaml`
 

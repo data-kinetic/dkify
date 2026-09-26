@@ -392,6 +392,46 @@ def ensure_gitignore(project_root: Path) -> list[str]:
     return added
 
 
+#: Files `GITIGNORE_ENTRIES` ignores because every machine writes its own copy, which a
+#: project scaffolded before the rule may already have committed. An ignore rule has no
+#: effect on a tracked file, so such a project never converges: rehome rewrites the file
+#: for this machine, the tree goes dirty, and committing it hands the next machine DK001
+#: (#452). `.env.local` is not here: it is a secret, not a per-machine artifact, and DK022
+#: already reports it with a "rotate what it held" remedy that untracking alone is not.
+MACHINE_LOCAL_PATHS: tuple[str, ...] = (".goose/slash-commands.yaml",)
+
+
+def tracked_machine_local(project_root: Path) -> list[str]:
+    """The `MACHINE_LOCAL_PATHS` git is tracking here. Empty outside a git work tree."""
+    if not shutil.which("git"):
+        return []
+    return [
+        rel for rel in MACHINE_LOCAL_PATHS
+        if subprocess.run(["git", "ls-files", "--error-unmatch", "--", rel],
+                          cwd=project_root, capture_output=True, check=False).returncode == 0
+    ]
+
+
+def untrack_machine_local(project_root: Path) -> tuple[list[str], list[str]]:
+    """`git rm --cached` each tracked `MACHINE_LOCAL_PATHS` file. Returns (untracked, failed).
+
+    `--cached` only: the working-tree copy is this machine's and stays exactly where it is.
+    The removal is staged, not committed — committing is the operator's call, and the
+    upgrade summary tells them so. A path git refuses to untrack (e.g. staged content that
+    differs from both HEAD and the file) is returned in `failed` with git's reason.
+    """
+    done: list[str] = []
+    failed: list[str] = []
+    for rel in tracked_machine_local(project_root):
+        r = subprocess.run(["git", "rm", "--cached", "--quiet", "--", rel],
+                           cwd=project_root, capture_output=True, text=True, check=False)
+        if r.returncode == 0:
+            done.append(rel)
+        else:
+            failed.append(f"{rel}: {(r.stderr or r.stdout).strip()}")
+    return done, failed
+
+
 #: Merge rules the scaffold appends to `.gitattributes` (see `ensure_gitattributes`).
 #:
 #: `blockers.md` is an append-only log, and two writers append to it concurrently: a task's

@@ -195,8 +195,9 @@ after config examples and opt-outs are in
   schema accepts `on-local`, `on-git`, `on-sqlite` and `on-gh-*` (#327). `mesh.api_base`,
   `mesh.org_id` and `goose` are declared (#239).
 - `doctor` checks: `DK006` (a config value that does not resolve), `DK007` (a configured
-  agent's provider credential), `DK048` (a venv behind its pyproject) and
-  `DK050`–`DK053` (session names) (#175, #185, #206).
+  agent's provider credential), `DK048` (a venv behind its pyproject), `DK049` (a
+  machine-local file tracked by git, #452) and `DK050`–`DK053` (session names) (#175,
+  #185, #206).
 - `.dk/extensions.yml` is retired: nothing ever read it. `tags.yaml` `applies_to` is
   now enforced (#207). `upgrade` rewrites retired dotted command spellings in
   `auto.yaml` (#210).
@@ -217,7 +218,13 @@ after config examples and opt-outs are in
   writing anything if the feature branch can't be reached, and `--no-branch` keeps the
   current branch (#339).
 - `.gitignore` gains `.goose/slash-commands.yaml`, `.claude/scheduled_tasks.lock` and
-  `*.egg-info/` (#176, #286, #306).
+  `*.egg-info/` (#176, #286, #306). A project that committed `.goose/slash-commands.yaml`
+  before the rule has it untracked by `upgrade` (`git rm --cached`; the file stays on
+  disk, `--check` reports `would untrack`), and `doctor` reports it as `DK049` (#452).
+- Headless `goose run` gets `--max-turns` and `--max-tool-repetitions` from
+  `execution.goose.max_turns` (default 100) and `execution.goose.max_tool_repetitions`
+  (default 5). goose declared the turn cap but never received it (#453). A pre-3.0
+  `goose.max_turns` is honoured with a deprecation warning, and `upgrade` moves it there.
 
 ## Install, sessions and attribution
 

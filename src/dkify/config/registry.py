@@ -405,6 +405,28 @@ _CHAIN = Mapping({
 #: behaviour before the key existed. Neither `init` nor `upgrade` writes it.
 DEFAULT_WORKTREE_SETUP_TIMEOUT_S = 600
 
+#: `execution.goose.max_turns` / `max_tool_repetitions` (#453) — goose's own runaway guard,
+#: passed on every headless `goose run` as `--max-turns` / `--max-tool-repetitions`. The
+#: only in-process ceiling goose has (it has no dollar flag), so without them a looping run
+#: spends until `timeout_s`. Read by `dkify.agents.goose.turn_caps`. Neither `init` nor
+#: `upgrade` writes them; the defaults apply — except that `upgrade` moves a pre-3.0
+#: `goose.max_turns` here. goose's built-in turn limit is 1000.
+#:
+#: 100, not higher: a looping run keeps emitting output, so the idle stop never fires and
+#: the cap has to bite well inside `timeout_s` (1800s) to be worth anything — 100 turns
+#: does at up to 18s a turn. dkd's own loop stops at 30.
+DEFAULT_GOOSE_MAX_TURNS = 100
+DEFAULT_GOOSE_MAX_TOOL_REPETITIONS = 5
+
+_EXECUTION_GOOSE = Mapping({
+    "max_turns": Field(Int(minimum=1), default=DEFAULT_GOOSE_MAX_TURNS,
+                       doc="goose `--max-turns`: agent turns one headless run may take "
+                           "without user input before goose stops it"),
+    "max_tool_repetitions": Field(Int(minimum=1), default=DEFAULT_GOOSE_MAX_TOOL_REPETITIONS,
+                                  doc="goose `--max-tool-repetitions`: identical consecutive "
+                                      "tool calls before goose stops the loop"),
+})
+
 _EXECUTION = Mapping({
     "mode": Field(Enum(EXECUTION_MODES), default=DEFAULT_EXECUTION_MODE,
                   doc="headless spawns the agent CLI; interactive runs in the caller's session"),
@@ -439,6 +461,8 @@ _EXECUTION = Mapping({
     "worktree_setup_timeout_s": Field(Int(minimum=1), default=DEFAULT_WORKTREE_SETUP_TIMEOUT_S,
                                     doc="seconds all the worktree_setup commands together "
                                         "may take"),
+    "goose": Field(_EXECUTION_GOOSE, default=None,
+                   doc="turn caps passed to every headless `goose run`"),
 })
 
 #: `jev:` — the TypeSafe Jev semantic gate (`.dk/scripts/typesafe/dk_jev.py`, the LAST gate
