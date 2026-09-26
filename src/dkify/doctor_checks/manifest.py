@@ -294,3 +294,14 @@ def typed_config(ctx: "DoctorCtx") -> list[Finding]:
     findings.extend(_typed_config_findings(project_root))
 
     return findings
+
+
+def version_pin(ctx: "DoctorCtx") -> list[Finding]:
+    from dkify.pin import evaluate
+
+    verdict = evaluate(ctx.project_root)
+    if verdict.kind not in {"warn", "refuse"}:
+        return []
+    return [Finding("warn" if verdict.kind == "warn" else "error", "DK054",
+                    "project version pin differs or is invalid", verdict.message,
+                    "dkify upgrade" if verdict.pinned else "dkify doctor")]

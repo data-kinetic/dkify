@@ -1,5 +1,10 @@
 [
   [
+    "DK054",
+    "warn",
+    "project version pin differs or is invalid"
+  ],
+  [
     "DK008",
     "warn",
     "a dkify-owned file is not in the manifest"

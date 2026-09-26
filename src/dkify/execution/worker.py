@@ -228,6 +228,9 @@ def publish_refinement(root: Path, request: dict, run: Run) -> None:
 
 
 def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
+    from dkify.pin import require
+
+    require(root)
     validate(request)
     if git(root, "rev-parse", "HEAD") != request["sourceRevision"]:
         raise ValueError("Checkout does not match sourceRevision")

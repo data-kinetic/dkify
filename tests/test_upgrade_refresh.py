@@ -311,7 +311,8 @@ def test_a_user_edited_file_is_not_overwritten_when_the_template_also_moved(proj
     _move_template(templates)
 
     result = runner.invoke(app, ["upgrade"])
-    assert result.exit_code == 0
+    assert result.exit_code == 1
+    assert "pin retained" in result.output
     assert (project / PLAN_SKILL).read_text() == mine
     assert "conflict" in result.output.lower()
 
@@ -505,12 +506,20 @@ def test_diff_shows_the_conflicting_hunk(project, templates):
 
 
 def test_force_overwrites_a_conflict_and_leaves_a_backup(project, templates):
+    from dkify import __version__
+    from dkify.config import read_config, write_config
+
+    config = read_config(project)
+    config["version"] = "2.5.1"
+    write_config(project, config)
     mine = "my version, which I am choosing to discard\n"
     (project / PLAN_SKILL).write_text(mine)
     marker = _move_template(templates)
 
     result = runner.invoke(app, ["upgrade", "--force"])
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
+    assert read_config(project)["version"] == __version__
+    assert "nothing was written" not in result.output
     assert marker in (project / PLAN_SKILL).read_text()
 
     backups = list((project / ".dk" / ".upgrade-backup").rglob("SKILL.md"))

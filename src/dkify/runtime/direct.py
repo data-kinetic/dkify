@@ -20,6 +20,9 @@ class DirectIntegration:
     def headless_invoke(self, spec):
         from dkify.distributor import _engine_env, distributor_config, validate_runtime_abi
         root = spec.cwd or Path.cwd()
+        from dkify.pin import require
+
+        require(root)
         venv = root / distributor_config(root)["venv_path"]
         python = venv / "bin/python"
         if not python.exists():
@@ -52,6 +55,9 @@ class DirectIntegration:
 
 
 def main():
+    from dkify.pin import require
+
+    require(Path.cwd())
     from dkd.budget import Budget
     from dkd.config import DistributorConfig
     from dkd.pipeline_adapter import ProviderInvocation
@@ -108,6 +114,11 @@ def report_failure(exc: BaseException) -> None:
     * ANYTHING ELSE is redacted to its type. Provider errors can contain credentials
       or request content, and the type alone cannot. [NOLOG]
     """
+    from dkify.pin import PinRefusal
+
+    if isinstance(exc, PinRefusal):
+        print(str(exc), file=sys.stderr)
+        return
     if isinstance(exc, ModuleNotFoundError):
         print(f"ModuleNotFoundError: {exc.name} — is `.dk/distributor/.venv` "
               f"bootstrapped? (dkify distributor bootstrap)", file=sys.stderr)
@@ -119,5 +130,7 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:
+        from dkify.pin import PinRefusal
+
         report_failure(exc)
-        raise SystemExit(1)
+        raise SystemExit(3 if isinstance(exc, PinRefusal) else 1)

@@ -4,8 +4,10 @@ import typer
 from rich.console import Console
 
 from dkify import BANNER, __version__
+from dkify.pin import PinGroup, enforce
 
 app = typer.Typer(
+    cls=PinGroup,
     name="dkify",
     help="DK — Spec-Driven Development CLI. Initialize and manage spec-driven projects across Claude, Codex, and goose.",
     no_args_is_help=True,
@@ -22,6 +24,7 @@ def main(
     if version:
         console.print(f"[bold]dkify[/bold] v{__version__}")
         raise typer.Exit()
+    enforce(ctx)
     if ctx.invoked_subcommand is None:
         console.print(BANNER, style="bold cyan")
         console.print(f"  dkify v{__version__}\n")

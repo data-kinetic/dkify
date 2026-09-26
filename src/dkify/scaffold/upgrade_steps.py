@@ -629,6 +629,9 @@ class UpgradeCtx:
     held_for_dkd: str | None = None
     lanes_done: LaneMigration | None = None
     jev_migrated: list[str] | None = None
+    pin_blocked: bool = False
+    target_version: str = ""
+    migrated_commands: list = field(default_factory=list)
     config_changed: bool = False
     target_config_changed: bool = False
     clear_disabled_reviewer: bool = False
@@ -775,7 +778,17 @@ def preflight(ctx: UpgradeCtx) -> None:
         console.print("[red]No .dk/ directory found. Run `dkify init <name>` first.[/red]")
         raise typer.Exit(1)
 
+    from dkify.pin import PinRefusal, upgrade_version
+    try:
+        ctx.target_version = upgrade_version(project_root)
+    except PinRefusal as exc:
+        console.print(str(exc), markup=False)
+        raise typer.Exit(1) from None
+
     config_path = dk_dir / "config.yaml"
+    if config_path.is_symlink():
+        console.print(".dk/config.yaml is a symlink; upgrade its owner instead.")
+        raise typer.Exit(1)
     if not config_path.exists():
         # A `.dk/` with no `config.yaml` predates dkify's config file altogether — the
         # "rocksteady" shape: a repo that carries a `.dk/` directory and a root `CLAUDE.md`
@@ -1479,12 +1492,38 @@ def config_blocks(ctx: UpgradeCtx) -> None:
 
 
 def pin(ctx: UpgradeCtx) -> None:
-    config = ctx.config
-    config_changed = ctx.config_changed
-    if config.get("version") != __version__:
-        config["version"] = __version__
-        config_changed = True
-    ctx.config_changed = config_changed
+    """Publish the version only after required migrations and state writes succeeded."""
+    from dkify.scaffold.refresh import Status
+
+    if ctx.adopt:
+        return
+    pending = [outcome for outcome in ctx.report.of(Status.CONFLICT, Status.UNTRACKED, Status.BLOCKED)
+               if outcome.note != "forced"]
+    if ctx.blocked or ctx.report.blocked or ctx.held_for_dkd or pending:
+        old = ctx.config.get("version")
+        if old != ctx.target_version:
+            console.print(f"pending version: {old or '(missing)'} → {ctx.target_version} (not applied)", markup=False)
+        console.print("Version pin retained: required migrations remain blocked; resolve the reported conflicts and rerun dkify upgrade.")
+        ctx.pin_blocked = True
+        return
+    old = ctx.config.get("version")
+    if old != ctx.target_version:
+        console.print(f"version: {old or '(missing)'} → {ctx.target_version}", markup=False)
+        ctx.config_changed = True
+        if not ctx.dry:
+            # Re-read after command-id migration; do not overwrite its config edits.
+            config = read_config(ctx.project_root)
+            config["version"] = ctx.target_version
+            write_config(ctx.project_root, config)
+            ctx.config = config
+
+
+def command_ids(ctx: UpgradeCtx) -> None:
+    from dkify.config.migrate import normalize_command_ids
+
+    ctx.migrated_commands = normalize_command_ids(ctx.project_root, apply=not ctx.dry)
+    if ctx.migrated_commands:
+        ctx.added.append("project config command ids (normalized)")
 
 
 def principles(ctx: UpgradeCtx) -> None:
@@ -1535,6 +1574,7 @@ def untrack_machine_local(ctx: UpgradeCtx) -> None:
                           "the file stays on disk — commit the removal)",
                           highlight=False, soft_wrap=True)
         for line in untrack_failed:
+            ctx.blocked.append("machine-local index migration: " + line)
             console.print(f"[yellow]could not untrack {_escape(line)}[/yellow] — run "
                           "`git rm --cached` on it yourself", highlight=False, soft_wrap=True)
 
@@ -1641,7 +1681,8 @@ def summary(ctx: UpgradeCtx) -> None:
         return
 
     updated = report.of(Status.UPDATE)
-    conflicts = report.of(Status.CONFLICT)
+    forced_conflicts = [o for o in report.of(Status.CONFLICT) if o.note == "forced"]
+    conflicts = [o for o in report.of(Status.CONFLICT) if o.note != "forced"]
     untracked = report.of(Status.UNTRACKED)
     local = [o for o in report.of(Status.LOCAL) if o.note == "adopted"]
 
@@ -1649,6 +1690,8 @@ def summary(ctx: UpgradeCtx) -> None:
     console.print(f"  [green]added[/green]:     {len(added)}")
     console.print(f"  [cyan]updated[/cyan]:   {len(updated)}")
     console.print(f"  [dim]unchanged[/dim]: {len(skipped)}")
+    if forced_conflicts:
+        console.print(f"  [cyan]replaced conflicts (backed up)[/cyan]: {len(forced_conflicts)}")
     if conflicts:
         console.print(f"  [yellow]conflicts[/yellow]: {len(conflicts)}")
     if untracked:
@@ -1662,9 +1705,7 @@ def summary(ctx: UpgradeCtx) -> None:
     # every read while reporting a deprecation nobody acts on. Reported per rewrite
     # rather than as a count, because "3 config values migrated" is not something an
     # operator can check, and this edits files they wrote by hand.
-    from dkify.config.migrate import normalize_command_ids
-
-    migrated = normalize_command_ids(project_root, apply=not dry)
+    migrated = ctx.migrated_commands
     if migrated:
         verb = "would rewrite" if dry else "rewrote"
         console.print(f"  [cyan]{verb}[/cyan]:  {len(migrated)} retired command id(s)")
@@ -1854,13 +1895,16 @@ def summary(ctx: UpgradeCtx) -> None:
         # `added` is the summary list: vendored-tree refreshes and `_install_if_missing`
         # land here without going through `report.has_drift` (#285). `extras_updated`
         # is the same for scaffold_extras whose recorded hash moved.
-        if (report.has_drift or blocked or config_changed or stale_paths or added or removed
+        if (ctx.pin_blocked or report.has_drift or blocked or config_changed or stale_paths or added or removed
                 or extras_updated):
             console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)
         console.print("\n[green]Up to date.[/green]")
         return
 
+    if ctx.pin_blocked:
+        console.print("\n[yellow]Upgrade incomplete; version pin retained.[/yellow]")
+        raise typer.Exit(1)
     if added or updated:
         console.print("\n[green]Upgrade complete.[/green]")
     else:
@@ -1886,11 +1930,12 @@ UPGRADE_STEPS: tuple[Step, ...] = (
     Step("agent_extras", agent_extras),
     Step("packs", packs),
     Step("config_blocks", config_blocks),
-    Step("pin", pin),
     Step("principles", principles),
     Step("env_example", env_example),
     Step("untrack_machine_local", untrack_machine_local),
     Step("lane_report", lane_report),
     Step("commit_state", commit_state),
+    Step("command_ids", command_ids),
+    Step("pin", pin),
     Step("summary", summary),
 )

@@ -33,4 +33,10 @@ esac
 
 # Defer to the Typer CLI for the actual digest.
 # --brief keeps output short; CLI already no-ops if mesh dir missing.
-dkify mesh status --brief 2>/dev/null || true
+if BRIEF="$(dkify mesh status --brief 2>&1)"; then
+  [[ -z "$BRIEF" ]] || printf '%s\n' "$BRIEF"
+else
+  # Collapse diagnostics to one non-failing SessionStart line, including the remedy.
+  printf '%s\n' "${BRIEF:-dkify status unavailable; run dkify doctor}" | awk 'BEGIN { ORS="" } { gsub(/^[[:space:]]+|[[:space:]]+$/, ""); printf "%s%s", sep, $0; sep=" " } END { print "\n" }'
+fi
+exit 0

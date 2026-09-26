@@ -409,7 +409,10 @@ def apply(
         elif status is Status.RECORDED:
             record_existing(m, art, project_root, dkify_version)
 
-        report.outcomes.append(Outcome(art, status, diff))
+        # Keep the original classification for review/backup reporting, but record
+        # successful forced publication separately from an unresolved conflict.
+        forced = force and write and payload is not None and status in (Status.CONFLICT, Status.UNTRACKED)
+        report.outcomes.append(Outcome(art, status, diff, note="forced" if forced else ""))
 
     return report
 

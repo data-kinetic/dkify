@@ -111,6 +111,9 @@ def build(
     (#373); `0` disables either. An idle limit still None after that is the default
     policy, resolved per agent when it runs (`_idle_policy`).
     """
+    from dkify.pin import require
+
+    require(project_root)
     integration_for(agent)
     if timeout_s is None or idle_timeout_s is None:
         from dkify.config import agent_timeouts

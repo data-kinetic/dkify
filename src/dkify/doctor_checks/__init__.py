@@ -48,7 +48,7 @@ from .agents import (
     session_brief,
 )
 from .distributor import distributor
-from .manifest import launcher, portability, manifest, typed_config
+from .manifest import launcher, portability, manifest, typed_config, version_pin
 from .mesh import mesh
 from .packs import pack_environment, packs, test_suites, pack_manifests
 from .runtime import (
@@ -64,6 +64,7 @@ from .store import store
 CHECKS: tuple[Check, ...] = (
     Check(("DK047",), launcher),
     Check(("DK001",), portability),
+    Check(("DK054",), version_pin),
     Check(("DK002", "DK003", "DK004", "DK008"), manifest),
     Check(("DK005",), runtime_base),
     Check(("DK006",), typed_config),

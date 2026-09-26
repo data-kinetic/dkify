@@ -644,6 +644,9 @@ def _passthrough(
     *,
     bootstrap: Optional[bool] = None,
 ) -> int:
+    from dkify.pin import require
+
+    require(project_root or Path.cwd())
     binary = ensure_dkd(project_root, bootstrap=bootstrap)
     if not binary:
         return 1
