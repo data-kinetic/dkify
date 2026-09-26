@@ -111,7 +111,7 @@ def test_feature_enabled_inventory(scaffold_factory):
     files = {rel for rel in files if not rel.startswith(('.dk/distributor/', '.dk/plane/', '.dk/runtime-base/'))}
     assert files - set(m.entries) - PROJECT_OWNED_UNMANIFESTED - {'.dk/dkify.sqlite'} == set()
     assert '.dk/store/schema.sql' in m.entries
-    assert '.dk/make/distributor.mk' in m.entries
+    assert '.dk/make/distributor.mk' not in m.entries
     assert '.dk/templates/plane-lifecycle-template.yaml' in m.entries
 
 

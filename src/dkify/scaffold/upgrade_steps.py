@@ -688,6 +688,7 @@ class UpgradeCtx:
             vendored_divergence_message,
             vendored_orphans,
             vendored_retired,
+            _retired_edited,
         )
 
         from dkify.packs import _tree_differs
@@ -698,6 +699,7 @@ class UpgradeCtx:
             return
         dst = project_root / dst_rel
         existed = dst.exists()
+        edited_retired = _retired_edited(tree, src, dst) if existed else []
         try:
             if dry:
                 # `--check` promises to write nothing, and the vendor writes. Computing the
@@ -725,7 +727,7 @@ class UpgradeCtx:
                             saved.parent.mkdir(parents=True, exist_ok=True)
                             shutil.copy2(target, saved)
                             target.unlink()
-                changed = vendor_tree(tree, project_root, templates_dir)
+                changed = vendor_tree(tree, project_root, templates_dir, backup_dir=backup_dir)
         except VendoredTreeDivergence as e:
             blocked.append(str(e))
             return
@@ -736,6 +738,8 @@ class UpgradeCtx:
             skipped.append(dst_rel)
         else:
             added.append(f"{dst_rel}/ (refreshed)" if existed else dst_rel)
+            for rel in edited_retired:
+                added.append(f"{dst_rel}/{rel} (edited retired file backed up)")
 
 
 def preflight(ctx: UpgradeCtx) -> None:
@@ -1224,9 +1228,37 @@ def distributor(ctx: UpgradeCtx) -> None:
             ctx.vendor_guarded("distributor")
         if not dry:
             (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
-        # Register the vendored suite with the build system. 27 test modules ship in this tree
-        # and nothing ran them; `lint-suites` now fails the build if this registration is
-        # missing, which is the point — see `makefiles.VENDORED_SUITES`.
+
+
+def retire_distributor(ctx: UpgradeCtx) -> None:
+    """Remove test baggage and its make registration, even for a disabled runtime."""
+    from dkify.packs import retire_vendored_files
+    from dkify.scaffold.makefiles import retire_vendored_suite
+
+    if not ctx.install_distributor:
+        untouched, edited = retire_vendored_files(
+            "distributor", ctx.project_root, ctx.templates_dir,
+            dry_run=ctx.dry, backup_dir=ctx.backup_dir,
+        )
+        for rel in untouched:
+            ctx.added.append(f".dk/distributor/{rel} (retired)")
+        for rel in edited:
+            ctx.added.append(f".dk/distributor/{rel} (edited retired file backed up)")
+
+    rel = ".dk/make/distributor.mk"
+    action = retire_vendored_suite(ctx.project_root, "distributor", ctx.dry)
+    if action == "kept unsafe path":
+        ctx.blocked.append(f"{rel}: unsafe symlink; kept")
+    elif action:
+        ctx.added.append(f"{rel} ({action})")
+    entry = ctx.manifest.entries.get(rel)
+    if entry is not None:
+        if not ctx.dry:
+            ctx.manifest.entries.pop(rel, None)
+            if rel not in ctx.manifest.tombstones:
+                ctx.manifest.tombstones.append(rel)
+        if action is None:
+            ctx.added.append(f"{rel} (manifest bookkeeping)")
 
 
 def plane(ctx: UpgradeCtx) -> None:
@@ -1822,6 +1854,7 @@ UPGRADE_STEPS: tuple[Step, ...] = (
     Step("lane_migration", lane_migration),
     Step("apply_plan", apply_plan),
     Step("reconcile_dropped", reconcile_dropped),
+    Step("retire_distributor", retire_distributor),
     Step("retire_agent_targets", retire_agent_targets),
     Step("distributor", distributor),
     Step("plane", plane),

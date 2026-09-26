@@ -1,0 +1,276 @@
+{
+  "distributor": {
+    "README.md": [
+      "220abf5b468f100c222a49849ecb7c05008c3340df42f3a6420e56997fbc0862",
+      "623d3b9d3aaa504b501a031cb42c897f69195a04772d246a4c9e048319c912a8",
+      "7f3f6d0ef683b908fafdd378e39fb798f0e8ea13e37943fb712edbcfb389ca85"
+    ],
+    "src/dkd/verify/gates.py": [
+      "1f6f8c38c0bf805a7e1e10422f9b211a555bbf83ac223f972a2740ec7b3ffaf9",
+      "377041248af9971e27cd24c2abfbb54de8db658a28cd109677cbfe526ac0148b"
+    ],
+    "tests/__init__.py": [
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "tests/_config.py": [
+      "6bb19701597aa959dc4bc0f61f1403665d9369b597f59030cb93b6c6778e9ebb",
+      "7d62bdd82f8b970b08f58c1663938a9aee6db4c9486afce4882c187a9d8f9936"
+    ],
+    "tests/_mock_openai.py": [
+      "b884352bcc884e45ab5436e2852f82e9791446eb23f2e217d1b440641a12f71e"
+    ],
+    "tests/_roster.py": [
+      "71f73f5bcd58004cc3001ad68ef677faf0022a000c6dafe4fcb792dd80580506"
+    ],
+    "tests/conftest.py": [
+      "860eb6ef45d23f2ebb087f339239d68ae6f232c01297fd6e6d733584759eb72b"
+    ],
+    "tests/fixtures/registry.yaml": [
+      "c25b55df0527e32f472b16c854dd79eba1c1d4ce14a6f25f3b9828bd86168290"
+    ],
+    "tests/fixtures/roster.yaml": [
+      "fc06baf0aa51ebe999b6b9f71f460b1f27769eebeec1f66459ec7949fbe0be55"
+    ],
+    "tests/fixtures/sample-tasks.md": [
+      "2949fd459220aa2e7006c54f582060594544216a081f6610a67e2e1cc639e3dd"
+    ],
+    "tests/test_allocate_honours_kind.py": [
+      "1537cbc1009519fa55d40e5aa5e06923e56f88ebbf5822036c9f883bde4dc25b"
+    ],
+    "tests/test_allocate_jev_kinds.py": [
+      "1b23fbad072d407587e449985a3729dad46ffaec7716c93986469bc39afea0d1"
+    ],
+    "tests/test_allocator.py": [
+      "60ebcada1b9b9a24944b303d273ae29d957dcd478310ff5223c34b504ac180e4",
+      "944a1971e318ccb43128610dae5a3c337f4904ffa3c14e680184d75f190fafa9",
+      "a74aa816b88afa496c9801f0130b49c6c70df8003df0e547e5a833a712fce683",
+      "c5544156023c13c770e6d3822605209df820e0bc1c0f2a02c727de960356d6df"
+    ],
+    "tests/test_apply_patch_flags.py": [
+      "c8f29bddfb053bd5511c900281ef9bb26ec665c8403a16155c58d3fc83d3b538"
+    ],
+    "tests/test_bench.py": [
+      "3b5e97e7e9bc7280fdc5030253d292a9d3f3a8a28bf6b08a32acace2c08b4a2c",
+      "b39943979ad03fb5921f810dcc78056bb1afc47a922eefc16b00e7cbf91f426e"
+    ],
+    "tests/test_budget_settle_on_rejection.py": [
+      "70c9485bdf2be48828270e17a3179b2f6c50da6c23b5a040390ea8557c06d270"
+    ],
+    "tests/test_cheap_invariant_layout.py": [
+      "c24f271e686d1ca5e6b54cfa4c3970a84eacf1c96f55a24ff42712830bfd1e7f"
+    ],
+    "tests/test_cli_json.py": [
+      "1c4d81854fecc03efae65e2bbed6e05b6aa74343aa3002636307d9c97d52bcfd"
+    ],
+    "tests/test_cli_model_before_plan_first.py": [
+      "cba1d436c861e0627d44545179b9b4d3c18cbc86ed9f78fe613f863140cf4a2e",
+      "ce267970089c33bdd26eeeb4cbec304fc316a60a4d572d958f3486efe331cc0a"
+    ],
+    "tests/test_cli_replace_marker.py": [
+      "a55e8906e5f452233e23302a5b0ded8f02385395a45b47ac91acba0f9f2966cc"
+    ],
+    "tests/test_cli_rich_markup_escape.py": [
+      "974f754ea00e7bd4affcb16e1420a329fd8c7b9e8374a6187f74217bf7f351fa"
+    ],
+    "tests/test_commit.py": [
+      "61967878164154e28d8ae08148f24003e7d5d2c06856b7f6a59da33e3a97dbe1"
+    ],
+    "tests/test_config_gates.py": [
+      "969139941b78a8f4771e1721353a4971aaf7aea441b70b78bae78285f6a27009"
+    ],
+    "tests/test_context_tokens.py": [
+      "604fec275041fb9787bb205a50061188748d8fca8882a251347e9786a8cac846"
+    ],
+    "tests/test_cross_agent.py": [
+      "56232271d99d48277c3fdf4abc71d80023ddea582b3e9c4e3837ce00a3cf2642",
+      "9671baa15571a69c8b3a08b2b4595dba981a7b54e5db2ad8aaa3152bc5ac0e56"
+    ],
+    "tests/test_declared_outputs.py": [
+      "529cf15249c1c25451a913175fba4a424fe7a611a16c0d4ab1df8acf3b4dfe57"
+    ],
+    "tests/test_default_routes_are_cost_first.py": [
+      "1a4e0f8f0ed69f37b38ed342bf8695fdbd1d5e20493cead2aeaaae2533bd5247",
+      "57bfb847885f23fe7cd94cf69fc23095b147ebf46346b7f6ae94a75e44540593",
+      "fb399ff1e1cc62314c5a9d92aaf698ff58ff67ad58334fbbe46f2b775216b4c7"
+    ],
+    "tests/test_dotenv.py": [
+      "8cc33045021fa26d03005008d7fc9b2b271ac5508858ad502501a6771de35993"
+    ],
+    "tests/test_envscrub.py": [
+      "c1df5ebb061e39ce65947ccaaab98c53a895398ccf9d94bf76b5c3d92243b70c"
+    ],
+    "tests/test_errors.py": [
+      "d62e04f4fa148bb1cc64eb1b2a123307ae6ca26bda95a2b56cd161ecec7127d1"
+    ],
+    "tests/test_escalation.py": [
+      "0c45f89e9c391abee0aafbe807d03c82ac546bf11ec2e9763d2cb2a727b2668c",
+      "16f01d32e11a88d540a33fb14370c93e57b30586d9369f8c7035c645f41edf12",
+      "7b2fe1040d7efcfc8190e6077015546cd7ee7fe98b9a4daf976f81f46dfadebc"
+    ],
+    "tests/test_escalation_config_auth_errors.py": [
+      "9d051ad86d104a90e27352c39a30fd1c7519dfbad0513d28efc7fc33e6afa48e",
+      "b7c5ae261afa36b57a186983266a213bda13e99e085d57679870d29bb1eb02a7"
+    ],
+    "tests/test_escalation_moves_up.py": [
+      "6d04cd65d9c8283511e061e5b34b926a1fc49832d5ee290655737bd93c6c780f",
+      "93066da0df0cd257a3e6af2a71cdc6c84e61d44d6c0378c241ba2077d2e2547f"
+    ],
+    "tests/test_executor_cost.py": [
+      "a9ad5cf0ac3ff2eb5aab5e47ec13c8faf9d23127bdb82ab9d7b1626ec103b2e1",
+      "c8cff621124b5763473b1b6a559bb93ec2b63719370dab21594d217a69498cf3"
+    ],
+    "tests/test_gates.py": [
+      "70566ee647299da38bab586208179bb41b91ca0f309d6ed20c547767151e445f",
+      "ef1eeab710101434790d4b634382756414f22b5e3999bd9522d0a0e8d7f0acdf"
+    ],
+    "tests/test_gemini_reasoning_echo.py": [
+      "7c0156b4d384bdd7ac97526dbf9db84fa9af0a0d2f65b5d231228ced3f43ba1f"
+    ],
+    "tests/test_grep_git_aware.py": [
+      "608af6ea007a0895933a96227a6e04548f33a583f43c4db70fb603b5a05a59ee"
+    ],
+    "tests/test_kind_inference.py": [
+      "340c8c9be96b7b97963150d6466b34938bbe8bba51755a0f48f39b8e11ab1e14"
+    ],
+    "tests/test_loop_stuck.py": [
+      "5f224f4af182f95bce1a5bf2660c788863c8e17d36507c8908cdf5b70d685237"
+    ],
+    "tests/test_loop_with_mock.py": [
+      "38fd7be3a734497d345113ba68bab9839e01d7a6c94cc86c708b798569774336",
+      "626640a227045eadef712dbf762e832f3fbedc16338a5874a235991874d0cb1d"
+    ],
+    "tests/test_phase_label_removed.py": [
+      "a27c5e3b6268683f090ba0974cc94c2b2dfcb75942d7f395d4fcb718190170d3"
+    ],
+    "tests/test_pipeline_excluded_paths.py": [
+      "2c9bb530501cb9c2abd3325414b4bab83bd503603eaa9653ab057b475222d28c"
+    ],
+    "tests/test_planner.py": [
+      "8eac565d49ede90fda90afe08fa1dc92509fc7a9303dccdd37cce150b6fd5f8d"
+    ],
+    "tests/test_provider_preferences.py": [
+      "967868b9f5e788c1512098d515a908534a898ffe65ec6f042409bdfc55218567",
+      "e2797bc7beec2303cb3ca0193a0b25cffbbd14dc4ebf8bf3a7790f944a905395"
+    ],
+    "tests/test_reconcile_landed_latest.py": [
+      "d5cf89ac5c79d4a945caa914e3c2ad4502e89f78259ddaf1214305412561196b"
+    ],
+    "tests/test_redact_shapes.py": [
+      "a0d6a7f61a1edbb7f178214af4bb9bbbd9ca7a03fcba8e33930f6502689b6afb"
+    ],
+    "tests/test_registry.py": [
+      "ad8344edb92226d32c489c40b0d4fda6e71b2aa915170a74cbf4d941dfcc09c9"
+    ],
+    "tests/test_report.py": [
+      "3ba2973689a5c5d5085f087d23447a625e948eed2ef0056648dc1878cf6361bf"
+    ],
+    "tests/test_report_prices.py": [
+      "e1fb8b080b24e9c9ebe3e28d360d211336babc68749f645e3b56cefdb9cb9502"
+    ],
+    "tests/test_retry.py": [
+      "166b0b270b99b99348f935aed8702d71c12f8cb132c21563c1fc17f7b4cbf97c"
+    ],
+    "tests/test_reviewer.py": [
+      "c1b37ff669b4cfa7d552db30cd47a27cda30e7dbe11f0cf3bf8c1ed1bede5f01"
+    ],
+    "tests/test_reviewer_structured.py": [
+      "8c45d5f02375021f190dcc25198e3dd1b34413fa8140106b3c6a71b62ad5c779"
+    ],
+    "tests/test_route_explain_acceptance.py": [
+      "0a4676df18d2993a279af7f525de3fdb23c67e0a7b9ab0ec00499805ad244012",
+      "13761008fcf542db9677b08a6a7d69549cb2d63cf36584d6dc19dc0a0d557693"
+    ],
+    "tests/test_router.py": [
+      "0f789be63dd3c309370e5400789779591d315f0033263186f7629213a11320e3",
+      "3a7e486c8deedd367e235014582c56284326bc1899f94256cad680ad2cdb14cc",
+      "9291f92823261dac1e0e6c81cafcd8ba399c1b0377ee62317d5d2abed2a6c293",
+      "da96499cccc1f786f9f8e0859c2abe98a72f57406fde8dfdcdfa46d84f70e017"
+    ],
+    "tests/test_router_leaderboard.py": [
+      "1bc40d903ddaa5faabe370760ba4d4e6c73682470e753af2c3a7cfa45e99cda6",
+      "2e960bd488306ce9840baa4de1cdb26d75ab8591c35712a1c3616eda2a975f07",
+      "2f4a072b39baf9f053b1c4e0ef708da5b0368edb7871768fe102c604c12d4ea2",
+      "8a7799731696cde0b0ffbe67213df7432b780754c840e7bd1d76edb092b2b2e8",
+      "d4a8679231fe51c713cf6ad2f9def0600811b3933d65ea33cf2c23cabde84c26"
+    ],
+    "tests/test_run_gate_config_error.py": [
+      "8dc5672eacf56057a0e6c17b8f35badcaf9418a5c622d37a7be5ef1e3b8ead9e"
+    ],
+    "tests/test_run_held_task.py": [
+      "548890c291fc2debd7399918292762cab1a0ab56ed2fdbb7df22f8090521095e",
+      "bc60c3e3922a0a7cdf4f0e06d761f4959540ef110c13700e92f5197be9585446"
+    ],
+    "tests/test_safety.py": [
+      "7b1f536b7f604b68b3d75482c706e5b40cea56892b01a76de4297ef4e9d3898a",
+      "d0cb5f1e6bb0f7fe3a6cbfb5aeba4d216cbd7ddfd8774d6240cc277c4dd232da"
+    ],
+    "tests/test_scheduler.py": [
+      "95a30f8f3cbbfacea4740bd3746dae095daf574b93acf4b6aa2a64dac79cfcb2"
+    ],
+    "tests/test_score.py": [
+      "55cb241cd59f454022620d00e8850251093f8f0f21ac9905adc93e0f6ae34d6e"
+    ],
+    "tests/test_sigint_bookkeeping.py": [
+      "26e01a4860b7fce82beacc614403d7020c03af3212f0b4059df153a72535d7da",
+      "33d40c3ad36a663ebc52c6cc219b7cdc6a0520009ae2f5f67b05136e44ece464"
+    ],
+    "tests/test_smoke_phase2.py": [
+      "82718a93356403e03e5518afd9cd992afac7ab2dac48d608ba1b82b6ce598c94",
+      "89f567a0b3e8983cd669c1dfcbd3fa4f002a883cce98992016cfaef45d2e15cb",
+      "a5589ccf215ffc64f4e286155377fb1618a14aac75c6f5a3a7d80266cde46edc",
+      "c8a108ebe4e33708581aa513973a0c0c7d6239c8e07b083556a21ac21ff27e2b"
+    ],
+    "tests/test_streak_detector.py": [
+      "ec992b73835d450685f70484d882d5c8d57a112b748ac2ba74fdb4debfc220f5"
+    ],
+    "tests/test_tasks_parser.py": [
+      "068552a21c1826d3e4768010edb57cffd3b2f4b90b507e03fe536d22a1281f95",
+      "1dcf5a45988f3b7cfbc8672a4cb0c6a78819cf6e11c440d13f5793c97524c347",
+      "2a42bb85fa5459d2f66718c459480cade732292e7fc38e325eeb9ae63377fc36",
+      "7998d9a8d274cfb97c06314e9f36bb369b9a5089784dc1a19d74f5d6d6233298",
+      "bc802aa611ae740ef024eb82367587485f9bad48c38edec0cf2972c390321123"
+    ],
+    "tests/test_telemetry_counts.py": [
+      "9744eebb351c4cfdb2074932fd51a2cc379dfd13d02b59857b1692b6b168e939",
+      "e57248ea0642c9ba391b69ee1c98b2f896984bfe4b65a6441127d007514196c3"
+    ],
+    "tests/test_thinking.py": [
+      "9de93569e2dcfa6b28a0583bddb345c148e6b36ea5b76cb552a2dc9f7462f4d6",
+      "9df1b420e6fe123f3123214b954398c6a7a80e4277b994cc58dc0fc9cbc2629f",
+      "b59971f749d0e3f2e3621a7b26b351532df82cc707f1272b19256034f02690bb"
+    ],
+    "tests/test_tool_env_guard.py": [
+      "86af92e443056fea0090d8381f08f95c610b2fa5b096e9b26c2672c2221f057f"
+    ],
+    "tests/test_tool_result_cap.py": [
+      "961da9525c69eda2a2617731f077c0d30fc90bb41078ca8662ba6c9e2f2add89"
+    ],
+    "tests/test_tools_str_replace.py": [
+      "af717316ef78bd12146b5f5af0fb0896fee4511d1ed92eb49d6b677a1f4673ba"
+    ],
+    "tests/test_turn_halt_escalates.py": [
+      "dc5cdc44a2b3e252860be8decf933365b2e941f5654b58942d610fd71e1061f8"
+    ],
+    "tests/test_verify_prompt.py": [
+      "6e83ced5f85c362e905ed35b59baff3c27e382235ecf5cc45b6dc8afa625c9f6"
+    ],
+    "tests/test_walk_feature_graph_error.py": [
+      "62d4b15ed845f9539014a5c57a64d3666e86df0dc584f76781c69ccbcf4489ce",
+      "74b6f5f557c239871647869377c8b423afc037f4e8ccb180d3405ed834933817"
+    ],
+    "tests/test_wave_owned_tasks_md.py": [
+      "92355391d53a30eb2437a620c999d3e955340eedc21f405b8a00dff16b0f3ef7",
+      "c38ca3be498deeff8e3b6374ec8fb721dbe7e034de6e1a69aa4749c94d410b52"
+    ],
+    "tests/test_worktree.py": [
+      "7dcb62f65d01e9f9803fc1a4b27136566fb75eb6b6fd51bf5a1b0f3ef301d1ed",
+      "a4ea1824a0945b990b64140dceb14f19ceec7606e52ad8279460d7559cc898ba",
+      "c6f55bb59cfae54c44b8a31505e77c8236a479f20405533cef21615d27d6d8ab",
+      "e2c83a5fa627be86b891ffbfc4209a80cc40db05396773d6bcb1f986941fbdb6",
+      "f4b5df83966f0813bdf0598ebe04fb3c1e30417c2b2ecfa3ee5b250fbeab274a"
+    ],
+    "uv.lock": [
+      "42a4148b0fd1fa773a4e9de493da1e2d3c113d8029143e2392a897a81e45afba"
+    ]
+  }
+}

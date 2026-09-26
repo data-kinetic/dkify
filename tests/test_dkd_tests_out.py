@@ -1,0 +1,75 @@
+"""Retiring distributor test baggage from consumer projects. [NOLOG]"""
+
+import subprocess
+
+from typer.testing import CliRunner
+
+from dkify.cli import app
+from dkify.config import read_config, write_config
+from dkify.scaffold import makefiles
+from dkify.scaffold.manifest import tree_hash
+
+
+def test_fresh_distributor_has_runtime_without_test_baggage(scaffold_factory):
+    root = scaffold_factory(distributor="on")
+    d = root / ".dk/distributor"
+    assert (d / "src/dkd/cli.py").is_file()
+    for rel in ("tests", "README.md", "uv.lock"):
+        assert not (d / rel).exists(), rel
+    assert "distributor" not in makefiles.registered_suites(root)
+    assert not (root / ".dk/make/distributor.mk").exists()
+
+
+def test_rc1_upgrade_backs_up_edited_retired_test_and_preserves_custom_make(
+    rc1_project, monkeypatch
+):
+    monkeypatch.chdir(rc1_project)
+    edited = rc1_project / ".dk/distributor/tests/test_commit.py"
+    original = edited.read_bytes()
+    edited.write_bytes(original + b"\n# local\n")
+    mk = rc1_project / ".dk/make/distributor.mk"
+    mk.write_text(mk.read_text() + "\ndistributor-smoke:\n\t@echo ok\n")
+
+    check = CliRunner().invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1, check.output
+    assert edited.read_bytes() == original + b"\n# local\n"
+    result = CliRunner().invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+
+    assert not (rc1_project / ".dk/distributor/tests").exists()
+    backups = list((rc1_project / ".dk/.upgrade-backup").rglob("test_commit.py"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original + b"\n# local\n"
+    assert "distributor-smoke:" in mk.read_text()
+    assert "dk-pack" not in mk.read_text()
+    assert "distributor" not in makefiles.registered_suites(rc1_project)
+    settled = CliRunner().invoke(app, ["upgrade", "--check"])
+    assert settled.exit_code == 0, settled.output
+    parsed = subprocess.run(["make", "-n", "lint-suites"], cwd=rc1_project, capture_output=True, text=True)
+    assert parsed.returncode == 0, parsed.stdout + parsed.stderr
+    smoke = subprocess.run(["make", "distributor-smoke"], cwd=rc1_project, capture_output=True, text=True)
+    assert smoke.returncode == 0 and "ok" in smoke.stdout, smoke.stdout + smoke.stderr
+
+
+def test_disabled_distributor_retires_only_known_baggage(rc1_project, monkeypatch):
+    monkeypatch.chdir(rc1_project)
+    runtime = rc1_project / ".dk/distributor"
+    source = runtime / "src/dkd/cli.py"
+    source.write_text(source.read_text() + "\n# local runtime edit\n")
+    unknown = runtime / "my-note.txt"
+    unknown.write_text("my note\n")
+    config = read_config(rc1_project)
+    config["distributor"]["mode"] = "off"
+    write_config(rc1_project, config)
+    before = tree_hash(rc1_project)
+    check = CliRunner().invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1, check.output
+    assert tree_hash(rc1_project) == before
+    result = CliRunner().invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    assert runtime.exists() and unknown.read_text() == "my note\n"
+    assert source.read_text().endswith("# local runtime edit\n")
+    assert not (runtime / "tests").exists()
+    assert not (rc1_project / ".dk/make/distributor.mk").exists()
+    settled = CliRunner().invoke(app, ["upgrade", "--check"])
+    assert settled.exit_code == 0, settled.output

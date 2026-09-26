@@ -138,7 +138,9 @@ def test_check_reports_a_refresh_when_only_retired_files_remain(tmp_path, monkey
         app, ["init", "x", "--ai", "claude", "--no-git", "--no-interactive"]
     ).exit_code == 0
     for rel in RETIRED:
-        (_dist(tmp_path) / rel).write_bytes((SHIPPED / f"{rel}.shipped").read_bytes())
+        target = _dist(tmp_path) / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((SHIPPED / f"{rel}.shipped").read_bytes())
 
     result = runner.invoke(app, ["upgrade", "--check", "-v"])
 
@@ -147,23 +149,20 @@ def test_check_reports_a_refresh_when_only_retired_files_remain(tmp_path, monkey
     assert (_dist(tmp_path) / RETIRED[0]).is_file()
 
 
-def test_an_edited_retired_file_stays_blocked_and_nothing_is_deleted(old_project):
+def test_an_edited_retired_file_is_backed_up_before_refresh(old_project):
     gates = _dist(old_project) / "src/dkd/verify/gates.py"
     gates.write_text(gates.read_text() + "# my own gate tweak\n")
-    stale = (_dist(old_project) / STALE).read_bytes()
+    edited = gates.read_bytes()
 
     result = runner.invoke(app, ["upgrade"])
 
     assert result.exit_code == 0, result.output
-    flat = _flat(result.output)
-    assert "Blocked:" in flat
-    assert "holds 1 file(s) this template does not carry" in flat, flat
-    assert "src/dkd/verify/gates.py" in flat
-    assert "tests/test_gates.py" not in flat
-    # Blocked means the whole tree refresh did not run: nothing deleted, nothing replaced.
+    assert "Blocked:" not in result.output
+    backups = list((old_project / ".dk/.upgrade-backup").rglob("gates.py"))
+    assert len(backups) == 1 and backups[0].read_bytes() == edited
     for rel in RETIRED:
-        assert (_dist(old_project) / rel).is_file(), rel
-    assert (_dist(old_project) / STALE).read_bytes() == stale
+        assert not (_dist(old_project) / rel).exists(), rel
+    assert (_dist(old_project) / STALE).read_bytes() == (TEMPLATES / "scaffold-distributor" / STALE).read_bytes()
 
 
 def test_a_user_added_file_is_still_blocked(old_project):
@@ -206,7 +205,7 @@ def test_vendor_tree_prunes_a_directory_the_retirement_leaves_empty(tmp_path, mo
     assert plane.is_dir()
 
 
-def test_vendor_tree_raises_on_an_edited_retired_file(tmp_path, monkeypatch):
+def test_vendor_tree_backs_up_an_edited_retired_file(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     (root / ".dk").mkdir(parents=True)
     vendor_tree("plane", root)
@@ -218,9 +217,11 @@ def test_vendor_tree_raises_on_an_edited_retired_file(tmp_path, monkeypatch):
         {"legacy.py": frozenset({hashlib.sha256(b"shipped once\n").hexdigest()})},
     )
 
-    with pytest.raises(VendoredTreeDivergence, match="legacy.py"):
-        vendor_tree("plane", root)
-    assert old.is_file()
+    assert vendor_tree("plane", root)
+    assert not old.exists()
+    backups = list((root / ".dk/.upgrade-backup").rglob("legacy.py"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == b"shipped once, then edited\n"
 
 
 # ---- final review D1/D2: deletion stays inside the tree, and after the copy ----------------

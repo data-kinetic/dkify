@@ -18,7 +18,10 @@ This module owns pack discovery + the reusable `scaffold_pack()` used by both
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -326,7 +329,7 @@ VENDORED_TREES = {
 #: Retiring another file: add it here with every hash that command prints. Re-adding a file
 #: to its template: remove its entry (`test_every_retired_file_is_absent_from_the_current_
 #: template` enforces this).
-RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
+_INLINE_RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
     "distributor": {
         "src/dkd/verify/gates.py": frozenset({
             "377041248af9971e27cd24c2abfbb54de8db658a28cd109677cbfe526ac0148b",  # 187e144
@@ -338,6 +341,17 @@ RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
         }),
     },
 }
+
+_retired_register = json.loads(Path(__file__).with_name("retired_vendored.json").read_text())
+RETIRED_VENDORED_FILES: dict[str, dict[str, frozenset[str]]] = {
+    tree: {rel: frozenset(hashes) for rel, hashes in files.items()}
+    for tree, files in _retired_register.items()
+}
+for _tree, _files in _INLINE_RETIRED_VENDORED_FILES.items():
+    for _rel, _hashes in _files.items():
+        RETIRED_VENDORED_FILES.setdefault(_tree, {})[_rel] = (
+            RETIRED_VENDORED_FILES.get(_tree, {}).get(_rel, frozenset()) | _hashes
+        )
 
 
 def _inside(path: Path, dst: Path) -> bool:
@@ -381,6 +395,45 @@ def _retired_untouched(tree: str, src: Path, dst: Path) -> list[str]:
     return sorted(found)
 
 
+def _retired_edited(tree: str, src: Path, dst: Path) -> list[str]:
+    """Known retired paths with local edits; unknown paths remain ordinary orphans."""
+    found = []
+    for rel, shipped in RETIRED_VENDORED_FILES.get(tree, {}).items():
+        target = dst / rel
+        if (src / rel).exists() or not target.is_file() or target.is_symlink():
+            continue
+        if _inside(target, dst) and hashlib.sha256(target.read_bytes()).hexdigest() not in shipped:
+            found.append(rel)
+    return sorted(found)
+
+
+def _backup_retired(project_root: Path, target: Path, rel: str, backup_dir: Path | None) -> Path:
+    """Copy and verify edited bytes before unlinking; refuse linked backup components."""
+    base = project_root / ".dk/.upgrade-backup"
+    if base.is_symlink():
+        raise VendoredTreeDivergence(f"unsafe backup directory: {base}")
+    if backup_dir is None:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        backup_dir = base / stamp
+    if not backup_dir.is_relative_to(base) or backup_dir.is_symlink():
+        raise VendoredTreeDivergence(f"unsafe backup directory: {backup_dir}")
+    saved = backup_dir / rel
+    cursor = base
+    for part in saved.relative_to(base).parts[:-1]:
+        cursor /= part
+        if cursor.is_symlink():
+            raise VendoredTreeDivergence(f"unsafe backup directory: {cursor}")
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    before = target.read_bytes()
+    with saved.open("xb") as stream:
+        stream.write(before)
+        stream.flush()
+        os.fsync(stream.fileno())
+    if saved.read_bytes() != before or target.read_bytes() != before:
+        raise VendoredTreeDivergence(f"backup verification failed for {target}")
+    return saved
+
+
 def vendored_paths(
     tree: str, project_root: Path, templates_dir: Optional[Path] = None
 ) -> tuple[Path, Path, str]:
@@ -405,7 +458,8 @@ def vendored_orphans(
     src, dst, _ = vendored_paths(tree, project_root, templates_dir)
     if not src.is_dir() or not dst.exists():
         return []
-    orphans = _orphans(src, dst, frozenset(_retired_untouched(tree, src, dst)))
+    retired = frozenset(_retired_untouched(tree, src, dst) + _retired_edited(tree, src, dst))
+    orphans = _orphans(src, dst, retired)
     return sorted(set(orphans) | set(_retired_escaping(tree, src, dst)))
 
 
@@ -419,7 +473,7 @@ def vendored_retired(
     src, dst, _ = vendored_paths(tree, project_root, templates_dir)
     if not src.is_dir() or not dst.exists():
         return []
-    return _retired_untouched(tree, src, dst)
+    return sorted(_retired_untouched(tree, src, dst) + _retired_edited(tree, src, dst))
 
 
 def _remove_retired(src: Path, dst: Path, retired: list[str]) -> list[str]:
@@ -447,6 +501,26 @@ def _remove_retired(src: Path, dst: Path, retired: list[str]) -> list[str]:
     return kept
 
 
+def retire_vendored_files(
+    tree: str, project_root: Path, templates_dir: Optional[Path] = None,
+    *, dry_run: bool = False, backup_dir: Path | None = None,
+) -> tuple[list[str], list[str]]:
+    """Retire known old paths without refreshing a disabled vendored runtime."""
+    src, dst, _ = vendored_paths(tree, project_root, templates_dir)
+    if not dst.is_dir():
+        return [], []
+    untouched = _retired_untouched(tree, src, dst)
+    edited = _retired_edited(tree, src, dst)
+    if not dry_run:
+        for rel in edited:
+            target = dst / rel
+            _backup_retired(project_root, target, str(target.relative_to(project_root)), backup_dir)
+        kept = _remove_retired(src, dst, untouched + edited)
+        if kept:
+            raise VendoredTreeDivergence(vendored_divergence_message(tree, project_root, kept))
+    return untouched, edited
+
+
 def vendored_divergence_message(tree: str, project_root: Path, orphans: list[str]) -> str:
     # Deliberately does NOT go through `vendored_paths`: that resolves the templates directory,
     # and formatting an error message must not be able to fail with a second, unrelated one.
@@ -466,6 +540,7 @@ def vendor_tree(
     templates_dir: Optional[Path] = None,
     *,
     force: bool = False,
+    backup_dir: Path | None = None,
 ) -> bool:
     """Vendor one entry of `VENDORED_TREES` into the project (idempotent).
 
@@ -495,6 +570,7 @@ def vendor_tree(
         return False
     changed = True
     retired: list[str] = []
+    edited: list[str] = []
     if dst.exists():
         orphans = [] if force else vendored_orphans(tree, project_root, templates_dir)
         if orphans:
@@ -507,8 +583,12 @@ def vendor_tree(
             changed = True
         else:
             retired = _retired_untouched(tree, src, dst)
-            if retired:
+            edited = _retired_edited(tree, src, dst)
+            if retired or edited:
                 changed = True
+            for rel in edited:
+                target = dst / rel
+                _backup_retired(project_root, target, str(target.relative_to(project_root)), backup_dir)
     shutil.copytree(
         src,
         dst,
@@ -519,8 +599,8 @@ def vendor_tree(
     )
     # AFTER the copy, never before: a copy that fails part way must leave the old tree whole,
     # not already pruned of the files the new one was about to replace.
-    if retired:
-        kept = _remove_retired(src, dst, retired)
+    if retired or edited:
+        kept = _remove_retired(src, dst, retired + edited)
         if kept:
             raise VendoredTreeDivergence(vendored_divergence_message(tree, project_root, kept))
     return changed

@@ -98,11 +98,6 @@ jobs:
           pytest tests/ -q -n auto --dist worksteal -p no:cacheprovider
           --shard=${{ matrix.shard }}/6
           --store-durations="$RUNNER_TEMP/durations-py${{ matrix.python }}-${{ matrix.shard }}.json"
-      - name: Vendored distributor regression suite
-        # ~10s single-process; not worth the collection/worker-startup overhead of xdist
-        # for a suite this small. Once per version, not per shard.
-        if: matrix.shard == 1
-        run: pytest templates/scaffold-distributor/tests -q
       # The tag gate, on THIS tree. The runtime job below proves the gate can fail on a
       # scaffolded project; this step is dkify keeping its own NOLOG, which it ships to
       # every project it initialises and, until this step, did not run against itself.
@@ -512,7 +507,7 @@ jobs:
           if git grep -nE '(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)' \
                -- . ':(exclude).github/workflows/ci.yml' \
                     ':(exclude)templates/scaffold/github-ci.yml' \
-                    ':(exclude)templates/scaffold-distributor/tests/test_safety.py' \
+                    ':(exclude)tests/dkd/test_safety.py' \
                     ':(exclude)tests/.test-durations.json'; then
             echo "::error::a credential-shaped string is committed"
             exit 1

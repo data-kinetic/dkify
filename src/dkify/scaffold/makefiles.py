@@ -189,9 +189,37 @@ def install_pack(project_root: Path, slug: str, manifest: dict) -> str | None:
 #: largest. That is the same defect the make system was ported to fix, in the two trees it did
 #: not cover.
 VENDORED_SUITES = {
-    "distributor": ".dk/distributor",
     "plane": ".dk/plane",
 }
+
+
+def retire_vendored_suite(project_root: Path, slug: str, dry: bool = False) -> str | None:
+    """Retire only dkify's registration, retaining a project's custom targets."""
+    if slug != "distributor":
+        raise ValueError(f"unsupported retired suite: {slug}")
+    target = project_root / ".dk/make" / f"{slug}.mk"
+    if target.is_symlink() or target.parent.is_symlink():
+        return "kept unsafe path"
+    if not target.is_file():
+        return None
+    current = target.read_text()
+    pristine = {
+        pack_mk(slug, ".dk/distributor", has_tests=has_tests, noun="vendored tree")
+        for has_tests in (True, False)
+    }
+    if current in pristine:
+        if not dry:
+            target.unlink()
+        return "removed"
+    lines = current.splitlines(keepends=True)
+    # The original generated header also mentions dk-pack. Removing those stale
+    # instructions prevents users from re-registering a suite that no longer ships.
+    retained = [line for line in lines if "dk-pack" not in line]
+    if retained == lines:
+        return None
+    if not dry:
+        target.write_text("".join(retained))
+    return "kept your targets"
 
 
 def install_vendored(project_root: Path, slug: str, *, dry_run: bool = False) -> str | None:

@@ -493,7 +493,7 @@ def build_core_plan(
                 )
             )
 
-    for slug, enabled in (("distributor", install_distributor), ("plane", install_plane)):
+    for slug, enabled in (("plane", install_plane),):
         if enabled:
             plan.append(Artifact(f".dk/make/{slug}.mk", "seeded", lambda slug=slug: makefiles.pack_mk(slug, f".dk/{slug}", noun="vendored tree").encode(), "dkify.scaffold.makefiles:pack_mk"))
 

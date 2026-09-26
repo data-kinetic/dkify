@@ -2,7 +2,7 @@
 name = "dkd"
 version = "0.1.0"
 description = "Multi-model task distributor for dk-managed repos"
-readme = "README.md"
+readme = { text = "Standalone distributor runtime for dkify projects.", content-type = "text/markdown" }
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Dkify by Data Kinetic", email = "dkify@datakinetic.com" }]
@@ -38,7 +38,7 @@ build-backend = "hatchling.build"
 packages = ["src/dkd"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/dkd", "README.md", "pyproject.toml"]
+include = ["src/dkd", "pyproject.toml"]
 
 [tool.ruff]
 line-length = 100

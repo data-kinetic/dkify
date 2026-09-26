@@ -32,9 +32,9 @@ def test_the_gate_runs_the_whole_suite_in_parallel(pytest_gate):
 
 
 def test_the_gate_also_runs_the_vendored_distributor_suite(pytest_gate):
-    """CI runs `templates/scaffold-distributor/tests` too; a gate that skips it passes changes
+    """CI runs `tests/dkd` too; a gate that skips it passes changes
     that break dkd."""
-    assert "pytest templates/scaffold-distributor/tests" in pytest_gate.command
+    assert "pytest tests/dkd" in pytest_gate.command
 
 
 def test_the_timeout_covers_the_suite(pytest_gate):
