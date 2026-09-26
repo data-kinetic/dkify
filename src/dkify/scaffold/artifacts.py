@@ -20,9 +20,9 @@ CLASSIFYING A NEW FILE. Ask what should happen on the second run, not the first:
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
-from typing import Iterable
 
 import yaml
 
@@ -291,16 +291,15 @@ def build_core_plan(
     agents: Iterable[str],
     install_distributor: bool = False,
 ) -> list[Artifact]:
-    """Every core (non-pack) file dkify manages for this project, in write order."""
+    """Every managed core (non-pack) file, in write order."""
     from dkify import commands as _cmds
+    from dkify.agents import INTEGRATIONS
     from dkify.agents.models import MODELS_REL, render_models_yaml
     from dkify.config import resolve_profile
     from dkify.scaffold.init import (
         SCAFFOLD_TO_MEMORY,
         SCAFFOLD_TO_TEMPLATES,
-        _read_template,
     )
-    from dkify.agents import INTEGRATIONS
 
     plan: list[Artifact] = []
 

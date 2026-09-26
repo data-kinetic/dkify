@@ -40,10 +40,11 @@ from __future__ import annotations
 
 import difflib
 import stat
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Callable, Iterable, Literal, Sequence
+from typing import Literal
 
 from dkify.scaffold import manifest as mf
 
@@ -74,7 +75,7 @@ DRIFT = {Status.ADD, Status.UPDATE, Status.MERGED, Status.CONFLICT, Status.UNTRA
 
 
 class Mode(str, Enum):
-    #: First write. Everything is an ADD; nothing can conflict because nothing existed.
+    #: Init writes managed files, while preserving the few write-if-absent seeds.
     INIT = "init"
     #: The real decision table.
     UPGRADE = "upgrade"
@@ -272,8 +273,22 @@ def apply(
     report = Report()
 
     for art in plan:
-        status, payload = classify(art, m, project_root)
         path = project_root / art.rel
+        if mode is Mode.INIT and art.kind != "merge":
+            # Init intentionally replaces its generated surface and its ordinary seeds,
+            # including on --force. Three live seeds have always been write-if-absent.
+            # The force backup is taken before this plan runs (init.write_config).
+            keep_present = art.rel in {
+                ".dk/models.yaml",
+                ".dk/pipelines/auto.yaml",
+            } or art.rel.startswith(".dk/make/")
+            if path.exists() and keep_present:
+                status, payload = Status.SEEDED_PRESENT, None
+            else:
+                status = Status.UPDATE if path.exists() else Status.ADD
+                payload = art.render()
+        else:
+            status, payload = classify(art, m, project_root)
         diff = None
 
         if status is Status.SEEDED_DELETED:

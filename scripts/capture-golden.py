@@ -12,7 +12,7 @@ from pathlib import Path
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("surface", choices=("upgrade",))
+    parser.add_argument("surface", choices=("upgrade", "init"))
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     env = os.environ.copy()
@@ -23,9 +23,10 @@ def main() -> int:
     env["GIT_CONFIG_COUNT"] = str(count + 1)
     with tempfile.TemporaryDirectory(prefix="dkify-golden-") as update_home:
         env["DKIFY_UPDATE_HOME"] = update_home
+        test_file = "tests/test_init_steps.py" if args.surface == "init" else "tests/test_upgrade_steps.py"
         return subprocess.run(
             [str(root / ".dk/.venv/bin/pytest"), "-q", "-p", "no:cacheprovider",
-             "tests/test_upgrade_steps.py", "-k", "matches_golden"],
+             test_file, "-k", "matches_golden"],
             cwd=root, env=env, check=False,
         ).returncode
 
