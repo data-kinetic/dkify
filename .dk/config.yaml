@@ -3,7 +3,7 @@ ai:
 - claude
 - codex
 - goose
-version: 2.5.1
+version: 3.0.0rc1
 branch_numbering: sequential
 profile: dev
 profile_overrides:
