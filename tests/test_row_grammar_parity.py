@@ -79,3 +79,94 @@ def test_dkd_and_dkify_refuse_an_explicit_held_task_in_the_same_words(line):
 
     task = dkd_tasks.parse_tasks_md(line + "\n", feature="x")[0]
     assert dkd_tasks.held_refusal(task) == refusal_for(parse_rows(line), "T005")
+
+
+# ---------- #427 review: wrapped rows, [needs:] and phase holds read the same in dkd ----------
+
+WRAPPED_FIXTURES = [
+    pytest.param("## Phase 1 — Setup\n\n"
+                 "- [ ] T001 Do a long thing that wraps\n"
+                 "  [kind:docs] [model:cheap] — `docs/a.md`\n"
+                 "- [ ] T002 Second\n  ```\n  `src/fake.py`\n  ```\n", id="reviewer-e6"),
+    pytest.param("- [ ] T001 [kind:code] [model:cheap] Write two things — `src/a.py`,\n"
+                 "  `src/b.py`\n"
+                 "- [ ] T002 [needs:T001] Write a thing\n  — `src/c.py`\n"
+                 "- [ ] T003 Write things — `src/d.py` and\n  `src/e.py`\n", id="clauses"),
+    pytest.param("- [ ] T010 Add the index — `src/index.py`\n"
+                 "  Note: do not touch `src/db.py`; T011 owns it\n"
+                 "- [ ] T011 [needs:T010] Migrate — `src/db.py`\n", id="prose-under-row"),
+    pytest.param("- [ ] T001 [model:cheap] Move the six posts into\n"
+                 "  their new home [needs:T000] — `public/blog/`\n"
+                 "  Note: keep `legacy/old.md`\n"
+                 "- [ ] T000 Seed — `seed.py`\n", id="mid-sentence-wrap"),
+    # Notes under clauseless rows moved to tests/fixtures/row_folding_cases.json.
+]
+
+
+@pytest.mark.parametrize("text", WRAPPED_FIXTURES)
+def test_dkd_and_dkify_read_wrapped_rows_the_same(text):
+    """Identical fixtures through both parsers: the row text, kind marker, model marker,
+    declared paths and `[needs:]` agree (dkd's `file_paths` are every span, dkify's graph
+    reads the declaration clause — both come from the same folded row)."""
+    from dkify.graph.build import declared_paths, parse_tasks
+
+    rows = parse_rows(text)
+    tasks = dkd_tasks.parse_tasks_md(text, feature="x")
+    assert [r.task_id for r in rows] == [t.task_id for t in tasks]
+    nodes, _edges, _ = parse_tasks(text, feature="x")
+    by_id = {n.attrs["task_id"]: n for n in nodes if n.type == "task"}
+    for row, task in zip(rows, tasks):
+        assert dkd_tasks._declared_spans(row.rest) == tuple(declared_paths(row.rest))
+        assert task.model_marker == by_id[row.task_id].attrs.get("model")
+        from dkify.graph.fingerprint import row_needs
+        assert list(task.needs) == row_needs(row.rest)
+        assert set(dkd_tasks._declared_spans(row.rest)) <= set(task.file_paths)
+        assert ("[kind:docs]" in row.rest) == (task.kind_source == "marker"
+                                               and task.kind == "docs")
+
+
+PHASED = ("## Phase 1 — Setup\n\n- [x] T001 Setup\n\n## Phase 2 — Core\n\n"
+          "- [ ] ⏸ T002 (deferred — hw) Held\n- [ ] T003 Same phase\n"
+          "- [ ] T004 [needs:T002] Waits\n\n## Phase 3 — Later\n\n- [ ] T005 Later\n")
+
+
+@pytest.mark.parametrize("task_id", ["T001", "T002", "T003", "T004", "T005"])
+def test_dkd_and_dkify_refuse_phase_and_needs_holds_in_the_same_words(task_id):
+    from dkify.graph.fingerprint import refusal_for
+
+    tasks = dkd_tasks.parse_tasks_md(PHASED, feature="x")
+    assert dkd_tasks.refusal(tasks, task_id) == refusal_for(parse_rows(PHASED), task_id)
+
+
+# ---------- #427 round 4: ONE table settles row folding, for both parsers ----------
+
+import json as _json
+
+FOLDING = _json.loads((Path(__file__).parent / "fixtures" / "row_folding_cases.json")
+                      .read_text(encoding="utf-8"))["cases"]
+
+
+def _dkd_declared(text: str) -> dict[str, list[str]]:
+    """dkd's own reading: its fold, its row grammar, its declaration clause."""
+    out: dict[str, list[str]] = {}
+    for line, continuation in dkd_tasks._logical_lines(text):
+        m = dkd_tasks._TASK_RE.match(line.strip())
+        if not m:
+            continue
+        rest = m.group("rest") + (f" {continuation}" if continuation else "")
+        ident = dkd_tasks._ID_RE.match(rest)
+        if ident:
+            out[ident.group("id")] = list(dkd_tasks._declared_spans(rest)) \
+                if dkd_tasks._DECLARATION_RE.search(rest) else []
+    return out
+
+
+@pytest.mark.parametrize("case", FOLDING, ids=[c["id"] for c in FOLDING])
+def test_row_folding_table(case):
+    """Every row-folding case from #267 and four rounds of #427 review, with the declared
+    paths each row must end up with — the same answer from dkify and from dkd."""
+    from dkify.graph.build import declared_paths
+
+    dkify = {r.task_id: declared_paths(r.rest) for r in parse_rows(case["text"])}
+    assert dkify == case["declared"], case["origin"]
+    assert _dkd_declared(case["text"]) == case["declared"], case["origin"]

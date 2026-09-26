@@ -222,3 +222,30 @@ def test_a_lane_that_never_touched_tasks_md_is_not_rewritten(tmp_path):
 
     assert merge_back(repo, wt, owned=(TASKS,)) == sha  # a pure fast-forward
     remove_worktree(repo, wt, force=True)
+
+
+def test_an_approved_lane_with_nothing_to_commit_is_ticked(tmp_path, monkeypatch):
+    """dkify #310 in dkd lanes (#427 review): a lane whose approved `done` had nothing to
+    commit (a row already satisfied, an `[intent:verify]` row) was preserved as
+    uncommitted work and never ticked. It lands: ticked with the wave, worktree removed."""
+    repo = _init_repo(tmp_path)
+
+    def fake_escalation(**kw):
+        return _escalation(_result(kw["task"].task_id, outcome="done", commit_sha=None))
+
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", fake_escalation)
+    from tests._roster import roster_raw
+    raw = roster_raw()
+    raw["policy"]["auto_commit"] = True  # the engine commits; there was just nothing to
+    wave = Wave(phase_label="Phase 1", tasks=tuple(_task(t) for t in IDS), parallel=True)
+    results = cli_mod._run_wave_parallel(
+        wave, repo_root=repo, config=roster(raw), feature=FEATURE,
+        runs_dir=repo / ".dk" / "telemetry" / "runs", principles=repo / "principles.md",
+        allow_self_review=False, no_commit=False, budget=None,
+    )
+    assert sorted(r.outcome for r in results) == ["done"] * 3
+    tasks = (repo / TASKS).read_text()
+    for tid in IDS:
+        assert tasks.count(f"- [x] {tid} ") == 1, tasks
+    listed = _git(repo, "worktree", "list", "--porcelain").count("worktree ")
+    assert listed == 1, "an empty lane's worktree was left behind"

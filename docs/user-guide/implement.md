@@ -12,7 +12,7 @@ dkify implement run -t T011 --rerun # re-attempt a deferred or blocked task
 dkify implement run --stage         # only the current stage, per stage-status.md
 dkify implement run --keep-going    # don't stop at the first failure; dependents still wait
 dkify implement status              # what's pending, and what the ledger says about attempts
-dkify implement recover <run_id>    # list retained work; --adopt-commit, --adopt-file, --discard
+dkify implement recover <run_id>    # an implement or swarm run: list retained work; --adopt-commit, --adopt-file, --discard
 ```
 
 ## The loop
@@ -26,11 +26,18 @@ For each task: `pre-sha → agent → gates → commit, or roll back`.
    on its lane (see [Which model a task runs on](#which-model-a-task-runs-on)). One task,
    one ledger record.
 3. **gates** — `.dk/gates.yaml` runs against the result. Gates run from the repo root.
-4. **commit, or roll back** — gates green → commit with the task id in the message; gates
+4. **commit, or roll back** — gates green → commit as `<task id>: <description>` (the
+   row without its id, markers or path clause, cut at a word boundary within 72
+   characters); gates
    red → the work is **removed** from the tree, and `gate_failed` lands in the ledger with
    the failing gate's output attached. Before the removal the attempt is saved (see
    [Saved attempts](#saved-attempts)), so a gate that failed for the environment's reason
    does not cost you the work.
+
+Every commit the engine makes (task, deferred, checkpoint, blocker record, and the merge of
+a task's worktree branch) is authored by the project's attribution identity and ends with
+its trailer, both read from `.dk/memory/attribution.md`. `swarm`'s merges and ticks do the
+same.
 
 That last step is the whole point. The command's own help is blunt about what it replaced:
 
@@ -84,6 +91,14 @@ commit. `reviewer_rejected` is a distinct ledger outcome, deliberately not `gate
 a lint failure and a human-style "this design is wrong" are different kinds of refusal.
 The family rule is set in `distributor.yaml`.
 
+A schema-valid verdict with `approved: false` is `reviewer_rejected`, with its blockers,
+even when the reviewer's result envelope contradicts it (`"ok": true` beside
+`"outcome": "gate_failed"`). The review run and the task's `result.reviewer.trace` carry an
+`envelope_diagnostic` naming the inconsistency. A rejection is the safe direction: nothing
+commits either way. Approvals stay strict: an approval in an inconsistent envelope is
+`reviewer_unavailable`, and a run that timed out, exited non-zero or wrote its result for a
+different command or run is never read as a verdict.
+
 ## The ledger's role
 
 Each task attempt writes a `kind: task` record with `parent_run_id`, the task id, files
@@ -91,11 +106,26 @@ touched, gate results, and outcome. `dkify implement status` reads those records
 what is pending and what the recent attempts did — so a task that failed three times
 *shows* the three attempts and their gate output, rather than a single red row.
 
-A task's state is its **latest** record. It has landed when that record is `done`,
-`deferred` or `blocked`; any other outcome, including `dependency_unmet` and one this
-version does not know, means pending. `implement status` and `implement run` compute this with the same function,
+A task's state is its **latest** record — a `task` record, or a swarm lane's `worker`
+record, whichever is newer. It has landed when that record is `done`, `deferred` or
+`blocked`; any other outcome, including `dependency_unmet` and one this version does not
+know, means pending. A lane's `done` lands only once its work reached the target (its
+commit is in HEAD's history, or, with nothing to commit, its row is ticked); until then it
+reads `awaiting_merge`: not landed, not run again, and `implement run --task` refuses it.
+The check is exact and costs at most one git call for all such lanes together (a ticked
+row costs none); a git failure is reported, never read as "not merged".
+
+Rows held back behind a `⏸`/`⛔` row, by `[needs:]` or by phase order, are listed as
+waiting too (`T003 needs T001 (held ⏸ deferred, earlier phase)`) by `status`, `next`,
+`run` and the conductor's `result.waiting`. `implement status` and `implement run` compute this with the same function,
 so what `status` calls pending is what `run` will dispatch. `status` also lists the
-deferred and blocked tasks a plain run skips.
+deferred and blocked tasks a plain run skips, and the tasks waiting on them. One function,
+`task_view`, decides what is runnable for `status`, `next`, `run`, the conductor, the MCP
+`tasks` tool (`pending_only`) and the wave planner behind `swarm` and dkd's walk, so none of
+them can disagree: a deferred task is never re-run by a swarm, and a task whose declared
+dependency is deferred or blocked is not counted as runnable. `next` also respects the
+current `/dk-stage` range strictly: when nothing in it is runnable it says so rather than
+opening a later stage's task.
 
 ## Failure modes
 
@@ -108,12 +138,26 @@ deferred and blocked tasks a plain run skips.
 - **`conflict`** — a task whose work collided with something already committed
   (relevant when tasks are dispatched with parallel intent outside `swarm`).
 
-## `--keep-going` and declared dependencies
+## Declared dependencies, `--task` and `--keep-going`
 
-Without `--keep-going` the run stops at the first task that does not land. With it, the
-run moves on, but it never launches a task on top of a dependency that is missing. Each
-task's worktree is cut from the current `HEAD`, so a dependency that did not land is not in
-it, and the agent would work against a guess.
+A run never launches a task on top of a dependency that is missing. Each task's worktree is
+cut from the current `HEAD`, so a dependency that did not land is not in it, and the agent
+would work against a guess. A task whose dependency is deferred or blocked is not
+attempted, gets no ledger record and is not a failure: the run prints one line for it,
+`waiting: T002 needs T001 (deferred)`, runs everything else that is runnable and exits 0
+when nothing else failed. The batch record and the conductor's record list the waiting
+tasks under `result.waiting`. A dependency that fails in the same batch still leaves its
+dependents a `dependency_unmet` record (below). Without `--keep-going` the run stops at the
+first task that runs and does not land.
+
+Naming a task does not change that. `dkify implement run --task T002`, when T002 `[needs:]`
+T001 and T001 has not landed, refuses before anything is dispatched. It names the
+dependency and why, `T002 needs T001 (deferred)`, and prints what to run: the dependency
+first (with `--rerun` when it is deferred or blocked), or both together, `--task T001
+--task T002`, which runs T001 first and T002 only once T001 lands. `dkd run T002` refuses
+the same way. The refusal also names the way out when the dependency's work already
+exists: `dkify implement recover <run_id> --adopt-commit <task>` adopts it and records the
+task as landed (a `done` record and a tick), or tick its row by hand.
 
 Before launching a task, the run follows its `[needs:]` markers transitively, reading them
 the way `dkify graph why` does. Phase order is not followed. A dependency has landed when it
@@ -143,7 +187,13 @@ nothing was run and nothing was retained.
   possibly with a **code half already written**. The engine preserves that half: a real
   diff (anything outside `.dk/` pipeline state) is committed with a `(deferred)` subject
   and the run id, the row is **not** ticked, and the agent's blockers are appended to
-  `memory/blockers.md` (idempotently, by `B\d+` id). No diff → no commit.
+  `memory/blockers.md` (idempotently, by id). Ids are task-scoped, `T004-B002`: an
+  agent's own `B002` is prefixed with its task and an id-less note gets the task's next
+  number, so parallel lanes never share an id and a `merge=union` of blockers.md keeps
+  every lane's line. A blocker exists only where a line defines it (`- T004-B001 …` or
+  `## B001 …`); a note that refers to one ("still blocked by B001") is written once with
+  the id it resolves to (`T004-B001` inside T004) and never makes another task's new
+  `B001` look like a repeat. No diff → no commit.
 
   Deferring was the agent's decision, so a plain `implement run` skips the task from then
   on. Naming it with `--task` alone is refused, with a message that names the flag to use.
@@ -159,6 +209,14 @@ nothing was run and nothing was retained.
   files touched, or a declared output path missing. Rejected **before** any tick or
   commit; the ledger records it, and nothing is left to undo. Documentation-only rows
   carry the `[docs]` marker in `tasks.md` to be allowed this.
+
+  One exception: a row another task already built. When the agent changes nothing and
+  its result payload carries `already_satisfied` (a string, a list of evidence lines, or
+  an object such as `{"by": "T013", "evidence": ["pytest -k json: 3 passed"]}`), the
+  attempt is judged like `[intent:verify]`: the gates run, and the reviewer gets the claim
+  and its evidence and approves (the row lands, with only its tick) or rejects it. With no
+  reviewer configured nobody can judge the claim, so it is rejected with a message saying
+  so. An empty `done` without that evidence is rejected as before.
 - **`interrupted`** — the batch was stopped between tasks (Ctrl-C). The parent record is
   finalized `interrupted`, and re-running the **same command** resumes: tasks whose latest
   ledger record is `done`, `deferred` or `blocked` are skipped, tick or no tick.
@@ -189,7 +247,10 @@ nothing is saved either, the work stays in the tree, and the record says `ROLLBA
 REFUSED`.
 
 `dkify implement recover <run_id>` lists the task with its saved commit, and
-`--adopt-commit <task>` cherry-picks it onto the current branch once the gate is fixed.
+`--adopt-commit <task>` cherry-picks it onto the current branch once the gate is fixed, and
+records the task as landed: a `done` ledger record naming the adopted commit, and its row
+ticked. A cherry-pick that fails is aborted, never left in progress. Work that already
+landed (a merged swarm lane) is not listed, and adopting it is refused.
 `--discard <task>` deletes the ref. After a discard, `recover` no longer lists the task
 and `--adopt-commit` refuses it, even while git still holds the commit.
 

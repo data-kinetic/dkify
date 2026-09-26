@@ -69,8 +69,13 @@ Two rules, both structural:
   not resolved by the model; `git status` in the worktree tells you what is left.
 - **`gate_failed`** — a worker produced work that failed its gates. The work is not merged,
   and the ledger records the failure with the gate results attached. The attempt is saved
-  to a ref before the rollback; `dkify implement recover <worker run id>` can adopt it (see
+  to a ref before the rollback; `dkify implement recover` can adopt it (see
   [Saved attempts](implement.md#saved-attempts)).
+
+Below the summary table, the swarm's own run id and each lane's run id are printed on lines
+of their own (`swarm run: <id>`, `T002 run: <id>`). `dkify implement recover <swarm run id>` lists every lane's retained work (its
+worktree, branch or saved attempt) and takes `--adopt-commit`, `--adopt-file` and
+`--discard` by task id; `recover <lane run id>` does the same for one lane.
 - **Escalation** — with `execution.escalate: on`, a task that failed for a model reason
   is retried inside its own lane's worktree — on the row's `[fallback:]` lane, else one
   rung up its kind's chain — before the lane reports. Lanes escalate independently. A

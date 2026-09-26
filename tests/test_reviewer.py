@@ -303,7 +303,7 @@ def test_real_negative_envelope_rolls_back_task_and_preserves_unrelated_work(rea
     assert 'EXTERNAL-REVIEW-APPROVED' in (ready/'.dk/specs/001-x/memory/blockers.md').read_text()
 
 
-@pytest.mark.parametrize('case',['timeout','error','raw-blocked','false-ok','approval','contradictory-approval','malformed','wrong-command','forged-marker'])
+@pytest.mark.parametrize('case',['timeout','error','approval','contradictory-approval','malformed','wrong-command'])
 def test_negative_verdict_cannot_hide_operational_or_envelope_failures(ready,case):
     import copy
     enable(ready)
@@ -341,7 +341,7 @@ def test_operational_review_ledger_survives_absent_verdict(ready,operational_out
     assert not (ready/'src/a.txt').exists()
 
 
-@pytest.mark.parametrize('case', ['valid', 'nonzero', 'timeout', 'approval', 'malformed', 'wrong-command', 'ok-true', 'wrong-run', 'untrusted-channel', 'failed-gate', 'missing-tool-gate'])
+@pytest.mark.parametrize('case', ['valid', 'nonzero', 'timeout', 'approval', 'malformed', 'wrong-command', 'wrong-run', 'untrusted-channel', 'failed-gate', 'missing-tool-gate'])
 def test_retained_arc_explicit_negative_review(ready, case):
     """Actual rc6 ARC verdict: a clean negative review is not unavailable. [NOLOG]"""
     from pathlib import Path
@@ -380,6 +380,54 @@ def test_retained_arc_explicit_negative_review(ready, case):
         assert 'EXTERNAL-REVIEW-APPROVED' in (ready / '.dk/specs/001-x/memory/blockers.md').read_text()
 
 
+@pytest.mark.parametrize('case', ['ok-true-gate-failed', 'raw-blocked', 'false-ok', 'forged-marker'])
+def test_a_negative_verdict_in_a_contradictory_envelope_is_a_rejection(ready, case):
+    """#253 (accepted proposal). A schema-valid `approved: false` verdict is recorded as
+    `reviewer_rejected` with its blockers whatever the envelope's `ok`/`outcome` say, with
+    a diagnostic naming the inconsistency. T008's goose review wrote `ok: true` beside
+    `outcome: gate_failed` and was filed as `reviewer_unavailable`."""
+    import copy
+    import json
+    enable(ready)
+    if case == 'ok-true-gate-failed':
+        raw = json.loads((Path(__file__).parent / 'fixtures/reviewer-explicit-gate-failed.json').read_text())
+        raw['ok'] = True
+        agent = NormalizedNegativeReviewer(envelope=raw)
+    else:
+        agent = NormalizedNegativeReviewer()
+        raw = copy.deepcopy(agent.envelope)
+        if case == 'raw-blocked': raw['outcome'] = 'blocked'
+        elif case == 'false-ok': raw['ok'] = False
+        elif case == 'forged-marker': raw.update(outcome='blocked', _blocked_from_done=True)
+        agent.envelope = raw
+    _, outcomes = implement_feature(ready, agent='claude', feature='001-x', only=['T001'], invoke=agent)
+    assert outcomes[0].status == 'reviewer_rejected'
+    assert outcomes[0].commit_sha is None
+    assert not (ready / 'src/a.txt').exists()
+    rec = Ledger(ready).load(outcomes[0].run_id)
+    assert (Path(rec['worktree']) / 'src/a.txt').exists()
+    assert rec['result']['reviewer']['outcome'] == 'reviewer_rejected'
+    assert 'inconsistent' in rec['result']['reviewer']['trace']['envelope_diagnostic']
+    assert 'EXTERNAL-REVIEW-APPROVED' in (ready / '.dk/specs/001-x/memory/blockers.md').read_text()
+    review = Ledger(ready).load(rec['result']['reviewer']['run_id'])
+    assert review['outcome'] == 'reviewer_rejected'
+    assert 'inconsistent' in review['result']['envelope_diagnostic']
+
+
+def test_an_approval_in_a_contradictory_envelope_is_still_refused(ready):
+    """#253: only the negative side is relaxed. `approved: true` with `ok: true` beside
+    `outcome: gate_failed` stays `reviewer_unavailable` and nothing commits."""
+    import json
+    enable(ready)
+    raw = json.loads((Path(__file__).parent / 'fixtures/reviewer-explicit-gate-failed.json').read_text())
+    raw['ok'] = True
+    raw['payload'] = {'score': 5, 'approved': True, 'blockers': [], 'nits': []}
+    _, outcomes = implement_feature(ready, agent='claude', feature='001-x', only=['T001'],
+                                    invoke=NormalizedNegativeReviewer(envelope=raw))
+    assert outcomes[0].status == 'reviewer_unavailable'
+    assert outcomes[0].commit_sha is None
+
+
 def test_interactive_verify_sends_the_review_to_a_real_reviewer(ready, monkeypatch):
     """Interactive `verify` handed the reviewer its own `_already_done` invoker. That
     invoker runs nothing and returns the TASK's run, so the "review" was the implement
@@ -406,3 +454,125 @@ def test_interactive_verify_sends_the_review_to_a_real_reviewer(ready, monkeypat
     review = record["result"]["reviewer"]
     assert review["run_id"] != opened.run_id, "the review is its own run, not the task's"
     assert review["verdict"]["approved"] is True
+
+
+# ---------- #310: an evidenced empty done is judged, not hard-rejected ----------
+
+CLAIM = {"by": "T013", "evidence": ["uv run pytest tests/test_stats.py -k json: 3 passed"]}
+
+
+class AlreadySatisfiedAgent(ReviewingAgent):
+    """T016's agent: the row was already built by a sibling, so it changes nothing and says
+    why, with evidence, in `payload.already_satisfied`."""
+
+    def __init__(self, claim=CLAIM, **kwargs):
+        super().__init__(**kwargs)
+        self.writes = {}
+        self.claim = claim
+
+    def __call__(self, agent, command, *, project_root, **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root, **kwargs)
+        if command != "dk.review":
+            completed.run.result = {**(completed.run.result or {}),
+                                    "payload": {"already_satisfied": self.claim}}
+            Ledger(project_root).save(completed.run)
+        return completed
+
+
+def test_an_already_satisfied_row_goes_to_review_and_lands_on_approval(ready):
+    """#310. An empty `done` with evidence that the row already exists was hard-rejected
+    ("no changes outside pipeline files") and halted the walk. It now runs the gates and
+    goes to the reviewer with the evidence; an approval lands the row."""
+    enable(ready)
+    agent = AlreadySatisfiedAgent()
+    _, outcomes = implement_feature(ready, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=agent)
+    assert outcomes[0].status == "done", outcomes[0].detail
+    assert len(agent.reviews) == 1
+    body = agent.reviews[0][1]["body"]
+    assert "ALREADY satisfied" in body and "3 passed" in body and "T013" in body
+    record = Ledger(ready).load(outcomes[0].run_id)
+    assert record["result"]["already_satisfied"]
+    assert "- [x] T001" in (ready / ".dk/specs/001-x/tasks.md").read_text()
+
+
+def test_an_already_satisfied_claim_the_reviewer_rejects_does_not_land(ready):
+    enable(ready)
+    agent = AlreadySatisfiedAgent(verdict={"score": 1, "approved": False,
+                                           "blockers": ["--json is not implemented"],
+                                           "nits": []})
+    _, outcomes = implement_feature(ready, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=agent)
+    assert outcomes[0].status == "reviewer_rejected"
+    assert "- [ ] T001" in (ready / ".dk/specs/001-x/tasks.md").read_text()
+
+
+@pytest.mark.parametrize("claim", [None, "", [], {}, True])
+def test_an_empty_done_without_evidence_is_still_rejected(ready, claim):
+    """#55 defect 2 stands: no evidence (or an empty one) is the false done, and it never
+    reaches the reviewer."""
+    enable(ready)
+    agent = AlreadySatisfiedAgent(claim=claim)
+    _, outcomes = implement_feature(ready, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=agent)
+    assert outcomes[0].status == "rejected"
+    assert "no changes outside pipeline files" in outcomes[0].detail
+    assert agent.reviews == []
+
+
+def test_an_already_satisfied_claim_without_a_reviewer_is_rejected_and_says_why(ready):
+    agent = AlreadySatisfiedAgent()
+    _, outcomes = implement_feature(ready, agent="claude", feature="001-x", only=["T001"],
+                                    invoke=agent)
+    assert outcomes[0].status == "rejected"
+    assert "already satisfied" in outcomes[0].detail
+    assert "no reviewer" in outcomes[0].detail
+
+
+def test_three_approving_already_satisfied_lanes_land_in_swarm(ready):
+    """#310 in swarm lanes (#427 review). Lanes run with tick=False, so an approved
+    already-satisfied `done` had no commit; swarm reported it failed and never ticked it.
+    An approved no-commit `done` is a landing: every lane is ticked on the target."""
+    from dkify.pipeline.implement import task_view
+    from dkify.pipeline.swarm import run_swarm
+    from tests.test_implement_engine import LANE_FILES, TASKS_MD, _pipeline_wave
+
+    _pipeline_wave(ready)
+    enable(ready)
+    agent = AlreadySatisfiedAgent()
+    parent, waves = run_swarm(ready, agent="claude", feature="001-x", max_workers=4,
+                              invoke=agent)
+    assert [w.status for w in waves[0].workers] == ["merged"] * 3, waves[0].workers
+    assert len(agent.reviews) == 3
+    assert Ledger(ready).load(parent)["outcome"] == "done"
+    tasks = (ready / TASKS_MD).read_text()
+    for tid in LANE_FILES:
+        assert f"- [x] {tid}" in tasks
+    assert task_view(ready, "001-x").runnable == []
+
+
+def test_recover_does_not_list_or_discard_a_no_commit_landed_lane(ready):
+    """Bugbot Medium on 491217b. Swarm's no-commit landing (an approved already-satisfied
+    lane) sets no commit sha, so `recover <swarm-id>` still listed the landed lane and
+    `--discard` would have deleted its branch. A `done` lane whose row is ticked on the
+    target is landed: not listed, and `--discard` skips it."""
+    from typer.testing import CliRunner
+    from dkify.cli import app
+    from dkify.pipeline import gitops
+    from dkify.pipeline.swarm import run_swarm
+    from tests.test_implement_engine import _pipeline_wave
+
+    _pipeline_wave(ready)
+    enable(ready)
+    parent, waves = run_swarm(ready, agent="claude", feature="001-x", max_workers=4,
+                              invoke=AlreadySatisfiedAgent())
+    assert [w.status for w in waves[0].workers] == ["merged"] * 3
+    branches = [w.branch for w in waves[0].workers]
+    runner = CliRunner()
+    listed = runner.invoke(app, ["implement", "recover", parent], env={"COLUMNS": "300"})
+    assert listed.exit_code == 0, listed.output
+    assert not [line for line in listed.output.splitlines() if " T00" in line], listed.output
+    gone = runner.invoke(app, ["implement", "recover", parent, "--discard", "T001"])
+    assert gone.exit_code == 0, gone.output
+    assert "already landed" in gone.output
+    assert gitops.branch_exists(ready, branches[0])

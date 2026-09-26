@@ -763,12 +763,15 @@ def test_blockers_survive_a_scoped_rollback(project):
     assert blockers_path.exists()
     assert "B001" in blockers_path.read_text()
 
-    # T002 then fails its gates and rolls back — the blocker file must survive
+    # T002 then fails its gates and rolls back — the blocker file must survive. T002 needs
+    # T001, and a deferred dependency has not landed (#335), so T001 lands first here.
+    _task_record(project_dir, "T001", "done")
     _gates(project_dir, "false")
-    implement_feature(
+    _rid, outcomes = implement_feature(
         project_dir, agent="claude", feature="001-x", only=["T002"],
         invoke=FakeAgent(writes={"src/b.txt": "broken\n"}),
     )
+    assert outcomes[0].status == "gate_failed", outcomes[0].detail
     assert blockers_path.exists(), "blockers.md was destroyed by a later rollback"
     assert "B001" in blockers_path.read_text()
 
@@ -2781,7 +2784,8 @@ def test_agent_and_engine_blocker_appends_both_land(project):
     assert outcomes[0].status == "done", outcomes[0].detail
     text = path.read_text()
     assert "- B002–B007 verified" in text          # the agent's own edit survived
-    assert "B010 — upstream flake noted" in text   # the engine's record survived
+    # The engine's record survived, under a task-scoped id (#358).
+    assert "T001-B001 — upstream flake noted" in text
     assert "<<<<<<<" not in text
 
 
@@ -2989,6 +2993,7 @@ def test_naming_a_deferred_task_refuses_and_names_the_flag(project, monkeypatch,
 
 
 def test_rerun_passes_the_named_tasks_to_the_engine(project, monkeypatch):
+    _task_record(project, "T001", "done")  # T002 needs T001 (#335)
     _task_record(project, "T002", "deferred")
     received = _captured_run(monkeypatch)
     result = runner.invoke(app, ["implement", "run", "--agent", "claude",
@@ -3444,14 +3449,20 @@ def test_discarded_work_is_not_listed_or_adopted_and_a_retry_is_quiet(project):
     assert "retained work" not in text and "newer ledger record" not in text
 
 
-def test_a_swarm_worker_discard_says_workers_do_not_move_task_state(project):
+def test_a_swarm_worker_discard_moves_task_state(project):
+    """#427 round 6: a lane's `worker` record decides its task's state (latest wins), so
+    discarding the lane's retained work records the discard and the task is pending."""
+    from dkify.pipeline.implement import latest_task_outcomes
+
     outcomes = _swarm_run(project, "false", writes={"src/a.txt": "hello\n"})
     worker = outcomes[0].workers[0]
+    assert latest_task_outcomes(project, "001-x")["T001"] == "gate_failed"
     result = runner.invoke(app, ["implement", "recover", worker.run_id, "--discard", "T001"])
     assert result.exit_code == 0, result.output
     text = " ".join(result.output.split())
     assert "newer ledger record" not in text
-    assert "worker" in text and "task state" in text
+    assert "the ledger now reads it as pending" in text
+    assert latest_task_outcomes(project, "001-x")["T001"] == "discarded"
 
 
 def test_recover_finds_a_saved_attempt_a_vendored_dkd_dropped_from_the_record(project):
@@ -3641,10 +3652,14 @@ def test_a_deferred_dependency_is_not_landed_for_its_dependents(project):
     _dep_project(project)
     _task_record(project, "T001", "deferred")
     agent = _PerTaskAgent()
+    waiting: dict = {}
     _p, outcomes = implement_feature(project, agent="claude", feature="001-x",
-                                     only=["T001", "T002"], invoke=agent, stop_on_failure=False)
+                                     only=["T001", "T002"], invoke=agent, stop_on_failure=False,
+                                     waiting=waiting)
     assert agent.launched == []
-    assert [(o.task_id, o.detail) for o in outcomes] == [("T002", "waiting on T001 (deferred)")]
+    # Waiting, not attempted and not recorded (#427 re-review).
+    assert outcomes == []
+    assert waiting == {"T002": [("T001", "deferred")]}
 
     _p, outcomes = implement_feature(project, agent="claude", feature="001-x",
                                      only=["T001", "T002"], rerun=["T001"], invoke=agent,
@@ -3813,3 +3828,452 @@ def test_swarm_keeps_new_agents_refused_when_a_second_ctrl_c_aborts_the_lane_dra
         swarm_mod.run_swarm(project, agent="claude", feature="001-x", max_workers=4,
                             invoke=ConcurrencyProbe())
     assert released == []
+
+
+# ---------- #260: every engine commit carries the attribution author and trailer ----------
+
+def test_task_deferred_and_merge_commits_carry_the_attribution_trailer(project):
+    """#260. The task commit and the deferred commit had the Dkify author but no trailer,
+    and `dkify: merge …` was authored by the local git user with no trailer at all. Every
+    commit the engine makes now ends with `attribution.trailer()` and names
+    `attribution.identity()` as its author. Subjects are `<id>: <description>`, without the
+    repeated id or markers, cut at a word boundary."""
+    from dkify import attribution
+
+    _gates(project, "true")
+    tasks = project / ".dk/specs/001-x/tasks.md"
+    long_row = ("- [ ] T001 [US1] [US3] Implement `adopt_feature()` and its helpers so "
+                "that every adoptable directory is found — `src/a.txt`")
+    tasks.write_text(TASKS.replace("- [ ] T001 First thing — `src/a.txt`", long_row))
+    subprocess.run(["git", "commit", "-qam", "long row"], cwd=project, capture_output=True)
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "recertify"], cwd=project, capture_output=True)
+
+    implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                      invoke=FakeAgent(writes={"src/a.txt": "a\n"}))
+    implement_feature(project, agent="claude", feature="001-x", only=["T002"],
+                      invoke=FakeAgent(writes={"src/b.txt": "half\n"}, outcome="deferred"))
+
+    def log(fmt: str, *extra: str) -> list[str]:
+        # --all: a deferred commit stays on its retained task branch; only `done` merges.
+        out = subprocess.run(["git", "log", "--all", f"--format={fmt}%x00", *extra], cwd=project,
+                             capture_output=True, text=True, check=True).stdout
+        return [e.strip("\n") for e in out.split("\0") if e.strip()]
+
+    identity = attribution.identity(project)
+    trailer = attribution.trailer(project)
+    subjects = log("%s")
+    task_subject = next(s for s in subjects if s.startswith("T001:"))
+    deferred_subject = next(s for s in subjects if s.startswith("T002:"))
+    merge_subject = next(s for s in subjects if s.startswith("dkify: merge"))
+    assert task_subject.startswith("T001: Implement `adopt_feature()`")
+    assert "[US1]" not in task_subject and "T001: T001" not in task_subject
+    assert len(task_subject) <= 72 and not task_subject.endswith("adoptab")
+    assert deferred_subject.endswith("(deferred)") and len(deferred_subject) <= 72
+    for subject in (task_subject, deferred_subject, merge_subject):
+        body = next(b for b in log("%an <%ae>%n%B") if subject in b)
+        assert body.splitlines()[0] == identity, subject
+        assert body.rstrip().endswith(trailer), subject
+
+
+# ---------- #358: blocker ids are unique across a wave's lanes ----------
+
+class BlockerLane(PipelineLane):
+    """Each lane reports its OWN "B002", with a different meaning, and an id-less note —
+    what T003 and T004 did in DK-OS-v3 Stage 0."""
+
+    MEANING = {"T001": "candyman access (Resolved)",
+               "T002": "verbatim-vendored Python vs gates",
+               "T003": "fixture drift"}
+
+    def __call__(self, agent, command, *, project_root, arguments="", **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root,
+                                     arguments=arguments, **kwargs)
+        task_id = arguments.split()[1]
+        completed.run.blockers = [f"B002 {self.MEANING[task_id]}", f"{task_id} follow-up note"]
+        Ledger(Path(project_root)).save(completed.run)
+        return completed
+
+
+def test_parallel_lanes_never_share_a_blocker_id(project):
+    """#358. Three lanes in one wave each report `B002` with a different meaning, plus an
+    id-less note. Numbering per file kept the first lane's B002 and dropped the rest as
+    "already present"; the ids are now task-scoped (`T002-B002`), so every meaning lands
+    in blockers.md, each id-less note gets its own id, and nothing collides."""
+    from dkify.pipeline.swarm import run_swarm
+
+    _pipeline_wave(project)
+    parent, waves = run_swarm(project, agent="claude", feature="001-x", max_workers=4,
+                              invoke=BlockerLane())
+    assert [w.status for w in waves[0].workers] == ["merged"] * 3, waves[0].workers
+
+    text = (project / ".dk/specs/001-x/memory/blockers.md").read_text()
+    for tid, meaning in BlockerLane.MEANING.items():
+        assert f"- {tid}-B002 {meaning}" in text, text
+        assert f"- {tid}-B001 — {tid} follow-up note" in text, text
+    ids = [line.split()[1] for line in text.splitlines() if line.startswith("- T")]
+    assert len(ids) == len(set(ids)) == 6, text
+
+    # Idempotent per (task, id): recording the same notes again adds nothing.
+    from dkify.pipeline.implement import record_blockers
+    assert record_blockers(project, "001-x", ["B002 fixture drift"], "T003") == 0
+
+
+def test_task_scoped_blocker_lines_survive_a_union_merge(project):
+    """#358, the merge half. Two lanes writing blockers.md in their own worktrees, each
+    with its own B002: `merge=union` keeps both lines because the task prefix makes them
+    different lines — not one id with one meaning."""
+    from dkify.pipeline.implement import record_blockers
+
+    memory = project / ".dk/specs/001-x/memory/blockers.md"
+    memory.parent.mkdir(parents=True, exist_ok=True)
+    memory.write_text("# Blockers\n")
+    subprocess.run(["git", "add", "-A"], cwd=project, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "blockers"], cwd=project, capture_output=True)
+    for tid, note in (("T003", "B002 candyman access (Resolved)"),
+                      ("T004", "B002 verbatim-vendored Python vs gates")):
+        subprocess.run(["git", "branch", f"lane-{tid}"], cwd=project, check=True)
+        wt = project.parent / f"wt-{tid}"
+        subprocess.run(["git", "worktree", "add", "-q", str(wt), f"lane-{tid}"],
+                       cwd=project, check=True)
+        record_blockers(wt, "001-x", [note], tid)
+        subprocess.run(["git", "commit", "-qam", f"{tid} blocker"], cwd=wt, check=True)
+    for tid in ("T003", "T004"):
+        ok, conflicts = gitops.merge(project, f"lane-{tid}", f"merge {tid}")
+        assert ok, conflicts
+    text = memory.read_text()
+    assert "- T003-B002 candyman access (Resolved)" in text
+    assert "- T004-B002 verbatim-vendored Python vs gates" in text
+
+
+# ---------- #362: swarm prints the run ids recover needs, and recover takes a swarm id ----------
+
+class FailingLane(PipelineLane):
+    """T002's agent fails for a model reason; the other lanes land."""
+
+    def __call__(self, agent, command, *, project_root, arguments="", **kwargs):
+        completed = super().__call__(agent, command, project_root=project_root,
+                                     arguments=arguments, **kwargs)
+        if arguments.split()[1] == "T002":
+            completed.run.outcome = "model_error"
+            completed.run.error = "scripted failure"
+            Ledger(Path(project_root)).save(completed.run)
+        return completed
+
+
+def test_swarm_summary_names_the_run_ids_and_recover_accepts_the_swarm_id(project, monkeypatch):
+    """#362. `dkify implement recover <swarm-run-id>` said "No implement run", and the swarm
+    table never printed the lane's implement run id that recover did accept. The table now
+    prints each lane's run id and the swarm id, and recover resolves the swarm id to its
+    lanes: it lists the failed lane and can discard it."""
+    import functools
+    from dkify.pipeline import swarm as swarm_mod
+
+    _pipeline_wave(project)
+    monkeypatch.setattr("dkify.implement_cli.run_swarm",
+                        functools.partial(swarm_mod.run_swarm, invoke=FailingLane()))
+    result = runner.invoke(app, ["swarm", "run", "--agent", "claude", "--feature", "001-x"])
+    assert result.exit_code == 1, result.output
+
+    swarm = next(r for r in Ledger(project).index() if r.get("command") == "dk-swarm")
+    lanes = {r["task_id"]: r["run_id"] for r in Ledger(project).index()
+             if r.get("kind") == "worker"}
+    lines = [line.strip() for line in result.output.splitlines()]
+    # Whole ids on lines of their own, whatever the terminal width.
+    assert f"swarm run: {swarm['run_id']}" in lines, result.output
+    for tid, run_id in lanes.items():
+        assert f"{tid} run: {run_id}" in lines, result.output
+    assert f"Retained work: dkify implement recover {swarm['run_id']}" in lines
+    lane = {"run_id": lanes["T002"]}
+
+    listed = runner.invoke(app, ["implement", "recover", swarm["run_id"]],
+                           env={"COLUMNS": "400"})
+    assert listed.exit_code == 0, listed.output
+    assert "T002" in listed.output and "model_error" in listed.output
+
+    worktree = Path(Ledger(project).load(lane["run_id"])["worktree"])
+    assert worktree.exists()
+    gone = runner.invoke(app, ["implement", "recover", swarm["run_id"], "--discard", "T002"])
+    assert gone.exit_code == 0, gone.output
+    assert not worktree.exists()
+
+
+# ---------- #335: a named task whose dependency has not landed is not launched ----------
+
+@pytest.mark.parametrize("dep_state, remedy", [
+    (None, "dkify implement run --task T001"),
+    ("reviewer_rejected", "dkify implement run --task T001"),
+    ("deferred", "dkify implement run --task T001 --rerun"),
+])
+def test_naming_a_task_whose_dependency_has_not_landed_refuses(project, monkeypatch,
+                                                                dep_state, remedy):
+    """#335. `dkify implement run --task T002` launched T002 while T001, which it needs,
+    had not landed: the #252 guard ran only under --keep-going. It now refuses before any
+    dispatch, names the dependency and why, and prints what to run instead."""
+    if dep_state:
+        _task_record(project, "T001", dep_state)
+    received = _captured_run(monkeypatch)
+    result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--task", "T002"],
+                           env={"COLUMNS": "200"})
+    assert result.exit_code == 2, result.output
+    text = " ".join(result.output.split())
+    assert f"T002 needs T001 ({dep_state or 'not landed'})" in text, text
+    assert remedy in text
+    assert "--task T001 --task T002" in text
+    assert received == []
+
+
+def test_naming_a_task_with_its_dependency_or_after_it_landed_runs(project, monkeypatch):
+    """Naming the dependency in the same command is fine (the batch runs it first), and so
+    is a dependency whose latest record is `done` or whose row is ticked."""
+    received = _captured_run(monkeypatch)
+    both = runner.invoke(app, ["implement", "run", "--agent", "claude",
+                               "--task", "T001", "--task", "T002"])
+    assert both.exit_code == 0, both.output
+    _task_record(project, "T001", "done")
+    alone = runner.invoke(app, ["implement", "run", "--agent", "claude", "--task", "T002"])
+    assert alone.exit_code == 0, alone.output
+    assert [r["only"] for r in received] == [["T001", "T002"], ["T002"]]
+
+
+def test_the_engine_does_not_launch_a_named_task_on_an_unlanded_dependency(project):
+    """The engine enforces it too, without --keep-going, for any caller: T002 gets a
+    `dependency_unmet` record and its agent never runs."""
+    agent = FakeAgent(writes={"src/b.txt": "b\n"})
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x",
+                                       only=["T002"], invoke=agent)
+    assert agent.calls == []
+    assert [(o.task_id, o.status, o.detail) for o in outcomes] == [
+        ("T002", "dependency_unmet", "waiting on T001 (not landed)")]
+
+
+def test_a_plain_run_does_not_launch_a_task_behind_a_deferred_dependency(project):
+    """A plain resume skips the deferred T001 (G5) and used to launch T002 on top of the
+    missing work. T002 now waits: not launched, not recorded, reported."""
+    _task_record(project, "T001", "deferred")
+    agent = FakeAgent(writes={"src/b.txt": "b\n"})
+    waiting: dict = {}
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent,
+                                       waiting=waiting)
+    assert agent.calls == []
+    assert outcomes == [] and waiting == {"T002": [("T001", "deferred")]}
+
+
+# ---------- #267: a wrapped row's declared outputs are enforced ----------
+
+def test_a_wrapped_rows_declared_output_is_enforced(project):
+    """#267 (09-24). The engine passed the check a row's FIRST line only, so a row whose
+    declaration clause wrapped declared nothing and any diff satisfied it. A task that
+    wrote something else is now rejected for not touching what its row declares."""
+    tasks = project / ".dk/specs/001-x/tasks.md"
+    tasks.write_text(TASKS.replace(
+        "- [ ] T001 First thing — `src/a.txt`",
+        "- [ ] T001 First thing, described at enough length that the formatter wrapped\n"
+        "  the declaration clause onto the next line — `src/a.txt`"))
+    from dkify.pipeline.refinement import certify_refinement
+    certify_refinement(project, "001-x", adopted=True)
+    _gates_committed(project, "true")
+
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                       invoke=FakeAgent(writes={"src/elsewhere.txt": "x\n"}))
+    assert outcomes[0].status == "rejected", outcomes[0].detail
+    assert "declared output(s) not touched: src/a.txt" in outcomes[0].detail
+
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                       invoke=FakeAgent(writes={"src/a.txt": "a\n"}))
+    assert outcomes[0].status == "done", outcomes[0].detail
+
+
+# ---------- #427 review: recover lists only what is recoverable, and adoption lands ----------
+
+def test_recover_swarm_lists_only_unmerged_lanes_and_refuses_a_merged_one(project, monkeypatch):
+    """`recover <swarm-id>` listed merged lanes (dead worktree paths), and `--adopt-commit`
+    on a merged lane left the repository mid-cherry-pick."""
+    import functools
+    from dkify.pipeline import swarm as swarm_mod
+
+    _pipeline_wave(project)
+    monkeypatch.setattr("dkify.implement_cli.run_swarm",
+                        functools.partial(swarm_mod.run_swarm, invoke=FailingLane()))
+    runner.invoke(app, ["swarm", "run", "--agent", "claude", "--feature", "001-x"])
+    swarm = next(r for r in Ledger(project).index() if r.get("command") == "dk-swarm")
+
+    listed = runner.invoke(app, ["implement", "recover", swarm["run_id"]],
+                           env={"COLUMNS": "300"})
+    assert listed.exit_code == 0, listed.output
+    rows = [line for line in listed.output.splitlines() if " T00" in line]
+    assert [r.split()[1] for r in rows] == ["T002"], listed.output
+
+    adopt = runner.invoke(app, ["implement", "recover", swarm["run_id"], "--adopt-commit", "T001"])
+    assert adopt.exit_code == 1
+    assert "already landed" in adopt.output
+    assert not (project / ".git" / "CHERRY_PICK_HEAD").exists()
+
+
+def test_a_failed_cherry_pick_is_aborted(project):
+    sha = gitops.head_sha(project)
+    (project / "clash.txt").write_text("one\n")
+    gitops.commit(project, "one", author="T <t@e>")
+    theirs = gitops.head_sha(project)
+    subprocess.run(["git", "reset", "-q", "--hard", sha], cwd=project, check=True)
+    (project / "clash.txt").write_text("two\n")
+    gitops.commit(project, "two", author="T <t@e>")
+    with pytest.raises(gitops.GitError, match="aborted"):
+        gitops.cherry_pick(project, theirs)
+    assert not (project / ".git" / "CHERRY_PICK_HEAD").exists()
+    assert (project / "clash.txt").read_text() == "two\n"
+
+
+def test_adopting_a_dependency_records_it_as_landed(project):
+    """#335 escape: `recover --adopt-commit` wrote no ledger record or tick, so an adopted
+    T001 stayed "not landed" and `--task T002` was refused forever."""
+    from dkify.pipeline.implement import latest_task_outcomes
+
+    _gates(project, "false")
+    parent, outcomes = implement_feature(project, agent="claude", feature="001-x", only=["T001"],
+                                         invoke=FakeAgent(writes={"src/a.txt": "a\n"}))
+    assert outcomes[0].status == "gate_failed"
+    refused = runner.invoke(app, ["implement", "run", "--agent", "claude", "--task", "T002"],
+                            env={"COLUMNS": "300"})
+    assert refused.exit_code == 2 and "--adopt-commit" in refused.output
+
+    _gates(project, "true")
+    subprocess.run(["git", "commit", "-qam", "gates"], cwd=project, capture_output=True)
+    adopted = runner.invoke(app, ["implement", "recover", parent, "--adopt-commit", "T001"])
+    assert adopted.exit_code == 0, adopted.output
+    assert latest_task_outcomes(project, "001-x")["T001"] == "done"
+    assert "- [x] T001" in (project / ".dk/specs/001-x/tasks.md").read_text()
+    from dkify.pipeline.implement import named_task_unmet
+    assert named_task_unmet(project, "001-x", "T002") == []
+
+
+def test_blocker_references_and_lowercase_are_not_rewritten(project):
+    """#427 review. "still blocked by B001" became a new `T005-B001`, and "Python 3 b2"
+    became "T006-b2". Only a note's OWN leading id is scoped; a reference to a recorded
+    blocker is kept verbatim, once, with no new id."""
+    from dkify.pipeline.implement import record_blockers
+
+    path = project / ".dk/specs/001-x/memory/blockers.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n\n## B001 — legacy creds (2026-09-01)\n**Status**: Active\n")
+    assert record_blockers(project, "001-x", ["still blocked by B001 (legacy creds)"], "T005") == 1
+    assert record_blockers(project, "001-x", ["still blocked by B001 (legacy creds)"], "T005") == 0
+    assert record_blockers(project, "001-x", ["Python 3 b2 build fails"], "T006") == 1
+    # The same legacy blocker, repeated (same id, same text), is that blocker.
+    assert record_blockers(project, "001-x", ["B001 — legacy creds (2026-09-01)"], "T007") == 0
+    text = path.read_text()
+    assert "- still blocked by B001 (legacy creds)" in text
+    assert "T005-B001" not in text
+    assert "- T006-B001 — Python 3 b2 build fails" in text and "T006-b2" not in text
+
+
+def test_a_subject_keeps_markdown_link_text():
+    from dkify.pipeline.implement import commit_subject
+
+    subject = commit_subject("T001", "- [ ] T001 Wire [the webhook](http://x/y) and `arr[0]` — `src/a.py`")
+    assert subject == "T001: Wire the webhook and `arr[0]`"
+
+
+def test_a_bare_reference_resolves_to_the_tasks_scoped_blocker(project):
+    """#427 re-review. After `B001 creds` was stored as `T004-B001`, "still blocked by
+    B001" from T004 became a NEW blocker `T004-B002`. Inside T004's scope a bare `B001`
+    names `T004-B001` when that exists, so it is a reference: kept once, no new id."""
+    from dkify.pipeline.implement import record_blockers
+
+    path = project / ".dk/specs/001-x/memory/blockers.md"
+    ids: list[str] = []
+    assert record_blockers(project, "001-x", ["B001 creds missing"], "T004", ids) == 1
+    assert ids == ["T004-B001"]
+    ids = []
+    assert record_blockers(project, "001-x", ["still blocked by B001"], "T004", ids) == 1
+    assert ids == ["T004-B001"]
+    assert record_blockers(project, "001-x", ["still blocked by B001"], "T004") == 0
+    # The reference was written scoped, so the scoped spelling is the same line (round 3).
+    assert record_blockers(project, "001-x", ["still blocked by T004-B001"], "T004") == 0
+    text = path.read_text()
+    assert "T004-B002" not in text
+    assert text.count("- T004-B001 creds missing") == 1
+
+
+def test_the_deferred_record_names_only_ids_blockers_md_holds(project):
+    """Bugbot Low on 491217b. The deferred error prefixed every `B###` with the task id,
+    so a reference to a legacy `B001` was quoted as `T001-B001` — an id blockers.md never
+    held. The record quotes the ids `record_blockers` recorded or resolved."""
+    path = project / ".dk/specs/001-x/memory/blockers.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n\n## B001 — legacy creds\n")
+    _gates_committed(project, "true")
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent(outcome="deferred",
+                         blockers=["still blocked by B001", "B007 webhook switchover"]))
+    assert outcomes[0].status == "deferred"
+    text = path.read_text()
+    assert outcomes[0].detail.startswith("deferred — B001, T001-B007;")
+    for blocker_id in ("B001", "T001-B007"):
+        assert blocker_id in text
+    assert "T001-B001" not in text
+
+
+# ---------- #427 re-review round 3: a reference never costs a blocker ----------
+
+def _blockers(project):
+    return project / ".dk/specs/001-x/memory/blockers.md"
+
+
+def test_repeating_a_reference_resolves_to_the_scoped_id(project):
+    """Repro 1. "still blocked by B001" was written verbatim, its bare `B001` then counted
+    as a defined blocker, and repeating the reference resolved to `B001`, not T004-B001."""
+    from dkify.pipeline.implement import record_blockers
+
+    record_blockers(project, "001-x", ["B001 creds missing"], "T004")
+    for _ in range(2):
+        ids: list[str] = []
+        record_blockers(project, "001-x", ["still blocked by B001"], "T004", ids)
+        assert ids == ["T004-B001"]
+    text = _blockers(project).read_text()
+    assert text.count("- still blocked by T004-B001") == 1
+    assert "by B001" not in text
+
+
+def test_a_new_blocker_is_not_dropped_because_its_number_appears_elsewhere(project):
+    """Repro 2. After T004's reference line put a bare `B001` in the file, T005's own new
+    "B001 disk full on runner" was taken for an existing legacy blocker and dropped — the
+    agent's note is the only copy. It is recorded as T005-B001."""
+    from dkify.pipeline.implement import record_blockers
+
+    record_blockers(project, "001-x", ["B001 creds missing"], "T004")
+    record_blockers(project, "001-x", ["still blocked by B001"], "T004")
+    ids: list[str] = []
+    assert record_blockers(project, "001-x", ["B001 disk full on runner"], "T005", ids) == 1
+    assert ids == ["T005-B001"]
+    assert "- T005-B001 disk full on runner" in _blockers(project).read_text()
+
+
+def test_a_legacy_bare_definition_still_counts_as_existing(project):
+    from dkify.pipeline.implement import record_blockers
+
+    path = _blockers(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n\n- B001 — legacy creds\n")
+    ids: list[str] = []
+    assert record_blockers(project, "001-x", ["still blocked by B001"], "T004", ids) == 1
+    assert ids == ["B001"]
+    assert record_blockers(project, "001-x", ["B001 — legacy creds"], "T004") == 0
+    assert record_blockers(project, "001-x", ["B001 something else entirely"], "T006") == 1
+    text = path.read_text()
+    assert "- still blocked by B001" in text and "- T006-B001 something else entirely" in text
+
+
+def test_a_mention_in_prose_defines_no_blocker(project):
+    """A bare number in someone else's prose never makes another scope's blocker a repeat."""
+    from dkify.pipeline.implement import record_blockers
+
+    path = _blockers(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n\n- see B003 in the old tracker, not here\n")
+    ids: list[str] = []
+    assert record_blockers(project, "001-x", ["B003 flaky DNS"], "T008", ids) == 1
+    assert ids == ["T008-B003"]

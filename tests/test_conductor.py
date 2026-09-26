@@ -127,3 +127,71 @@ def test_the_cli_prints_a_fallback_reason_containing_markup_literally(tmp_path, 
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(app, ["conductor", "run", "--feature", "001-x", "--agent", "codex"])
     assert "graph says [bold]x[/bold] and [/red]" in result.output, result.output
+
+
+# ---------- #330: deferred tasks are not remaining work ----------
+
+def _deferred(root: Path, task_id: str) -> None:
+    from dkify.ledger import make_run_id
+    Ledger(root).save(Run(
+        make_run_id("dk-implement", "codex"), "dk-implement", kind="task", agent="codex",
+        feature="001-x", task_id=task_id, outcome="deferred",
+        started_at=utc_now(), ended_at=utc_now(),
+    ), export=False)
+
+
+def test_conductor_does_not_count_a_deferred_task_as_remaining(tmp_path, monkeypatch):
+    """#330. The conductor counted tasks.md checkboxes, and a deferred task stays `[ ]`, so
+    a queue whose only open row was deferred dispatched nothing and ended `stuck_loop`.
+    It reads the ledger now, like `implement run`/`status`: nothing is left to do."""
+    _feature(tmp_path, "- [ ] T001 deferred on hardware — `src/a.py`\n")
+    _deferred(tmp_path, "T001")
+    monkeypatch.setattr("dkify.pipeline.conductor.implement_feature",
+                        lambda *a, **k: pytest.fail("nothing runnable was dispatched"))
+    run_id, outcome = run_conductor(tmp_path, feature="001-x", agent="codex",
+                                    strategy="implement")
+    assert outcome == "done"
+    assert Ledger(tmp_path).load(run_id)["result"]["remaining"] == 0
+
+
+def test_conductor_finishes_when_only_deferred_work_is_left(tmp_path, monkeypatch):
+    """#330. T002 lands, T001 stays deferred: the run is done, not `blocked` on work a plain
+    run will never do."""
+    _feature(tmp_path, "- [ ] T001 deferred — `src/a.py`\n- [ ] T002 real — `src/b.py`\n")
+    _deferred(tmp_path, "T001")
+
+    def lands_t002(root, *, parent_run_id, **_kwargs):
+        text = (root / ".dk/specs/001-x/tasks.md").read_text()
+        (root / ".dk/specs/001-x/tasks.md").write_text(text.replace("- [ ] T002", "- [x] T002"))
+        return "child-1", [TaskOutcome("T002", None, "done")]
+
+    monkeypatch.setattr("dkify.pipeline.conductor.implement_feature", lands_t002)
+    run_id, outcome = run_conductor(tmp_path, feature="001-x", agent="codex",
+                                    strategy="implement")
+    record = Ledger(tmp_path).load(run_id)
+    assert outcome == "done", record
+    assert record["result"]["remaining_before"] == 1
+    assert record["result"]["remaining_after"] == 0
+
+
+def test_implement_next_skips_a_deferred_task(tmp_path):
+    """#330. `implement next` offered a deferred task — still `[ ]` in tasks.md — that `run`
+    refuses without `--rerun`. It offers the next runnable task instead."""
+    from dkify.pipeline.interactive import next_pending
+
+    _feature(tmp_path, "- [ ] T001 deferred — `src/a.py`\n- [ ] T002 real — `src/b.py`\n")
+    assert next_pending(tmp_path, "001-x", stage_scoped=False) == "T001"
+    _deferred(tmp_path, "T001")
+    assert next_pending(tmp_path, "001-x", stage_scoped=False) == "T002"
+    _deferred(tmp_path, "T002")
+    assert next_pending(tmp_path, "001-x", stage_scoped=False) is None
+
+
+def test_implement_next_does_not_offer_a_task_behind_a_deferred_dependency(tmp_path):
+    from dkify.pipeline.interactive import next_pending
+
+    _feature(tmp_path, "- [ ] T001 deferred — `src/a.py`\n"
+                       "- [ ] T002 [needs:T001] needs it — `src/b.py`\n"
+                       "- [ ] T003 independent — `src/c.py`\n")
+    _deferred(tmp_path, "T001")
+    assert next_pending(tmp_path, "001-x", stage_scoped=False) == "T003"

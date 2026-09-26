@@ -50,11 +50,13 @@ that broke the build was left in the tree with `[x]` beside it in `tasks.md`.
    `FEATURE_DIR/memory/blockers.md`:
 
    ```markdown
-   ## B00X — <title> (<date>)
+   ## <task id>-B00X — <title> (<date>)
    **Workaround**: <what you did, or none>
    **Status**: Active
    **Affects**: <task ids>
    ```
+
+   Prefix the id with your task (`T004-B002`): parallel tasks each write this file.
 
    A task that reports `blocked` with a reason is more useful than one that reports
    `done` with half the work missing.
@@ -86,7 +88,7 @@ When the stage's tasks are done, hand back:
 
 ```bash
 dkify implement run                      # every pending task in the current feature
-dkify implement run --task T012          # one
+dkify implement run --task T012          # one; refused while a task it [needs:] has not landed
 dkify implement run --keep-going         # do not stop at the first failure; a task whose
                                          # [needs:] did not land is not launched (dependency_unmet)
 dkify implement status                   # what is pending, and recent attempts
@@ -160,28 +162,8 @@ spec, in git, where it diffs and shows up in a PR — rather than only inside sq
 
 ## Choosing the executor — ask, do not guess
 
-```bash
-dkify implement advise            # per wave: swarm | implement | interactive, with the reason
-dkify implement advise --unattended   # no session to occupy
-```
-
-Deterministic rules, each stating its reason, calibrated from THIS project's observed task
-durations rather than a constant. Nothing in it calls a model. The rules:
-
-| wave shape | executor | why |
-|---|---|---|
-| one task | `implement` | a worktree, a branch and a merge commit to run one task is overhead with no parallelism to recover it |
-| wide, serial cost < parallel cost, a session is present | `interactive` | the caller already holds the context a cold worker would re-read |
-| wide, otherwise | `swarm` | the graph proved the tasks independent; use it |
-
-**A wave never contains a file conflict.** `Graph.waves()` splits on exactly that, so any wave
-the planner emits is safe to run in parallel. Conflicts are why a wave is *narrow* — the
-colliding task was pushed to a later wave — which shows up as width, not as a separate case.
-
-**The estimate is a median, not a promise.** It says which side of the crossover a wave sits
-on, and says whether its numbers were measured or assumed. If a recommendation surprises you,
-read the `because` column before overriding it — and override it freely; this is advice, and
-an oracle that cannot be argued with is one people route around.
+`dkify implement advise` names `swarm`, `implement` or `interactive` per wave, with the
+reason. The rules: `.dk/commands/reference/dk-implement/choosing-the-executor.md`.
 
 ## Rules
 
@@ -203,6 +185,9 @@ an oracle that cannot be argued with is one people route around.
   only to `tasks.md`/`memory/` is rejected by the engine before anything is recorded.
   Documentation-only rows carry `[kind:docs]` (or the older `[docs]`) in `tasks.md`; if yours does not,
   touch the file the task names.
+- **Already built by another task?** Change nothing; report `done` with
+  `"already_satisfied": {"by": "<task>", "evidence": ["<command>: <result>"]}` in your
+  payload. The reviewer judges it; without evidence an empty `done` is rejected.
 - **Interrupted batches resume.** If the run is stopped between tasks, re-running the
   same command skips tasks whose latest ledger record is `done`, `deferred` or `blocked`,
   tick or no tick. A deferred task comes back only when the operator runs

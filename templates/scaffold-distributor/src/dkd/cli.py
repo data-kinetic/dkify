@@ -485,15 +485,36 @@ def cmd_run(
         console.print(f"[red]error:[/red] task {task_id!r} not found in {tasks_path}.")
         raise typer.Exit(2)
     task = matches[0]
-    from dkd.tasks import held_refusal
-    refusal = held_refusal(task)
+    from dkd.tasks import refusal as held_refusal_for
+    refusal = held_refusal_for(tasks, task_id)
     if refusal:
-        # `/dk-stage` parked it on purpose; an explicit id is not a reason to overrule that.
+        # `/dk-stage` parked it on purpose — the row itself, or a row it waits on through
+        # `[needs:]` or phase order; an explicit id is not a reason to overrule that.
         console.print(f"[red]error:[/red] {_escape_markup(refusal)}")
         raise typer.Exit(2)
     if not dry_run and (task_id in _reconcile_landed(repo_root, resolved_feature) or task.done):
         console.print(f"  [green]✓[/green] {task.task_id} already landed; nothing to do.")
         return
+    own = _latest_task_outcomes(repo_root, resolved_feature,
+                                ticked={t.task_id for t in tasks if t.done}).get(task_id)
+    if own == "awaiting_merge":
+        # Bugbot (#427 round 7): a fresh attempt from HEAD would collide with the lane's
+        # finished work, which is waiting to merge. Refused, as `implement run --task` is.
+        console.print(f"[red]error:[/red] {task_id} is done in a swarm lane that has not "
+                      "merged; re-running it would redo that work. Merge the lane, or adopt "
+                      f"or discard it: dkify implement recover <swarm run> --adopt-commit "
+                      f"{task_id}", soft_wrap=True)
+        raise typer.Exit(2)
+    unmet = _unmet_dependencies(repo_root, resolved_feature, task_id, tasks)
+    if unmet:
+        # #335: `dkd run T002` used to launch T002 while T001, which it needs, had not
+        # landed, so the agent worked on a HEAD without the code it depends on. Same
+        # check, same words as `dkify implement run --task`.
+        first, *rest = unmet
+        console.print(f"[red]error:[/red] {_escape_markup(first)}")
+        for line in rest:
+            console.print(f"  {line}", soft_wrap=True, markup=False, highlight=False)
+        raise typer.Exit(2)
 
     impl = resolve_for_project(task, config, repo_root)
     reviewer_decision = resolve_reviewer(
@@ -565,6 +586,140 @@ def _tasks_md_dirty(repo_root: Path, feature: str) -> bool:
 
     rel = f".dk/specs/{feature}/tasks.md"
     return bool(_git(["git", "status", "--porcelain", "--", rel], cwd=repo_root).stdout.strip())
+
+
+def _latest_task_outcomes(repo_root: Path, feature: str, ticked: set[str] | None = None,
+                          ) -> dict[str, str]:
+    """Each task's latest ledger outcome, latest record wins — `task` and swarm `worker`
+    records alike (dkify #427 round 6). dkify's own reading when it is importable;
+    otherwise, stdlib only, the ledger's JSON-lines index (`.dk/runs/index.jsonl`), so a
+    vendored dkd with no dkify installed reads the same state. A worker `done` whose work
+    has not reached HEAD (its commit is not an ancestor, or, with no commit, its row is not
+    ticked) reads `awaiting_merge`, as dkify's does."""
+    if not (Path(repo_root) / ".dk").is_dir():
+        return {}  # no project store: read nothing, and never create one (a dry run)
+    try:
+        from dkify.pipeline.implement import latest_task_outcomes
+        return latest_task_outcomes(repo_root, feature)
+    except ImportError:
+        pass
+    except Exception:  # noqa: BLE001 — a store dkify cannot read: fall back to the archive
+        pass
+    import json
+
+    runs = Path(repo_root) / ".dk" / "runs"
+    index = runs / "index.jsonl"
+    rows: list[dict] = []
+    try:
+        lines = index.read_text(encoding="utf-8").splitlines() if index.is_file() else []
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    latest: dict[str, dict] = {}
+    for row in rows:
+        if row.get("kind") in ("task", "worker") and row.get("feature") == feature \
+                and row.get("task_id"):
+            latest[str(row["task_id"])] = row
+    out: dict[str, str] = {}
+    candidates: dict[str, tuple[str | None, str | None]] = {}
+    for tid, row in latest.items():
+        outcome = str(row.get("outcome") or "no_result")
+        out[tid] = outcome
+        if row.get("kind") != "worker" or outcome != "done" or tid in (ticked or set()):
+            continue  # a ticked row is landed: no git call (dkify #427 round 7)
+        try:
+            record = json.loads((runs / str(row.get("run_id")) / "run.json")
+                                .read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            record = {}
+        candidates[tid] = (record.get("commit_sha"),
+                           (record.get("result") or {}).get("base_sha"))
+    merged = _merged_commits(repo_root, {sha: base for sha, base in candidates.values()
+                                         if sha})
+    for tid, (sha, _base) in candidates.items():
+        if not (sha and sha in merged):
+            out[tid] = "awaiting_merge"
+    return out
+
+
+def _merged_commits(repo_root: Path, candidates: dict[str, str | None]) -> set[str]:
+    """Mirrors `dkify.pipeline.implement.merged_commits`, stdlib only: which candidate
+    lane commits (sha → the lane's base sha, or None) are in HEAD's history — exact, in a
+    bounded number of git calls: one `merge-base --is-ancestor` each for up to 4; else
+    `git merge-base --octopus <bases…>` and ONE `git rev-list HEAD --not <that common
+    ancestor>` when every base is known, or ONE plain `git rev-list HEAD`. No date filter. If the batched rev-list fails, per-row `merge-base`;
+    a git failure there raises, never reads as "not merged"."""
+    import subprocess
+
+    from dkd.envscrub import project_env
+
+    def exact(sha: str) -> bool:
+        proc = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+                              cwd=repo_root, capture_output=True, text=True,
+                              env=project_env())
+        if proc.returncode in (0, 1):
+            return proc.returncode == 0
+        raise RuntimeError(f"cannot tell whether swarm lane commit {sha[:12]} is merged: "
+                           f"git merge-base --is-ancestor exited {proc.returncode}: "
+                           f"{(proc.stderr or proc.stdout).strip()}")
+
+    shas = [sha for sha in candidates if sha]
+    if not shas:
+        return set()
+    if len(shas) > 4:
+        bases = sorted({candidates[sha] for sha in shas if candidates[sha]})
+        args = ["git", "rev-list", "HEAD"]
+        if bases and all(candidates[sha] for sha in shas):
+            # Only the common ancestor of ALL bases: a later wave's base contains the
+            # earlier waves' lanes (dkify #427 round 9).
+            common = subprocess.run(["git", "merge-base", "--octopus", *bases],
+                                    cwd=repo_root, capture_output=True, text=True,
+                                    env=project_env())
+            floor = common.stdout.strip() if common.returncode == 0 else ""
+            if floor:
+                args += ["--not", floor]
+        proc = subprocess.run(args, cwd=repo_root, capture_output=True, text=True,
+                              env=project_env())
+        if proc.returncode == 0:
+            history = set(proc.stdout.split())
+            return {sha for sha in shas if sha in history}
+    return {sha for sha in shas if exact(sha)}
+
+
+def _unmet_dependencies(repo_root: Path, feature: str, task_id: str, tasks) -> list[str]:
+    """The refusal lines for a single-task run whose declared `[needs:]` dependencies have
+    not landed (dkify #335), or []. Standalone: dkd's own parse of the rows and the
+    ledger's recorded outcomes — no dkify import — with dkify's reading: a ticked row or a
+    latest record of `done` has landed; a deferred or blocked one has not."""
+    from dkd.tasks import unmet_dependencies
+
+    by_id = {t.task_id: t for t in tasks}
+    if not (task_id in by_id and by_id[task_id].needs):
+        return []
+    latest = _latest_task_outcomes(repo_root, feature,
+                                   ticked={t.task_id for t in tasks if t.done})
+    landed = {tid for tid, outcome in latest.items() if outcome == "done"}
+    unmet = unmet_dependencies(tasks, task_id, landed=landed, latest=latest)
+    if not unmet:
+        return []
+    deps = ", ".join(f"{dep} ({why})" for dep, why in unmet)
+    lines = [f"{task_id} needs {deps}, which has not landed; its worktree would be cut "
+             "from a HEAD without that work."]
+    for dep, why in unmet:
+        if why == "awaiting_merge":
+            # Running it is the refused command: its lane finished and waits to merge.
+            lines.append(f"Merge {dep}'s swarm lane, or adopt it: dkify implement recover "
+                         f"<swarm run> --adopt-commit {dep}")
+            continue
+        lines.append(f"Land it first: dkify implement run --task {dep} --rerun"
+                     if why in ("deferred", "blocked") else f"Land it first: dkd run {dep}")
+    lines.append("If its work is already on this branch: `dkify implement recover <run> "
+                 "--adopt-commit <task>` records it, or tick its row in tasks.md.")
+    return lines
 
 
 def _reconcile_landed(repo_root: Path, feature: str) -> list[str]:
@@ -1029,6 +1184,20 @@ def _run_wave_parallel(
                             impl_decision=res.impl_decision,
                             reviewer_decision=res.reviewer_decision,
                         )
+            elif (res.outcome == "done" and not res.commit_sha and not no_commit
+                  and config.policy.auto_commit):
+                # An approved `done` the engine had nothing to commit for: a row already
+                # satisfied (dkify #310) or an `[intent:verify]` row. Lanes never tick, so
+                # there is nothing to merge back; the verdict is the landing. Tick it with
+                # the wave's merged rows and drop the empty worktree.
+                with _MERGE_LOCK:
+                    if cancel.is_set():
+                        _abandon(wt, res.run_id)
+                        return res
+                    from dkd.agent.executor import clear_retained
+                    remove_worktree(repo_root, wt, force=True)
+                    clear_retained(repo_root, res.run_id)
+                    merged.append(task.task_id)
             else:
                 # Preserve deferred, failed and uncommitted work for recovery.
                 _preserve(wt, res.run_id)

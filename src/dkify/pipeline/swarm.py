@@ -96,6 +96,15 @@ def plan_waves(
 
     waves = graph.waves(feature=feature, max_size=max_workers)
     plan = [[t.split("/")[-1] for t in wave] for wave in waves]
+    if feature:
+        # The graph knows tasks.md, not the ledger: a deferred or blocked task is still
+        # `[ ]` there, so a swarm or dkd walk re-ran it (#427 review). Plan only what
+        # `implement.task_view` calls runnable — the reading every other view shares.
+        from dkify.pipeline.implement import task_view
+
+        runnable = set(task_view(project_root, feature).runnable_ids)
+        plan = [[t for t in wave if t in runnable] for wave in plan]
+        plan = [wave for wave in plan if wave]
 
     if stage_scoped and feature:
         from dkify.pipeline.stage import read_stage_status
@@ -129,7 +138,7 @@ def _tick_merged(root: Path, feature: str, task_id: str) -> None:
         return
     gitops.commit(
         root,
-        f"{task_id}: tick merged\n",
+        f"{task_id}: tick merged\n\n{attribution.trailer(root)}\n",
         author=attribution.identity(root),
         paths=[str(path)],
     )
@@ -338,11 +347,29 @@ def run_swarm(
                     # Preserve the worker's full envelope and outcome in the parent store.
                     record["kind"] = "worker"
                     record["worktree"] = str(wt_path)
+                    # Where `dkify implement recover` finds the lane's retained work (#362),
+                    # merged over any attempt the engine saved before a rollback (#259).
+                    record["result"] = record.get("result") or {}
+                    record["result"]["recovery"] = {
+                        **(record["result"].get("recovery") or {}),
+                        "branch": branch, "worktree": str(wt_path),
+                    }
                     upsert_payload(root, record, source="swarm-worker")
                     for child in Ledger(wt_path).children(result.run_id):
                         child_record = Ledger(wt_path).load(child["run_id"])
                         if child_record is not None:
                             upsert_payload(root, child_record, source="swarm-reviewer")
+                if result.status == "done" and result.commit_sha is None:
+                    # An approved `done` with nothing to commit — a row already satisfied
+                    # (#310) or an `[intent:verify]` row. The lane ran with tick=False, so
+                    # there is no lane commit to merge; the engine's verdict is the landing.
+                    # Tick it on the target like a merged lane, and drop the empty worktree.
+                    _tick_merged(root, feature, task_id)
+                    gitops.worktree_remove(root, wt_path, force=True)
+                    outcome.workers.append(WorkerOutcome(
+                        task_id, result.run_id, "merged", branch,
+                        "landed with no changes to merge"))
+                    continue
                 if result.status != "done" or result.commit_sha is None:
                     status = result.status if result.status in (
                         "deferred", "gate_unavailable", "reviewer_unavailable", "reviewer_rejected"
@@ -357,8 +384,11 @@ def run_swarm(
                 # conflicts with the next lane's. The lane's copy is left out of the merge
                 # and swarm ticks the row itself below, in a tasks.md-only commit.
                 ok, conflicted = gitops.merge(
-                    root, branch, f"Swarm: merge {task_id} (wave {index})",
+                    root, branch,
+                    f"Swarm: merge {task_id} (wave {index})\n\nRun-Id: {parent_id}\n\n"
+                    + attribution.trailer(root),
                     keep_ours=(f".dk/specs/{feature}/tasks.md",),
+                    identity=attribution.name_email(root),
                 )
                 if ok:
                     _tick_merged(root, feature, task_id)

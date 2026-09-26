@@ -315,28 +315,26 @@ def open_runs(project_root: Path, feature: str | None = None) -> list[dict]:
 
 
 def next_pending(project_root: Path, feature: str, *, stage_scoped: bool = True) -> str | None:
-    """The task id `begin` should open next: first pending row, in the current stage.
+    """The task id `begin` should open next: the first runnable row, in the current stage.
 
     Stage order, not graph order. The graph answers "what MAY run now"; the stage plan answers
     "what are we shipping in this PR", and executing outside the current stage silently widens
-    a PR that was sized deliberately.
+    a PR that was sized deliberately. So the stage is STRICT: when no current-stage row is
+    runnable the answer is None, never a row from a later stage (#427 review).
+
+    Runnable is `implement.task_view`, the reading `run`, `status` and the conductor share
+    (#330): deferred, blocked and held rows, and rows waiting on them, are never offered.
+    Interactive runs one task at a time, so a row whose dependency is still pending (not yet
+    landed) is not offered ahead of it either (#335).
     """
-    from dkify.pipeline.implement import pending_tasks
+    from dkify.pipeline.implement import named_task_unmet, task_view
 
     root = Path(project_root)
-    pending = [t for t, _ in pending_tasks(root, feature)]
-    if not pending:
-        return None
-    if stage_scoped:
-        from dkify.pipeline.stage import read_stage_status
-
-        status = read_stage_status(root / ".dk" / "specs" / feature)
-        if status.exists:
-            in_stage = set(status.tasks_for(status.current_stage))
-            scoped = [t for t in pending if t in in_stage] if in_stage else []
-            if scoped:
-                return scoped[0]
-    return pending[0]
+    view = task_view(root, feature, stage_scoped=stage_scoped)
+    for task_id, _ in view.runnable:
+        if not named_task_unmet(root, feature, task_id):
+            return task_id
+    return None
 
 
 def abandon_task(project_root: Path, run_id: str, *, reason: str | None = None) -> dict:

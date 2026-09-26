@@ -15,6 +15,7 @@ from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
 from dkify.pipeline.gates import timed_out as gates_timed_out
 from dkify.pipeline.implement import (
+    AWAITING_MERGE,
     has_task_list,
     DEPENDENCY_UNMET,
     HELD_OUTCOMES,
@@ -22,7 +23,7 @@ from dkify.pipeline.implement import (
     implement_feature,
     latest_task_outcomes,
     pending_tasks,
-    runnable_tasks,
+    task_view,
 )
 from dkify.pipeline.swarm import DEFAULT_MAX_WORKERS, plan_waves, run_swarm
 from dkify.model_flags import (
@@ -178,6 +179,13 @@ def _check_named_tasks(root: Path, feature: str, task_ids: list[str] | None,
     if not task_ids:
         return
     latest = latest_task_outcomes(root, feature)
+    unmerged = [t for t in task_ids if latest.get(t) == AWAITING_MERGE]
+    if unmerged:
+        for tid in unmerged:
+            console.print(f"[red]error:[/red] {tid} is done in a swarm lane that has not "
+                          "merged; re-running it would redo that work. Merge it, or adopt or "
+                          "discard it with `dkify implement recover <swarm run>`.")
+        raise typer.Exit(2)
     held = [(t, latest[t]) for t in task_ids if latest.get(t) in HELD_OUTCOMES]
     if held and not rerun:
         for tid, outcome in held:
@@ -192,6 +200,61 @@ def _check_named_tasks(root: Path, feature: str, task_ids: list[str] | None,
             console.print(
                 f"[yellow]warning:[/yellow] {tid} already landed (ledger: {outcome}); "
                 f"skipping it. Re-running landed work is not supported.")
+
+
+def _refuse_unmet_dependencies(root: Path, feature: str, task_ids: list[str] | None,
+                               rerun: bool) -> None:
+    """#335: `--task T` whose declared `[needs:]` dependency has not landed refuses before
+    anything is dispatched, names the dependency and why, and prints what to run instead.
+
+    It used to launch T unchecked (the #252 guard ran only under --keep-going), so the
+    agent worked on a HEAD without the code it depends on. A dependency named in the same
+    command counts: the batch runs it first, and the engine re-checks as it goes. A
+    deferred or blocked dependency has not landed, whatever `--rerun` does for itself.
+    """
+    if not task_ids:
+        return
+    from dkify.pipeline.implement import dependency_remedy, named_task_unmet
+    latest = latest_task_outcomes(root, feature)
+    named = set(task_ids)
+    # A named dependency the batch will skip (landed-held without --rerun) cannot satisfy
+    # anything; `_check_named_tasks` has already refused that case.
+    satisfied = {t for t in named if not (latest.get(t) in HELD_OUTCOMES and not rerun)}
+    refused = False
+    for tid in task_ids:
+        if latest.get(tid) in LANDED_OUTCOMES and not (rerun and latest.get(tid) in HELD_OUTCOMES):
+            continue  # skipped anyway, with its own warning
+        unmet = named_task_unmet(root, feature, tid, satisfied=satisfied - {tid})
+        if not unmet:
+            continue
+        refused = True
+        first, *rest = dependency_remedy(tid, unmet)
+        console.print(f"[red]error:[/red] {escape(first)}")
+        for line in rest:
+            console.print(f"  {line}", soft_wrap=True, markup=False, highlight=False)
+    if refused:
+        raise typer.Exit(2)
+
+
+def _print_not_runnable(view) -> None:
+    """The open rows a plain run will not dispatch, and why: the agent's deferrals and
+    blocks (with the `--rerun` hint) and the rows waiting on them."""
+    held = {tid: o for tid, o in view.landed.items() if o in HELD_OUTCOMES}
+    if held:
+        console.print("  Skipped by a plain run (the agent's call, per the ledger): "
+                      + ", ".join(f"{tid} {outcome}" for tid, outcome in held.items()))
+        console.print("  Re-attempt one: [bold]dkify implement run --task <id> --rerun[/bold]")
+    awaiting = [tid for tid, o in view.landed.items() if o == AWAITING_MERGE]
+    if awaiting:
+        console.print("  Done in a swarm lane, not merged yet (not re-run): "
+                      + ", ".join(awaiting)
+                      + " — merge it, or `dkify implement recover <swarm run>`")
+    if view.waiting:
+        console.print("  Waiting on work that has not landed: " + "; ".join(
+            f"{tid} needs " + ", ".join(f"{d} ({why})" for d, why in deps)
+            for tid, deps in view.waiting.items()))
+    if held or view.waiting or awaiting:
+        console.print()
 
 
 def _print_dependency_skips(outcomes, *, flags: list[str]) -> None:
@@ -269,6 +332,7 @@ def cmd_implement(
     flags = _model_flags(force_model, model, escalate_to, no_escalate)
     _refuse_held_tasks(root, name, task)
     _check_named_tasks(root, name, task, rerun)
+    _refuse_unmet_dependencies(root, name, task, rerun)
 
     # `run` is the HEADLESS transport: it spawns the configured agent CLI per task. In a
     # project set to interactive that is almost never what was wanted — measured on a real
@@ -296,6 +360,7 @@ def cmd_implement(
         return
 
     skipped: list[str] = []
+    waiting: dict[str, list[tuple[str, str]]] = {}
     try:
         from dkify.runtime.local_context import read_context
         selected_agent = agent
@@ -309,7 +374,7 @@ def cmd_implement(
             budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
             on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}")
             if s in ("start", DEPENDENCY_UNMET) else None,
-            skipped=skipped,
+            skipped=skipped, waiting=waiting,
             **({"rerun": list(task)} if rerun else {}),
         )
     except KeyboardInterrupt:
@@ -328,6 +393,11 @@ def cmd_implement(
         console.print(f"\n[red]{exc}[/red]")
         raise typer.Exit(1)
 
+    # Not attempted, not recorded, not a failure (#427 review): each waits on a dependency
+    # a plain run will not land. One line each, so the reason is never silent.
+    for tid, deps in waiting.items():
+        console.print(f"  waiting: {tid} needs "
+                      + ", ".join(f"{d} ({why})" for d, why in deps), markup=False)
     if skipped:
         latest = latest_task_outcomes(root, name)
         console.print(f"  {len(skipped)} task(s) skipped, per the ledger: "
@@ -384,14 +454,11 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
         console.print("  There is no task list for this feature — which is not the same "
                       "as an empty one.\n")
         return
-    pending, landed = runnable_tasks(root, name, pending_tasks(root, name))
-    console.print(f"\n  [bold]{name}[/bold] — {len(pending)} pending task(s)\n")
-    held = {tid: outcome for tid, outcome in landed.items() if outcome in HELD_OUTCOMES}
-    done = [tid for tid in landed if tid not in held]
-    if held:
-        console.print("  Skipped by a plain run (the agent's call, per the ledger): "
-                      + ", ".join(f"{tid} {outcome}" for tid, outcome in held.items()))
-        console.print("  Re-attempt one: [bold]dkify implement run --task <id> --rerun[/bold]\n")
+    view = task_view(root, name)
+    console.print(f"\n  [bold]{name}[/bold] — {len(view.runnable)} pending task(s)\n")
+    _print_not_runnable(view)
+    done = [tid for tid, outcome in view.landed.items()
+            if outcome not in HELD_OUTCOMES and outcome != AWAITING_MERGE]
     if done:
         console.print(f"  Landed per the ledger, not yet ticked: {', '.join(done)}\n")
 
@@ -468,6 +535,40 @@ def _remove_retained(root: Path, task_id: str, worktree: Path | None, branch: st
     return removed, already
 
 
+def _record_adoption(root: Path, record: dict, parent: dict, commit: str, run_id: str) -> None:
+    """An adopted commit LANDS the task (#427 review): append a `done` record naming the
+    adopted commit, and tick its row, so the ledger's latest record — what `status`,
+    dependency checks and resume read — agrees with the branch. Without it an adopted
+    dependency stayed "not landed" and everything that `[needs:]` it stayed refused."""
+    from dkify import attribution
+    from dkify.ledger import Run, make_run_id, utc_now
+    from dkify.pipeline.implement import mark_done, operator
+
+    feature = record.get("feature") or parent.get("feature")
+    task_id = str(record["task_id"])
+    if not feature:
+        return
+    now = utc_now()
+    landed = gitops.head_sha(root)
+    Ledger(root).save(Run(
+        run_id=make_run_id("dk-implement"), command="dk-implement", kind="task",
+        parent_run_id=run_id, feature=feature, task_id=task_id, started_at=now,
+        ended_at=now, outcome="done", commit_sha=landed,
+        result={"adopted": {"actor": operator(), "at": now.isoformat(), "commit": commit,
+                            "from_run": record.get("run_id"),
+                            "previous_outcome": record.get("outcome")}},
+    ), export=False)
+    tasks_md = f".dk/specs/{feature}/tasks.md"
+    if mark_done(root, feature, task_id, source="manual", actor=operator()):
+        try:
+            gitops.commit(root, f"{task_id}: tick adopted\n\n{attribution.trailer(root)}\n",
+                          author=attribution.identity(root), paths=[tasks_md])
+        except gitops.GitError as exc:
+            console.print(f"  [yellow]ticked {task_id} but could not commit tasks.md:[/yellow] "
+                          f"{escape(str(exc))}")
+    console.print(f"  {task_id} recorded as landed (done, {landed[:8] if landed else '?'})")
+
+
 def _saved_attempt(root: Path, record: dict | None) -> dict:
     """A record's `result.recovery`: where its work was retained, and the attempt the
     engine saved before a rollback (#259). Empty when there is none.
@@ -486,11 +587,36 @@ def _saved_attempt(root: Path, record: dict | None) -> dict:
     return recovery
 
 
+def _already_merged(root: Path, record: dict) -> bool:
+    """A lane or task that already LANDED; its branch may still exist, but there is
+    nothing left to recover (#427 review). `done` with a commit in HEAD's history, or —
+    swarm's no-commit landing (#310: an approved done with nothing to commit) — `done`
+    with no commit whose row is ticked on the target or whose latest task record is done.
+    """
+    if record.get("outcome") != "done":
+        return False
+    sha = record.get("commit_sha")
+    if sha:
+        return gitops.is_ancestor(root, sha)
+    feature, task_id = record.get("feature"), record.get("task_id")
+    if not (feature and task_id):
+        return False
+    from dkify.graph.fingerprint import parse_rows
+    tasks_md = root / ".dk" / "specs" / str(feature) / "tasks.md"
+    try:
+        ticked = any(r.task_id == task_id and r.done for r in parse_rows(tasks_md.read_text()))
+    except OSError:
+        ticked = False
+    return ticked or latest_task_outcomes(root, str(feature)).get(str(task_id)) == "done"
+
+
 def _still_retained(root: Path, record: dict, recovery: dict) -> bool:
     """True while the record's work still exists: its worktree, its retained branch, or its
     saved-attempt ref. Discarded work is neither listed nor adopted, even while git still
     has its commit — a discard removes all three. A worktree can go on its own (`git
     worktree remove`, a cleared `.dk/runs/`) while the branch holding the commit stays."""
+    if _already_merged(root, record):
+        return False
     worktree = record.get("worktree")
     if worktree and Path(worktree).exists():
         return True
@@ -501,7 +627,7 @@ def _still_retained(root: Path, record: dict, recovery: dict) -> bool:
 
 @implement_app.command("recover")
 def cmd_implement_recover(
-    run_id: str = typer.Argument(..., help="Parent implement run."),
+    run_id: str = typer.Argument(..., help="An implement or swarm run, or one task's run."),
     adopt_commit: list[str] = typer.Option(
         None, "--adopt-commit", help="Task id from the table (its commit), or a commit sha."),
     adopt_file: list[str] = typer.Option(None, "--adopt-file", help="TASK_ID:path"),
@@ -517,8 +643,12 @@ def cmd_implement_recover(
     root = _root()
     ledger = Ledger(root)
     parent = ledger.load(run_id)
-    if parent is None or parent.get("command") not in ("dk-implement", "dk.implement"):
-        console.print(f"[red]No implement run {run_id}.[/red]")
+    # #362: a swarm run is accepted too. Its lanes are `worker` records whose parent is the
+    # swarm run, each naming its retained worktree, branch and saved attempt, so the
+    # swarm id resolves to them exactly as an implement batch id resolves to its tasks.
+    if parent is None or parent.get("command") not in (
+            "dk-implement", "dk.implement", "dk-swarm", "dk.swarm"):
+        console.print(f"[red]No implement or swarm run {run_id}.[/red]")
         raise typer.Exit(1)
     records = [ledger.load(row["run_id"]) or row for row in ledger.children(run_id)]
     if parent.get("kind") in ("task", "worker"):
@@ -539,6 +669,11 @@ def cmd_implement_recover(
         # The table lists task ids, so a user passes one: resolve it to that task's
         # commit. Anything else must name a real commit — never a raw git traceback.
         record = by_task.get(value)
+        if record and _already_merged(root, record):
+            console.print(f"[red]{value} from this run already landed "
+                          f"({str(record.get('commit_sha'))[:8]} is in HEAD); there is nothing "
+                          "to adopt.[/red]")
+            raise typer.Exit(1)
         if record and not _still_retained(root, record, _saved_attempt(root, record)):
             why = ("was discarded" if value in discarded
                    else "was never launched (a declared dependency had not landed)"
@@ -562,12 +697,14 @@ def cmd_implement_recover(
         try:
             gitops.cherry_pick(root, commit)
         except gitops.GitError as exc:
-            console.print(f"[red]Could not adopt {value} ({commit[:8]}): {exc}[/red]\n"
-                          "  Resolve and `git cherry-pick --continue`, or "
-                          "`git cherry-pick --abort`.")
+            console.print(f"[red]Could not adopt {value} ({commit[:8]}):[/red] {escape(str(exc))}\n"
+                          "  The cherry-pick was aborted; the branch is as it was. Adopt the "
+                          "files you need with --adopt-file instead.")
             raise typer.Exit(1)
         label = f"{value} ({commit[:8]})" if record else commit
         console.print(f"[green]adopted commit[/green] {label}")
+        if record and record.get("task_id"):
+            _record_adoption(root, record, parent, commit, run_id)
         mutated = True
     for selection in adopt_file or []:
         task_id, sep, rel = selection.partition(":")
@@ -587,6 +724,11 @@ def cmd_implement_recover(
         mutated = True
     for task_id in discard or []:
         record = by_task.get(task_id)
+        if record and _already_merged(root, record):
+            # Landed work is not "retained": discarding it would delete the branch of a
+            # lane that is already on the target (Bugbot, #427).
+            console.print(f"{task_id} from this run already landed; nothing to discard")
+            continue
         recovery = _saved_attempt(root, record)
         retained = bool(record and record.get("worktree") and recovery.get("branch"))
         if not record or not (retained or recovery.get("ref")):
@@ -600,7 +742,9 @@ def cmd_implement_recover(
         what = recovery.get("branch") if retained else recovery.get("ref")
         mutated = True
         feature = record.get("feature") or parent.get("feature")
-        moves_ledger = (record.get("kind") != "worker" and bool(feature)
+        # Worker (swarm lane) records decide task state too (#427 round 6), so a discard
+        # of a lane's latest record moves the ledger exactly as a task record's does.
+        moves_ledger = (bool(feature)
                         and latest_task_run_id(root, feature, task_id) == record.get("run_id"))
         if not removed and (task_id in discarded or not moves_ledger):
             # A retry after a completed discard: nothing was left to remove, and either the
@@ -609,13 +753,6 @@ def cmd_implement_recover(
             continue
         if already:
             console.print(f"  [dim]{task_id}: already removed: {escape(', '.join(already))}[/dim]")
-        if record.get("kind") == "worker":
-            # A swarm worker's record is not a `task` record, so it never decides the
-            # task's state; there is nothing in the ledger to move.
-            console.print(f"[yellow]discarded[/yellow] {task_id}'s retained work from this "
-                          f"swarm worker ({what}); worker records do not move task state, so "
-                          "the ledger is unchanged")
-            continue
         if feature and latest_task_run_id(root, feature, task_id) != record.get("run_id"):
             # Latest-wins makes a discard the task's state. This run's record is no longer
             # the latest (the task was re-run since), so its leftovers are cleaned up but
@@ -704,7 +841,7 @@ def cmd_swarm(
     _warn_if_ungated(root)
 
     try:
-        _rid, waves = run_swarm(
+        swarm_id, waves = run_swarm(
             root, agent=agent, feature=name, max_workers=max_workers,
             model=flags.force_model, escalate_to=flags.escalate_to,
             no_escalate=flags.no_escalate, budget_usd=budget, stage_scoped=stage,
@@ -725,6 +862,18 @@ def cmd_swarm(
         for w in wave.workers:
             table.add_row(str(wave.index), w.task_id, _MARK.get(w.status, "?"), w.detail)
     console.print(table)
+    # #362: `recover` needs a run id, and the summary never printed one. Printed outside
+    # the table, one per line, so no terminal width can wrap an id mid-copy. The swarm id
+    # resolves to every lane; a lane's own run id to that lane.
+    console.print(f"  swarm run: {swarm_id}", soft_wrap=True, markup=False, highlight=False)
+    for wave in waves:
+        for w in wave.workers:
+            if w.run_id:
+                console.print(f"  {w.task_id} run: {w.run_id}",
+                              soft_wrap=True, markup=False, highlight=False)
+    if any(w.status not in ("done", "merged") for wave in waves for w in wave.workers):
+        console.print(f"  Retained work: dkify implement recover {swarm_id}",
+                      soft_wrap=True, markup=False, highlight=False)
 
     conflicts = [p for w in waves for p in w.conflicts]
     if conflicts:
@@ -910,8 +1059,15 @@ def cmd_next(
         raise typer.Exit(1)
 
     task = next_pending(root, name, stage_scoped=stage)
+    # #330: deferred, blocked and waiting tasks are shown as such, never offered as next work.
+    view = task_view(root, name, stage_scoped=stage)
+    _print_not_runnable(view)
     if task is None:
-        if has_task_list(root, name):
+        if has_task_list(root, name) and stage and view.out_of_stage:
+            console.print(f"[dim]No runnable task in the current stage of {name}; "
+                          f"{', '.join(view.out_of_stage)} are in later stages. Close the "
+                          "stage with [bold]/dk-stage[/bold], or pass --all.[/dim]")
+        elif has_task_list(root, name):
             console.print(f"[dim]No pending tasks in {name}"
                           f"{' for the current stage' if stage else ''}.[/dim]")
         else:

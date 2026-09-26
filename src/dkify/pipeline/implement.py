@@ -171,15 +171,19 @@ def pending_tasks(project_root: Path, feature: str) -> list[tuple[str, str]]:
     """`(task_id, description)` for every dispatchable unchecked row, in file order.
 
     Held rows (⏸/⛔) are excluded, and so is every unticked row whose `[needs:]` reaches
-    one, transitively: a held row never runs, so what needs it waits with it.
+    one, transitively: a held row never runs, so what needs it waits with it. Every row in
+    a LATER phase than a held or waiting row waits too (#304), as the graph's phase-order
+    edges make it wait in `graph waves`, swarm and dkd's walk.
     """
     path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
     if not path.exists():
         return []
-    from dkify.graph.fingerprint import parse_rows, waiting_on_held
+    from dkify.graph.fingerprint import held_back, parse_rows
     rows = parse_rows(path.read_text())
-    waiting = waiting_on_held(rows)
-    return [(r.task_id, r.line) for r in rows
+    waiting = held_back(rows)
+    # The WHOLE row (#267): a declaration clause wrapped onto a continuation line is part
+    # of what the task declares.
+    return [(r.task_id, r.text) for r in rows
             if not r.done and not r.held and r.task_id not in waiting]
 
 
@@ -252,7 +256,65 @@ def mark_pending(
 _DOCS_RE = re.compile(r"\[(?:kind:)?docs\]")
 
 #: A blocker identifier, from an agent's note ("blocked by B001") or a line's own heading.
-_BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")
+#: Optionally task-scoped, `T004-B002` (#358): the task prefix is part of the identity.
+_BLOCKER_ID_RE = re.compile(r"\b(?:(?P<task>T\d+)-)?B(?P<num>\d+)\b")
+#: A note's OWN id: the id it starts with. Anywhere else an id is a reference
+#: ("still blocked by B001") and is never rewritten (#427 review). Uppercase only, so
+#: "Python 3 b2" is prose.
+_OWN_BLOCKER_ID_RE = re.compile(r"^[-#*\s]*(?:(?P<task>T\d+)-)?B(?P<num>\d+)\b")
+#: A line of blockers.md that DEFINES a blocker: a list item or heading that starts with
+#: its id (`- T004-B001 — …`, `## B001 — …`). An id merely mentioned in prose ("- still
+#: blocked by B001") defines nothing (#427 re-review round 3).
+_DEFINED_BLOCKER_RE = re.compile(
+    r"^\s*(?:[-*+]|#+)\s+(?:(?P<task>T\d+)-)?B(?P<num>\d+)\b(?P<rest>.*)$", re.MULTILINE)
+
+
+def _blocker_body(text: str) -> str:
+    """A blocker's text after its id, for telling a repeat from a new blocker."""
+    return " ".join(text.strip(" —–-:").split()).lower()
+
+
+#: A row's leading checkbox and optional `/dk-stage` glyph.
+_ROW_PREFIX_RE = re.compile(r"^-\s+\[[ xX]\]\s+(?:[⏸⛔⏳✅]\ufe0f?\s*)?")
+_CODE_SPAN_SPLIT_RE = re.compile(r"(`[^`\n]*`)")
+_BRACKET_MARKER_RE = re.compile(r"\s*\[[^\]\n`]*\]")
+SUBJECT_MAX = 72
+
+
+def commit_subject(task_id: str, description: str, *, suffix: str = "") -> str:
+    """`<task id>: <description>` for a task's commit, at most `SUBJECT_MAX` characters (#260).
+
+    The row is not the description: its checkbox, glyph, repeated id and markers (`[US1]`,
+    `[needs:…]`, `[model:…]`, …) are structure, and its declaration clause is a path list
+    the diff already shows. Markers are stripped only outside backtick spans, so quoted
+    code keeps its brackets. Cut at a word boundary, never mid-word.
+    """
+    text = _ROW_PREFIX_RE.sub("", (description or "").strip())
+    text = re.sub(rf"^{re.escape(task_id)}\b", "", text)
+    # A markdown link keeps its text; only the target goes (#427 review: "and(http://x)").
+    text = re.sub(r"\[([^\]\n]+)\]\([^)\s]*\)", r"\1", text)
+    parts = _CODE_SPAN_SPLIT_RE.split(text)
+    text = "".join(p if i % 2 else _BRACKET_MARKER_RE.sub("", p) for i, p in enumerate(parts))
+    text = re.split(r"\s+(?:—|–|--)\s+`", text)[0]
+    text = " ".join(text.split()).strip(" —–-") or f"complete {task_id}"
+    head = f"{task_id}: "
+    room = SUBJECT_MAX - len(head) - len(suffix)
+    if len(text) > room:
+        cut = text[: room + 1].rsplit(" ", 1)[0].rstrip(" ,;:—–-")
+        text = cut if cut and len(cut) <= room else text[:room]
+    return head + text + suffix
+
+
+def task_commit_message(root: Path, task_id: str, description: str, run_id: str,
+                        *, suffix: str = "") -> str:
+    """A task commit's message: subject, run id, and the project's attribution trailer.
+
+    #260: the task and deferred commits carried the author but no trailer, while the
+    checkpoint and record commits had both. Every commit the engine makes ends with
+    `attribution.trailer()`.
+    """
+    return (f"{commit_subject(task_id, description, suffix=suffix)}\n\n"
+            f"Run-Id: {run_id}\n\n{attribution.trailer(root)}\n")
 
 
 #: Serialises every write to pipeline bookkeeping in one process. Parallel dkd tasks all
@@ -262,46 +324,117 @@ _BLOCKER_ID_RE = re.compile(r"\b[Bb](\d+)\b")
 BOOKKEEPING_LOCK = threading.RLock()
 
 
-def record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
+def record_blockers(project_root: Path, feature: str, blockers: list[str],
+                    task_id: str | None = None, ids: list[str] | None = None) -> int:
     """See `_record_blockers`; serialised under `BOOKKEEPING_LOCK`."""
     with BOOKKEEPING_LOCK:
-        return _record_blockers(project_root, feature, blockers)
+        return _record_blockers(project_root, feature, blockers, task_id, ids)
 
 
-def _record_blockers(project_root: Path, feature: str, blockers: list[str]) -> int:
+def _blocker_key(match: re.Match) -> tuple[str | None, int]:
+    return match.group("task"), int(match.group("num"))
+
+
+def _blocker_id(key: tuple[str | None, int]) -> str:
+    return f"{key[0]}-B{key[1]:03d}" if key[0] else f"B{key[1]:03d}"
+
+
+def _record_blockers(project_root: Path, feature: str, blockers: list[str],
+                     task_id: str | None = None, ids: list[str] | None = None) -> int:
     """Persist blockers to `memory/blockers.md`, idempotent by identifier. Returns added.
 
     G2. The agent's notes are the only copy of a blocker (T006 wrote "recorded as B001"
     and the rollback deleted the file), so the harness writes them: an idempotent append
-    keyed on `B\\d+` — an id already present is skipped, an id-less note gets the next
-    number. The file lives under `.dk/specs/<feature>/memory/`, a `PIPELINE_PATHS` prefix,
-    so a later red task's scoped rollback never touches it.
+    keyed on the blocker's id — an id already present is skipped, an id-less note gets the
+    next number. The file lives under `.dk/specs/<feature>/memory/`, a `PIPELINE_PATHS`
+    prefix, so a later red task's scoped rollback never touches it.
+
+    #358: with `task_id`, ids are TASK-SCOPED — `T004-B002`. Numbering per file collided
+    across a wave: T003 and T004 each meant a different "B002", the second was skipped as
+    "already present" (or, written in parallel worktrees, `merge=union` kept one line and
+    dropped the other's meaning). A note's own `B002` becomes `T004-B002`, an id-less note
+    gets `T004-B<next for T004>`, and the idempotency key is (task, number), so two lanes
+    never share an id and a union merge keeps both lines. Without `task_id` (a caller
+    that has no task), ids stay unscoped, as before.
     """
     if not blockers:
         return 0
     path = Path(project_root) / ".dk" / "specs" / feature / "memory" / "blockers.md"
-    existing: set[int] = set()
+    existing: set[tuple[str | None, int]] = set()
+    bodies: dict[tuple[str | None, int], str] = {}
+    written: set[str] = set()
     if path.exists():
-        existing = {int(m) for m in _BLOCKER_ID_RE.findall(path.read_text())}
-    next_num = max(existing, default=0) + 1
+        body = path.read_text()
+        for m in _DEFINED_BLOCKER_RE.finditer(body):
+            key = _blocker_key(m)
+            existing.add(key)
+            bodies.setdefault(key, _blocker_body(m.group("rest")))
+        written = {line.strip() for line in body.splitlines()}
+    scope = task_id or None
+    next_num = max((n for t, n in existing if t == scope), default=0) + 1
     lines: list[str] = []
-    seen: set[int] = set()
+    seen: set[tuple[str | None, int]] = set()
+    # `ids` (optional out-list) gets, per note, the blocker ids it names IN blockers.md:
+    # the id it was recorded under, or the recorded blocker(s) it refers to. The ledger
+    # quotes these, so it never names an id the file does not hold (#427 re-review).
+    found: list[str] = []
+
+    def resolve(key: tuple[str | None, int]) -> tuple[str | None, int] | None:
+        """A reference's recorded blocker: as written, or — a bare `B001` inside this
+        task's scope — this task's `T004-B001` when that exists."""
+        known = existing | seen
+        if key[0] is None and scope and (scope, key[1]) in known:
+            return (scope, key[1])  # this task's own blocker first
+        if key in known:
+            return key
+        return None
+
     for note in blockers:
         text = str(note).strip()
         if not text:
             continue
-        m = _BLOCKER_ID_RE.search(text)
-        if m:
-            num = int(m.group(1))
-            if num in seen or num in existing:
+        own = _OWN_BLOCKER_ID_RE.match(text)
+        if own:
+            key = (own.group("task") or scope, int(own.group("num")))
+            # A bare id that repeats a legacy (unscoped) blocker — same id, same text — is
+            # that blocker. Anything else is this task's own, new blocker: the agent's
+            # note is its only copy, so a matching NUMBER alone never drops it.
+            if scope and not own.group("task") and (None, key[1]) in existing and \
+                    bodies.get((None, key[1])) == _blocker_body(text[own.end():]):
+                found.append(_blocker_id((None, key[1])))
                 continue
-            seen.add(num)
+            if key in seen or key in existing:
+                found.append(_blocker_id(key))
+                continue
+            seen.add(key)
+            if scope and not own.group("task"):
+                at = own.start("num") - 1  # the `B`
+                text = f"{text[:at]}{scope}-{text[at:]}"
             lines.append(f"- {text}")
-        else:
-            while next_num in seen or next_num in existing:
-                next_num += 1
-            seen.add(next_num)
-            lines.append(f"- B{next_num:03d} — {text}")
+            found.append(_blocker_id(key))
+            continue
+        matches = [(m, resolve(_blocker_key(m))) for m in _BLOCKER_ID_RE.finditer(text)]
+        refs = [r for _m, r in matches if r]
+        if refs:
+            # Written with the id each reference resolves to (`still blocked by
+            # T004-B001`), never a bare id another task could take for its own.
+            for m, r in reversed(matches):
+                if r and not m.group("task") and r[0]:
+                    text = f"{text[:m.start()]}{_blocker_id(r)}{text[m.end():]}"
+            # About a blocker that is already recorded ("still blocked by B001"): kept
+            # verbatim, once, and given no new id of its own.
+            if f"- {text}" not in written and f"- {text}" not in lines:
+                lines.append(f"- {text}")
+            found.extend(_blocker_id(r) for r in dict.fromkeys(refs))
+            continue
+        while (scope, next_num) in seen or (scope, next_num) in existing:
+            next_num += 1
+        seen.add((scope, next_num))
+        prefix = f"{scope}-" if scope else ""
+        lines.append(f"- {prefix}B{next_num:03d} — {text}")
+        found.append(_blocker_id((scope, next_num)))
+    if ids is not None:
+        ids.extend(dict.fromkeys(found))
     if not lines:
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -370,30 +503,137 @@ DISCARDED = "discarded"
 DEPENDENCY_UNMET = "dependency_unmet"
 
 
-def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
-    """Each task's LATEST `task` record outcome in the ledger — the one reading of task
-    state that `landed_task_ids`, `runnable_tasks` and `implement status` share (#256).
+#: A swarm lane (`worker` record) that ended `done` but whose work is not on the target:
+#: its commit is not in HEAD's history and its row is not ticked. Not landed — nothing
+#: needs it satisfied — and not runnable: re-dispatching it would redo work that is
+#: waiting to merge (#427 re-review round 6).
+AWAITING_MERGE = "awaiting_merge"
 
-    The index is ordered oldest to newest, so the last row for a task wins.
+
+def _ticked_ids(project_root: Path, feature: str) -> set[str]:
+    from dkify.graph.fingerprint import parse_rows
+
+    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
+    try:
+        return {r.task_id for r in parse_rows(path.read_text()) if r.done}
+    except (OSError, UnicodeDecodeError):
+        return set()
+
+
+def _task_rows(project_root: Path, feature: str) -> list[dict]:
+    """The ledger rows that decide a task's state: `task` records and swarm lanes'
+    `worker` records, oldest to newest (#427 round 6: a lane that deferred was
+    invisible, and every planner dispatched it again)."""
+    return [row for row in Ledger(project_root).index()
+            if row.get("kind") in ("task", "worker") and row.get("feature") == feature
+            and row.get("task_id")]
+
+
+#: At most this many unticked worker `done` rows are checked one `git merge-base
+#: --is-ancestor` each; above it, ONE `git rev-list` answers them all.
+ANCESTRY_PER_COMMIT_MAX = 4
+
+
+def _is_ancestor_exact(root: Path, sha: str) -> bool:
+    """`git merge-base --is-ancestor`, with a git FAILURE raised, never read as "no"."""
+    proc = gitops._git(root, "merge-base", "--is-ancestor", sha, "HEAD", check=False)
+    if proc.returncode in (0, 1):
+        return proc.returncode == 0
+    raise gitops.GitError(
+        f"cannot tell whether swarm lane commit {sha[:12]} is merged: git merge-base "
+        f"--is-ancestor exited {proc.returncode}: {(proc.stderr or proc.stdout).strip()}")
+
+
+def merged_commits(project_root: Path, candidates: dict[str, str | None]) -> set[str]:
+    """Which of `candidates` (lane commit sha → the lane's BASE sha, the commit its
+    worktree started from, or None) are in HEAD's history. EXACT — it agrees with
+    `gitops.is_ancestor`, which `recover` uses — and BOUNDED in git calls (#427 rounds
+    7-8: one `merge-base` per row cost 600 calls for 300 tasks; a `--since` date filter
+    was fast but wrong, because `rev-list` stops at the first commit older than the
+    cutoff, and a skewed committer date hid merged lanes). No dates are parsed or
+    compared anywhere on this path.
+
+    - Up to `ANCESTRY_PER_COMMIT_MAX` candidates: one `git merge-base --is-ancestor` each.
+    - More, every candidate's base known: `git merge-base --octopus <bases…>` (their
+      common ancestor), then ONE `git rev-list HEAD --not <that ancestor>`. Every lane
+      commit descends from its base, which descends from the common ancestor, so it is
+      in that range exactly when HEAD contains it. Excluding the bases themselves was
+      wrong: a later wave's base contains the earlier waves' lanes (round 9).
+    - More, some base unknown, or no common ancestor: ONE `git rev-list HEAD` (exact).
+    - The batched `rev-list` failed: per-row `merge-base --is-ancestor`, exact. A failure
+      there RAISES `GitError` naming it: a lane is never silently called unmerged, which
+      `recover` (exact) would then refuse as landed.
     """
-    latest: dict[str, str] = {}
-    for row in Ledger(project_root).index():
-        if row.get("kind") != "task" or row.get("feature") != feature:
-            continue
-        tid = row.get("task_id")
-        if tid:
-            latest[str(tid)] = str(row.get("outcome") or "no_result")
-    return latest
+    shas = [sha for sha in candidates if sha]
+    if not shas:
+        return set()
+    root = Path(project_root)
+    if len(shas) > ANCESTRY_PER_COMMIT_MAX:
+        bases = sorted({candidates[sha] for sha in shas if candidates[sha]})
+        args = ["rev-list", "HEAD"]
+        if bases and all(candidates[sha] for sha in shas):
+            # Only the common ancestor of ALL bases may be excluded: excluding every base
+            # dropped wave-1 lanes that a wave-2 base (HEAD after wave 1) contains (#427
+            # round 9). Every lane commit descends from its own base, which descends from
+            # this one, so none is reachable from it.
+            common = gitops._git(root, "merge-base", "--octopus", *bases, check=False)
+            floor = common.stdout.strip() if common.returncode == 0 else ""
+            if floor:
+                args += ["--not", floor]
+        proc = gitops._git(root, *args, check=False)
+        if proc.returncode == 0:
+            history = set(proc.stdout.split())
+            return {sha for sha in shas if sha in history}
+    return {sha for sha in shas if _is_ancestor_exact(root, sha)}
+
+
+def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
+    """Each task's LATEST record outcome in the ledger — the one reading of task state
+    that `landed_task_ids`, `runnable_tasks`, `task_view` and `implement status` share
+    (#256). `task` and `worker` records both count; the last row for a task wins.
+
+    A `worker` (swarm lane) record holds the task exactly as a `task` record does —
+    deferred, blocked and failures alike — with one difference: its `done` lands only
+    when the lane's work reached the target (#362's rule): its row is ticked (checked
+    FIRST: no git call), or its commit is in HEAD's history (`merged_commits`, a bounded
+    number of git calls for all such rows together, exact). Otherwise it reads
+    `awaiting_merge`: not landed, and not dispatched again.
+    """
+    latest: dict[str, dict] = {}
+    for row in _task_rows(project_root, feature):
+        latest[str(row["task_id"])] = row
+    out: dict[str, str] = {}
+    pending: dict[str, dict] = {}
+    ticked: set[str] | None = None
+    for tid, row in latest.items():
+        outcome = str(row.get("outcome") or "no_result")
+        if row.get("kind") == "worker" and outcome == "done":
+            if ticked is None:
+                ticked = _ticked_ids(project_root, feature)
+            if tid not in ticked:
+                pending[tid] = row
+        out[tid] = outcome
+    if pending:
+        ledger = Ledger(project_root)
+        records = {tid: ledger.load(str(row["run_id"])) or {} for tid, row in pending.items()}
+        shas = {tid: rec.get("commit_sha") for tid, rec in records.items()}
+        merged = merged_commits(project_root, {
+            sha: (records[tid].get("result") or {}).get("base_sha")
+            for tid, sha in shas.items() if sha})
+        for tid, sha in shas.items():
+            if not (sha and sha in merged):
+                out[tid] = AWAITING_MERGE
+    return out
 
 
 def latest_task_run_id(project_root: Path, feature: str, task_id: str) -> str | None:
-    """The run id of `task_id`'s latest `task` record — the one `latest_task_outcomes`
-    reads — or None. `recover --discard` moves the ledger only while its record is still
-    this one: discarding an older run's leftovers must not undo what came after."""
+    """The run id of `task_id`'s latest record — `task` or `worker`, the one
+    `latest_task_outcomes` reads — or None. `recover --discard` moves the ledger only
+    while its record is still this one: discarding an older run's leftovers must not undo
+    what came after."""
     latest: str | None = None
-    for row in Ledger(project_root).index():
-        if row.get("kind") == "task" and row.get("feature") == feature \
-                and str(row.get("task_id")) == task_id:
+    for row in _task_rows(project_root, feature):
+        if str(row.get("task_id")) == task_id:
             latest = str(row.get("run_id"))
     return latest
 
@@ -410,6 +650,7 @@ def runnable_tasks(
     tasks: list[tuple[str, str]],
     *,
     rerun: set[str] | frozenset[str] = frozenset(),
+    latest: dict[str, str] | None = None,
 ) -> tuple[list[tuple[str, str]], dict[str, str]]:
     """Split `tasks` into what a run dispatches and what the ledger says has landed.
 
@@ -417,34 +658,147 @@ def runnable_tasks(
     outcome. The run's filter and `implement status` both call this, so they cannot
     disagree about what is pending (#256). A task in `rerun` whose latest outcome is
     deferred or blocked stays runnable: the operator named it and asked. A `done` task
-    is skipped even then; re-running landed work is out of scope.
+    is skipped even then; re-running landed work is out of scope. `latest` reuses
+    outcomes the caller already read (`task_view` reads them once).
     """
-    latest = latest_task_outcomes(project_root, feature)
+    if latest is None:
+        latest = latest_task_outcomes(project_root, feature)
     runnable: list[tuple[str, str]] = []
     landed: dict[str, str] = {}
     for task in tasks:
         outcome = latest.get(task[0])
-        if outcome in LANDED_OUTCOMES and not (task[0] in rerun and outcome in HELD_OUTCOMES):
+        if outcome == AWAITING_MERGE or (
+                outcome in LANDED_OUTCOMES and not (task[0] in rerun and outcome in HELD_OUTCOMES)):
             landed[task[0]] = outcome
         else:
             runnable.append(task)
     return runnable, landed
 
 
-def declared_dependencies(project_root: Path, feature: str) -> tuple[dict[str, list[str]], set[str]]:
+@dataclass
+class TaskView:
+    """What a plain run would do with each open row of a feature — THE reading of
+    "runnable" every consumer shares (#330, #427 review).
+
+    `runnable`: pending rows, in file order, that a plain run dispatches. `landed`: rows the
+    ledger's latest record says landed (done, deferred, blocked) although tasks.md shows
+    `[ ]`. `waiting`: pending rows whose declared dependency cannot land in a plain run —
+    it is deferred or blocked, or waits itself — mapped to `(dependency, why)`. A
+    dependency that is itself runnable does not make a row wait: the run lands it first.
+    `out_of_stage`: runnable rows outside the current `/dk-stage` range, when scoped.
+    """
+    runnable: list[tuple[str, str]]
+    landed: dict[str, str]
+    waiting: dict[str, list[tuple[str, str]]]
+    out_of_stage: list[str] = field(default_factory=list)
+
+    @property
+    def runnable_ids(self) -> list[str]:
+        return [t for t, _ in self.runnable]
+
+
+def task_view(project_root: Path, feature: str, *, rerun: set[str] | frozenset[str] = frozenset(),
+              stage_scoped: bool = False) -> TaskView:
+    """The shared "runnable tasks" function: `implement status`, `implement next`, the
+    conductor, the MCP `tasks` tool (`pending_only`), the sequential planner and the
+    graph's wave planner (swarm, dkd's walk) all read it, so they cannot disagree.
+
+    Excluded: ticked rows, held rows and what they hold (`pending_tasks`: glyph, `[needs:]`
+    and phase order), rows whose latest ledger record landed them (deferred and blocked
+    included; `rerun` re-admits those), and rows whose declared dependency cannot land in
+    a plain run. With `stage_scoped`, only the current stage's range, strictly.
+    """
+    root = Path(project_root)
+    latest = latest_task_outcomes(root, feature)  # once per view (#427 round 7)
+    candidates, landed = runnable_tasks(root, feature, pending_tasks(root, feature),
+                                        rerun=rerun, latest=latest)
+    open_ids = {t for t, _ in candidates}
+    needs, ticked = declared_dependencies(root, feature)
+    memo: dict[str, list[tuple[str, str]]] = {}
+
+    def blockers(task_id: str, trail: frozenset[str]) -> list[tuple[str, str]]:
+        if task_id in memo:
+            return memo[task_id]
+        found: dict[str, str] = {}
+        for dep in needs.get(task_id, ()):
+            if dep in ticked or latest.get(dep) == "done" or dep in trail:
+                continue
+            if dep in open_ids:
+                for d, why in blockers(dep, trail | {dep}):
+                    found.setdefault(d, why)
+            else:
+                found.setdefault(dep, latest.get(dep) or "not landed")
+        memo[task_id] = sorted(found.items(), key=lambda item: _task_number(item[0]))
+        return memo[task_id]
+
+    waiting = {t: blockers(t, frozenset({t})) for t in open_ids}
+    waiting = {t: w for t, w in waiting.items() if w}
+    runnable = [task for task in candidates if task[0] not in waiting]
+    # Rows `pending_tasks` withholds behind a ⏸/⛔ row — by `[needs:]` or by PHASE order —
+    # are waiting too, and say so. Leaving them out made a feature whose later phases sit
+    # behind a held row look finished to status, next, run and the conductor (Bugbot,
+    # #427 round 8).
+    waiting.update(_held_waiting(root, feature))
+    out_of_stage: list[str] = []
+    if stage_scoped:
+        from dkify.pipeline.stage import read_stage_status
+
+        status = read_stage_status(root / ".dk" / "specs" / feature)
+        if status.exists:
+            in_stage = set(status.tasks_for(status.current_stage))
+            if in_stage:
+                out_of_stage = [t for t, _ in runnable if t not in in_stage]
+                runnable = [task for task in runnable if task[0] in in_stage]
+    return TaskView(runnable, landed, waiting, out_of_stage)
+
+
+def _held_waiting(root: Path, feature: str) -> dict[str, list[tuple[str, str]]]:
+    """Open rows held back behind a ⏸/⛔ row, each mapped to `(held id, reason)`, e.g.
+    `("T002", "held ⏸ deferred, earlier phase")`."""
+    from dkify.graph.fingerprint import HELD_GLYPHS, held_back, parse_rows, waiting_on_held
+
+    path = root / ".dk" / "specs" / feature / "tasks.md"
+    try:
+        rows = parse_rows(path.read_text())
+    except (OSError, UnicodeDecodeError):
+        return {}
+    by_id = {r.task_id: r for r in rows}
+    by_needs = waiting_on_held(rows)
+    out: dict[str, list[tuple[str, str]]] = {}
+    for tid, held in held_back(rows).items():
+        via = "" if tid in by_needs else ", earlier phase"
+        out[tid] = [(h, f"held {HELD_GLYPHS.get(by_id[h].status or '', '')} "
+                        f"{by_id[h].status}{via}".replace("  ", " "))
+                    for h in held]
+    return out
+
+
+def runnable_pending(project_root: Path, feature: str,
+                     ) -> tuple[list[tuple[str, str]], dict[str, str]]:
+    """`(task_view.runnable, task_view.landed)`, for callers that want the pair."""
+    view = task_view(project_root, feature)
+    return view.runnable, view.landed
+
+
+def declared_dependencies(project_root: Path, feature: str, *, text: str | None = None,
+                          ) -> tuple[dict[str, list[str]], set[str]]:
     """`(needs, ticked)`: each task's declared `[needs:]` ids and the ticked task ids.
 
     Read with `graph.build.parse_tasks`, the parser `dkify graph build` and `graph why` use,
     so a marker quoted in backticks is prose here too. Only DECLARED edges: phase order is
     an inferred edge, and a failure must not hold back every later phase. An id that is not
     a task in the feature is the graph's diagnostic (GRAPH-MISSING-DEP), not a dependency.
+    `text` reads that tasks.md content instead of the feature's file (dkd's `run` passes the
+    file it resolved).
     """
     from dkify.graph.build import parse_tasks
 
-    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
-    if not path.is_file():
-        return {}, set()
-    nodes, edges, _diags = parse_tasks(path.read_text(encoding="utf-8"), feature=feature)
+    if text is None:
+        path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
+        if not path.is_file():
+            return {}, set()
+        text = path.read_text(encoding="utf-8")
+    nodes, edges, _diags = parse_tasks(text, feature=feature)
     known = {str(n.attrs["task_id"]): n for n in nodes if n.type == "task"}
     needs: dict[str, list[str]] = {}
     for edge in edges:
@@ -485,6 +839,57 @@ def unmet_dependencies(
         unmet.append((dep, why))
         stack.extend(needs.get(dep, ()))
     return sorted(unmet, key=lambda item: _task_number(item[0]))
+
+
+def named_task_unmet(
+    project_root: Path, feature: str, task_id: str, *,
+    satisfied: set[str] | frozenset[str] = frozenset(), text: str | None = None,
+) -> list[tuple[str, str]]:
+    """`(dependency, why)` for each declared dependency of an explicitly named task that has
+    not landed, transitively (#335). Landed: the row is ticked or its latest ledger record
+    is `done`. A deferred or blocked dependency has NOT landed for what needs it (its work
+    is not on HEAD), whatever a plain run does with the dependency itself. `satisfied` are
+    ids the caller will run first in the same batch; the engine re-checks them as they
+    land."""
+    needs, ticked = declared_dependencies(project_root, feature, text=text)
+    if not needs.get(task_id):
+        return []
+    latest = latest_task_outcomes(project_root, feature)
+
+    def not_landed(dep: str) -> str | None:
+        if dep in satisfied or dep in ticked or latest.get(dep) == "done":
+            return None
+        return latest.get(dep) or "not landed"
+
+    return unmet_dependencies(task_id, needs, not_landed)
+
+
+def dependency_remedy(task_id: str, unmet: list[tuple[str, str]], *,
+                      run: str = "dkify implement run") -> list[str]:
+    """The refusal for a named task whose dependencies have not landed, and what to run
+    instead: each dependency first (`--rerun` for a deferred or blocked one, which a plain
+    run never re-attempts), or the dependencies and the task together in one batch."""
+    deps = ", ".join(f"{dep} ({why})" for dep, why in unmet)
+    lines = [f"{task_id} needs {deps}, which has not landed; its worktree would be cut "
+             "from a HEAD without that work."]
+    runnable = [(dep, why) for dep, why in unmet if why != AWAITING_MERGE]
+    for dep, why in unmet:
+        if why == AWAITING_MERGE:
+            # Running it again is the refused command: its lane finished, and its work
+            # waits to merge (Bugbot, #427 round 7).
+            lines.append(f"Merge {dep}'s swarm lane, or adopt it: dkify implement recover "
+                         f"<swarm run> --adopt-commit {dep}")
+            continue
+        rerun = " --rerun" if why in HELD_OUTCOMES else ""
+        lines.append(f"Land it first: {run} --task {dep}{rerun}")
+    if runnable and len(runnable) == len(unmet):
+        ids = " ".join(f"--task {dep}" for dep, _ in runnable)
+        rerun = " --rerun" if any(why in HELD_OUTCOMES for _, why in runnable) else ""
+        lines.append(f"Or run them together: {run} {ids} --task {task_id}{rerun}")
+    lines.append("If its work is already on this branch or a retained attempt: "
+                 "`dkify implement recover <run_id> --adopt-commit <task>` records it as "
+                 "landed; or reconcile by ticking its row in tasks.md.")
+    return lines
 
 
 def record_dependency_unmet(
@@ -952,6 +1357,10 @@ def implement_task(
         **({"routing_decision": routing_decision} if routing_decision is not None else {}),
     )
     run = completed.run
+    # The commit the task started from: a lane's commit descends from it, which is what
+    # lets `merged_commits` answer "is this lane on the target?" in one exact git call.
+    if pre_sha:
+        run.result = {**(run.result or {}), "base_sha": pre_sha}
     run.kind = "task"
     run.task_id = task_id
     run.feature = feature
@@ -991,8 +1400,9 @@ def implement_task(
     # `/dk-implement` skill asks agents to write and later tasks read for context.
     # `blockers.md` lives under a PIPELINE_PATHS prefix, so no scoped rollback erases it.
     reported_blockers = list(getattr(run, "blockers", []) or [])
+    recorded_ids: list[str] = []
     if reported_blockers:
-        record_blockers(bookkeeping_root, feature, reported_blockers)
+        record_blockers(bookkeeping_root, feature, reported_blockers, task_id, recorded_ids)
 
     if run.outcome in ("gate_unavailable", "reviewer_unavailable"):
         mark_pending(root, feature, task_id)
@@ -1019,12 +1429,11 @@ def implement_task(
         real = [rel for rel in task_changes() if not is_pipeline_path(rel)]
         sha = None
         if real:
-            subject = (description or f"complete {task_id}")
-            subject = re.sub(r"^-\s+\[[ xX]\]\s+", "", subject)[:72]
             try:
                 sha = gitops.commit(
                     root,
-                    f"{task_id}: {subject} (deferred)\n\nRun-Id: {run.run_id}\n",
+                    task_commit_message(root, task_id, description, run.run_id,
+                                        suffix=" (deferred)"),
                     author=attribution.identity(root),
                     paths=real,
                 )
@@ -1045,11 +1454,10 @@ def implement_task(
         # "recorded as B001" and the file was empty when the run finished).
         blockers = reported_blockers  # already persisted above, for every outcome
         if blockers:
-            refs = ", ".join(
-                m.group(0)
-                for b in blockers
-                for m in [_BLOCKER_ID_RE.search(str(b))] if m
-            )
+            # The ids blockers.md holds for these notes, as `record_blockers` resolved
+            # or allocated them — never a scoped id the file does not have.
+            names_ids = any(_BLOCKER_ID_RE.search(str(b)) for b in blockers)
+            refs = ", ".join(recorded_ids) if names_ids else ""
             run.error = f"deferred — {refs}" if refs else "; ".join(blockers)
         else:
             run.error = run.error or "external gate open — work deliberately not attempted"
@@ -1069,9 +1477,17 @@ def implement_task(
     # run, or a single stray file in the tree makes `real` non-empty and G3 can never fire.
     touched = task_changes()
     real = [rel for rel in touched if not is_pipeline_path(rel)]
-    declared = declared_paths(description or "") if not is_docs else []
-    missing = [p for p in declared if not _declared_satisfied(p, touched)] if intent == "change" else []
     evidence = bool((run.result or {}).get("artifacts")) or bool((run.result or {}).get("payload"))
+    # #310: an empty `done` whose agent shows the row is ALREADY satisfied (a sibling task
+    # built it) is not the #55 false done. It is judged like `[intent:verify]`: gates run,
+    # and the reviewer gets the claim and its evidence and approves or rejects it. The
+    # claim is explicit — `payload.already_satisfied` — never inferred from a payload that
+    # merely exists; without it, an empty done is still rejected outright.
+    claim = already_satisfied_claim(run.result)
+    already_satisfied = intent == "change" and not is_docs and not real and claim is not None
+    declared = declared_paths(description or "") if not is_docs else []
+    missing = ([p for p in declared if not _declared_satisfied(p, touched)]
+               if intent == "change" and not already_satisfied else [])
     unsafe_untracking = gitops.unignored_cached_deletions(root)
     if unsafe_untracking:
         reason = (
@@ -1082,7 +1498,21 @@ def implement_task(
         run.error = reason + "; work retained for `dkify implement recover`"
         ledger.save(run, export=finalize_export)
         return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
-    if (intent == "change" and not is_docs and not real) or missing or (intent == "verify" and not evidence):
+    if already_satisfied and not review_config.enabled:
+        # Nobody independent can judge the claim, and the agent's word alone is exactly
+        # the empty done G3 exists to refuse.
+        run.outcome = "rejected"
+        run.error = (
+            f"rejected: no changes outside pipeline files ({touched}); the agent reported the "
+            "row already satisfied, but no reviewer is configured to confirm it — enable the "
+            "reviewer, or mark the row [intent:verify]; work retained for "
+            "`dkify implement recover`"
+        )
+        run.result = {**(run.result or {}), "already_satisfied": claim}
+        ledger.save(run, export=finalize_export)
+        return TaskOutcome(task_id, run.run_id, "rejected", detail=run.error)
+    if (intent == "change" and not is_docs and not real and not already_satisfied) or missing \
+            or (intent == "verify" and not evidence):
         reason = (
             "rejected: verify task produced no evidence"
             if intent == "verify" and not evidence
@@ -1146,12 +1576,20 @@ def implement_task(
         )
 
     if review_config.enabled:
+        acceptance = acceptance_text(bookkeeping_root, feature, task_id, description)
+        if already_satisfied:
+            run.result = {**(run.result or {}), "already_satisfied": claim}
+            acceptance += (
+                "\n\nThe implementer changed nothing and reports this row is ALREADY "
+                "satisfied by existing code. Approve only if the evidence below, checked "
+                "against the repository, shows the row's behaviour exists; otherwise reject.\n"
+                + claim
+            )
         reviewed = review_task(root, review_config, feature=feature, task_id=task_id,
                                description=description, pre_sha=pre_sha, files=touched,
                                parent_run_id=run.run_id, invoke=review_invoke,
                                budget_usd=budget_usd, gates=results,
-                               acceptance=acceptance_text(bookkeeping_root, feature,
-                                                          task_id, description))
+                               acceptance=acceptance)
         run.result = {**(run.result or {}), "reviewer": {
             "run_id": reviewed.run_id, "agent": reviewed.agent,
             "outcome": reviewed.status, "verdict": reviewed.verdict,
@@ -1168,7 +1606,7 @@ def implement_task(
             mark_pending(root, feature, task_id)
             if reviewed.status == "reviewer_rejected":
                 blockers = (reviewed.verdict or {}).get("blockers") or [reviewed.detail]
-                record_blockers(bookkeeping_root, feature, blockers)
+                record_blockers(bookkeeping_root, feature, blockers, task_id)
                 run.blockers.extend(blockers)
                 if on_rejected is not None and on_rejected(run):
                     # Another attempt follows: save this one to its ref and put the tree
@@ -1192,12 +1630,10 @@ def implement_task(
         mark_done(root, feature, task_id)
     sha = None
     if commit_on_green:
-        subject = description or f"complete {task_id}"
-        subject = re.sub(r"^-\s+\[[ xX]\]\s+", "", subject)[:72]
         try:
             sha = gitops.commit(
                 root,
-                f"{task_id}: {subject}\n\nRun-Id: {run.run_id}\n",
+                task_commit_message(root, task_id, description, run.run_id),
                 author=attribution.identity(root),
                 paths=task_changes(),
             )
@@ -1240,6 +1676,28 @@ def _mirror_attempt(root: Path, worktree: Path, record: dict) -> None:
             upsert_payload(root, loaded, source="implement-worktree-child")
 
 
+def already_satisfied_claim(result: dict | None) -> str | None:
+    """The agent's claim that a row is already satisfied, as text for the reviewer, or None.
+
+    #310. Read from the result payload's `already_satisfied`: a non-empty string, a list of
+    evidence lines, or an object such as `{"by": "T013", "evidence": ["uv run pytest
+    tests/test_stats.py -k json: 3 passed", "grep -n -- --json src/stats.py: 42: ..."]}`.
+    Anything else (absent, empty, a bare `true`) is no claim.
+    """
+    import json
+
+    payload = (result or {}).get("payload") if isinstance(result, dict) else None
+    value = payload.get("already_satisfied") if isinstance(payload, dict) else None
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, list):
+        lines = [str(v).strip() for v in value if str(v).strip()]
+        return "\n".join(f"- {line}" for line in lines) or None
+    if isinstance(value, dict) and any(v not in (None, "", [], {}) for v in value.values()):
+        return json.dumps(value, indent=2, sort_keys=True, default=str)
+    return None
+
+
 def _declared_satisfied(declared: str, touched: list[str]) -> bool:
     """Did the run touch what the row said it would?
 
@@ -1276,6 +1734,7 @@ def implement_feature(
     run_context: dict | None = None,
     parent_run_id: str | None = None,
     rerun: list[str] | None = None,
+    waiting: dict[str, list[tuple[str, str]]] | None = None,
     escalate_to: str | None = None,
     no_escalate: bool = False,
 ) -> tuple[str, list[TaskOutcome]]:
@@ -1287,6 +1746,10 @@ def implement_feature(
     `skipped` is an optional out-list: filled with the task ids the ledger says have
     already landed, so the CLI can print a resume count. Kept out of the return value
     so the `(parent_id, outcomes)` contract is unchanged for existing callers.
+
+    `waiting` is another optional out-dict: the open rows not dispatched because a
+    dependency they need will not land in a plain run (deferred, blocked), mapped to
+    `(dependency, why)`. They are not attempted, not recorded and not failures.
 
     `rerun` names tasks the operator explicitly asked to re-attempt although their latest
     outcome is deferred or blocked (#256). The request is recorded on the batch and on
@@ -1324,35 +1787,33 @@ def implement_feature(
     )
     save_parent(parent_run)
 
-    tasks = pending_tasks(root, feature)
-    if stage_scoped:
-        # `/dk-stage` wrote the current stage pointer and its task range; honour it as a
-        # fact rather than as an instruction. Deferred (⏸) rows are excluded — a stage's
-        # declared range contains them, and the old prompt asked the model to skip them.
-        from dkify.pipeline.stage import read_stage_status
-
-        status = read_stage_status(root / ".dk" / "specs" / feature)
-        if status.exists:
-            in_stage = set(status.tasks_for(status.current_stage))
-            if in_stage:
-                tasks = [t for t in tasks if t[0] in in_stage]
-    if only:
-        wanted = set(only)
-        tasks = [t for t in tasks if t[0] in wanted]
-
-    # G5: the ledger is the record of "landed", tick or no tick. A deferred task was
-    # never ticked, so it still reads as pending — re-running the same `--task` list
-    # must skip it (and any other landed task) rather than execute it twice. Filtered
-    # AFTER `only`/`stage`, so the caller's list is honoured and then pruned. The latest
-    # record decides (#256), and an explicit `rerun` lets a deferral through.
-    before = {tid for tid, _ in tasks}
+    # The planner reads `task_view`, the reading `status`, `next`, the conductor and the
+    # wave planners share (#427 review): ticked, held, landed (deferred and blocked
+    # included; `rerun` re-admits those) and out-of-stage rows are not dispatched, and
+    # neither is a row waiting on a dependency a plain run will not land. A waiting row is
+    # not attempted, gets no ledger row and is not a failure; it is reported to the
+    # caller (`waiting`) and on the batch record. Filtered AFTER `only`/`stage`, so the
+    # caller's list is honoured and then pruned (G5).
+    view = task_view(root, feature, rerun=set(rerun or ()), stage_scoped=stage_scoped)
+    wanted = set(only) if only else None
+    tasks = [t for t in view.runnable if wanted is None or t[0] in wanted]
+    landed_now = {tid: o for tid, o in view.landed.items() if wanted is None or tid in wanted}
+    waiting_now = {tid: deps for tid, deps in view.waiting.items()
+                   if wanted is None or tid in wanted}
     previous = latest_task_outcomes(root, feature)
-    tasks, landed_now = runnable_tasks(root, feature, tasks, rerun=set(rerun or ()))
     if skipped is not None:
         skipped.extend(landed_now)
+    if waiting is not None:
+        waiting.update(waiting_now)
+    if waiting_now:
+        parent_run.result["waiting"] = [
+            {"task_id": tid, "waiting_on": [{"task_id": d, "outcome": why} for d, why in deps]}
+            for tid, deps in waiting_now.items()]
+        save_parent(parent_run)
+    runnable_ids = {tid for tid, _ in tasks}
     requested: dict[str, dict] = {}
     for tid in rerun or ():
-        if tid in before and tid not in landed_now and previous.get(tid) in HELD_OUTCOMES:
+        if tid in runnable_ids and previous.get(tid) in HELD_OUTCOMES:
             requested[tid] = {"task_id": tid, "previous_outcome": previous[tid],
                               "actor": operator(), "at": utc_now().isoformat()}
     if requested:
@@ -1391,11 +1852,13 @@ def implement_feature(
             paths=dirty,
         )
 
-    # #252: with --keep-going, a task whose declared dependencies (transitively) have not
-    # landed is not launched: its worktree would be cut from a HEAD without their work.
-    # "Landed" is a `done` in this batch; before it, a ticked row or a latest ledger record
-    # of `done`. A deferral counts as landed for the task itself (G5), not for what needs it.
-    needs, ticked = declared_dependencies(root, feature) if not stop_on_failure else ({}, set())
+    # #252/#335: a task whose declared dependencies (transitively) have not landed is not
+    # launched: its worktree would be cut from a HEAD without their work. With or without
+    # --keep-going, and for a task named with `--task` too — naming it is not evidence that
+    # its dependency landed. "Landed" is a `done` in this batch; before it, a ticked row or
+    # a latest ledger record of `done`. A deferral counts as landed for the task itself
+    # (G5), not for what needs it. The task is skipped and the batch moves on.
+    needs, ticked = declared_dependencies(root, feature)
     batch: dict[str, str] = {}
 
     def not_landed(dep: str) -> str | None:
@@ -1430,6 +1893,9 @@ def implement_feature(
                 batch[task_id] = outcome.status
                 if on_task:
                     on_task(task_id, outcome.status)
+                # A SKIP, not a failure (#427 review): nothing ran, so the run moves on to
+                # the next runnable task with or without --keep-going. Stopping here left
+                # an independent T003 unrun behind a deferred T001's dependent.
                 continue
             if on_task:
                 on_task(task_id, "start")
@@ -1497,8 +1963,13 @@ def implement_feature(
                             paths=[memory_path],
                         )
             if outcome.status == "done" and outcome.commit_sha:
+                # #260: the merge commit is the project's, like every other commit
+                # the engine makes — attributed author, trailer — not the local user's.
                 ok, conflicts = gitops.merge(
-                    root, branch, f"dkify: merge {feature}/{task_id} ({parent_id})"
+                    root, branch,
+                    f"dkify: merge {feature}/{task_id}\n\nRun-Id: {parent_id}\n\n"
+                    + attribution.trailer(root),
+                    identity=attribution.name_email(root),
                 )
                 if ok:
                     gitops.worktree_remove(root, wt_path, force=False)
@@ -1545,6 +2016,16 @@ def implement_feature(
             if all(o.status in ("deferred", "done") for o in outcomes)
             else "blocked"
         )
+    # A task the caller NAMED that is still waiting did not happen: the batch is not
+    # `done`. The CLI refuses that case up front (exit 2); an engine caller gets the same
+    # answer on the batch record (#427 re-review round 3). An unnamed waiting row is not a
+    # failure — a plain run was never going to attempt it.
+    named_waiting = {tid: deps for tid, deps in waiting_now.items() if only}
+    if named_waiting:
+        parent_outcome = "blocked"
+        parent_run.error = "named task(s) waiting: " + "; ".join(
+            f"{tid} needs " + ", ".join(f"{d} ({why})" for d, why in deps)
+            for tid, deps in named_waiting.items())
     parent_run.ended_at = utc_now()
     parent_run.outcome = parent_outcome
     save_parent(parent_run)

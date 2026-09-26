@@ -648,7 +648,8 @@ def worktree_remove(root: Path, path: Path, *, force: bool = True) -> None:
 
 
 def merge(
-    root: Path, branch: str, message: str, *, keep_ours: tuple[str, ...] = ()
+    root: Path, branch: str, message: str, *, keep_ours: tuple[str, ...] = (),
+    identity: tuple[str, str] | None = None,
 ) -> tuple[bool, list[str]]:
     """Merge `branch`. Returns `(ok, conflicted_paths)`.
 
@@ -668,9 +669,15 @@ def merge(
     pre-commit hook, and the lane commits being merged already passed it. Any failure
     after the merge has started aborts it here, so the caller never inherits a
     half-merged tree; it is returned as `(False, [reason])`.
+
+    `identity` is `(name, email)` for the merge commit's AUTHOR (#260): without it the
+    merge was authored by whoever's git config the machine had, while every task commit
+    it merged carried the project's attribution identity.
     """
+    who = ({"GIT_AUTHOR_NAME": identity[0], "GIT_AUTHOR_EMAIL": identity[1]}
+           if identity else None)
     if not keep_ours:
-        proc = _git(root, "merge", branch, "--no-ff", "-m", message, check=False)
+        proc = _git(root, "merge", branch, "--no-ff", "-m", message, check=False, env=who)
         if proc.returncode == 0:
             return True, []
         conflicts = _git(root, "diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
@@ -693,7 +700,7 @@ def merge(
                 _git(root, "rm", "-q", "-f", "--ignore-unmatch", "--", rel)
         if _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode != 0:
             return True, []  # already up to date: nothing was merged, nothing to commit
-        _git(root, "commit", "-q", "--no-verify", "-m", message)
+        _git(root, "commit", "-q", "--no-verify", "-m", message, env=who)
         return True, []
     except (GitError, OSError) as exc:
         merge_abort(root)
@@ -713,7 +720,18 @@ def is_commit(root: Path, rev: str) -> bool:
 
 
 def cherry_pick(root: Path, commit: str) -> None:
-    _git(root, "cherry-pick", commit)
+    """Cherry-pick `commit`, or raise with the repository exactly as it was: a failed pick
+    is aborted, never left in progress (#427 review)."""
+    proc = _git(root, "cherry-pick", commit, check=False)
+    if proc.returncode != 0:
+        _git(root, "cherry-pick", "--abort", check=False)
+        raise GitError(f"git cherry-pick {commit}: {(proc.stderr or proc.stdout).strip()} "
+                       "(aborted; nothing was applied)")
+
+
+def is_ancestor(root: Path, commit: str, rev: str = "HEAD") -> bool:
+    """True when `commit` is already in `rev`'s history."""
+    return _git(root, "merge-base", "--is-ancestor", commit, rev, check=False).returncode == 0
 
 
 def branch_delete(root: Path, branch: str) -> None:

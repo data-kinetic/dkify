@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
-from dkify.pipeline.implement import implement_feature, pending_tasks
+from dkify.pipeline.implement import DEPENDENCY_UNMET, implement_feature, task_view
 from dkify.pipeline.swarm import plan_waves, run_swarm
 
 
@@ -33,11 +33,19 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
         started = utc_now()
         current = {}
 
-    remaining = pending_tasks(root, feature)
+    # Remaining work is what a plain run would dispatch (#330): the ledger's latest record
+    # decides, so a deferred or blocked task — never ticked — is not work this run will do,
+    # and counting it ended an otherwise finished run in `stuck_loop`.
+    view = task_view(root, feature)
+    remaining = view.runnable
     if not remaining:
         final = Run(run_id, "dk-conductor", agent=agent, model_alias=model, feature=feature,
                     budget_usd=budget_usd, started_at=started, ended_at=utc_now(), outcome="done",
-                    result={"decision": "none", "remaining": 0, "heartbeats": []})
+                    result={"decision": "none", "remaining": 0, "heartbeats": [],
+                            "waiting": _waiting_list(view)})
+        if on_notice:
+            for line in _waiting_lines(view):
+                on_notice(line)
         ledger.save(final)
         return run_id, "done"
 
@@ -77,10 +85,17 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
     else:
         child_id, outcomes = implement_feature(root, agent=agent, feature=feature, model=model,
                                                budget_usd=budget_usd, parent_run_id=run_id)
-        successful = bool(outcomes) and all(item.status == "done" for item in outcomes)
+        # A `dependency_unmet` skip is not a failure: nothing ran, and the task waits on
+        # work a plain run will not do (a deferral), which `task_view` no longer counts.
+        successful = bool(outcomes) and all(item.status in ("done", DEPENDENCY_UNMET)
+                                            for item in outcomes)
         completed = sum(1 for item in outcomes if item.status == "done")
 
-    remaining_after = len(pending_tasks(root, feature))
+    after = task_view(root, feature)
+    remaining_after = len(after.runnable)
+    if on_notice:
+        for line in _waiting_lines(after):
+            on_notice(line)
     outcome = "done" if successful and remaining_after == 0 else "blocked"
     error = None
     if completed == 0 and remaining_after >= len(remaining):
@@ -94,12 +109,24 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
         turns=sum(int(child.get("turns") or 0) for child in children) or None,
         cost_actual_usd=sum(float(child.get("cost_actual_usd") or 0) for child in children) or None,
         result={**checkpoint.result, "child_run_id": child_id, "remaining_after": remaining_after,
+                # Not remaining, not silent: what waits on work a plain run will not land.
+                "waiting": _waiting_list(after),
                 "heartbeats": [{"at": utc_now().isoformat(), "tasks_completed": completed,
                                 "spend_usd": sum(float(child.get("cost_actual_usd") or 0)
                                                  for child in children)}]},
     )
     ledger.save(final)
     return run_id, outcome
+
+
+def _waiting_list(view) -> list[dict]:
+    return [{"task_id": tid, "waiting_on": [{"task_id": d, "outcome": why} for d, why in deps]}
+            for tid, deps in view.waiting.items()]
+
+
+def _waiting_lines(view) -> list[str]:
+    return [f"waiting: {tid} needs " + ", ".join(f"{d} ({why})" for d, why in deps)
+            for tid, deps in view.waiting.items()]
 
 
 def cancel_conductor(root: Path, run_id: str, *, reason: str) -> None:
