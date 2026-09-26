@@ -423,3 +423,48 @@ def test_a_task_worktree_is_left_as_it_is_for_recover(tmp_path):
     assert not result.ok and result.changed == ("README.md",)
     assert "Restored" not in result.reason
     assert (repo / "README.md").read_text() == "readme\nedit\n"
+
+
+# ---------- reading .dk/config.yaml ----------
+
+
+def test_only_a_missing_config_means_no_setup(tmp_path):
+    (tmp_path / ".dk").mkdir()
+    assert cli_mod._load_worktree_setup(tmp_path) is None
+    (tmp_path / ".dk" / "config.yaml").write_text("")
+    assert cli_mod._load_worktree_setup(tmp_path) is None
+
+
+@pytest.mark.parametrize("body, said", [
+    ("execution: [unclosed\n", "cannot be read"),
+    ("- a list\n", "must be a mapping"),
+])
+def test_an_unparseable_config_is_refused_not_skipped(tmp_path, capsys, body, said):
+    import typer
+
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.yaml").write_text(body)
+    with pytest.raises(typer.Exit) as exc:
+        cli_mod._load_worktree_setup(tmp_path)
+    assert exc.value.exit_code == 2
+    assert said in " ".join(capsys.readouterr().out.split())
+
+
+def test_an_unreadable_config_is_refused_not_skipped(tmp_path, capsys):
+    import os
+
+    import typer
+
+    if os.geteuid() == 0:
+        pytest.skip("root reads a mode-000 file")
+    path = tmp_path / ".dk" / "config.yaml"
+    path.parent.mkdir()
+    path.write_text("execution:\n  worktree_setup: make\n")
+    path.chmod(0)
+    try:
+        with pytest.raises(typer.Exit) as exc:
+            cli_mod._load_worktree_setup(tmp_path)
+    finally:
+        path.chmod(0o644)
+    assert exc.value.exit_code == 2
+    assert "cannot be read" in " ".join(capsys.readouterr().out.split())

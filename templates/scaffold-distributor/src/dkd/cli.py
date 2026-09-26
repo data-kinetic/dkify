@@ -1022,21 +1022,31 @@ def _commit_inplace_blockers(repo_root: Path, feature: str, task_id: str) -> Non
 
 def _load_worktree_setup(repo_root: Path):
     """`execution.worktree_setup` from `.dk/config.yaml` (#424), or None when it is not
-    set. A malformed value is a usage error, refused before anything runs."""
+    set. Only a MISSING file means no setup: one that cannot be read or parsed, or is not
+    a mapping, is a usage error like a malformed value, refused before anything runs —
+    skipping the setup silently would fail the gates as if the task were at fault."""
     import yaml
 
     from dkd.worktree_setup import settings
 
     path = repo_root / ".dk" / "config.yaml"
-    try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
-    except (OSError, yaml.YAMLError):
-        raw = None
-    try:
-        return settings(raw.get("execution") if isinstance(raw, dict) else None)
-    except ValueError as exc:
-        console.print(f"[red]error:[/red] .dk/config.yaml: {_escape_markup(str(exc))}")
+
+    def refuse(problem: str, exc: Exception | None = None):
+        console.print(f"[red]error:[/red] .dk/config.yaml: {_escape_markup(problem)}")
         raise typer.Exit(2) from exc
+
+    if not path.exists():
+        return None
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        refuse(f"cannot be read, so execution.worktree_setup is unknown: {exc}", exc)
+    if raw is not None and not isinstance(raw, dict):
+        refuse(f"must be a mapping, got {type(raw).__name__}")
+    try:
+        return settings((raw or {}).get("execution"))
+    except ValueError as exc:
+        refuse(str(exc), exc)
 
 
 def _run_worktree_setup(where: Path, setup, *, runs_dir: Path, log_id: str, task_id: str,

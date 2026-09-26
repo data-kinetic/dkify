@@ -303,3 +303,23 @@ def test_one_copy_of_the_rules_standard_library_only():
             imported.add((node.module or "").split(".")[0])
     assert imported <= set(sys.stdlib_module_names) | {"__future__"}, imported
     assert worktree_setup().DEFAULT_TIMEOUT_S == DEFAULT_WORKTREE_SETUP_TIMEOUT_S
+
+
+def test_a_failed_swarm_setup_commits_its_blocker_and_the_users_work_comes_back(project):
+    """#450 Bugbot: the lane's blocker went into the target's blockers.md uncommitted,
+    where it met the pre-flight stash restore; the checkout was left dirty."""
+    _configure(project, worktree_setup="exit 3")
+    (project / "README.md").write_text("the user's own edit\n")
+    agent = Agent()
+
+    outcome, _parent = _run(project, "swarm", agent)
+
+    assert agent.saw == [] and outcome.status == "failed"
+    assert (project / "README.md").read_text() == "the user's own edit\n"
+    assert _git(project, "status", "--porcelain").splitlines() == [" M README.md"]
+    assert _git(project, "stash", "list") == ""
+    blockers = f".dk/specs/{FEATURE}/memory/blockers.md"
+    assert "environment failure (worktree_setup)" in _git(project, "show", f"HEAD:{blockers}")
+    message = _git(project, "log", "-1", "--format=%an%n%B")
+    assert f"record blockers for {FEATURE}/T001" in message
+    assert "Buy the ticket. Take the ride." in message

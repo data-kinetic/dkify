@@ -39,7 +39,7 @@ from dkify.pipeline.escalation import (
     escalation_warnings,
     implement_task_escalating,
 )
-from dkify.pipeline.implement import mark_done, pending_tasks
+from dkify.pipeline.implement import _commit_blockers, mark_done, pending_tasks
 
 #: Deliberately not 2. The old cap existed because the overlap check could not be
 #: trusted; with the graph deciding, the limit is machine capacity.
@@ -355,6 +355,11 @@ def run_swarm(
                         detail=f"{type(failure).__name__}: {failure}; worktree retained: {wt_path}"
                     ))
                     continue
+                if result.cause == "environment":
+                    # #424: a failed worktree setup wrote its blocker to the TARGET's
+                    # blockers.md. Committed now, like a tick, and for the same reason: an
+                    # uncommitted write there meets the pre-flight stash restore below.
+                    _commit_blockers(root, feature, task_id, result.run_id)
                 record = Ledger(wt_path).load(result.run_id) if result.run_id else None
                 if record is not None:
                     from dkify.store.runs import upsert_payload
