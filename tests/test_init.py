@@ -654,20 +654,23 @@ def test_init_installs_attribution_memory(tmp_path, monkeypatch):
     assert "Dkify by Data Kinetic <dkify@datakinetic.com>" in content
 
 
-def test_init_principles_enforces_dkify_attribution(tmp_path, monkeypatch):
-    """Principles.md ships the Attribution rule referencing the Dkify trailer."""
+def test_init_principles_points_at_the_attribution_rule(tmp_path, monkeypatch):
+    """Principles §6 points at attribution.md rather than restating it (#434): a seeded copy
+    of the rule could never follow `attribution:` when it changed."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
 
     principles = (tmp_path / ".dk" / "memory" / "principles.md").read_text()
-    assert "Buy the ticket. Take the ride." in principles
-    assert "Co-Authored-By: Dkify" in principles
+    assert "Authorship: follow `.dk/memory/attribution.md`" in principles
+    assert "Co-Authored-By: Dkify" not in principles
 
 
-def test_init_dk_sweep_has_dkify_trailer_not_claude(tmp_path, monkeypatch):
-    """Rendered dk-sweep skill no longer carries the hardcoded Claude trailer."""
+def test_init_dk_sweep_defers_to_the_attribution_rule(tmp_path, monkeypatch):
+    """Rendered dk-sweep skill carries no hardcoded trailer — neither Claude's nor Dkify's.
+    Sub-agents take author and trailer from attribution.md, which follows the project's
+    `attribution:` setting (#434)."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
@@ -675,8 +678,9 @@ def test_init_dk_sweep_has_dkify_trailer_not_claude(tmp_path, monkeypatch):
 
     sweep = _command_text(tmp_path, "dk-sweep")
     assert "Co-Authored-By: Claude" not in sweep
-    assert "Co-Authored-By: Dkify <dkify@datakinetic.com>" in sweep
-    assert "Buy the ticket. Take the ride." in sweep
+    assert "Co-Authored-By: Dkify" not in sweep
+    assert "dkify@datakinetic.com" not in sweep
+    assert ".dk/memory/attribution.md" in sweep
 
     # And nowhere in the rendered skill either — the trailer moved into the bundle, it did
     # not come back as a Claude one.

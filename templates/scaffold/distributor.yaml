@@ -65,6 +65,9 @@ policy:
   budget_usd_per_run: 15.00
   auto_commit: true
   stuck_loop_streak_threshold: 3
+  # Required by the loader, but NOT what dkd commits with: every commit dkd and dkify make
+  # takes its author and trailer from .dk/memory/attribution.md (`attribution:` in
+  # .dk/config.yaml decides what that says). Editing these lines changes nothing.
   commit_identity:
     author: "Dkify by Data Kinetic <dkify@datakinetic.com>"
     trailer_lines:

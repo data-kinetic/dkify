@@ -51,6 +51,30 @@ or `go.mod`) and activates that stack's gates in `.dk/gates.yaml`; the generated
 `.github/workflows/ci.yml` runs the same checks. A repo it does not recognise gets no active
 language gate rather than gates whose tools are missing.
 
+**Existing repos.** `init` leaves a repo's own conventions alone:
+
+- **CI.** If `.github/workflows/` already holds any workflow (`*.yml` or `*.yaml`), `init`
+  adds no `ci.yml`. It prints one line naming the workflows it found. Pass `--github-ci` to
+  install dkify's workflow beside them anyway. `upgrade` never adds `ci.yml`.
+- **Attribution.** `attribution: dkify | none` in `.dk/config.yaml` decides whether agents
+  commit as `Dkify by Data Kinetic` with the Dkify trailer (`dkify`, the default) or follow
+  the repo's own authorship policy (`none`). `.dk/memory/attribution.md` is the one
+  statement of the rule; principles §6 and every command body point at it. With `none`,
+  that file and the generated Attribution section carry no author or trailer rule. Commits
+  dkify makes then use the repo's own git identity and carry no trailer.
+  `init` picks `none` when it finds a rule against co-author or tool trailers, and prints
+  the file and line. A sentence or list item has to both prohibit something and name
+  co-authors or tool attribution. A ban on one named tool's trailer, such as
+  `Co-Authored-By: Claude`, does not count, because dkify bans those too. It reads
+  `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*` and the PR template (at the root, in `.github/`
+  or in `docs/`), commitlint `never` rules, and husky, lefthook and workflow lines that fail
+  when a commit carries `Co-authored-by`. A check that requires the trailer is not a
+  conflict. Each line is judged on its own: it does not follow a workflow into a script it
+  calls, and a multi-line `if grep …; then` block is not counted.
+  `--attribution dkify|none` overrides the check, and `init --force` keeps a setting already
+  in `.dk/config.yaml`. Change the setting later with `dkify config set attribution <mode>`
+  and then `dkify upgrade`.
+
 By default `init` also builds `.dk/.venv`, the environment the gates run in. This needs the
 network: it pip-installs the gate tools (ruff, mypy, pytest) and your project in editable mode,
 which runs your project's build backend. The build is capped at 15 minutes and never fails
