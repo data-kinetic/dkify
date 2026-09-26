@@ -265,9 +265,24 @@ nothing was run and nothing was retained.
   dkify does not re-attempt a task on its own when its blocker's `Status:` changes: a
   deferred task's ledger record does not reliably identify its `blockers.md` entry.
 - **`rejected`** — the agent reported `done` with no real implementation: only pipeline
-  files touched, or a declared output path missing. Rejected **before** any tick or
-  commit; the ledger records it, and nothing is left to undo. Documentation-only rows
-  carry the `[docs]` marker in `tasks.md` to be allowed this.
+  files touched, or none of the row's declared outputs touched. Rejected **before** any
+  tick or commit; the ledger records it, and nothing is left to undo. Documentation-only
+  rows carry the `[docs]` marker in `tasks.md` to be allowed this.
+
+  A row that touched **some** of its declared outputs is not rejected: a declared file
+  can legitimately need no change (an optional variable leaves a test env file alone; a
+  feature with no new dependency leaves `package.json` alone). The gates and the reviewer
+  judge it as usual, and when it lands, the run record carries
+  `untouched_declared: [...]` and `implement run` and `implement status` print a warning:
+
+  ```
+  warning: T088 landed; declared but unchanged: apps/api/test/support/env.ts
+  ```
+
+  The distributor (dkd) applies the same rule, from the one shared definition in
+  `dkd/declared_outputs.py`, and prints the same warning. `[docs]` and
+  `[intent:verify]` rows are unaffected: docs rows are not held to their declared
+  outputs, and verify rows are judged by their evidence.
 
   One exception: a row another task already built. When the agent changes nothing and
   its result payload carries `already_satisfied` (a string, a list of evidence lines, or

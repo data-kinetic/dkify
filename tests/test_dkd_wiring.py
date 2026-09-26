@@ -138,7 +138,7 @@ def _stub_the_model_and_the_worktrees(monkeypatch, root: Path) -> dict:
             pass
         final = SimpleNamespace(
             outcome="done", commit_sha="0" * 40, run_id=f"run-{task.task_id}",
-            run=SimpleNamespace(task_id=task.task_id),
+            run=SimpleNamespace(task_id=task.task_id, untouched_declared=[]),
         )
         return SimpleNamespace(final=final, attempts=[final], exhausted=False)
 

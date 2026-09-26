@@ -257,6 +257,17 @@ def _print_not_runnable(view) -> None:
         console.print()
 
 
+def _print_untouched_declared(rows) -> None:
+    """#435: a row that landed with some declared outputs unchanged, one warning line each."""
+    from dkify.pipeline.retry_policy import declared_outputs
+
+    for task_id, paths in rows:
+        if paths:
+            console.print(f"  [yellow]warning:[/yellow] "
+                          f"{escape(declared_outputs().warning(task_id, paths))}",
+                          soft_wrap=True, highlight=False)
+
+
 def _print_dependency_skips(outcomes, *, flags: list[str]) -> None:
     """#252: the tasks `--keep-going` did not launch, why, the order to retry in, and the
     command that resumes. A resume dispatches a skipped task once its dependencies land.
@@ -414,6 +425,8 @@ def cmd_implement(
     for o in outcomes:
         table.add_row(_mark(o), o.task_id, (o.commit_sha or "")[:8], o.detail)
     console.print(table)
+    _print_untouched_declared((o.task_id, o.untouched_declared) for o in outcomes
+                              if o.status == "done")
 
     _print_dependency_skips(outcomes, flags=[
         f"--agent {agent}", f"--feature {name}",
@@ -473,12 +486,17 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
         # routing / default).
         table.add_column("lane")
         table.add_column("source", style="dim")
+        warned = []
         for row in recent:
             record = ledger.load(row.get("run_id", "")) or {}
             table.add_row(row.get("run_id", "")[:32], row.get("task_id") or "",
                           row.get("outcome", ""), record.get("model_alias") or "",
                           record.get("model_source") or "")
+            if row.get("outcome") == "done":
+                warned.append((row.get("task_id") or "",
+                               (record.get("result") or {}).get("untouched_declared")))
         console.print(table)
+        _print_untouched_declared(warned)
     console.print()
 
 

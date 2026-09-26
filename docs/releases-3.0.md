@@ -173,6 +173,10 @@ after config examples and opt-outs are in
 - Declared outputs are read from the declaration clause only, and a trailing slash
   declares a directory (#226). Every success status counts as success, and a swarm
   wave actually runs in parallel (#228).
+- A `change` row that touched at least one of its declared outputs lands on green gates;
+  the outputs it left unchanged are recorded as `untouched_declared` and shown as a
+  warning by `implement run`, `implement status` and dkd. A row that touched none of them
+  is still rejected (#435).
 - `/dk-nudge`, a scheduled watchdog command, is in the `dev` profile (#226).
 
 ## Configuration

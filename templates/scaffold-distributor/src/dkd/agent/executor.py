@@ -337,7 +337,8 @@ def execute_task(
         cost_estimate_usd=cost,
         reviewer=adapter.verdict, commit_sha=saved.get("commit_sha"),
         escalation_attempt=escalation_attempt - 1, task_kind=task.kind,
-        error=saved.get("error") or (executed.error if executed else None))
+        error=saved.get("error") or (executed.error if executed else None),
+        untouched_declared=list((saved.get("result") or {}).get("untouched_declared") or []))
     with open_recorder(runs_dir, outcome.run_id) as recorder:
         recorder.write_summary(record)
     return ExecuteResult(outcome.run_id, record, status, record.commit_sha,

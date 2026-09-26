@@ -33,6 +33,7 @@ from dkify import attribution
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gates as gates_mod
 from dkify.pipeline import gitops
+from dkify.pipeline.retry_policy import declared_outputs as declared_rule
 
 
 #: Pipeline state that MUST survive a task's rollback. These dirs hold untracked artifacts
@@ -144,6 +145,10 @@ class TaskOutcome:
     #: For status "dependency_unmet" only: `(dependency, why)` for each dependency that
     #: had not landed, the structured form of `detail` (#252).
     waiting_on: list[tuple[str, str]] = field(default_factory=list)
+    #: For status "done" only: declared outputs the row left unchanged (#435). The row
+    #: touched at least one of its declared outputs and its gates passed, so it landed;
+    #: these are the operator's warning, also recorded as `untouched_declared` on the run.
+    untouched_declared: list[str] = field(default_factory=list)
     #: Earlier attempts of this task that escalation superseded, oldest first (their
     #: records carry `superseded_by`). `run_id` is always the LAST attempt, so the ledger's
     #: latest-wins view of the task is that attempt's outcome. Empty without escalation.
@@ -1486,8 +1491,13 @@ def implement_task(
     claim = already_satisfied_claim(run.result)
     already_satisfied = intent == "change" and not is_docs and not real and claim is not None
     declared = declared_paths(description or "") if not is_docs else []
-    missing = ([p for p in declared if not _declared_satisfied(p, touched)]
-               if intent == "change" and not already_satisfied else [])
+    # #435: the shared rule (dkd/declared_outputs.py). A change row is rejected only when
+    # it touched NONE of its declared outputs (G3); a row that touched some lands on green
+    # gates, and the outputs it left alone are recorded and shown as a warning.
+    outputs = declared_rule()
+    judged = intent == "change" and not already_satisfied
+    missing = list(declared) if judged and outputs.rejects(declared, touched) else []
+    untouched_declared = outputs.untouched(declared, touched) if judged and not missing else []
     unsafe_untracking = gitops.unignored_cached_deletions(root)
     if unsafe_untracking:
         reason = (
@@ -1655,9 +1665,14 @@ def implement_task(
     ignored = uncounted_edits()
     if ignored:
         run.result = {**(run.result or {}), "uncounted_preexisting_edits": ignored}
+    if untouched_declared:
+        run.result = {**(run.result or {}), "untouched_declared": untouched_declared}
     ledger.save(run, export=finalize_export)
 
-    return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results)
+    return TaskOutcome(task_id, run.run_id, "done", commit_sha=sha, gates=results,
+                       detail=(outputs.warning(task_id, untouched_declared)
+                               if untouched_declared else ""),
+                       untouched_declared=untouched_declared)
 
 
 
@@ -1699,21 +1714,12 @@ def already_satisfied_claim(result: dict | None) -> str | None:
 
 
 def _declared_satisfied(declared: str, touched: list[str]) -> bool:
-    """Did the run touch what the row said it would?
+    """Did the run touch what the row said it would? The shared rule's `satisfied`.
 
-    A declared path is usually a file and compares exactly. It may also be a DIRECTORY — rows
-    legitimately say `` `src/components/ui/` `` when the output is a set of files whose names
-    the row has no business enumerating — and a directory can never equal a file path, so an
-    exact-match check rejected every such task forever, no matter what it wrote. Found in
-    stryker-apac: three consecutive component tasks (T047/T048/T049) were unverifiable.
-
-    A trailing slash therefore means "any file beneath this", which is what the row meant.
+    A declared DIRECTORY (`` `src/components/ui/` ``) is satisfied by any file beneath it:
+    an exact-match check rejected stryker-apac's T047/T048/T049 forever, whatever they wrote.
     """
-    if declared.endswith("/"):
-        return any(rel.startswith(declared) for rel in touched)
-    # A row may also name a directory without the slash. Accept a child only when nothing
-    # matched exactly, so a file path never silently swallows a same-named sibling.
-    return declared in touched or any(rel.startswith(declared + "/") for rel in touched)
+    return declared_rule().satisfied(declared, touched)
 
 def _commit_blockers(root: Path, feature: str, task_id: str, run_id: str | None) -> None:
     """Commit `root`'s blockers.md after a task recorded blockers there."""
