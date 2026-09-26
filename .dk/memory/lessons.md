@@ -397,7 +397,7 @@ Tags: CLI, contracts, output, testing, NOLOG
 ## 2026-09-26 — Isolate local machine settings before measuring the test baseline
 
 **Context**: Hygiene-batch baseline on macOS with an agent filesystem sandbox.
-**What happened**: Fixture commits failed under inherited GPG signing; runtime tests could not open the machine updater lock; PTY signal tests failed in the sandbox and passed outside it.
-**Root cause**: The test environment inherited developer-machine settings and process restrictions that CI does not have.
-**Lesson**: Disable commit signing for fixture processes only, use a temporary `DKIFY_UPDATE_HOME`, and distinguish sandbox failures with a targeted permitted rerun. Never change the user's global Git settings or label those failures product regressions.
-**Tags**: testing, baseline, git, sandbox, PTY, NOLOG
+**What happened**: Fixture commits inherited GPG signing, runtime tests hit the real updater lock, and PTY tests failed in the sandbox. Later, `PYTHONPATH` selecting a clean checkout shadowed a subprocess's dependency-free fixture wheel.
+**Root cause**: Test processes inherited machine settings, process restrictions, and import paths that crossed isolation boundaries.
+**Lesson**: Disable signing only for fixture processes, isolate `DKIFY_UPDATE_HOME`, and distinguish sandbox failures with a targeted permitted rerun. Give a disposable checkout its own editable test environment instead of exporting its source through `PYTHONPATH`; child wheel tests must import their installed package. Never change global Git settings or label harness failures product regressions.
+**Tags**: testing, baseline, git, sandbox, PTY, imports, wheel, NOLOG

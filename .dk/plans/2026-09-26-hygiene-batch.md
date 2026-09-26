@@ -23,6 +23,8 @@ agent catalog, CLI/help, docs and test matrix to these three before scaffold pru
 Upgrade migrates unsupported configured project targets and retires pristine
 generated surfaces with the same hash guards; locally edited surfaces are preserved
 and reported. Direct API/dkd execution is an engine, not a retired agent target.
+Task 16 applies the same product scope to remote MCP setup: Claude Code/Desktop,
+Codex and Goose retain their authentication and transport contracts.
 The owner's live-checkout `.gemini/` and `.opencode/` deletions are separate user work
 and must not be restored or swept into implementation commits.
 
@@ -31,6 +33,9 @@ and must not be restored or swept into implementation commits.
    Preserve all init output when introducing the shared plan: retain compatibility
    writers until their artifact coverage exists. Explicitly test `init --force`.
    Golden capture is characterization, so it passes before refactoring.
+   Task 3 keeps currently unmanifested compatibility files outside the shared plan
+   until Task 5 adds their manifest coverage. Unused `plane`/`mesh` plan parameters
+   move to Task 5 with that behavior; manifest parity remains literal in PR 1.
 2. **Tasks 5–6:** update dkd package metadata with the README move, rewrite moved
    tests' source roots and verify packaging in the same group. Generate retirement
    hashes from pinned release history, never arbitrary local refs; ordinary tests
@@ -157,7 +162,7 @@ and must not be restored or swept into implementation commits.
 - `rc1_project -> Path` extracts the rc1 archive into `tmp_path` and runs `git init` plus an initial commit.
 - The cache lives in `tmp_path_factory.getbasetemp()`, so it is per xdist worker. No cross-worker locking.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_scaffold_cache.py
@@ -207,12 +212,14 @@ def test_rc1_fixture_is_an_rc1_consumer(rc1_project):
     assert (rc1_project / ".dk" / "commands" / "dk-plan.md").is_file()
 ```
 
-- [ ] **Step 2: Run to verify they fail.** Run `uv run pytest tests/test_scaffold_cache.py -q`. Expect "fixture 'scaffold_factory' not found".
-- [ ] **Step 3: Implement** the fixtures and the fixture script, generate the archive, and convert the 10 modules, keeping their assertions unchanged.
-- [ ] **Step 4: Run to verify they pass.** Record the serial time of the 10 modules before and after in the PR body. The target is at least 40% lower.
-- [ ] **Step 5: Commit** `test: session-cached pristine scaffold and a 3.0.0rc1 consumer fixture`.
+- [x] **Step 2: Run to verify they fail.** Run `uv run pytest tests/test_scaffold_cache.py -q`. Expect "fixture 'scaffold_factory' not found".
+- [x] **Step 3: Implement** the fixtures and the fixture script, generate the archive, and convert the 10 modules, keeping their assertions unchanged.
+- [x] **Step 4: Run to verify they pass.** Record the serial time of the 10 modules before and after in the PR body. The target is at least 40% lower.
+- [x] **Step 5: Commit** `test: session-cached pristine scaffold and a 3.0.0rc1 consumer fixture`.
 
 **Size:** M
+
+**Measured result:** 821 tests passed in both paired runs; 552.75s before and 531.05s after (3.9% faster). The 40% target was not met. Fixture profiling showed setup is too small a share of these tests to reach that target without changing their scope. Cache equivalence and isolated-copy tests passed; all four scoped PTY tests passed.
 
 ### Task 2: `run_upgrade` becomes a step table
 
@@ -246,7 +253,7 @@ def test_rc1_fixture_is_an_rc1_consumer(rc1_project):
   - `summary`
 - `run_upgrade(**flags)` builds the context and runs `for step in UPGRADE_STEPS: step.run(ctx)`. The signature is unchanged; `migrate.py` still calls it.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_upgrade_steps.py
@@ -292,10 +299,10 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
 
 `scaffold_251` and `scaffold_260` are thin fixtures over `tests/fixtures/scaffold-2.5.1/` and `scaffold-2.6.0/`. They are added to conftest in this task. `Manifest.entries_digest()` is added in this task as a sorted `{rel: sha256}`.
 
-- [ ] **Step 2: Verify fail.** Expect an ImportError on `upgrade_steps`. The golden test passes on old code (it is a characterisation guard, captured first).
-- [ ] **Step 3: Implement.** Move the code verbatim into steps. Only the variable plumbing changes; no logic edits.
-- [ ] **Step 4: Verify pass.** Also run the whole `tests/test_upgrade*.py` set.
-- [ ] **Step 5: Commit** `refactor(upgrade): run_upgrade as an ordered step table with a per-step dry guard`.
+- [x] **Step 2: Verify fail.** Expect an ImportError on `upgrade_steps`. The golden test passes on old code (it is a characterisation guard, captured first).
+- [x] **Step 3: Implement.** Move the code verbatim into steps. Only the variable plumbing changes; no logic edits.
+- [x] **Step 4: Verify pass.** Also run the whole `tests/test_upgrade*.py` set.
+- [x] **Step 5: Commit** `refactor(upgrade): run_upgrade as an ordered step table with a per-step dry guard`.
 
 **Size:** L
 
@@ -313,8 +320,8 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
   - `existing_dk`
   - `resolve_packs`
   - `resolve_mesh`
-  - `interactive_walk`
   - `detect_stack`
+  - `interactive_walk`
   - `write_config`
   - `core_plan`
   - `vendored_trees`
@@ -342,6 +349,8 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
 
 **Size:** M–L
 
+**Verified:** 202 focused tests passed, plus 14 init-step tests after the reviewed summary fix. Eight pre-refactor goldens match. Independent review and scoped re-review passed.
+
 ### Task 4: `doctor.collect` becomes a check table
 
 **Files:**
@@ -362,17 +371,23 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
 
 **Size:** M
 
+**Verified Task 4:** historical/fresh finding snapshots match; focused doctor and namespace checks pass apart from the documented local DK048 baseline exception. The reviewed DK028 ownership fix passed 31 focused tests. Independent review and scoped re-review passed.
+
 **PR 1 exit gate:**
 - the CI-form suite is green;
 - all golden captures match;
 - the suite's serial time is reported in the PR body;
 - `verify-installed-standalone.py` is green.
 
+**Verified PR 1 gate:** candidate `ab7eeff` passed installed-wheel standalone acceptance (clean packaged build, exact SHA, zero network attempts). The isolated CI-form run passed 4,860 tests, skipped 53, and reported six existing dotted-command deprecation warnings in 414.12 seconds; its sole failure was the explicitly allowed local DK048 test. Frozen execution schemas remain byte-identical. Task 1 serial measurement was 552.75 → 531.05 seconds (3.9% improvement); the 40% target remains unmet and is disclosed above.
+
 ---
 
 ## PR 2 — scaffold prune (design C)
 
 ### Task 5: Stop writing the no-regret files, retire them from existing projects, and manifest the rest
+
+Implementation is split into three sequential reviewed parts within PR 2: **5A** contracts supported project targets and safely retires old agent surfaces; **5B** prunes redundant and disabled-feature scaffold files; **5C** completes manifest ownership and consolidates merge writers. Task 5 completes only after all three.
 
 **Files:**
 - Modify `src/dkify/scaffold/artifacts.py`:
