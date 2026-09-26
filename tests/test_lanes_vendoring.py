@@ -117,3 +117,81 @@ def test_force_backs_up_an_edited_file_and_vendors_the_new_dkd(project):
     assert backups and "# my local gate tweak" in backups[0].read_text()
     assert (project / ".dk/distributor/src/dkd/lanes.py").is_file()
     assert _vendored_dkd_lanes(project) == list(LANES)
+
+
+def _outcome_is_consistent(project: Path, result, before: dict[str, bytes]) -> str:
+    """Either the new dkd vendored and loads every lane, or it was held: the old files are
+    byte-identical and the output names what blocked. Never a stripped distributor.yaml
+    left for a dkd that cannot read it."""
+    assert result.exit_code == 0, result.output
+    if (project / ".dk/distributor/src/dkd/lanes.py").exists():
+        assert _vendored_dkd_lanes(project) == list(LANES)
+        return "vendored"
+    for rel, data in before.items():
+        assert (project / rel).read_bytes() == data, rel
+    assert yaml.safe_load(before[".dk/distributor.yaml"])["models"]
+    flat = " ".join(result.output.split())
+    assert "kept .dk/distributor.yaml and .dk/prices.yaml in their pre-3.0 shape" in flat
+    return "held"
+
+
+def _before(project: Path) -> dict[str, bytes]:
+    return {rel: (project / rel).read_bytes()
+            for rel in (".dk/distributor.yaml", ".dk/prices.yaml")}
+
+
+def test_force_with_an_orphan_directory_of_regular_files_vendors(project):
+    _as_260(project)
+    extra = project / ".dk/distributor/src/dkd/verify/mine"
+    extra.mkdir(parents=True)
+    (extra / "notes.py").write_text("# my own module\n")
+    before = _before(project)
+    result = runner.invoke(app, ["upgrade", "--force"])
+    assert _outcome_is_consistent(project, result, before) == "vendored"
+    assert list((project / ".dk/.upgrade-backup").rglob("notes.py"))
+
+
+def test_force_with_an_orphan_symlink_holds_and_names_it(project, tmp_path_factory):
+    _as_260(project)
+    outside = tmp_path_factory.mktemp("elsewhere") / "shared.py"
+    outside.write_text("# lives outside the project\n")
+    link = project / ".dk/distributor/src/dkd/verify/shared.py"
+    link.symlink_to(outside)
+    before = _before(project)
+    result = runner.invoke(app, ["upgrade", "--force"])
+    assert _outcome_is_consistent(project, result, before) == "held"
+    assert "src/dkd/verify/shared.py" in " ".join(result.output.split())
+    assert outside.read_text() == "# lives outside the project\n"  # never followed
+
+
+def test_force_with_an_orphan_symlinked_directory_holds_and_follows_nothing(
+        project, tmp_path_factory):
+    _as_260(project)
+    elsewhere = tmp_path_factory.mktemp("shared-dir")
+    (elsewhere / "helpers.py").write_text("# shared helpers\n")
+    (project / ".dk/distributor/src/dkd/verify/shared").symlink_to(elsewhere,
+                                                                   target_is_directory=True)
+    before = _before(project)
+    result = runner.invoke(app, ["upgrade", "--force"])
+    outcome = _outcome_is_consistent(project, result, before)
+    assert (elsewhere / "helpers.py").read_text() == "# shared helpers\n"
+    if outcome == "held":
+        assert "src/dkd/verify/shared" in " ".join(result.output.split())
+
+
+def test_force_with_an_orphan_directory_holding_a_symlink_holds(project, tmp_path_factory):
+    """Bugbot on 9913159: --force was taken as proof the old dkd would go, so models: was
+    stripped before vendoring — and an orphan the forced path cannot back up (a directory
+    of the user's with a symlink in it) still blocked the refresh."""
+    _as_260(project)
+    target = tmp_path_factory.mktemp("elsewhere") / "tool.py"
+    target.write_text("# a shared tool\n")
+    mine = project / ".dk/distributor/src/dkd/verify/mine"
+    mine.mkdir(parents=True)
+    (mine / "notes.py").write_text("# my own module\n")
+    (mine / "tool.py").symlink_to(target)
+    before = _before(project)
+    result = runner.invoke(app, ["upgrade", "--force"])
+    assert _outcome_is_consistent(project, result, before) == "held"
+    assert "src/dkd/verify/mine/tool.py" in " ".join(result.output.split())
+    assert target.read_text() == "# a shared tool\n"

@@ -486,10 +486,14 @@ def _gates_nag_applies(path: Path, project_root: Path) -> bool:
 
 
 def _old_dkd_stays(project_root: Path, templates_dir: Path, install_distributor: bool,
-                   force: bool) -> str | None:
-    """Why a vendored dkd that predates lanes (#414) will still be `.dk/distributor/` after
-    this upgrade, or None when there is none or it will be refreshed. Read-only, so
-    `--check` and the real run answer alike."""
+                   *, dry: bool) -> str | None:
+    """Why a vendored dkd that predates lanes (#414) is still `.dk/distributor/` after this
+    upgrade's vendoring, or None when there is none or it was (would be) refreshed.
+
+    Decided from the OUTCOME, never from a flag: a real run vendors `.dk/distributor/`
+    first (`_vendor_guarded`) and this reads what is on disk afterwards — whatever blocked
+    it (a file, a directory, a symlink), the answer is right. `--check` cannot vendor, so it
+    predicts from the orphans that would block (and `--check` never takes `--force`)."""
     from dkify.packs import VENDORED_TREES, vendored_orphans
 
     template_rel, dst_rel = VENDORED_TREES["distributor"]
@@ -502,12 +506,14 @@ def _old_dkd_stays(project_root: Path, templates_dir: Path, install_distributor:
         return (f"the distributor is off, so {dst_rel}/ is not refreshed; "
                 "`dkify upgrade --distributor on` refreshes it.")
     orphans = vendored_orphans("distributor", project_root, templates_dir)
-    if orphans and not force:
-        return (f"{dst_rel}/ cannot be refreshed while it holds file(s) the new dkd does not "
-                f"carry ({', '.join(orphans)}). Upstream them into templates/{template_rel}/, "
-                "or run `dkify upgrade --force` (it backs them up to .dk/.upgrade-backup/ "
-                "first).")
-    return None
+    if dry and not orphans:
+        return None
+    return (f"{dst_rel}/ could not be refreshed: it holds "
+            + (f"path(s) the new dkd does not carry ({', '.join(orphans)}). "
+               if orphans else "content the refresh could not replace. ")
+            + f"Upstream them into templates/{template_rel}/, or run `dkify upgrade "
+            "--force` (it backs them up to .dk/.upgrade-backup/ first); a directory or a "
+            "symlink there has to be moved by hand.")
 
 
 def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
@@ -889,7 +895,14 @@ def run_upgrade(
     # When that dkd will still be on disk after this upgrade — the refresh of
     # `.dk/distributor/` is blocked, or the distributor is not being refreshed — its files
     # keep their pre-3.0 shape (no rename, no move, no template refresh) until it is.
-    held_for_dkd = _old_dkd_stays(project_root, templates_dir, install_distributor, force)
+    # Vendor `.dk/distributor/` FIRST, then decide from what is actually on disk (#414
+    # round 3): a flag is not proof the old dkd is gone — an orphan directory or symlink
+    # still blocks a forced refresh.
+    dkd_vendored_early = False
+    if install_distributor:
+        _vendor_guarded("distributor")
+        dkd_vendored_early = True
+    held_for_dkd = _old_dkd_stays(project_root, templates_dir, install_distributor, dry=dry)
     if held_for_dkd:
         core_plan = [a for a in core_plan
                      if a.rel not in (".dk/distributor.yaml", ".dk/prices.yaml")]
@@ -991,7 +1004,8 @@ def run_upgrade(
         # installing it. `distributor.yaml`, `prices.yaml` and `gates.yaml` are NOT touched:
         # they live at `.dk/` root, are classified SEEDED in `artifacts.py`, and hold a
         # project's own routes and budgets. Only the code tree refreshes.
-        _vendor_guarded("distributor")
+        if not dkd_vendored_early:
+            _vendor_guarded("distributor")
         if not dry:
             (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
         # Register the vendored suite with the build system. 27 test modules ship in this tree
