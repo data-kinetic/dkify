@@ -146,6 +146,53 @@ def test_retirement_keeps_symlinks_and_outside_marker_prose(rc1_project):
     assert context.read_text() == "User introduction\n\nUser ending\n"
 
 
+@pytest.mark.parametrize("rel", ["GEMINI.md", "QWEN.md"])
+def test_upgrade_keeps_edited_retired_context_block_in_check_and_apply(rc1_project, rel):
+    context = rc1_project / rel
+    original = b"Project introduction\n" + context.read_bytes().replace(
+        b"<!-- dk:generated:end -->",
+        b"Human edit inside generated block\n<!-- dk:generated:end -->",
+        1,
+    ) + b"\nProject ending\n"
+    context.write_bytes(original)
+    before = _tree(rc1_project), _index(rc1_project)
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1, check.output
+    assert f"kept local retired-target file: {rel}" in check.output
+    assert context.read_bytes() == original
+    assert (_tree(rc1_project), _index(rc1_project)) == before
+
+    applied = runner.invoke(app, ["upgrade"])
+    assert applied.exit_code == 0, applied.output
+    assert f"kept local retired-target file: {rel}" in applied.output
+    assert context.read_bytes() == original
+
+
+@pytest.mark.parametrize("state", ["absent", "corrupt"])
+def test_context_retirement_uses_pinned_block_bytes_without_manifest(rc1_project, state):
+    pristine = rc1_project / "GEMINI.md"
+    pristine.write_bytes(b"Project introduction\n" + pristine.read_bytes() + b"Project ending\n")
+    edited = rc1_project / "QWEN.md"
+    edited_bytes = edited.read_bytes().replace(
+        b"<!-- dk:generated:end -->",
+        b"Human edit inside generated block\n<!-- dk:generated:end -->",
+        1,
+    )
+    edited.write_bytes(edited_bytes)
+    missing = mf.Manifest(state=state)
+    before = _tree(rc1_project)
+
+    removed, kept = retire(rc1_project, missing, dry=True)
+    assert "GEMINI.md" in removed
+    assert "QWEN.md" in kept
+    assert _tree(rc1_project) == before
+
+    retire(rc1_project, missing, dry=False)
+    assert pristine.read_bytes() == b"Project introduction\nProject ending\n"
+    assert edited.read_bytes() == edited_bytes
+
+
 def test_retirement_removes_only_known_mcp_contribution_from_mixed_json(rc1_project):
     path = rc1_project / ".gemini/settings.json"
     data = json.loads(path.read_text())

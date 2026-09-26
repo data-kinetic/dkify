@@ -1,6 +1,17 @@
 """Trusted retired target bytes from pinned 2.5.1, 2.6.0 and 3.0.0rc1 fixtures."""
 
 # Generated from tests/fixtures/scaffold-*.tar.gz; path and digest must both match.
+RETIRED_CONTEXT_BLOCK_HASHES: dict[str, frozenset[str]] = {
+    'GEMINI.md': frozenset((
+        '4117b8c393fd9b486ad91d655f151ac9a3f083bb93a000def2f6e94b5702fee8',
+        '79501f4a3346b38761c71cc00fb988f4e856daa72b86e2b72b38d59661cc463a',
+    )),
+    'QWEN.md': frozenset((
+        '693b1c9b3d56a151a4670276942a1653b55fa63ea22805bee3808d055c42df8c',
+        'd7af2be626ed51210527598077c122ad5e45fc2f60cabbf52378dac8bf9922d1',
+    )),
+}
+
 RETIRED_HASHES: dict[str, frozenset[str]] = {
     '.cursor/commands/._dk-allocate.md': frozenset(('ceafaf417b9f6f8565a04ab10a07be6aa54db925d01e73f423d7a4e877b2518c',)),
     '.cursor/commands/._dk-analyze.md': frozenset(('ceafaf417b9f6f8565a04ab10a07be6aa54db925d01e73f423d7a4e877b2518c',)),

@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 from dkify.scaffold import manifest as mf
-from dkify.scaffold.retired_hashes import RETIRED_HASHES
+from dkify.scaffold.retired_hashes import RETIRED_CONTEXT_BLOCK_HASHES, RETIRED_HASHES
 
 RETIRED = frozenset({"cursor", "gemini", "opencode", "qwen"})
 COMMAND_PREFIXES = tuple(f".{name}/commands/" for name in sorted(RETIRED))
@@ -150,18 +150,26 @@ def retire(project_root: Path, manifest: mf.Manifest, *, dry: bool) -> tuple[lis
                 manifest.entries.pop(rel, None)
             continue
         try:
-            original = path.read_text()
+            original = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
             kept.append(rel)
             continue
-        if not _BLOCK.search(original):
+        blocks = list(_BLOCK.finditer(original))
+        if len(blocks) != 1:
             kept.append(rel)
             continue
-        revised = _BLOCK.sub("", original, count=1)
+        block = blocks[0]
+        digest = mf.sha256_bytes(block.group(0).encode("utf-8"))
+        if digest not in RETIRED_CONTEXT_BLOCK_HASHES[rel]:
+            kept.append(rel)
+            if not dry:
+                manifest.entries.pop(rel, None)
+            continue
+        revised = original[:block.start()] + original[block.end():]
         removed.append(rel)
         if not dry:
             if revised.strip():
-                path.write_text(revised)
+                path.write_bytes(revised.encode("utf-8"))
             else:
                 path.unlink()
             manifest.entries.pop(rel, None)
