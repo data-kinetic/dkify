@@ -409,8 +409,13 @@ DEFAULT_WORKTREE_SETUP_TIMEOUT_S = 600
 #: passed on every headless `goose run` as `--max-turns` / `--max-tool-repetitions`. The
 #: only in-process ceiling goose has (it has no dollar flag), so without them a looping run
 #: spends until `timeout_s`. Read by `dkify.agents.goose.turn_caps`. Neither `init` nor
-#: `upgrade` writes them; the defaults apply. goose's built-in turn limit is 1000.
-DEFAULT_GOOSE_MAX_TURNS = 300
+#: `upgrade` writes them; the defaults apply — except that `upgrade` moves a pre-3.0
+#: `goose.max_turns` here. goose's built-in turn limit is 1000.
+#:
+#: 100, not higher: a looping run keeps emitting output, so the idle stop never fires and
+#: the cap has to bite well inside `timeout_s` (1800s) to be worth anything — 100 turns
+#: does at up to 18s a turn. dkd's own loop stops at 30.
+DEFAULT_GOOSE_MAX_TURNS = 100
 DEFAULT_GOOSE_MAX_TOOL_REPETITIONS = 5
 
 _EXECUTION_GOOSE = Mapping({

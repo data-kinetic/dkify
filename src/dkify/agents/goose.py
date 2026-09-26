@@ -283,6 +283,10 @@ def turn_caps(project_root: Path) -> tuple[int, int]:
     Lenient, like `dkify.config.agent_timeouts`: a missing block or key gets the default,
     and so does a value that is not a positive integer. `dkify config validate` and doctor's
     DK006 are what REPORT a bad value; this never hands goose one it would reject.
+
+    A pre-3.0 scaffold wrote `goose.max_turns` (untyped, never read until now). A positive
+    int there is honoured when `execution.goose.max_turns` is not set, with a deprecation
+    line on stderr; `dkify upgrade` moves it.
     """
     from dkify.config import read_config
     from dkify.config.registry import (
@@ -290,15 +294,26 @@ def turn_caps(project_root: Path) -> tuple[int, int]:
         DEFAULT_GOOSE_MAX_TURNS,
     )
 
-    execution = read_config(project_root).get("execution")
+    config = read_config(project_root)
+    execution = config.get("execution")
     block = execution.get("goose") if isinstance(execution, dict) else None
     block = block if isinstance(block, dict) else {}
 
-    def positive(raw, default: int) -> int:
-        return raw if type(raw) is int and raw >= 1 else default
+    def positive(raw) -> bool:
+        return type(raw) is int and raw >= 1
 
-    return (positive(block.get("max_turns"), DEFAULT_GOOSE_MAX_TURNS),
-            positive(block.get("max_tool_repetitions"), DEFAULT_GOOSE_MAX_TOOL_REPETITIONS))
+    max_turns = block.get("max_turns")
+    if not positive(max_turns):
+        legacy = config.get("goose")
+        legacy = legacy.get("max_turns") if isinstance(legacy, dict) else None
+        if positive(legacy):
+            print("dkify: goose.max_turns is deprecated; set execution.goose.max_turns "
+                  "(`dkify upgrade` moves it)", file=sys.stderr)
+            max_turns = legacy
+        else:
+            max_turns = DEFAULT_GOOSE_MAX_TURNS
+    max_reps = block.get("max_tool_repetitions")
+    return max_turns, max_reps if positive(max_reps) else DEFAULT_GOOSE_MAX_TOOL_REPETITIONS
 
 
 class GooseIntegration(AgentIntegration):

@@ -387,6 +387,39 @@ def _ensure_execution_block(config: dict) -> bool:
     return True
 
 
+def _migrate_legacy_goose_max_turns(config: dict) -> str | None:
+    """Move a pre-3.0 `goose.max_turns` to `execution.goose.max_turns` (#453). Returns a
+    one-line `old -> new` description of the change, or None.
+
+    Older scaffolds wrote `goose.max_turns` (usually `null`) and nothing read it. A positive
+    int is moved unless `execution.goose.max_turns` is already set, in which case that one
+    wins and the legacy key is dropped; a `null` is dropped. Any other value is left where it
+    is — moving it would only relocate a `config validate` failure.
+    """
+    goose = config.get("goose")
+    if not isinstance(goose, dict) or "max_turns" not in goose:
+        return None
+    raw = goose["max_turns"]
+    if raw is None:
+        del goose["max_turns"]
+        return "goose.max_turns: null -> dropped (it was never read)"
+    if type(raw) is not int or raw < 1:
+        return None
+    execution = config.get("execution")
+    if execution is not None and not isinstance(execution, dict):
+        return None
+    execution = config.setdefault("execution", {})
+    target = execution.get("goose")
+    if target is not None and not isinstance(target, dict):
+        return None
+    target = execution.setdefault("goose", {})
+    del goose["max_turns"]
+    if "max_turns" in target:
+        return f"goose.max_turns: {raw} -> dropped (execution.goose.max_turns is already set)"
+    target["max_turns"] = raw
+    return f"goose.max_turns: {raw} -> execution.goose.max_turns"
+
+
 def _ensure_store_block(config: dict) -> bool:
     """Add or backfill the `store:` block. Merge-not-clobber nested maps."""
     default = default_store_block()
@@ -1158,6 +1191,11 @@ def run_upgrade(
 
     if _ensure_execution_block(config):
         config_changed = True
+    goose_moved = _migrate_legacy_goose_max_turns(config)
+    if goose_moved:
+        config_changed = True
+        console.print(f"[cyan]{'would migrate' if dry else 'migrated'}[/cyan] {goose_moved}",
+                      highlight=False, soft_wrap=True)
 
     if ensure_jev_block(config):
         config_changed = True

@@ -668,6 +668,8 @@ def test_goose_turn_caps_default_when_unset(project):
         DEFAULT_GOOSE_MAX_TURNS,
     )
 
+    # 100, not goose's 1000: the cap has to bite well inside execution.timeout_s (1800s).
+    assert (DEFAULT_GOOSE_MAX_TURNS, DEFAULT_GOOSE_MAX_TOOL_REPETITIONS) == (100, 5)
     _spec, argv, _run = build("goose", "dk-plan", project_root=project)
     assert _flag(argv.argv, "--max-turns") == str(DEFAULT_GOOSE_MAX_TURNS)
     assert _flag(argv.argv, "--max-tool-repetitions") == str(DEFAULT_GOOSE_MAX_TOOL_REPETITIONS)
@@ -708,3 +710,89 @@ def test_the_registry_refuses_an_invalid_goose_turn_cap(project, key, bad):
     default = {"max_turns": DEFAULT_GOOSE_MAX_TURNS,
                "max_tool_repetitions": DEFAULT_GOOSE_MAX_TOOL_REPETITIONS}[key]
     assert _flag(argv.argv, "--" + key.replace("_", "-")) == str(default)
+
+
+# ---------- the pre-3.0 `goose.max_turns` key (#453 review) ----------
+#
+# Older scaffolds wrote an untyped `goose.max_turns` that nothing read. Someone who set it
+# expected a cap; until `upgrade` moves it, it is honoured (with a deprecation line).
+
+
+def _set_legacy_goose(project, value, comment: str = ""):
+    import yaml
+
+    path = project / ".dk" / "config.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["goose"] = {"provider": None, "model": None, "max_turns": value}
+    path.write_text(comment + yaml.safe_dump(data))
+    return path
+
+
+def test_a_legacy_goose_max_turns_is_honoured_with_a_deprecation_warning(project, capsys):
+    from dkify.agents.goose import turn_caps
+
+    _set_legacy_goose(project, 25)
+    assert turn_caps(project)[0] == 25
+    err = capsys.readouterr().err
+    assert "goose.max_turns is deprecated" in err and "execution.goose.max_turns" in err
+
+    _spec, argv, _run = build("goose", "dk-plan", project_root=project)
+    assert _flag(argv.argv, "--max-turns") == "25"
+
+
+def test_execution_goose_max_turns_wins_over_the_legacy_key(project, capsys):
+    from dkify.agents.goose import turn_caps
+
+    _set_legacy_goose(project, 25)
+    assert runner.invoke(app, ["config", "set", "execution.goose.max_turns", "40"]).exit_code == 0
+    capsys.readouterr()
+    assert turn_caps(project)[0] == 40
+    assert "deprecated" not in capsys.readouterr().err
+
+
+def test_a_legacy_null_goose_max_turns_is_ignored(project, capsys):
+    from dkify.agents.goose import turn_caps
+    from dkify.config.registry import DEFAULT_GOOSE_MAX_TURNS
+
+    _set_legacy_goose(project, None)
+    assert turn_caps(project)[0] == DEFAULT_GOOSE_MAX_TURNS
+    assert "deprecated" not in capsys.readouterr().err
+
+
+def test_upgrade_moves_a_legacy_goose_max_turns_and_check_reports_it_first(project):
+    import yaml
+
+    path = _set_legacy_goose(project, 25, comment="# kept: a person wrote this\n")
+    before = path.read_text()
+
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert "would migrate goose.max_turns: 25 -> execution.goose.max_turns" in " ".join(
+        check.output.split())
+    assert check.exit_code == 1
+    assert path.read_text() == before, "--check writes nothing"
+
+    done = runner.invoke(app, ["upgrade"])
+    assert done.exit_code == 0, done.output
+    assert "migrated goose.max_turns: 25 -> execution.goose.max_turns" in " ".join(
+        done.output.split())
+    text = path.read_text()
+    assert "# kept: a person wrote this" in text, "the comment-preserving writer is used"
+    data = yaml.safe_load(text)
+    assert data["execution"]["goose"]["max_turns"] == 25
+    assert "max_turns" not in data["goose"]
+    assert runner.invoke(app, ["config", "validate"]).exit_code == 0
+
+    again = runner.invoke(app, ["upgrade", "--check"])
+    assert "migrate" not in again.output
+
+
+def test_upgrade_drops_a_legacy_null_goose_max_turns(project):
+    import yaml
+
+    path = _set_legacy_goose(project, None)
+    check = runner.invoke(app, ["upgrade", "--check"])
+    assert "would migrate goose.max_turns: null -> dropped" in " ".join(check.output.split())
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    data = yaml.safe_load(path.read_text())
+    assert "max_turns" not in data["goose"]
+    assert "goose" not in (data.get("execution") or {})

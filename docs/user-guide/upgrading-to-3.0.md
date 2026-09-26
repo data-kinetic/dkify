@@ -174,7 +174,7 @@ execution:
   # worktree_setup: pnpm install --prefer-offline && pnpm -r build   # optional (#424)
   # worktree_setup_timeout_s: 600
   # goose:                          # optional (#453); these are the defaults
-  #   max_turns: 300                # goose run --max-turns
+  #   max_turns: 100                # goose run --max-turns
   #   max_tool_repetitions: 5       # goose run --max-tool-repetitions
 jev:
   mode: shadow                      # off | shadow | enforce
@@ -234,10 +234,15 @@ Changed:
   [Worktree setup](implement.md#worktree-setup).
 - `execution.goose.max_turns` and `execution.goose.max_tool_repetitions` (#453) are new
   and optional. `upgrade` does not write them. Every headless `goose run` now passes
-  `--max-turns` (default 300) and `--max-tool-repetitions` (default 5), so a looping goose
-  run stops before the wall clock does. Both must be positive integers; `config validate`
-  and `doctor` (`DK006`) reject anything else. `dkify agents plan goose <command>` shows
-  the flags. A turn cap is not a budget: `--budget` stays advisory for goose.
+  `--max-turns` (default 100) and `--max-tool-repetitions` (default 5), so a looping goose
+  run stops before the wall clock does. A looping run keeps printing, so the idle stop never
+  fires on it; 100 turns stays inside `timeout_s` (1800s) at up to 18 seconds a turn. Both
+  must be positive integers; `config validate` and `doctor` (`DK006`) reject anything
+  else. `dkify agents plan goose <command>` shows the flags. A turn cap is not a budget:
+  `--budget` stays advisory for goose. Older scaffolds wrote `goose.max_turns`, which
+  nothing read. A positive value there is now honoured, with a deprecation warning, until
+  `upgrade` moves it to `execution.goose.max_turns`. `upgrade` also drops a
+  `goose.max_turns: null`, and `upgrade --check` reports either change as `would migrate`.
 
 ### `.dk/gates.yaml`
 
