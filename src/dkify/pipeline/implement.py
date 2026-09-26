@@ -315,18 +315,22 @@ BOOKKEEPING_LOCK = threading.RLock()
 
 
 def record_blockers(project_root: Path, feature: str, blockers: list[str],
-                    task_id: str | None = None) -> int:
+                    task_id: str | None = None, ids: list[str] | None = None) -> int:
     """See `_record_blockers`; serialised under `BOOKKEEPING_LOCK`."""
     with BOOKKEEPING_LOCK:
-        return _record_blockers(project_root, feature, blockers, task_id)
+        return _record_blockers(project_root, feature, blockers, task_id, ids)
 
 
 def _blocker_key(match: re.Match) -> tuple[str | None, int]:
     return match.group("task"), int(match.group("num"))
 
 
+def _blocker_id(key: tuple[str | None, int]) -> str:
+    return f"{key[0]}-B{key[1]:03d}" if key[0] else f"B{key[1]:03d}"
+
+
 def _record_blockers(project_root: Path, feature: str, blockers: list[str],
-                     task_id: str | None = None) -> int:
+                     task_id: str | None = None, ids: list[str] | None = None) -> int:
     """Persist blockers to `memory/blockers.md`, idempotent by identifier. Returns added.
 
     G2. The agent's notes are the only copy of a blocker (T006 wrote "recorded as B001"
@@ -356,6 +360,21 @@ def _record_blockers(project_root: Path, feature: str, blockers: list[str],
     next_num = max((n for t, n in existing if t == scope), default=0) + 1
     lines: list[str] = []
     seen: set[tuple[str | None, int]] = set()
+    # `ids` (optional out-list) gets, per note, the blocker ids it names IN blockers.md:
+    # the id it was recorded under, or the recorded blocker(s) it refers to. The ledger
+    # quotes these, so it never names an id the file does not hold (#427 re-review).
+    found: list[str] = []
+
+    def resolve(key: tuple[str | None, int]) -> tuple[str | None, int] | None:
+        """A reference's recorded blocker: as written, or — a bare `B001` inside this
+        task's scope — this task's `T004-B001` when that exists."""
+        known = existing | seen
+        if key in known:
+            return key
+        if key[0] is None and scope and (scope, key[1]) in known:
+            return (scope, key[1])
+        return None
+
     for note in blockers:
         text = str(note).strip()
         if not text:
@@ -365,28 +384,35 @@ def _record_blockers(project_root: Path, feature: str, blockers: list[str],
             key = (own.group("task") or scope, int(own.group("num")))
             # A bare id that already names a legacy (unscoped) blocker in the file is that
             # blocker, not a new one of this task's.
-            legacy = scope and not own.group("task") and (None, key[1]) in existing
-            if key in seen or key in existing or legacy:
+            if scope and not own.group("task") and (None, key[1]) in existing:
+                found.append(_blocker_id((None, key[1])))
+                continue
+            if key in seen or key in existing:
+                found.append(_blocker_id(key))
                 continue
             seen.add(key)
             if scope and not own.group("task"):
                 at = own.start("num") - 1  # the `B`
                 text = f"{text[:at]}{scope}-{text[at:]}"
             lines.append(f"- {text}")
+            found.append(_blocker_id(key))
             continue
-        refs = {_blocker_key(m) for m in _BLOCKER_ID_RE.finditer(text)}
-        if refs and refs & existing:
+        refs = [r for r in (resolve(_blocker_key(m)) for m in _BLOCKER_ID_RE.finditer(text)) if r]
+        if refs:
             # About a blocker that is already recorded ("still blocked by B001"): kept
             # verbatim, once, and given no new id of its own.
             if f"- {text}" not in written and f"- {text}" not in lines:
                 lines.append(f"- {text}")
+            found.extend(_blocker_id(r) for r in dict.fromkeys(refs))
             continue
-        else:
-            while (scope, next_num) in seen or (scope, next_num) in existing:
-                next_num += 1
-            seen.add((scope, next_num))
-            prefix = f"{scope}-" if scope else ""
-            lines.append(f"- {prefix}B{next_num:03d} — {text}")
+        while (scope, next_num) in seen or (scope, next_num) in existing:
+            next_num += 1
+        seen.add((scope, next_num))
+        prefix = f"{scope}-" if scope else ""
+        lines.append(f"- {prefix}B{next_num:03d} — {text}")
+        found.append(_blocker_id((scope, next_num)))
+    if ids is not None:
+        ids.extend(dict.fromkeys(found))
     if not lines:
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1189,8 +1215,9 @@ def implement_task(
     # `/dk-implement` skill asks agents to write and later tasks read for context.
     # `blockers.md` lives under a PIPELINE_PATHS prefix, so no scoped rollback erases it.
     reported_blockers = list(getattr(run, "blockers", []) or [])
+    recorded_ids: list[str] = []
     if reported_blockers:
-        record_blockers(bookkeeping_root, feature, reported_blockers, task_id)
+        record_blockers(bookkeeping_root, feature, reported_blockers, task_id, recorded_ids)
 
     if run.outcome in ("gate_unavailable", "reviewer_unavailable"):
         mark_pending(root, feature, task_id)
@@ -1242,11 +1269,10 @@ def implement_task(
         # "recorded as B001" and the file was empty when the run finished).
         blockers = reported_blockers  # already persisted above, for every outcome
         if blockers:
-            refs = ", ".join(
-                m.group(0) if m.group("task") else f"{task_id}-{m.group(0)}"
-                for b in blockers
-                for m in [_BLOCKER_ID_RE.search(str(b))] if m
-            )
+            # The ids blockers.md holds for these notes, as `record_blockers` resolved
+            # or allocated them — never a scoped id the file does not have.
+            names_ids = any(_BLOCKER_ID_RE.search(str(b)) for b in blockers)
+            refs = ", ".join(recorded_ids) if names_ids else ""
             run.error = f"deferred — {refs}" if refs else "; ".join(blockers)
         else:
             run.error = run.error or "external gate open — work deliberately not attempted"
@@ -1523,12 +1549,17 @@ def implement_feature(
     run_context: dict | None = None,
     parent_run_id: str | None = None,
     rerun: list[str] | None = None,
+    waiting: dict[str, list[tuple[str, str]]] | None = None,
 ) -> tuple[str, list[TaskOutcome]]:
     """Every pending task in the feature, each through the gated cycle.
 
     `skipped` is an optional out-list: filled with the task ids the ledger says have
     already landed, so the CLI can print a resume count. Kept out of the return value
     so the `(parent_id, outcomes)` contract is unchanged for existing callers.
+
+    `waiting` is another optional out-dict: the open rows not dispatched because a
+    dependency they need will not land in a plain run (deferred, blocked), mapped to
+    `(dependency, why)`. They are not attempted, not recorded and not failures.
 
     `rerun` names tasks the operator explicitly asked to re-attempt although their latest
     outcome is deferred or blocked (#256). The request is recorded on the batch and on
@@ -1566,35 +1597,33 @@ def implement_feature(
     )
     save_parent(parent_run)
 
-    tasks = pending_tasks(root, feature)
-    if stage_scoped:
-        # `/dk-stage` wrote the current stage pointer and its task range; honour it as a
-        # fact rather than as an instruction. Deferred (⏸) rows are excluded — a stage's
-        # declared range contains them, and the old prompt asked the model to skip them.
-        from dkify.pipeline.stage import read_stage_status
-
-        status = read_stage_status(root / ".dk" / "specs" / feature)
-        if status.exists:
-            in_stage = set(status.tasks_for(status.current_stage))
-            if in_stage:
-                tasks = [t for t in tasks if t[0] in in_stage]
-    if only:
-        wanted = set(only)
-        tasks = [t for t in tasks if t[0] in wanted]
-
-    # G5: the ledger is the record of "landed", tick or no tick. A deferred task was
-    # never ticked, so it still reads as pending — re-running the same `--task` list
-    # must skip it (and any other landed task) rather than execute it twice. Filtered
-    # AFTER `only`/`stage`, so the caller's list is honoured and then pruned. The latest
-    # record decides (#256), and an explicit `rerun` lets a deferral through.
-    before = {tid for tid, _ in tasks}
+    # The planner reads `task_view`, the reading `status`, `next`, the conductor and the
+    # wave planners share (#427 review): ticked, held, landed (deferred and blocked
+    # included; `rerun` re-admits those) and out-of-stage rows are not dispatched, and
+    # neither is a row waiting on a dependency a plain run will not land. A waiting row is
+    # not attempted, gets no ledger row and is not a failure; it is reported to the
+    # caller (`waiting`) and on the batch record. Filtered AFTER `only`/`stage`, so the
+    # caller's list is honoured and then pruned (G5).
+    view = task_view(root, feature, rerun=set(rerun or ()), stage_scoped=stage_scoped)
+    wanted = set(only) if only else None
+    tasks = [t for t in view.runnable if wanted is None or t[0] in wanted]
+    landed_now = {tid: o for tid, o in view.landed.items() if wanted is None or tid in wanted}
+    waiting_now = {tid: deps for tid, deps in view.waiting.items()
+                   if wanted is None or tid in wanted}
     previous = latest_task_outcomes(root, feature)
-    tasks, landed_now = runnable_tasks(root, feature, tasks, rerun=set(rerun or ()))
     if skipped is not None:
         skipped.extend(landed_now)
+    if waiting is not None:
+        waiting.update(waiting_now)
+    if waiting_now:
+        parent_run.result["waiting"] = [
+            {"task_id": tid, "waiting_on": [{"task_id": d, "outcome": why} for d, why in deps]}
+            for tid, deps in waiting_now.items()]
+        save_parent(parent_run)
+    runnable_ids = {tid for tid, _ in tasks}
     requested: dict[str, dict] = {}
     for tid in rerun or ():
-        if tid in before and tid not in landed_now and previous.get(tid) in HELD_OUTCOMES:
+        if tid in runnable_ids and previous.get(tid) in HELD_OUTCOMES:
             requested[tid] = {"task_id": tid, "previous_outcome": previous[tid],
                               "actor": operator(), "at": utc_now().isoformat()}
     if requested:

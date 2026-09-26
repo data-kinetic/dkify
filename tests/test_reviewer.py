@@ -549,3 +549,30 @@ def test_three_approving_already_satisfied_lanes_land_in_swarm(ready):
     for tid in LANE_FILES:
         assert f"- [x] {tid}" in tasks
     assert task_view(ready, "001-x").runnable == []
+
+
+def test_recover_does_not_list_or_discard_a_no_commit_landed_lane(ready):
+    """Bugbot Medium on 491217b. Swarm's no-commit landing (an approved already-satisfied
+    lane) sets no commit sha, so `recover <swarm-id>` still listed the landed lane and
+    `--discard` would have deleted its branch. A `done` lane whose row is ticked on the
+    target is landed: not listed, and `--discard` skips it."""
+    from typer.testing import CliRunner
+    from dkify.cli import app
+    from dkify.pipeline import gitops
+    from dkify.pipeline.swarm import run_swarm
+    from tests.test_implement_engine import _pipeline_wave
+
+    _pipeline_wave(ready)
+    enable(ready)
+    parent, waves = run_swarm(ready, agent="claude", feature="001-x", max_workers=4,
+                              invoke=AlreadySatisfiedAgent())
+    assert [w.status for w in waves[0].workers] == ["merged"] * 3
+    branches = [w.branch for w in waves[0].workers]
+    runner = CliRunner()
+    listed = runner.invoke(app, ["implement", "recover", parent], env={"COLUMNS": "300"})
+    assert listed.exit_code == 0, listed.output
+    assert not [line for line in listed.output.splitlines() if " T00" in line], listed.output
+    gone = runner.invoke(app, ["implement", "recover", parent, "--discard", "T001"])
+    assert gone.exit_code == 0, gone.output
+    assert "already landed" in gone.output
+    assert gitops.branch_exists(ready, branches[0])

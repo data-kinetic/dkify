@@ -186,6 +186,8 @@ _LIST_ITEM_RE = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]")
 _OPEN_CLAUSE_RE = re.compile(r"(?:\s(?:—|–|--)|,)\s*$")
 _CLAUSE_JOIN_RE = re.compile(r"\s(?:—|–|--)\s+`.*\s(?:and|or)\s*$")
 _CLAUSE_START_RE = re.compile(r"^(?:`(?!``)|(?:—|–|--)(?:\s|$)|,|(?:and|or)\s+`)")
+#: The row has reached its declaration clause: a ` — ` separator introducing a backtick.
+_HAS_CLAUSE_RE = re.compile(r"\s(?:—|–|--)\s+`")
 
 
 def continues_row(row_so_far: str, line: str) -> bool:
@@ -196,6 +198,10 @@ def continues_row(row_so_far: str, line: str) -> bool:
     if _LIST_ITEM_RE.match(text) or text.startswith("```"):
         return False
     head = row_so_far.rstrip()
+    if not _HAS_CLAUSE_RE.search(head):
+        # The row has not reached its ` — ` separator yet: a formatter wrapped it
+        # mid-sentence, and the next indented line is still the row.
+        return True
     return bool(_OPEN_CLAUSE_RE.search(head) or _CLAUSE_JOIN_RE.search(head)
                 or _CLAUSE_START_RE.match(text))
 

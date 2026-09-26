@@ -104,14 +104,18 @@ _CLAUSE_JOIN_RE = re.compile(r"\s(?:—|–|--)\s+`.*\s(?:and|or)\s*$")
 #: A line that carries on a declaration clause: a backticked path, a list separator, or
 #: the separator itself.
 _CLAUSE_START_RE = re.compile(r"^(?:`(?!``)|(?:—|–|--)(?:\s|$)|,|(?:and|or)\s+`)")
+#: The row has reached its declaration clause: a ` — ` separator introducing a backtick.
+_HAS_CLAUSE_RE = re.compile(r"\s(?:—|–|--)\s+`")
 
 
 def continues_row(row_so_far: str, line: str) -> bool:
     """Does the indented `line` continue the row's DECLARATION CLAUSE (#267)?
 
-    Only then. A wrapped clause — the row ends on its ` — ` separator, a comma or a
-    trailing `and`, or the next line starts with a backticked path, a separator or `—` —
-    is part of the row. Anything else under a row is prose ("Note: do not touch
+    A row that has not reached its ` — `path`` separator yet was wrapped mid-sentence, so
+    every indented line (not a list item or a code fence) continues it. Once it has, only
+    a wrapped clause — the row ends on its separator, a comma or a trailing `and`, or the
+    next line starts with a backticked path, a separator or `—` — is part of the row.
+    Anything else under such a row is prose ("Note: do not touch
     `src/db.py`; T011 owns it"), and reading prose backticks as declared outputs is the
     false rejection #226 fixed. Duplicated, stdlib-only, in vendored dkd as
     `dkd.tasks.continues_row`; `tests/test_row_grammar_parity.py` pins the two.
@@ -122,6 +126,10 @@ def continues_row(row_so_far: str, line: str) -> bool:
     if _LIST_ITEM_RE.match(text) or text.startswith("```"):
         return False
     head = row_so_far.rstrip()
+    if not _HAS_CLAUSE_RE.search(head):
+        # The row has not reached its ` — ` separator yet: a formatter wrapped it
+        # mid-sentence, and the next indented line is still the row.
+        return True
     return bool(_OPEN_CLAUSE_RE.search(head) or _CLAUSE_JOIN_RE.search(head)
                 or _CLAUSE_START_RE.match(text))
 

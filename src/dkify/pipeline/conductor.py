@@ -36,11 +36,16 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
     # Remaining work is what a plain run would dispatch (#330): the ledger's latest record
     # decides, so a deferred or blocked task — never ticked — is not work this run will do,
     # and counting it ended an otherwise finished run in `stuck_loop`.
-    remaining = task_view(root, feature).runnable
+    view = task_view(root, feature)
+    remaining = view.runnable
     if not remaining:
         final = Run(run_id, "dk-conductor", agent=agent, model_alias=model, feature=feature,
                     budget_usd=budget_usd, started_at=started, ended_at=utc_now(), outcome="done",
-                    result={"decision": "none", "remaining": 0, "heartbeats": []})
+                    result={"decision": "none", "remaining": 0, "heartbeats": [],
+                            "waiting": _waiting_list(view)})
+        if on_notice:
+            for line in _waiting_lines(view):
+                on_notice(line)
         ledger.save(final)
         return run_id, "done"
 
@@ -86,7 +91,11 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
                                             for item in outcomes)
         completed = sum(1 for item in outcomes if item.status == "done")
 
-    remaining_after = len(task_view(root, feature).runnable)
+    after = task_view(root, feature)
+    remaining_after = len(after.runnable)
+    if on_notice:
+        for line in _waiting_lines(after):
+            on_notice(line)
     outcome = "done" if successful and remaining_after == 0 else "blocked"
     error = None
     if completed == 0 and remaining_after >= len(remaining):
@@ -100,12 +109,24 @@ def run_conductor(root: Path, *, feature: str, agent: str, model: str | None = N
         turns=sum(int(child.get("turns") or 0) for child in children) or None,
         cost_actual_usd=sum(float(child.get("cost_actual_usd") or 0) for child in children) or None,
         result={**checkpoint.result, "child_run_id": child_id, "remaining_after": remaining_after,
+                # Not remaining, not silent: what waits on work a plain run will not land.
+                "waiting": _waiting_list(after),
                 "heartbeats": [{"at": utc_now().isoformat(), "tasks_completed": completed,
                                 "spend_usd": sum(float(child.get("cost_actual_usd") or 0)
                                                  for child in children)}]},
     )
     ledger.save(final)
     return run_id, outcome
+
+
+def _waiting_list(view) -> list[dict]:
+    return [{"task_id": tid, "waiting_on": [{"task_id": d, "outcome": why} for d, why in deps]}
+            for tid, deps in view.waiting.items()]
+
+
+def _waiting_lines(view) -> list[str]:
+    return [f"waiting: {tid} needs " + ", ".join(f"{d} ({why})" for d, why in deps)
+            for tid, deps in view.waiting.items()]
 
 
 def cancel_conductor(root: Path, run_id: str, *, reason: str) -> None:

@@ -132,9 +132,13 @@ opening a later stage's task.
 
 A run never launches a task on top of a dependency that is missing. Each task's worktree is
 cut from the current `HEAD`, so a dependency that did not land is not in it, and the agent
-would work against a guess. Such a task is skipped, not failed: the run moves on to the
-next runnable task, with or without `--keep-going`. Without `--keep-going` the run still
-stops at the first task that runs and does not land.
+would work against a guess. A task whose dependency is deferred or blocked is not
+attempted, gets no ledger record and is not a failure: the run prints one line for it,
+`waiting: T002 needs T001 (deferred)`, runs everything else that is runnable and exits 0
+when nothing else failed. The batch record and the conductor's record list the waiting
+tasks under `result.waiting`. A dependency that fails in the same batch still leaves its
+dependents a `dependency_unmet` record (below). Without `--keep-going` the run stops at the
+first task that runs and does not land.
 
 Naming a task does not change that. `dkify implement run --task T002`, when T002 `[needs:]`
 T001 and T001 has not landed, refuses before anything is dispatched. It names the

@@ -57,16 +57,42 @@ def test_every_view_agrees_on_what_is_runnable(project):
 
 
 def test_a_plain_resume_skips_the_waiting_task_and_runs_the_independent_one(project):
-    """`dependency_unmet` is a skip: without --keep-going the run moves on to T003."""
+    """T002 waits on the deferred T001: not attempted, no ledger row, not a failure. T003,
+    independent, runs."""
     from dkify.pipeline.implement import implement_feature
 
     _write_tasks(project)
     _task_record(project, "T001", "deferred")
     agent = FakeAgent(writes={"src/c.txt": "c\n"})
-    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent)
-    assert [(o.task_id, o.status) for o in outcomes] == [
-        ("T002", "dependency_unmet"), ("T003", "done")]
+    waiting: dict = {}
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent,
+                                       waiting=waiting)
+    assert [(o.task_id, o.status) for o in outcomes] == [("T003", "done")]
+    assert waiting == {"T002": [("T001", "deferred")]}
     assert len(agent.calls) == 1 and " T003" in agent.calls[0]
+
+
+def _unmet_rows(project):
+    return [r for r in Ledger(project).index() if r.get("outcome") == "dependency_unmet"]
+
+
+def test_two_plain_resumes_write_no_dependency_unmet_rows_and_exit_zero(project, monkeypatch):
+    """#427 re-review. Every plain resume wrote a new `dependency_unmet` row for T002,
+    exited 1 with "1 task(s) did not land" and suggested --keep-going, while `status` and
+    the conductor said nothing was pending."""
+    from dkify.pipeline.implement import implement_feature
+
+    _write_tasks(project)
+    _task_record(project, "T001", "deferred")
+    monkeypatch.setattr("dkify.implement_cli.implement_feature", functools.partial(
+        implement_feature, invoke=FakeAgent(writes={"src/c.txt": "c\n"})))
+    for _ in range(2):
+        result = runner.invoke(app, ["implement", "run", "--agent", "claude", "--feature",
+                                     "001-x", "--headless"], env={"COLUMNS": "200"})
+        assert result.exit_code == 0, result.output
+        assert "waiting: T002 needs T001 (deferred)" in result.output
+        assert "did not land" not in result.output and "--keep-going" not in result.output
+    assert _unmet_rows(project) == []
 
 
 def test_the_conductor_runs_the_independent_task_and_finishes(project, monkeypatch):
@@ -83,6 +109,14 @@ def test_the_conductor_runs_the_independent_task_and_finishes(project, monkeypat
     assert outcome == "done", record.get("error")
     assert record["result"]["remaining_before"] == 1
     assert record["result"]["remaining_after"] == 0
+    waiting = [{"task_id": "T002", "waiting_on": [{"task_id": "T001", "outcome": "deferred"}]}]
+    assert record["result"]["waiting"] == waiting
+    # A second conductor run has nothing runnable; its record still names what waits.
+    rid2, outcome2 = conductor.run_conductor(project, feature="001-x", agent="claude",
+                                             strategy="implement")
+    assert outcome2 == "done"
+    assert Ledger(project).load(rid2)["result"]["waiting"] == waiting
+    assert _unmet_rows(project) == []
 
 
 def test_next_respects_the_stage_strictly(project):

@@ -89,7 +89,8 @@ def test_shell_commands_in_the_clause_are_still_excluded():
 
 WRAPPED = (
     "## Phase 1 — Build\n\n"
-    "- [ ] T001 Build the blog index page and move the six existing posts under the public tree —\n"
+    "- [ ] T001 Build the blog index page and move the six existing posts into\n"
+    "  their new home under the public tree —\n"
     "  `public/blog/` and `src/blog/index.ts`\n"
     "  - note: the old `legacy/blog.ts` stays for now\n"
     "- [ ] T002 [needs:T001] One-line row — `src/b.ts`\n"
@@ -163,3 +164,16 @@ def test_a_clause_that_continues_with_a_separator_or_path_is_folded():
             "  `src/e.py`\n")
     assert [declared_paths(r.rest) for r in parse_rows(text)] == [
         ["src/a.py", "src/b.py"], ["src/c.py"], ["src/d.py", "src/e.py"]]
+
+
+MID_SENTENCE = "- [ ] T001 Move the six posts into\n  their new home — `public/blog/`\n"
+
+
+def test_a_row_wrapped_mid_sentence_keeps_its_clause():
+    """#427 re-review. Round 1 folded only clause continuations, so a row wrapped before
+    it reached its ` — ` separator declared nothing again. Until the separator, every
+    indented line is the row."""
+    from dkify.graph.build import declared_paths
+    from dkify.graph.fingerprint import parse_rows
+
+    assert declared_paths(parse_rows(MID_SENTENCE)[0].rest) == ["public/blog/"]

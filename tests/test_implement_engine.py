@@ -3646,10 +3646,14 @@ def test_a_deferred_dependency_is_not_landed_for_its_dependents(project):
     _dep_project(project)
     _task_record(project, "T001", "deferred")
     agent = _PerTaskAgent()
+    waiting: dict = {}
     _p, outcomes = implement_feature(project, agent="claude", feature="001-x",
-                                     only=["T001", "T002"], invoke=agent, stop_on_failure=False)
+                                     only=["T001", "T002"], invoke=agent, stop_on_failure=False,
+                                     waiting=waiting)
     assert agent.launched == []
-    assert [(o.task_id, o.detail) for o in outcomes] == [("T002", "waiting on T001 (deferred)")]
+    # Waiting, not attempted and not recorded (#427 re-review).
+    assert outcomes == []
+    assert waiting == {"T002": [("T001", "deferred")]}
 
     _p, outcomes = implement_feature(project, agent="claude", feature="001-x",
                                      only=["T001", "T002"], rerun=["T001"], invoke=agent,
@@ -4039,14 +4043,16 @@ def test_the_engine_does_not_launch_a_named_task_on_an_unlanded_dependency(proje
         ("T002", "dependency_unmet", "waiting on T001 (not landed)")]
 
 
-def test_a_plain_run_stops_at_a_task_behind_a_deferred_dependency(project):
+def test_a_plain_run_does_not_launch_a_task_behind_a_deferred_dependency(project):
     """A plain resume skips the deferred T001 (G5) and used to launch T002 on top of the
-    missing work. It now records T002 as `dependency_unmet` and stops."""
+    missing work. T002 now waits: not launched, not recorded, reported."""
     _task_record(project, "T001", "deferred")
     agent = FakeAgent(writes={"src/b.txt": "b\n"})
-    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent)
+    waiting: dict = {}
+    _rid, outcomes = implement_feature(project, agent="claude", feature="001-x", invoke=agent,
+                                       waiting=waiting)
     assert agent.calls == []
-    assert [(o.task_id, o.detail) for o in outcomes] == [("T002", "waiting on T001 (deferred)")]
+    assert outcomes == [] and waiting == {"T002": [("T001", "deferred")]}
 
 
 # ---------- #267: a wrapped row's declared outputs are enforced ----------
@@ -4058,8 +4064,8 @@ def test_a_wrapped_rows_declared_output_is_enforced(project):
     tasks = project / ".dk/specs/001-x/tasks.md"
     tasks.write_text(TASKS.replace(
         "- [ ] T001 First thing — `src/a.txt`",
-        "- [ ] T001 First thing, described at enough length that the formatter wrapped —\n"
-        "  `src/a.txt`"))
+        "- [ ] T001 First thing, described at enough length that the formatter wrapped\n"
+        "  the declaration clause onto the next line — `src/a.txt`"))
     from dkify.pipeline.refinement import certify_refinement
     certify_refinement(project, "001-x", adopted=True)
     _gates_committed(project, "true")
@@ -4161,3 +4167,44 @@ def test_a_subject_keeps_markdown_link_text():
 
     subject = commit_subject("T001", "- [ ] T001 Wire [the webhook](http://x/y) and `arr[0]` — `src/a.py`")
     assert subject == "T001: Wire the webhook and `arr[0]`"
+
+
+def test_a_bare_reference_resolves_to_the_tasks_scoped_blocker(project):
+    """#427 re-review. After `B001 creds` was stored as `T004-B001`, "still blocked by
+    B001" from T004 became a NEW blocker `T004-B002`. Inside T004's scope a bare `B001`
+    names `T004-B001` when that exists, so it is a reference: kept once, no new id."""
+    from dkify.pipeline.implement import record_blockers
+
+    path = project / ".dk/specs/001-x/memory/blockers.md"
+    ids: list[str] = []
+    assert record_blockers(project, "001-x", ["B001 creds missing"], "T004", ids) == 1
+    assert ids == ["T004-B001"]
+    ids = []
+    assert record_blockers(project, "001-x", ["still blocked by B001"], "T004", ids) == 1
+    assert ids == ["T004-B001"]
+    assert record_blockers(project, "001-x", ["still blocked by B001"], "T004") == 0
+    assert record_blockers(project, "001-x", ["still blocked by T004-B001"], "T004") == 1
+    assert record_blockers(project, "001-x", ["still blocked by T004-B001"], "T004") == 0
+    text = path.read_text()
+    assert "T004-B002" not in text
+    assert text.count("- T004-B001 creds missing") == 1
+
+
+def test_the_deferred_record_names_only_ids_blockers_md_holds(project):
+    """Bugbot Low on 491217b. The deferred error prefixed every `B###` with the task id,
+    so a reference to a legacy `B001` was quoted as `T001-B001` — an id blockers.md never
+    held. The record quotes the ids `record_blockers` recorded or resolved."""
+    path = project / ".dk/specs/001-x/memory/blockers.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Blockers\n\n## B001 — legacy creds\n")
+    _gates_committed(project, "true")
+    _rid, outcomes = implement_feature(
+        project, agent="claude", feature="001-x", only=["T001"],
+        invoke=FakeAgent(outcome="deferred",
+                         blockers=["still blocked by B001", "B007 webhook switchover"]))
+    assert outcomes[0].status == "deferred"
+    text = path.read_text()
+    assert outcomes[0].detail.startswith("deferred — B001, T001-B007;")
+    for blocker_id in ("B001", "T001-B007"):
+        assert blocker_id in text
+    assert "T001-B001" not in text

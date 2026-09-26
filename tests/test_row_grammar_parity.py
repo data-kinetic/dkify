@@ -95,6 +95,10 @@ WRAPPED_FIXTURES = [
     pytest.param("- [ ] T010 Add the index — `src/index.py`\n"
                  "  Note: do not touch `src/db.py`; T011 owns it\n"
                  "- [ ] T011 [needs:T010] Migrate — `src/db.py`\n", id="prose-under-row"),
+    pytest.param("- [ ] T001 [model:cheap] Move the six posts into\n"
+                 "  their new home [needs:T000] — `public/blog/`\n"
+                 "  Note: keep `legacy/old.md`\n"
+                 "- [ ] T000 Seed — `seed.py`\n", id="mid-sentence-wrap"),
 ]
 
 

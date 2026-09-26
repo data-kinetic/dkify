@@ -326,6 +326,7 @@ def cmd_implement(
         return
 
     skipped: list[str] = []
+    waiting: dict[str, list[tuple[str, str]]] = {}
     try:
         from dkify.runtime.local_context import read_context
         selected_agent = agent
@@ -337,7 +338,7 @@ def cmd_implement(
             model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
             on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}")
             if s in ("start", DEPENDENCY_UNMET) else None,
-            skipped=skipped,
+            skipped=skipped, waiting=waiting,
             **({"rerun": list(task)} if rerun else {}),
         )
     except KeyboardInterrupt:
@@ -356,6 +357,11 @@ def cmd_implement(
         console.print(f"\n[red]{exc}[/red]")
         raise typer.Exit(1)
 
+    # Not attempted, not recorded, not a failure (#427 review): each waits on a dependency
+    # a plain run will not land. One line each, so the reason is never silent.
+    for tid, deps in waiting.items():
+        console.print(f"  waiting: {tid} needs "
+                      + ", ".join(f"{d} ({why})" for d, why in deps), markup=False)
     if skipped:
         latest = latest_task_outcomes(root, name)
         console.print(f"  {len(skipped)} task(s) skipped, per the ledger: "
@@ -537,10 +543,26 @@ def _saved_attempt(root: Path, record: dict | None) -> dict:
 
 
 def _already_merged(root: Path, record: dict) -> bool:
-    """A lane or task whose commit is already in HEAD's history landed; its branch may
-    still exist, but there is nothing left to recover (#427 review)."""
+    """A lane or task that already LANDED; its branch may still exist, but there is
+    nothing left to recover (#427 review). `done` with a commit in HEAD's history, or —
+    swarm's no-commit landing (#310: an approved done with nothing to commit) — `done`
+    with no commit whose row is ticked on the target or whose latest task record is done.
+    """
+    if record.get("outcome") != "done":
+        return False
     sha = record.get("commit_sha")
-    return bool(sha) and record.get("outcome") == "done" and gitops.is_ancestor(root, sha)
+    if sha:
+        return gitops.is_ancestor(root, sha)
+    feature, task_id = record.get("feature"), record.get("task_id")
+    if not (feature and task_id):
+        return False
+    from dkify.graph.fingerprint import parse_rows
+    tasks_md = root / ".dk" / "specs" / str(feature) / "tasks.md"
+    try:
+        ticked = any(r.task_id == task_id and r.done for r in parse_rows(tasks_md.read_text()))
+    except OSError:
+        ticked = False
+    return ticked or latest_task_outcomes(root, str(feature)).get(str(task_id)) == "done"
 
 
 def _still_retained(root: Path, record: dict, recovery: dict) -> bool:
@@ -657,6 +679,11 @@ def cmd_implement_recover(
         mutated = True
     for task_id in discard or []:
         record = by_task.get(task_id)
+        if record and _already_merged(root, record):
+            # Landed work is not "retained": discarding it would delete the branch of a
+            # lane that is already on the target (Bugbot, #427).
+            console.print(f"{task_id} from this run already landed; nothing to discard")
+            continue
         recovery = _saved_attempt(root, record)
         retained = bool(record and record.get("worktree") and recovery.get("branch"))
         if not record or not (retained or recovery.get("ref")):
