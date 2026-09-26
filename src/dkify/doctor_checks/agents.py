@@ -395,6 +395,11 @@ def context_links(ctx: "DoctorCtx") -> list[Finding]:
     return findings
 
 
+def context_files(ctx: "DoctorCtx") -> list[Finding]:
+    """Keep both DK028 context checks under one diagnostic owner, in source order."""
+    return [*claude_pointer(ctx), *context_links(ctx)]
+
+
 def session_brief(ctx: "DoctorCtx") -> list[Finding]:
     from dkify.agents import INTEGRATIONS
 

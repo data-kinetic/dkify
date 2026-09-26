@@ -44,8 +44,7 @@ from .agents import (
     agent_runtimes,
     agent_commands,
     context_markers,
-    claude_pointer,
-    context_links,
+    context_files,
     session_brief,
 )
 from .distributor import distributor
@@ -81,8 +80,7 @@ CHECKS: tuple[Check, ...] = (
     Check(("DK018",), pack_manifests),
     Check(("DK020",), agent_commands),
     Check(("DK021",), context_markers),
-    Check((), claude_pointer),
-    Check(("DK028",), context_links),
+    Check(("DK028",), context_files),
     Check(("DK023",), session_brief),
     Check(("DK030", "DK031", "DK032", "DK033", "DK034", "DK035"), distributor),
     Check(("DK040", "DK041", "DK042", "DK043", "DK044"), mesh),

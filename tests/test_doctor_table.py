@@ -63,6 +63,28 @@ def test_every_documented_code_has_exactly_one_check():
     assert [check.codes for check in doctor.CHECKS[:2]] == [("DK047",), ("DK001",)]
 
 
+def test_each_check_declares_the_codes_it_emits(scaffold_251):
+    from dkify.config import read_config
+    from dkify.scaffold import manifest as mf
+
+    for layout in ("released", "linked"):
+        if layout == "linked":
+            agents_md = scaffold_251 / "AGENTS.md"
+            agents_md.unlink()
+            agents_md.symlink_to("CLAUDE.md")
+        ctx = doctor.DoctorCtx(
+            scaffold_251, read_config(scaffold_251), mf.load(scaffold_251), None, None
+        )
+        for check in doctor.CHECKS:
+            emitted = {finding.code for finding in check.run(ctx)}
+            assert emitted <= set(check.codes), (
+                layout,
+                check.run.__name__,
+                emitted,
+                check.codes,
+            )
+
+
 def test_a_check_that_raises_becomes_one_finding(monkeypatch, tmp_path):
     root = tmp_path / "project"
     root.mkdir()
