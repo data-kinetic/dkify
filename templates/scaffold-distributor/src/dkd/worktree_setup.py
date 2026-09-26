@@ -177,24 +177,81 @@ def _tail(text: str) -> str:
     return text if len(text) <= OUTPUT_TAIL_CHARS else "…" + text[-OUTPUT_TAIL_CHARS:]
 
 
-def run_setup(worktree: Path, config: SetupConfig, *, env: Mapping[str, str]) -> SetupResult:
+def _shown(names: list[str]) -> str:
+    return ", ".join(names[:_NAMED]) + (
+        f" and {len(names) - _NAMED} more" if len(names) > _NAMED else "")
+
+
+def _label(key: str) -> str:
+    return "HEAD (it committed or checked out)" if key == _HEAD else key
+
+
+def restore(root: Path, before: dict[str, str], changed: list[str], *,
+            env: Mapping[str, str]) -> tuple[list[str], list[str], list[str]]:
+    """Undo what a setup changed IN PLACE, relative to the pre-setup snapshot `before`.
+
+    Only a path that was clean before the setup is touched: a tracked file goes back to
+    HEAD (index and tree), and a file the setup created that is neither tracked nor
+    ignored is deleted. A path already dirty or untracked before the setup is the user's,
+    and a moved HEAD cannot be undone safely: both are left as they are and returned as
+    `kept`. Ignored paths are never in `changed`, so the setup's real outputs stay.
+    Returns `(reverted, removed, kept)`."""
+    root = Path(root)
+    reverted: list[str] = []
+    removed: list[str] = []
+    kept: list[str] = []
+    for key in changed:
+        if key == _HEAD or key in before:
+            kept.append(_label(key))
+            continue
+        in_head = _git(root, env, "cat-file", "-e", f"HEAD:{key}").returncode == 0
+        if in_head:
+            if _git(root, env, "checkout", "HEAD", "--", key).returncode == 0:
+                reverted.append(key)
+            else:
+                kept.append(key)
+            continue
+        # New: drop it from the index if the setup staged it, then from the tree.
+        _git(root, env, "rm", "-q", "--cached", "--ignore-unmatch", "--", key)
+        path = root / key
+        try:
+            if path.is_symlink() or path.is_file():
+                path.unlink()
+            removed.append(key)
+        except OSError:
+            kept.append(key)
+            continue
+        parent = path.parent
+        while parent != root:  # directories the setup made only for this file
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+    return reverted, removed, kept
+
+
+def run_setup(worktree: Path, config: SetupConfig, *, env: Mapping[str, str],
+              in_place: bool = False) -> SetupResult:
     """Run `config.commands` in `worktree`, in order, each through the shell, under one
     overall timeout. `env` is the scrubbed project env and is required: the setup is the
     project's own toolchain, never the engine's.
 
-    Stops at the first command that fails or runs out of time. On success the tree's
-    tracked state must be exactly what it was before (`tracked_state`); otherwise the
-    setup fails and `changed` names what it touched.
+    Stops at the first command that fails or runs out of time. Whatever the outcome, the
+    tree's tracked state is then compared with the snapshot taken before
+    (`tracked_state`): a change fails the setup, and `changed` names what it touched.
+
+    `in_place` — the setup ran in the user's own checkout, not a throwaway worktree. On
+    ANY failure there, what it changed is restored (`restore`), so a failed setup never
+    leaves the next run refusing an unclean tree; the reason says what was restored and
+    what was not. A task worktree is left as it is, for `recover`.
     """
     worktree = Path(worktree)
     before = tracked_state(worktree, env)
     started = time.monotonic()
     deadline = started + config.timeout_s
     output: list[str] = []
-
-    def result(**kw) -> SetupResult:
-        return SetupResult(commands=config.commands, output=_tail("".join(output)),
-                           elapsed_ms=int((time.monotonic() - started) * 1000), **kw)
+    failure: dict = {}
 
     for command in config.commands:
         output.append(f"$ {command}\n")
@@ -212,26 +269,43 @@ def run_setup(worktree: Path, config: SetupConfig, *, env: Mapping[str, str]) ->
             except subprocess.TimeoutExpired:
                 _stop(proc)
                 output.append(_read_tail(fh))
-                return result(ok=False, failed_command=command, timed_out=True,
-                              reason=f"the worktree setup did not finish within "
+                failure = {"failed_command": command, "timed_out": True,
+                           "reason": f"the worktree setup did not finish within "
                                      f"{config.timeout_s}s "
                                      f"(execution.worktree_setup_timeout_s); "
-                                     f"stopped `{command}`")
+                                     f"stopped `{command}`"}
+                break
             output.append(_read_tail(fh))
         if proc.returncode != 0:
-            return result(ok=False, failed_command=command, exit_code=proc.returncode,
-                          reason=f"the worktree setup command `{command}` exited "
-                                 f"{proc.returncode}")
+            failure = {"failed_command": command, "exit_code": proc.returncode,
+                       "reason": f"the worktree setup command `{command}` exited "
+                                 f"{proc.returncode}"}
+            break
 
     after = tracked_state(worktree, env)
     changed = sorted(k for k in before.keys() | after.keys()
                      if before.get(k) != after.get(k))
-    if changed:
-        names = ["HEAD (it committed or checked out)" if k == _HEAD else k for k in changed]
-        shown = ", ".join(names[:_NAMED]) + (
-            f" and {len(names) - _NAMED} more" if len(names) > _NAMED else "")
-        return result(ok=False, exit_code=0, changed=tuple(names),
-                      reason=f"the worktree setup changed tracked files: {shown}. Setup "
-                             "may only write gitignored files (add its outputs to "
-                             ".gitignore); anything else would count as the task's work")
-    return result(ok=True, exit_code=0)
+    names = [_label(k) for k in changed]
+    if changed and not failure:
+        failure = {"exit_code": 0,
+                   "reason": f"the worktree setup changed tracked files: {_shown(names)}. "
+                             "Setup may only write gitignored files (add its outputs to "
+                             ".gitignore); anything else would count as the task's work"}
+    elif changed:
+        failure["reason"] += f"; it had changed tracked files: {_shown(names)}"
+    if failure and changed and in_place:
+        reverted, removed, kept = restore(worktree, before, changed, env=env)
+        done = [f"reverted {_shown(reverted)}"] if reverted else []
+        done += [f"removed {_shown(removed)}"] if removed else []
+        if done:
+            failure["reason"] += ". Restored the checkout: " + "; ".join(done)
+        if kept:
+            failure["reason"] += (
+                f". NOT restored, because they were not clean before the setup or cannot "
+                f"be undone safely: {_shown(kept)}. Inspect them with `git status` and "
+                "clean up by hand before the next run")
+    exit_code = failure.pop("exit_code", None if failure else 0)
+    return SetupResult(ok=not failure, commands=config.commands,
+                       output=_tail("".join(output)),
+                       elapsed_ms=int((time.monotonic() - started) * 1000),
+                       exit_code=exit_code, changed=tuple(names), **failure)

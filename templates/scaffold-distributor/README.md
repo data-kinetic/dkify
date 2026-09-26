@@ -40,7 +40,9 @@ runs (no `--parallel`, or a `[P]`-free wave). This matches swarm.
 `--parallel` task worktree after `git worktree add` and before the agent starts, so the
 project's gitignored build outputs (`node_modules`, a generated Prisma client, built
 workspace packages, a uv `.venv`) are there for the gates. A sequential run works in your
-own checkout, so it runs the setup once, before its first task. For example
+own checkout, so it runs the setup once, before its first task, and restores the
+checkout if it fails: tracked edits are reverted and new, non-ignored files removed,
+while anything that was not clean before the setup is left alone and named. For example
 `pnpm install --prefer-offline && pnpm -r build`, `uv sync --frozen`, or
 `go mod download`. `execution.worktree_setup_timeout_s` (seconds, default 600) bounds all
 the commands together. The setup may only write gitignored files; one that fails, times

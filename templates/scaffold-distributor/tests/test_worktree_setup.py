@@ -360,3 +360,66 @@ def test_the_snapshot_never_reads_a_file_whole(tmp_path, monkeypatch):
     import hashlib
     expected = hashlib.sha256(b"x" * (3 * worktree_setup._CHUNK + 7)).hexdigest()
     assert state["corpus.bin"] == f"??:{expected}"
+
+
+# ---------- in place, a failed setup leaves the checkout as it found it ----------
+
+LITTER = "echo edit >> README.md; mkdir -p gen && echo new > gen/new.txt"
+
+
+@pytest.mark.usefixtures("engine")
+@pytest.mark.parametrize("tail, extra", [("exit 1", {}),
+                                         ("sleep 30", {"worktree_setup_timeout_s": 1})])
+def test_a_failed_in_place_setup_restores_the_checkout(tmp_path, monkeypatch, capsys, tail,
+                                                        extra):
+    """#450 Bugbot: in place, the setup runs in the user's real checkout. A setup that
+    wrote files and then failed or timed out left them there, and the next `dkd run`
+    refused the unclean tree."""
+    import typer
+
+    from dkd.git.rollback import working_tree_clean
+
+    repo = _repo(tmp_path, worktree_setup=[MAKE_ARTEFACT, f"{LITTER}; {tail}"], **extra)
+    agent = Agent()
+
+    with pytest.raises(typer.Exit):
+        _walk(repo, monkeypatch, agent)
+
+    assert agent.saw == {}
+    assert (repo / "README.md").read_text() == "readme\n"
+    assert not (repo / "gen").exists()
+    assert (repo / ARTEFACT).is_file(), "gitignored output is not the setup's litter"
+    assert working_tree_clean(repo), _git(repo, "status", "--porcelain")
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Restored the checkout" in out and "gen/new.txt" in out
+    blockers = (repo / f".dk/specs/{FEATURE}/memory/blockers.md").read_text()
+    assert "T001: environment failure (worktree_setup)" in blockers
+
+
+def test_an_in_place_restore_never_touches_what_was_not_clean_before(tmp_path):
+    """A file already untracked or edited before the setup is the user's: named, kept."""
+    from dkd.worktree_setup import SetupConfig, run_setup
+
+    repo = _repo(tmp_path)
+    (repo / "mine.txt").write_text("mine\n")
+    result = run_setup(repo, SetupConfig(("echo more >> mine.txt; echo x > gen.txt; "
+                                          "exit 1",)),
+                       env={"PATH": "/usr/bin:/bin"}, in_place=True)
+    assert not result.ok
+    assert (repo / "mine.txt").read_text() == "mine\nmore\n"
+    assert not (repo / "gen.txt").exists()
+    assert "removed gen.txt" in result.reason
+    assert "NOT restored" in result.reason and "mine.txt" in result.reason
+    assert "git status" in result.reason
+
+
+def test_a_task_worktree_is_left_as_it_is_for_recover(tmp_path):
+    """Not in place: the throwaway worktree keeps what the setup did, for `recover`."""
+    from dkd.worktree_setup import SetupConfig, run_setup
+
+    repo = _repo(tmp_path)
+    result = run_setup(repo, SetupConfig(("echo edit >> README.md; exit 1",)),
+                       env={"PATH": "/usr/bin:/bin"})
+    assert not result.ok and result.changed == ("README.md",)
+    assert "Restored" not in result.reason
+    assert (repo / "README.md").read_text() == "readme\nedit\n"

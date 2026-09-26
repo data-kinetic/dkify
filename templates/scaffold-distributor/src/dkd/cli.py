@@ -1039,14 +1039,16 @@ def _load_worktree_setup(repo_root: Path):
         raise typer.Exit(2) from exc
 
 
-def _run_worktree_setup(where: Path, setup, *, runs_dir: Path, log_id: str, task_id: str):
+def _run_worktree_setup(where: Path, setup, *, runs_dir: Path, log_id: str, task_id: str,
+                        in_place: bool = False):
     """Run the setup in `where` with the scrubbed project env, logged to `log_id`'s
-    transcript. Standalone: nothing on this path imports dkify."""
+    transcript. `in_place`: `where` is the user's own checkout, restored if the setup
+    fails. Standalone: nothing on this path imports dkify."""
     from dkd.envscrub import project_env
     from dkd.telemetry.recorder import open_recorder
     from dkd.worktree_setup import run_setup
 
-    result = run_setup(where, setup, env=project_env())
+    result = run_setup(where, setup, env=project_env(), in_place=in_place)
     with open_recorder(runs_dir, log_id) as rec:
         rec.event("worktree_setup", task_id=task_id, worktree=str(where), **result.event())
     return result
@@ -1099,7 +1101,7 @@ def _inplace_setup(repo_root: Path, setup, *, task: Task, feature: str,
 
     log_id = make_run_id(task.task_id, "setup")
     prepared = _run_worktree_setup(repo_root, setup, runs_dir=runs_dir, log_id=log_id,
-                                   task_id=task.task_id)
+                                   task_id=task.task_id, in_place=True)
     if prepared.ok:
         return None
     res, _ledger_id = _setup_failed(repo_root, prepared, task=task, feature=feature,

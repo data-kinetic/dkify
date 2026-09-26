@@ -111,7 +111,12 @@ it beside the lane's telemetry). Without the key nothing runs, exactly as before
   expensive shape; `pnpm --filter @repo/database... build` is the cheap one.
 - **In place it runs once.** `dkify distributor run` without `--parallel` works in your
   own checkout, so it runs the setup once, before the first task of the run, not once per
-  task.
+  task. If the setup fails or times out there, dkd restores your checkout to what it was
+  before the setup: tracked files the setup edited go back to HEAD, and files it created
+  that are neither tracked nor ignored are deleted. Its gitignored outputs stay. A file
+  that was already edited or untracked before the setup is never touched: the error names
+  it, and you clean it up by hand. A task worktree is not restored; it is kept for
+  `dkify implement recover`.
 - `dkify config validate` checks both keys. A `worktree_setup` that is neither a command
   nor a list of them is refused before any worktree or agent exists.
 
