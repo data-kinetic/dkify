@@ -6,9 +6,9 @@ Spec-driven development with [dkify](https://github.com/data-kinetic/dkify). Thi
 
 Install profile: **dev** — 19 core command(s). `dkify profile show` lists the rest of the catalog and how to add one.
 
-Agents configured for this project: claude, codex, cursor, gemini, goose, opencode, qwen.
+Agents configured for this project: claude, codex, goose.
 
-This block is generated into `AGENTS.md` and into each agent's own context file (`CLAUDE.md`, `GEMINI.md`, `QWEN.md`, `.goosehints`). `AGENTS.md` is the canonical copy — an agent with no file of its own should read that one. The per-agent copies are not pointers because each of those files is what its CLI loads AUTOMATICALLY, and trading a certainty for a hope is not worth the duplicated bytes. `dkify context refresh` rewrites all of them from one function, so they cannot drift.
+`AGENTS.md` is the one complete context file: it describes every agent configured here, and each of them reads it. `CLAUDE.md` only imports it (`@AGENTS.md`), for a Claude Code that reads nothing else. `.goosehints` carries a copy of this block, because goose reads only its own file. `dkify context refresh` rewrites every copy from one function, so they cannot drift.
 
 ## Commands
 
@@ -30,8 +30,8 @@ Invoke as slash commands (`/dk-specify …`) in your agent CLI.
 
 - `/dk-auto` — Autonomously run the full DK pipeline (specify → clarify → plan → tasks → graph → analyze) from a brief, making every decision without user input.
 - `/dk-swarm` — Run a feature's tasks in parallel across isolated git worktrees, in waves the dependency graph proves are safe, then merge them back.
-- `/dk-distribute` — Multi-model task dispatcher — invokes `dkify distributor run` to route tasks.md rows to LLM sub-agents (NVIDIA / OpenAI / OpenRouter) with verification gates…
-- `/dk-allocate` — Auto-allocate `[model:alias]` markers across an unmarked tasks.md by classifying each row (kind/complexity/risk) against the configurable rule table.
+- `/dk-distribute` — Multi-model task dispatcher — invokes `dkify distributor run` to route tasks.md rows to LLM sub-agents (OpenRouter by default; NVIDIA / OpenAI opt-in) with…
+- `/dk-allocate` — Classify each row of an unmarked tasks.md (kind/complexity/risk) against the configurable rule table and write the recommended `[model:<lane>]` and its…
 
 ### Coordination — across projects, issues, and the PM hub
 
@@ -67,7 +67,7 @@ To change a command body or an agent surface, change it in the dkify repo and up
 - `.dk/specs/<feature>/` — spec, plan, tasks, checklist for one feature
 - `.dk/plans/`, `.dk/bugs/` — ad-hoc plans and bug investigations
 - `.dk/scripts/bash/` — helper scripts the commands call
-- `.dk/commands/<name>.md` — canonical command body; the per-agent surface (CLAUDE.md skills, goose recipes, …) is rendered FROM it. Edit the canonical copy, then run `dkify upgrade` — never `--adopt` unless you mean to bless the rendered bytes as canonical
+- `.dk/commands/<name>.md` — canonical command body; the per-agent surface (`.claude/skills/`, goose recipes, …) is rendered FROM it. Edit the canonical copy, then run `dkify upgrade` — never `--adopt` unless you mean to bless the rendered bytes as canonical
 - `.dk/packs/<slug>/` — an installed domain pack (config, runtime, processes); older projects keep theirs at `.dk-<slug>/`
 - `.dk/.venv/` — the ONE interpreter for every pack runtime; `make test` uses it
 
