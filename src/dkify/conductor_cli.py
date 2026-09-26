@@ -7,6 +7,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from dkify.ledger import Ledger
+from dkify.model_flags import FORCE_HELP, MODEL_HELP, resolve_flags
 from dkify.pipeline.conductor import ConductorError, cancel_conductor, run_conductor
 
 conductor_app = typer.Typer(help="Supervise durable feature implementation.", no_args_is_help=True)
@@ -32,14 +33,20 @@ def _run(feature: str, agent: str, model: str | None, budget: float | None,
 @conductor_app.command("run")
 def cmd_run(feature: str = typer.Option(..., "--feature"),
             agent: str = typer.Option(..., "--agent"),
-            model: str = typer.Option(None, "--model"),
+            force_model: str = typer.Option(None, "--force-model", help=FORCE_HELP),
+            model: str = typer.Option(None, "--model", help=MODEL_HELP, hidden=True),
             budget: float = typer.Option(None, "--budget"),
             strategy: str = typer.Option("auto", "--strategy"),
             execution_profile: str = typer.Option(None, "--execution-profile")) -> None:
     if execution_profile:
         console.print("[red]--execution-profile is for hosted Carbon dispatch; local conductor remains explicit.[/red]")
         raise typer.Exit(1)
-    _run(feature, agent, model, budget, strategy)
+    # #414: the same flag, deprecation and override warning as implement/swarm/distributor.
+    flags = resolve_flags(force_model=force_model, model=model, escalate_to=None,
+                          no_escalate=False,
+                          warn=lambda text: console.print(f"[yellow]warning:[/yellow] "
+                                                          f"{escape(text)}"))
+    _run(feature, agent, flags.force_model, budget, strategy)
 
 
 @conductor_app.command("resume")

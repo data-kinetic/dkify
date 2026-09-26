@@ -66,11 +66,11 @@ def test_starting_at_the_top_never_steps_down(tmp_path, monkeypatch) -> None:
     assert "top of escalation_chain.code" in (result.stopped_reason or "")
 
 
-def test_starting_off_the_chain_does_not_escalate(tmp_path, monkeypatch) -> None:
-    """flash is not on the code chain, so nothing on it is known to be above flash."""
-    tried, result = _attempted("flash", _task("code", marker="flash"), tmp_path, monkeypatch)
-    assert tried == ["flash"]
-    assert "not in escalation_chain.code" in (result.stopped_reason or "")
+def test_starting_off_the_chain_climbs_to_the_lowest_entry_above_it(tmp_path, monkeypatch) -> None:
+    """#414: flash (the fast lane) is not on the code chain; the lowest chain entry ranked
+    above it is sonnet (mid), then opus — the engine's rule too. It used to stop here."""
+    tried, _ = _attempted("flash", _task("code", marker="flash"), tmp_path, monkeypatch)
+    assert tried == ["flash", "sonnet", "opus"]
 
 
 def test_the_middle_of_a_longer_chain_only_goes_up(tmp_path, monkeypatch) -> None:

@@ -25,6 +25,14 @@ from dkify.pipeline.implement import (
     runnable_tasks,
 )
 from dkify.pipeline.swarm import DEFAULT_MAX_WORKERS, plan_waves, run_swarm
+from dkify.model_flags import (
+    ESCALATE_TO_HELP,
+    FORCE_HELP,
+    MODEL_HELP,
+    NO_ESCALATE_HELP,
+    ModelFlags,
+    resolve_flags,
+)
 
 implement_app = typer.Typer(help="Execute tasks with verification gates.", no_args_is_help=True)
 swarm_app = typer.Typer(help="Execute tasks in parallel worktrees.", no_args_is_help=True)
@@ -43,6 +51,15 @@ _MARK = {"done": "[green]✓[/green]", "merged": "[green]✓[/green]",
 #: A gate that ran out its `timeout_s` (#364): it ran and did not finish, which is
 #: neither a red check (⊘) nor a gate that could not run (!).
 _TIMEOUT_MARK = "[yellow]⏱[/yellow]"
+
+
+def _model_flags(force_model, model, escalate_to, no_escalate) -> ModelFlags:
+    """#414's model flags, validated, with their warnings printed (see `model_flags`)."""
+    return resolve_flags(
+        force_model=force_model, model=model, escalate_to=escalate_to,
+        no_escalate=no_escalate,
+        warn=lambda text: console.print(f"[yellow]warning:[/yellow] {escape(text)}",
+                                        highlight=False, soft_wrap=True))
 
 
 def _mark(outcome) -> str:
@@ -225,7 +242,10 @@ def cmd_implement(
     feature: str = typer.Option(None, "--feature", "-f"),
     task: list[str] = typer.Option(None, "--task", "-t", help="Only these task ids. Repeatable."),
     agent: str = typer.Option(..., "--agent", help="Agent adapter to launch (required)."),
-    model: str = typer.Option(None, "--model", "-m"),
+    force_model: str = typer.Option(None, "--force-model", help=FORCE_HELP),
+    escalate_to: str = typer.Option(None, "--escalate-to", help=ESCALATE_TO_HELP),
+    no_escalate: bool = typer.Option(False, "--no-escalate", help=NO_ESCALATE_HELP),
+    model: str = typer.Option(None, "--model", "-m", help=MODEL_HELP, hidden=True),
     budget: float = typer.Option(None, "--budget"),
     reviewer: str = typer.Option(None, "--reviewer", help="Opt in using a configured headless agent."),
     allow_self_review: bool = typer.Option(False, "--allow-self-review"),
@@ -246,6 +266,7 @@ def cmd_implement(
     """
     root = _root()
     name = _feature(root, feature)
+    flags = _model_flags(force_model, model, escalate_to, no_escalate)
     _refuse_held_tasks(root, name, task)
     _check_named_tasks(root, name, task, rerun)
 
@@ -283,7 +304,9 @@ def cmd_implement(
             root, agent=selected_agent, feature=name, only=list(task) if task else None,
             run_context=context,
             reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
-            model=model, budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
+            model=flags.force_model, escalate_to=flags.escalate_to,
+            no_escalate=flags.no_escalate,
+            budget_usd=budget, stop_on_failure=not keep_going, stage_scoped=stage,
             on_task=lambda t, s: console.print(f"  [dim]{s:12}[/dim] {t}")
             if s in ("start", DEPENDENCY_UNMET) else None,
             skipped=skipped,
@@ -326,7 +349,7 @@ def cmd_implement(
         f"--agent {agent}", f"--feature {name}",
         *(f"--task {t}" for t in task or ()),
         *(["--stage"] if stage else []),
-        *([f"--model {model}"] if model else []),
+        *flags.argv(),
         *([f"--budget {budget}"] if budget is not None else []),
         *([f"--reviewer {reviewer}"] if reviewer else []),
         *(["--allow-self-review"] if allow_self_review else []),
@@ -377,9 +400,17 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
     if recent:
         table = Table(show_header=True, header_style="dim")
         table.add_column("run", style="dim")
+        table.add_column("task")
         table.add_column("outcome")
+        # #414: which lane each attempt ran on, and why (override / escalation / marker /
+        # routing / default).
+        table.add_column("lane")
+        table.add_column("source", style="dim")
         for row in recent:
-            table.add_row(row.get("run_id", "")[:32], row.get("outcome", ""))
+            record = ledger.load(row.get("run_id", "")) or {}
+            table.add_row(row.get("run_id", "")[:32], row.get("task_id") or "",
+                          row.get("outcome", ""), record.get("model_alias") or "",
+                          record.get("model_source") or "")
         console.print(table)
     console.print()
 
@@ -651,7 +682,10 @@ def cmd_swarm_plan(
 def cmd_swarm(
     feature: str = typer.Option(None, "--feature", "-f"),
     agent: str = typer.Option(..., "--agent", help="Agent adapter to launch (required)."),
-    model: str = typer.Option(None, "--model", "-m"),
+    force_model: str = typer.Option(None, "--force-model", help=FORCE_HELP),
+    escalate_to: str = typer.Option(None, "--escalate-to", help=ESCALATE_TO_HELP),
+    no_escalate: bool = typer.Option(False, "--no-escalate", help=NO_ESCALATE_HELP),
+    model: str = typer.Option(None, "--model", "-m", help=MODEL_HELP, hidden=True),
     budget: float = typer.Option(None, "--budget"),
     reviewer: str = typer.Option(None, "--reviewer", help="Opt in using a configured headless agent."),
     allow_self_review: bool = typer.Option(False, "--allow-self-review"),
@@ -666,12 +700,14 @@ def cmd_swarm(
     """
     root = _root()
     name = _feature(root, feature)
+    flags = _model_flags(force_model, model, escalate_to, no_escalate)
     _warn_if_ungated(root)
 
     try:
         _rid, waves = run_swarm(
             root, agent=agent, feature=name, max_workers=max_workers,
-            model=model, budget_usd=budget, stage_scoped=stage,
+            model=flags.force_model, escalate_to=flags.escalate_to,
+            no_escalate=flags.no_escalate, budget_usd=budget, stage_scoped=stage,
             reviewer=reviewer, allow_self_review=allow_self_review, no_review=no_review,
             on_event=lambda kind, msg: console.print(f"  [dim]{kind:6}[/dim] {msg}"),
         )

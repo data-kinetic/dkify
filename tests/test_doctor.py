@@ -538,7 +538,9 @@ def test_it_flags_a_config_the_dkd_runtime_rejects(tmp_path, monkeypatch):
     (proj / ".dk" / "distributor.yaml").write_text(
         yaml.dump(
             {
-                "providers": {"openai": {"base_url": "x", "api_key_env": "OPENAI_API_KEY"}},
+                # openrouter too: the models.yaml lanes' `dkd` column names it (#414).
+                "providers": {"openai": {"base_url": "x", "api_key_env": "OPENAI_API_KEY"},
+                              "openrouter": {"api_key_env": "OPENROUTER_API_KEY"}},
                 # No `family:<name>` tag — the exact shape the registry refuses.
                 "models": {"a": {"provider": "openai", "id": "gpt", "tags": ["code"]}},
                 "routes": {"default": "a"},
@@ -558,7 +560,9 @@ def test_it_flags_an_emptied_distributor_registry(tmp_path, monkeypatch):
     (proj / ".dk" / "distributor.yaml").write_text("providers: {}\nmodels: {}\n")
 
     finding = _finding(proj, "DK032")
-    assert "no providers and no models" in finding.title
+    # #414: the models live in .dk/models.yaml's lanes, so emptying distributor.yaml's
+    # `models:` no longer empties dkd's registry — but no provider still routes nothing.
+    assert "no providers" in finding.title
     # And it does NOT also report DK031: an empty registry is refused by the loader too, and
     # two findings for one cause is how a diagnostic starts looking unreliable.
     assert "DK031" not in _codes(proj)

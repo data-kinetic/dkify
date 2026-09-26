@@ -94,6 +94,8 @@ class Run:
 
     agent: str | None = None
     model_alias: str | None = None
+    #: Why `model_alias` (#414): override | escalation | marker | routing | default.
+    model_source: str | None = None
     model_id: str | None = None
     feature: str | None = None
     task_id: str | None = None

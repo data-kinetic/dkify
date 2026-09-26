@@ -13,8 +13,20 @@ dispatch; missing evidence is not bypassed to make a run start.
 
 `dkify distributor allocate` writes `tasks.routing.json` beside the task list.
 Recommendations are bound to the exact task bytes and ignored when stale. They
-do not modify the certified task list. Existing `[model:alias]` pins remain
-explicit choices, including when allocation uses `--force`.
+do not modify the certified task list. Existing `[model:<lane>]` markers remain
+explicit choices, including when allocation uses `--force`. Allocation also writes a
+`fallbacks` map: each row's retry lane, one rung above its first (#414).
+
+## Lanes
+
+Every model is named by a **lane** — `fast`, `docs`, `mid`, `premium`, and `judge` for
+dkd's reviewer — defined once in `dkd/lanes.py` and mapped per backend in
+`.dk/models.yaml`: one column per agent CLI and a `dkd` column (dkd's registry). A
+row's `[model:<lane>]` is that task's first model on the engine and on dkd, whether or
+not `.dk/routing.yaml` exists; when it does, the lane is routed as the row's marker and
+must be one of the policy's candidates for the agent. Pre-3.0 names (`impl-mid`,
+`sonnet`, …) are read as their lane, and candidates written with them match. See
+[Which model a task runs on](implement.md#which-model-a-task-runs-on).
 
 The provider runtime delegates execution to the invoking installed dkify engine.
 After changing Python minor versions, use `dkify distributor bootstrap --force`;
@@ -30,13 +42,13 @@ alias without inventing a model price or benchmark result:
 schema: dk.routing.v1
 mode: shadow
 defaults:
-  codex: impl-premium
+  codex: premium
 min_samples: 20
 pass_rate_floor: 0.9
 output_tokens: 4096
 candidates:
   - agent: codex
-    alias: impl-premium
+    alias: premium
     family: openai
     billing: subscription
     context_window: null # set to the verified capacity of this model/build
@@ -45,9 +57,9 @@ candidates:
 ```
 
 Add candidates for configured agent aliases, including Goose providers backed by
-APIs or local inference. `agent: dkd` identifies a direct API alias from
-`.dk/distributor.yaml`; its credentials and context capacity come from that
-registry. `defaults` can name a baseline for each initiating agent. Direct
+APIs or local inference. `agent: dkd` identifies a direct API lane — the `dkd`
+column of `.dk/models.yaml` (or an extra alias in `.dk/distributor.yaml`); its
+credentials and context capacity come from that registry. `defaults` can name a baseline for each initiating agent. Direct
 execution remains a runtime adapter, not an eighth scaffold format.
 
 Candidates can declare observed `pass_rate`, `samples`, `mean_cost_usd`,

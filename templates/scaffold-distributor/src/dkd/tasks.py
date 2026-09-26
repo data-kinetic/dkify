@@ -36,6 +36,9 @@ _STORY_RE = re.compile(r"\[(?P<story>US\d+)\]")
 # Only the *first* such occurrence outside backticks is a marker.
 _MODEL_RE = re.compile(r"\[model:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _AUTO_RE = re.compile(r"\[model-auto:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
+#: `[fallback:<lane>]` (#414): the lane this row retries on when its first lane fails —
+#: escalation's first rung, before the kind's chain. Written by `/dk-allocate`.
+_FALLBACK_RE = re.compile(r"\[fallback:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _REVIEWER_RE = re.compile(r"\[reviewer:(?P<alias>[a-zA-Z0-9_.\-]+)\]")
 _KIND_RE = re.compile(r"\[kind:(?P<kind>[a-zA-Z_-]+)\]")
 #: Loose enough to catch near-misses the strict form doesn't: a stray space
@@ -89,6 +92,9 @@ class Task:
     #: dkify. The implementer prompt (`dkd.agent.prompts.system_prompt`) reads this to
     #: decide whether the task may touch code at all.
     intent: Literal["change", "verify"] = "change"
+    #: The row's `[fallback:<lane>]`, else `/dk-allocate`'s sidecar fallback (#414): the
+    #: first rung escalation tries, before the kind's chain. Never below the first lane.
+    fallback_marker: str | None = None
 
 
 class TasksParseError(ValueError):
@@ -215,6 +221,9 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         if len(auto_markers) > 1:
             raise TasksParseError(f"{task_id}: multiple automatic recommendations")
         reviewer_markers = _REVIEWER_RE.findall(outside_backticks)
+        fallback_markers = _FALLBACK_RE.findall(outside_backticks)
+        if len(fallback_markers) > 1:
+            raise TasksParseError(f"{task_id}: multiple [fallback:...] markers")
         if len(model_markers) > 1:
             raise TasksParseError(f"{task_id}: ambiguous routing — multiple [model:...] markers")
         if len(reviewer_markers) > 1:
@@ -242,6 +251,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
         # Strip markers to get description.
         rest = _AUTO_RE.sub("", rest)
         cleaned = _MODEL_RE.sub("", rest)
+        cleaned = _FALLBACK_RE.sub("", cleaned)
         cleaned = _REVIEWER_RE.sub("", cleaned)
         cleaned = _KIND_RE.sub("", cleaned)
         cleaned = _STORY_RE.sub("", cleaned)
@@ -280,6 +290,7 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
                 held=glyph in _HELD_GLYPHS and not done,
                 hold=_HELD_STATUS.get(glyph or "") if not done else None,
                 intent=task_intent_value,
+                fallback_marker=fallback_markers[0] if fallback_markers else None,
             )
         )
     return tasks
@@ -287,29 +298,99 @@ def parse_tasks_md(text: str, *, feature: str) -> list[Task]:
 
 #: v2: fallbacks propose the kind route. A v1 sidecar was written by an allocator that
 #: proposed `routes.default` for every unmatched row, so it is ignored, not honoured.
-RECOMMENDATIONS_SCHEMA = "dk.routing.recommendations.v2"
+#: v3 (#414): entries are bound to their own ROW (`rows`: task id -> `row_digest`), not to
+#: the whole file. v2 bound them to the whole file's sha256, so the first task to land —
+#: which ticks its checkbox — silently dropped every other row's lane and fallback.
+RECOMMENDATIONS_SCHEMA = "dk.routing.recommendations.v3"
+#: Still read, the way it was written: whole-file bound.
+RECOMMENDATIONS_SCHEMA_V2 = "dk.routing.recommendations.v2"
 
 
 def recommendation_path(path: Path) -> Path:
     return path.with_name(path.stem + ".routing.json")
 
 
-def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
+#: Routing markers, the ones the certificate fingerprint strips (`dkify.graph.fingerprint.
+#: _ROUTING_MARKER_RE`; duplicated because dkd runs without dkify). Outside backticks only.
+_ROUTING_MARKER_RE = re.compile(
+    r"\s*\[(?:needs|model|model-auto|fallback|reviewer|kind):[^\]\n]*\]")
+_CODE_SPAN_RE = re.compile(r"(`[^`\n]*`)")
+
+
+def row_digests(text: str) -> dict[str, str]:
+    """Task id -> sha256 of its row with the checkbox, the status glyph, a `⏸` deferral
+    note and the routing markers (outside backticks) normalised away: ticking a row,
+    deferring it, or hand-writing a `[model:]`/`[fallback:]` on it keeps its digest — a
+    row's own marker then overrides the allocation; editing its text changes it."""
+    import hashlib
+
+    out: dict[str, str] = {}
+    for raw in text.lstrip("\ufeff").splitlines():
+        m = _TASK_RE.match(raw.strip())
+        if not m:
+            continue
+        rest = m.group("rest")
+        if m.group("glyph") == "⏸":
+            rest = _DEFERRAL_NOTE_RE.sub(r"\g<id>", rest, count=1)
+        parts = _CODE_SPAN_RE.split(rest)
+        rest = "".join(p if i % 2 else _ROUTING_MARKER_RE.sub("", p)
+                       for i, p in enumerate(parts))
+        id_match = _ID_RE.match(rest)
+        if id_match:
+            out.setdefault(id_match.group("id"),
+                           hashlib.sha256(" ".join(rest.split()).encode()).hexdigest())
+    return out
+
+
+def live_sidecar(path: Path | str, text: str | None = None) -> dict[str, dict[str, str]]:
+    """The sidecar entries that still apply to `path`'s rows: `{"recommendations": …,
+    "fallbacks": …}`. v3: each entry whose row digest still matches. v2: all of them while
+    the whole file is unchanged. Anything else (v1, unreadable, missing): none."""
     import hashlib
     import json
-    from dataclasses import replace
+
     path = Path(path)
-    tasks = parse_tasks_md(path.read_text(encoding="utf-8"), feature=feature)
+    empty: dict[str, dict[str, str]] = {"recommendations": {}, "fallbacks": {}}
     try:
         saved = json.loads(recommendation_path(path).read_text())
-        if (saved.get("schema") != RECOMMENDATIONS_SCHEMA
-                or saved.get("tasks_sha256") != hashlib.sha256(path.read_bytes()).hexdigest()):
-            return tasks
-        rows = saved.get("recommendations", {})
-        return [replace(t, model_recommendation=rows.get(t.task_id, t.model_recommendation))
-                for t in tasks]
-    except (OSError, ValueError, AttributeError):
+        text = path.read_text(encoding="utf-8") if text is None else text
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(saved, dict):
+        return empty
+    schema = saved.get("schema")
+    if schema == RECOMMENDATIONS_SCHEMA:
+        digests = row_digests(text)
+        rows = saved.get("rows") or {}
+        live = {tid for tid, digest in rows.items() if digests.get(tid) == digest}
+    elif schema == RECOMMENDATIONS_SCHEMA_V2 and saved.get("tasks_sha256") == \
+            hashlib.sha256(path.read_bytes()).hexdigest():
+        live = None
+    else:
+        return empty
+
+    def keep(name: str) -> dict[str, str]:
+        block = saved.get(name) or {}
+        if not isinstance(block, dict):
+            return {}
+        return {k: v for k, v in block.items() if live is None or k in live}
+
+    return {"recommendations": keep("recommendations"), "fallbacks": keep("fallbacks")}
+
+
+def load_tasks_md(path: Path | str, *, feature: str) -> list[Task]:
+    from dataclasses import replace
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    tasks = parse_tasks_md(text, feature=feature)
+    saved = live_sidecar(path, text)
+    rows, fallbacks = saved["recommendations"], saved["fallbacks"]
+    if not rows and not fallbacks:
         return tasks
+    # A row's own `[fallback:]` marker always wins over the allocator's (#414).
+    return [replace(t, model_recommendation=rows.get(t.task_id, t.model_recommendation),
+                    fallback_marker=t.fallback_marker or fallbacks.get(t.task_id))
+            for t in tasks]
 
 
 def held_refusal(task: Task) -> str | None:

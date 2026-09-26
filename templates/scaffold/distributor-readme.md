@@ -8,7 +8,9 @@
 
 | Action | Command |
 |--------|---------|
-| Annotate task with explicit model | `[model:opus] <task description>` |
+| Annotate task with explicit model | `[model:premium] <task description>` (lanes: fast, docs, mid, premium) |
+| Name the lane a failed task retries on | `[fallback:premium]` on the row (or let `/dk-allocate` write it) |
+| Force every task onto one lane | `dkd run --feature 0042-auth --force-model mid` (pins; no escalation) |
 | Auto-fill markers across tasks.md | `dkify distributor allocate <feature>` (or `/dk-allocate`) |
 | Dispatch a single task | `dkd run --task T0042` (or `/dk-distribute`) |
 | Dispatch a whole feature | `dkd run --feature 0042-auth` |
@@ -20,14 +22,27 @@
 
 Resolution order on every dispatched task:
 
-1. **`[model:<alias>]` pin** — an explicit marker on the task row always wins.
+Models are **lanes** — `fast`, `docs`, `mid`, `premium`, and `judge` for the reviewer —
+mapped once in `.dk/models.yaml`, whose `dkd` column is this registry (#414). The same
+lane names the agent CLIs' models for `dkify implement`, so an allocation means the same
+capability on both paths. Pre-3.0 names (`flash`, `sonnet`, `opus`) still resolve.
+
+0. **`--force-model <lane>`** — every task, pinned (no escalation). Overrides everything
+   below, and says so.
+1. **`[model:<lane>]` marker** — an explicit marker on the task row always wins over the
+   rest.
 2. **Recommendation** — what `/dk-allocate` wrote to `tasks.routing.json` (*only* when an `allocator.rules` entry actually matched that row; a row with no matching rule gets nothing written for it, so step 3 keeps deciding it — see below), or an inline `[model-auto:<alias>]` on the row. When both exist, the sidecar wins.
 3. **`routes.by_task_kind`** — exact match on the task's kind: `[kind:<kind>]` on the row, else `[docs]` → docs, `[intent:verify]` → test, a `Setup` phase → setup, all-docs paths → docs, all-test paths → test, then the leading verb ("Refactor…", "Write tests…", "Document…"), else `code`. `review` is never a task kind; it names the reviewer.
 4. **`routes.default`** — fallback when the kind has no route.
 
-An allocator rule can route a task *above or below* its kind route — the rule table is arbitrary, and dkd doesn't compare the two. The rules dkd ships with only ever route up (e.g. bump to `opus` on high complexity/risk); nothing stops a project's own rules from routing a row cheaper than `routes.by_task_kind` would. Because an unmatched row is never persisted (step 2 above), editing `routes.by_task_kind` after `/dk-allocate` has already run still changes every row that no rule claimed.
+An allocator rule can route a task *above or below* its kind route — the rule table is arbitrary, and dkd doesn't compare the two. The rules dkd ships with only ever route up (e.g. bump to `premium` on high complexity/risk); nothing stops a project's own rules from routing a row cheaper than `routes.by_task_kind` would. Because an unmatched row is never persisted (step 2 above), editing `routes.by_task_kind` after `/dk-allocate` has already run still changes every row that no rule claimed.
 
 `routes.by_phase_label` was removed: kinds are total, so it was never reached. A config that still sets it loads, ignores it, and prints a warning.
+
+**When a task fails** for a model reason, it retries on its row's `[fallback:<lane>]` first
+(what `/dk-allocate` writes to the sidecar's `fallbacks`, or a marker on the row), then one
+rung up `escalation_chain.<kind>` — never down. `--escalate-to <lane>` replaces both with
+one lane; `--no-escalate` gives one attempt.
 
 If `routing.mode` is `leaderboard` or `hybrid` and the alias has ≥`cold_start_min_runs` runs in `.dk/telemetry/leaderboard.md`, the leaderboard's top performer for the (alias, kind) tuple may override steps 2–4 (never an explicit `[model:]` pin). Hybrid mode falls back to the static order above until a cell clears `cold_start_min_runs`.
 
@@ -46,7 +61,7 @@ LLM loop ──▶ gates (ruff/mypy/pytest) ──▶ reviewer (LLM-as-judge, di
 
 | Provider | Env var | Status |
 |----------|---------|--------|
-| `openrouter` | `OPENROUTER_API_KEY` | **Required.** Every default alias (flash, sonnet, opus, docs, judge) routes through it |
+| `openrouter` | `OPENROUTER_API_KEY` | **Required.** Every default lane (fast, docs, mid, premium, judge) routes through it |
 | `nvidia` | `NVIDIA_API_KEY` | Optional. Commented out in `distributor.yaml`; uncomment and add a model to use it |
 | `openai` | `OPENAI_API_KEY` | Optional. Commented out in `distributor.yaml`; uncomment and add a model to use it |
 
@@ -77,12 +92,12 @@ outright. Turn it on per-provider or per-model once you know your own parameter 
 
 Set the provider block to `{}` to send no preferences at all (a model under it still gets
 nothing unless the model sets its own block). A model's `provider_preferences` merges KEY BY
-KEY over the provider's: `models.flash.provider_preferences: {order: [deepinfra], allow_fallbacks: false}`
+KEY over the provider's: `models.fast.dkd.provider_preferences: {order: [deepinfra], allow_fallbacks: false}` (in `.dk/models.yaml`)
 keeps the provider's `quantizations` but replaces `allow_fallbacks` and adds `order`. A list
 value REPLACES the provider's list — it does not union with it, so a model that only wants to
 add one host to `order` must repeat the provider's `quantizations` (or any other list key) it
 still wants. A model can also turn an individual provider-level key back off, e.g.
-`models.opus.provider_preferences: {require_parameters: false}` when the provider block turned
+`models.premium.dkd.provider_preferences: {require_parameters: false}` when the provider block turned
 it on. Keys: `order`, `only`, `ignore`, `quantizations`, `sort`
 (`price|throughput|latency`), `allow_fallbacks`, `require_parameters`, `data_collection`
 (`allow|deny`), `zdr`, `max_price` (a mapping of `prompt`/`completion`/`request`/`image` to a
@@ -94,13 +109,15 @@ filter) fails at load.
 
 Every alias with `thinking: true` sends OpenRouter a `reasoning` object on each request
 (`extra_body: {reasoning: {effort: "medium"}}` by default — see `kwargs_for` in
-`dkd/agent/thinking.py`). Set an optional per-alias `reasoning_effort:` to change it:
+`dkd/agent/thinking.py`). Set an optional per-lane `reasoning_effort:` to change it:
 
 ```yaml
+# .dk/models.yaml
 models:
-  opus:
-    thinking: true
-    reasoning_effort: high   # low | medium | high — default: medium
+  premium:
+    dkd:
+      thinking: true
+      reasoning_effort: high   # low | medium | high — default: medium
 ```
 
 OpenRouter maps `effort` to each upstream's own knob (Anthropic/Gemini thinking-token
@@ -117,8 +134,9 @@ arguments.
 
 ## Configuration files
 
-- `.dk/distributor.yaml` — providers, models, routes, policy, escalation
-- `.dk/prices.yaml` — per-alias unit costs for telemetry
+- `.dk/models.yaml` — the lanes, mapped per backend; the `dkd` column is dkd's registry
+- `.dk/distributor.yaml` — providers, routes, policy, escalation (and any extra alias)
+- `.dk/prices.yaml` — per-lane unit costs for telemetry
 - `.dk/gates.yaml` — the verification gates, the same file `dkify implement` and swarm run
 - `.dk/distributor/` — vendored Python runtime (`dkd` CLI)
 - `.dk/telemetry/leaderboard.md` — per-(alias, kind) success rate

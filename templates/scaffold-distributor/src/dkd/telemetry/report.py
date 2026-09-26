@@ -38,6 +38,15 @@ def load_prices(path: Path) -> dict[str, PriceRow]:
             )
         except (KeyError, ValueError, TypeError):
             continue
+    # One row prices a lane under every spelling of it (#414): a pre-3.0 file's `sonnet`
+    # prices a `mid` run, and a migrated file's `mid` prices an old run's `sonnet`. A row
+    # the file writes under a name of its own is never overwritten.
+    from dkd.lanes import canonical, legacy_names
+
+    for alias, row in list(out.items()):
+        lane = canonical(alias) or alias
+        for name in (lane, *legacy_names(lane)):
+            out.setdefault(name, row)
     return out
 
 

@@ -130,8 +130,11 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             # DK-OS PR4 task 4 — drops the repo-wide `gates:` block; `.dk/gates.yaml` is
             # the one gate definition now.
             "042800fe68186f270cb2ee22dc27280d70205546d635853f18037737bfbffa52",
+            # #414 — lanes: no `models:` block (dkd reads models.yaml's `dkd` column);
+            # routes, rules and chains name fast/docs/mid/premium/judge.
+            "14618b4c4b642892e411647c245fe4fe3a4257b7d33ea948ec8d316006a27ca7",
             # #434 — `commit_identity` says it is not what commits use (attribution.md is).
-            "e5d50375239cf531c26a24f81b90c86011bcf91c9e66c47cfbd7fb4af1c42524",
+            "163095a4ccd88dd51a60e30a394da7d15211008682c84b7558ec5f13690dba54",
         }
     ),
     ".dk/prices.yaml": frozenset(
@@ -145,6 +148,8 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             "e3dec4672eb036a9505eaf75f70e1bc1fae6b01322704ba34105be04c092c775",
             # DK-OS PR1 (this PR) — the five-row OpenRouter roster's prices.
             "f080aca1c1f1680478be77a3d9d6afaf8c9ee0c526f2a934ea24564a31e15aa7",
+            # #414 — the same five rows, keyed by lane.
+            "4997e8c42deb982308f57ca554d36b4c9c721d33aeb7d2a4f2613395d76bd694",
         }
     ),
     ".dk/models.yaml": frozenset(
@@ -153,6 +158,11 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             "c7d0b19f930749f7627fc121915ac9e8a70c0bf220718d71cf428f1a90d170fc",
             # DK-OS PR1 (this PR) — render_models_yaml() for the five-alias roster.
             "d1f9ada116b4e0f7f281ea0573fed9d1f980af3c290580303187ab02b4122f09",
+            # v2.6.0 — render_models_yaml() as that release shipped it (missing until
+            # #414's fix round: a 2.6.0 project's models.yaml was kept, never refreshed).
+            "7e0d92eb72abd49b6b220a9cb429456dff8adbcf1a84688257b6479333fb0bf2",
+            # #414 — render_models_yaml() for the five lanes, `dkd` column included.
+            "9bb4ee6341ce848c96f6a2f49d1ef9917b0903169117461a465064049446f756",
         }
     ),
     # Every blob `templates/scaffold/gates.yaml` has shipped (`git log --format=%h --
