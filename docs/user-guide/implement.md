@@ -45,6 +45,62 @@ That last step is the whole point. The command's own help is blunt about what it
 > tasks.md — which is what happened before, because the old command's verification was
 > "run available validation, if configured" with no consequence attached.
 
+## Worktree setup
+
+`implement run` runs each task in a fresh worktree (`git worktree add`), and so do
+`swarm` lanes and `dkify distributor run --parallel` waves. A fresh worktree has none of
+the project's gitignored build outputs: no `node_modules`, no generated Prisma client, no
+built workspace packages, no `.venv`. Without them a gate cannot resolve the project's
+own imports until the agent builds them itself, which costs turns on every task, and a
+task whose agent does not build them fails its gates for the environment's reason.
+
+`execution.worktree_setup` in `.dk/config.yaml` names the commands that build them. They
+run in every new task worktree, after `git worktree add` and before the agent starts:
+
+```yaml
+execution:
+  # pnpm workspace with Prisma: install from the store, generate the client, build packages
+  worktree_setup:
+    - pnpm install --frozen-lockfile --prefer-offline
+    - pnpm --filter @repo/database exec prisma generate
+    - pnpm -r build
+  worktree_setup_timeout: 600       # seconds for all the commands together (default 600)
+```
+
+```yaml
+execution:
+  worktree_setup: uv sync --frozen  # Python with uv: the project's own .venv in the worktree
+```
+
+```yaml
+execution:
+  worktree_setup: go mod download && go generate ./...   # Go
+```
+
+The key takes one command or a list of them. Each runs through the shell in the new
+worktree, in order, with the same scrubbed environment gates get. The output goes into the
+run's transcript as a `worktree_setup` event (the `implement` or `swarm` run's; dkd writes
+it beside the lane's telemetry). Without the key nothing runs, exactly as before.
+
+- **Its outputs must be gitignored.** dkify snapshots the worktree's tracked state (HEAD,
+  and every path `git status` lists, with its content) before and after the setup. A
+  setup that modifies a tracked file, leaves an untracked file that is not ignored, or
+  commits fails the task with a message that names the paths. So the task's pre-state is
+  the checkout the agent starts from, and the task diff, scope checks, Jev and saved
+  attempts see only what changed after setup. Ignored outputs are invisible to all of
+  them, and a rollback never removes an ignored path, so they survive a retry.
+- **A failed setup is an environment failure.** A command that exits non-zero, a setup
+  that runs past `worktree_setup_timeout` (its whole process group is killed) or a
+  tracked change stops the task before any agent runs. The record is `failed` with
+  `result.environment.category: worktree_setup`, a blocker in `blockers.md` says what
+  happened, and the task never escalates: no model can fix the environment. The worktree
+  is kept, and a plain re-run tries the task again once the environment is fixed.
+- **In place it runs once.** `dkify distributor run` without `--parallel` works in your
+  own checkout, so it runs the setup once, before the first task of the run, not once per
+  task.
+- `dkify config validate` checks both keys. A `worktree_setup` that is neither a command
+  nor a list of them is refused before any worktree or agent exists.
+
 ## Gates
 
 `.dk/gates.yaml` (see the [scaffold template](../../templates/scaffold/gates.yaml)) declares
@@ -137,6 +193,9 @@ opening a later stage's task.
   `--keep-going` continues past failures but not past a budget halt.
 - **`conflict`** — a task whose work collided with something already committed
   (relevant when tasks are dispatched with parallel intent outside `swarm`).
+- **`failed`, environment `worktree_setup`** — `execution.worktree_setup` failed, timed
+  out or changed tracked files in the task's worktree. No agent ran and nothing escalates;
+  see [Worktree setup](#worktree-setup).
 
 ## Declared dependencies, `--task` and `--keep-going`
 

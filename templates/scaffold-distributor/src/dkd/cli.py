@@ -534,6 +534,14 @@ def cmd_run(
 
     from dkd.escalation import run_with_escalation
 
+    setup = _load_worktree_setup(repo_root)
+    if setup is not None and _inplace_setup(repo_root, setup, task=task,
+                                            feature=resolved_feature,
+                                            runs_dir=runs_dir) is not None:
+        if not no_commit:
+            _commit_inplace_blockers(repo_root, resolved_feature, task.task_id)
+        raise typer.Exit(1)
+
     try:
         esc = run_with_escalation(
             task=task,
@@ -911,11 +919,24 @@ def _walk_feature(
         return
 
     halted = False
+    setup = _load_worktree_setup(repo_root)
     for wave in waves:
         if halted:
             break
         if not wave.parallel:
             t = wave.tasks[0]
+            if setup is not None:
+                # #424: in place, the setup runs ONCE per walk, before its first in-place
+                # task — the checkout, and what the setup built in it, persist between them.
+                failed = _inplace_setup(repo_root, setup, task=t, feature=feature,
+                                        runs_dir=runs_dir)
+                setup = None
+                if failed is not None:
+                    if not no_commit:
+                        _commit_inplace_blockers(repo_root, feature, t.task_id)
+                    console.print(f"[red]wave halted on {t.task_id}: {failed.outcome}[/red]")
+                    halted = True
+                    break
             res = _run_one_inplace(
                 t,
                 repo_root=repo_root,
@@ -987,6 +1008,94 @@ def _commit_inplace_blockers(repo_root: Path, feature: str, task_id: str) -> Non
         except Exception as exc:  # bookkeeping must never fail the run it describes
             err_console.print(f"[yellow]warn:[/yellow] could not commit {memory}: "
                               f"{_escape_markup(str(exc))}")
+
+
+def _load_worktree_setup(repo_root: Path):
+    """`execution.worktree_setup` from `.dk/config.yaml` (#424), or None when it is not
+    set. A malformed value is a usage error, refused before anything runs."""
+    import yaml
+
+    from dkd.worktree_setup import settings
+
+    path = repo_root / ".dk" / "config.yaml"
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except (OSError, yaml.YAMLError):
+        raw = None
+    try:
+        return settings(raw.get("execution") if isinstance(raw, dict) else None)
+    except ValueError as exc:
+        console.print(f"[red]error:[/red] .dk/config.yaml: {_escape_markup(str(exc))}")
+        raise typer.Exit(2) from exc
+
+
+def _run_worktree_setup(where: Path, setup, *, runs_dir: Path, log_id: str, task_id: str):
+    """Run the setup in `where` with the scrubbed project env, logged to `log_id`'s
+    transcript. Standalone: nothing on this path imports dkify."""
+    from dkd.envscrub import project_env
+    from dkd.telemetry.recorder import open_recorder
+    from dkd.worktree_setup import run_setup
+
+    result = run_setup(where, setup, env=project_env())
+    with open_recorder(runs_dir, log_id) as rec:
+        rec.event("worktree_setup", task_id=task_id, worktree=str(where), **result.event())
+    return result
+
+
+def _setup_failed(repo_root: Path, result, *, task: Task, feature: str, runs_dir: Path,
+                  log_id: str, where: Path, branch: str | None) -> tuple[ExecuteResult, str | None]:
+    """A failed worktree setup as the task's ENVIRONMENT failure (#424, the #405 path): a
+    `worktree_setup` blocker, no agent, no escalation. Returns the result the wave reports
+    (`failed`, never retried) and the dkify ledger row that records it, when the engine
+    is importable to write one."""
+    from dkd import retry_policy
+    from dkd.telemetry.schema import ModelRef, Run, TokenUsage, utc_now
+
+    env = retry_policy.worktree_setup_failure(
+        result.reason or "the worktree setup failed",
+        result.output if result.failed_command else "")
+    blocker = env.blocker(task.task_id)
+    ledger_id = None
+    try:
+        from dkify.pipeline.worktree_setup import record_failure
+    except ImportError:
+        record_failure = None
+    if record_failure is not None:
+        ledger_id = record_failure(repo_root, result, agent="dkd", feature=feature,
+                                   task_id=task.task_id, parent_run_id=None, worktree=where,
+                                   branch=branch, kind="task").run_id
+    now = utc_now()
+    run = Run(run_id=ledger_id or log_id, task_id=task.task_id, feature=feature,
+              model=ModelRef(alias="", id="", provider=""), started_at=now, ended_at=now,
+              turns=0, tool_calls=[], tokens=TokenUsage(), files_touched=[], gates=[],
+              outcome="failed", task_kind=task.kind, error=blocker)  # type: ignore[arg-type]
+    from dkd.telemetry.recorder import open_recorder
+    with open_recorder(runs_dir, run.run_id) as rec:
+        rec.write_summary(run)
+    console.print(f"    [red]{task.task_id}[/red] {_escape_markup(blocker)}")
+    decision = RouteDecision(task_id=task.task_id, alias="", predicate="worktree_setup",  # type: ignore[arg-type]
+                             matched_value=None,
+                             explanation="the worktree setup failed; no model ran")
+    return ExecuteResult(run_id=run.run_id, run=run, outcome="failed",  # type: ignore[arg-type]
+                         commit_sha=None, impl_decision=decision,
+                         reviewer_decision=decision), ledger_id
+
+
+def _inplace_setup(repo_root: Path, setup, *, task: Task, feature: str,
+                   runs_dir: Path) -> ExecuteResult | None:
+    """Run the setup in the checkout itself, before an in-place run's first task. None
+    when it succeeded; else the environment failure, recorded against `task`."""
+    from dkd.telemetry.schema import make_run_id
+
+    log_id = make_run_id(task.task_id, "setup")
+    prepared = _run_worktree_setup(repo_root, setup, runs_dir=runs_dir, log_id=log_id,
+                                   task_id=task.task_id)
+    if prepared.ok:
+        return None
+    res, _ledger_id = _setup_failed(repo_root, prepared, task=task, feature=feature,
+                                    runs_dir=runs_dir, log_id=log_id, where=repo_root,
+                                    branch=None)
+    return res
 
 
 def _run_one_inplace(
@@ -1128,6 +1237,7 @@ def _run_wave_parallel(
     # Injectable so a test can flip it deterministically instead of racing a real signal.
     cancel = cancel if cancel is not None else threading.Event()
     tick = not _tasks_md_dirty(repo_root, feature)
+    setup = _load_worktree_setup(repo_root)
 
     def _per_task(task: Task) -> ExecuteResult:
         # A placeholder for the branch and directory: the executor makes its own run id
@@ -1135,6 +1245,17 @@ def _run_wave_parallel(
         run_id = make_run_id(task.task_id, "wt")
         wt = create_worktree(repo_root, run_id=run_id, task_id=task.task_id)
         try:
+            if setup is not None:
+                # #424: the project's gitignored build outputs, before the agent starts.
+                # Logged under the worktree's own id (its branch is `dkd/wt/<run_id>`).
+                prepared = _run_worktree_setup(wt.path, setup, runs_dir=runs_dir,
+                                               log_id=run_id, task_id=task.task_id)
+                if not prepared.ok:
+                    res, ledger_id = _setup_failed(
+                        repo_root, prepared, task=task, feature=feature, runs_dir=runs_dir,
+                        log_id=run_id, where=wt.path, branch=wt.branch)
+                    _preserve(wt, run_id, ledger_id=ledger_id, task_id=task.task_id)
+                    return res
             from dkd.escalation import run_with_escalation
             esc = run_with_escalation(
                 task=task,

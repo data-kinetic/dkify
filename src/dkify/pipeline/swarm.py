@@ -204,6 +204,9 @@ def run_swarm(
     from dkify.pipeline.model_choice import preflight
     preflight(root, feature=feature, task_ids=[t for wave in waves for t in wave],
               agent=agent, force_model=model, escalate_to=escalate_to)
+    # #424: `execution.worktree_setup`, read (and refused if malformed) before anything runs.
+    from dkify.pipeline import worktree_setup
+    setup = worktree_setup.settings(root)
 
     parent_id = make_run_id("dk-swarm", agent)
     ledger.save(Run(
@@ -277,14 +280,25 @@ def run_swarm(
                     continue
                 prepared.append((task_id, branch, wt_path))
 
-            def _work(task_id: str, wt_path: Path):
+            def _work(task_id: str, branch: str, wt_path: Path):
                 """One engine owns task outcomes, gates, review, scoped rollback and commits.
 
                 Failed workers remain addressable: infrastructure failure never removes an
                 uncommitted checkout, and blocked work never merges as success. An exception
                 is returned rather than raised so one worker cannot take down the wave.
+
+                The worktree setup (#424) runs here, in the lane, so lanes set up in
+                parallel. A failed setup is the lane's environment failure: no agent runs.
                 """
                 try:
+                    if setup is not None:
+                        prepared = worktree_setup.run_in_worktree(
+                            root, wt_path, setup, run_id=parent_id, task_id=task_id)
+                        if not prepared.ok:
+                            return worktree_setup.record_failure(
+                                root, prepared, agent=agent, feature=feature,
+                                task_id=task_id, parent_run_id=parent_id, worktree=wt_path,
+                                branch=branch, kind="worker"), None
                     # Escalation happens INSIDE the lane: every attempt runs in this
                     # lane's worktree, so lanes escalate independently of each other.
                     return implement_task_escalating(
@@ -307,15 +321,15 @@ def run_swarm(
             if lanes == 1 or len(prepared) == 1:
                 # No pool for a single task: one worker in a ThreadPoolExecutor buys nothing
                 # and makes a stack trace harder to read.
-                for task_id, _branch, wt_path in prepared:
-                    results[task_id] = _work(task_id, wt_path)
+                for task_id, branch, wt_path in prepared:
+                    results[task_id] = _work(task_id, branch, wt_path)
             else:
                 if on_event:
                     on_event("dispatch", f"{len(prepared)} task(s) across {lanes} lane(s)")
                 from dkify.runtime import agent_process
                 pool = ThreadPoolExecutor(max_workers=lanes, thread_name_prefix=f"dkify-w{index}")
                 try:
-                    futures = {pool.submit(_work, t, w): t for t, _b, w in prepared}
+                    futures = {pool.submit(_work, t, b, w): t for t, b, w in prepared}
                     try:
                         for future in as_completed(futures):
                             results[futures[future]] = future.result()

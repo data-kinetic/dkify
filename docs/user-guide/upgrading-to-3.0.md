@@ -166,6 +166,8 @@ execution:
   max_escalations: 1
   escalation_chain:                 # lanes, cheap to premium (the same as dkd's)
     code: [mid, premium]            # and setup, test, refactor, docs
+  # worktree_setup: pnpm install --prefer-offline && pnpm -r build   # optional (#424)
+  # worktree_setup_timeout: 600
 jev:
   mode: shadow                      # off | shadow | enforce
   model: ~typesafe/jev-latest
@@ -212,6 +214,16 @@ Changed:
   `--force-model` on the command line pins a run. See
   [One model-lane vocabulary](#one-model-lane-vocabulary) and
   [Escalation](implement.md#escalation).
+- `execution.worktree_setup` and `execution.worktree_setup_timeout` (#424) are new and
+  optional. `upgrade` does not write them, and without them nothing changes. Set
+  `worktree_setup` to the command (or list of commands) that builds your gitignored
+  outputs, such as `pnpm install --prefer-offline && pnpm -r build`, `uv sync --frozen` or
+  `go mod download`. It then runs in every fresh task worktree before the agent starts:
+  `implement run`, `swarm` lanes and `distributor run --parallel` waves. A sequential
+  `distributor run` runs it once. `worktree_setup_timeout` defaults to 600 seconds. The
+  setup may only write gitignored files, and one that fails stops the task as an
+  environment failure that never escalates. See
+  [Worktree setup](implement.md#worktree-setup).
 
 ### `.dk/gates.yaml`
 

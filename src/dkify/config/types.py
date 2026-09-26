@@ -227,6 +227,24 @@ class Str(FieldType):
         return str(value)
 
 
+class ShellCommands(FieldType):
+    """One shell command, or a list of them, run in order. Always read back as a list.
+
+    `execution.worktree_setup` (#424) is the first instance: `pnpm install && pnpm -r
+    build` on one line, or the same as two entries."""
+
+    name = "shell-commands"
+
+    def coerce(self, value, where, ctx):
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, list) or not all(isinstance(c, str) for c in items):
+            raise FieldError(where, "expected a shell command or a list of them, got "
+                                    f"{type(value).__name__}")
+        if not any(c.strip() for c in items):
+            raise FieldError(where, "names no command; remove the key to run no setup")
+        return [c for c in items if c.strip()]
+
+
 class Int(FieldType):
     """An integer, optionally bounded.
 
@@ -704,6 +722,7 @@ class Sequence(FieldType):
 #: rather than trusting that somebody remembered to add one.
 TYPES: dict[str, Callable[..., FieldType]] = {
     "str": Str,
+    "shell-commands": ShellCommands,
     "int": Int,
     "bool": Bool,
     "enum": Enum,

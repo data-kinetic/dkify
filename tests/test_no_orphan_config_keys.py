@@ -73,6 +73,13 @@ ALLOWED: dict[str, str] = {
     ".dk/namespace.yaml:version": "read by config/versioning.gate before coercion",
     ".dk/secrets.yaml:schema": "the `dk.secrets.v1` marker, checked in secrets.py by "
                               "identity rather than as a key lookup",
+    # #424: the one reader is `dkd/worktree_setup.settings`, the stdlib-only file the
+    # engine loads from the templates tree (`retry_policy.worktree_setup()`) and dkd
+    # imports — outside src/dkify, which is all this scan reads.
+    ".dk/config.yaml:execution.worktree_setup": "read by dkd/worktree_setup.settings, "
+                                                "shared with the engine",
+    ".dk/config.yaml:execution.worktree_setup_timeout": "read by dkd/worktree_setup."
+                                                        "settings, shared with the engine",
 }
 
 

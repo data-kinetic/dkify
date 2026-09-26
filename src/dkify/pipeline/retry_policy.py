@@ -27,7 +27,7 @@ from types import ModuleType
 
 #: dkd modules this loader may serve. Each must import only the standard library, so it
 #: can be executed outside dkd's package and venv.
-_STDLIB_ONLY = frozenset({"retry_policy", "tasks", "lanes"})
+_STDLIB_ONLY = frozenset({"retry_policy", "tasks", "lanes", "worktree_setup"})
 
 #: Swarm lanes load these from worker threads. The module is registered in `sys.modules`
 #: BEFORE it executes (its dataclasses need that), so without this lock a second lane can
@@ -76,3 +76,8 @@ def policy() -> ModuleType:
 def lanes() -> ModuleType:
     """The shared model-lane vocabulary (`dkd/lanes.py`, #414)."""
     return packaged_dkd_module("lanes")
+
+
+def worktree_setup() -> ModuleType:
+    """The per-project worktree setup hook (`dkd/worktree_setup.py`, #424)."""
+    return packaged_dkd_module("worktree_setup")

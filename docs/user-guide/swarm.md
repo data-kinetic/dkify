@@ -32,6 +32,9 @@ deliver:
 2. **`dkify swarm run`** then, for each wave:
    - stashes any uncommitted work (named stash, recorded in the ledger),
    - cuts one worktree per task (subject to `--max-workers`),
+   - runs `execution.worktree_setup` in each, when it is set, so the project's gitignored
+     build outputs are there before the agent starts (see
+     [Worktree setup](implement.md#worktree-setup)),
    - dispatches each task to the agent (`--agent`, `--budget <usd>`) on its lane — the
      row's `[model:<lane>]`, its allocation, or `--force-model <lane>` (see
      [Which model a task runs on](implement.md#which-model-a-task-runs-on)),
@@ -82,6 +85,10 @@ worktree, branch or saved attempt) and takes `--adopt-commit`, `--adopt-file` an
   row's `[model:]` marker is its starting rung, not a pin; only `--force-model` pins the
   run. `--escalate-to <lane>` and `--no-escalate` work as on `implement run`. The
   row shows the last attempt, and the superseded attempts are in the ledger. See [Escalation](implement.md#escalation).
+- **Worktree setup** — a lane whose `execution.worktree_setup` failed, timed out or
+  changed tracked files reports `failed` with an `environment failure (worktree_setup)`
+  blocker. Its agent never ran, it does not escalate, and its worktree is retained. See
+  [Worktree setup](implement.md#worktree-setup).
 - **Budget / turn halts** — `budget_halt` in the ledger; the run stops, work already merged
   stays merged, and the run resumes from the first incomplete wave.
 

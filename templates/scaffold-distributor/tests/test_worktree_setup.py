@@ -1,0 +1,290 @@
+"""dkify #424 — `execution.worktree_setup` on dkd's paths: a wave's task worktrees, and
+once per in-place run.
+
+A fresh `git worktree add` has none of the project's gitignored build outputs (the Prisma
+client, workspace `dist/`, `node_modules`), so the gates failed to resolve workspace
+imports until the agent built them itself. The setup builds them before the agent starts;
+the rules are `dkd/worktree_setup.py`, the one copy the engine also loads. Real git in tmp
+repos; `run_with_escalation` is scripted, so no model call is made.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+import dkd.cli as cli_mod
+from dkd import retry_policy
+from dkd.agent.scheduler import Wave
+from tests._roster import roster
+from tests.test_sigint_bookkeeping import _escalation, _result, _task
+
+FEATURE = "x"
+TASKS = f".dk/specs/{FEATURE}/tasks.md"
+ARTEFACT = "build/generated.txt"
+MAKE_ARTEFACT = f"mkdir -p build && echo generated > {ARTEFACT}"
+SRC = Path(__file__).resolve().parents[1] / "src" / "dkd"
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
+                          text=True).stdout
+
+
+def _repo(root: Path, **execution) -> Path:
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "config", "user.email", "t@e")
+    _git(root, "config", "user.name", "T")
+    (root / ".gitignore").write_text(".dk/*\n!.dk/specs/\n!.dk/config.yaml\nbuild/\n",
+                                     encoding="utf-8")
+    tasks = root / TASKS
+    tasks.parent.mkdir(parents=True)
+    tasks.write_text("# Tasks\n\n- [ ] T001 [P] do T001\n- [ ] T002 [P] do T002\n",
+                     encoding="utf-8")
+    (root / "README.md").write_text("readme\n", encoding="utf-8")
+    config = {"name": "t", **({"execution": execution} if execution else {})}
+    (root / ".dk" / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+class Agent:
+    """Stands in for `run_with_escalation`: records what the checkout held, commits work."""
+
+    def __init__(self):
+        self.saw: dict[str, bool] = {}
+
+    def __call__(self, **kw):
+        root, tid = Path(kw["repo_root"]), kw["task"].task_id
+        self.saw[tid] = (root / ARTEFACT).is_file()
+        (root / f"{tid}.txt").write_text(tid, encoding="utf-8")
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", f"{tid}: work")
+        sha = _git(root, "rev-parse", "HEAD").strip()
+        return _escalation(_result(tid, outcome="done", commit_sha=sha))
+
+
+def _wave(repo: Path, monkeypatch, ids=("T001",)):
+    agent = Agent()
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", agent)
+    wave = Wave(phase_label="Phase 1", tasks=tuple(_task(t) for t in ids), parallel=True)
+    results = cli_mod._run_wave_parallel(
+        wave, repo_root=repo, config=roster(), feature=FEATURE,
+        runs_dir=repo / ".dk" / "telemetry" / "runs", principles=repo / "principles.md",
+        allow_self_review=False, no_commit=False, budget=None)
+    return {r.run.task_id: r for r in results}, agent
+
+
+def _setup_events(repo: Path) -> list[dict]:
+    events = []
+    for path in sorted((repo / ".dk/telemetry/runs").glob("*.transcript.jsonl")):
+        events += [e["data"] for e in map(json.loads, path.read_text().splitlines())
+                   if e["type"] == "worktree_setup"]
+    return events
+
+
+def _ledger(repo: Path, run_id: str) -> dict:
+    from dkify.ledger import Ledger
+    return Ledger(repo).load(run_id)
+
+
+@pytest.fixture
+def engine():
+    """The wave and walk run tasks through the engine (and its ledger); the setup rules
+    themselves, below, need neither."""
+    pytest.importorskip("dkify.pipeline.implement")
+
+
+# ---------- the four cases, on a wave ----------
+
+
+@pytest.mark.usefixtures("engine")
+def test_the_setup_output_is_there_before_the_agent_and_never_in_the_diff(tmp_path,
+                                                                           monkeypatch):
+    repo = _repo(tmp_path, worktree_setup=MAKE_ARTEFACT)
+
+    results, agent = _wave(repo, monkeypatch, ids=("T001", "T002"))
+
+    assert agent.saw == {"T001": True, "T002": True}
+    assert {t: r.outcome for t, r in results.items()} == {"T001": "done", "T002": "done"}
+    assert ARTEFACT not in _git(repo, "log", "--all", "--name-only", "--format=")
+    assert (repo / "T001.txt").exists() and (repo / "T002.txt").exists()
+    events = _setup_events(repo)
+    assert sorted(e["task_id"] for e in events) == ["T001", "T002"]
+    assert all(e["ok"] and e["commands"] == [MAKE_ARTEFACT] for e in events)
+
+
+@pytest.mark.usefixtures("engine")
+@pytest.mark.parametrize("command, named", [
+    ("echo changed > README.md", "README.md"),
+    ("echo stray > stray.txt", "stray.txt"),
+])
+def test_a_setup_that_writes_a_tracked_file_fails_the_lane_clearly(tmp_path, monkeypatch,
+                                                                  command, named, capsys):
+    repo = _repo(tmp_path, worktree_setup=[MAKE_ARTEFACT, command])
+
+    results, agent = _wave(repo, monkeypatch)
+
+    assert agent.saw == {}, "an agent ran on top of the setup's changes"
+    res = results["T001"]
+    assert res.outcome == "failed" and res.commit_sha is None
+    assert "worktree setup changed tracked files" in res.run.error
+    assert named in res.run.error
+    out = " ".join(capsys.readouterr().out.split())
+    assert named in out and "gitignored" in out
+    record = _ledger(repo, res.run_id)
+    assert record["result"]["environment"]["category"] == "worktree_setup"
+    assert not (repo / "stray.txt").exists()
+    assert (repo / "README.md").read_text() == "readme\n"
+
+
+@pytest.mark.usefixtures("engine")
+def test_a_failing_setup_is_environment_failed_with_no_escalation(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, worktree_setup="echo 'prisma: schema not found' >&2; exit 4")
+
+    results, agent = _wave(repo, monkeypatch)
+
+    assert agent.saw == {}, "run_with_escalation (and so any escalation) never started"
+    res = results["T001"]
+    assert res.outcome == "failed"
+    assert res.outcome not in retry_policy.RETRYABLE_OUTCOMES
+    assert "environment failure (worktree_setup)" in res.run.error
+    assert "not escalated" in res.run.error
+    record = _ledger(repo, res.run_id)
+    assert record["outcome"] == "failed"
+    assert record["result"]["environment"]["category"] == "worktree_setup"
+    assert "prisma: schema not found" in record["result"]["worktree_setup"]["output"]
+    # The blocker is in main's blockers.md, committed with the wave's bookkeeping.
+    blockers = repo / f".dk/specs/{FEATURE}/memory/blockers.md"
+    assert "environment failure (worktree_setup)" in blockers.read_text()
+    assert _git(repo, "status", "--porcelain", "--", ".dk/specs").strip() == ""
+    # The checkout is kept for inspection and `recover`.
+    assert Path(record["worktree"]).is_dir()
+    [event] = _setup_events(repo)
+    assert event["ok"] is False and event["exit_code"] == 4
+
+
+@pytest.mark.usefixtures("engine")
+def test_a_setup_that_runs_out_of_time_is_stopped(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, worktree_setup="sleep 30", worktree_setup_timeout=1)
+
+    results, agent = _wave(repo, monkeypatch)
+
+    assert agent.saw == {}
+    res = results["T001"]
+    assert res.outcome == "failed"
+    assert "did not finish within 1s" in res.run.error
+    [event] = _setup_events(repo)
+    assert event["timed_out"] is True and event["elapsed_ms"] < 15_000
+
+
+@pytest.mark.usefixtures("engine")
+def test_no_key_is_todays_behaviour(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+
+    results, agent = _wave(repo, monkeypatch)
+
+    assert agent.saw == {"T001": False}
+    assert results["T001"].outcome == "done"
+    assert _setup_events(repo) == []
+
+
+# ---------- in place: once per run ----------
+
+
+def _walk(repo: Path, monkeypatch, agent):
+    monkeypatch.setattr("dkd.escalation.run_with_escalation", agent)
+    monkeypatch.setattr("dkify.pipeline.swarm.plan_waves",
+                        lambda *a, **k: [["T001"], ["T002"]])
+    monkeypatch.setattr(cli_mod, "_reconcile_landed", lambda *a, **k: set())
+    cli_mod._walk_feature(
+        repo_root=repo, config=roster(), feature=FEATURE,
+        tasks=[_task("T001"), _task("T002")], parallel=1, allow_self_review=False,
+        no_commit=False, dry_run=False)
+
+
+@pytest.mark.usefixtures("engine")
+def test_an_in_place_walk_runs_the_setup_once_before_its_first_task(tmp_path, monkeypatch):
+    log = tmp_path / "setup.log"
+    (tmp_path / "repo").mkdir()
+    repo = _repo(tmp_path / "repo", worktree_setup=[MAKE_ARTEFACT, f"pwd >> {log}"])
+    agent = Agent()
+
+    _walk(repo, monkeypatch, agent)
+
+    assert agent.saw == {"T001": True, "T002": True}
+    assert [Path(p).resolve() for p in log.read_text().split()] == [repo.resolve()]
+    assert ARTEFACT not in _git(repo, "log", "--all", "--name-only", "--format=")
+
+
+@pytest.mark.usefixtures("engine")
+def test_an_in_place_walk_whose_setup_fails_runs_no_task(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, worktree_setup="exit 2")
+    agent = Agent()
+
+    import typer
+    with pytest.raises(typer.Exit):
+        _walk(repo, monkeypatch, agent)
+
+    assert agent.saw == {}
+    blockers = (repo / f".dk/specs/{FEATURE}/memory/blockers.md").read_text()
+    assert "T001: environment failure (worktree_setup)" in blockers
+
+
+# ---------- the rules themselves, standalone ----------
+
+
+def test_settings_reads_a_command_or_a_list_and_nothing_else():
+    from dkd.worktree_setup import SetupConfig, settings
+    assert settings(None) is None and settings({}) is None
+    assert settings({"worktree_setup": "  "}) is None
+    assert settings({"worktree_setup": "a && b"}) == SetupConfig(("a && b",), 600)
+    assert settings({"worktree_setup": ["a", "b"], "worktree_setup_timeout": 5}) == \
+        SetupConfig(("a", "b"), 5)
+    assert settings({"worktree_setup": "a", "worktree_setup_timeout": "x"}).timeout_s == 600
+    for bad in ({"cmd": "a"}, ["a", 3], 7):
+        with pytest.raises(ValueError, match="worktree_setup must be"):
+            settings({"worktree_setup": bad})
+
+
+def test_the_setup_imports_neither_dkify_nor_dkd():
+    """dkd must work without the engine, and the engine loads this file outside dkd."""
+    imported = set()
+    for node in ast.walk(ast.parse((SRC / "worktree_setup.py").read_text())):
+        if isinstance(node, ast.Import):
+            imported.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            imported.add((node.module or "").split(".")[0])
+    assert imported <= set(sys.stdlib_module_names) | {"__future__"}, imported
+
+
+def test_the_setup_runs_in_a_bare_interpreter(tmp_path):
+    """No dkd package, no dkify, no site-packages: `-S -I` and the file alone."""
+    repo = _repo(tmp_path)
+    code = ("import importlib.util, os, sys\n"
+            f"s = importlib.util.spec_from_file_location('w', {str(SRC / 'worktree_setup.py')!r})\n"
+            "m = importlib.util.module_from_spec(s); sys.modules['w'] = m\n"
+            "s.loader.exec_module(m)\n"
+            f"r = m.run_setup({str(repo)!r}, m.SetupConfig(({MAKE_ARTEFACT!r},)), "
+            "env=dict(os.environ))\n"
+            "print(r.ok)\n")
+    out = subprocess.run([sys.executable, "-S", "-I", "-c", code], capture_output=True,
+                         text=True, timeout=60, check=False, env={"PATH": "/usr/bin:/bin"})
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "True"
+    assert (repo / ARTEFACT).is_file()
+
+
+def test_run_setup_runs_with_the_env_it_is_given(tmp_path):
+    from dkd.worktree_setup import SetupConfig, run_setup
+    repo = _repo(tmp_path)
+    result = run_setup(repo, SetupConfig(('test "$MARK" = scrubbed',)),
+                       env={"PATH": "/usr/bin:/bin", "MARK": "scrubbed"})
+    assert result.ok, result.output

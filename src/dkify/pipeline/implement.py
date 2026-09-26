@@ -1715,6 +1715,22 @@ def _declared_satisfied(declared: str, touched: list[str]) -> bool:
     # matched exactly, so a file path never silently swallows a same-named sibling.
     return declared in touched or any(rel.startswith(declared + "/") for rel in touched)
 
+def _commit_blockers(root: Path, feature: str, task_id: str, run_id: str | None) -> None:
+    """Commit `root`'s blockers.md after a task recorded blockers there."""
+    memory_path = f".dk/specs/{feature}/memory/blockers.md"
+    if not (root / memory_path).exists():
+        return
+    gitops.commit(
+        root,
+        # Say what this commit records. It used to read "record <f>/<T> done" — a blocker
+        # line titled as the task landing, sitting right before a merge that could fail.
+        f"dkify: record blockers for {feature}/{task_id}\n\n"
+        f"Run-Id: {run_id}\n\n" + attribution.trailer(root),
+        author=attribution.identity(root),
+        paths=[memory_path],
+    )
+
+
 def implement_feature(
     project_root: Path,
     *,
@@ -1831,6 +1847,16 @@ def implement_feature(
             utc_now(), "config_error", str(exc))
         save_parent(parent_run)
         raise
+    # #424: `execution.worktree_setup` runs in each task's fresh worktree below. Read, and
+    # refused if malformed, before a checkpoint or a worktree exists.
+    from dkify.pipeline import worktree_setup
+    try:
+        setup = worktree_setup.settings(root)
+    except RuntimeError as exc:
+        parent_run.ended_at, parent_run.outcome, parent_run.error = (
+            utc_now(), "config_error", str(exc))
+        save_parent(parent_run)
+        raise
 
     # Pipeline-owned planning artifacts are part of the target revision. Checkpoint
     # those before branching, but refuse unrelated user changes rather than stashing or
@@ -1914,17 +1940,30 @@ def implement_feature(
                 if stop_on_failure:
                     break
                 continue
-            # `execution.escalate`: with it on, a task that fails for a model reason
-            # runs again in this same worktree, one rung up its kind's chain. Off, this is
-            # the one `implement_task` call it always was.
-            outcome = implement_task_escalating(
-                wt_path, agent=agent, feature=feature, task_id=task_id, description=description,
-                model=model, budget_usd=budget_usd, parent_run_id=parent_id, invoke=invoke,
-                gate_root=root, reviewer=reviewer, allow_self_review=allow_self_review,
-                no_review=no_review, settings=escalation,
-                mirror=lambda record, wt=wt_path: _mirror_attempt(root, wt, record),
-                **({"run_context": task_context} if task_context else {}),
-            )
+            # #424: every task runs in a FRESH worktree, so the setup runs in each one,
+            # before its agent. A failed setup is the task's environment failure.
+            prepared = (worktree_setup.run_in_worktree(root, wt_path, setup, run_id=parent_id,
+                                                       task_id=task_id)
+                        if setup is not None else None)
+            if prepared is not None and not prepared.ok:
+                outcome = worktree_setup.record_failure(
+                    root, prepared, agent=agent, feature=feature, task_id=task_id,
+                    parent_run_id=parent_id, worktree=wt_path, branch=branch,
+                    run_context=task_context or None)
+                _commit_blockers(root, feature, task_id, outcome.run_id)
+            else:
+                # `execution.escalate`: with it on, a task that fails for a model reason
+                # runs again in this same worktree, one rung up its kind's chain. Off, this
+                # is the one `implement_task` call it always was.
+                outcome = implement_task_escalating(
+                    wt_path, agent=agent, feature=feature, task_id=task_id,
+                    description=description, model=model, budget_usd=budget_usd,
+                    parent_run_id=parent_id, invoke=invoke, gate_root=root,
+                    reviewer=reviewer, allow_self_review=allow_self_review,
+                    no_review=no_review, settings=escalation,
+                    mirror=lambda record, wt=wt_path: _mirror_attempt(root, wt, record),
+                    **({"run_context": task_context} if task_context else {}),
+                )
             if outcome.run_id:
                 from dkify.store.runs import upsert_payload
                 worker_ledger = Ledger(wt_path)
@@ -1950,18 +1989,8 @@ def implement_feature(
                     # `implement_task` (gate_root=root) wrote the worker's blockers to
                     # THIS tree's blockers.md, never the worktree's; the harness commits
                     # them here. Recording them again would duplicate every id-less note.
-                    memory_path = f".dk/specs/{feature}/memory/blockers.md"
-                    if worker.get("blockers") and (root / memory_path).exists():
-                        gitops.commit(
-                            root,
-                            # Say what this commit records. It used to read
-                            # "record <f>/<T> done" — a blocker line titled as the task
-                            # landing, sitting right before a merge that could still fail.
-                            f"dkify: record blockers for {feature}/{task_id}\n\n"
-                            f"Run-Id: {outcome.run_id}\n\n" + attribution.trailer(root),
-                            author=attribution.identity(root),
-                            paths=[memory_path],
-                        )
+                    if worker.get("blockers"):
+                        _commit_blockers(root, feature, task_id, outcome.run_id)
             if outcome.status == "done" and outcome.commit_sha:
                 # #260: the merge commit is the project's, like every other commit
                 # the engine makes — attributed author, trailer — not the local user's.

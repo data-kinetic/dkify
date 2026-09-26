@@ -36,6 +36,18 @@ Feature execution requires an up-to-date dependency graph; build it with
 COMMITTED `.dk/gates.yaml` — an uncommitted edit to gates.yaml applies only to sequential
 runs (no `--parallel`, or a `[P]`-free wave). This matches swarm.
 
+`execution.worktree_setup` in `.dk/config.yaml` (one shell command or a list) runs in each
+`--parallel` task worktree after `git worktree add` and before the agent starts, so the
+project's gitignored build outputs (`node_modules`, a generated Prisma client, built
+workspace packages, a uv `.venv`) are there for the gates. A sequential run works in your
+own checkout, so it runs the setup once, before its first task. For example
+`pnpm install --prefer-offline && pnpm -r build`, `uv sync --frozen`, or
+`go mod download`. `execution.worktree_setup_timeout` (seconds, default 600) bounds all
+the commands together. The setup may only write gitignored files; one that fails, times
+out or changes tracked files stops that task as an environment failure
+(`worktree_setup`, with a blocker), and it never escalates. The rules live in
+`dkd/worktree_setup.py`, which imports nothing outside the standard library.
+
 ## Configuration and accounting
 
 `.dk/distributor.yaml` contains providers, aliases, routes and execution policy.

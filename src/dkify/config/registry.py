@@ -103,6 +103,7 @@ from dkify.config.types import (
     Opaque,
     PathField,
     Sequence,
+    ShellCommands,
     Str,
 )
 from dkify.config.versioning import Migration
@@ -398,6 +399,12 @@ _CHAIN = Mapping({
     for kind in ("setup", "code", "test", "docs", "refactor")
 })
 
+#: `execution.worktree_setup` / `worktree_setup_timeout` (#424) — the commands that give a
+#: fresh task worktree the project's gitignored build outputs before its agent starts
+#: (`dkd/worktree_setup.py`, the one copy, read by both paths). ABSENT means no setup, the
+#: behaviour before the key existed. Neither `init` nor `upgrade` writes it.
+DEFAULT_WORKTREE_SETUP_TIMEOUT_S = 600
+
 _EXECUTION = Mapping({
     "mode": Field(Enum(EXECUTION_MODES), default=DEFAULT_EXECUTION_MODE,
                   doc="headless spawns the agent CLI; interactive runs in the caller's session"),
@@ -422,6 +429,16 @@ _EXECUTION = Mapping({
                                 "for agents that buffer output (gemini, qwen, cursor, goose). "
                                 "Set, it applies to every agent and can stop a buffered agent "
                                 "that is working silently"),
+    "worktree_setup": Field(ShellCommands(), default=None,
+                            doc="shell command(s) run in each new task worktree after `git "
+                                "worktree add` and before its agent starts (swarm lanes, "
+                                "implement run, dkd waves; once per in-place dkd walk), e.g. "
+                                "`pnpm install --prefer-offline && pnpm -r build`. May only "
+                                "write gitignored files; a failure stops the task as an "
+                                "environment failure. Unset: no setup"),
+    "worktree_setup_timeout": Field(Int(minimum=1), default=DEFAULT_WORKTREE_SETUP_TIMEOUT_S,
+                                    doc="seconds all the worktree_setup commands together "
+                                        "may take"),
 })
 
 #: `jev:` — the TypeSafe Jev semantic gate (`.dk/scripts/typesafe/dk_jev.py`, the LAST gate
