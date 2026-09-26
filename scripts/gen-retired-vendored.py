@@ -7,6 +7,7 @@ Requires complete local Git history. Runtime and ordinary tests only read the JS
 from __future__ import annotations
 
 import hashlib
+import argparse
 import json
 import subprocess
 from pathlib import Path
@@ -28,10 +29,14 @@ RELEASES = {
 
 
 def git(*args: str) -> bytes:
-    return subprocess.check_output(["git", *args], cwd=ROOT)
+    return subprocess.check_output(["git", *args], cwd=ROOT, stderr=subprocess.DEVNULL)
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="compare with committed JSON without writing")
+    parser.add_argument("--output", type=Path, default=OUTPUT, help="write to a separate output path")
+    args = parser.parse_args()
     for name, expected in RELEASES.items():
         actual = git("rev-parse", name).decode().strip()
         if not actual.startswith(expected):
@@ -61,7 +66,12 @@ def main() -> None:
                 retired[path.removeprefix(prefix)] = sorted(hashes)
         if retired:
             result[tree] = retired
-    OUTPUT.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    if args.check:
+        if args.output.read_text() != rendered:
+            raise SystemExit(f"retired vendored register differs: {args.output}")
+    else:
+        args.output.write_text(rendered)
 
 
 if __name__ == "__main__":

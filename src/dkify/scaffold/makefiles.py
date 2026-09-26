@@ -197,14 +197,16 @@ def retire_vendored_suite(project_root: Path, slug: str, dry: bool = False) -> s
     """Retire only dkify's registration, retaining a project's custom targets."""
     if slug != "distributor":
         raise ValueError(f"unsupported retired suite: {slug}")
+    from dkify.scaffold.safe_paths import safe_project_path
+
     target = project_root / ".dk/make" / f"{slug}.mk"
-    if target.is_symlink() or target.parent.is_symlink():
+    if not safe_project_path(project_root, target):
         return "kept unsafe path"
     if not target.is_file():
         return None
-    current = target.read_text()
+    current = target.read_bytes()
     pristine = {
-        pack_mk(slug, ".dk/distributor", has_tests=has_tests, noun="vendored tree")
+        pack_mk(slug, ".dk/distributor", has_tests=has_tests, noun="vendored tree").encode()
         for has_tests in (True, False)
     }
     if current in pristine:
@@ -212,13 +214,14 @@ def retire_vendored_suite(project_root: Path, slug: str, dry: bool = False) -> s
             target.unlink()
         return "removed"
     lines = current.splitlines(keepends=True)
-    # The original generated header also mentions dk-pack. Removing those stale
-    # instructions prevents users from re-registering a suite that no longer ships.
-    retained = [line for line in lines if "dk-pack" not in line]
+    registration = f"$(call dk-pack,{slug},.dk/distributor)".encode()
+    # Only the exact line dkify contributed is ours to remove. Other suite
+    # registrations, comments and recipe text are the project's own content.
+    retained = [line for line in lines if line.strip() not in (registration, b"# " + registration)]
     if retained == lines:
         return None
     if not dry:
-        target.write_text("".join(retained))
+        target.write_bytes(b"".join(retained))
     return "kept your targets"
 
 

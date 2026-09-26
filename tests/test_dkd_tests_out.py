@@ -2,6 +2,7 @@
 
 import subprocess
 
+import pytest
 from typer.testing import CliRunner
 
 from dkify.cli import app
@@ -41,7 +42,7 @@ def test_rc1_upgrade_backs_up_edited_retired_test_and_preserves_custom_make(
     assert len(backups) == 1
     assert backups[0].read_bytes() == original + b"\n# local\n"
     assert "distributor-smoke:" in mk.read_text()
-    assert "dk-pack" not in mk.read_text()
+    assert "$(call dk-pack,distributor,.dk/distributor)" not in mk.read_text()
     assert "distributor" not in makefiles.registered_suites(rc1_project)
     settled = CliRunner().invoke(app, ["upgrade", "--check"])
     assert settled.exit_code == 0, settled.output
@@ -71,5 +72,21 @@ def test_disabled_distributor_retires_only_known_baggage(rc1_project, monkeypatc
     assert source.read_text().endswith("# local runtime edit\n")
     assert not (runtime / "tests").exists()
     assert not (rc1_project / ".dk/make/distributor.mk").exists()
+    settled = CliRunner().invoke(app, ["upgrade", "--check"])
+    assert settled.exit_code == 0, settled.output
+
+
+@pytest.mark.parametrize("fixture", ["rc1_project", "scaffold_251", "scaffold_260"])
+def test_released_fixture_check_is_pure_and_upgrade_settles(fixture, request, monkeypatch):
+    root = request.getfixturevalue(fixture)
+    monkeypatch.chdir(root)
+    before_tree = tree_hash(root)
+    before_index = subprocess.check_output(["git", "ls-files", "--stage", "-z"], cwd=root)
+    check = CliRunner().invoke(app, ["upgrade", "--check"])
+    assert check.exit_code == 1, check.output
+    assert tree_hash(root) == before_tree
+    assert subprocess.check_output(["git", "ls-files", "--stage", "-z"], cwd=root) == before_index
+    applied = CliRunner().invoke(app, ["upgrade"])
+    assert applied.exit_code == 0, applied.output
     settled = CliRunner().invoke(app, ["upgrade", "--check"])
     assert settled.exit_code == 0, settled.output

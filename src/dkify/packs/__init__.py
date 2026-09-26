@@ -409,21 +409,22 @@ def _retired_edited(tree: str, src: Path, dst: Path) -> list[str]:
 
 def _backup_retired(project_root: Path, target: Path, rel: str, backup_dir: Path | None) -> Path:
     """Copy and verify edited bytes before unlinking; refuse linked backup components."""
+    from dkify.scaffold.safe_paths import safe_project_path
+
     base = project_root / ".dk/.upgrade-backup"
-    if base.is_symlink():
-        raise VendoredTreeDivergence(f"unsafe backup directory: {base}")
     if backup_dir is None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         backup_dir = base / stamp
-    if not backup_dir.is_relative_to(base) or backup_dir.is_symlink():
+    if not backup_dir.is_relative_to(base):
         raise VendoredTreeDivergence(f"unsafe backup directory: {backup_dir}")
     saved = backup_dir / rel
-    cursor = base
-    for part in saved.relative_to(base).parts[:-1]:
-        cursor /= part
-        if cursor.is_symlink():
-            raise VendoredTreeDivergence(f"unsafe backup directory: {cursor}")
+    if not safe_project_path(project_root, target):
+        raise VendoredTreeDivergence(f"unsafe backup source path: {target}")
+    if not safe_project_path(project_root, saved):
+        raise VendoredTreeDivergence(f"unsafe backup directory: {saved}")
     saved.parent.mkdir(parents=True, exist_ok=True)
+    if not safe_project_path(project_root, saved):
+        raise VendoredTreeDivergence(f"unsafe backup directory: {saved}")
     before = target.read_bytes()
     with saved.open("xb") as stream:
         stream.write(before)
