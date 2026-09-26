@@ -173,7 +173,7 @@ def test_a_failing_setup_is_environment_failed_with_no_escalation(tmp_path, monk
 
 @pytest.mark.usefixtures("engine")
 def test_a_setup_that_runs_out_of_time_is_stopped(tmp_path, monkeypatch):
-    repo = _repo(tmp_path, worktree_setup="sleep 30", worktree_setup_timeout=1)
+    repo = _repo(tmp_path, worktree_setup="sleep 30", worktree_setup_timeout_s=1)
 
     results, agent = _wave(repo, monkeypatch)
 
@@ -246,9 +246,9 @@ def test_settings_reads_a_command_or_a_list_and_nothing_else():
     assert settings(None) is None and settings({}) is None
     assert settings({"worktree_setup": "  "}) is None
     assert settings({"worktree_setup": "a && b"}) == SetupConfig(("a && b",), 600)
-    assert settings({"worktree_setup": ["a", "b"], "worktree_setup_timeout": 5}) == \
+    assert settings({"worktree_setup": ["a", "b"], "worktree_setup_timeout_s": 5}) == \
         SetupConfig(("a", "b"), 5)
-    assert settings({"worktree_setup": "a", "worktree_setup_timeout": "x"}).timeout_s == 600
+    assert settings({"worktree_setup": "a", "worktree_setup_timeout_s": "x"}).timeout_s == 600
     for bad in ({"cmd": "a"}, ["a", 3], 7):
         with pytest.raises(ValueError, match="worktree_setup must be"):
             settings({"worktree_setup": bad})
@@ -288,3 +288,75 @@ def test_run_setup_runs_with_the_env_it_is_given(tmp_path):
     result = run_setup(repo, SetupConfig(('test "$MARK" = scrubbed',)),
                        env={"PATH": "/usr/bin:/bin", "MARK": "scrubbed"})
     assert result.ok, result.output
+
+
+def _daemon(pidfile: Path) -> str:
+    """A shell fragment that starts a daemon in its OWN session (as turbo, gradle and
+    sccache do), which escapes the setup's process group and inherits its stdout."""
+    code = (f"import os, time; os.setsid(); open({str(pidfile)!r}, 'w')"
+            ".write(str(os.getpid())); time.sleep(60)")
+    return f'"{sys.executable}" -c "{code}" &'
+
+
+def _run_bounded(repo: Path, commands: tuple[str, ...], timeout_s: int, pidfile: Path):
+    """`run_setup` in a child with a HARD deadline: a hang fails the test, never the run."""
+    code = ("import importlib.util, json, os, sys\n"
+            f"s = importlib.util.spec_from_file_location('w', {str(SRC / 'worktree_setup.py')!r})\n"
+            "m = importlib.util.module_from_spec(s); sys.modules['w'] = m\n"
+            "s.loader.exec_module(m)\n"
+            f"r = m.run_setup({str(repo)!r}, m.SetupConfig({commands!r}, {timeout_s}), "
+            "env=dict(os.environ))\n"
+            "print(json.dumps(r.event()))\n")
+    try:
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                             timeout=45, check=False)
+    except subprocess.TimeoutExpired:
+        pytest.fail("run_setup hung past its own timeout on a daemon holding its output")
+    finally:
+        try:
+            import os
+            import signal
+            os.kill(int(pidfile.read_text()), signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_a_timeout_holds_when_a_daemon_escapes_the_process_group(tmp_path):
+    """#450 review: the post-kill read waited for EOF on a pipe the daemon still held."""
+    (tmp_path / "repo").mkdir()
+    repo = _repo(tmp_path / "repo")
+    pidfile = tmp_path / "daemon.pid"
+    result = _run_bounded(repo, (f"{_daemon(pidfile)} sleep 30",), 2, pidfile)
+    assert result["ok"] is False and result["timed_out"] is True
+    assert result["elapsed_ms"] < 20_000
+
+
+def test_a_setup_that_leaves_a_daemon_running_still_finishes(tmp_path):
+    """The same daemon on the success path: the command exits, so the setup is done."""
+    (tmp_path / "repo").mkdir()
+    repo = _repo(tmp_path / "repo")
+    pidfile = tmp_path / "daemon.pid"
+    result = _run_bounded(repo, (f"{_daemon(pidfile)} echo started", "echo next"), 20,
+                          pidfile)
+    assert result["ok"] is True, result
+    assert "started" in result["output"] and "next" in result["output"]
+    assert result["elapsed_ms"] < 15_000
+
+
+def test_the_snapshot_never_reads_a_file_whole(tmp_path, monkeypatch):
+    """#55: an in-place run's untracked files can be a corpus; hash them in chunks."""
+    from dkd import worktree_setup
+
+    repo = _repo(tmp_path)
+    (repo / "corpus.bin").write_bytes(b"x" * (3 * worktree_setup._CHUNK + 7))
+
+    def whole(self):
+        raise AssertionError(f"read whole: {self}")
+
+    monkeypatch.setattr(Path, "read_bytes", whole)
+    state = worktree_setup.tracked_state(repo, {"PATH": "/usr/bin:/bin"})
+    import hashlib
+    expected = hashlib.sha256(b"x" * (3 * worktree_setup._CHUNK + 7)).hexdigest()
+    assert state["corpus.bin"] == f"??:{expected}"

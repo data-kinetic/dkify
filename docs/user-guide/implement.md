@@ -64,7 +64,7 @@ execution:
     - pnpm install --frozen-lockfile --prefer-offline
     - pnpm --filter @repo/database exec prisma generate
     - pnpm -r build
-  worktree_setup_timeout: 600       # seconds for all the commands together (default 600)
+  worktree_setup_timeout_s: 600       # seconds for all the commands together (default 600)
 ```
 
 ```yaml
@@ -90,11 +90,25 @@ it beside the lane's telemetry). Without the key nothing runs, exactly as before
   attempts see only what changed after setup. Ignored outputs are invisible to all of
   them, and a rollback never removes an ignored path, so they survive a retry.
 - **A failed setup is an environment failure.** A command that exits non-zero, a setup
-  that runs past `worktree_setup_timeout` (its whole process group is killed) or a
+  that runs past `worktree_setup_timeout_s` (its whole process group is killed) or a
   tracked change stops the task before any agent runs. The record is `failed` with
   `result.environment.category: worktree_setup`, a blocker in `blockers.md` says what
   happened, and the task never escalates: no model can fix the environment. The worktree
   is kept, and a plain re-run tries the task again once the environment is fixed.
+- **It runs once per task worktree, so keep it cheap.** `implement run` gives every task
+  a fresh worktree, and so do swarm lanes and dkd waves, so a run of 40 tasks pays the
+  setup 40 times. Point it at a shared cache, never a cold download:
+  - pnpm: `pnpm install --prefer-offline`. Every worktree links from the one content-
+    addressed store, so an install is mostly hard links. A `--frozen-lockfile` install
+    also skips resolution.
+  - uv: `uv sync --frozen`. uv's global cache (`~/.cache/uv`, or `UV_CACHE_DIR`) is
+    shared by every worktree, so a sync links or copies wheels it already has.
+  - Go: `go mod download`. It reads the module cache (`GOMODCACHE`, by default
+    `$GOPATH/pkg/mod`), which every worktree shares, and build output goes to the shared
+    `GOCACHE`.
+
+  Build only what the gates import. A whole-monorepo `pnpm -r build` per task is the
+  expensive shape; `pnpm --filter @repo/database... build` is the cheap one.
 - **In place it runs once.** `dkify distributor run` without `--parallel` works in your
   own checkout, so it runs the setup once, before the first task of the run, not once per
   task.

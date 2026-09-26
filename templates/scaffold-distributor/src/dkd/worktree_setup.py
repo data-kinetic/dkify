@@ -8,7 +8,7 @@ spending turns on every task and risking a false gate failure when it does not.
 
     execution:
       worktree_setup: pnpm install --prefer-offline && pnpm -r build
-      worktree_setup_timeout: 600      # seconds, for all the commands together
+      worktree_setup_timeout_s: 600      # seconds, for all the commands together
 
 THE ONE COPY. dkd imports this module as `dkd.worktree_setup` (its waves); the dkify engine
 loads THIS SAME FILE from the templates tree it ships (`packaged_dkd_module`), for swarm
@@ -31,6 +31,7 @@ import hashlib
 import os
 import signal
 import subprocess
+import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
@@ -60,7 +61,7 @@ def settings(execution: object) -> SetupConfig | None:
 
     `worktree_setup` is one shell command or a list of them. A value of any other shape
     raises `ValueError`: running a half-read setup would fail the gates in a way that
-    looks like the task's fault. `worktree_setup_timeout` is read leniently, like the
+    looks like the task's fault. `worktree_setup_timeout_s` is read leniently, like the
     other `execution` timeouts: anything but a positive integer is the default, and
     `dkify config validate` reports it.
     """
@@ -76,7 +77,7 @@ def settings(execution: object) -> SetupConfig | None:
     commands = tuple(c.strip() for c in items if c.strip())
     if not commands:
         return None
-    timeout = execution.get("worktree_setup_timeout")
+    timeout = execution.get("worktree_setup_timeout_s")
     if type(timeout) is not int or timeout <= 0:
         timeout = DEFAULT_TIMEOUT_S
     return SetupConfig(commands, timeout)
@@ -124,19 +125,33 @@ def tracked_state(root: Path, env: Mapping[str, str]) -> dict[str, str]:
     return state
 
 
+#: `_digest` reads a file this much at a time: an in-place run's untracked files can be a
+#: multi-gigabyte corpus (#55), and none of it may be read into memory whole.
+_CHUNK = 1 << 20
+
+
 def _digest(path: Path) -> str:
     try:
-        if path.is_file() and not path.is_symlink():
-            return hashlib.sha256(path.read_bytes()).hexdigest()
         if path.is_symlink():
             return "link:" + os.readlink(path)
+        if path.is_file():
+            digest = hashlib.sha256()
+            with path.open("rb") as fh:
+                while chunk := fh.read(_CHUNK):
+                    digest.update(chunk)
+            return digest.hexdigest()
     except OSError:
         pass
     return "absent" if not path.exists() else "dir"
 
 
+#: After the group is killed, how long to wait for the shell itself to be reaped.
+_REAP_S = 5
+
+
 def _stop(proc: subprocess.Popen) -> None:
-    """Stop the command and everything it started (its own process group)."""
+    """Stop the command and everything in its process group, then reap it — bounded, so
+    nothing that escaped the group can hold the lane."""
     try:
         if hasattr(os, "killpg"):
             os.killpg(proc.pid, signal.SIGKILL)
@@ -144,6 +159,18 @@ def _stop(proc: subprocess.Popen) -> None:
             proc.kill()
     except (ProcessLookupError, PermissionError):
         pass
+    try:
+        proc.wait(timeout=_REAP_S)
+    except subprocess.TimeoutExpired:  # pragma: no cover — SIGKILL is not ignorable
+        pass
+
+
+def _read_tail(fh) -> str:
+    """The end of what a command wrote to its output file."""
+    fh.flush()
+    size = fh.seek(0, os.SEEK_END)
+    fh.seek(max(0, size - OUTPUT_TAIL_CHARS * 4))
+    return fh.read().decode("utf-8", "replace")
 
 
 def _tail(text: str) -> str:
@@ -172,20 +199,25 @@ def run_setup(worktree: Path, config: SetupConfig, *, env: Mapping[str, str]) ->
     for command in config.commands:
         output.append(f"$ {command}\n")
         remaining = deadline - time.monotonic()
-        proc = subprocess.Popen(command, shell=True, cwd=worktree, env=dict(env),  # noqa: S602 — the project's own configured command
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, start_new_session=True)
-        try:
-            out, _ = proc.communicate(timeout=max(remaining, 0.001))
-        except subprocess.TimeoutExpired:
-            _stop(proc)
-            out, _ = proc.communicate()
-            output.append(out.decode("utf-8", "replace"))
-            return result(ok=False, failed_command=command, timed_out=True,
-                          reason=f"the worktree setup did not finish within "
-                                 f"{config.timeout_s}s (execution.worktree_setup_timeout); "
-                                 f"stopped `{command}`")
-        output.append(out.decode("utf-8", "replace"))
+        # Output goes to a FILE, never a pipe. A pipe is read until EOF, and a daemon the
+        # setup starts in its own session (turbo, gradle, sccache) keeps it open after the
+        # command exits and after the group is killed: the lane would hang past its
+        # timeout. `wait` watches the command itself, so the timeout holds.
+        with tempfile.TemporaryFile() as fh:
+            proc = subprocess.Popen(command, shell=True, cwd=worktree, env=dict(env),  # noqa: S602 — the project's own configured command
+                                    stdin=subprocess.DEVNULL, stdout=fh,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                proc.wait(timeout=max(remaining, 0.001))
+            except subprocess.TimeoutExpired:
+                _stop(proc)
+                output.append(_read_tail(fh))
+                return result(ok=False, failed_command=command, timed_out=True,
+                              reason=f"the worktree setup did not finish within "
+                                     f"{config.timeout_s}s "
+                                     f"(execution.worktree_setup_timeout_s); "
+                                     f"stopped `{command}`")
+            output.append(_read_tail(fh))
         if proc.returncode != 0:
             return result(ok=False, failed_command=command, exit_code=proc.returncode,
                           reason=f"the worktree setup command `{command}` exited "

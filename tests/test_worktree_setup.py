@@ -196,7 +196,7 @@ def test_a_failing_setup_is_an_environment_failure_with_a_blocker_and_no_escalat
 
 @pytest.mark.parametrize("path", PATHS)
 def test_a_setup_that_runs_out_of_time_is_stopped_and_fails_the_lane(project, path):
-    _configure(project, worktree_setup="sleep 30", worktree_setup_timeout=1)
+    _configure(project, worktree_setup="sleep 30", worktree_setup_timeout_s=1)
     agent = Agent()
 
     outcome, _parent = _run(project, path, agent)
@@ -269,7 +269,7 @@ def test_a_malformed_key_is_refused_before_anything_runs(project):
 def test_the_keys_are_settable_and_validated(project):
     from dkify.pipeline.retry_policy import worktree_setup
     for key, value in (("execution.worktree_setup", "pnpm install --prefer-offline"),
-                       ("execution.worktree_setup_timeout", "900")):
+                       ("execution.worktree_setup_timeout_s", "900")):
         assert runner.invoke(app, ["config", "set", key, value]).exit_code == 0
     assert runner.invoke(app, ["config", "validate"]).exit_code == 0
     got = worktree_setup().settings(
@@ -278,10 +278,10 @@ def test_the_keys_are_settable_and_validated(project):
     path = project / ".dk" / "config.yaml"
     data = yaml.safe_load(path.read_text())
     for bad in (0, "ten"):
-        data["execution"]["worktree_setup_timeout"] = bad
+        data["execution"]["worktree_setup_timeout_s"] = bad
         path.write_text(yaml.safe_dump(data))
         result = runner.invoke(app, ["config", "validate"])
-        assert result.exit_code != 0 and "worktree_setup_timeout" in result.output
+        assert result.exit_code != 0 and "worktree_setup_timeout_s" in result.output
 
 
 def test_one_copy_of_the_rules_standard_library_only():

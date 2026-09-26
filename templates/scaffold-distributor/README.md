@@ -42,7 +42,7 @@ project's gitignored build outputs (`node_modules`, a generated Prisma client, b
 workspace packages, a uv `.venv`) are there for the gates. A sequential run works in your
 own checkout, so it runs the setup once, before its first task. For example
 `pnpm install --prefer-offline && pnpm -r build`, `uv sync --frozen`, or
-`go mod download`. `execution.worktree_setup_timeout` (seconds, default 600) bounds all
+`go mod download`. `execution.worktree_setup_timeout_s` (seconds, default 600) bounds all
 the commands together. The setup may only write gitignored files; one that fails, times
 out or changes tracked files stops that task as an environment failure
 (`worktree_setup`, with a blocker), and it never escalates. The rules live in

@@ -78,7 +78,7 @@ ALLOWED: dict[str, str] = {
     # imports — outside src/dkify, which is all this scan reads.
     ".dk/config.yaml:execution.worktree_setup": "read by dkd/worktree_setup.settings, "
                                                 "shared with the engine",
-    ".dk/config.yaml:execution.worktree_setup_timeout": "read by dkd/worktree_setup."
+    ".dk/config.yaml:execution.worktree_setup_timeout_s": "read by dkd/worktree_setup."
                                                         "settings, shared with the engine",
 }
 

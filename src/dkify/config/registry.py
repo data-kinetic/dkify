@@ -399,7 +399,7 @@ _CHAIN = Mapping({
     for kind in ("setup", "code", "test", "docs", "refactor")
 })
 
-#: `execution.worktree_setup` / `worktree_setup_timeout` (#424) — the commands that give a
+#: `execution.worktree_setup` / `worktree_setup_timeout_s` (#424) — the commands that give a
 #: fresh task worktree the project's gitignored build outputs before its agent starts
 #: (`dkd/worktree_setup.py`, the one copy, read by both paths). ABSENT means no setup, the
 #: behaviour before the key existed. Neither `init` nor `upgrade` writes it.
@@ -436,7 +436,7 @@ _EXECUTION = Mapping({
                                 "`pnpm install --prefer-offline && pnpm -r build`. May only "
                                 "write gitignored files; a failure stops the task as an "
                                 "environment failure. Unset: no setup"),
-    "worktree_setup_timeout": Field(Int(minimum=1), default=DEFAULT_WORKTREE_SETUP_TIMEOUT_S,
+    "worktree_setup_timeout_s": Field(Int(minimum=1), default=DEFAULT_WORKTREE_SETUP_TIMEOUT_S,
                                     doc="seconds all the worktree_setup commands together "
                                         "may take"),
 })
