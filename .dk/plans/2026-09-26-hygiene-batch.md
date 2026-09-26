@@ -477,6 +477,8 @@ def test_upgrade_retires_pristine_copies_and_keeps_edited(rc1_project, monkeypat
 
 ### Task 6: dkd's tests, README and uv.lock leave consumer projects, and consumer `make test` stops running dkd
 
+**Status:** Implemented and independently reviewed through `c1832bd`. Moved-suite coverage and 62 retirement tests pass; all three historical fixtures pass CHECK purity and upgrade convergence. Wheel/sdist and isolated dkd core imports pass. Preliminary file reductions: default fresh scaffold 101 files; rc1 upgrade 184 files. Group CI and installed dkify wheel acceptance remain pending.
+
 **Files:**
 - Move: `templates/scaffold-distributor/tests/` to `tests/dkd/`, with a `conftest.py` that prepends `templates/scaffold-distributor/src` to `sys.path`. Move `templates/scaffold-distributor/README.md` to `docs/dkd/README.md`. Delete `templates/scaffold-distributor/uv.lock`; the runtime is built from dkify's pinned dependencies in Task 8.
 - Create: `scripts/gen-retired-vendored.py`. For every path ever committed under `templates/<template>/`, it collects every blob sha256 (`git log --all --format=%H -- <path>` plus `git show`). It writes `src/dkify/packs/retired_vendored.json` for the paths the current template no longer carries.
@@ -489,7 +491,7 @@ def test_upgrade_retires_pristine_copies_and_keeps_edited(rc1_project, monkeypat
 
 **Interfaces:** `retired_vendored.json` is `{tree: {rel: [sha256, ...]}}`. `tests/test_retired_register.py` regenerates it and asserts equality, so the register cannot go stale.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_dkd_tests_out.py
@@ -530,10 +532,10 @@ def test_upgrade_removes_shipped_dkd_tests_and_backs_up_an_edited_one(rc1_projec
     assert "distributor" not in makefiles.registered_suites(rc1_project)
 ```
 
-- [ ] **Step 2: Verify fail.**
-- [ ] **Step 3: Implement.** Run the generator and commit the JSON.
-- [ ] **Step 4: Verify pass.** Run `uv run pytest tests/dkd -q`; it is green. Also run `make test` in an upgraded rc1 copy; it parses and runs.
-- [ ] **Step 5: Commit** `feat(distributor): dkd tests, README and lock stay in dkify; consumer make test no longer runs them`.
+- [x] **Step 2: Verify fail.**
+- [x] **Step 3: Implement.** Run the generator and commit the JSON.
+- [x] **Step 4: Verify pass.** Run `uv run pytest tests/dkd -q`; it is green. Also run `make test` in an upgraded rc1 copy; it parses and runs.
+- [x] **Step 5: Commit** `feat(distributor): dkd tests, README and lock stay in dkify; consumer make test no longer runs them`.
 
 **Size:** M
 
