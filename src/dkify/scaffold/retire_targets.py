@@ -21,6 +21,9 @@ EXACT = frozenset({
     ".qwen/settings.json", "opencode.json",
 })
 CONTEXTS = ("GEMINI.md", "QWEN.md")
+CO_OWNED_JSON = frozenset({
+    ".cursor/mcp.json", ".gemini/settings.json", ".qwen/settings.json", "opencode.json",
+})
 _BLOCK = re.compile(r"<!--\s*dk:generated:begin\b.*?-->.*?<!--\s*dk:generated:end\s*-->\n?", re.S)
 _MCP = {"command": "dkify", "args": ["mcp", "serve"]}
 _OPENCODE_MCP = {"type": "local", "command": ["dkify", "mcp", "serve"], "enabled": True}
@@ -32,7 +35,7 @@ _OPENCODE_INSTRUCTIONS = (
 
 def _without_contribution(rel: str, data: bytes) -> bytes | None:
     """Remove exact dkify JSON entries while retaining adjacent project keys."""
-    if rel not in {".cursor/mcp.json", ".gemini/settings.json", ".qwen/settings.json", "opencode.json"}:
+    if rel not in CO_OWNED_JSON:
         return None
     try:
         document = json.loads(data)
@@ -112,7 +115,7 @@ def retire(project_root: Path, manifest: mf.Manifest, *, dry: bool) -> tuple[lis
                 manifest.entries.pop(rel, None)
             continue
         trusted = digest in RETIRED_HASHES.get(rel, ()) or (
-            entry is not None and entry.sha256 == digest
+            rel not in CO_OWNED_JSON and entry is not None and entry.sha256 == digest
             and (entry.agent in RETIRED or entry.source.startswith(tuple(f"{a}:" for a in RETIRED)))
         )
         if not trusted:

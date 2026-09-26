@@ -204,16 +204,66 @@ def test_retirement_removes_only_known_mcp_contribution_from_mixed_json(rc1_proj
     assert json.loads(path.read_text()) == {"mcpServers": {"mine": {"command": "my-mcp"}}}
 
 
+@pytest.mark.parametrize("rel", [
+    ".cursor/mcp.json", ".gemini/settings.json", ".qwen/settings.json", "opencode.json",
+])
+def test_legacy_full_manifest_hash_cannot_delete_mixed_retired_json(rc1_project, rel):
+    path = rc1_project / rel
+    data = json.loads(path.read_text())
+    server_key = "mcp" if rel == "opencode.json" else "mcpServers"
+    data[server_key]["mine"] = {"command": "my-mcp"}
+    data["projectSetting"] = "keep me"
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+    manifest = mf.load(rc1_project)
+    agent = "opencode" if rel == "opencode.json" else rel.split("/")[0][1:]
+    manifest.entries[rel] = mf.Entry(
+        sha256=mf.sha256_file(path), cls="generated" if agent == "opencode" else "merge",
+        source=f"{agent}:scaffold_extras", agent=agent, version="3.0.0rc1",
+    )
+    mf.save(rc1_project, manifest, dkify_version="3.0.0rc1")
+    before = _tree(rc1_project), _index(rc1_project)
+
+    would_remove, would_keep = retire(rc1_project, mf.load(rc1_project), dry=True)
+    assert rel in would_remove
+    assert rel in would_keep
+    assert (_tree(rc1_project), _index(rc1_project)) == before
+
+    removed, kept = retire(rc1_project, mf.load(rc1_project), dry=False)
+    assert rel in removed
+    assert rel in kept
+    assert json.loads(path.read_text()) == {
+        **({"$schema": data["$schema"]} if rel == "opencode.json" else {}),
+        server_key: {"mine": {"command": "my-mcp"}},
+        "projectSetting": "keep me",
+    }
+
+
 def test_retirement_keeps_a_user_changed_mcp_entry(rc1_project):
     path = rc1_project / ".gemini/settings.json"
     data = json.loads(path.read_text())
     data["mcpServers"]["dkify"]["command"] = "my-wrapper"
     path.write_text(json.dumps(data, indent=2) + "\n")
     before = path.read_bytes()
-    removed, kept = retire(rc1_project, mf.load(rc1_project), dry=False)
+    manifest = mf.load(rc1_project)
+    manifest.entries[".gemini/settings.json"] = mf.Entry(
+        sha256=mf.sha256_file(path), cls="generated", source="gemini:scaffold_extras",
+        agent="gemini", version="3.0.0rc1",
+    )
+    removed, kept = retire(rc1_project, manifest, dry=False)
     assert ".gemini/settings.json" not in removed
     assert ".gemini/settings.json" in kept
     assert path.read_bytes() == before
+
+
+def test_pinned_pristine_retired_json_can_be_removed_without_manifest(rc1_project):
+    rels = (".cursor/mcp.json", ".gemini/settings.json", ".qwen/settings.json", "opencode.json")
+    missing = mf.Manifest(state="absent")
+    removed, kept = retire(rc1_project, missing, dry=False)
+    for rel in rels:
+        assert rel in removed
+        assert rel not in kept
+        assert not (rc1_project / rel).exists()
 
 
 def test_manifest_traversal_cannot_retire_a_file_outside_old_command_dir(tmp_path):
