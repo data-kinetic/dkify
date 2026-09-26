@@ -33,7 +33,8 @@ def _git(root, *args):
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    subprocess.run(["git", "init", "-b", "main", str(tmp_path)], capture_output=True)
+    subprocess.run(["git", "init", "-b", "main", str(tmp_path)], capture_output=True,
+                   check=True)
     monkeypatch.chdir(tmp_path)
     assert runner.invoke(
         app, ["init", "impl", "--ai", "claude", "--no-git", "--profile", "dev"]).exit_code == 0
@@ -50,7 +51,8 @@ def project(tmp_path, monkeypatch):
         fh.write("\nbuild/\n")
     (tmp_path / "README.md").write_text("readme\n")
     for name, value in (("user.email", "t@example.com"), ("user.name", "T")):
-        subprocess.run(["git", "config", name, value], cwd=tmp_path, capture_output=True)
+        subprocess.run(["git", "config", name, value], cwd=tmp_path, capture_output=True,
+                       check=True)
     _commit(tmp_path, "base")
     assert runner.invoke(app, ["graph", "build"]).exit_code == 0
     _commit(tmp_path, "graph")
@@ -58,8 +60,9 @@ def project(tmp_path, monkeypatch):
 
 
 def _commit(root, message):
-    subprocess.run(["git", "add", "-A"], cwd=root, capture_output=True)
-    subprocess.run(["git", "commit", "-qm", message], cwd=root, capture_output=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, capture_output=True, check=True)
+    subprocess.run(["git", "commit", "-qm", message], cwd=root, capture_output=True,
+                   check=False)  # nothing to commit is fine
 
 
 def _configure(project, **execution):
@@ -196,7 +199,7 @@ def test_a_setup_that_runs_out_of_time_is_stopped_and_fails_the_lane(project, pa
     _configure(project, worktree_setup="sleep 30", worktree_setup_timeout=1)
     agent = Agent()
 
-    outcome, parent = _run(project, path, agent)
+    outcome, _parent = _run(project, path, agent)
 
     assert agent.saw == []
     record = Ledger(project).load(outcome.run_id)

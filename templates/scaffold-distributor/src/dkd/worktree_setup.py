@@ -100,7 +100,7 @@ class SetupResult:
 
 
 def _git(root: Path, env: Mapping[str, str], *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, check=False,
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, check=False,  # noqa: S603
                           env=dict(env))
 
 
