@@ -425,6 +425,33 @@ def github_ci_installed(project_root: Path) -> bool:
     return (project_root / CI_REL).is_file()
 
 
+def existing_workflows(project_root: Path) -> list[str]:
+    """Every GitHub Actions workflow already in the repo (`*.yml` / `*.yaml`), by name.
+
+    The question init asks before adding `ci.yml` (#433) is "does this repo have CI?", not
+    "does it have a file at dkify's path?". A repo whose CI is `cicd.yml` has CI, and a
+    second, generic workflow beside it duplicates its checks under conventions it never
+    chose. Any workflow counts: telling a CI workflow from a release or labeller one
+    would be a guess, and the cost of a wrong guess is the duplicate this exists to stop.
+    """
+    wf = Path(project_root) / ".github" / "workflows"
+    if not wf.is_dir():
+        return []
+    return sorted(p.name for p in wf.iterdir()
+                  if p.is_file() and p.suffix in (".yml", ".yaml"))
+
+
+def ci_default(project_root: Path) -> bool:
+    """What init does about `ci.yml` unasked: install it only into a repo with no workflow."""
+    return not existing_workflows(project_root)
+
+
+def ci_skipped_line(workflows: list[str]) -> str:
+    """The one line init prints when it leaves the repo's own CI alone."""
+    return (f"GitHub CI: not adding {CI_REL} — this repo already has "
+            f"{', '.join(workflows)}. Pass --github-ci to install dkify's workflow beside it.")
+
+
 def install_github_ci(project_root: Path, templates_dir: Path) -> str | None:
     """Write the shipped workflow, rendered for this project. Never overwrites an existing
     one — someone else's CI is not ours to replace. Returns the path written, or None.

@@ -453,6 +453,10 @@ CONFIG_SCHEMA = Mapping({
     # reported every freshly-initialised project as broken. Exactly the class of
     # defect this feature exists to find, found in its own registry.
     "branch_numbering": Field(Enum(("sequential", "timestamp")), default="sequential"),
+    # #434. `none`: dkify adds no author/trailer rule, the repo's own policy applies.
+    "attribution": Field(Enum(("dkify", "none")), default="dkify",
+                         doc="dkify: agents commit as the Dkify author with its trailer; "
+                             "none: no rule from dkify — follow the repo's own policy"),
     "profile": Field(Str(), default=None),
     "profile_overrides": Field(Mapping({
         "add": Field(Sequence(CommandId()), default=[]),

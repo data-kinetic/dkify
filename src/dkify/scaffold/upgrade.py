@@ -1056,6 +1056,11 @@ def run_upgrade(
     if "packs" not in config:
         config["packs"] = installed_packs
         config_changed = True
+    # #434. Backfilled as `dkify` — what a project without the key was already doing — and
+    # never re-detected: upgrade does not flip an existing project's authorship rule.
+    if "attribution" not in config:
+        config["attribution"] = "dkify"
+        config_changed = True
     if _ensure_mesh_block(config):
         config_changed = True
 

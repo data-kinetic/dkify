@@ -721,7 +721,15 @@ def init_command(
     github_ci: bool = typer.Option(
         None,
         "--github-ci/--no-github-ci",
-        help="Install .github/workflows/ci.yml (runs `make test` + a secret scan). Default: on when the build system was installed and no workflow exists.",
+        help="Install .github/workflows/ci.yml (runs `make test` + a secret scan). Default: on when the build system was installed and the repo has no workflow of any name under .github/workflows/; --github-ci installs it beside existing ones.",
+    ),
+    attribution_mode: str = typer.Option(
+        None,
+        "--attribution",
+        help="Commit/PR authorship rule: dkify (the Dkify author and trailer) | none (no rule; "
+             "follow the repo's own policy). Default: dkify, or none when the repo already "
+             "forbids co-author/tool trailers (AGENTS.md, CLAUDE.md, CONTRIBUTING*.md, "
+             "commitlint, a workflow).",
     ),
     interactive: bool = typer.Option(None, "--interactive/--no-interactive", help="Walk the `dkify configure` steps (agents, execution, reviewer, gate preset, distributor, jev, mesh, plane, telemetry, CI) and packs (defaults to auto: TTY=yes, non-TTY=no)"),
     runtime: bool = typer.Option(
@@ -813,6 +821,25 @@ def init_command(
         console.print(f"[red]Invalid --jev: {jev}. Must be one of {', '.join(JEV_MODES)}.[/red]")
         raise typer.Exit(1)
 
+    # #434: whose authorship rule applies. Decided before anything is written, so the
+    # detection reads the repo as it was, not as init is about to leave it.
+    from dkify import attribution as attribution_rule
+
+    if attribution_mode is None:
+        conflict = attribution_rule.detect_conflict(project_root)
+        attribution_mode = "none" if conflict else attribution_rule.DEFAULT_MODE
+        if conflict:
+            console.print(
+                f"[yellow]attribution: none — {conflict} forbids co-author/tool trailers, so "
+                f"dkify adds no authorship rule. Pass --attribution dkify to use the Dkify "
+                f"author and trailer anyway.[/yellow]",
+                highlight=False, soft_wrap=True,
+            )
+    elif attribution_mode not in attribution_rule.MODES:
+        console.print(f"[red]Invalid --attribution: {attribution_mode}. Must be one of "
+                      f"{', '.join(attribution_rule.MODES)}.[/red]")
+        raise typer.Exit(1)
+
     import sys
     if interactive is None:
         interactive = sys.stdin.isatty()
@@ -861,7 +888,7 @@ def init_command(
             "telemetry.enabled": False,
             # What init does unasked: the workflow lands unless one exists already.
             "github_ci": github_ci if github_ci is not None
-            else not (project_root / steps.CI_REL).exists(),
+            else steps.ci_default(project_root),
             "packs": selected_packs,
         }
         walk = steps.Walk(
@@ -988,6 +1015,8 @@ def init_command(
         # upgrade run reported a config write it did not need to make.
         "version": __version__,
         "branch_numbering": branch_numbering,
+        # dkify | none (#434): whether dkify's author/trailer rule applies here at all.
+        "attribution": attribution_mode,
         # Which command set this project installs. Recorded explicitly, like the mesh keys
         # below: a profile that only exists as a default inside a `.get()` is one nobody
         # discovers and nobody can change. `profile_overrides` is the escape hatch that stops
@@ -1059,6 +1088,7 @@ def init_command(
     # Step 3: Copy scaffold files (templates, debug config template)
     console.print("[dim]Installing scaffold files...[/dim]")
     scaffold_src = templates_dir / "scaffold"
+    from dkify.scaffold.artifacts import MODE_RENDERED_MEMORY
 
     if scaffold_src.is_dir():
         for scaffold_file in scaffold_src.iterdir():
@@ -1089,6 +1119,11 @@ def init_command(
                 else:
                     dest = dk_dir / scaffold_file.name
                 shutil.copy2(scaffold_file, dest)
+                # The same render the upgrade plan uses (`MODE_RENDERED_MEMORY`), so the
+                # manifest records what upgrade would write and `none` is never undone.
+                if dest.parent.name == "memory" and scaffold_file.name in MODE_RENDERED_MEMORY:
+                    render = MODE_RENDERED_MEMORY[scaffold_file.name]
+                    dest.write_bytes(render(scaffold_file.read_bytes(), attribution_mode))
 
     # Distributor runtime: vendor the entire scaffold-distributor/ tree as
     # <project>/.dk/distributor/ (Python sub-package with src/dkd/, pyproject,
@@ -1369,10 +1404,16 @@ def init_command(
     # for it to run: a workflow that lands and immediately fails because `make test` does not
     # exist is worse than no workflow. Never overwrites an existing one — someone else's CI is
     # not ours to replace.
-    ci_dst = project_root / steps.CI_REL
+    #
+    # "An existing one" means ANY workflow, not just a file at `ci.yml` (#433): a repo whose
+    # CI is `cicd.yml` gets one line saying so, and `--github-ci` is the explicit opt-in.
     want_ci = github_ci
     if want_ci is None:
-        want_ci = (project_root / ".dk" / "make" / "common.mk").exists() and not ci_dst.exists()
+        theirs = steps.existing_workflows(project_root)
+        want_ci = (project_root / ".dk" / "make" / "common.mk").exists() and not theirs
+        if theirs:
+            console.print(f"[yellow]{steps.ci_skipped_line(theirs)}[/yellow]",
+                          highlight=False, soft_wrap=True)
     if want_ci:
         installed_ci = steps.install_github_ci(project_root, templates_dir)
         if installed_ci:

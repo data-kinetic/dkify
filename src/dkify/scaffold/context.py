@@ -369,6 +369,19 @@ def _attribution_lines(project_root) -> list[str]:
     from dkify import attribution
 
     record = attribution.load(project_root)
+    if record.mode == "none":
+        # #434: the repository has its own authorship policy. Repeating ANY rule here —
+        # even "no trailer" phrased as dkify's — would be dkify legislating over it.
+        return [
+            "",
+            "## Attribution",
+            "",
+            (
+                "This project sets `attribution: none` in `.dk/config.yaml`: dkify adds no "
+                "author, trailer or banned-phrase rule. For commits and PRs, follow this "
+                "repository's own authorship policy."
+            ),
+        ]
     name, _ = attribution.name_email(project_root)
     lines = [
         "",

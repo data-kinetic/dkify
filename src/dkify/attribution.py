@@ -45,6 +45,28 @@ DEFAULT_BANNED = (
 
 RULE_FILE = Path(".dk") / "memory" / "attribution.md"
 
+#: `attribution:` in `.dk/config.yaml` (#434). `dkify` is everything this module describes;
+#: `none` means dkify adds no authorship rule at all — no author, no trailer, no ban list —
+#: because the repository already has a policy of its own. A missing or unknown value is
+#: `dkify`: that is what every project created before the key existed was doing.
+MODES = ("dkify", "none")
+DEFAULT_MODE = "dkify"
+
+#: What `.dk/memory/attribution.md` and principles §6 say under `attribution: none`. The
+#: generated context block says the same thing, so no copy can contradict another.
+NONE_POLICY = (
+    "This project sets `attribution: none` in `.dk/config.yaml`, so dkify adds no author "
+    "identity, trailer or banned-phrase rule to commits or PRs. Agents follow this "
+    "repository's own authorship policy (its AGENTS.md, CONTRIBUTING and CI checks). "
+    "`dkify config set attribution dkify` switches the Dkify rule on."
+)
+NONE_RULE_FILE = (
+    "# Attribution\n\n"
+    "> Canonical rule for commit and PR authorship on this project. Every agent honors it.\n\n"
+    "**Attribution: none** — follow this repository's own authorship policy.\n\n"
+    f"{NONE_POLICY}\n"
+)
+
 _IDENTITY_RE = re.compile(r"\*\*Author identity\*\*[^`]*`([^`]+)`")
 _TRAILER_RE = re.compile(r"\*\*Trailer block\*\*.*?```\w*\n(.*?)```", re.S)
 _BANNED_SECTION_RE = re.compile(r"###\s*\d*\.?\s*Banned phrases\s*\n(.*?)(?=\n##|\Z)", re.S)
@@ -53,6 +75,98 @@ _BULLET_RE = re.compile(r"^\s*[-*]\s+`([^`]+)`", re.M)
 
 class AttributionError(ValueError):
     """`attribution.md` exists but does not say what it claims to say."""
+
+
+def mode(project_root: Path | str = ".") -> str:
+    """`dkify` or `none`, from `.dk/config.yaml`; anything else reads as `dkify`."""
+    from dkify.config import read_config
+
+    value = read_config(Path(project_root)).get("attribution", DEFAULT_MODE)
+    return value if value in MODES else DEFAULT_MODE
+
+
+def render_rule_file(template: bytes, rule_mode: str) -> bytes:
+    """`.dk/memory/attribution.md` as dkify writes it for this mode."""
+    return NONE_RULE_FILE.encode() if rule_mode == "none" else template
+
+
+_PRINCIPLES_SECTION_RE = re.compile(r"(### 6\. Attribution\n).*?(?=\n### |\n## |\Z)", re.DOTALL)
+
+
+def render_principles(template: bytes, rule_mode: str) -> bytes:
+    """`principles.md` with §6 matching the mode — the Dkify rule, or the repo's own."""
+    if rule_mode != "none":
+        return template
+    text = template.decode()
+    return _PRINCIPLES_SECTION_RE.sub(
+        lambda m: m.group(1) + "\n" + NONE_POLICY + "\n", text, count=1
+    ).encode()
+
+
+# ---------- does the repo already have a policy of its own? (#434) ----------
+#
+# Deliberately simple, and biased the safe way: a false negative leaves today's behaviour
+# (and `--attribution none` fixes it); a false positive only means dkify writes no rule of
+# its own. What must never happen is dkify appending a rule the repo's text forbids.
+#
+# Signals, in the order they are reported:
+#   1. AGENTS.md / CLAUDE.md / CONTRIBUTING*.md (root, `.github/`, `docs/`): one line that
+#      both PROHIBITS (never, do not, must not, no, forbid, reject, …) and names a TRAILER
+#      (co-author(ed-by), AI/tool/bot attribution or trailer, `Generated with`). dkify's
+#      own generated block is cut out first — it bans Claude/GPT trailers, which is not a
+#      policy against dkify's.
+#   2. A commitlint config mentioning `co-authored-by` at all.
+#   3. A GitHub workflow mentioning `co-authored-by` at all — dkify's own `ci.yml` does not.
+
+_POLICY_DOCS = ("AGENTS.md", "CLAUDE.md")
+_POLICY_DIRS = ("", ".github", "docs")
+_PROHIBIT_RE = re.compile(
+    r"\b(never|do not|don't|must not|mustn't|should not|shall not|may not|not allowed|"
+    r"no|prohibit\w*|forbid\w*|disallow\w*|reject\w*|ban|banned)\b",
+    re.IGNORECASE,
+)
+_TRAILER_WORD_RE = re.compile(
+    r"co-?authored-by|co-?author\b|\b(ai|tool|agent|bot|llm)\b[^\n]{0,40}"
+    r"\b(attribution|trailer|signature)s?\b|generated with",
+    re.IGNORECASE,
+)
+_COAUTHOR_RE = re.compile(r"co-?authored-by", re.IGNORECASE)
+_COMMITLINT_GLOBS = ("commitlint.config.*", ".commitlintrc", ".commitlintrc.*")
+
+
+def _strip_generated(text: str) -> str:
+    return re.sub(r"<!--\s*dk:generated:begin\b.*?<!--\s*dk:generated:end\s*-->", "",
+                  text, flags=re.DOTALL)
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def detect_conflict(project_root: Path | str = ".") -> str | None:
+    """Where the repo forbids co-author/tool trailers, as `path:line`, or None."""
+    root = Path(project_root)
+    docs: list[Path] = []
+    for sub in _POLICY_DIRS:
+        base = root / sub if sub else root
+        docs += [base / name for name in _POLICY_DOCS]
+        docs += sorted(base.glob("CONTRIBUTING*.md")) if base.is_dir() else []
+    for path in docs:
+        text = _strip_generated(_read(path))
+        for n, line in enumerate(text.splitlines(), 1):
+            if _PROHIBIT_RE.search(line) and _TRAILER_WORD_RE.search(line):
+                return f"{path.relative_to(root).as_posix()}:{n}"
+
+    configs = [p for g in _COMMITLINT_GLOBS for p in sorted(root.glob(g)) if p.is_file()]
+    wf = root / ".github" / "workflows"
+    workflows = sorted(p for p in wf.glob("*.y*ml") if p.is_file()) if wf.is_dir() else []
+    for path in configs + workflows:
+        if _COAUTHOR_RE.search(_read(path)):
+            return path.relative_to(root).as_posix()
+    return None
 
 
 @dataclass(frozen=True)
@@ -66,6 +180,9 @@ class Attribution:
     #: Set only when a present file could not be parsed. The caller still gets a usable
     #: Attribution — the defaults — and the error travels with it instead of vanishing.
     error: str | None = None
+    #: `dkify` or `none` (#434). Under `none` the trailer is empty and nothing is banned;
+    #: `identity` stays the default so a pipeline commit still has an author to pass.
+    mode: str = DEFAULT_MODE
 
 
 def _compile(phrase: str) -> re.Pattern[str]:
@@ -118,6 +235,8 @@ def load(project_root: Path | str = ".") -> Attribution:
     the file is absent (normal, silent), present and readable (the point of the feature),
     or present and malformed (defaults, plus an error that must be reported).
     """
+    if mode(project_root) == "none":
+        return Attribution(DEFAULT_IDENTITY, "", (), "config: attribution none", mode="none")
     path = Path(project_root) / RULE_FILE
     try:
         text = path.read_text()

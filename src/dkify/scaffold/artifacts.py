@@ -26,6 +26,7 @@ from typing import Iterable
 
 import yaml
 
+from dkify import attribution
 from dkify.scaffold.refresh import Artifact
 
 #: Memory files dkify SEEDS and then leaves alone forever. These are the project's own record —
@@ -38,6 +39,13 @@ SEEDED_MEMORY = ("lessons.md", "decisions.md", "stack.md", "tags.md")
 #: decided, so an improvement upstream should reach every project. `principles.md` is the
 #: judgement call: it ships as a constitution the project is invited to edit, so it is seeded.
 GENERATED_MEMORY = ("attribution.md", "mesh.md", "plane.md", "issue-label-system.md")
+
+#: Memory files whose bytes depend on the project's `attribution:` setting (#434), and the
+#: function that renders each from its template. Init writes them through the same functions.
+MODE_RENDERED_MEMORY = {
+    "attribution.md": attribution.render_rule_file,
+    "principles.md": attribution.render_principles,
+}
 
 #: Written once, then the project's: a live config whose values are the project's own.
 #: `gates.yaml` moved here from SEEDED_DISTRIBUTOR_ROOT in v1.0. Its own header already
@@ -301,13 +309,20 @@ def build_core_plan(
                            executable=executable)
         )
 
-    # 2. Memory — split by ownership, not by directory.
+    # 2. Memory — split by ownership, not by directory. `attribution.md` and principles §6
+    #    follow the project's `attribution:` setting (#434), so `none` survives an upgrade.
+    rule_mode = config.get("attribution")
+    rule_mode = rule_mode if rule_mode in attribution.MODES else attribution.DEFAULT_MODE
     for fname in SCAFFOLD_TO_MEMORY:
         src = scaffold / fname
         if not src.exists():
             continue
         kind = "generated" if fname in GENERATED_MEMORY else "seeded"
-        plan.append(_file_artifact(f".dk/memory/{fname}", src, kind, templates_dir=templates_dir))
+        art = _file_artifact(f".dk/memory/{fname}", src, kind, templates_dir=templates_dir)
+        if fname in MODE_RENDERED_MEMORY:
+            render_fn = MODE_RENDERED_MEMORY[fname]
+            art = replace(art, render=lambda src=src, fn=render_fn: fn(src.read_bytes(), rule_mode))
+        plan.append(art)
 
     # 3. Document templates — generated. An improved spec/plan/tasks template is exactly the
     #    kind of change that should reach every project, and nothing writes into these in place.
