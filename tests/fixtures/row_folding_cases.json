@@ -1,0 +1,222 @@
+{
+  "schema": "dkify.test.row-folding.v1",
+  "rule": "graph.fingerprint.continues_row / dkd.tasks.continues_row",
+  "cases": [
+    {
+      "id": "267-blog-wrap",
+      "origin": "#267 original fixture",
+      "text": "## Phase 1 — Build\n\n- [ ] T001 Build the blog index page and move the six existing posts into\n  their new home under the public tree —\n  `public/blog/` and `src/blog/index.ts`\n  - note: the old `legacy/blog.ts` stays for now\n- [ ] T002 [needs:T001] One-line row — `src/b.ts`\n",
+      "declared": {
+        "T001": [
+          "public/blog/",
+          "src/blog/index.ts"
+        ],
+        "T002": [
+          "src/b.ts"
+        ]
+      }
+    },
+    {
+      "id": "267-engine-wrap",
+      "origin": "#267 original engine fixture",
+      "text": "- [ ] T001 First thing, described at enough length that the formatter wrapped\n  the declaration clause onto the next line — `src/a.txt`\n",
+      "declared": {
+        "T001": [
+          "src/a.txt"
+        ]
+      }
+    },
+    {
+      "id": "mid-sentence-wrap",
+      "origin": "round 2",
+      "text": "- [ ] T001 Move the six posts into\n  their new home — `public/blog/`\n",
+      "declared": {
+        "T001": [
+          "public/blog/"
+        ]
+      }
+    },
+    {
+      "id": "careful-note",
+      "origin": "round 3",
+      "text": "- [ ] T010 Refresh the index\n  Careful — `src/db.py` is owned by T011\n- [ ] T011 Migrate the database — `src/db.py`\n",
+      "declared": {
+        "T010": [],
+        "T011": [
+          "src/db.py"
+        ]
+      }
+    },
+    {
+      "id": "careful-colon-note",
+      "origin": "round 4 rule (b)",
+      "text": "- [ ] T010 Refresh the index\n  Careful: `src/db.py` is owned by T011\n",
+      "declared": {
+        "T010": []
+      }
+    },
+    {
+      "id": "own-clause-note",
+      "origin": "round 3, rule (c)",
+      "text": "- [ ] T010 Refresh the index\n  keeps `src/db.py` stable — `src/db.py` is owned by T011\n",
+      "declared": {
+        "T010": []
+      }
+    },
+    {
+      "id": "opener-also",
+      "origin": "round 4 regression: bare word opener",
+      "text": "- [ ] T001 Move the posts and\n  also the images they embed — `public/`\n",
+      "declared": {
+        "T001": [
+          "public/"
+        ]
+      }
+    },
+    {
+      "id": "opener-because",
+      "origin": "round 4 regression: bare word opener",
+      "text": "- [ ] T001 Move the posts and\n  because the images they embed — `public/`\n",
+      "declared": {
+        "T001": [
+          "public/"
+        ]
+      }
+    },
+    {
+      "id": "opener-see",
+      "origin": "round 4 regression: bare word opener",
+      "text": "- [ ] T001 Move the posts and\n  see the images they embed — `public/`\n",
+      "declared": {
+        "T001": [
+          "public/"
+        ]
+      }
+    },
+    {
+      "id": "nb-without-colon-is-prose",
+      "origin": "round 4 rule (d): not a label",
+      "text": "- [ ] T012 Rebuild the cache\n  NB `src/cache.py` stays\n",
+      "declared": {
+        "T012": []
+      }
+    },
+    {
+      "id": "opener-why",
+      "origin": "round 4 regression: bare word opener",
+      "text": "- [ ] T001 Move the posts and\n  why the images they embed — `public/`\n",
+      "declared": {
+        "T001": [
+          "public/"
+        ]
+      }
+    },
+    {
+      "id": "opener-context",
+      "origin": "round 4 regression: bare word opener",
+      "text": "- [ ] T001 Move the posts and\n  context the images they embed — `public/`\n",
+      "declared": {
+        "T001": [
+          "public/"
+        ]
+      }
+    },
+    {
+      "id": "annotation-new",
+      "origin": "round 4 regression: (…) annotation",
+      "text": "- [ ] T001 Write the blog\n  module — `src/blog.ts` (new)\n",
+      "declared": {
+        "T001": [
+          "src/blog.ts"
+        ]
+      }
+    },
+    {
+      "id": "oxford-comma",
+      "origin": "round 4 regression: Oxford comma",
+      "text": "- [ ] T001 Write the three\n  files for the feature — `a.py`, `b.py`, and `c.py`\n",
+      "declared": {
+        "T001": [
+          "a.py",
+          "b.py",
+          "c.py"
+        ]
+      }
+    },
+    {
+      "id": "oxford-or",
+      "origin": "round 4: , or + trailing punctuation",
+      "text": "- [ ] T001 Write one of the\n  config files — `a.toml`, `b.toml`, or `c.toml`.\n",
+      "declared": {
+        "T001": [
+          "a.toml",
+          "b.toml",
+          "c.toml"
+        ]
+      }
+    },
+    {
+      "id": "note-colon",
+      "origin": "round 3, rule (b)",
+      "text": "- [ ] T001 Refresh the index\n  Note: `src/db.py` is owned by T011\n",
+      "declared": {
+        "T001": []
+      }
+    },
+    {
+      "id": "nb-colon",
+      "origin": "rule (b)",
+      "text": "- [ ] T001 Refresh the index\n  NB: `src/db.py` is owned by T011\n",
+      "declared": {
+        "T001": []
+      }
+    },
+    {
+      "id": "see-colon-label",
+      "origin": "rule (b)",
+      "text": "- [ ] T001 Refresh the index\n  See: `docs/index.md` for context\n",
+      "declared": {
+        "T001": []
+      }
+    },
+    {
+      "id": "continuation-only-prose",
+      "origin": "#267 item 4 / round 1: prose under a finished row",
+      "text": "- [ ] T010 Add the index — `src/index.py`\n  Note: do not touch `src/db.py`; T011 owns it\n  keep it fast, per `docs/perf.md`\n- [ ] T011 [needs:T010] Migrate — `src/db.py`\n",
+      "declared": {
+        "T010": [
+          "src/index.py"
+        ],
+        "T011": [
+          "src/db.py"
+        ]
+      }
+    },
+    {
+      "id": "clause-continues-after-comma",
+      "origin": "round 1",
+      "text": "- [ ] T001 Write two things — `src/a.py`,\n  `src/b.py`\n- [ ] T002 Write a thing\n  — `src/c.py`\n- [ ] T003 Write things — `src/d.py` and\n  `src/e.py`\n",
+      "declared": {
+        "T001": [
+          "src/a.py",
+          "src/b.py"
+        ],
+        "T002": [
+          "src/c.py"
+        ],
+        "T003": [
+          "src/d.py",
+          "src/e.py"
+        ]
+      }
+    },
+    {
+      "id": "code-fence-not-folded",
+      "origin": "round 1 reviewer e6",
+      "text": "- [ ] T002 Second\n  ```\n  `src/fake.py`\n  ```\n",
+      "declared": {
+        "T002": []
+      }
+    }
+  ]
+}

@@ -147,15 +147,20 @@ or on a row waiting behind one (in `dkify implement run` or `dkd run` for a held
 and says how to release it. A graph built by an earlier release reads as stale once after
 upgrading, even for unchanged `tasks.md`, because the parser now also extracts held rows
 and dotfile writes (`.gitignore`, `.gitattributes`, `.env`), and reads a row's wrapped
-continuation lines as part of the row. Until the row reaches its ` — `path`` separator,
-every indented line under it is the row, wrapped mid-sentence — except a list item, a code
-fence, a line that opens as a note (`Note:`, `Careful`, `NB`, …), or a line with its own
-` — ` followed by more than paths. After that, only a line that continues the declaration clause counts: the row
-ends on its separator, a comma or a trailing `and`, or the indented line starts with a
-backticked path, a comma or `—`. A row whose `— `path`` clause
-wrapped that way declares those paths (it used to declare nothing, so the engine held it
-to no output). Other indented prose under a row ("Note: do not touch `src/db.py`") is not
-part of it. dkd reads rows the same way. Run `dkify graph build` once,
+continuation lines as part of the row. The rule (list items and code fences never fold):
+
+- Before the row has its own ` — `path`` clause, an indented line folds when it carries
+  the clause itself (` — ` followed only by backticked paths joined by `,`, `and`, `or`,
+  each optionally annotated like `(new)`), whatever word it opens with. Otherwise it stops
+  at an explicit note label (`Note:`, `NB:`, `Context:`, `Why:`, `See:`, `Warning:`,
+  `Careful —`) or at a line with a ` — ` of its own, and folds plain prose as a
+  mid-sentence wrap.
+- After the clause, only a clause continuation folds: the row ends on its separator, a
+  comma or `and`, or the line starts with a path, a comma or `—`. Prose under a finished
+  row ("Note: do not touch `src/db.py`") is not part of it.
+
+`tests/fixtures/row_folding_cases.json` lists every case with the paths it declares.
+dkd reads rows the same way. Run `dkify graph build` once,
 and commit it if you use `graph build --check`.
 
 - `graph build --check` exits non-zero (CI).

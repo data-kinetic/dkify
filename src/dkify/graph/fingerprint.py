@@ -106,43 +106,63 @@ _CLAUSE_JOIN_RE = re.compile(r"\s(?:—|–|--)\s+`.*\s(?:and|or)\s*$")
 _CLAUSE_START_RE = re.compile(r"^(?:`(?!``)|(?:—|–|--)(?:\s|$)|,|(?:and|or)\s+`)")
 #: The row has reached its declaration clause: a ` — ` separator introducing a backtick.
 _HAS_CLAUSE_RE = re.compile(r"\s(?:—|–|--)\s+`")
-#: An indented line that opens as a note, not as more of the row (#427 re-review round 3).
-_PROSE_MARKER_RE = re.compile(
-    r"^(?:note|nb|n\.b\.|careful|caution|warning|important|beware|heads[- ]up|remember"
-    r"|see|also|todo|fixme|hint|tip|context|why|because)\b", re.IGNORECASE)
-#: What may follow a separator in a declaration clause: backticked paths joined by commas,
-#: `and`/`or`, and nothing else.
+#: A separator inside a continuation line.
 _SEPARATOR_RE = re.compile(r"\s(?:—|–|--)\s")
-_PURE_CLAUSE_RE = re.compile(r"^\s*`[^`\n]+`(?:\s*(?:,|and|or|&)?\s*`[^`\n]+`)*\s*[.;]?\s*$")
+#: One declared path: a backtick span, optionally annotated — `src/blog.ts` (new).
+_CLAUSE_PATH = r"`[^`\n]+`(?:\s*\([^)\n]*\))?"
+#: A PURE path clause: paths joined by `,` / `and` / `or` / `, and` / `, or`, with
+#: optional trailing punctuation, and nothing else.
+_PURE_CLAUSE_RE = re.compile(
+    rf"^\s*{_CLAUSE_PATH}(?:\s*(?:,\s*(?:and|or)\s+|,\s*|\s+(?:and|or)\s+){_CLAUSE_PATH})*"
+    r"\s*[.,;:!]?\s*$")
+#: An explicit note label — colon or dash forms only. Bare words ("also", "see",
+#: "because", "why", "context") are prose, not labels.
+_NOTE_LABEL_RE = re.compile(
+    r"^(?:(?:note|nb|n\.b\.|context|why|see|warning)\s*:|careful\s*(?:—|–|--|:))",
+    re.IGNORECASE)
 
 
 def continues_row(row_so_far: str, line: str) -> bool:
-    """Does the indented `line` continue the row's DECLARATION CLAUSE (#267)?
+    """Does the indented `line` continue the task row above it (#267, #427)?
 
-    A row that has not reached its ` — `path`` separator yet was wrapped mid-sentence, so
-    every indented line (not a list item or a code fence) continues it. Once it has, only
-    a wrapped clause — the row ends on its separator, a comma or a trailing `and`, or the
-    next line starts with a backticked path, a separator or `—` — is part of the row.
-    Anything else under such a row is prose ("Note: do not touch
-    `src/db.py`; T011 owns it"), and reading prose backticks as declared outputs is the
-    false rejection #226 fixed. Duplicated, stdlib-only, in vendored dkd as
-    `dkd.tasks.continues_row`; `tests/test_row_grammar_parity.py` pins the two.
+    THE RULE — identical in `dkify.graph.fingerprint` and vendored `dkd.tasks`, pinned by
+    one shared table (`tests/fixtures/row_folding_cases.json`):
+
+    Never: a line that is not indented, a list item, or a code fence.
+
+    While the row has NOT yet reached its own ` — ` clause (a separator introducing a
+    backtick):
+      (a) the line contains ` — ` and the text after its LAST separator is a pure path
+          clause → FOLD: the row's clause arrives on this line, whatever word the line
+          opens with. A pure path clause is backticked paths separated by `,` / `and` /
+          `or` / `, and` / `, or`, each optionally followed by a `(…)` annotation, with
+          optional trailing punctuation;
+      (b) else the line opens with an explicit note label → STOP. Labels are colon or
+          dash forms only: `Note:`, `NB:`, `Context:`, `Why:`, `See:`, `Warning:`,
+          `Careful —`/`Careful:`. Bare words (also, see, why, because, context) are not;
+      (c) else the line contains ` — ` → STOP: a note or clause of its own;
+      (d) else → FOLD: plain prose, a mid-sentence wrap.
+
+    Once the row has its clause, only a clause continuation folds: the row ends on its
+    separator, a comma or a trailing `and`/`or`, or the line starts with a backticked
+    path, a comma, `and `/`or ` + path, or the separator. Prose under a finished row is
+    prose; reading its backticks as outputs was the false rejection #226 fixed.
     """
     if not _INDENTED_RE.match(line):
         return False
     text = line.strip()
     if _LIST_ITEM_RE.match(text) or text.startswith("```"):
         return False
-    if _PROSE_MARKER_RE.match(text):
-        return False  # "Note: …", "Careful — …": a note under the row
-    separators = list(_SEPARATOR_RE.finditer(text))
-    if separators and not _PURE_CLAUSE_RE.match(text[separators[-1].end():]):
-        return False  # its own clause or note ("x — `a.py` is owned by T011"), not a wrap
     head = row_so_far.rstrip()
     if not _HAS_CLAUSE_RE.search(head):
-        # The row has not reached its ` — ` separator yet: a formatter wrapped it
-        # mid-sentence, and the next indented line is still the row.
-        return True
+        separators = list(_SEPARATOR_RE.finditer(text))
+        if separators and _PURE_CLAUSE_RE.match(text[separators[-1].end():]):
+            return True   # (a)
+        if _NOTE_LABEL_RE.match(text):
+            return False  # (b)
+        if separators:
+            return False  # (c)
+        return True       # (d)
     return bool(_OPEN_CLAUSE_RE.search(head) or _CLAUSE_JOIN_RE.search(head)
                 or _CLAUSE_START_RE.match(text))
 

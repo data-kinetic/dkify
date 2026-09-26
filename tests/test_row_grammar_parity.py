@@ -99,11 +99,7 @@ WRAPPED_FIXTURES = [
                  "  their new home [needs:T000] — `public/blog/`\n"
                  "  Note: keep `legacy/old.md`\n"
                  "- [ ] T000 Seed — `seed.py`\n", id="mid-sentence-wrap"),
-    pytest.param("- [ ] T010 Refresh the index\n"
-                 "  Careful — `src/db.py` is owned by T011\n"
-                 "- [ ] T012 Rebuild the cache\n"
-                 "  NB `src/cache.py` stays\n"
-                 "- [ ] T011 Migrate the database — `src/db.py`\n", id="notes-under-clauseless-rows"),
+    # Notes under clauseless rows moved to tests/fixtures/row_folding_cases.json.
 ]
 
 
@@ -140,3 +136,37 @@ def test_dkd_and_dkify_refuse_phase_and_needs_holds_in_the_same_words(task_id):
 
     tasks = dkd_tasks.parse_tasks_md(PHASED, feature="x")
     assert dkd_tasks.refusal(tasks, task_id) == refusal_for(parse_rows(PHASED), task_id)
+
+
+# ---------- #427 round 4: ONE table settles row folding, for both parsers ----------
+
+import json as _json
+
+FOLDING = _json.loads((Path(__file__).parent / "fixtures" / "row_folding_cases.json")
+                      .read_text(encoding="utf-8"))["cases"]
+
+
+def _dkd_declared(text: str) -> dict[str, list[str]]:
+    """dkd's own reading: its fold, its row grammar, its declaration clause."""
+    out: dict[str, list[str]] = {}
+    for line, continuation in dkd_tasks._logical_lines(text):
+        m = dkd_tasks._TASK_RE.match(line.strip())
+        if not m:
+            continue
+        rest = m.group("rest") + (f" {continuation}" if continuation else "")
+        ident = dkd_tasks._ID_RE.match(rest)
+        if ident:
+            out[ident.group("id")] = list(dkd_tasks._declared_spans(rest)) \
+                if dkd_tasks._DECLARATION_RE.search(rest) else []
+    return out
+
+
+@pytest.mark.parametrize("case", FOLDING, ids=[c["id"] for c in FOLDING])
+def test_row_folding_table(case):
+    """Every row-folding case from #267 and four rounds of #427 review, with the declared
+    paths each row must end up with — the same answer from dkify and from dkd."""
+    from dkify.graph.build import declared_paths
+
+    dkify = {r.task_id: declared_paths(r.rest) for r in parse_rows(case["text"])}
+    assert dkify == case["declared"], case["origin"]
+    assert _dkd_declared(case["text"]) == case["declared"], case["origin"]
