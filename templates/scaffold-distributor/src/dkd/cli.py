@@ -22,6 +22,7 @@ from dkd import __version__
 from dkd.agent.executor import ExecuteResult, execute_task
 from dkd.agent.scheduler import Wave, plan_waves
 from dkd.config import DistributorConfig
+from dkd.declared_outputs import warning as _untouched_warning
 from dkd.dotenv import load_env_local
 from dkd.git.rollback import working_tree_clean
 from dkd.git.worktree import (
@@ -51,6 +52,14 @@ app.add_typer(route_app, name="route")
 
 console = Console()
 err_console = Console(stderr=True)
+
+
+def _print_untouched_declared(res: ExecuteResult) -> None:
+    """#435: a `done` row that left some declared outputs unchanged gets a warning line."""
+    if res.outcome == "done" and res.run.untouched_declared:
+        line = _untouched_warning(res.run.task_id, res.run.untouched_declared)
+        console.print(f"    [yellow]warning:[/yellow] {_escape_markup(line)}",
+                      soft_wrap=True, highlight=False)
 
 
 def _repo_root() -> Path:
@@ -559,6 +568,7 @@ def cmd_run(
             f"[green]✓[/green] {esc.final.run_id} done{suffix}. "
             f"commit={esc.final.commit_sha or '(skipped)'}"
         )
+        _print_untouched_declared(esc.final)
     else:
         if esc.exhausted:
             console.print(
@@ -1033,6 +1043,7 @@ def _run_one_inplace(
         _commit_inplace_blockers(repo_root, feature, task.task_id)
     sigil = "[green]✓[/green]" if res.outcome == "done" else "[red]✗[/red]"
     console.print(f"  {sigil} {task.task_id} {res.outcome}  {res.commit_sha or ''}")
+    _print_untouched_declared(res)
     if esc.exhausted and esc.stopped_reason:
         console.print(f"    {_escape_markup(esc.stopped_reason)}")
     return res
@@ -1236,6 +1247,7 @@ def _run_wave_parallel(
                         f"  {sigil} {res.run.task_id} {res.outcome} (worktree)  "
                         f"{res.commit_sha or ''}"
                     )
+                    _print_untouched_declared(res)
                     results.append(res)
             except KeyboardInterrupt:
                 # Set NOW, still inside the pool's `with` and before its shutdown-wait —

@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from dkd.declared_outputs import satisfied
 from dkd.envscrub import project_env
 
 
@@ -85,13 +86,8 @@ class TaskState:
 
 
 def _declared(rel: str, declared: tuple[str, ...]) -> bool:
-    """Mirror of the engine's `_declared_satisfied` for one path."""
-    for d in declared:
-        if d.endswith("/") and rel.startswith(d):
-            return True
-        if rel == d or rel.startswith(d.rstrip("/") + "/"):
-            return True
-    return False
+    """Is `rel` one of the row's declared outputs? The engine's rule (`dkd.declared_outputs`)."""
+    return any(satisfied(d, [rel]) for d in declared)
 
 
 def _git_env(args: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
