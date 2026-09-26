@@ -481,6 +481,12 @@ def install_github_ci(project_root: Path, templates_dir: Path) -> str | None:
     dst = project_root / CI_REL
     if not src.exists() or dst.exists():
         return None
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(render_ci(src.read_text(), project_root))
-    return CI_REL
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.refresh import Artifact, apply
+    art = Artifact(CI_REL, "seeded", lambda: render_ci(src.read_text(), project_root).encode(),
+                   "templates/scaffold/github-ci.yml")
+    m = mf.load(project_root)
+    report = apply([art], m, project_root, dkify_version=__version__)
+    mf.save(project_root, m, dkify_version=__version__)
+    return CI_REL if report.wrote_anything else None

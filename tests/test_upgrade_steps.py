@@ -83,6 +83,7 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
     applied = runner.invoke(app, ["upgrade"])
     after_tree, after_index = _tree_hash(root), _index_hash(root)
     after = runner.invoke(app, ["upgrade", "--check"])
+    assert after.exit_code == 0, after.output
     got = {
         "check_exit": check.exit_code,
         "apply_exit": applied.exit_code,

@@ -278,15 +278,17 @@ def _record_extra(
     else:
         outcome = "updated"
 
-    mf.record(m, rel, mf.Entry(
-        sha256=digest,
-        cls="generated",
-        source=f"{agent}:scaffold_extras",
-        owner="core",
-        agent=agent,
-        version=__version__,
-        volatile=volatile,
-    ))
+    from dkify.scaffold.refresh import Artifact, _record
+    # Supported extras are entirely generated. Historical co-owned paths must never
+    # gain whole-file proof even if an old caller supplies one as a generated extra.
+    coowned = rel in {"opencode.json", ".mcp.json", ".codex/config.toml",
+                      ".goose/extensions.yaml", ".gemini/settings.json", ".qwen/settings.json"}
+    if coowned:
+        mf.record(m, rel, mf.Entry(sha256=None, cls="merge", source=f"{agent}:scaffold_extras",
+                                  agent=agent, version=__version__))
+    else:
+        _record(m, Artifact(rel, "generated", path.read_bytes, f"{agent}:scaffold_extras",
+                            agent=agent, volatile=volatile), digest, __version__)
     return outcome
 
 
@@ -1014,7 +1016,7 @@ def core_plan(ctx: UpgradeCtx) -> None:
     if claude_md_status(project_root, agents) == "stale":
         entry = manifest_obj.entries.get(CLAUDE_MD_REL)
         on_disk = mf.sha256_file(project_root / CLAUDE_MD_REL)
-        if entry is not None and entry.sha256 is not None and entry.sha256 != on_disk:
+        if entry is not None and entry.sha256 is not None and not entry.sha256.startswith("contrib:") and entry.sha256 != on_disk:
             verb = "would replace" if dry else "replacing"
             console.print(
                 f"[yellow]CLAUDE.md: {verb} a hand-edited dkify block with the `@AGENTS.md` "
@@ -1108,9 +1110,11 @@ def apply_plan(ctx: UpgradeCtx) -> None:
         dkify_version=__version__,
         backup_dir=backup_dir,
     )
-    for o in report.of(Status.ADD, Status.MERGED):
+    for o in report.of(Status.BLOCKED):
+        ctx.blocked.append(f"{o.artifact.rel}: preserved unsafe or invalid merge target")
+    for o in report.of(Status.ADD, Status.MERGED, Status.RECORDED):
         if o.note != "pending":
-            added.append(o.artifact.rel)
+            added.append(o.artifact.rel + (" (manifest bookkeeping)" if o.status is Status.RECORDED else ""))
     for o in report.of(Status.UPTODATE, Status.SEEDED_PRESENT, Status.LOCAL, Status.CONVERGED):
         skipped.append(o.artifact.rel)
 
@@ -1212,14 +1216,6 @@ def distributor(ctx: UpgradeCtx) -> None:
     # 3a. Distributor configs (only if --distributor=on was passed OR distributor
     # was already on in config). Skipped silently otherwise.
     if install_distributor:
-        for fname in SCAFFOLD_TO_DK_ROOT:
-            src = scaffold_src / fname
-            if src.exists():
-                ctx.install_if_missing(dk_dir / fname, src)
-        # distributor-readme.md → .dk/memory/distributor.md (rename on copy)
-        memory_src = scaffold_src / DISTRIBUTOR_MEMORY_FILE
-        if memory_src.exists():
-            ctx.install_if_missing(dk_dir / "memory" / "distributor.md", memory_src)
         # Vendor the runtime tree into .dk/distributor/, refreshing it rather than only
         # installing it. `distributor.yaml`, `prices.yaml` and `gates.yaml` are NOT touched:
         # they live at `.dk/` root, are classified SEEDED in `artifacts.py`, and hold a
@@ -1231,9 +1227,6 @@ def distributor(ctx: UpgradeCtx) -> None:
         # Register the vendored suite with the build system. 27 test modules ship in this tree
         # and nothing ran them; `lint-suites` now fails the build if this registration is
         # missing, which is the point — see `makefiles.VENDORED_SUITES`.
-        registered = makefiles.install_vendored(project_root, "distributor", dry_run=dry)
-        if registered:
-            added.append(registered)
 
 
 def plane(ctx: UpgradeCtx) -> None:
@@ -1262,17 +1255,6 @@ def plane(ctx: UpgradeCtx) -> None:
         #      unforced path, so the venv survives.
         ctx.vendor_guarded("plane")
         # 18 test modules, previously unrun. See the distributor registration above.
-        registered = makefiles.install_vendored(project_root, "plane", dry_run=dry)
-        if registered:
-            added.append(registered)
-        # Plane scaffold assets routed to their subdirs (skip-if-exists: user data).
-        integ_dir = dk_dir / "integrations" / "plane"
-        manifest_src = scaffold_src / "example-populate.yaml"
-        if manifest_src.exists():
-            ctx.install_if_missing(integ_dir / "example-populate.yaml", manifest_src)
-        lifecycle_src = scaffold_src / "plane-lifecycle-template.yaml"
-        if lifecycle_src.exists():
-            ctx.install_if_missing(dk_dir / "templates" / "plane-lifecycle-template.yaml", lifecycle_src)
 
 
 def agent_extras(ctx: UpgradeCtx) -> None:
@@ -1325,14 +1307,6 @@ def agent_extras(ctx: UpgradeCtx) -> None:
                 # built, hundreds of lines below, and reaching for it here is a
                 # NameError that only fires on the agent path that reaches this loop.
                 {"added": added, "updated": extras_updated, "skipped": skipped}[outcome].append(path)
-
-    # dkify's own MCP server, for a project that predates it. Merge-aware and idempotent,
-    # so this is a no-op on every run after the first — and skipped under `--check`, which
-    # promises to write nothing.
-    if not dry:
-        from dkify.mcp import register as register_core_mcp
-
-        added.extend(register_core_mcp(project_root, agents))
 
 
 
@@ -1476,20 +1450,7 @@ def principles(ctx: UpgradeCtx) -> None:
 
 
 def env_example(ctx: UpgradeCtx) -> None:
-    project_root = ctx.project_root
-    config = ctx.config
-    dry = ctx.dry
-    added = ctx.added
-    # Jev's key in `.env.example`, while Jev is on. Outside the hints `try` and into `added`,
-    # so `--check` counts it as drift (exit 1) and a real upgrade reports what it wrote
-    # (#399, Bugbot); under `--check` it is a dry run, like everything else.
-    from dkify.jev import JEV_ENV_VAR, ensure_jev_env_example
-
-    if ensure_jev_env_example(project_root, config, dry_run=dry):
-        added.append(f".env.example ({JEV_ENV_VAR}=, for the Jev gate)")
-        console.print(f"[cyan]{'would add' if dry else 'added'} {JEV_ENV_VAR}= to "
-                      ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
-                      "it off)", highlight=False, soft_wrap=True)
+    pass  # The shared core contribution previews and applies environment additions.
 
 
 def untrack_machine_local(ctx: UpgradeCtx) -> None:
@@ -1577,36 +1538,11 @@ def commit_state(ctx: UpgradeCtx) -> None:
             write_config(project_root, config)
             added.append(".dk/config.yaml (merged)")
 
-        # Ignore rules. Not gated on git: `.gitignore` is where the pack-secrets and credential
-        # rules live, and upgrade never touched it — so every project created before those rules
-        # existed stayed exposed no matter how many times it was upgraded.
-        from dkify.scaffold.init import ensure_gitignore
-
-        if ensure_gitignore(project_root):
-            added.append(".gitignore (rules added)")
-
-        # Merge rules. Same append-only contract: a project created before the union rule
-        # existed would otherwise keep conflicting on every concurrent blockers.md append.
-        from dkify.scaffold.init import ensure_gitattributes
-
-        if ensure_gitattributes(project_root):
-            added.append(".gitattributes (rules added)")
-
-        # Model aliases. Same reason as the ignore rules above: `init` writes
-        # `.dk/models.yaml` only when missing and upgrade never rewrote it, so a
-        # capability band added after a project was created reached new projects only.
-        # Append-only — an existing row is the project's, not ours.
-        from dkify.agents.models import ensure_model_aliases
-
-        new_aliases = ensure_model_aliases(project_root)
-        if new_aliases:
-            added.append(f".dk/models.yaml ({', '.join(new_aliases)} added)")
-
         from dkify.store.db import db_path, init_store
 
         store_path = db_path(project_root, config)
         existed = store_path.exists()
-        init_store(project_root, config)
+        init_store(project_root, config, copy_schema=False)
         if not existed:
             added.append(".dk/dkify.sqlite")
 
@@ -1689,12 +1625,12 @@ def summary(ctx: UpgradeCtx) -> None:
         for o in kept:
             console.print(f"      [dim]{o.rel}[/dim]")
 
-    if verbose:
+    if check_only or verbose:
         for p in added:
             console.print(f"    [green]+[/green] {p}")
         for o in updated:
             console.print(f"    [cyan]~[/cyan] {o.artifact.rel}")
-        for p in skipped:
+        for p in (skipped if verbose else []):
             console.print(f"    [dim]·[/dim] {p}")
 
     if untracked:

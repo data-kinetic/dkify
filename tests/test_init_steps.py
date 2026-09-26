@@ -214,9 +214,7 @@ def test_force_plan_replaces_managed_files_and_keeps_live_seeds(tmp_path, monkey
         assert f"{rel}  (will be replaced)" in result.output
     manifest = mf.load(root)
     assert manifest.entries[script_rel].sha256 == mf.sha256_file(root / script_rel)
-    assert manifest.entries[".dk/models.yaml"].sha256 == mf.sha256_file(
-        root / ".dk/models.yaml"
-    )
+    assert manifest.entries[".dk/models.yaml"].sha256 is None  # retained user bytes are not a baseline
 
 
 def test_pack_plane_and_stack_are_applied_before_context_and_makefiles(

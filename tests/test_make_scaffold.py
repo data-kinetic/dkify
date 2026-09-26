@@ -158,6 +158,10 @@ def test_upgrade_registers_a_vendored_suite_a_project_predates(tmp_path, monkeyp
     proj = tmp_path / "proj"
     _init(proj, monkeypatch, "--distributor", "on")
     (proj / ".dk" / "make" / "distributor.mk").unlink()  # the pre-change state
+    from dkify.scaffold import manifest as mf
+    m = mf.load(proj)
+    m.entries.pop(".dk/make/distributor.mk", None)  # predates inventory, not a deletion tombstone
+    mf.save(proj, m)
 
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output

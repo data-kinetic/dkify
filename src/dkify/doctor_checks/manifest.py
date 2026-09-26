@@ -165,6 +165,15 @@ def manifest(ctx: "DoctorCtx") -> list[Finding]:
                             )
                         )
 
+                known = {a.rel for a in [*plan, *pack_plan]}
+                if "goose" in agents:
+                    known.update({".goose/env.sh", ".goose/slash-commands.yaml", ".goose/recipes/dk-status.yaml"})
+                gaps = sorted(rel for rel in known
+                              if (project_root / rel).is_file() and rel not in m.entries)
+                if gaps:
+                    findings.append(Finding("warn", "DK008", "a dkify-owned file is not in the manifest",
+                                            ", ".join(gaps), "dkify upgrade"))
+
                 # Reported SEPARATELY, because they are fixed by different commands. A single
                 # "106 files are behind — run `dkify upgrade`" is worse than no finding: plain
                 # `upgrade` does not touch pack files, so the operator runs it, sees nothing

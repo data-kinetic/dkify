@@ -1,13 +1,18 @@
 [
   [
-    "DK003",
+    "DK008",
     "warn",
-    "31 core file(s) the templates carry are not here"
+    "a dkify-owned file is not in the manifest"
   ],
   [
     "DK003",
     "warn",
-    "78 core file(s) are behind the current templates"
+    "11 core file(s) the templates carry are not here"
+  ],
+  [
+    "DK003",
+    "warn",
+    "57 core file(s) are behind the current templates"
   ],
   [
     "DK006",
@@ -37,22 +42,7 @@
   [
     "DK024",
     "note",
-    "cursor can be driven headlessly but cursor-agent is not on PATH"
-  ],
-  [
-    "DK024",
-    "note",
-    "gemini can be driven headlessly but gemini is not on PATH"
-  ],
-  [
-    "DK024",
-    "note",
     "goose can be driven headlessly but goose is not on PATH"
-  ],
-  [
-    "DK024",
-    "note",
-    "qwen can be driven headlessly but qwen is not on PATH"
   ],
   [
     "DK020",
@@ -67,12 +57,12 @@
   [
     "DK020",
     "warn",
-    "cursor: 1 command file(s) missing"
+    "config names an unknown agent 'cursor'"
   ],
   [
     "DK020",
     "warn",
-    "gemini: 1 command file(s) missing"
+    "config names an unknown agent 'gemini'"
   ],
   [
     "DK020",
@@ -82,12 +72,12 @@
   [
     "DK020",
     "warn",
-    "opencode: 1 command file(s) missing"
+    "config names an unknown agent 'opencode'"
   ],
   [
     "DK020",
     "warn",
-    "qwen: 1 command file(s) missing"
+    "config names an unknown agent 'qwen'"
   ],
   [
     "DK028",
@@ -97,7 +87,7 @@
   [
     "DK023",
     "info",
-    "the session brief is pushed to 2 of 7 configured agent(s)"
+    "the session brief is pushed to 2 of 3 configured agent(s)"
   ],
   [
     "DK033",

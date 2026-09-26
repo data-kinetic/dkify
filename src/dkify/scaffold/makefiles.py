@@ -159,15 +159,19 @@ def install_pack(project_root: Path, slug: str, manifest: dict) -> str | None:
     if not runtime.is_dir():
         return None
     services = (manifest.get("requires") or {}).get("services") or []
-    target.write_text(
-        pack_mk(
-            slug,
-            str(runtime.relative_to(project_root)),
-            services,
-            has_tests=(runtime / "tests").is_dir(),
-        )
-    )
-    return str(target.relative_to(project_root))
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.refresh import Artifact, apply
+
+    art = Artifact(str(target.relative_to(project_root)), "seeded", lambda: pack_mk(
+        slug, str(runtime.relative_to(project_root)), services,
+        has_tests=(runtime / "tests").is_dir()).encode(),
+        "dkify.scaffold.makefiles:pack_mk", owner=f"pack:{slug}")
+    m = mf.load(project_root)
+    report = apply([art], m, project_root, dkify_version=__version__)
+    mf.save(project_root, m, dkify_version=__version__)
+    return art.rel if report.wrote_anything else None
+
 
 
 #: The vendored trees that carry their own suite, and where they land in a project. Keyed by the

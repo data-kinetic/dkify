@@ -308,7 +308,7 @@ def is_unmodified(m: Manifest, project_root: Path, rel: str) -> bool:
     prevent.
     """
     entry = m.entries.get(rel)
-    if entry is None or entry.sha256 is None:
+    if entry is None or entry.sha256 is None or entry.cls == "merge":
         return False
     if entry.tree:
         return tree_hash(project_root / rel.rstrip("/")) == entry.sha256

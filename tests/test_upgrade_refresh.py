@@ -209,6 +209,11 @@ def test_the_spawn_hook_lands_beside_a_projects_own_session_start_entry(project)
     `session-name.sh` arrives — so matching on matcher alone dropped it, while `session-end.sh`
     landed because no SessionEnd category existed to collide with.
     """
+    from dkify.config import read_config, write_config
+    config = read_config(project)
+    config["mesh"]["mode"] = "on-local"
+    config["mesh"]["session_start_hook"] = True
+    write_config(project, config)
     _project_that_predates_the_naming_hooks(project)
 
     result = runner.invoke(app, ["upgrade"])
@@ -685,7 +690,7 @@ def test_specs_and_plans_are_never_touched(project):
     assert adhoc.read_text() == "my plan\n"
     entries = mf.load(project).entries
     assert not any(r.startswith(".dk/specs/") for r in entries)
-    assert not any(r.startswith(".dk/plans/") for r in entries)
+    assert not any(r.startswith(".dk/plans/") and r != ".dk/plans/README.md" for r in entries)
 
 
 def test_check_writes_nothing_with_packs_and_several_agents(tmp_path, templates, monkeypatch):

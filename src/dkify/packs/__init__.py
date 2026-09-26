@@ -191,20 +191,14 @@ def ensure_env_example(project_root: Path) -> Path:
 
 def _aggregate_env(project_root: Path, manifest: dict) -> None:
     """Append a pack's required env vars to .env.example (idempotent)."""
-    required = (manifest.get("requires") or {}).get("env") or []
-    if not required:
-        return
-    example = ensure_env_example(project_root)
-    existing = example.read_text()
-    lines = []
-    if f"# {manifest['slug']} pack" not in existing:
-        lines.append(f"\n# {manifest['slug']} pack")
-    for var in required:
-        if var not in existing:
-            lines.append(f"{var}=")
-    if lines:
-        with open(example, "a") as f:
-            f.write("\n".join(lines) + "\n")
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    from dkify.scaffold.owned import env_artifact
+    from dkify.scaffold.refresh import apply
+    m = mf.load(project_root)
+    apply([env_artifact(project_root, _read_project_config(project_root), [manifest])],
+          m, project_root, dkify_version=__version__)
+    mf.save(project_root, m, dkify_version=__version__)
 
 
 # ---------- the reusable scaffolder ----------
@@ -721,11 +715,17 @@ def scaffold_pack(
     # for three servers means three reads and three writes of the same file to reach a state
     # one call produces.
     _aggregate_env(project_root, manifest)
-    servers = _pack_mcp_servers(manifest, dest)
-    if servers:
-        for agent_name in agents:
-            integration = INTEGRATIONS[agent_name]()
-            created.extend(integration.scaffold_mcp(project_root, servers))
+    if _pack_mcp_servers(manifest, dest):
+        from dkify import __version__
+        from dkify.scaffold import manifest as mf
+        from dkify.scaffold.owned import mcp_artifact
+        from dkify.scaffold.refresh import apply
+
+        m = mf.load(project_root)
+        report = apply([mcp_artifact(project_root, agent, extra_packs=[manifest])
+                        for agent in agents], m, project_root, dkify_version=__version__)
+        created.extend(o.artifact.rel for o in report.outcomes if o.status.value == "merged")
+        mf.save(project_root, m, dkify_version=__version__)
 
     # 6. Write the manifest INTO the installed pack.
     #
@@ -780,18 +780,9 @@ def _record_pack_manifest(
     m = mf.load(project_root)
     if m.state == "future":
         return
+    from dkify.scaffold.refresh import record_existing
     for art in plan:
-        sha = mf.sha256_file(project_root / art.rel)
-        if sha is None:
-            continue
-        m.entries[art.rel] = mf.Entry(
-            sha256=sha,
-            cls=art.kind,  # type: ignore[arg-type]
-            source=art.source,
-            owner=art.owner,
-            agent=art.agent,
-            version=__version__,
-        )
+        record_existing(m, art, project_root, __version__)
     mf.save(project_root, m, dkify_version=__version__)
 
 

@@ -724,7 +724,8 @@ def test_run_output_is_usable_in_a_log(project, monkeypatch):
 def test_auto_requires_explicit_agent(tmp_path, monkeypatch):
     subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
     monkeypatch.chdir(tmp_path)
-    runner.invoke(app, ["init", "a", "--ai", "opencode", "--no-git", "--profile", "dev"])
+    initialized = runner.invoke(app, ["init", "a", "--ai", "codex", "--no-git", "--profile", "dev"])
+    assert initialized.exit_code == 0, initialized.output
     result = runner.invoke(app, ["auto", "run", "b.md"])
     assert result.exit_code == 2
     plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)

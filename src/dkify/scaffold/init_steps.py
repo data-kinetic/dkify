@@ -331,13 +331,8 @@ def write_config(ctx: InitCtx) -> None:
     console.print("[dim]Creating .dk/ scaffold...[/dim]")
     for subdir in ["memory", "specs", "plans", "bugs", "scripts/bash", "templates"]:
         (ctx.dk_dir / subdir).mkdir(parents=True, exist_ok=True)
-    legacy_packs = [d for d in ctx.project_root.glob(".dk-*") if d.is_dir()]
-    if not legacy_packs:
-        packs_dir = ctx.dk_dir / "packs"
-        packs_dir.mkdir(parents=True, exist_ok=True)
-        gitkeep = packs_dir / ".gitkeep"
-        if not gitkeep.exists():
-            gitkeep.write_text("")
+    if not any(p.is_dir() for p in ctx.project_root.glob(".dk-*")):
+        (ctx.dk_dir / "packs").mkdir(parents=True, exist_ok=True)
     ctx.distributor_on = ctx.distributor == "on"
     from dkify import __version__
 
@@ -382,7 +377,7 @@ def write_config(ctx: InitCtx) -> None:
         yaml.dump(ctx.config, f, default_flow_style=False, sort_keys=False)
     from dkify.store.db import init_store
 
-    init_store(ctx.project_root, ctx.config)
+    init_store(ctx.project_root, ctx.config, copy_schema=False)
     console.print("[dim]Initialized .dk/dkify.sqlite[/dim]")
 
 
@@ -399,6 +394,10 @@ def core_plan(ctx: InitCtx) -> None:
         install_mesh=ctx.mesh_mode != "off",
         install_plane=ctx.plane,
     )
+    if ctx.stack.name != "python":
+        from dataclasses import replace
+        ctx.core_artifacts = [replace(a, render=lambda: ctx.stack_gates.encode())
+                              if a.rel == ".dk/gates.yaml" else a for a in ctx.core_artifacts]
     ctx.init_manifest = load(ctx.project_root)
     console.print("[dim]Installing scripts...[/dim]")
     early = [
@@ -423,46 +422,6 @@ def core_plan(ctx: InitCtx) -> None:
     _apply_core(ctx, early)
     console.print("[dim]Installing scaffold files...[/dim]")
     ctx.scaffold_src = ctx.templates_dir / "scaffold"
-    planned = {art.rel for art in early}
-    # Compatibility copies with no manifest row yet. Task 5 inventories these as artifacts.
-    if ctx.scaffold_src.is_dir():
-        for scaffold_file in ctx.scaffold_src.iterdir():
-            if scaffold_file.is_file():
-                if scaffold_file.name in SCAFFOLD_TO_DK_ROOT and (
-                    not ctx.distributor_on
-                ):
-                    continue
-                if scaffold_file.name == DISTRIBUTOR_MEMORY_FILE and (
-                    not ctx.distributor_on
-                ):
-                    continue
-                if scaffold_file.name in PLANE_SCAFFOLD_ASSETS:
-                    continue
-                if scaffold_file.name == "github-ci.yml":
-                    continue
-                if scaffold_file.name == "mesh.md" and ctx.mesh_mode == "off":
-                    continue
-                if scaffold_file.name == "plane.md" and not ctx.plane:
-                    continue
-                if scaffold_file.name in SCAFFOLD_TO_TEMPLATES:
-                    dest = ctx.dk_dir / "templates" / scaffold_file.name
-                elif scaffold_file.name in SCAFFOLD_TO_MEMORY:
-                    dest = ctx.dk_dir / "memory" / scaffold_file.name
-                elif scaffold_file.name == DISTRIBUTOR_MEMORY_FILE:
-                    dest = ctx.dk_dir / "memory" / "distributor.md"
-                elif (
-                    scaffold_file.name in SCAFFOLD_TO_DK_ROOT
-                    or scaffold_file.name in SCAFFOLD_TO_DK_ROOT_ALWAYS
-                ):
-                    dest = ctx.dk_dir / scaffold_file.name
-                elif scaffold_file.name in SCAFFOLD_TO_SUBDIR:
-                    subdir, destname = SCAFFOLD_TO_SUBDIR[scaffold_file.name]
-                    dest = ctx.dk_dir / subdir / destname
-                else:
-                    dest = ctx.dk_dir / scaffold_file.name
-                if dest.relative_to(ctx.project_root).as_posix() in planned:
-                    continue
-                shutil.copy2(scaffold_file, dest)
 
 
 def vendored_trees(ctx: InitCtx) -> None:
@@ -507,22 +466,9 @@ def vendored_trees(ctx: InitCtx) -> None:
                     "*.pyc",
                 ),
             )
-            integ_dir = ctx.dk_dir / "integrations" / "plane"
-            integ_dir.mkdir(parents=True, exist_ok=True)
-            manifest_src = ctx.scaffold_src / "example-populate.yaml"
-            if manifest_src.is_file():
-                shutil.copy2(manifest_src, integ_dir / "example-populate.yaml")
-            lifecycle_src = ctx.scaffold_src / "plane-lifecycle-template.yaml"
-            if lifecycle_src.is_file():
-                shutil.copy2(
-                    lifecycle_src,
-                    ctx.dk_dir / "templates" / "plane-lifecycle-template.yaml",
-                )
 
 
 def stack_answers(ctx: InitCtx) -> None:
-    if ctx.stack.name != "python":
-        (ctx.dk_dir / "gates.yaml").write_text(ctx.stack_gates)
     console.print(
         f"[dim]Stack: {ctx.stack.label}"
         + (
@@ -542,11 +488,6 @@ def stack_answers(ctx: InitCtx) -> None:
                 f"[yellow]Could not apply {exc.key}: {exc.cause}[/yellow]\n  [dim]The scaffold keeps the shipped value; change it with `dkify configure`.[/dim]",
                 soft_wrap=True,
             )
-    sweep_template_src = ctx.templates_dir / "debug-sweep-config.template.json"
-    if sweep_template_src.exists():
-        sweep_config_dst = ctx.dk_dir / "debug-sweep-config.json"
-        if not sweep_config_dst.exists():
-            shutil.copy2(sweep_template_src, sweep_config_dst)
 
 
 def agent_surfaces(ctx: InitCtx) -> None:
@@ -591,16 +532,20 @@ def agent_surfaces(ctx: InitCtx) -> None:
         agent_plan = [art for art in ctx.core_artifacts if art.rel in command_paths]
         _apply_core(ctx, agent_plan)
         ctx.files_created.extend(art.rel for art in agent_plan)
-        extras = integration.scaffold_extras(ctx.project_root)
+        if agent_name == "claude":
+            extras_plan = [a for a in ctx.core_artifacts if a.agent == "claude" and
+                           (a.rel.startswith(".claude/hooks/") or a.rel == ".claude/settings.json")]
+            _apply_core(ctx, extras_plan)
+            extras = [a.rel for a in extras_plan]
+        else:
+            extras = integration.scaffold_extras(ctx.project_root)
         ctx.files_created.extend(extras)
         if agent_name != "claude":
             ctx.extras_by_agent[agent_name] = list(extras)
 
 
 def mcp(ctx: InitCtx) -> None:
-    from dkify.mcp import register as register_core_mcp
-
-    ctx.files_created.extend(register_core_mcp(ctx.project_root, ctx.agents))
+    _apply_core(ctx, [a for a in ctx.core_artifacts if a.source.startswith("dkify.mcp:")])
 
 
 def packs(ctx: InitCtx) -> None:
@@ -678,11 +623,9 @@ def context_files(ctx: InitCtx) -> None:
 
 
 def env_example(ctx: InitCtx) -> None:
-    env_example = ensure_env_example(ctx.project_root)
-    ctx.files_created.append(str(env_example.relative_to(ctx.project_root)))
-    from dkify.jev import ensure_jev_env_example
-
-    ensure_jev_env_example(ctx.project_root, ctx.config)
+    from dkify.scaffold.owned import env_artifact
+    from dkify.config import read_config
+    _apply_core(ctx, [env_artifact(ctx.project_root, read_config(ctx.project_root))])
 
 
 def git_init(ctx: InitCtx) -> None:
@@ -698,9 +641,7 @@ def git_init(ctx: InitCtx) -> None:
 def build_system(ctx: InitCtx) -> None:
     from dkify.scaffold import makefiles
 
-    ctx.files_created.extend(
-        makefiles.install(ctx.project_root, ctx.templates_dir, project_name=ctx.name)
-    )
+    _apply_core(ctx, [a for a in ctx.core_artifacts if a.rel.startswith(".dk/make/") or a.rel == "Makefile"])
     for pack_name in ctx.selected_packs:
         registered = makefiles.install_pack(
             ctx.project_root,
@@ -731,9 +672,19 @@ def github_ci(ctx: InitCtx) -> None:
 
 
 def record_manifest(ctx: InitCtx) -> None:
+    # Complete the remaining owned files, then persist safe write receipts before snapshots.
+    from dkify import __version__
+    from dkify.scaffold import manifest as mf
+    pending = [a for a in ctx.core_artifacts if a.rel not in ctx.init_manifest.entries and not a.rel.startswith(".dk/commands/")]
+    _apply_core(ctx, pending)
+    existing = mf.load(ctx.project_root)
+    existing.entries.update(ctx.init_manifest.entries)
+    existing.tombstones = sorted(set(existing.tombstones) | set(ctx.init_manifest.tombstones))
+    mf.save(ctx.project_root, existing, dkify_version=__version__)
+    from dkify.config import read_config
     _record_initial_manifest(
         ctx.project_root,
-        ctx.config,
+        read_config(ctx.project_root),
         ctx.templates_dir,
         ctx.agents,
         ctx.distributor_on,
@@ -744,8 +695,7 @@ def record_manifest(ctx: InitCtx) -> None:
 
 
 def gitignore(ctx: InitCtx) -> None:
-    ensure_gitignore(ctx.project_root)
-    ensure_gitattributes(ctx.project_root)
+    pass  # Shared plan writes rules before the initial manifest.
 
 
 def runtime(ctx: InitCtx) -> None:

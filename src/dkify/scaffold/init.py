@@ -325,19 +325,9 @@ def _record_initial_manifest(
         if m.state in ("future", "corrupt"):
             return
         m.state = "ok"
+        from dkify.scaffold.refresh import record_existing
         for art in plan:
-            sha = mf.sha256_file(project_root / art.rel)
-            if sha is None:
-                continue
-            m.entries[art.rel] = mf.Entry(
-                sha256=None if art.volatile else sha,
-                cls=art.kind,  # type: ignore[arg-type]
-                source=art.source,
-                owner=art.owner,
-                agent=art.agent,
-                version=__version__,
-                volatile=art.volatile,
-            )
+            record_existing(m, art, project_root, __version__)
         from dkify.scaffold.upgrade import _record_extra
 
         for agent_name, paths in (extras or {}).items():

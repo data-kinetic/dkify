@@ -64,7 +64,7 @@ from .store import store
 CHECKS: tuple[Check, ...] = (
     Check(("DK047",), launcher),
     Check(("DK001",), portability),
-    Check(("DK002", "DK003", "DK004"), manifest),
+    Check(("DK002", "DK003", "DK004", "DK008"), manifest),
     Check(("DK005",), runtime_base),
     Check(("DK006",), typed_config),
     Check(("DK007",), agent_credentials),

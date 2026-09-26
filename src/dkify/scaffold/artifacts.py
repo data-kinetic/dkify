@@ -240,6 +240,11 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
 #: The 11 `cases/*.json` never changed and dkify ships them unmodified, so they converge by
 #: equality and need no row here. MAINTENANCE: append, never remove.
 KNOWN_PRISTINE_UNTRACKED: dict[str, frozenset[str]] = {
+    # Pinned 2.5.1 and 2.6.0 fixture schema copies, before manifest inventory.
+    ".dk/store/schema.sql": frozenset({
+        "da653fb5a3c55b51c1cc155da368247596c4c14c45c718bcdbaa55f7265b9e99",
+    }),
+
     ".dk/scripts/typesafe/dk_jev.py": frozenset(
         {
             "64198152bcfa6a63e0acacee62dd79071960a4c249e3ac6faad56c07f7d00cc5",  # d6fc985
@@ -340,7 +345,8 @@ def build_core_plan(
     """Every managed core (non-pack) file, in write order."""
     from dkify import commands as _cmds
     from dkify.agents import INTEGRATIONS
-    from dkify.agents.models import MODELS_REL, render_models_yaml
+    from dkify.agents.models import MODELS_REL, render_models_yaml, ensure_model_aliases
+    from dkify.scaffold.owned import preview_writer
     from dkify.config import resolve_profile
     from dkify.scaffold.init import (
         SCAFFOLD_TO_MEMORY,
@@ -409,6 +415,39 @@ def build_core_plan(
                 art = replace(art, refresh_untouched=True)
             plan.append(art)
 
+    # Compatibility output now participates in the same ownership plan.
+    additions = {
+        ".dk/conductor-status.md": "conductor-status.md",
+        ".dk/plans/README.md": "plans-README.md",
+        ".dk/bugs/README.md": "bugs-README.md",
+    }
+    if install_distributor:
+        additions[".dk/memory/distributor.md"] = "distributor-readme.md"
+    if install_plane:
+        additions.update({
+            ".dk/templates/plane-lifecycle-template.yaml": "plane-lifecycle-template.yaml",
+            ".dk/integrations/plane/example-populate.yaml": "example-populate.yaml",
+        })
+    for rel, name in additions.items():
+        if (scaffold / name).is_file():
+            plan.append(_file_artifact(rel, scaffold / name, "seeded", templates_dir=templates_dir))
+    if not any(p.is_dir() for p in project_root.glob(".dk-*")):
+        plan.append(Artifact(".dk/packs/.gitkeep", "seeded", lambda: b"", "dkify:packs-directory"))
+    from dkify.store.db import schema_sql
+    plan.append(Artifact(".dk/store/schema.sql", "generated", lambda: schema_sql().encode(), "dkify.store:schema.sql"))
+    sweep = templates_dir / "debug-sweep-config.template.json"
+    if sweep.is_file():
+        plan.append(_file_artifact(".dk/debug-sweep-config.json", sweep, "seeded", templates_dir=templates_dir))
+    from dkify.scaffold.owned import env_artifact, mcp_artifact, rule_artifact
+    from dkify.scaffold.init import ensure_gitignore, ensure_gitattributes
+    plan.extend([rule_artifact(".gitignore", ensure_gitignore), rule_artifact(".gitattributes", ensure_gitattributes), env_artifact(project_root, config)])
+    plan.extend(mcp_artifact(project_root, agent, config=config) for agent in agents if agent in INTEGRATIONS)
+    # CI remains opt-in. Existing files get a non-authorizing seeded inventory row.
+    from dkify.configure_steps import CI_REL
+    from dkify.scaffold.stack import render_ci
+    if (project_root / CI_REL).exists():
+        plan.append(Artifact(CI_REL, "seeded", lambda: render_ci((scaffold / "github-ci.yml").read_text(), project_root).encode(), "templates/scaffold/github-ci.yml"))
+
     # 6b. The build system. `common.mk` and `suites.mk` are dkify's — the registry macro and the
     #     two guards are exactly the kind of thing that should improve for every project at
     #     once. Per-pack `<slug>.mk` is deliberately NOT here: those files invite the pack to
@@ -454,6 +493,10 @@ def build_core_plan(
                 )
             )
 
+    for slug, enabled in (("distributor", install_distributor), ("plane", install_plane)):
+        if enabled:
+            plan.append(Artifact(f".dk/make/{slug}.mk", "seeded", lambda slug=slug: makefiles.pack_mk(slug, f".dk/{slug}", noun="vendored tree").encode(), "dkify.scaffold.makefiles:pack_mk"))
+
     # 6. The declared pipeline. SEEDED: a project adds a phase or changes an on_fail and
     #    regenerating over that would silently revert its own workflow.
     pipeline_src = templates_dir / "scaffold" / "pipelines" / "auto.yaml"
@@ -474,6 +517,7 @@ def build_core_plan(
             render=lambda: render_models_yaml().encode(),
             source="dkify.agents.models:DEFAULT_MODELS",
             refresh_untouched=MODELS_REL in REFRESH_UNTOUCHED_SEEDS,
+            transform=lambda current: preview_writer(MODELS_REL, ensure_model_aliases, current),
         )
     )
 
@@ -574,7 +618,7 @@ def build_core_plan(
                 Artifact(
                     rel=context_rel,
                     kind="merge",
-                    render=lambda: b"",
+                    render=lambda integration=integration: _context_merge(project_root, integration, config, agents=agents)(None),
                     merge=_context_merge(project_root, integration, config, agents=agents),
                     source="dkify.scaffold.context:render_generated_block",
                     agent=agent_name,
@@ -605,7 +649,7 @@ def build_core_plan(
                     Artifact(
                         rel=CLAUDE_MD_REL,
                         kind="merge",
-                        render=lambda: b"",
+                        render=lambda: pointer_merge(None),
                         merge=pointer_merge,
                         source="dkify.scaffold.context:CLAUDE_POINTER_BLOCK",
                         agent="claude",
@@ -629,7 +673,7 @@ def build_core_plan(
             Artifact(
                 rel="AGENTS.md",
                 kind="merge",
-                render=lambda: b"",
+                render=lambda: _agents_md_merge(project_root, config, agents=agents)(None),
                 merge=_agents_md_merge(project_root, config, agents=agents),
                 source="dkify.scaffold.context:render_generated_block",
             )
@@ -733,7 +777,9 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
         try:
             existing = json.loads(current.decode())
         except (json.JSONDecodeError, UnicodeDecodeError):
-            existing = {}
+            return current
+        if not isinstance(existing, dict):
+            return current
         from dkify.agents.claude import MESH_SESSION_START_HOOK
         mesh_hook = MESH_SESSION_START_HOOK["hooks"][0]
         if not any(
@@ -775,7 +821,7 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
         Artifact(
             rel=".claude/settings.json",
             kind="merge",
-            render=lambda: b"",
+            render=lambda: (json.dumps(_build_claude_settings(project_root), sort_keys=True) + "\n").encode(),
             merge=merge_settings,
             source="integrations.claude:CLAUDE_SETTINGS",
             agent="claude",
@@ -878,6 +924,16 @@ def build_pack_plan(
         )
     )
 
+    # Pack registrations are seeds too; refresh respects their deletion tombstones.
+    from dkify.scaffold import makefiles
+    runtime = src / "runtime"
+    if runtime.is_dir() and (project_root / ".dk/make/common.mk").is_file():
+        plan.append(Artifact(f".dk/make/{slug}.mk", "seeded",
+                             lambda: makefiles.pack_mk(slug, f"{rel_dest}/runtime",
+                                 (manifest.get("requires") or {}).get("services") or [],
+                                 has_tests=(runtime / "tests").is_dir()).encode(),
+                             "dkify.scaffold.makefiles:pack_mk", owner=owner))
+
     # The pack's command surface, per agent.
     cmd_dir = src / "commands"
     if cmd_dir.is_dir():
@@ -918,3 +974,6 @@ def _is_junk(path: Path) -> bool:
     return path.suffix == ".pyc" or any(
         p in _JUNK_PARTS or p.endswith(".egg-info") for p in path.parts
     )
+
+# Intentional project-owned files outside generated inventory. [NOLOG]
+PROJECT_OWNED_UNMANIFESTED = {".dk/config.yaml", ".dk/manifest.json"}

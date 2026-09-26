@@ -40,7 +40,9 @@ def test_doctor_findings_match_golden(request, fixture_name, scaffold_factory):
         if fixture_name == "fresh_full"
         else request.getfixturevalue(fixture_name)
     )
-    actual = [[f.code, f.level, f.title] for f in doctor.collect(root)]
+    findings = doctor.collect(root)
+    assert not any(f.title == "could not compare against the templates" for f in findings)
+    actual = [[f.code, f.level, f.title] for f in findings]
     path = GOLDEN_DIR / f"{fixture_name}.json"
     if os.environ.get("DKIFY_CAPTURE_GOLDEN") == "1":
         path.parent.mkdir(parents=True, exist_ok=True)

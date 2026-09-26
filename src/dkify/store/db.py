@@ -133,11 +133,13 @@ def open_store(project_root: Path, config: dict | None = None) -> Iterator[sqlit
         con.close()
 
 
-def init_store(project_root: Path, config: dict | None = None) -> Path:
+def init_store(project_root: Path, config: dict | None = None, *, copy_schema: bool = True) -> Path:
     """Create the DB, apply schema, copy schema.sql into `.dk/store/` for humans."""
     path = db_path(project_root, config)
     with open_store(project_root, config) as con:
         migrate(con)
+    if not copy_schema:
+        return path
     dest = Path(project_root) / SCHEMA_COPY_REL
     dest.parent.mkdir(parents=True, exist_ok=True)
     # Idempotent copy: an unchanged schema must not touch the file, or `dkify upgrade`
