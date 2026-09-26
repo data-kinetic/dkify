@@ -106,9 +106,12 @@ touched, gate results, and outcome. `dkify implement status` reads those records
 what is pending and what the recent attempts did — so a task that failed three times
 *shows* the three attempts and their gate output, rather than a single red row.
 
-A task's state is its **latest** record. It has landed when that record is `done`,
-`deferred` or `blocked`; any other outcome, including `dependency_unmet` and one this
-version does not know, means pending. `implement status` and `implement run` compute this with the same function,
+A task's state is its **latest** record — a `task` record, or a swarm lane's `worker`
+record, whichever is newer. It has landed when that record is `done`, `deferred` or
+`blocked`; any other outcome, including `dependency_unmet` and one this version does not
+know, means pending. A lane's `done` lands only once its work reached the target (its
+commit is in HEAD's history, or, with nothing to commit, its row is ticked); until then it
+reads `awaiting_merge`: not landed, not run again, and `implement run --task` refuses it. `implement status` and `implement run` compute this with the same function,
 so what `status` calls pending is what `run` will dispatch. `status` also lists the
 deferred and blocked tasks a plain run skips, and the tasks waiting on them. One function,
 `task_view`, decides what is runnable for `status`, `next`, `run`, the conductor, the MCP

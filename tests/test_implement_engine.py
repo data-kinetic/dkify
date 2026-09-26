@@ -3449,14 +3449,20 @@ def test_discarded_work_is_not_listed_or_adopted_and_a_retry_is_quiet(project):
     assert "retained work" not in text and "newer ledger record" not in text
 
 
-def test_a_swarm_worker_discard_says_workers_do_not_move_task_state(project):
+def test_a_swarm_worker_discard_moves_task_state(project):
+    """#427 round 6: a lane's `worker` record decides its task's state (latest wins), so
+    discarding the lane's retained work records the discard and the task is pending."""
+    from dkify.pipeline.implement import latest_task_outcomes
+
     outcomes = _swarm_run(project, "false", writes={"src/a.txt": "hello\n"})
     worker = outcomes[0].workers[0]
+    assert latest_task_outcomes(project, "001-x")["T001"] == "gate_failed"
     result = runner.invoke(app, ["implement", "recover", worker.run_id, "--discard", "T001"])
     assert result.exit_code == 0, result.output
     text = " ".join(result.output.split())
     assert "newer ledger record" not in text
-    assert "worker" in text and "task state" in text
+    assert "the ledger now reads it as pending" in text
+    assert latest_task_outcomes(project, "001-x")["T001"] == "discarded"
 
 
 def test_recover_finds_a_saved_attempt_a_vendored_dkd_dropped_from_the_record(project):

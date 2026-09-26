@@ -15,6 +15,7 @@ from dkify.pipeline import gitops
 from dkify.pipeline.gates import GATES_REL, load_gates
 from dkify.pipeline.gates import timed_out as gates_timed_out
 from dkify.pipeline.implement import (
+    AWAITING_MERGE,
     has_task_list,
     DEPENDENCY_UNMET,
     HELD_OUTCOMES,
@@ -178,6 +179,13 @@ def _check_named_tasks(root: Path, feature: str, task_ids: list[str] | None,
     if not task_ids:
         return
     latest = latest_task_outcomes(root, feature)
+    unmerged = [t for t in task_ids if latest.get(t) == AWAITING_MERGE]
+    if unmerged:
+        for tid in unmerged:
+            console.print(f"[red]error:[/red] {tid} is done in a swarm lane that has not "
+                          "merged; re-running it would redo that work. Merge it, or adopt or "
+                          "discard it with `dkify implement recover <swarm run>`.")
+        raise typer.Exit(2)
     held = [(t, latest[t]) for t in task_ids if latest.get(t) in HELD_OUTCOMES]
     if held and not rerun:
         for tid, outcome in held:
@@ -236,11 +244,16 @@ def _print_not_runnable(view) -> None:
         console.print("  Skipped by a plain run (the agent's call, per the ledger): "
                       + ", ".join(f"{tid} {outcome}" for tid, outcome in held.items()))
         console.print("  Re-attempt one: [bold]dkify implement run --task <id> --rerun[/bold]")
+    awaiting = [tid for tid, o in view.landed.items() if o == AWAITING_MERGE]
+    if awaiting:
+        console.print("  Done in a swarm lane, not merged yet (not re-run): "
+                      + ", ".join(awaiting)
+                      + " — merge it, or `dkify implement recover <swarm run>`")
     if view.waiting:
         console.print("  Waiting on work that has not landed: " + "; ".join(
             f"{tid} needs " + ", ".join(f"{d} ({why})" for d, why in deps)
             for tid, deps in view.waiting.items()))
-    if held or view.waiting:
+    if held or view.waiting or awaiting:
         console.print()
 
 
@@ -444,7 +457,8 @@ def cmd_implement_status(feature: str = typer.Option(None, "--feature", "-f")) -
     view = task_view(root, name)
     console.print(f"\n  [bold]{name}[/bold] — {len(view.runnable)} pending task(s)\n")
     _print_not_runnable(view)
-    done = [tid for tid, outcome in view.landed.items() if outcome not in HELD_OUTCOMES]
+    done = [tid for tid, outcome in view.landed.items()
+            if outcome not in HELD_OUTCOMES and outcome != AWAITING_MERGE]
     if done:
         console.print(f"  Landed per the ledger, not yet ticked: {', '.join(done)}\n")
 
@@ -728,7 +742,9 @@ def cmd_implement_recover(
         what = recovery.get("branch") if retained else recovery.get("ref")
         mutated = True
         feature = record.get("feature") or parent.get("feature")
-        moves_ledger = (record.get("kind") != "worker" and bool(feature)
+        # Worker (swarm lane) records decide task state too (#427 round 6), so a discard
+        # of a lane's latest record moves the ledger exactly as a task record's does.
+        moves_ledger = (bool(feature)
                         and latest_task_run_id(root, feature, task_id) == record.get("run_id"))
         if not removed and (task_id in discarded or not moves_ledger):
             # A retry after a completed discard: nothing was left to remove, and either the
@@ -737,13 +753,6 @@ def cmd_implement_recover(
             continue
         if already:
             console.print(f"  [dim]{task_id}: already removed: {escape(', '.join(already))}[/dim]")
-        if record.get("kind") == "worker":
-            # A swarm worker's record is not a `task` record, so it never decides the
-            # task's state; there is nothing in the ledger to move.
-            console.print(f"[yellow]discarded[/yellow] {task_id}'s retained work from this "
-                          f"swarm worker ({what}); worker records do not move task state, so "
-                          "the ledger is unchanged")
-            continue
         if feature and latest_task_run_id(root, feature, task_id) != record.get("run_id"):
             # Latest-wins makes a discard the task's state. This run's record is no longer
             # the latest (the task was re-run since), so its leftovers are cleaned up but

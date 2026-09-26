@@ -503,30 +503,74 @@ DISCARDED = "discarded"
 DEPENDENCY_UNMET = "dependency_unmet"
 
 
-def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
-    """Each task's LATEST `task` record outcome in the ledger — the one reading of task
-    state that `landed_task_ids`, `runnable_tasks` and `implement status` share (#256).
+#: A swarm lane (`worker` record) that ended `done` but whose work is not on the target:
+#: its commit is not in HEAD's history and its row is not ticked. Not landed — nothing
+#: needs it satisfied — and not runnable: re-dispatching it would redo work that is
+#: waiting to merge (#427 re-review round 6).
+AWAITING_MERGE = "awaiting_merge"
 
-    The index is ordered oldest to newest, so the last row for a task wins.
+
+def _ticked_ids(project_root: Path, feature: str) -> set[str]:
+    from dkify.graph.fingerprint import parse_rows
+
+    path = Path(project_root) / ".dk" / "specs" / feature / "tasks.md"
+    try:
+        return {r.task_id for r in parse_rows(path.read_text()) if r.done}
+    except (OSError, UnicodeDecodeError):
+        return set()
+
+
+def _task_rows(project_root: Path, feature: str) -> list[dict]:
+    """The ledger rows that decide a task's state: `task` records and swarm lanes'
+    `worker` records, oldest to newest (#427 round 6: a lane that deferred was
+    invisible, and every planner dispatched it again)."""
+    return [row for row in Ledger(project_root).index()
+            if row.get("kind") in ("task", "worker") and row.get("feature") == feature
+            and row.get("task_id")]
+
+
+def latest_task_outcomes(project_root: Path, feature: str) -> dict[str, str]:
+    """Each task's LATEST record outcome in the ledger — the one reading of task state
+    that `landed_task_ids`, `runnable_tasks`, `task_view` and `implement status` share
+    (#256). `task` and `worker` records both count; the last row for a task wins.
+
+    A `worker` (swarm lane) record holds the task exactly as a `task` record does —
+    deferred, blocked and failures alike — with one difference: its `done` lands only
+    when the lane's work reached the target (#362's rule): its commit is in HEAD's
+    history, or it is a no-commit `done` whose row is ticked. Otherwise it reads
+    `awaiting_merge`: not landed, and not dispatched again.
     """
-    latest: dict[str, str] = {}
-    for row in Ledger(project_root).index():
-        if row.get("kind") != "task" or row.get("feature") != feature:
-            continue
-        tid = row.get("task_id")
-        if tid:
-            latest[str(tid)] = str(row.get("outcome") or "no_result")
-    return latest
+    rows = _task_rows(project_root, feature)
+    latest: dict[str, dict] = {}
+    for row in rows:
+        latest[str(row["task_id"])] = row
+    out: dict[str, str] = {}
+    ticked: set[str] | None = None
+    ledger = Ledger(project_root)
+    for tid, row in latest.items():
+        outcome = str(row.get("outcome") or "no_result")
+        if row.get("kind") == "worker" and outcome == "done":
+            sha = (ledger.load(str(row["run_id"])) or {}).get("commit_sha")
+            if sha:
+                merged = gitops.is_ancestor(Path(project_root), sha)
+            else:
+                if ticked is None:
+                    ticked = _ticked_ids(project_root, feature)
+                merged = tid in ticked
+            if not merged:
+                outcome = AWAITING_MERGE
+        out[tid] = outcome
+    return out
 
 
 def latest_task_run_id(project_root: Path, feature: str, task_id: str) -> str | None:
-    """The run id of `task_id`'s latest `task` record — the one `latest_task_outcomes`
-    reads — or None. `recover --discard` moves the ledger only while its record is still
-    this one: discarding an older run's leftovers must not undo what came after."""
+    """The run id of `task_id`'s latest record — `task` or `worker`, the one
+    `latest_task_outcomes` reads — or None. `recover --discard` moves the ledger only
+    while its record is still this one: discarding an older run's leftovers must not undo
+    what came after."""
     latest: str | None = None
-    for row in Ledger(project_root).index():
-        if row.get("kind") == "task" and row.get("feature") == feature \
-                and str(row.get("task_id")) == task_id:
+    for row in _task_rows(project_root, feature):
+        if str(row.get("task_id")) == task_id:
             latest = str(row.get("run_id"))
     return latest
 
@@ -557,7 +601,8 @@ def runnable_tasks(
     landed: dict[str, str] = {}
     for task in tasks:
         outcome = latest.get(task[0])
-        if outcome in LANDED_OUTCOMES and not (task[0] in rerun and outcome in HELD_OUTCOMES):
+        if outcome == AWAITING_MERGE or (
+                outcome in LANDED_OUTCOMES and not (task[0] in rerun and outcome in HELD_OUTCOMES)):
             landed[task[0]] = outcome
         else:
             runnable.append(task)

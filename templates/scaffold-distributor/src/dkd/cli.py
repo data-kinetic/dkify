@@ -578,33 +578,64 @@ def _tasks_md_dirty(repo_root: Path, feature: str) -> bool:
     return bool(_git(["git", "status", "--porcelain", "--", rel], cwd=repo_root).stdout.strip())
 
 
-def _latest_task_outcomes(repo_root: Path, feature: str) -> dict[str, str]:
-    """Each task's latest ledger outcome, latest record wins. dkify's ledger when it is
-    importable; otherwise, stdlib only, its JSON-lines index (`.dk/runs/index.jsonl`),
-    so a vendored dkd with no dkify installed reads the same state."""
-    rows: list[dict] = []
+def _latest_task_outcomes(repo_root: Path, feature: str, ticked: set[str] | None = None,
+                          ) -> dict[str, str]:
+    """Each task's latest ledger outcome, latest record wins — `task` and swarm `worker`
+    records alike (dkify #427 round 6). dkify's own reading when it is importable;
+    otherwise, stdlib only, the ledger's JSON-lines index (`.dk/runs/index.jsonl`), so a
+    vendored dkd with no dkify installed reads the same state. A worker `done` whose work
+    has not reached HEAD (its commit is not an ancestor, or, with no commit, its row is not
+    ticked) reads `awaiting_merge`, as dkify's does."""
     if not (Path(repo_root) / ".dk").is_dir():
         return {}  # no project store: read nothing, and never create one (a dry run)
     try:
-        from dkify.ledger import Ledger
-        rows = Ledger(repo_root).index()
-    except Exception:  # noqa: BLE001 — no dkify, or no store: fall back to the archive
-        import json
-        index = Path(repo_root) / ".dk" / "runs" / "index.jsonl"
+        from dkify.pipeline.implement import latest_task_outcomes
+        return latest_task_outcomes(repo_root, feature)
+    except ImportError:
+        pass
+    except Exception:  # noqa: BLE001 — a store dkify cannot read: fall back to the archive
+        pass
+    import json
+    import subprocess
+
+    runs = Path(repo_root) / ".dk" / "runs"
+    index = runs / "index.jsonl"
+    rows: list[dict] = []
+    try:
+        lines = index.read_text(encoding="utf-8").splitlines() if index.is_file() else []
+    except OSError:
+        lines = []
+    for line in lines:
         try:
-            lines = index.read_text(encoding="utf-8").splitlines() if index.is_file() else []
-        except OSError:
-            lines = []
-        for line in lines:
-            try:
-                rows.append(json.loads(line))
-            except ValueError:
-                continue
-    latest: dict[str, str] = {}
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    latest: dict[str, dict] = {}
     for row in rows:
-        if row.get("kind") == "task" and row.get("feature") == feature and row.get("task_id"):
-            latest[str(row["task_id"])] = str(row.get("outcome") or "no_result")
-    return latest
+        if row.get("kind") in ("task", "worker") and row.get("feature") == feature \
+                and row.get("task_id"):
+            latest[str(row["task_id"])] = row
+    out: dict[str, str] = {}
+    for tid, row in latest.items():
+        outcome = str(row.get("outcome") or "no_result")
+        if row.get("kind") == "worker" and outcome == "done":
+            try:
+                record = json.loads((runs / str(row.get("run_id")) / "run.json")
+                                    .read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                record = {}
+            sha = record.get("commit_sha")
+            if sha:
+                from dkd.envscrub import project_env
+                merged = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+                                        cwd=repo_root, capture_output=True,
+                                        env=project_env()).returncode == 0
+            else:
+                merged = tid in (ticked or set())
+            if not merged:
+                outcome = "awaiting_merge"
+        out[tid] = outcome
+    return out
 
 
 def _unmet_dependencies(repo_root: Path, feature: str, task_id: str, tasks) -> list[str]:
@@ -617,7 +648,8 @@ def _unmet_dependencies(repo_root: Path, feature: str, task_id: str, tasks) -> l
     by_id = {t.task_id: t for t in tasks}
     if not (task_id in by_id and by_id[task_id].needs):
         return []
-    latest = _latest_task_outcomes(repo_root, feature)
+    latest = _latest_task_outcomes(repo_root, feature,
+                                   ticked={t.task_id for t in tasks if t.done})
     landed = {tid for tid, outcome in latest.items() if outcome == "done"}
     unmet = unmet_dependencies(tasks, task_id, landed=landed, latest=latest)
     if not unmet:
