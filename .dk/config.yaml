@@ -88,3 +88,28 @@ store:
     review:
       budget_usd: 2.0
       max_new_models: 3
+attribution: dkify
+execution:
+  mode: headless
+  escalate: 'off'
+  max_escalations: 1
+  escalation_chain:
+    setup:
+    - fast
+    - mid
+    code:
+    - mid
+    - premium
+    test:
+    - fast
+    - mid
+    refactor:
+    - premium
+    docs:
+    - docs
+    - mid
+jev:
+  mode: shadow
+  model: ~typesafe/jev-latest
+  fallback_model: typesafe/jev-1.13
+  on_error: open

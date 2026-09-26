@@ -11,6 +11,9 @@ them, drive them through Chrome DevTools, file what breaks, fix it, and re-test 
 list is empty. It is long-running and stateful — every phase checkpoints, and a dead
 session resumes from that checkpoint rather than starting over.
 
+Run `dkify check --debug-config` to seed the audit config from the installed wheel
+when `.dk/debug-e2e-config.json` is absent, then complete the project-specific fields.
+
 ## The phases
 
 Run them in order. **Read the reference file for the phase you are in, and only that one**

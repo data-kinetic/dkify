@@ -23,7 +23,10 @@ You are a **specification writer**. Your job is to take a feature description or
    ```
    .dk/scripts/bash/create-new-feature.sh "<input>" --json --short-name "<short-name>" "<description>"
    ```
-   Parse JSON output for BRANCH_NAME and SPEC_FILE.
+   Parse JSON output for BRANCH_NAME and SPEC_FILE. If the user asked to keep the spec on
+   the current branch, add `--no-branch`: BRANCH_NAME is then the current branch. If the
+   script exits non-zero because the feature branch cannot be created or switched to, stop
+   and show its message — nothing was written; do not retry on another branch.
 
 5. Load `.dk/templates/spec-template.md` if it exists for section guidance.
 

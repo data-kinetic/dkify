@@ -15,7 +15,7 @@
 # Model ids move. `dkify doctor` reports an alias its agent no longer recognises.
 
 models:
-  impl-premium:
+  premium:
     tier: premium
     claude: opus
     codex: gpt-6-astra
@@ -26,7 +26,7 @@ models:
     goose:
       provider: anthropic
       model: claude-opus-4-8
-  impl-mid:
+  mid:
     tier: mid
     claude: sonnet
     codex: gpt-5.6-terra
@@ -37,7 +37,7 @@ models:
     goose:
       provider: anthropic
       model: claude-sonnet-4-5
-  docs-cheap:
+  docs:
     tier: cheap
     claude: haiku
     codex: gpt-5.6-luna
@@ -51,7 +51,7 @@ models:
 
   # Added by dkify 2.5.1: capability bands this project did not have yet.
   # Edit freely — these are defaults, not a managed section.
-  bulk-mechanical:
+  fast:
     tier: bulk
     claude: haiku
     codex: gpt-5.6-luna
@@ -62,3 +62,19 @@ models:
     goose:
       provider: openrouter
       model: deepseek/deepseek-v4-flash-0731
+
+  # Added by dkify 3.0.0rc1: capability bands this project did not have yet.
+  # Edit freely — these are defaults, not a managed section.
+  judge:
+    tier: premium
+    dkd:
+      provider: openrouter
+      id: openai/gpt-6-sol
+      thinking: true
+      ctx: 1050000
+      tags:
+      - review
+      - judge
+      - reasoning
+      - long
+      - family:openai

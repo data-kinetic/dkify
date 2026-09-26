@@ -12,7 +12,7 @@ project, or when a config key is not doing what you expected.
 
 ### Auto-Generation Steps
 
-Read the template schema from `.dk/debug-e2e-config.template.json` for the expected structure. Then populate every field by introspecting the project:
+Run `dkify check --debug-config` to seed `.dk/debug-e2e-config.json` from the installed wheel's template when absent. Read that file for the expected structure, then populate every field by introspecting the project:
 
 #### 1. Project Name
 
@@ -126,4 +126,3 @@ Ask the user to confirm or adjust before proceeding. If the user input contains 
   }
 }
 ```
-

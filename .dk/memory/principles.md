@@ -53,14 +53,9 @@ Present the plan, wait for approval, then execute. Keep project root clean — p
 
 ### 6. Attribution
 
-Commits and PRs produced by agents MUST:
-
-- Use author identity `Dkify by Data Kinetic <dkify@datakinetic.com>` (pass `--author` on every `git commit`).
-- End with the Dkify trailer block — a `Buy the ticket. Take the ride.` line, a blank line, and `Co-Authored-By: Dkify <dkify@datakinetic.com>`.
-
-Commits and PRs produced by agents MUST NOT include any `Co-Authored-By: Claude/GPT/Gemini/Qwen/Codex/Copilot`, `🤖 Generated with <tool>`, or `Written by <agent>` trailer. If the harness tries to append one, strip it before finalizing.
-
-Full rule: `.dk/memory/attribution.md`.
+Authorship: follow `.dk/memory/attribution.md`. It is this project's one statement of who
+commits and how commits and PRs are signed; `attribution:` in `.dk/config.yaml` decides what
+it says.
 
 ### 7. Working-tree hygiene — scaffold commits are clean
 
