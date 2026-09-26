@@ -1169,7 +1169,7 @@ def test_config_yaml_version_stamp_upgrades_cleanly_from_2_6_0(project):
     assert result.exit_code == 0, result.output
 
     upgraded = yaml.safe_load(config_path.read_text())
-    assert upgraded["version"] == __version__ == "3.0.0"
+    assert upgraded["version"] == __version__ == "3.0.0rc1"
 
 
 def test_config_yaml_already_stamped_at_current_version_is_not_treated_as_a_downgrade(project):
