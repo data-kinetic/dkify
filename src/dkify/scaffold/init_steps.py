@@ -663,8 +663,10 @@ def context_files(ctx: InitCtx) -> None:
                 )
             )
         )
-    if any(o.artifact.rel == "AGENTS.md" and o.status is Status.MERGED
-           for o in context_report.outcomes):
+    if any(
+        o.artifact.rel == "AGENTS.md" and o.status is Status.MERGED
+        for o in context_report.outcomes
+    ):
         ctx.files_created.append("AGENTS.md")
     pointer = [
         art
@@ -804,6 +806,10 @@ def summary(ctx: InitCtx) -> None:
     console.print("\n[bold green]Next steps:[/bold green]")
     console.print(
         "  1. Run [cyan]/dk-constitution[/cyan] to establish project conventions"
+    )
+    console.print("  2. Run [cyan]/dk-specify[/cyan] to create your first feature spec")
+    console.print(
+        "  3. Or run [cyan]/dk-auto <brief.md>[/cyan] for autonomous pipeline\n"
     )
 
 

@@ -100,6 +100,33 @@ def test_init_steps_are_named_and_ordered():
     ]
 
 
+def test_init_summary_keeps_all_next_steps(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    result = RUNNER.invoke(
+        app,
+        [
+            "init",
+            "project",
+            "--ai",
+            "claude",
+            "--distributor",
+            "off",
+            "--no-runtime",
+            "--no-git",
+            "--no-github-ci",
+            "--no-interactive",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "1. Run /dk-constitution to establish project conventions" in result.output
+    assert "2. Run /dk-specify to create your first feature spec" in result.output
+    assert result.output.endswith(
+        "3. Or run /dk-auto <brief.md> for autonomous pipeline\n\n"
+    )
+
+
 def test_init_and_upgrade_plan_agree(tmp_path, monkeypatch):
     root = tmp_path / "project"
     root.mkdir()
