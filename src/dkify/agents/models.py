@@ -287,9 +287,9 @@ def dkd_roster(project_root: Path) -> tuple[dict[str, dict], list[str]]:
         models = data.get("models") if isinstance(data, dict) else None
         return models if isinstance(models, dict) else {}
 
-    lanes_rows, dist = rows(MODELS_REL), rows(".dk/distributor.yaml")
-    return _lanes().merge_rosters(lanes_rows if isinstance(lanes_rows, dict) else {},
-                                  dist if isinstance(dist, dict) else {})
+    lanes_rows = rows(MODELS_REL) if (Path(project_root) / MODELS_REL).is_file() else None
+    dist = rows(".dk/distributor.yaml")
+    return _lanes().merge_rosters(lanes_rows, dist if isinstance(dist, dict) else {})
 
 
 def render_models_yaml() -> str:

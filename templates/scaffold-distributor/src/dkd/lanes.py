@@ -281,7 +281,11 @@ def merge_rosters(lane_rows: dict | None, distributor_models: dict | None,
        (an opt-in provider). A name that DOES collide (the same key, or a pre-3.0 alias of
        a lane the models file maps) is superseded by the models file, with a warning:
        two definitions of one lane is the split this vocabulary exists to end.
-    3. Only when neither configures anything: the shipped `DEFAULT_LANES` dkd columns.
+    3. Any shipped lane still missing — when there is a models file (`lane_rows` is not
+       None), or when neither configures anything — gets its shipped `DEFAULT_LANES` dkd
+       column. A models file kept through an upgrade (edited, or written by a release
+       whose render is not recognised) has rows with no dkd column; without this, dkd
+       cannot resolve `mid`, and every allocated row fails with `unknown alias`.
     """
     roster: dict[str, dict] = {}
     warnings: list[str] = []
@@ -300,7 +304,8 @@ def merge_rosters(lane_rows: dict | None, distributor_models: dict | None,
                     f"one of the two.")
             continue
         roster[name] = body
-    if not roster:
-        roster = {lane: dict(row[DKD_COLUMN]) for lane, row in DEFAULT_LANES.items()
-                  if DKD_COLUMN in row}
+    if lane_rows is not None or not roster:
+        for lane, row in DEFAULT_LANES.items():
+            if DKD_COLUMN in row and lookup(roster, lane) is None:
+                roster[lane] = dict(row[DKD_COLUMN])
     return roster, warnings

@@ -685,6 +685,8 @@ def test_the_upgrade_migration_maps_old_names_and_keeps_comments(tmp_path):
     assert models["mid"]["dkd"]["id"] == "my/custom-sonnet"       # the project's own id moved
     assert models["judge"]["dkd"]["id"] == "openai/gpt-6-sol"
 
+    assert "mid:\n    tier: mid\n    claude: my-sonnet\n    dkd:            # my implementer" \
+        in models_text  # the moved block keeps its comments (#414 review, minor 5)
     dist_text = (tmp_path / ".dk/distributor.yaml").read_text()
     assert "# keep this comment" in dist_text
     dist = yaml.safe_load(dist_text)

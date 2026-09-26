@@ -1,0 +1,61 @@
+# Per-alias pricing for telemetry cost estimates.
+#
+# Units: USD per 1,000,000 tokens.
+# `last_verified`: ISO date the row was confirmed against the provider's pricing page.
+# Rows older than 30 days are flagged with `~$est` in `dkd report`.
+#
+# `thinking_per_mtok` EQUALS `completion_per_mtok` on every row. OpenRouter bills reasoning
+# tokens as output tokens (the catalogue's `internal_reasoning` rate, where it is listed at
+# all, is the completion rate), so a separate thinking price only ever mis-costs a run.
+#
+# Refresh against:
+#   - openrouter.ai/{slug} provider pages (or `dkify distributor drift`)
+#   - build.nvidia.com pricing, if you enabled the nvidia provider
+#   - platform.openai.com/pricing, if you enabled the openai provider
+
+# `_meta` is not a model alias — the loaders skip any key without price fields.
+# `last_synced` is written by `dkify distributor sync-models` and is the ONLY record that
+# anyone has swept this file. It ships null because no sync has happened: the rows below
+# were hand-verified, and their `last_verified` dates are what freshness is judged by.
+_meta:
+  last_synced: null
+
+# --- OpenRouter (verified 2026-09-22) ---
+# flash: the fp8 hosts' rate. OpenRouter's cheapest listing for this id is an fp4 host
+# at a quarter of this; the roster does not want fp4, so this is the rate to budget for.
+flash:
+  prompt_per_mtok: 0.30
+  completion_per_mtok: 1.20
+  thinking_per_mtok: 1.20
+  last_verified: 2026-09-22
+
+sonnet:
+  prompt_per_mtok: 2.00
+  completion_per_mtok: 10.00
+  thinking_per_mtok: 10.00
+  last_verified: 2026-09-22
+
+opus:
+  prompt_per_mtok: 4.00
+  completion_per_mtok: 20.00
+  thinking_per_mtok: 20.00
+  last_verified: 2026-09-22
+
+docs:
+  prompt_per_mtok: 0.30
+  completion_per_mtok: 2.50
+  thinking_per_mtok: 2.50
+  last_verified: 2026-09-22
+
+judge:
+  prompt_per_mtok: 2.00
+  completion_per_mtok: 10.00
+  thinking_per_mtok: 10.00
+  last_verified: 2026-09-22
+
+# --- Opt-in example (nvidia): uncomment with the deepseek-pro alias ---
+# deepseek-pro:
+#   prompt_per_mtok: 0.55
+#   completion_per_mtok: 2.19
+#   thinking_per_mtok: 2.19
+#   last_verified: 2026-04-30

@@ -835,6 +835,28 @@ def run_upgrade(
                 highlight=False, soft_wrap=True,
             )
 
+    # #414: one model-lane vocabulary. Pre-3.0 aliases (`impl-mid`, `sonnet`, …) in
+    # models.yaml, distributor.yaml, prices.yaml, routing.yaml and the config's escalation
+    # chains become lanes; tasks.md is never touched. It runs BEFORE the refresh below: a
+    # pristine distributor.yaml the refresh replaces must first give up its provider blocks
+    # to models.yaml, or they are gone. A seed the refresh will replace is migrated from
+    # the bytes the refresh writes (`pending`), so `--check` and the real run compute the
+    # same thing from the same inputs.
+    from rich.markup import escape as _escape
+
+    from dkify.config.lane_migrate import LANE_FILES, migrate_lanes
+    from dkify.scaffold.refresh import classify as _classify
+
+    pending: dict[str, bytes] = {}
+    for art in core_plan:
+        if art.rel in LANE_FILES:
+            status, proposed = _classify(art, manifest_obj, project_root)
+            if proposed is not None and (status in (Status.ADD, Status.UPDATE) or (
+                    force and status in (Status.CONFLICT, Status.UNTRACKED))):
+                pending[art.rel] = proposed
+    lanes_done = migrate_lanes(project_root, config, apply=not dry, pending=pending)
+    added.extend(lanes_done.files)
+
     report = apply(
         [*core_plan, *pack_plan],
         manifest_obj,
@@ -1052,7 +1074,7 @@ def run_upgrade(
             blocked.append(str(e))
 
     # 8. Merge missing `mesh:` block + bump version
-    config_changed = False
+    config_changed = lanes_done.config_changed  # #414: escalation chains renamed above
     if "packs" not in config:
         config["packs"] = installed_packs
         config_changed = True
@@ -1109,18 +1131,9 @@ def run_upgrade(
                       ".env.example[/cyan] (Jev is on; `dkify config set jev.mode off` turns "
                       "it off)", highlight=False, soft_wrap=True)
 
-    # #414: one model-lane vocabulary. Pre-3.0 aliases (`impl-mid`, `sonnet`, …) in
-    # models.yaml, distributor.yaml, prices.yaml, routing.yaml and the config's
-    # escalation chains become lanes; tasks.md is never touched. `--check` reports it.
-    from rich.markup import escape as _escape
-
-    from dkify.config.lane_migrate import migrate_lanes
-
-    lanes_done = migrate_lanes(project_root, config, apply=not check_only)
-    config_changed = config_changed or lanes_done.config_changed
-    added.extend(lanes_done.files)
+    # #414's lane migration ran before the template refresh (above); report it here.
     if lanes_done.changes:
-        console.print(f"[cyan]{'would rename' if check_only else 'renamed'} "
+        console.print(f"[cyan]{'would rename' if dry else 'renamed'} "
                       f"{len(lanes_done.changes)} pre-3.0 model name(s) to lanes[/cyan]")
         for line in lanes_done.changes:
             console.print(f"    [dim]{_escape(line)}[/dim]", highlight=False, soft_wrap=True)

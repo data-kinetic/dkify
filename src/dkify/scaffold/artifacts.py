@@ -148,6 +148,9 @@ REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
             "c7d0b19f930749f7627fc121915ac9e8a70c0bf220718d71cf428f1a90d170fc",
             # DK-OS PR1 (this PR) — render_models_yaml() for the five-alias roster.
             "d1f9ada116b4e0f7f281ea0573fed9d1f980af3c290580303187ab02b4122f09",
+            # v2.6.0 — render_models_yaml() as that release shipped it (missing until
+            # #414's fix round: a 2.6.0 project's models.yaml was kept, never refreshed).
+            "7e0d92eb72abd49b6b220a9cb429456dff8adbcf1a84688257b6479333fb0bf2",
             # #414 — render_models_yaml() for the five lanes, `dkd` column included.
             "9bb4ee6341ce848c96f6a2f49d1ef9917b0903169117461a465064049446f756",
         }
