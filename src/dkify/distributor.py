@@ -354,17 +354,21 @@ def prices_stamp(project_root: Optional[Path] = None) -> PricesStamp:
     path = prices_path(project_root)
     if path is None:
         return PricesStamp(None, None, "missing")
+    from dkify.config import ConfigError
+    from dkify.config.layered import LayeredConfigError, effective
+
     try:
-        from dkify.config.layered import effective
         raw = effective("prices", project_root, collect=True)
-    except (yaml.YAMLError, OSError):
+        selected_raw = yaml.safe_load(path.read_text()) or {}
+    except LayeredConfigError:
+        raise  # An explicit unsupported format must never look like an absent table.
+    except (ConfigError, yaml.YAMLError, OSError):
         return PricesStamp(path, None, "missing")
     if not isinstance(raw, dict):
         return PricesStamp(path, None, "missing")
 
     # A layered table can contain rows verified by several sources. Its aggregate
     # freshness is the oldest effective row; one fresh source cannot certify others.
-    selected_raw = yaml.safe_load(path.read_text()) or {}
     if isinstance(selected_raw, dict) and "_dk" in selected_raw:
         dates = [d for row in raw.values() if isinstance(row, dict)
                  for d in [_as_date(row.get("last_verified"))] if d is not None]

@@ -340,3 +340,76 @@ def test_effective_none_means_cwd_and_packaged_is_hermetic(root, monkeypatch):
     assert layered.effective("models") == layered.effective("models", root)
     assert layered.effective("models")["models"]["mid"]["claude"] == "project-choice"
     assert layered.packaged("models")["models"]["mid"]["claude"] == "sonnet"
+
+
+def test_malformed_legacy_prices_freshness_is_missing(root):
+    from dkify.distributor import prices_stamp
+
+    path = root / ".dk/prices.yaml"
+    path.write_text("mid: [")
+    stamp = prices_stamp(root)
+    assert stamp.path == path
+    assert stamp.source == "missing"
+    assert stamp.when is None
+
+
+@pytest.mark.parametrize("brief", [False, True])
+def test_malformed_legacy_prices_status_still_reports(root, monkeypatch, brief):
+    from typer.testing import CliRunner
+
+    from dkify.distributor import distributor_app
+
+    monkeypatch.chdir(root)
+    write(root, "config", {"distributor": {"mode": "on"}})
+    (root / ".dk/prices.yaml").write_text("mid: [")
+    result = CliRunner().invoke(
+        distributor_app, ["status", *(["--brief"] if brief else [])]
+    )
+    assert result.exit_code == 0, result.exception
+    if brief:
+        assert "distributor: on" in result.output
+        assert "prices" not in result.output
+    else:
+        assert "Prices" in result.output
+        assert "never synced" in result.output
+
+
+def test_unsupported_price_marker_still_refuses_freshness_and_status(root, monkeypatch):
+    from typer.testing import CliRunner
+
+    from dkify.distributor import distributor_app, prices_stamp
+
+    monkeypatch.chdir(root)
+    write(root, "config", {"distributor": {"mode": "on"}})
+    write(root, "prices", {"_dk": dict(MARKER, schema="dk.layered.future")})
+    with pytest.raises(layered.LayeredConfigError, match="unsupported"):
+        prices_stamp(root)
+    for args in (["status"], ["status", "--brief"]):
+        result = CliRunner().invoke(distributor_app, args)
+        assert result.exit_code != 0
+        assert isinstance(result.exception, layered.LayeredConfigError)
+
+
+@pytest.mark.parametrize("replacement", [None, "mid: ["])
+def test_prices_freshness_handles_file_change_before_metadata_read(
+    root, monkeypatch, replacement
+):
+    from dkify.distributor import prices_stamp
+
+    write(root, "prices", {})
+    path = root / ".dk/prices.yaml"
+    original = layered.effective
+
+    def change_after_effective(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if replacement is None:
+            path.unlink()
+        else:
+            path.write_text(replacement)
+        return result
+
+    monkeypatch.setattr(layered, "effective", change_after_effective)
+    stamp = prices_stamp(root)
+    assert stamp.path == path
+    assert stamp.source == "missing"
+    assert stamp.when is None
