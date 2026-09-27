@@ -1060,6 +1060,8 @@ def test_a_deleted_packaged_gate_becomes_enabled_false(rc1_project, monkeypatch)
 
 ### Task 15: OpenRouter startup refresh (#465)
 
+**Status:** Implemented and independently reviewed through `3e5dfd1`. One bounded catalog client feeds a coherent identity-bound cache; explicit offline gates, provider probes and standalone behavior are preserved. Review found environment/flag identity overrides applied too late; six failing regressions now pass with typed cache-disabled dependency reads, and final focused verification passed 116 tests. Earlier combined verification passed 401 tests with two confirmed sandbox socket-bind failures; full Group 5 CI and installed-wheel acceptance are now running outside that restriction. Cache layout and explicit-network command semantics are documented in `docs/config/openrouter-refresh.md`.
+
 **Files:**
 - Create: `src/dkify/config/refresh.py`.
 - Modify: `src/dkify/cli.py` main callback (after `pin.enforce`): `refresh.maybe(ctx)`.

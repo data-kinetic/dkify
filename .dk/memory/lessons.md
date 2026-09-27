@@ -454,3 +454,19 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Import success was mistaken for correct lifetime and provenance. Selecting an interpreter alone does not choose every package it imports.
 **Lesson**: Load packaged schemas in a private namespace without changing public dkd imports; put the immutable generation's site-packages before per-invocation engine paths. Test doctor-to-direct order, two engine roots, and actual child imports.
 **Tags**: runtime, imports, provenance, doctor, direct, NOLOG
+
+## 2026-09-27 — Capture configuration behavior before migration projections
+
+**Context**: Converting full configuration to sparse overrides after lane migration.
+**What happened**: Historical audits passed, but a partial native model map plus a recognized distributor alias gained an unrequested Claude lane.
+**Root cause**: Equivalence was checked after an earlier migration stage had copied a complete default row; replacement mode preserved the already-changed behavior.
+**Lesson**: Capture old runtime behavior before every transforming stage, including roster refresh and lane projection. Exercise partial, empty-map, empty-file and missing documents separately; compare native results and error arguments as well as standalone IDs, routing and warnings. Retain distributor entries when moving them would create native choices.
+**Tags**: config, migration, sparse, defaults, preservation, baseline, testing, NOLOG
+
+## 2026-09-27 — Bind cached metadata to the final selected identity
+
+**Context**: Layering shared model metadata and prices below project overrides.
+**What happened**: An environment-selected model retained another model's cached context and prices; file-based identity tests passed.
+**Root cause**: Cache binding preceded typed environment/flag overrides and selected provider-source resolution.
+**Lesson**: Resolve identity-bearing dependencies through the authoritative resolver with cache disabled, then project only matching metadata. Test environment and flag overrides for IDs, providers and configuration paths, explicit field precedence, and each runtime's actual supported override semantics.
+**Tags**: config, cache, identity, precedence, overrides, provenance, testing, NOLOG
