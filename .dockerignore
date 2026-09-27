@@ -13,6 +13,7 @@
 !schemas/**
 !scripts/
 !scripts/stamp-build.py
+!scripts/build-release.py
 !deploy/
 !deploy/dkify/
 !deploy/dkify/Dockerfile

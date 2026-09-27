@@ -40,6 +40,7 @@ BUILD_FILES = (
     "README.md",
     "pyproject.toml",
     "scripts/stamp-build.py",
+    "scripts/build-release.py",
     "deploy/dkify/Dockerfile",
 )
 BUILD_DIRECTORIES = ("src", "templates", "schemas")
