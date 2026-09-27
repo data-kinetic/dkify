@@ -1654,18 +1654,22 @@ def implement_task(
                        untouched_declared=untouched_declared)
 
 
+def _import_worktree_run(ledger: Ledger, record: dict, *, source: str) -> None:
+    """Commit a worktree record, then project it from SQLite without delivery replay."""
+    ledger.import_payload(record, source=source)
+
+
 def _mirror_attempt(root: Path, worktree: Path, record: dict) -> None:
     """Copy one superseded escalation attempt (and its reviewer children) from a task
     worktree's ledger into the main one, the way the final attempt is copied below."""
-    from dkify.store.runs import upsert_payload
-
     record = {**record, "worktree": str(worktree)}
-    upsert_payload(root, record, source="implement-worktree")
+    ledger = Ledger(root)
+    _import_worktree_run(ledger, record, source="implement-worktree")
     worker_ledger = Ledger(worktree)
     for child in worker_ledger.children(record["run_id"]):
         loaded = worker_ledger.load(child["run_id"])
         if loaded is not None:
-            upsert_payload(root, loaded, source="implement-worktree-child")
+            _import_worktree_run(ledger, loaded, source="implement-worktree-child")
 
 
 def already_satisfied_claim(result: dict | None) -> str | None:
@@ -1948,7 +1952,6 @@ def implement_feature(
                     **({"run_context": task_context} if task_context else {}),
                 )
             if outcome.run_id:
-                from dkify.store.runs import upsert_payload
                 worker_ledger = Ledger(wt_path)
                 worker = worker_ledger.load(outcome.run_id)
                 if worker is not None:
@@ -1962,13 +1965,13 @@ def implement_feature(
                     }
                     if task_id in requested:
                         worker["result"]["rerun"] = requested[task_id]
-                    upsert_payload(root, worker, source="implement-worktree")
+                    _import_worktree_run(ledger, worker, source="implement-worktree")
                     # Reviewer and other task-scoped child dispatches are part of the
                     # same recovery history, not private debris in the retained tree.
                     for child_row in worker_ledger.index():
                         child = worker_ledger.load(child_row["run_id"])
                         if child and child.get("parent_run_id") == outcome.run_id:
-                            upsert_payload(root, child, source="implement-worktree-child")
+                            _import_worktree_run(ledger, child, source="implement-worktree-child")
                     # `implement_task` (gate_root=root) wrote the worker's blockers to
                     # THIS tree's blockers.md, never the worktree's; the harness commits
                     # them here. Recording them again would duplicate every id-less note.
@@ -1995,8 +1998,7 @@ def implement_feature(
                         record = Ledger(root).load(outcome.run_id) or {}
                         record["outcome"] = "conflict"
                         record["error"] = outcome.detail
-                        upsert_payload(root, record, source="implement-merge")
-                        ledger.repair_projections(apply=True)
+                        _import_worktree_run(ledger, record, source="implement-merge")
             elif not outcome.detail.endswith(str(wt_path)):
                 outcome.detail = (outcome.detail + "; " if outcome.detail else "") + \
                     f"worktree retained: {wt_path} ({branch})"

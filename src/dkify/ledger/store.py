@@ -80,16 +80,7 @@ class Ledger:
     def save(self, run: Run, *, export: bool = True) -> Path:
         self._save_sqlite(run)
         path = self.run_path(run.run_id)
-        try:
-            from dkify.store.runs import load_run
-            normalized = load_run(self.project_root, run.run_id)
-            if normalized is None:
-                raise OSError("authoritative row disappeared before projection")
-            _atomic_write(path, redact(json.dumps(normalized, indent=2, default=_default)))
-            self._index(normalized)
-        except OSError:
-            # SQLite committed. A failed compatible export cannot undo that receipt.
-            sys.stderr.write("ledger: SQLite saved; JSON archive export failed; regenerate the archive\n")
+        self._project_saved_run(run.run_id)
         if export and run.ended_at is not None:
             try:
                 from dkify.operational_sync import enqueue
@@ -98,6 +89,27 @@ class Ledger:
                 sys.stderr.write("fleet: Operational export is pending; local run retained\n")
             self._export_telemetry(run)
         return path
+
+    def import_payload(self, payload: dict, *, source: str) -> None:
+        """Import a worktree receipt without replaying delivery or telemetry. [NOLOG]"""
+        from dkify.store.runs import upsert_payload
+
+        upsert_payload(self.project_root, payload, source=source)
+        if payload.get("run_id"):
+            self._project_saved_run(str(payload["run_id"]))
+
+    def _project_saved_run(self, run_id: str) -> None:
+        """Publish optional JSON projections from the committed, normalized SQLite row."""
+        try:
+            from dkify.store.runs import load_run
+            normalized = load_run(self.project_root, run_id)
+            if normalized is None:
+                raise OSError("authoritative row disappeared before projection")
+            _atomic_write(self.run_path(run_id), redact(json.dumps(normalized, indent=2, default=_default)))
+            self._index(normalized)
+        except OSError:
+            # SQLite committed. A failed compatible export cannot undo that receipt.
+            sys.stderr.write("ledger: SQLite saved; JSON projection failed; run store repair to regenerate projections\n")
 
     def _save_sqlite(self, run: Run) -> None:
         """Commit authoritative state before exports or delivery are attempted. [NOLOG]"""

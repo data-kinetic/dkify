@@ -366,12 +366,15 @@ def cmd_render(
 
 
 @graph_app.command("adopt")
-def cmd_adopt(feature: str = typer.Option(..., "--feature", "-f"),
+def cmd_adopt(feature: str = typer.Option(None, "--feature", "-f"),
               clarify_evidence: str = typer.Option(None, "--clarify-evidence")) -> None:
     """Explicitly adopt reviewed legacy spec, clarification, plan and tasks artifacts."""
     from dkify.pipeline.refinement import certify_refinement, RefinementRequired
+    from dkify.implement_cli import _feature
+    root = Path.cwd()
+    feature = _feature(root, feature)
     try:
-        rid = certify_refinement(Path.cwd(), feature, clarify_evidence=clarify_evidence, adopted=True)
+        rid = certify_refinement(root, feature, clarify_evidence=clarify_evidence, adopted=True)
     except RefinementRequired as exc:
         output.error(exc, console=console)
         raise typer.Exit(1)
