@@ -1137,6 +1137,8 @@ def test_auth_connect_renders_mcp_through_the_agent_adapters(scaffold_factory, m
 
 ### Task 17: One tasks.md parser, one dkd loader, and the dkify↔dkd duplicates
 
+**Status:** Complete and independently reviewed through `a1525bf`. Shared standalone primitives and one host private loader replace duplicate policy; thin adapters preserve differing contracts, and isolated runtime children retain normal installed-package imports. Deprecated unscoped rollback now refuses non-None requests. Final focused checks passed 243 tests plus 11 local mesh cases; engine checks passed 486, and all 11 sandbox-limited HTTP cases passed outside the sandbox. Review caught a raw exception cause leaking a synthetic secret; two failing regressions now pass with 115 focused checks. Full Group 6 CI and wheel gates remain after Task 20.
+
 **Files:**
 - Modify: `src/dkify/graph/fingerprint.py:126` (`continues_row`), `:282` (`held_back`) and `src/dkify/pipeline/implement.py:823` (`unmet_dependencies`): delete the dkify copies and import dkd's (`dkd/tasks.py:213, :516, :588`) through `packaged_dkd_module`. `_STDLIB_ONLY` at `pipeline/retry_policy.py:30` already admits `tasks`.
 - Create: `src/dkify/dkd_loader.py`: the ONE way to load a packaged dkd module, replacing the private-name loader (`retry_policy.py:40-70`), the `sys.modules`/`sys.path` swap (`distributor.py:845-911`) and the direct `from dkd…` imports (`runtime/direct.py:55-60`).
