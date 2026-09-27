@@ -25,7 +25,6 @@ distributor:
   config_path: .dk/distributor.yaml
   prices_path: .dk/prices.yaml
   telemetry_dir: .dk/telemetry
-  venv_path: .dk/distributor/.venv
 plane:
   enabled: false
   orchestrator: _dk-orchestrate

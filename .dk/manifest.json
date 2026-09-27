@@ -751,9 +751,9 @@
     ".dk/scripts/bash/distributor-bootstrap.sh": {
       "class": "generated",
       "owner": "core",
-      "sha256": "e24cdb947ffcaf42531cd9457cde1274dbd53a8336bfe80ba6f986ecdf6092df",
+      "sha256": "edff55d95df90ed33f7d7426d788c993ec113c7c6a033d6c20f76fbb64373f2d",
       "source": "templates/scripts/distributor-bootstrap.sh",
-      "version": "2.4.0"
+      "version": "3.0.0rc1"
     },
     ".dk/scripts/bash/distributor-status-brief.sh": {
       "class": "generated",
@@ -974,7 +974,7 @@
     ".gitignore": {
       "class": "merge",
       "owner": "core",
-      "sha256": "contrib:e0a261b0292e1bf9b6be1b921abf91243b9781a6ea57045e35d592798ee05bbc",
+      "sha256": "contrib:5b1da31c14aa085a6dd7c0aad1642dcdd4113d41fa107ea7cdb5656149feed94",
       "source": "dkify.scaffold.init:ensure_gitignore",
       "version": "3.0.0rc1"
     },
