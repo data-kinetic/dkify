@@ -748,6 +748,8 @@ def test_init_vendors_nothing_and_passthrough_uses_the_central_runtime(
 
 ### Task 9: Retire `.dk/distributor/` from existing projects (closes #437)
 
+**Status:** Implemented and independently reviewed through `930f722`. The review reproduced a parent-directory swap that could delete an unrelated file; descriptor-bound validation/removal and parent identity checks fix it, with actual filesystem regressions. Failed retirement now labels unpublished backups accurately. Final scoped safety/historical checks: 48 passed. Exact clean wheel passes standalone execution and all three historical upgrades with pure CHECK, convergence, no legacy tree, and estimates before bootstrap. Group 3 full CI is running; no issue closure has been performed.
+
 **Files:**
 - Modify: `src/dkify/scaffold/upgrade_steps.py`, the `distributor` step (was `upgrade.py:1028-1052`). With `distributor.enabled` on or off, a legacy `.dk/distributor/` tree is retired: every file whose sha is in `RETIRED_VENDORED_FILES` (Task 6's generated register now covers the whole tree, since the template no longer ships it) is deleted; any other file under the tree is backed up to `.dk/.upgrade-backup/<stamp>/.dk/distributor/<rel>` and then deleted; the directory is removed when empty. `--check` lists "would retire .dk/distributor/ (N files, M backed up)".
 - Modify: `src/dkify/packs/__init__.py:334-420` `vendor_tree`: the "orphan blocks the refresh" rule no longer applies to a tree the template has stopped shipping; an edited file is backed up, never overwritten silently (#437).
