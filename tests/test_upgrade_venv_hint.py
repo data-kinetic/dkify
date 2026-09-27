@@ -90,15 +90,19 @@ def test_upgrade_says_nothing_with_gates_yaml_missing(tmp_path, monkeypatch):
 
 
 def test_upgrade_says_nothing_over_an_invalid_gates_yaml(tmp_path, monkeypatch):
-    """An invalid/unparsable gates.yaml must not raise through the hint — swallowed."""
+    """Malformed gates refuse migration without an unrelated venv hint or writes."""
     monkeypatch.chdir(tmp_path)
     _init_project(tmp_path)
     (tmp_path / ".dk" / "gates.yaml").write_text("gates: [{name: pytest}\n")  # malformed YAML
 
+    gates = tmp_path / ".dk/gates.yaml"
+    config = tmp_path / ".dk/config.yaml"
+    before = (gates.read_bytes(), config.read_bytes())
     result = runner.invoke(app, ["upgrade"])
 
-    assert result.exit_code == 0
+    assert result.exit_code == 1
     assert HINT not in result.output
+    assert (gates.read_bytes(), config.read_bytes()) == before
 
 
 def test_upgrade_exit_code_unchanged_by_the_hint(tmp_path, monkeypatch):

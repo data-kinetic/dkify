@@ -226,7 +226,14 @@ def validate_command(
                     console.print(f"[yellow]WARN[/yellow]  {rel}: {warning}", soft_wrap=True)
                 console.print(f"[green]ok[/green]    {rel}")
     for entry in targets:
-        if not entry.path(root).is_file():
+        try:
+            path = entry.path(root)
+        except (ConfigError, ImportError) as exc:
+            checked += 1
+            problems += 1
+            console.print(f"[red]FAIL[/red]  {entry.rel}: {exc}")
+            continue
+        if not path.is_file():
             if file:
                 console.print(f"[dim]{entry.rel} is not present.[/dim]")
             continue
@@ -241,7 +248,7 @@ def validate_command(
             # thing wrong" — fixing one problem and running again to discover the
             # next is the workflow this feature exists to end.
             document = config_load(entry, root, collect=True)
-        except ConfigError as exc:
+        except (ConfigError, ImportError) as exc:
             problems += 1
             console.print(f"[red]FAIL[/red]  {entry.rel if redact else exc}")
             continue

@@ -576,7 +576,7 @@ def validate_distributor(root: Path) -> tuple[str, str | None, tuple[str, ...]] 
         return None
     try:
         raw = read_raw(entry, root)
-    except ConfigError as exc:
+    except (ConfigError, ImportError) as exc:
         return entry.rel, str(exc), ()
     error, warnings = dkd_verdict(raw, root)
     return entry.rel, error, warnings

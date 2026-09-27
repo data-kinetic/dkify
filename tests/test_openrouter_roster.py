@@ -17,6 +17,7 @@ import yaml
 from typer.testing import CliRunner
 
 from dkify.cli import app
+from dkify.config.layered import effective
 
 runner = CliRunner()
 
@@ -48,7 +49,7 @@ def _yaml(project, rel):
 
 def _dkd_column(project):
     """dkd's roster: the `dkd` column of every models.yaml lane."""
-    return {lane: row["dkd"] for lane, row in _yaml(project, ".dk/models.yaml")["models"].items()
+    return {lane: row["dkd"] for lane, row in effective("models", project)["models"].items()
             if "dkd" in row}
 
 
@@ -111,7 +112,7 @@ def test_routes_chains_rules_and_policy_match_the_brief(project):
 
 
 def test_prices_cover_the_roster_at_the_brief_rates(project):
-    prices = _yaml(project, ".dk/prices.yaml")
+    prices = effective("prices", project)
     rows = {k: v for k, v in prices.items() if k != "_meta"}
     assert set(rows) == set(ROSTER)
     for alias, (_, _, _, prompt, completion) in ROSTER.items():
@@ -122,7 +123,7 @@ def test_prices_cover_the_roster_at_the_brief_rates(project):
 
 def test_thinking_is_priced_as_completion_on_every_row(project):
     """OpenRouter bills reasoning tokens as output tokens."""
-    prices = _yaml(project, ".dk/prices.yaml")
+    prices = effective("prices", project)
     for alias, row in prices.items():
         if alias == "_meta":
             continue
@@ -132,7 +133,8 @@ def test_thinking_is_priced_as_completion_on_every_row(project):
 def test_a_fresh_price_table_claims_no_sync(project):
     from dkify.distributor import prices_stamp
 
-    assert _yaml(project, ".dk/prices.yaml")["_meta"] == {"last_synced": None}
+    assert "_meta" not in _yaml(project, ".dk/prices.yaml")
+    assert effective("prices", project)["_meta"] == {"last_synced": None}
     stamp = prices_stamp(project)
     assert stamp.source == "last_verified"
     assert stamp.when == date(2026, 9, 22)
@@ -244,7 +246,7 @@ def test_a_declared_provider_no_model_uses_is_optional(project, monkeypatch):
 
 
 def test_models_yaml_names_no_retired_goose_id(project):
-    models = _yaml(project, ".dk/models.yaml")["models"]
+    models = effective("models", project)["models"]
     goose_ids = {row["goose"]["model"] for row in models.values() if "goose" in row}
     assert "deepseek/deepseek-v4-flash-0731:batch" not in goose_ids
     assert models["docs"]["goose"] == {
@@ -252,9 +254,11 @@ def test_models_yaml_names_no_retired_goose_id(project):
     }
 
 
-def test_models_yaml_opencode_rows_use_current_anthropic_ids(project):
-    models = _yaml(project, ".dk/models.yaml")["models"]
-    assert models["premium"]["opencode"] == "anthropic/claude-opus-5-5"
-    assert models["mid"]["opencode"] == "anthropic/claude-sonnet-5"
-    assert models["docs"]["opencode"] == "anthropic/claude-haiku-4-5"
-    assert models["fast"]["opencode"] == "anthropic/claude-haiku-4-5"
+def test_models_yaml_supported_native_rows_use_current_ids(project):
+    models = effective("models", project)["models"]
+    assert models["premium"]["claude"] == "opus"
+    assert models["mid"]["claude"] == "sonnet"
+    assert models["premium"]["codex"] == "gpt-6-astra"
+    assert models["docs"]["goose"] == {
+        "provider": "openrouter", "model": "google/gemini-3.5-flash-lite",
+    }

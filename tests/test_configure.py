@@ -336,7 +336,8 @@ def test_a_destructive_preset_swap_confirms_first(project, confirm, expect):
     result = runner.invoke(app, ["configure"], input="\n".join(answers) + "\n")
     assert result.exit_code == 0, result.output
     assert "replaces ruff, mypy, pytest" in result.output
-    names = [g["name"] for g in yaml.safe_load((project / ".dk" / "gates.yaml").read_text())["gates"]]
+    from dkify.config.layered import effective
+    names = [g["name"] for g in effective("gates", project)["gates"]]
     assert names == expect
 
 

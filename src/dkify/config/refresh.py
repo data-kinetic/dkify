@@ -120,8 +120,14 @@ def fetch(*, publish=True):
 
 def settings(root=None):
     from dkify.config import load
+    from dkify.config.types import ConfigError
 
-    doc = load(".dk/config.yaml", root, collect=True)
+    try:
+        doc = load(".dk/config.yaml", root, collect=True)
+    except ConfigError:
+        # The pin/config checks own malformed documents. An optional refresh
+        # diagnostic must not turn that input error into a failed doctor check.
+        return False, 24
     if any(
         problem.where.key == "refresh" or problem.where.key.startswith("refresh.")
         for problem in doc.problems

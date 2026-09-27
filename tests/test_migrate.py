@@ -152,7 +152,9 @@ def test_it_migrates_a_dk_cli_project(tmp_path, monkeypatch):
     from dkify.command_bodies import body as command_body
     assert command_body(root, "dk-plan").source == "wheel"
     assert (root / ".dk" / "pipelines" / "auto.yaml").is_file()
-    assert (root / ".dk" / "models.yaml").is_file()
+    # dk-cli had no model document. Migration preserves that omission instead
+    # of introducing native lanes that the old project never selected.
+    assert not (root / ".dk" / "models.yaml").exists()
 
 
 def test_migrate_keeps_the_comments_in_config_yaml(tmp_path, monkeypatch):

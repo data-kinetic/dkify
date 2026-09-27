@@ -18,6 +18,7 @@ from typer.testing import CliRunner
 
 from dkify.cli import app
 from dkify.config import qualified
+from dkify.config.layered import effective
 from dkify.config.registry import _DISTRIBUTOR, CONFIG_SCHEMA
 
 runner = CliRunner()
@@ -123,7 +124,8 @@ def test_acceptance_reviewer_and_max_parallel_round_trip_keep_comments_and_valid
     assert ".dk/distributor.yaml" in result.output
 
     gates_after, dist_after = gates.read_text(), dist.read_text()
-    assert _changed(gates_before, gates_after) == [("  enabled: false", "  enabled: true")]
+    assert gates_after.startswith(gates_before)
+    assert yaml.safe_load(gates_after)["reviewer"] == {"enabled": True}
     assert _changed(dist_before, dist_after) == [("  max_parallel: 4", "  max_parallel: 2")]
     assert _comments(gates_after) == _comments(gates_before)
     assert _comments(dist_after) == _comments(dist_before)
@@ -151,7 +153,8 @@ def test_explain_a_gates_key_names_the_file_line_and_allowed_values(project):
     result = _invoke("explain", "gates.reviewer.enabled")
     assert result.exit_code == 0, result.output
     flat = " ".join(result.output.split())
-    assert ".dk/gates.yaml:" in flat
+    assert "packaged default" in flat
+    assert ".dk/gates.yaml" in flat
     assert "true, false" in flat
 
 
@@ -258,7 +261,7 @@ def test_validate_fails_on_a_distributor_yaml_dkd_would_refuse(project):
 # ---------- gates.preset ----------
 
 def _gate_names(root: Path) -> list[str]:
-    return [g["name"] for g in yaml.safe_load((root / ".dk" / "gates.yaml").read_text())["gates"]]
+    return [g["name"] for g in effective("gates", root)["gates"]]
 
 
 def test_the_scaffold_reads_as_the_python_preset(project):
@@ -279,9 +282,9 @@ def test_a_preset_change_that_removes_gates_needs_force(project):
 
 def test_a_preset_keeps_jev_last_and_the_users_own_gates(project):
     gates = project / ".dk" / "gates.yaml"
-    data = yaml.safe_load(gates.read_text())
+    data = effective("gates", project)
     data["gates"].insert(1, {"name": "lint-docs", "command": "make lint-docs"})
-    gates.write_text("# mine\n" + yaml.safe_dump(data, sort_keys=False))
+    gates.write_text("# mine\n" + yaml.safe_dump({"_dk": {"schema": "dk.layered.v1", "mode": "sparse", "inherit": "none"}, **data}, sort_keys=False))
 
     result = _invoke("set", "gates.preset", "ts", "--force")
     assert result.exit_code == 0, result.output
@@ -305,12 +308,14 @@ def test_a_preset_keeps_jev_last_and_the_users_own_gates(project):
 
 def test_a_preset_change_keeps_the_reviewer_block_and_its_comments(project):
     gates = project / ".dk" / "gates.yaml"
+    gates.write_text(gates.read_text() + "# my reviewer choice\nreviewer:\n  enabled: true\n")
     before = gates.read_text()
     assert _invoke("set", "gates.preset", "go", "--force").exit_code == 0
     after = gates.read_text()
-    tail = before[before.index("# Optional reviewer"):]
-    assert after.endswith(tail)
-    assert after.startswith(before[:before.index("gates:")])
+    assert "# my reviewer choice" in after
+    assert effective("gates", project)["reviewer"]["enabled"] is True
+    assert after.startswith(before.splitlines()[0] + "\n")
+    assert yaml.safe_load(after)["_dk"]["inherit"] == "none"
 
 
 def test_an_unknown_preset_is_refused(project):
@@ -370,8 +375,9 @@ def test_a_set_file_is_kept_by_upgrade(project):
 
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert "kept your .dk/gates.yaml" in " ".join(result.output.split())
     assert gates.read_bytes() == after_set
+    assert effective("gates", project)["reviewer"]["enabled"] is True
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
 
 
 # ---------- fix round 1: presets edit in place ----------
@@ -428,12 +434,10 @@ def test_a_swap_on_the_scaffold_file_replaces_the_rows_where_they_sit(project):
     assert result.exit_code == 0, result.output
     after = gates.read_text()
     assert _gate_names(project) == ["vet", "gotest", "jev"]
-    # The python-only comment went with the python rows.
-    assert "Unscoped on purpose" not in after
-    # Everything from the TS stubs down — Jev header, jev row, reviewer block — is untouched.
-    tail = before[before.index("\n  # --- TypeScript"):]
-    assert after.endswith(tail)
-    assert after.startswith(before[:before.index("  - name: ruff")])
+    # The sparse header is preserved and the effective gate order changes.
+    assert after.startswith(before.splitlines()[0] + "\n")
+    assert yaml.safe_load(after)["_dk"]["inherit"] == "none"
+    assert "  - name: ruff" not in after
     assert _invoke("validate", ".dk/gates.yaml").exit_code == 0
 
 

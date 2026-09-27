@@ -60,6 +60,15 @@ def _vendored_dkd_lanes(root: Path) -> list[str]:
     return [config.registry.get(alias).alias for alias in LANES]
 
 
+def _legacy_roster_is_preserved(root: Path) -> None:
+    # The 2.6.0 distributor roster included opt-in aliases and provider
+    # requirements. Sparse migration must retain those explicit choices.
+    raw = yaml.safe_load((root / ".dk/distributor.yaml").read_text())
+    original = yaml.safe_load((FIXTURES / "scaffold-2.6.0/distributor.yaml").read_text())
+    assert raw["models"] == original["models"]
+    assert raw["providers"] == original["providers"]
+
+
 def test_a_stock_260_project_retires_dkd_and_packaged_runtime_loads_every_lane(project):
     _as_260(project)
     check = runner.invoke(app, ["upgrade", "--check"])
@@ -69,7 +78,7 @@ def test_a_stock_260_project_retires_dkd_and_packaged_runtime_loads_every_lane(p
     assert "Blocked" not in result.output, result.output
     dist = project / ".dk/distributor"
     assert not dist.exists()
-    assert "models" not in yaml.safe_load((project / ".dk/distributor.yaml").read_text())
+    _legacy_roster_is_preserved(project)
     assert _vendored_dkd_lanes(project) == list(LANES)
 
 
@@ -88,9 +97,11 @@ def test_an_edited_retired_file_is_backed_up_before_lane_migration(project):
     assert backups and backups[0].read_bytes() == before
     assert not edited.exists()
     assert not (project / ".dk/distributor").exists()
-    assert "models" not in yaml.safe_load((project / ".dk/distributor.yaml").read_text())
-    models = yaml.safe_load((project / ".dk/models.yaml").read_text())["models"]
-    assert all("dkd" in models[lane] for lane in LANES)
+    _legacy_roster_is_preserved(project)
+    from dkify.config.layered import effective
+    models = effective("models", project)["models"]
+    assert set(models) == {"premium", "mid", "docs"}
+    assert "fast" not in models and "judge" not in models
     assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
 
 
@@ -109,7 +120,7 @@ def _outcome_is_consistent(project: Path, result) -> str:
     """Retirement and lane migration converge on the packaged runtime together."""
     assert result.exit_code == 0, result.output
     assert not (project / ".dk/distributor").exists()
-    assert "models" not in yaml.safe_load((project / ".dk/distributor.yaml").read_text())
+    _legacy_roster_is_preserved(project)
     assert _vendored_dkd_lanes(project) == list(LANES)
     return "retired"
 

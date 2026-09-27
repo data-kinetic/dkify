@@ -336,9 +336,11 @@ def test_set_a_nested_key_the_file_does_not_have_yet_keeps_the_comments(project)
 
     after = gates.read_text()
     assert _comment_lines(after) == _comment_lines(before)
-    assert after.splitlines()[:-1] == before.splitlines()
-    assert after.splitlines()[-1] == "  agent: codex"
+    # Sparse gates add an override block next to the marker; the original
+    # document and its comments remain in order.
+    assert after.replace("  agent: codex\n", "") == before
     assert yaml.safe_load(after)["reviewer"]["agent"] == "codex"
+    assert runner.invoke(app, ["config", "get", "reviewer.agent", "-f", ".dk/gates.yaml"]).output.strip() == "codex"
 
 
 def test_set_a_new_block_in_config_yaml_keeps_a_comment_the_user_added(project):
