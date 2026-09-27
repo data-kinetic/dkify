@@ -119,3 +119,11 @@ def test_config_validate_distributor_error_keeps_brackets(tmp_path, monkeypatch)
     assert result.exit_code == 1
     assert "[bold]routing[/bold].yaml" in result.output
     assert "[red]bad[/red] value" in result.output
+
+
+def test_config_unknown_file_keeps_bracketed_name(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    file = "[bold]missing[/bold]"
+    result = CliRunner().invoke(app, ["--no-refresh", "config", "validate", file])
+    assert result.exit_code == 2
+    assert file in result.output

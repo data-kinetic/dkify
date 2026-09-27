@@ -77,7 +77,7 @@ def _resolve_entry(rel: str):
         return entry_for(rel)
     except UnknownConfigFile:
         known = "\n".join(f"  {e.rel}" for e in entries())
-        console.print(f"[red]{rel} is not a declared config file.[/red]\n{known}")
+        console.print(f"[red]{escape(rel)} is not a declared config file.[/red]\n{escape(known)}")
         raise typer.Exit(2) from None
 
 
