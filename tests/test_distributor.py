@@ -565,7 +565,7 @@ def _fake_subprocess(monkeypatch, **kw) -> _FakeRun:
     monkeypatch.setattr(dkd_runtime, "_build", build)
     monkeypatch.setattr(dkd_runtime, "_probe", lambda path: {
         "python": dkd_runtime.python_abi(), "dkd": str(path / "dkd/__init__.py"),
-        "interpreter": str(Path(sys.executable).resolve())})
+        "interpreter": str(Path(sys._base_executable).resolve())})
     monkeypatch.setattr(dist.subprocess, "run", fake)
     monkeypatch.setattr(dist.subprocess, "Popen", fake.popen)
     return fake

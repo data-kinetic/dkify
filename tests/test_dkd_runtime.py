@@ -339,3 +339,44 @@ def test_copied_venv_interpreter_builds_and_reuses_runtime(tmp_path, monkeypatch
     assert changed['interpreter'] != marker['interpreter']
     assert changed['base_interpreter'] == marker['base_interpreter']
     assert dkd_runtime.ready() is None
+
+
+def test_symlinked_home_builds_canonical_generation_and_reuses_it(tmp_path, monkeypatch):
+    """Real venv/import/launcher paths agree even when HOME names a symlink."""
+    import shutil
+    import sysconfig
+
+    physical = tmp_path / 'physical-home'
+    physical.mkdir()
+    home = tmp_path / 'home-alias'
+    home.symlink_to(physical, target_is_directory=True)
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.delenv('DKIFY_PYTHON', raising=False)
+    dependencies = sysconfig.get_path('purelib')
+    real_run = subprocess.run
+    installs = []
+
+    def offline_install(argv, **kwargs):
+        if argv[1:4] != ['-m', 'pip', 'install']:
+            return real_run(argv, **kwargs)
+        generation = Path(argv[0]).parent.parent
+        installs.append(generation)
+        site = next((generation / 'lib').glob('python*/site-packages'))
+        shutil.copytree(dkd_runtime.source_dir() / 'src/dkd', site / 'dkd')
+        (site / 'test-dependencies.pth').write_text(dependencies + '\n')
+        entry = generation / 'bin/dkd'
+        entry.write_text(f'#!{generation}/bin/python\nimport dkd\nprint(dkd.__file__)\n')
+        entry.chmod(0o755)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(subprocess, 'run', offline_install)
+    generation = dkd_runtime.ensure(bootstrap=True)
+    assert generation == generation.resolve()
+    assert generation.is_relative_to(physical.resolve())
+    assert dkd_runtime.runtime_dir().is_symlink()
+    assert dkd_runtime.runtime_dir().resolve() == generation
+    assert dkd_runtime.ready() == generation
+    assert dkd_runtime.ensure(bootstrap=False) == generation
+    assert installs == [generation]
+    child = real_run([str(generation / 'bin/dkd')], capture_output=True, text=True, check=True)
+    assert Path(child.stdout.strip()).resolve().is_relative_to(generation)

@@ -110,6 +110,7 @@ def ready() -> Path | None:
 
 
 def _build(path: Path, expected: dict) -> dict:
+    path = path.resolve()
     interpreter = os.environ.get('DKIFY_PYTHON', sys.executable)
     env = {k: v for k, v in os.environ.items() if k not in {'PYTHONPATH', 'PYTHONHOME'}}
     subprocess.run([interpreter, '-m', 'venv', str(path)], env=env, check=True)
@@ -142,7 +143,7 @@ def ensure(*, bootstrap: bool | None, force: bool = False) -> Path:
         if current and not force:
             return current
         digest = hashlib.sha256(json.dumps(expected, sort_keys=True).encode()).hexdigest()[:16]
-        generation = public.parent / f'.{public.name}-{digest}-{uuid.uuid4().hex}'
+        generation = (public.parent / f'.{public.name}-{digest}-{uuid.uuid4().hex}').resolve()
         # Build at its permanent location: console script shebangs never move.
         generation.mkdir()
         dependencies = _build(generation, expected)
