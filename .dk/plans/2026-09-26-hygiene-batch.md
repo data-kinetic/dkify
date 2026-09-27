@@ -550,6 +550,8 @@ def test_upgrade_removes_shipped_dkd_tests_and_backs_up_an_edited_one(rc1_projec
 
 ### Task 7: Enforce `config.yaml: version` (DK054) and bump the dogfood pin
 
+**Status:** Implemented in `a0d3568` and independently approved. Pin boundary tests: 56 passed; affected coverage: 194 passed. Exact installed wheel verified refusal, MCP framing, pure upgrade checks, downgrade refusal, and convergence; standalone acceptance passed with zero network attempts. Dogfood migrated in `f4610e9`, then version-only pin commit `79e3e5f`; explicit dogfood test passed and upgrade CHECK reports Up to date. Doctor has no DK054 finding; a separate pre-existing mesh check failure (DK055) remains. The existing project-vendored loader lifetime defect is assigned to Task 8, with full Group 3 CI after Task 9.
+
 **Files:**
 - Create: `src/dkify/pin.py`.
 - Modify: `src/dkify/cli.py:17-28`. The `main` callback calls `pin.enforce(ctx)` after `--version`.
