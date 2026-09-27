@@ -105,7 +105,7 @@ def execution_project(tmp_path, monkeypatch):
 import json,sys
 from pathlib import Path
 Path('greeting.txt').write_text('hello')
-result_path=next(a.split('=',1)[1] for a in sys.argv if a.startswith('dk_result_path='))
+result_path=Path(sys.argv[sys.argv.index('--recipe') + 1]).parent / 'result.json'
 Path(result_path).write_text(json.dumps({{"schema":"dk.result.v1","ok":True,"outcome":"done","artifacts":[{{"path":"greeting.txt"}}]}}))
 """)
     goose.chmod(0o755)
@@ -355,7 +355,7 @@ from pathlib import Path
 path=Path('.dk/specs/001-controlled/spec.md')
 path.write_text(path.read_text() + '\\nAcceptance: greeting is verified.\\n')
 Path('unrelated.txt').write_text('retain but do not publish')
-result=next(a.split('=',1)[1] for a in sys.argv if a.startswith('dk_result_path='))
+result=Path(sys.argv[sys.argv.index('--recipe') + 1]).parent / 'result.json'
 Path(result).write_text(json.dumps({{"schema":"dk.result.v1","ok":True,"outcome":"done"}}))
 """)
     return root, request, remote
@@ -655,3 +655,21 @@ def test_gate_glyph_rows_are_read_by_the_same_parser_as_publication(execution_pr
         {"id": "T002", "title": "Polish greeting", "depends_on": []},
     ]
     verify_checkout(request, root)
+
+
+@pytest.mark.parametrize('tracked', [False, True])
+def test_selected_override_requires_tracking(execution_project, tracked):
+    """Hosted provenance follows the selected override, not the legacy path. [NOLOG]"""
+    root, request = execution_project
+    path = root / '.dk/overrides/commands/dk-implement.md'
+    path.parent.mkdir(parents=True)
+    path.write_text('selected override')
+    if tracked:
+        git(root, 'add', str(path))
+        git(root, 'commit', '-m', 'override')
+        request['sourceRevision'] = git(root, 'rev-parse', 'HEAD')
+        request['taskSequence']['source_revision'] = request['sourceRevision']
+        verify_checkout(request, root)
+    else:
+        with pytest.raises(ValueError, match='tracked'):
+            verify_checkout(request, root)

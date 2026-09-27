@@ -81,6 +81,13 @@ def manifest(ctx: "DoctorCtx") -> list[Finding]:
     agents = ctx.agents
     installed_packs = ctx.installed_packs
     findings: list[Finding] = []
+    from dkify.command_bodies import MIGRATION
+    if MIGRATION not in ctx.manifest.migrations:
+        legacy = sorted((project_root / '.dk/commands').glob('*.md'))
+        if legacy:
+            findings.append(Finding('warn', 'DK009', 'legacy command bodies remain active',
+                                    ', '.join(str(p.relative_to(project_root)) for p in legacy),
+                                    'dkify upgrade'))
     # ---- DK002-004 manifest ------------------------------------------------
     m = ctx.manifest
     if m.state == "future":

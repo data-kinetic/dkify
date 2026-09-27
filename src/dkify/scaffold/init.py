@@ -612,7 +612,6 @@ def _force_overwrite_surface(
     # The canonical command bodies + their reference bundle — init rewrites these every run.
     specs = commands.resolve(commands.load_catalog(templates_dir), profile, {})
     for spec in specs:
-        dests.add(f".dk/commands/{spec.name}.md")
         for filename, _content in spec.reference:
             dests.add(f".dk/commands/{commands.REFERENCE_DIR}/{spec.name}/{filename}")
 

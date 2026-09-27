@@ -97,6 +97,7 @@ class InitCtx:
     scaffold_src: Path = field(init=False)
     core_artifacts: list[Any] = field(init=False)
     init_manifest: Any = field(init=False)
+    fresh_commands: bool = field(init=False)
 
 
 def _apply_core(ctx: InitCtx, artifacts: list[Any]):
@@ -122,6 +123,7 @@ def parse_flags(ctx: InitCtx) -> None:
     console.print(BANNER, style="bold cyan")
     ctx.project_root = Path.cwd()
     ctx.dk_dir = ctx.project_root / ".dk"
+    ctx.fresh_commands = not ctx.dk_dir.exists()
     ctx.agents = [a.strip().lower() for a in ctx.ai.split(",")]
     for agent in ctx.agents:
         if agent not in INTEGRATIONS:
@@ -682,6 +684,10 @@ def record_manifest(ctx: InitCtx) -> None:
     pending = [a for a in ctx.core_artifacts if a.rel not in ctx.init_manifest.entries and not a.rel.startswith(".dk/commands/")]
     _apply_core(ctx, pending)
     existing = mf.load(ctx.project_root)
+    from dkify.command_bodies import MIGRATION
+    # Existing legacy bodies require Task 11 preservation, including init --force.
+    if ctx.fresh_commands:
+        existing.migrations = sorted(set(existing.migrations) | {MIGRATION})
     existing.entries.update(ctx.init_manifest.entries)
     existing.tombstones = sorted(set(existing.tombstones) | set(ctx.init_manifest.tombstones))
     mf.save(ctx.project_root, existing, dkify_version=__version__)

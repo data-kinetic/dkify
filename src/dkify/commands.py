@@ -19,9 +19,8 @@ So the frontmatter *is* the declaration now. `templates/commands/<name>.md` carr
 own name, summary, and profile membership, and this module reads them. Adding a command
 is adding a file; it needs no edit here and no edit in `init.py`.
 
-The body is shipped into the project at `.dk/commands/<name>.md` as well as rendered per
-agent, which is what gives phase 2's headless runtime something agent-neutral to execute
-and phase 4's `dk-auto` something to delegate to.
+Bodies ship in the wheel; command_bodies resolves project overrides and legacy sources.
+Agent surfaces and headless execution consume that same resolver.
 
 PROFILES
 

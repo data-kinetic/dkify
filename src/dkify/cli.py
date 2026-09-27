@@ -80,6 +80,8 @@ app.add_typer(context_app, name="context")
 app.add_typer(namespace_app, name="namespace")
 app.add_typer(graph_app, name="graph")
 app.add_typer(profile_app, name="profile")
+from dkify.commands_cli import commands_app
+app.add_typer(commands_app, name="commands")
 app.add_typer(config_app, name="config")
 app.command(name="configure")(configure_command)
 app.add_typer(mcp_app, name="mcp")

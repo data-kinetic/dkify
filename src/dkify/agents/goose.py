@@ -346,9 +346,8 @@ class GooseIntegration(AgentIntegration):
 
     def headless_invoke(self, spec: InvocationSpec) -> ArgvSpec:
         self.supports(spec)
-        # Canonical calls retain their installed recipe. Internal calls such as
-        # independent review have no catalog recipe: retain their supplied context
-        # in a per-run recipe, written by the normal prewrite boundary. [NOLOG]
+        # Managed runtime calls and internal reviews carry their selected body in
+        # a per-run recipe, written by the normal prewrite boundary. [NOLOG]
         recipe = (spec.cwd or Path(".")) / ".goose" / "recipes" / f"{spec.command}.yaml"
         prewrite = {}
         if spec.body_override:

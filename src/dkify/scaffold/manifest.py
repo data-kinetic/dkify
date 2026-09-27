@@ -99,6 +99,7 @@ class Manifest:
     #: next `init`/`upgrade`/`context refresh` does not resurrect it. A tombstone is cleared
     #: when the seed is written again (presence wins), so re-seeding is a decision, not a trap.
     tombstones: list[str] = field(default_factory=list)
+    migrations: list[str] = field(default_factory=list)
     #: How `load` fared. Callers branch on this rather than on exceptions, because every
     #: failure mode here has a sane conservative answer and none of them should stop an upgrade.
     #:   ok       read and understood
@@ -210,6 +211,8 @@ def load(project_root: Path) -> Manifest:
         # schema we understand would silently discard whatever the newer version recorded.
         return Manifest(schema=schema, state="future")
 
+    if not isinstance(raw.get("entries", {}), dict):
+        return Manifest(state="corrupt")
     entries: dict[str, Entry] = {}
     for rel, data in (raw.get("entries") or {}).items():
         if not isinstance(data, dict):
@@ -235,6 +238,8 @@ def load(project_root: Path) -> Manifest:
         dkify_version=raw.get("dkify_version", ""),
         entries=entries,
         tombstones=tombstones,
+        migrations=[v for v in raw.get("migrations", []) if isinstance(v, str)]
+        if isinstance(raw.get("migrations", []), list) else [],
         state="ok",
     )
 
@@ -266,6 +271,7 @@ def _serialize(m: Manifest, dkify_version: str) -> str:
         "schema": SCHEMA_VERSION,
         "dkify_version": dkify_version or m.dkify_version,
         "tombstones": sorted(set(m.tombstones)),
+        "migrations": sorted(set(m.migrations)),
         "entries": {
             rel: {
                 # `class` in the file, `cls` on the dataclass — `class` is a keyword.

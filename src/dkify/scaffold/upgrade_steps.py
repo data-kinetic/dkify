@@ -1160,7 +1160,7 @@ def reconcile_dropped(ctx: UpgradeCtx) -> None:
 
     command_prefixes = tuple(
         sorted(
-            {".dk/commands/"}
+            {".dk/commands/reference/"}
             | {
                 str(_INTEGRATIONS[a]().command_dir(project_root).relative_to(project_root)) + "/"
                 for a in agents

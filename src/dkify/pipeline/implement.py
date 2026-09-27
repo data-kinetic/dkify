@@ -1311,8 +1311,8 @@ def implement_task(
     if invoke is run_headless:
         from dkify.routing import project_decision
         from dkify.commands import strip_frontmatter
-        command_path = root / ".dk/commands/dk-implement.md"
-        body = strip_frontmatter(command_path.read_text())[1] if command_path.exists() else ""
+        from dkify.command_bodies import body as resolve_body
+        body = strip_frontmatter(resolve_body(root, "dk-implement").text)[1]
         # The chosen lane is routed as the row's marker (as dkd's `_replace_marker` does),
         # so routing's candidate rules judge THAT lane; tasks.md is never rewritten.
         routing_decision = project_decision(root, "dk-implement", body,

@@ -84,7 +84,7 @@ def test_the_result_path_reaches_every_agent(project, agent):
     """The result file is the ONE channel that works for all of them, so every invocation
     has to carry the path — natively, as a parameter, or in the prompt."""
     spec, argv, _run = build(agent, "dk-plan", project_root=project)
-    blob = " ".join(argv.argv) + (argv.stdin or "")
+    blob = " ".join(argv.argv) + (argv.stdin or "") + "".join(argv.prewrite.values())
     assert str(spec.result_path) in blob, f"{agent} was never told where to write its result"
 
 
@@ -139,20 +139,24 @@ def test_codex_passes_the_body_on_stdin(project):
 
 
 def test_goose_runs_its_recipe_not_the_raw_body(project):
-    """The one adapter that does not take the canonical body — and the asymmetry is real.
+    """Goose consumes the selected body through a per-run recipe.
     The recipe carries the mandatory builtin `developer` extension block, without which
     goose has no shell and no file tools and every dk command is a page of instructions
     it cannot act on."""
     _spec, argv, _run = build("goose", "dk-plan", project_root=project)
     joined = " ".join(argv.argv)
     assert "--recipe" in joined
-    assert ".goose/recipes/dk-plan.yaml" in joined
+    assert "goose-invocation.yaml" in joined
+    assert argv.prewrite
 
 
 def test_canonical_run_reads_a_legacy_v1_command_body(project):
     canonical = project / ".dk/commands/dk-plan.md"
     legacy = canonical.with_name("dk.plan.md")
-    canonical.rename(legacy)
+    from dkify.scaffold import manifest as mf
+    m = mf.load(project)
+    m.migrations = []
+    mf.save(project, m)
     legacy.write_text("legacy v1 command body sentinel\n")
 
     spec, argv, run = build(
@@ -170,7 +174,7 @@ def test_canonical_run_reads_a_legacy_v1_command_body(project):
 
 def test_goose_alias_uses_flags_without_rewriting_global_config(project):
     _spec, argv, run = build("goose", "dk-plan", project_root=project, model="impl-mid")
-    assert not argv.prewrite
+    assert all("goose-invocation.yaml" in path for path in argv.prewrite)
     assert argv.argv[argv.argv.index("--provider") + 1] == "openrouter"
     assert run.model_id == "deepseek/deepseek-v4.1-flash"
     assert run.result["agent_runtime"]["source"] == "alias"
@@ -178,7 +182,10 @@ def test_goose_alias_uses_flags_without_rewriting_global_config(project):
 
 def test_a_missing_canonical_body_names_the_fix(project):
     """`dk-mesh` is in `full`; ask for something the profile does not have."""
-    (project / ".dk" / "commands" / "dk-mesh.md").unlink()
+    from dkify.config import read_config, write_config
+    config = read_config(project)
+    config["profile"] = "minimal"
+    write_config(project, config)
     with pytest.raises(UnsupportedInvocation, match="profile add"):
         build("claude", "dk-mesh", project_root=project)
 

@@ -1,0 +1,119 @@
+"""Command source contracts. [NOLOG]"""
+from pathlib import Path
+import pytest
+from dkify import command_bodies as resolve
+from dkify.scaffold import manifest as mf
+from dkify.scaffold.init import _find_templates_dir
+
+
+def test_wheel_default(tmp_path):
+    r = resolve.body(tmp_path, 'dk.plan')
+    assert r.source == 'wheel'
+    assert r.text == (_find_templates_dir() / 'commands/dk-plan.md').read_text()
+
+
+def test_legacy_and_completion(tmp_path):
+    p = tmp_path / '.dk/commands/dk.plan.md'
+    p.parent.mkdir(parents=True)
+    p.write_text('legacy')
+    assert resolve.body(tmp_path, 'dk-plan').source == 'legacy'
+    m = mf.Manifest(migrations=[resolve.MIGRATION])
+    mf.save(tmp_path, m)
+    assert resolve.body(tmp_path, 'dk-plan').source == 'wheel'
+    ov = tmp_path / '.dk/overrides/commands/dk-plan.md'
+    ov.parent.mkdir(parents=True)
+    ov.write_text('# mine\n')
+    r = resolve.body(tmp_path, 'dk-plan')
+    assert (r.source, r.text, r.path) == ('override', '# mine\n', ov)
+
+
+@pytest.mark.parametrize('name', ['../dk-plan', '/dk-plan', 'dk-no-such', 'dk-plan/../../x', 'dk-plan\\x'])
+def test_reject_names(tmp_path, name):
+    with pytest.raises(ValueError):
+        resolve.body(tmp_path, name)
+
+
+def test_digest_direct_bodies_only(tmp_path):
+    d = tmp_path / 'commands'
+    d.mkdir()
+    p = d / 'dk-x.md'
+    p.write_bytes(b'a\r\n')
+    before = resolve.digest(tmp_path)
+    (d / 'reference').mkdir()
+    (d / 'reference/x.md').write_text('reference')
+    assert resolve.digest(tmp_path) == before
+    p.write_bytes(b'a\n')
+    assert resolve.digest(tmp_path) != before
+
+
+def test_fresh_init_and_goose(scaffold_factory):
+    root = scaffold_factory(agents=('claude', 'codex', 'goose'))
+    assert not list((root / '.dk/commands').glob('*.md'))
+    assert resolve.MIGRATION in mf.load(root).migrations
+    assert (root / '.dk/commands/reference').is_dir()
+    (root / '.goose/recipes/dk-plan.yaml').write_text('STALE-INSTRUCTION')
+    ov = root / '.dk/overrides/commands/dk-plan.md'
+    ov.parent.mkdir(parents=True)
+    ov.write_text('SELECTED-INSTRUCTION')
+    from dkify.runtime.invoke import build
+    spec, argv, _ = build('goose', 'dk-plan', project_root=root)
+    assert spec.body == 'SELECTED-INSTRUCTION'
+    assert argv.prewrite
+    recipe, text = next(iter(argv.prewrite.items()))
+    assert recipe in argv.argv
+    assert 'SELECTED-INSTRUCTION' in text and 'STALE-INSTRUCTION' not in text
+    assert not Path(recipe).exists()
+
+
+def test_override_render_and_raw_cli(scaffold_factory, monkeypatch):
+    from typer.testing import CliRunner
+    from dkify.cli import app
+    root = scaffold_factory(agents=('claude',))
+    monkeypatch.chdir(root)
+    ov = root / '.dk/overrides/commands/dk-plan.md'
+    ov.parent.mkdir(parents=True)
+    ov.write_text('# mine [[literal]]\n')
+    runner = CliRunner()
+    out = runner.invoke(app, ['commands', 'show', 'dk-plan', '--source'])
+    assert out.exit_code == 0
+    assert out.stdout == '# mine [[literal]]\n'
+    assert str(ov) in out.stderr
+    out = runner.invoke(app, ['upgrade'])
+    assert out.exit_code == 0, out.output
+    assert '# mine [[literal]]' in (root / '.claude/skills/dk-plan/SKILL.md').read_text()
+
+
+def test_upgrade_does_not_migrate_existing_bodies(scaffold_factory, monkeypatch):
+    from typer.testing import CliRunner
+    from dkify.cli import app
+    root = scaffold_factory(agents=('claude',))
+    monkeypatch.chdir(root)
+    m = mf.load(root)
+    m.migrations = []
+    p = root / '.dk/commands/dk-plan.md'
+    p.write_text('legacy project instructions')
+    m.entries[str(p.relative_to(root))] = mf.Entry(sha256=mf.sha256_file(p), cls='generated', source='templates/commands/dk-plan.md')
+    mf.save(root, m)
+    out = CliRunner().invoke(app, ['upgrade'])
+    assert out.exit_code == 0, out.output
+    assert p.read_text() == 'legacy project instructions'
+    assert resolve.MIGRATION not in mf.load(root).migrations
+    assert 'legacy project instructions' in (root / '.claude/skills/dk-plan/SKILL.md').read_text()
+
+
+def test_body_does_not_expand_profile(scaffold_factory):
+    from dkify.runtime.invoke import build
+    from dkify.agents.runtime import UnsupportedInvocation
+    root = scaffold_factory(profile='minimal')
+    assert resolve.body(root, 'dk-debug').source == 'wheel'
+    with pytest.raises(UnsupportedInvocation, match='profile'):
+        build('claude', 'dk-debug', project_root=root)
+
+
+def test_clarification_uses_override(tmp_path):
+    from dkify.pipeline.clarification import human_body, autonomous_body
+    p = tmp_path / '.dk/overrides/commands/dk-clarify.md'
+    p.parent.mkdir(parents=True)
+    p.write_text('selected clarification')
+    assert human_body(tmp_path, None, '').startswith('selected clarification')
+    assert autonomous_body(tmp_path, None, '').startswith('selected clarification')

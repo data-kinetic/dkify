@@ -521,24 +521,8 @@ def build_core_plan(
         )
     )
 
-    # 6b. The canonical, agent-neutral bodies. These are what `dk-auto` delegates to and what
-    #     phase 2's headless runtime executes: an agent's print mode does not resolve
-    #     `/dk-plan`, but it will take the body as a prompt. Shipped verbatim from the
-    #     template, frontmatter included, because the frontmatter IS the declaration.
+    # Core bodies live in the wheel; project overrides are never generated.
     for spec in specs:
-        plan.append(
-            Artifact(
-                rel=f".dk/commands/{spec.name}.md",
-                kind="generated",
-                render=(
-                    lambda n=spec.name: (
-                        templates_dir / "commands" / f"{n}.md"
-                    ).read_bytes()
-                ),
-                source=f"templates/commands/{spec.name}.md",
-            )
-        )
-
         # 6c. The command's reference bundle, when it has one. ONE COPY, agent-neutral,
         #     at a path every agent's spine can name identically — claude, codex and
         #     gemini could each carry their own inside a skill directory, but goose
@@ -573,7 +557,7 @@ def build_core_plan(
                     kind="generated",
                     render=(
                         lambda i=integration, s=spec: i.render_installed_command(
-                            s.name, s.summary, s.body
+                            s.name, s.summary, _resolved_body(project_root, s.name, templates_dir)
                         ).encode()
                     ),
                     source=f"templates/commands/{spec.name}.md",
@@ -978,3 +962,9 @@ def _is_junk(path: Path) -> bool:
 
 # Intentional project-owned files outside generated inventory. [NOLOG]
 PROJECT_OWNED_UNMANIFESTED = {".dk/config.yaml", ".dk/manifest.json"}
+
+
+def _resolved_body(root: Path, name: str, templates_dir: Path) -> str:
+    from dkify.command_bodies import body
+    from dkify.commands import strip_frontmatter
+    return strip_frontmatter(body(root, name, templates_dir=templates_dir).text)[1]
