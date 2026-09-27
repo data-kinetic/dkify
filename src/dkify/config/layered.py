@@ -42,10 +42,10 @@ def packaged_source(name):
     return _find_templates_dir() / "scaffold/gates.yaml"
 
 
-def inputs(name, path, raw, env):
+def inputs(name, path, raw, env, project_root=None):
     """Return merged raw data and (layer, path, original-key) field origins.
 
-    Future identity-bound cache projections belong immediately after packaged here.
+    Identity-bound cache projections sit immediately after packaged defaults.
     Absent/unmarked project files intentionally bypass machine/default inheritance.
     """
     from dkify.config.resolve import _parse
@@ -58,22 +58,29 @@ def inputs(name, path, raw, env):
             return raw, {}
         paths = [packaged_source(name)]
         layers = [packaged(name)]
+        kinds = ["default"]
+        if selected == "defaults" and name in ("models", "prices"):
+            cache = packaged_dkd_module("layered_io").cache_projection(
+                name, path, raw, home=env.get("HOME"), project_root=project_root
+            )
+            if cache:
+                paths.append(packaged_dkd_module("openrouter_cache").cache_path(env.get("HOME")))
+                layers.append(cache)
+                kinds.append("cache")
         home = Path(env.get("HOME", str(Path.home()))) / ".dk" / f"{name}.yaml"
         if selected == "defaults" and home.is_file():
             paths.append(home)
             layers.append(_parse(home))
+            kinds.append("machine")
         paths.append(path)
         layers.append(raw)
+        kinds.append("file")
         data, origins = shared().merge(name, layers)
     except ValueError as exc:
         raise LayeredConfigError(f"{path}: {exc}") from exc
     return data, {
         key: (
-            "default"
-            if index == 0
-            else "file"
-            if index == len(paths) - 1
-            else "machine",
+            kinds[index],
             paths[index],
             original,
         )

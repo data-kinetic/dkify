@@ -2,39 +2,20 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from dkify.store.db import db_path, dumps, open_store, utc_now_iso
 
 
-OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
-
-
 def fetch_openrouter_ids(api_key: str | None) -> list[str]:
-    if not api_key:
-        return []
-    req = urllib.request.Request(
-        OPENROUTER_MODELS,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "HTTP-Referer": "https://datakinetic.com",
-            "X-Title": "dkify",
-        },
-    )
+    from dkify.config.refresh import fetch_ids
+
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        return fetch_ids(api_key)
+    except (OSError, ValueError):
         return []
-    data = body.get("data") if isinstance(body, dict) else None
-    if not isinstance(data, list):
-        return []
-    return sorted({str(m.get("id")) for m in data if isinstance(m, dict) and m.get("id")})
 
 
 def review_models(

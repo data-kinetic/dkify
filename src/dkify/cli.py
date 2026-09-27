@@ -19,12 +19,15 @@ console = Console()
 @app.callback(invoke_without_command=True)
 def main(
     ctx: typer.Context,
+    no_refresh: bool = typer.Option(False, "--no-refresh", help="Skip automatic/optional cache refresh; explicit sync probes and drift still use the network."),
     version: bool = typer.Option(False, "--version", "-v", help="Show version and exit."),
 ):
     if version:
         console.print(f"[bold]dkify[/bold] v{__version__}")
         raise typer.Exit()
     enforce(ctx)
+    from dkify.config import refresh
+    refresh.maybe(ctx)
     if ctx.invoked_subcommand is None:
         console.print(BANNER, style="bold cyan")
         console.print(f"  dkify v{__version__}\n")

@@ -54,7 +54,7 @@ from dkify.config.types import (
 from dkify.config.versioning import gate
 from dkify.config.yaml_write import write_yaml
 
-Layer = Literal["default", "machine", "file", "env", "flag"]
+Layer = Literal["default", "cache", "machine", "file", "env", "flag"]
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ class Resolved:
     line: int | None = None
 
     def describe(self) -> str:
-        if self.layer in ("file", "machine"):
+        if self.layer in ("file", "machine", "cache"):
             where = self.source or "?"
             return f"{where}:{self.line}" if self.line else where
         if self.layer == "env":
@@ -344,7 +344,7 @@ def load(
     origins = {}
     if entry.layered:
         from dkify.config.layered import inputs
-        raw, origins = inputs(entry.layered, path, raw, env)
+        raw, origins = inputs(entry.layered, path, raw, env, project_root=project_root or Path.cwd())
 
     where = Where(entry.rel, "", path if exists else None)
     problems: list[FieldError] = []

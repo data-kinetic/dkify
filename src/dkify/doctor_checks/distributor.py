@@ -31,6 +31,12 @@ def distributor(ctx: "DoctorCtx") -> list[Finding]:
     if old:
         findings.append(Finding("info", "DK034", "Retained dkd runtime generations",
                                 "\n".join(str(p) for p in old), ""))
+    from dkify.config.refresh import snapshot_age, snapshot_note, settings
+    age = snapshot_age()
+    _, ttl = settings(project_root)
+    findings.append(Finding("warn" if age is not None and age > 7 * ttl else "info",
+                            "DK037", snapshot_note(),
+                            "Catalogue freshness is separate from all-provider sync.", "dkify distributor sync-models"))
     # ---- DK030-035 distributor ---------------------------------------------
     #
     # `check` has warned about these since the distributor shipped; `doctor` had none of them,

@@ -35,14 +35,14 @@ DISTRIBUTOR_SESSION_START_HOOK = {
 }
 
 
-def _build_claude_settings(project_root: Path) -> dict:
+def _build_claude_settings(project_root: Path, *, config: dict | None = None) -> dict:
     """Build settings dict, conditionally adding mesh + distributor SessionStart hooks."""
     settings = copy.deepcopy(CLAUDE_SETTINGS)
     config_path = project_root / ".dk" / "config.yaml"
-    if config_path.exists():
+    if config is not None or config_path.exists():
         # T027. Same contract as the hand-rolled parse it replaces: unparseable
         # is `{}`, because a broken config must not stop a session hook.
-        cfg = read_config(project_root)
+        cfg = read_config(project_root) if config is None else config
         mesh_cfg = cfg.get("mesh") or {}
         if mesh_cfg.get("session_start_hook") and mesh_cfg.get("mode", "off") != "off":
             settings.setdefault("hooks", {}).setdefault("SessionStart", []).append(

@@ -494,6 +494,10 @@ _JEV = Mapping({
 })
 
 CONFIG_SCHEMA = Mapping({
+    "refresh": Field(Mapping({
+        "enabled": Field(Bool(), default=True),
+        "ttl_hours": Field(Int(minimum=1), default=24),
+    }), default={}),
     "name": Field(Str(), required=True),
     "ai": Field(Sequence(AgentId()), default=["claude"]),
     "version": Field(Str(), default=None, doc="the dkify version that built this scaffold"),

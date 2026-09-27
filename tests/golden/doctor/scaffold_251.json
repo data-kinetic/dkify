@@ -105,6 +105,11 @@
     "Legacy .dk/distributor/ is present"
   ],
   [
+    "DK037",
+    "info",
+    "OpenRouter snapshot: unavailable (packaged defaults)"
+  ],
+  [
     "DK033",
     "warn",
     "distributor: 2 provider key(s) unset"

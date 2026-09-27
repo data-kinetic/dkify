@@ -291,7 +291,8 @@ def test_distributor_yaml_bulk_kinds_route_to_a_cheap_alias(tmp_path, monkeypatc
 
 def test_prices_yaml_covers_all_aliases(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
-    prices = yaml.safe_load((tmp_path / ".dk" / "prices.yaml").read_text())
+    from dkify.config.layered import effective
+    prices = effective("prices", tmp_path)
     missing = set(_roster(tmp_path)) - set(prices.keys())
     assert not missing, f"prices.yaml missing rows for: {missing}"
 
@@ -405,8 +406,15 @@ def test_upgrade_distributor_on_installs_files(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert not (tmp_path / ".dk" / "distributor.yaml").exists()
 
+    from dkify.scaffold.manifest import tree_hash
+    before = tree_hash(tmp_path)
+    check = runner.invoke(app, ["upgrade", "--distributor", "on", "--check"])
+    assert check.exit_code == 1 and ".dk/prices.yaml" in check.output
+    assert tree_hash(tmp_path) == before
     result = runner.invoke(app, ["upgrade", "--distributor", "on"])
     assert result.exit_code == 0, result.output
+    settled = runner.invoke(app, ["upgrade", "--check"])
+    assert settled.exit_code == 0, settled.output
 
     assert (tmp_path / ".dk" / "distributor.yaml").is_file()
     assert (tmp_path / ".dk" / "prices.yaml").is_file()
@@ -678,10 +686,12 @@ def test_sync_models_stamps_last_synced_so_the_table_cannot_drift_unrecorded(
     result = runner.invoke(app, ["distributor", "sync-models", "--bootstrap"])
 
     assert result.exit_code == 0, result.output
+    raw = yaml.safe_load((tmp_path / ".dk/prices.yaml").read_text())
+    assert raw["_meta"]["last_synced"] == date.today()
+    # Probe freshness does not certify rates inherited from another source.
     stamp = prices_stamp(tmp_path)
-    assert stamp.source == "last_synced"
-    assert stamp.when == date.today()
-    assert prices_age_days(tmp_path) == 0
+    assert stamp.source == "last_verified"
+    assert stamp.when is not None
 
 
 def test_sync_models_failure_does_not_stamp_a_sync_that_did_not_happen(tmp_path, monkeypatch):
@@ -698,7 +708,9 @@ def test_sync_models_failure_does_not_stamp_a_sync_that_did_not_happen(tmp_path,
 def test_stamping_preserves_the_header_that_says_where_to_refresh_prices(tmp_path, monkeypatch):
     """A yaml round-trip would drop the comment block naming the three pricing pages."""
     _init_with_distributor_on(tmp_path, monkeypatch)
-    before = (tmp_path / ".dk" / "prices.yaml").read_text()
+    path = tmp_path / ".dk/prices.yaml"
+    path.write_text("# openrouter.ai/{slug} provider pages\n" + path.read_text())
+    before = path.read_text()
     stamp_prices_synced(tmp_path)
     after = (tmp_path / ".dk" / "prices.yaml").read_text()
 
@@ -708,7 +720,8 @@ def test_stamping_preserves_the_header_that_says_where_to_refresh_prices(tmp_pat
     changed = [
         (a, b) for a, b in zip(before.splitlines(), after.splitlines()) if a != b
     ]
-    assert len(changed) == 1 and "last_synced" in changed[0][1]
+    assert not changed  # A fresh sparse document gets an appended metadata block.
+    assert after.startswith(before)
 
 
 def test_stamping_is_idempotent_and_never_appends_a_second_meta_block(tmp_path, monkeypatch):
@@ -725,7 +738,7 @@ def test_stale_prices_surface_in_status_and_check(tmp_path, monkeypatch):
     _init_with_distributor_on(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
     old = date.today() - timedelta(days=PRICES_STALE_AFTER_DAYS + 5)
-    stamp_prices_synced(tmp_path, when=old)
+    _age_effective_prices(tmp_path, old)
 
     status = runner.invoke(app, ["distributor", "status"])
     assert "stale" in status.output
@@ -1019,7 +1032,7 @@ def test_estimate_says_so_when_the_prices_it_used_are_stale(tmp_path, monkeypatc
     _init_with_distributor_on(tmp_path, monkeypatch)
     _with_tasks(tmp_path)
     monkeypatch.chdir(tmp_path)
-    stamp_prices_synced(tmp_path, when=date.today() - timedelta(days=400))
+    _age_effective_prices(tmp_path, date.today() - timedelta(days=400))
 
     result = runner.invoke(app, ["distributor", "run", "--feature", "001-demo", "--estimate"])
 
@@ -1800,3 +1813,14 @@ def test_distributor_run_names_a_stale_vendored_dkd_before_running(tmp_path, mon
     assert calls, result.output
     flat = " ".join(result.output.split())
     assert "dkify upgrade" in flat and "legacy" in flat
+
+
+def _age_effective_prices(root, when):
+    from dkify.config.layered import effective
+    from dkify.config.yaml_write import write_yaml
+    path = root / ".dk/prices.yaml"
+    raw = effective("prices", root)
+    for row in raw.values():
+        if isinstance(row, dict) and "last_verified" in row:
+            row["last_verified"] = when
+    write_yaml(path, raw, original=path.read_text())

@@ -130,6 +130,11 @@ def _readers() -> tuple[set[str], set[str]]:
     path_reader = next(n for n in config_file.body if isinstance(n, ast.FunctionDef) and n.name == "path")
     positions |= _read_positions(path_reader)
     literals |= _string_constants(path_reader)
+    # Refresh is a runtime consumer inside config/, not a schema declaration.
+    refresh = ast.parse((SRC / "config/refresh.py").read_text())
+    settings_reader = next(n for n in refresh.body if isinstance(n, ast.FunctionDef) and n.name == "settings")
+    positions |= _read_positions(settings_reader)
+    literals |= _string_constants(settings_reader)
     return positions, literals
 
 

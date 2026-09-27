@@ -651,7 +651,7 @@ def build_core_plan(
                 )
 
         if agent_name == "claude":
-            plan.extend(_claude_artifacts(project_root))
+            plan.extend(_claude_artifacts(project_root, config=config))
 
     # `AGENTS.md`, ALWAYS, and once — the one complete context file (#299).
     #
@@ -751,7 +751,7 @@ def _context_merge(project_root: Path, integration, config: dict, *, agents: Ite
     return merge
 
 
-def _claude_artifacts(project_root: Path) -> list[Artifact]:
+def _claude_artifacts(project_root: Path, *, config: dict | None = None) -> list[Artifact]:
     """Claude's extras: the plan-before-edit hook is generated; settings.json merges.
 
     The lessons-learned skill used to live here too. It is now in the per-agent loop above
@@ -766,7 +766,7 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
     from dkify.scaffold.refresh import MergeRefused
 
     def merge_settings(current: bytes | None) -> bytes:
-        target = _build_claude_settings(project_root)
+        target = _build_claude_settings(project_root, config=config)
         if current is None:
             return (json.dumps(target, indent=2) + "\n").encode()
         try:
@@ -816,7 +816,7 @@ def _claude_artifacts(project_root: Path) -> list[Artifact]:
         Artifact(
             rel=".claude/settings.json",
             kind="merge",
-            render=lambda: (json.dumps(_build_claude_settings(project_root), sort_keys=True) + "\n").encode(),
+            render=lambda: (json.dumps(_build_claude_settings(project_root, config=config), sort_keys=True) + "\n").encode(),
             merge=merge_settings,
             source="integrations.claude:CLAUDE_SETTINGS",
             agent="claude",

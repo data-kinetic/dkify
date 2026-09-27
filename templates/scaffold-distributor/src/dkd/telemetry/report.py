@@ -19,14 +19,14 @@ class PriceRow:
     last_verified: date
 
 
-def load_prices(path: Path | dict) -> dict[str, PriceRow]:
+def load_prices(path: Path | dict, *, project_root=None) -> dict[str, PriceRow]:
     if isinstance(path, dict):
         raw = path
     else:
         if not path.is_file():
             return {}
         from ..layered_io import read
-        raw = read("prices", path)
+        raw = read("prices", path, project_root=project_root)
     out: dict[str, PriceRow] = {}
     for alias, body in raw.items():
         try:

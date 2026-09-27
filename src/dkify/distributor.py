@@ -1100,6 +1100,7 @@ def cmd_status(
 
     stamp = prices_stamp(project_root)
 
+    from dkify.config.refresh import snapshot_note
     if brief:
         bits = [f"distributor: on ({len(aliases)} aliases, {len(providers)} providers)"]
         if missing:
@@ -1110,6 +1111,7 @@ def cmd_status(
             # Only when stale: the SessionStart line is read every session, and a freshness
             # number that is fine is noise that trains people to skip the line.
             bits.append(f"prices {stamp.age_days}d old")
+        bits.append(snapshot_note())
         console.print(" · ".join(bits))
         return
 
@@ -1126,6 +1128,7 @@ def cmd_status(
         ", ".join(missing) if missing else "[green]all set[/green]",
     )
     table.add_row("Prices", _prices_cell(stamp))
+    table.add_row("Catalogue", snapshot_note())
     console.print(table)
     if not binary:
         console.print(
@@ -1373,6 +1376,7 @@ def cmd_report(bootstrap: Optional[bool] = _BOOTSTRAP_OPTION):
 
 @distributor_app.command("sync-models")
 def cmd_sync_models(
+    ctx: typer.Context,
     json_out: bool = typer.Option(False, "--json", help="Emit JSON for tooling."),
     bootstrap: Optional[bool] = _BOOTSTRAP_OPTION,
 ):
@@ -1389,6 +1393,10 @@ def cmd_sync_models(
         if stamped and not json_out:
             # Silent under --json: that stream is parsed by tooling.
             console.print(f"[dim]stamped last_synced in {stamped.name}[/dim]")
+        # Provider success alone controls last_synced. Catalogue refresh is a
+        # separate best-effort operation and must not change that exit contract.
+        from dkify.config.refresh import after_sync
+        after_sync(project_root, no_refresh=ctx.find_root().params.get("no_refresh", False))
     raise typer.Exit(code)
 
 
@@ -1407,7 +1415,6 @@ def cmd_drift(
     Network, on purpose and only here. `doctor` and `check` promise not to reach out.
     """
     import json as _json
-    import urllib.request
 
     import yaml as _yaml
 
@@ -1448,10 +1455,10 @@ def cmd_drift(
     prices = {k: v for k, v in (prices or {}).items() if isinstance(v, dict) and k != "_meta"}
 
     try:
-        with urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=30) as response:
-            catalogue = {m["id"]: m for m in _json.loads(response.read())["data"]}
+        from dkify.config.refresh import fetch
+        catalogue = fetch(publish=False)
     except Exception as exc:  # noqa: BLE001 — any failure here is "could not check"
-        console.print(f"[yellow]could not fetch the OpenRouter catalogue: {exc}[/yellow]")
+        typer.echo("could not fetch the OpenRouter catalogue", err=True)
         raise typer.Exit(2) from exc
 
     drifts = compare(configured, catalogue, prices)

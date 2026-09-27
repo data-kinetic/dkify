@@ -118,7 +118,7 @@ def test_doctor_needs_a_project(tmp_path, monkeypatch):
 # set up yet, not a scaffold that is wrong.
 # DK016 joins them too: a fresh project's gates resolve through .dk/.venv, which does not
 # exist until setup-runtime.sh has run once (#63) — provisioning, not a defect.
-_PROVISIONING_CODES = {"DK016", "DK024", "DK033", "DK034", "DK035"}
+_PROVISIONING_CODES = {"DK016", "DK024", "DK033", "DK034", "DK035", "DK037"}
 
 
 def test_a_fresh_project_reports_only_what_has_not_been_provisioned_yet(tmp_path, monkeypatch):
@@ -647,7 +647,8 @@ def test_it_flags_a_stale_price_table(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
 
-    stamp_prices_synced(proj, when=date.today() - timedelta(days=PRICES_STALE_AFTER_DAYS + 1))
+    from tests.test_distributor import _age_effective_prices
+    _age_effective_prices(proj, date.today() - timedelta(days=PRICES_STALE_AFTER_DAYS + 1))
     finding = _finding(proj, "DK035")
     assert finding.level == "info"  # wrong figures, not a stopped command
     assert finding.remedy == "dkify distributor sync-models"
@@ -661,7 +662,8 @@ def test_nothing_distributor_shaped_is_reported_when_the_mode_is_off(tmp_path, m
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
     _edit_config(proj, distributor={"mode": "off"})
-    assert not {c for c in _codes(proj) if c.startswith("DK03")}
+    # The catalogue also serves native Goose lanes when the distributor is off.
+    assert not {c for c in _codes(proj) if c.startswith("DK03") and c != "DK037"}
 
 
 # ---------- DK040-044: the mesh ----------

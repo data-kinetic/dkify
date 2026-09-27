@@ -988,9 +988,12 @@ def core_plan(ctx: UpgradeCtx) -> None:
     if repair_agents_link(project_root, agents, dry=dry):
         added.append("AGENTS.md (symlink to CLAUDE.md replaced by a real file)")
 
+    from copy import deepcopy
+    render_config = deepcopy(config)
+    _ensure_distributor_block(render_config, mode=ctx.effective_distributor_mode)
     core_plan = build_core_plan(
         project_root,
-        config,
+        render_config,
         templates_dir,
         agents=agents,
         install_distributor=install_distributor,
@@ -1068,6 +1071,14 @@ def core_plan(ctx: UpgradeCtx) -> None:
     # Existing project payloads are migrated from their own bytes, never refreshed
     # or expanded by the old alias transform. Missing sources remain missing.
     protected = {f".dk/{name}.yaml" for name in NAMES}
+    # Explicitly enabling a previously disabled distributor is a new install,
+    # not recovery of a deleted seed. Only the default, absent price source is
+    # eligible; existing/custom/symlink sources retain their ownership semantics.
+    price_path = entry_for(".dk/prices.yaml").path(project_root)
+    if (ctx.distributor == "on" and (ctx.config.get("distributor") or {}).get("mode") != "on"
+            and price_path == project_root / ".dk/prices.yaml"
+            and not price_path.exists() and not price_path.is_symlink()):
+        protected.remove(".dk/prices.yaml")
     core_plan = [replace(a, refresh_untouched=False) if a.rel == ".dk/distributor.yaml" else a
                  for a in core_plan if a.rel not in protected]
     ctx.core_plan = core_plan

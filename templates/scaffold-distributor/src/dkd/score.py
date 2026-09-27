@@ -202,4 +202,4 @@ def load_default_prices(repo_root: Path) -> dict[str, PriceRow]:
         raw = {}
     block = raw.get("distributor")
     configured = os.environ.get("DK_DISTRIBUTOR_PRICES_PATH") or (block.get("prices_path") if isinstance(block, dict) else None) or ".dk/prices.yaml"
-    return load_prices(repo_root / configured)
+    return load_prices(repo_root / configured, project_root=repo_root)

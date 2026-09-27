@@ -32,6 +32,8 @@ os.environ["TERM"] = "dumb"
 #: tests run `init`, in-process and as subprocesses, and none of them should touch the network,
 #: so the default is off for the whole suite. `tests/test_init_runtime.py` clears it per test.
 os.environ["DKIFY_SKIP_RUNTIME_SETUP"] = "1"
+# Automatic refresh tests explicitly unset this with isolated HOME and fake HTTP.
+os.environ["DK_NO_REFRESH"] = "1"
 
 #: No background git housekeeping in test repos. A test that makes dozens of commits crosses
 #: git's auto-gc threshold, gc detaches, and pytest's tmp_path teardown then races it —

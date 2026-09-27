@@ -159,6 +159,7 @@ def main():
                                         '001-offline', '--dry-run', '--allow-dirty'])
         assert result.exit_code == 0, result.output
         assert not (home / '.dk/runtimes').exists(), 'Preview provisioned a runtime'
+        assert not (home / '.dk/cache/openrouter').exists(), 'Offline command created catalogue cache'
         from dkify.distributor import dkd_config_modules
         modules = dkd_config_modules(enabled)
         assert Path(modules.config.__file__).is_relative_to(package_path.parent)
@@ -169,6 +170,7 @@ def main():
         assert (project / 'greeting.txt').read_text() == 'hello'
         wheel_evidence = verify_wheel_commands(root, patch, fixture, execute)
         assert not attempts.exists(), 'Standalone attempted a network connection'
+        assert not (home / '.dk/cache/openrouter').exists(), 'Standalone created catalogue cache'
 
         for name, module in tuple(sys.modules.items()):
             if name == 'dkify' or name.startswith('dkify.'):

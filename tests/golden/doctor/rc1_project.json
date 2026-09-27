@@ -12,7 +12,7 @@
   [
     "DK003",
     "warn",
-    "5 core file(s) are behind the current templates"
+    "7 core file(s) are behind the current templates"
   ],
   [
     "DK006",
@@ -73,6 +73,11 @@
     "DK036",
     "warn",
     "Legacy .dk/distributor/ is present"
+  ],
+  [
+    "DK037",
+    "info",
+    "OpenRouter snapshot: unavailable (packaged defaults)"
   ],
   [
     "DK033",

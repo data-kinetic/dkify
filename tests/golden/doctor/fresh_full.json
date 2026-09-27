@@ -25,6 +25,11 @@
     "the session brief is pushed to 2 of 3 configured agent(s)"
   ],
   [
+    "DK037",
+    "info",
+    "OpenRouter snapshot: unavailable (packaged defaults)"
+  ],
+  [
     "DK033",
     "warn",
     "distributor: 1 provider key(s) unset"
