@@ -1095,6 +1095,8 @@ def test_a_deleted_packaged_gate_becomes_enabled_false(rc1_project, monkeypatch)
 
 ### Task 16: Retire `harnesses.py`
 
+**Status:** Complete and independently reviewed in `e19fe5c`. Remote MCP supports Claude Code, Claude Desktop, Codex and Goose; 34 focused tests pass. Under approved amendment 7, `harnesses.py` remains because project adapters have different transport, credential, path and output contracts. Unsupported renderers are removed; both CLI printing and secure-write behaviors are preserved. Group 6 full CI and installed-wheel gates follow Tasks 17–20.
+
 **Files:**
 - Delete: `src/dkify/harnesses.py` (256 lines; `class Harness` at `:37`).
 - Modify: `src/dkify/auth_cli.py:391` (the only caller): use the per-agent adapters' `scaffold_mcp` (`agents/claude.py:618`, `agents/codex.py:121-163`, `agents/goose.py:548`, and the equivalents) through `agents.INTEGRATIONS`.
