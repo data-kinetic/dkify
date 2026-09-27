@@ -368,8 +368,7 @@ def cmd_token(
 @auth_app.command("mcp")
 def cmd_mcp(
     harness: str = typer.Argument(
-        ..., help="claude-code, cursor, vscode, goose, windsurf, zed, cline, continue, "
-                  "codex, claude-desktop, jetbrains"
+        ..., help="claude-code, claude-desktop, codex, goose"
     ),
     name: str = typer.Option("dkify", "--name", help="Server name in the client."),
     url: str = typer.Option(GLADYS_URL, "--url"),
@@ -378,12 +377,10 @@ def cmd_mcp(
         False, "--write", help="Write into the harness's config file instead of printing."
     ),
 ) -> None:
-    """Emit the MCP config block for a named harness.
+    """Emit the remote MCP config block for a supported agent target.
 
-    The shapes differ in ways that fail SILENTLY: Windsurf wants `serverUrl` where the
-    others want `url`, Codex wants `mcp_servers` in TOML, Zed calls them `context_servers`
-    and launches a command. Every one of those mistakes makes the harness ignore the entry
-    and show no error — the server is simply absent and nothing says why.
+    Claude Code emits a credential-fetching command; Desktop, Codex and Goose each
+    need a distinct global config shape with a bearer credential. [NOLOG]
 
     Printing is the default. Writing edits a file this tool does not own, and a person who
     has not seen the block yet cannot check it.

@@ -14,6 +14,7 @@ work.
 from __future__ import annotations
 
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,7 @@ BASE = "https://gladys.example.test"
 
 @pytest.fixture()
 def store(tmp_path, monkeypatch) -> Path:
+    monkeypatch.setenv("HOME", str(tmp_path))
     path = tmp_path / "credentials.json"
     monkeypatch.setenv("DK_CREDENTIALS", str(path))
     for name in ("DK_API_TOKEN", "DK_ORG_ID", "DK_API_BASE", "DK_SUBJECT"):
@@ -68,7 +70,7 @@ def gladys(monkeypatch):
 def test_connect_does_not_print_the_token_for_a_file_based_client(store, gladys):
     # THE test. This output is what gets pasted into a chat when something did not work.
     result = runner.invoke(
-        app, ["connect", "gladys", "--harness", "cursor", "--base", BASE]
+        app, ["connect", "gladys", "--harness", "codex", "--base", BASE]
     )
     assert result.exit_code == 0, result.output
     assert TOKEN not in result.output
@@ -77,7 +79,7 @@ def test_connect_does_not_print_the_token_for_a_file_based_client(store, gladys)
 
 def test_show_token_is_required_to_print_one(store, gladys):
     result = runner.invoke(
-        app, ["connect", "gladys", "--harness", "cursor", "--base", BASE, "--show-token"]
+        app, ["connect", "gladys", "--harness", "codex", "--base", BASE, "--show-token"]
     )
     assert result.exit_code == 0, result.output
     assert TOKEN in result.output
@@ -94,27 +96,42 @@ def test_claude_code_is_safe_to_show_because_it_never_embeds_the_token(store, gl
     assert "$(dkify auth token)" in result.output
 
 
-def test_vscode_is_safe_to_show_because_the_editor_prompts(store, gladys):
-    result = runner.invoke(
-        app, ["connect", "gladys", "--harness", "vscode", "--base", BASE]
-    )
-    assert result.exit_code == 0, result.output
-    assert TOKEN not in result.output
-    assert "promptString" in result.output
+def test_supported_remote_catalog_and_retired_target_rejection(store, gladys):
+    assert set(harnesses.HARNESSES) == {"claude-code", "claude-desktop", "codex", "goose"}
+    for retired in ("cursor", "vscode", "windsurf", "zed", "cline", "continue", "jetbrains"):
+        assert harnesses.resolve(retired) is None
+        for command in (["auth", "mcp", retired],
+                        ["connect", "mcp", "--harness", retired, "--base", BASE]):
+            result = runner.invoke(app, command)
+            assert result.exit_code == 1, result.output
+            assert retired not in result.output.split("known:", 1)[-1]
+
+
+def test_supported_target_paths_and_detection_use_temporary_home(store, tmp_path):
+    expected = {
+        "claude-desktop": tmp_path / "Library/Application Support/Claude/claude_desktop_config.json",
+        "codex": tmp_path / ".codex/config.toml",
+        "goose": tmp_path / ".config/goose/config.yaml",
+    }
+    assert harnesses.HARNESSES["claude-code"].path is None
+    for key, path in expected.items():
+        assert harnesses.HARNESSES[key].path() == path
+    (tmp_path / ".codex").mkdir()
+    assert [target.key for target in harnesses.detect()] == ["codex"]
 
 
 def test_writing_puts_the_token_in_a_0600_file_not_on_the_terminal(store, gladys, tmp_path, monkeypatch):
-    target = tmp_path / "cursor" / "mcp.json"
+    target = tmp_path / "codex" / "config.toml"
     monkeypatch.setitem(
         harnesses.HARNESSES,
-        "cursor",
+        "codex",
         harnesses.Harness(
-            "cursor", "Cursor", "http", lambda: target, harnesses._json_http(), ""
+            "codex", "Codex CLI", "http", lambda: target, harnesses.HARNESSES["codex"].render, ""
         ),
     )
 
     result = runner.invoke(
-        app, ["connect", "gladys", "--harness", "cursor", "--base", BASE, "--write"]
+        app, ["connect", "gladys", "--harness", "codex", "--base", BASE, "--write"]
     )
 
     assert result.exit_code == 0, result.output
@@ -126,19 +143,19 @@ def test_writing_puts_the_token_in_a_0600_file_not_on_the_terminal(store, gladys
 def test_an_existing_config_is_never_overwritten(store, gladys, tmp_path, monkeypatch):
     # These files hold OTHER servers. Overwriting deletes them; merging blind reformats a
     # file someone maintains by hand. Refusing is the only honest option.
-    target = tmp_path / "mcp.json"
-    target.write_text('{"mcpServers": {"something-else": {}}}')
+    target = tmp_path / "config.toml"
+    target.write_text('[mcp_servers.something_else]\nurl = "https://elsewhere.test/mcp"\n')
     monkeypatch.setitem(
         harnesses.HARNESSES,
-        "cursor",
+        "codex",
         harnesses.Harness(
-            "cursor", "Cursor", "http", lambda: target, harnesses._json_http(), ""
+            "codex", "Codex CLI", "http", lambda: target, harnesses.HARNESSES["codex"].render, ""
         ),
     )
 
-    runner.invoke(app, ["connect", "gladys", "--harness", "cursor", "--base", BASE, "--write"])
+    runner.invoke(app, ["connect", "gladys", "--harness", "codex", "--base", BASE, "--write"])
 
-    assert "something-else" in target.read_text()
+    assert "something_else" in target.read_text()
 
 
 # ───────────────────────────────────────────────────────────── what connect reports
@@ -190,11 +207,11 @@ def test_several_detected_clients_are_named_rather_than_one_being_picked(store, 
     # Configuring the wrong client silently is the confusion this command exists to remove.
     monkeypatch.setattr(
         harnesses, "detect",
-        lambda: [harnesses.HARNESSES["cursor"], harnesses.HARNESSES["zed"]],
+        lambda: [harnesses.HARNESSES["codex"], harnesses.HARNESSES["goose"]],
     )
     result = runner.invoke(app, ["connect", "gladys", "--base", BASE])
     assert result.exit_code == 0
-    assert "Cursor" in result.output and "Zed" in result.output
+    assert "Codex" in result.output and "Goose" in result.output
     assert "--harness" in result.output
 
 
@@ -203,7 +220,7 @@ def test_an_unknown_harness_lists_the_known_ones(store, gladys):
         app, ["connect", "gladys", "--harness", "emacs", "--base", BASE]
     )
     assert result.exit_code == 1
-    assert "cursor" in result.output
+    assert "codex" in result.output and "claude-desktop" in result.output
 
 
 # ───────────────────────────────────────────────────────────────── `auth token`
@@ -222,24 +239,18 @@ def test_auth_token_without_a_credential_exits_nonzero(tmp_path, monkeypatch):
 
 # ─────────────────────────────────────────────────── the shapes that fail silently
 
-def test_windsurf_uses_serverUrl_not_url():
-    # Windsurf ignores an entry with the wrong key and shows no error at all — the server
-    # is simply absent. One table means nobody discovers this by losing an evening.
-    block = json.loads(harnesses.HARNESSES["windsurf"].render("gladys", "u", "t"))
-    entry = block["mcpServers"]["gladys"]
-    assert "serverUrl" in entry and "url" not in entry
+def test_codex_uses_native_url_and_bearer_headers():
+    block = tomllib.loads(harnesses.HARNESSES["codex"].render("gladys", "https://x/mcp", "SECRET"))
+    assert block["mcp_servers"]["gladys"] == {
+        "url": "https://x/mcp", "http_headers": {"Authorization": "Bearer SECRET"}
+    }
 
 
-def test_codex_uses_toml_with_an_underscore():
-    block = harnesses.HARNESSES["codex"].render("gladys", "u", "t")
-    assert "[mcp_servers.gladys]" in block
-    assert "mcpServers" not in block
-
-
-def test_zed_calls_them_context_servers():
-    block = json.loads(harnesses.HARNESSES["zed"].render("gladys", "u", "t"))
-    assert "context_servers" in block
-    assert "mcpServers" not in block
+def test_goose_uses_streamable_http_uri_and_bearer_headers():
+    block = harnesses.HARNESSES["goose"].render("gladys", "https://x/mcp", "SECRET")
+    assert "type: streamable_http" in block
+    assert "uri: https://x/mcp" in block
+    assert "Authorization: Bearer SECRET" in block
 
 
 def test_a_bridge_puts_the_token_in_env_not_argv():
@@ -247,6 +258,7 @@ def test_a_bridge_puts_the_token_in_env_not_argv():
     block = json.loads(harnesses.HARNESSES["claude-desktop"].render("gladys", "u", "SECRET"))
     entry = block["mcpServers"]["gladys"]
     assert "SECRET" not in " ".join(entry["args"])
+    assert "${DKIFY_MCP_TOKEN}" in " ".join(entry["args"])
     assert entry["env"]["DKIFY_MCP_TOKEN"] == "SECRET"
 
 
@@ -273,7 +285,7 @@ def test_mcp_is_visible_and_legacy_alias_hidden():
 
 
 def test_mcp_defaults_to_dkify_server_name(store, gladys):
-    result = runner.invoke(app, ["connect", "mcp", "--harness", "cursor", "--base", BASE, "--show-token"])
+    result = runner.invoke(app, ["connect", "mcp", "--harness", "claude-desktop", "--base", BASE, "--show-token"])
     assert result.exit_code == 0, result.output
     assert '"dkify"' in result.output
     assert "Data Kinetic MCP accepted" in result.output
@@ -289,18 +301,18 @@ def test_org_key_refused_before_default_mcp_network(store, monkeypatch):
     assert result.exit_code == 1, result.output
     assert "introspection" in result.output
     assert "ak_SECRET" not in result.output
-    result = runner.invoke(app, ["auth", "mcp", "cursor"])
+    result = runner.invoke(app, ["auth", "mcp", "codex"])
     assert result.exit_code == 1
     assert "ak_SECRET" not in result.output
 
 
 def test_connect_existing_config_does_not_leak_token_on_write(store, gladys, tmp_path, monkeypatch):
-    target = tmp_path / "mcp.json"
-    original = '{"mcpServers": {"other": {}}}'
+    target = tmp_path / "config.toml"
+    original = '[mcp_servers.other]\nurl = "https://elsewhere.test/mcp"\n'
     target.write_text(original)
-    monkeypatch.setitem(harnesses.HARNESSES, "cursor", harnesses.Harness(
-        "cursor", "Cursor", "http", lambda: target, harnesses._json_http(), ""))
-    result = runner.invoke(app, ["connect", "mcp", "--harness", "cursor", "--base", BASE, "--write"])
+    monkeypatch.setitem(harnesses.HARNESSES, "codex", harnesses.Harness(
+        "codex", "Codex CLI", "http", lambda: target, harnesses.HARNESSES["codex"].render, ""))
+    result = runner.invoke(app, ["connect", "mcp", "--harness", "codex", "--base", BASE, "--write"])
     assert result.exit_code == 1
     assert TOKEN not in result.output
     assert target.read_text() == original
@@ -313,3 +325,25 @@ def test_secretless_config_fetches_selected_profile(store, gladys, command):
     assert result.exit_code == 0, result.output
     assert "$(dkify auth token --profile mcp)" in result.output
     assert "oauth_other_SECRET" not in result.output
+
+
+def test_auth_mcp_prints_requested_token_bearing_block(store):
+    result = runner.invoke(app, ["auth", "mcp", "codex"])
+    assert result.exit_code == 0, result.output
+    assert TOKEN in result.output
+
+
+def test_auth_mcp_secure_write_and_existing_file_refusal(store, tmp_path, monkeypatch):
+    target = tmp_path / "codex" / "config.toml"
+    renderer = harnesses.HARNESSES["codex"].render
+    monkeypatch.setitem(harnesses.HARNESSES, "codex", harnesses.Harness(
+        "codex", "Codex CLI", "http", lambda: target, renderer, ""))
+    first = runner.invoke(app, ["auth", "mcp", "codex", "--write"])
+    assert first.exit_code == 0, first.output
+    assert TOKEN not in first.output
+    assert target.stat().st_mode & 0o777 == 0o600
+    original = target.read_bytes()
+    second = runner.invoke(app, ["auth", "mcp", "codex", "--write"])
+    assert second.exit_code == 1
+    assert TOKEN not in second.output
+    assert target.read_bytes() == original
