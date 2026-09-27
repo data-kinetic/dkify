@@ -650,6 +650,8 @@ def test_dogfood_repo_is_pinned_to_the_source_version():
 
 ### Task 8: dkd runs from the installed wheel, with its runtime under `~/.dk/runtimes/dkd-<ver>/`
 
+**Status:** Implemented and independently reviewed through `1df3aa6`. Central runtimes use locked immutable generations and packaged dkd; preview paths need no install, and old-project loader leakage is resolved. Focused caller coverage: 394 passed, plus real PTY and package tests. Independent review found copied-venv interpreter identity mismatch; actual wheel acceptance also caught a symlinked-home path mismatch. Both have real-process RED/GREEN regressions; final focused check: 179 passed. Exact clean-wheel standalone and central runtime acceptance passed with zero network attempts, including an actual direct child budget halt. Legacy tree retirement and Group 3 CI remain Task 9 gates.
+
 **Files:**
 - Create: `src/dkify/dkd_runtime.py`.
 - Modify `src/dkify/distributor.py`:
