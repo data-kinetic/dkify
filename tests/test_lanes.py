@@ -481,9 +481,7 @@ def test_dkd_honours_a_marker_with_routing_yaml(dkd_project, monkeypatch):
     from dkd.router import resolve_for_project
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
-    python = dkd_project / ".dk/distributor/.venv/bin/python"
-    python.parent.mkdir(parents=True, exist_ok=True)
-    python.write_text("")
+    monkeypatch.setattr("dkify.dkd_runtime.ready", lambda: dkd_project / "central-runtime")
     (dkd_project / ".dk/routing.yaml").write_text(yaml.safe_dump({
         "schema": "dk.routing.v1", "mode": "shadow", "default_alias": "mid",
         "candidates": [{"alias": a, "agent": "dkd", "context_window": 1000000,
@@ -573,7 +571,7 @@ def test_dkify_distributor_run_passes_the_flags_through(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("dkify.distributor._passthrough",
                         lambda args, bootstrap=None: seen.append(args) or 0)
-    monkeypatch.setattr("dkify.distributor.vendored_dkd_is_stale", lambda root: False)
+    monkeypatch.setattr("dkify.distributor.legacy_vendored_tree", lambda root: False)
     for flags in (["--force-model", "mid"], ["--escalate-to", "premium"], ["--no-escalate"]):
         result = runner.invoke(app, ["distributor", "run", "--feature", "f", *flags])
         assert result.exit_code == 0, result.output

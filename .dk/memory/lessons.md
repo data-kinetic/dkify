@@ -446,3 +446,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Import-time alias binding outlived the monkeypatch that supplied it; process-wide imported dkd modules could also retain an earlier vendored source.
 **Lesson**: Resolve patchable template owners dynamically and exercise the leaking test order in one process. Tests comparing packaged and standalone dkd must establish explicit import provenance rather than trust an arbitrary cached module.
 **Tags**: imports, monkeypatch, isolation, templates, testing, NOLOG
+
+## 2026-09-26 — A central runtime still needs explicit import provenance [NOLOG]
+
+**Context**: Replacing project-vendored dkd with immutable shared runtimes.
+**What happened**: Doctor's successful legacy import remained in `sys.modules` and `sys.path`; host site-packages could also shadow the selected runtime in a child.
+**Root cause**: Import success was mistaken for correct lifetime and provenance. Selecting an interpreter alone does not choose every package it imports.
+**Lesson**: Load packaged schemas in a private namespace without changing public dkd imports; put the immutable generation's site-packages before per-invocation engine paths. Test doctor-to-direct order, two engine roots, and actual child imports.
+**Tags**: runtime, imports, provenance, doctor, direct, NOLOG

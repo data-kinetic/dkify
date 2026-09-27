@@ -99,6 +99,25 @@ def main():
                                         '--no-interactive', '--distributor', 'off'])
         assert result.exit_code == 0, result.output
         assert (scaffold / '.goose/recipes/dk-specify.yaml').is_file()
+        enabled = root / 'distributor-scaffold'
+        enabled.mkdir()
+        patch.chdir(enabled)
+        result = CliRunner().invoke(app, ['init', 'offline-distributor', '--ai', 'codex',
+                                        '--no-git', '--no-interactive', '--distributor', 'on'])
+        assert result.exit_code == 0, result.output
+        assert not (enabled / '.dk/distributor').exists()
+        tasks = enabled / '.dk/specs/001-offline/tasks.md'
+        tasks.parent.mkdir(parents=True)
+        tasks.write_text('# Tasks\n\n## Phase 1\n- [ ] T001 Implement offline acceptance\n')
+        result = CliRunner().invoke(app, ['distributor', 'run', '--estimate', '--tasks', str(tasks)])
+        assert result.exit_code == 0, result.output
+        result = CliRunner().invoke(app, ['distributor', 'run', '--task', 'T001', '--feature',
+                                        '001-offline', '--dry-run', '--allow-dirty'])
+        assert result.exit_code == 0, result.output
+        assert not (home / '.dk/runtimes').exists(), 'Preview provisioned a runtime'
+        from dkify.distributor import dkd_config_modules
+        modules = dkd_config_modules(enabled)
+        assert Path(modules.config.__file__).is_relative_to(package_path.parent)
         project, request = fixture.execution_project.__wrapped__(root, patch)
         result = execute(request, project)
         assert result['outcome'] == 'done', result
@@ -111,6 +130,7 @@ def main():
                 assert not location or any(Path(location).resolve().is_relative_to(path) for path in installed_roots), name
         report = {'schema': 'dk.standalone-acceptance.v1', 'installation': identity,
                   'standalone': 'passed', 'scaffold': 'passed', 'gate': 'passed',
+                  'distributor': 'passed-from-wheel', 'distributor_preview_runtime': 'absent',
                   'network_attempts': 0, 'network_denied_before_scaffold': True,
                   'carbon_credentials': 'absent', 'package_import': 'installed-wheel',
                   'execution': 'controlled local child process; no provider calls'}

@@ -19,7 +19,6 @@ from rich.markup import escape as _escape_markup
 from rich.table import Table
 
 from dkd import __version__
-from dkd.agent.executor import ExecuteResult, execute_task
 from dkd.agent.scheduler import Wave, plan_waves
 from dkd.config import DistributorConfig
 from dkd.declared_outputs import warning as _untouched_warning
@@ -35,9 +34,6 @@ from dkd.git.worktree import (
     remove_worktree,
     worktree_has_changes,
 )
-from dkd.providers import nvidia as nvidia_provider
-from dkd.providers import openai as openai_provider
-from dkd.providers import openrouter as openrouter_provider
 from dkd.registry import RegistryError
 from dkd.router import RouteDecision, resolve, resolve_for_project, resolve_reviewer
 from dkd.tasks import Task, load_tasks_md
@@ -161,9 +157,11 @@ def _cmd_route_task(
     json_out: bool,
     allow_self_review: bool,
 ) -> None:
-    from dkd.budget import Budget
-    from dkd.score import load_default_prices
-    budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
+    budget = None
+    if not dry_run:
+        from dkd.budget import Budget
+        from dkd.score import load_default_prices
+        budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     tasks_path, resolved_feature = _find_tasks_file(repo_root, feature)
     tasks = load_tasks_md(tasks_path, feature=resolved_feature)
     matches = [t for t in tasks if t.task_id == task_id]
@@ -260,6 +258,7 @@ def _cmd_route_task(
 
 def _cmd_list_models(config: DistributorConfig, *, json_out: bool) -> None:
     """Probe each provider's /v1/models and report OK / NOT_FOUND per alias."""
+    from dkd.providers import nvidia as nvidia_provider, openai as openai_provider, openrouter as openrouter_provider
     by_provider: dict[str, list[str]] = {}
     for alias in config.registry.aliases():
         m = config.registry.get(alias)
@@ -442,9 +441,11 @@ def cmd_run(
         )
         raise typer.Exit(2)
 
-    from dkd.budget import Budget
-    from dkd.score import load_default_prices
-    budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
+    budget = None
+    if not dry_run:
+        from dkd.budget import Budget
+        from dkd.score import load_default_prices
+        budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     tasks_path, resolved_feature = _find_tasks_file(repo_root, feature)
     if not dry_run:
         from dkify.pipeline.refinement import require_refinement
@@ -1070,6 +1071,7 @@ def _setup_failed(repo_root: Path, result, *, task: Task, feature: str, runs_dir
     `worktree_setup` blocker, no agent, no escalation. Returns the result the wave reports
     (`failed`, never retried) and the dkify ledger row that records it, when the engine
     is importable to write one."""
+    from dkd.agent.executor import ExecuteResult
     from dkd import retry_policy
     from dkd.telemetry.schema import ModelRef, Run, TokenUsage, utc_now
 
@@ -1304,7 +1306,7 @@ def _run_wave_parallel(
                         _abandon(wt, res.run_id)
                         return res
                     try:
-                        from dkd.agent.executor import clear_retained, rewrite_commit_sha
+                        from dkd.agent.executor import ExecuteResult, clear_retained, rewrite_commit_sha
                         landed = merge_back(
                             repo_root, wt, owned=(f".dk/specs/{feature}/tasks.md",))
                         remove_worktree(repo_root, wt, force=True)
@@ -1574,9 +1576,11 @@ def cmd_bench(
 
     repo_root = _repo_root()
     config = _load_config_and_env(repo_root)
-    from dkd.budget import Budget
-    from dkd.score import load_default_prices
-    budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
+    budget = None
+    if not dry_run:
+        from dkd.budget import Budget
+        from dkd.score import load_default_prices
+        budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     suite_dir = suite_path or (repo_root / ".dk" / "bench" / "cases")
     cases = load_suite(suite_dir)
     if suite_kind == "quick":

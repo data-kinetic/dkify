@@ -18,9 +18,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 
-from dkd.config import DistributorConfig
-from dkd.registry import RegistryError
-from dkd.tasks import Task
+from .config import DistributorConfig
+from .registry import RegistryError
+from .tasks import Task
 
 Predicate = Literal["marker", "recommendation", "kind", "default"]
 DecisionSource = Literal["static", "leaderboard", "escalation"]
@@ -246,7 +246,7 @@ def resolve_reviewer(
 
 def resolve_for_project(task: Task, config: DistributorConfig, repo_root) -> RouteDecision:
     """The same evidence-backed route for previews, retries and execution. [NOLOG]"""
-    from dkd.score import build_table, load_default_prices
+    from .score import build_table, load_default_prices
     table = None
     if config.routing.mode != "static":
         table = build_table(repo_root / ".dk/telemetry/runs", repo_root / ".dk/specs",

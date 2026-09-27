@@ -453,6 +453,7 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
     # own extras (#414) — the roster dkd itself builds.
     roster = dkd_roster(root)[0]
     keys = set()
+    central_available: bool | None = None
     for row in entries:
         if not isinstance(row, dict) or not isinstance(row.get("agent"), str) or row["agent"] not in {*INTEGRATIONS, "dkd"}:
             raise RoutingError("candidate must identify a registered agent and configured model alias")
@@ -478,14 +479,16 @@ def project_decision(root: Path, command: str, body: str, arguments: str,
         if not isinstance(concrete, str) or not concrete.strip():
             raise RoutingError("model mapping requires a concrete model id")
         if name == "dkd":
-            from dkify.distributor import distributor_config
             if not isinstance(source.get("provider"), str):
                 raise RoutingError("direct model requires a provider name")
             provider = direct.get("providers", {}).get(source.get("provider"), {})
             if not isinstance(provider, dict) or not isinstance(provider.get("api_key_env", ""), str):
                 raise RoutingError("distributor provider must declare its credential environment name")
             available = bool(os.environ.get(provider.get("api_key_env", "")))
-            available &= (root / distributor_config(root)["venv_path"] / "bin/python").exists()
+            if central_available is None:
+                from dkify.dkd_runtime import ready
+                central_available = ready() is not None
+            available &= central_available
         else:
             cls = INTEGRATIONS[name]
             available = cls.capabilities.headless and bool(shutil.which(cls().cli_binary))

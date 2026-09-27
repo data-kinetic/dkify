@@ -1,7 +1,7 @@
 """dkify distributor — multi-model task dispatcher control surface.
 
-This module is a thin Typer sub-app over the vendored `dkd` runtime that lives
-in `<project>/.dk/distributor/`. The sub-app reads/writes the `distributor:`
+This module is a thin Typer sub-app over the packaged `dkd` runtime installed
+in immutable generations under `~/.dk/runtimes/`. The sub-app reads/writes the `distributor:`
 block in `.dk/config.yaml`, validates env vars, and forwards heavy operations
 (allocate, route, run, report) to the bootstrapped venv's `dkd` binary.
 
@@ -69,11 +69,6 @@ VALID_ROUTING_MODES = ("static", "leaderboard", "hybrid")
 #: verbatim in error text so the operator can paste it.
 BOOTSTRAP_SCRIPT_REL = ".dk/scripts/bash/distributor-bootstrap.sh"
 
-#: The vendored `dkd` sources, importable WITHOUT the venv: `dkd.config`, `dkd.tasks`,
-#: `dkd.router`, `dkd.registry` and `dkd.telemetry.report` are pure stdlib + pyyaml. The rest of
-#: the package (providers, agent loop) pulls `openai`/`tiktoken` and is not touched here.
-VENDORED_SRC_REL = ".dk/distributor/src"
-
 #: Past this, prices are old enough that a quote off them is a guess about last quarter.
 #: 90 days, not the 30 that `dkd report` uses per row: that one flags an individual row's
 #: `last_verified`; this one asks whether anyone has swept the file at all.
@@ -85,13 +80,12 @@ DEFAULT_DISTRIBUTOR_BLOCK = {
     "config_path": ".dk/distributor.yaml",
     "prices_path": ".dk/prices.yaml",
     "telemetry_dir": ".dk/telemetry",
-    "venv_path": ".dk/distributor/.venv",
 }
 
 #: Keys this block used to carry and no longer does (T042). `upgrade` strips them from
 #: an existing config, because leaving them would make every project that ever ran
 #: `init` fail `dkify config validate` under D104 the moment they stopped being declared.
-VESTIGIAL_DISTRIBUTOR_KEYS: tuple[str, ...] = ("gates_path", "last_bootstrapped")
+VESTIGIAL_DISTRIBUTOR_KEYS: tuple[str, ...] = ("gates_path", "last_bootstrapped", "venv_path")
 
 PROVIDER_ENV_VARS = {
     "nvidia": "NVIDIA_API_KEY",
@@ -335,20 +329,12 @@ class PricesStamp:
 
 
 def prices_path(project_root: Optional[Path] = None) -> Optional[Path]:
-    """The price table this project actually uses.
-
-    Two files can exist and they are not the same file: `distributor.prices_path` (default
-    `.dk/prices.yaml`, installed by `init`) and `.dk/distributor/prices.yaml`, which is what the
-    vendored `dkd` reads via `score.load_default_prices`. The configured one wins when present;
-    the vendored one is the fallback so a project that only has the vendored copy still gets a
-    freshness answer rather than silence.
-    """
+    """The configured project price table; legacy vendored files are unused."""
     root = project_root or Path.cwd()
     configured = root / distributor_config(root)["prices_path"]
     if configured.is_file():
         return configured
-    vendored = root / ".dk" / "distributor" / "prices.yaml"
-    return vendored if vendored.is_file() else None
+    return None
 
 
 def _as_date(value) -> Optional[date]:
@@ -455,13 +441,9 @@ def stamp_prices_synced(
 
 
 def _dkd_binary(project_root: Optional[Path] = None) -> Optional[Path]:
-    block = distributor_config(project_root)
-    venv = (project_root or Path.cwd()) / block["venv_path"]
-    candidate = venv / "bin" / "dkd"
-    if candidate.exists():
-        return candidate
-    fallback = shutil.which("dkd")
-    return Path(fallback) if fallback else None
+    from dkify.dkd_runtime import ready
+    runtime = ready()
+    return runtime / "bin/dkd" if runtime else None
 
 
 def bootstrap_script(project_root: Optional[Path] = None) -> Path:
@@ -481,21 +463,14 @@ def _is_interactive() -> bool:
 
 
 def run_bootstrap(project_root: Optional[Path] = None, *, force: bool = False) -> int:
-    """Run the vendored bootstrap script. Returns its exit code.
-
-    Output is NOT captured: the script builds a venv and pip-installs, which takes minutes, and
-    a silent minutes-long pause is indistinguishable from a hang.
-    """
-    root = project_root or Path.cwd()
-    script = bootstrap_script(root)
-    if not script.is_file():
-        console.print(
-            f"[red]{BOOTSTRAP_SCRIPT_REL} not found.[/red] "
-            "Run [cyan]dkify upgrade --distributor on[/cyan] to install it."
-        )
+    from dkify.dkd_runtime import ensure, RuntimeUnavailable
+    try:
+        ensure(bootstrap=True, force=force)
+        return 0
+    except (RuntimeUnavailable, subprocess.SubprocessError, OSError) as exc:
+        message = str(exc) if isinstance(exc, RuntimeUnavailable) else type(exc).__name__
+        console.print(f"[red]bootstrap failed: {message}[/red]")
         return 1
-    console.print(f"[cyan]bootstrapping[/cyan] {BOOTSTRAP_SCRIPT_REL} (this takes a minute) …")
-    return subprocess.run(["bash", str(script), *(["--force"] if force else [])], cwd=root, env=_engine_env()).returncode
 
 
 def validate_runtime_abi(venv: Path) -> None:
@@ -513,7 +488,7 @@ def bootstrap_command(force: bool = typer.Option(False, "--force")) -> None:
     raise typer.Exit(run_bootstrap(force=force))
 
 
-def _engine_env() -> dict[str, str]:
+def _engine_env(runtime: Path | None = None) -> dict[str, str]:
     """Run the vendored provider libraries with this exact installed engine. [NOLOG]
 
     The interpreter's own stdlib and `lib-dynload` (anything under `sys.base_prefix` /
@@ -540,73 +515,29 @@ def _engine_env() -> dict[str, str]:
         except (OSError, RuntimeError, ValueError):
             return p
 
-    resolved = [_resolve(p) for p in sys.path if p and Path(p).is_dir()]
-    paths = list(dict.fromkeys([engine, *[p for p in resolved if not _interpreter_stdlib(p)]]))
+    resolved = [_resolve(p) for p in sys.path if p and Path(p).is_dir()
+                and not (Path(p) / "dkd").is_dir()]
+    runtime_sites = sorted(str(p) for p in (runtime / "lib").glob("python*/site-packages")) if runtime else []
+    paths = list(dict.fromkeys([*runtime_sites, engine, *[p for p in resolved if not _interpreter_stdlib(p)]]))
     # The caller's own PYTHONPATH is on sys.path too, but it is THEIRS: dkd still gets it,
     # and it stays out of DKIFY_ENGINE_PATHS so a gate's scrub keeps it.
     user = {_resolve(p) for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p}
-    engine_only = [p for p in paths if p == engine or p not in user]
+    engine_only = [p for p in paths if p == engine or p in runtime_sites or p not in user]
     return {**os.environ, "DKIFY_PYTHON": sys.executable,
             "DKIFY_ENGINE_PATHS": json.dumps(engine_only),
             "PYTHONPATH": os.pathsep.join(paths)}
 
 
-def _bootstrap_hint(bootstrap: Optional[bool]) -> None:
-    """The failure that was the ONLY behaviour before bootstrap-on-demand existed."""
-    console.print(
-        "[red]dkd binary not found.[/red] "
-        f"Run [cyan]bash {BOOTSTRAP_SCRIPT_REL}[/cyan] to install the venv."
-    )
-    if bootstrap is None:
-        # Reached only in a non-TTY with no flag. Say how to ask for it without a prompt, so
-        # the next CI run can opt in rather than rediscovering this message.
-        console.print(
-            "[dim]non-interactive: pass --bootstrap to build it as part of this command.[/dim]"
-        )
-
-
 def ensure_dkd(
     project_root: Optional[Path] = None, *, bootstrap: Optional[bool] = None
 ) -> Optional[Path]:
-    """Resolve the `dkd` binary, bootstrapping first if that is wanted and possible.
-
-    `bootstrap` is deliberately tri-state:
-
-        True   build it, no questions — the non-interactive opt-in.
-        False  never build it; fail with the command, as before.
-        None   ask, if there is a TTY. Otherwise fail with the command. NOT "build it
-               anyway": a CI job that suddenly spends two minutes compiling a venv it never
-               asked for is a regression, however convenient it is on a laptop.
-    """
-    root = project_root or Path.cwd()
-    binary = _dkd_binary(root)
-    if binary:
-        return binary
-
-    if bootstrap is None:
-        if not _is_interactive():
-            _bootstrap_hint(bootstrap)
-            return None
-        console.print(f"[yellow]dkd venv is not bootstrapped[/yellow] ({BOOTSTRAP_SCRIPT_REL})")
-        bootstrap = typer.confirm("Build it now?", default=True)
-
-    if not bootstrap:
-        _bootstrap_hint(bootstrap)
+    from dkify.dkd_runtime import ensure, RuntimeUnavailable
+    try:
+        return ensure(bootstrap=bootstrap) / "bin/dkd"
+    except (RuntimeUnavailable, subprocess.SubprocessError, OSError) as exc:
+        message = str(exc) if isinstance(exc, RuntimeUnavailable) else type(exc).__name__
+        console.print(f"[red]{message}[/red]")
         return None
-
-    if run_bootstrap(root) != 0:
-        console.print("[red]bootstrap failed.[/red] Run the script by hand to see why.")
-        return None
-
-    binary = _dkd_binary(root)
-    if not binary:
-        # The script exited 0 and the binary still is not there — a broken vendored tree, not
-        # a missing venv. Naming the venv path is what separates those two for the reader.
-        block = distributor_config(root)
-        console.print(
-            f"[red]bootstrap reported success but no dkd binary is at {block['venv_path']}.[/red]"
-        )
-    return binary
 
 
 def _is_foreground_process_group() -> bool:
@@ -647,6 +578,15 @@ def _passthrough(
     from dkify.pin import require
 
     require(project_root or Path.cwd())
+    # Dry plans use the exact packaged CLI in a fresh process, without SDK imports.
+    # No project source path or runtime installation participates.
+    if args and args[0] == "run" and "--dry-run" in args:
+        from dkify.dkd_runtime import source_dir
+        env = _engine_env()
+        env["PYTHONPATH"] = os.pathsep.join([str(source_dir() / "src"), env["PYTHONPATH"]])
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        return subprocess.run([sys.executable, "-P", "-m", "dkd.cli", *args],
+                              cwd=project_root or Path.cwd(), env=env).returncode
     binary = ensure_dkd(project_root, bootstrap=bootstrap)
     if not binary:
         return 1
@@ -669,7 +609,7 @@ def _passthrough(
     # had before this function ran. Accepted: closing it needs blocking the signal at
     # the OS level around the fork/exec itself, and the exposure is a few microseconds
     # of an already rare race, for a CLI wrapper's SIGINT handling.)
-    proc = subprocess.Popen([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env())
+    proc = subprocess.Popen([str(binary), *args], cwd=project_root or Path.cwd(), env=_engine_env(binary.parent.parent))
     try:
         same_group = os.getpgid(proc.pid) == os.getpgrp()
     except OSError:  # the child raced us and already exited; nothing left to signal
@@ -805,122 +745,16 @@ class RunEstimate:
 
 
 def _vendored_dkd(project_root: Path) -> SimpleNamespace:
-    """Import the routing/pricing modules straight out of the vendored source tree.
-
-    NOT out of the venv. The whole point of `--estimate` is to answer "what will this cost"
-    before committing to the run, and requiring a two-minute pip install first would put the
-    answer on the far side of the decision it informs. The modules reached here (`config`,
-    `tasks`, `router`, `registry`, `telemetry.report`) are stdlib + pyyaml only; `dkd.cli` and
-    `dkd.providers` are not, which is why they are imported one by one rather than via `dkd.cli`.
-    """
-    src = (project_root / VENDORED_SRC_REL).resolve()
-    if not (src / "dkd" / "router.py").is_file():
-        raise EstimateUnavailable(
-            f"no vendored dkd runtime at {VENDORED_SRC_REL} — "
-            "run `dkify upgrade --distributor on` first"
-        )
-
-    try:
-        return _import_dkd(src, ("config", "tasks", "router", "registry", "report"))
-    except ImportError as e:  # a half-vendored or newer-python-only tree
-        raise EstimateUnavailable(f"vendored dkd runtime is not importable: {e}") from e
-
-
-#: `short name -> module` for `_import_dkd`.
-_DKD_MODULES = {
-    "config": "dkd.config",
-    "tasks": "dkd.tasks",
-    "router": "dkd.router",
-    "registry": "dkd.registry",
-    "report": "dkd.telemetry.report",
-}
-
-
-def _dkd_loaded() -> dict:
-    return {n: m for n, m in sys.modules.items() if n == "dkd" or n.startswith("dkd.")}
-
-
-def _from_tree(module, src: Path) -> bool:
-    """Whether `module` was loaded from the source tree at `src`."""
-    file = getattr(module, "__file__", None)
-    return bool(file) and Path(file).resolve().is_relative_to(src)
-
-
-def _import_dkd(src: Path, names: tuple[str, ...]) -> SimpleNamespace:
-    """Import stdlib+pyyaml-only `dkd` modules from the source tree at `src`.
-
-    ALL OR NOTHING. On success every `dkd*` module in `sys.modules` comes from `src`, and
-    `src` is first on `sys.path`. On ANY failure — a missing tree, a SyntaxError, a module
-    that resolved somewhere else — `sys.modules`' `dkd*` entries and `sys.path` are put
-    back exactly as they were, and the error propagates. A failed attempt that left a
-    half-imported `dkd` behind would be what the next `import dkd.config` in the process
-    got: a fallback, a later command in a long-lived host, or the next test in a worker.
-    """
-    src = src.resolve()
-    saved_modules, saved_path = _dkd_loaded(), list(sys.path)
-    try:
-        if not (src / "dkd" / "__init__.py").is_file():
-            raise ImportError(f"no dkd package under {src}")
-        # A `dkd*` module left in sys.modules from another tree would be imported again
-        # regardless of sys.path, and would estimate THIS project with THAT project's
-        # router. One CLI invocation never hits it; a test session or any long-lived
-        # host does. Per module, not just the package: a stale `dkd.x` under a matching
-        # `dkd` is the same mistake one level down.
-        for name, module in _dkd_loaded().items():
-            if not _from_tree(module, src):
-                del sys.modules[name]
-
-        # FRONT of sys.path, even if it is already further back, so no other tree on the
-        # path can answer first.
-        while str(src) in sys.path:
-            sys.path.remove(str(src))
-        sys.path.insert(0, str(src))
-        from importlib import import_module
-
-        loaded = SimpleNamespace(**{name: import_module(_DKD_MODULES[name]) for name in names})
-        stray = [n for n, m in _dkd_loaded().items() if not _from_tree(m, src)]
-        if stray:
-            raise ImportError(f"{', '.join(sorted(stray))} did not load from {src}")
-        return loaded
-    except BaseException:
-        for name in _dkd_loaded():
-            del sys.modules[name]
-        sys.modules.update(saved_modules)
-        sys.path[:] = saved_path
-        raise
+    """Compatibility name: all lightweight modules come from the installed dkify."""
+    from dkify.pipeline.retry_policy import packaged_dkd_module
+    return SimpleNamespace(**{name: packaged_dkd_module(stem) for name, stem in
+        {"config": "config", "registry": "registry", "tasks": "tasks",
+         "router": "router", "report": "telemetry.report"}.items()})
 
 
 def dkd_config_modules(project_root: Path) -> SimpleNamespace:
-    """`dkd.config`, `dkd.registry` and `dkd.tasks`: the project's vendored copy when it has
-    one, else the copy this dkify ships.
-
-    The loader `dkd` itself runs (`DistributorConfig.from_dict`) is THE schema for
-    `distributor.yaml`; `dkify config set/validate` call it rather than restate it. The
-    vendored copy wins because it is the one that will read the file at run time; the packaged
-    one covers a project whose vendored tree is missing, so validation never silently skips.
-
-    A vendored tree that fails to import FOR ANY REASON (a SyntaxError, a half-copied
-    package, a module an older dkd never had) falls back to the packaged copy, and the
-    returned namespace carries a one-line `note` saying so. Whatever the packaged import
-    raises propagates; the caller turns it into a reported failure.
-    """
-    names = ("config", "registry", "tasks")
-    vendored = (project_root / VENDORED_SRC_REL).resolve()
-    note = None
-    if (vendored / "dkd" / "config.py").is_file():
-        try:
-            return _import_dkd(vendored, names)
-        except Exception as exc:  # noqa: BLE001 — any broken vendored tree falls back
-            # `_import_dkd` has already put sys.modules and sys.path back as they were.
-            note = (
-                f"the vendored dkd in {VENDORED_SRC_REL} does not import "
-                f"({type(exc).__name__}: {exc}); checked with the packaged copy dkify ships instead"
-            )
-    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
-
-    packaged = (_find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src").resolve()
-    modules = _import_dkd(packaged, names)
-    modules.note = note
+    modules = _vendored_dkd(project_root)
+    modules.note = None
     return modules
 
 
@@ -1322,9 +1156,8 @@ def cmd_check():
         except yaml.YAMLError as e:
             issues.append(f"{block['config_path']}: invalid YAML ({e})")
 
-    venv_path = project_root / block["venv_path"]
-    if not venv_path.exists():
-        issues.append(f"venv not bootstrapped at {block['venv_path']}")
+    if not _dkd_binary(project_root):
+        issues.append("central dkd runtime not bootstrapped; run dkify distributor bootstrap")
 
     for env_var in missing_env_vars(project_root):
         issues.append(f"env var unset: {env_var}")
@@ -1367,22 +1200,9 @@ def cmd_allocate(
     raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
 
 
-def vendored_dkd_is_stale(project_root: Path) -> bool:
-    """Whether the project's vendored dkd source differs from the copy this dkify ships.
-
-    The dkify ENGINE plans the graph and the vendored dkd parses tasks.md; an engine newer
-    than the vendored copy can plan rows that copy never reads (#300). Only `src/` is
-    compared — the code that runs — and byte-for-byte, as `dkify upgrade` does. A project
-    with no vendored dkd, or a dkify with no template, is not stale.
-    """
-    from dkify.packs import _tree_differs
-    from dkify.scaffold.init import SCAFFOLD_DISTRIBUTOR_DIR, _find_templates_dir
-
-    vendored = project_root / VENDORED_SRC_REL
-    shipped = _find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR / "src"
-    if not vendored.is_dir() or not shipped.is_dir():
-        return False
-    return _tree_differs(shipped, vendored)
+def legacy_vendored_tree(project_root: Path) -> bool:
+    path = project_root / ".dk/distributor"
+    return path.exists() or path.is_symlink()
 
 
 @distributor_app.command("run")
@@ -1522,11 +1342,10 @@ def cmd_run(
         args.append("--allow-dirty")
     if allow_self_review:
         args.append("--allow-self-review")
-    if vendored_dkd_is_stale(Path.cwd()):
+    if legacy_vendored_tree(Path.cwd()):
         console.print(
-            "[yellow]warning:[/yellow] the vendored dkd (.dk/distributor/src) differs from "
-            "the copy this dkify ships. An older dkd can fail on rows this engine plans — "
-            "run `dkify upgrade` to update it."
+            "[yellow]warning:[/yellow] legacy .dk/distributor/ is unused; "
+            "run `dkify upgrade` to retire it."
         )
     raise typer.Exit(_passthrough(args, bootstrap=bootstrap))
 

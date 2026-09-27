@@ -39,26 +39,26 @@ def test_explain_names_the_layer_the_file_and_the_line(project):
     """The spec's worked example, run for real.
 
     The spec writes it as `distributor.gates_path`; that key was deleted in T042 as
-    unread, so this uses the sibling next to it in the same block. `venv_path` is the
+    unread, so this uses the sibling next to it in the same block. `config_path` is the
     better example anyway — it is one the distributor genuinely resolves
-    (`distributor_config(root)["venv_path"]`), so explaining it answers a question
+    (`distributor_config(root)["config_path"]`), so explaining it answers a question
     somebody can actually have about a running system.
     """
-    result = runner.invoke(app, ["config", "explain", "distributor.venv_path"])
+    result = runner.invoke(app, ["config", "explain", "distributor.config_path"])
     assert result.exit_code == 0, result.output
-    assert ".dk/distributor/.venv" in result.output   # the value
+    assert ".dk/distributor.yaml" in result.output   # the value
     assert "file" in result.output                    # the layer that won
     assert ".dk/config.yaml:" in result.output        # the file AND a line number
 
 
 def test_explain_says_when_the_environment_won(project, monkeypatch):
     """The case that sends people grepping: the file says one thing, the run used another."""
-    monkeypatch.setenv("DK_DISTRIBUTOR_VENV_PATH", "/tmp/override-venv")
-    result = runner.invoke(app, ["config", "explain", "distributor.venv_path"])
+    monkeypatch.setenv("DK_DISTRIBUTOR_CONFIG_PATH", "/tmp/override-distributor.yaml")
+    result = runner.invoke(app, ["config", "explain", "distributor.config_path"])
     assert result.exit_code == 0, result.output
-    assert "/tmp/override-venv" in result.output
+    assert "/tmp/override-distributor.yaml" in result.output
     assert "env" in result.output
-    assert "DK_DISTRIBUTOR_VENV_PATH" in result.output
+    assert "DK_DISTRIBUTOR_CONFIG_PATH" in result.output
 
 
 def test_explain_names_the_variable_even_when_it_is_unset(project):
@@ -71,9 +71,9 @@ def test_explain_names_the_variable_even_when_it_is_unset(project):
 
 def test_get_prints_the_value_and_nothing_else(project):
     """`$(dkify config get ...)` — anything else on stdout is a bug in every caller."""
-    result = runner.invoke(app, ["config", "get", "distributor.venv_path"])
+    result = runner.invoke(app, ["config", "get", "distributor.config_path"])
     assert result.exit_code == 0, result.output
-    assert result.output.strip() == ".dk/distributor/.venv"
+    assert result.output.strip() == ".dk/distributor.yaml"
 
 
 def test_get_refuses_an_undeclared_key_rather_than_printing_nothing(project):

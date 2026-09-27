@@ -93,7 +93,7 @@ def test_a_file_prefix_routes_to_that_file(key, target, inner):
 
 
 @pytest.mark.parametrize(
-    "key", ["distributor.mode", "distributor.venv_path", "distributor.config_path",
+    "key", ["distributor.mode", "distributor.prices_path", "distributor.config_path",
             "mesh.mode", "jev.mode", "name"],
 )
 def test_every_config_yaml_key_stays_unqualified(key):
@@ -496,7 +496,12 @@ def test_explain_names_its_own_verb(project):
 # ---------- fix round 1: an old or broken vendored dkd ----------
 
 def _vendored(root: Path, name: str) -> Path:
-    return root / ".dk" / "distributor" / "src" / "dkd" / name
+    import shutil
+    from dkify.dkd_runtime import source_dir
+    dst = root / ".dk/distributor/src/dkd"
+    if not dst.exists():
+        shutil.copytree(source_dir() / "src/dkd", dst)
+    return dst / name
 
 
 def _strip_to_pre_278(root: Path) -> None:
@@ -534,7 +539,7 @@ def test_a_broken_vendored_dkd_falls_back_to_the_packaged_copy_and_says_so(proje
     assert result.exit_code == 0, result.output
     assert "Traceback" not in result.output
     assert "ok    .dk/distributor.yaml" in result.output
-    assert "packaged" in result.output
+    assert "does not import" not in result.output
     assert _invoke("get", "distributor.policy.max_parallel").exit_code == 0
 
 
@@ -588,7 +593,7 @@ def test_a_successful_fallback_holds_no_module_from_the_broken_tree(project):
     from dkify.distributor import dkd_config_modules
 
     modules = dkd_config_modules(project)
-    assert modules.note
+    assert modules.note is None
     tmp_tree = (project / ".dk" / "distributor").resolve()
     for name, module in _dkd_modules().items():
         file = getattr(module, "__file__", None)

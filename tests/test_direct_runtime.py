@@ -25,6 +25,17 @@ def direct_project(tmp_path):
     return tmp_path
 
 
+def central_runtime(tmp_path, monkeypatch):
+    import venv
+    import shutil
+    generation = tmp_path / 'central-generation'
+    venv.EnvBuilder(with_pip=False, symlinks=True, system_site_packages=True).create(generation)
+    site = next((generation / 'lib').glob('python*/site-packages'))
+    shutil.copytree(SRC / 'dkd', site / 'dkd')
+    monkeypatch.setattr('dkify.dkd_runtime.ready', lambda: generation)
+    return generation
+
+
 def test_review_uses_selected_agent_without_reentering_router(tmp_path, monkeypatch):
     from dkify.runtime import invoke
     class Fake:
@@ -51,11 +62,9 @@ def test_native_unknown_family_fails_closed(decision):
         resolve_reviewer(task,route,cfg)
 
 
-def test_direct_invocation_payload_preserves_root_budget_scope(tmp_path):
+def test_direct_invocation_payload_preserves_root_budget_scope(tmp_path, monkeypatch):
     direct_project(tmp_path)
-    path=tmp_path/'.dk/distributor/.venv/bin'
-    path.mkdir(parents=True)
-    (path/'python').symlink_to(sys.executable)
+    central_runtime(tmp_path, monkeypatch)
     spec=InvocationSpec(command='dk-plan',body='Plan this',run_id='child',
         result_path=tmp_path/'.dk/runs/child/result.json',cwd=tmp_path,model='flash',
         budget_usd=1, budget_scope='root-run',timeout_s=22)
@@ -109,11 +118,9 @@ with patch('dkd.agent.executor._client_for',return_value=SimpleNamespace()), pat
     assert json.loads(result.stdout)['turns']==1
 
 
-def test_direct_runtime_rejects_foreign_python_abi(tmp_path):
+def test_direct_runtime_rejects_foreign_python_abi(tmp_path, monkeypatch):
     direct_project(tmp_path)
-    venv=tmp_path/'.dk/distributor/.venv'
-    (venv/'bin').mkdir(parents=True)
-    (venv/'bin/python').symlink_to(sys.executable)
+    venv=central_runtime(tmp_path, monkeypatch)
     (venv/'pyvenv.cfg').write_text('version = 2.7.18\n')
     spec=InvocationSpec(command='dk-plan',body='plan',run_id='child',result_path=tmp_path/'result.json',
                         cwd=tmp_path,model='flash')
@@ -138,9 +145,7 @@ def test_native_and_api_budget_metadata_describe_actual_enforcement(tmp_path,mon
 def test_parent_observes_budget_halt_from_real_direct_child(tmp_path,monkeypatch):
     from dkify.runtime.invoke import run_headless
     direct_project(tmp_path)
-    runtime=tmp_path/'.dk/distributor/.venv/bin'
-    runtime.mkdir(parents=True)
-    (runtime/'python').symlink_to(sys.executable)
+    central_runtime(tmp_path, monkeypatch)
     monkeypatch.setenv('OPENROUTER_API_KEY','offline-test-value')
     monkeypatch.setenv('NVIDIA_API_KEY','offline-test-value')
     monkeypatch.setenv('OPENAI_API_KEY','offline-test-value')

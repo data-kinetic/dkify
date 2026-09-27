@@ -510,20 +510,16 @@ def test_it_flags_distributor_mode_on_with_no_config(tmp_path, monkeypatch):
     assert finding.remedy == "dkify upgrade --distributor on"
 
 
-def test_it_flags_a_missing_vendored_dkd_tree(tmp_path, monkeypatch):
+def test_it_flags_a_legacy_dkd_tree(tmp_path, monkeypatch):
     _no_provider_keys(monkeypatch)
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
-    shutil.rmtree(proj / ".dk" / "distributor" / "src")
-
-    finding = _finding(proj, "DK030")
+    (proj / ".dk/distributor/src").mkdir(parents=True)
+    finding = _finding(proj, "DK036")
     assert finding.level == "warn"
-    assert "vendored" in finding.title
-    codes = _codes(proj)
-    # The loader probe has nothing to load with, so it stays quiet rather than blaming the
-    # config for the tree's absence — but the keys are still unset and still worth saying.
-    assert "DK031" not in codes
-    assert "DK033" in codes
+    assert finding.remedy == "dkify upgrade"
+    assert "DK031" not in _codes(proj)
+    assert "DK033" in _codes(proj)
 
 
 def test_the_shipped_distributor_seed_is_accepted_by_its_own_runtime(tmp_path, monkeypatch):
@@ -636,10 +632,8 @@ def test_it_flags_an_unbootstrapped_dkd_venv(tmp_path, monkeypatch):
     _init(proj, monkeypatch)
 
     finding = _finding(proj, "DK034")
-    assert finding.remedy == "bash .dk/scripts/bash/distributor-bootstrap.sh"
-    assert (proj / finding.remedy.split(None, 1)[1]).is_file()
-
-    (proj / ".dk" / "distributor" / ".venv").mkdir(parents=True)
+    assert finding.remedy == "dkify distributor bootstrap"
+    monkeypatch.setattr("dkify.dkd_runtime.ready", lambda: proj / "central-runtime")
     assert "DK034" not in _codes(proj)
 
 

@@ -119,7 +119,7 @@ def test_no_second_literal_of_a_shared_outcome_set(root):
     assert copies == []
 
 
-def test_a_scaffolded_project_vendors_the_same_bytes(tmp_path, monkeypatch):
+def test_a_scaffolded_project_uses_packaged_policy_without_vendoring(tmp_path, monkeypatch):
     """The vendored copy is the packaged one, byte for byte, when `init` writes it (and
     `dkify upgrade` refreshes it the same way)."""
     monkeypatch.chdir(tmp_path)
@@ -128,4 +128,5 @@ def test_a_scaffolded_project_vendors_the_same_bytes(tmp_path, monkeypatch):
                                  "--no-git", "--no-interactive", "--distributor", "on"])
     assert result.exit_code == 0, result.output
     vendored = tmp_path / ".dk" / "distributor" / "src" / "dkd" / "retry_policy.py"
-    assert vendored.read_bytes() == packaged_dkd_path("retry_policy").read_bytes()
+    assert not vendored.exists()
+    assert Path(policy().__file__).read_bytes() == packaged_dkd_path("retry_policy").read_bytes()

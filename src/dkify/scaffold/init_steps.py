@@ -377,7 +377,6 @@ def write_config(ctx: InitCtx) -> None:
             "config_path": ".dk/distributor.yaml",
             "prices_path": ".dk/prices.yaml",
             "telemetry_dir": ".dk/telemetry",
-            "venv_path": ".dk/distributor/.venv",
         },
         "plane": default_plane_block(
             enabled=ctx.plane, agent=ctx.plane_agent, model=ctx.plane_model
@@ -441,27 +440,7 @@ def core_plan(ctx: InitCtx) -> None:
 
 def vendored_trees(ctx: InitCtx) -> None:
     if ctx.distributor_on:
-        dist_src = ctx.templates_dir / SCAFFOLD_DISTRIBUTOR_DIR
-        dist_dst = ctx.dk_dir / "distributor"
-        if dist_src.is_dir():
-            console.print(
-                "[dim]Vendoring distributor runtime (.dk/distributor/)...[/dim]"
-            )
-            if dist_dst.exists():
-                shutil.rmtree(dist_dst)
-            shutil.copytree(
-                dist_src,
-                dist_dst,
-                ignore=shutil.ignore_patterns(
-                    "__pycache__",
-                    ".venv",
-                    ".mypy_cache",
-                    ".pytest_cache",
-                    ".ruff_cache",
-                    "*.pyc",
-                ),
-            )
-            (ctx.dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
+        (ctx.dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
     if ctx.plane:
         plane_src = ctx.templates_dir / SCAFFOLD_ORCHESTRATE_DIR
         plane_dst = ctx.dk_dir / "plane"

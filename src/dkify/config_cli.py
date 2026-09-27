@@ -108,7 +108,7 @@ def _document(rel, root: Path):
 
 @app.command("get")
 def get_command(
-    key: str = typer.Argument(..., help="Dotted key, e.g. distributor.venv_path"),
+    key: str = typer.Argument(..., help="Dotted key, e.g. distributor.config_path"),
     file: str = typer.Option(DEFAULT_REL, "--file", "-f", help="Which declared config file."),
 ):
     """Print one resolved value, and nothing else."""
@@ -157,7 +157,7 @@ def _lookup(route, verb: str):
 
 @app.command("explain")
 def explain_command(
-    key: str = typer.Argument(..., help="Dotted key, e.g. distributor.venv_path"),
+    key: str = typer.Argument(..., help="Dotted key, e.g. distributor.config_path"),
     file: str = typer.Option(DEFAULT_REL, "--file", "-f", help="Which declared config file."),
 ):
     """Show a value with the layer, scope, file and line that produced it (FR-005)."""

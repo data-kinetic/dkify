@@ -22,6 +22,15 @@ def distributor(ctx: "DoctorCtx") -> list[Finding]:
     config = ctx.config
     dist_cfg = config.get("distributor") or {}
     findings: list[Finding] = []
+    from dkify.dkd_runtime import ready, retained
+    from dkify.distributor import legacy_vendored_tree
+    if legacy_vendored_tree(project_root):
+        findings.append(Finding("warn", "DK036", "Legacy .dk/distributor/ is present",
+                                "Execution uses the packaged central runtime.", "dkify upgrade"))
+    old = retained()
+    if old:
+        findings.append(Finding("info", "DK034", "Retained dkd runtime generations",
+                                "\n".join(str(p) for p in old), ""))
     # ---- DK030-035 distributor ---------------------------------------------
     #
     # `check` has warned about these since the distributor shipped; `doctor` had none of them,
@@ -38,8 +47,7 @@ def distributor(ctx: "DoctorCtx") -> list[Finding]:
 
         block = distributor_config(project_root)
         dist_yaml = project_root / block["config_path"]
-        vendored_src = project_root / ".dk" / "distributor" / "src"
-        venv = project_root / block["venv_path"]
+        venv = ready()
 
         if not dist_yaml.exists():
             findings.append(
@@ -55,20 +63,6 @@ def distributor(ctx: "DoctorCtx") -> list[Finding]:
                 )
             )
         else:
-            if not (vendored_src / "dkd" / "router.py").is_file():
-                findings.append(
-                    Finding(
-                        "warn",
-                        "DK030",
-                        "distributor.mode is 'on' but the vendored dkd runtime is not installed",
-                        "Expected .dk/distributor/src/dkd/. Without it there is nothing to "
-                        "bootstrap the venv from, and `dkify distributor run --estimate` — "
-                        "which reads the source tree directly so a cost answer does not "
-                        "require a two-minute install — cannot run at all.",
-                        "dkify upgrade --distributor on",
-                    )
-                )
-
             providers: list[str] = []
             aliases: list[str] = []
             try:
@@ -111,7 +105,7 @@ def distributor(ctx: "DoctorCtx") -> list[Finding]:
                             "dkify upgrade --distributor on   # re-seeds the shipped template",
                         )
                     )
-                elif (vendored_src / "dkd" / "router.py").is_file():
+                else:
                     # DK031 — THE SEED THAT WAS BORN INVALID.
                     #
                     # `templates/scaffold/distributor.yaml` shipped in a state where
@@ -177,32 +171,10 @@ def distributor(ctx: "DoctorCtx") -> list[Finding]:
                         )
                     )
 
-        if not venv.exists():
-            # Name a command that EXISTS, and prefer the script when the project carries it:
-            # `--bootstrap` on a passthrough builds the venv and then runs that subcommand,
-            # which is the right offer mid-workflow but a strange thing to recommend to someone
-            # who only wants the environment.
-            script = (
-                project_root / ".dk" / "scripts" / "bash" / "distributor-bootstrap.sh"
-            )
-            remedy = (
-                f"bash {script.relative_to(project_root)}"
-                if script.is_file()
-                else "dkify distributor report --bootstrap"
-            )
-            findings.append(
-                Finding(
-                    "warn",
-                    "DK034",
-                    "distributor: the dkd venv is not bootstrapped",
-                    f"Nothing at {block['venv_path']}, so `route`, `run`, `allocate`, `report` "
-                    "and `sync-models` all stop at 'dkd binary not found'. This is the single "
-                    "most common state of a fresh clone: the venv is machine-local and never "
-                    "travels with the repository. Any distributor command also takes "
-                    "`--bootstrap` to build it in passing.",
-                    remedy,
-                )
-            )
+        if venv is None:
+            findings.append(Finding("warn", "DK034", "Central dkd runtime is not ready",
+                                    "Execution needs provider dependencies; estimates and dry runs do not.",
+                                    "dkify distributor bootstrap"))
 
         # DK035 — info, not warn. Stale prices do not stop anything running; they make every
         # cost figure quietly wrong, which is a different and quieter kind of harm.

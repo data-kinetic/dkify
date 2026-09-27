@@ -19,7 +19,6 @@ packaged `dkd/tasks.py`.
 
 from __future__ import annotations
 
-import importlib.util
 import sys
 import threading
 from pathlib import Path
@@ -44,29 +43,28 @@ def packaged_dkd_path(stem: str) -> Path:
 
 
 def packaged_dkd_module(stem: str) -> ModuleType:
-    """Load the packaged `dkd/<stem>.py` under a private name, once per process.
+    """Load lightweight dkd modules in one private namespace per packaged tree.
 
-    Private (`_dkify_packaged_dkd_<stem>`) so it can sit beside an older vendored
-    `dkd.<stem>` in `sys.modules` without either shadowing the other.
+    Relative imports keep the complete dependency graph private. Public `dkd`
+    modules and sys.path are never changed, including on import failure.
     """
-    if stem not in _STDLIB_ONLY:
-        raise ValueError(f"dkd.{stem} is not a standard-library-only module")
-    name = f"_dkify_packaged_dkd_{stem}"
+    import importlib
+
+    allowed = _STDLIB_ONLY | {"config", "registry", "router", "score", "telemetry.report"}
+    if stem not in allowed:
+        raise ValueError(f"dkd.{stem} is not a lightweight packaged module")
     with _LOAD_LOCK:
-        if name in sys.modules:
-            return sys.modules[name]
-        spec = importlib.util.spec_from_file_location(name, packaged_dkd_path(stem))
-        if spec is None or spec.loader is None:  # pragma: no cover — a broken install
-            raise ImportError(f"cannot load the packaged dkd/{stem}.py")
-        module = importlib.util.module_from_spec(spec)
-        # Registered before it runs: its dataclasses look their module up in sys.modules.
-        sys.modules[name] = module
-        try:
-            spec.loader.exec_module(module)
-        except BaseException:
-            del sys.modules[name]
-            raise
-        return module
+        import hashlib
+        source = packaged_dkd_path("__init__").parent.resolve()
+        if not (source / "__init__.py").is_file():
+            raise ImportError(f"Packaged dkd is missing under {source}")
+        name = "_dkify_packaged_dkd_" + hashlib.sha256(str(source).encode()).hexdigest()[:16]
+        if name not in sys.modules:
+            package = ModuleType(name)
+            package.__path__ = [str(source)]
+            package.__package__ = name
+            sys.modules[name] = package
+        return importlib.import_module(f"{name}.{stem}")
 
 
 def policy() -> ModuleType:

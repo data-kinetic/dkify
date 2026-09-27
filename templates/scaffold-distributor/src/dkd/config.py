@@ -12,8 +12,8 @@ from typing import Any
 
 import yaml
 
-from dkd.lanes import merge_rosters
-from dkd.registry import Registry, RegistryError
+from .lanes import merge_rosters
+from .registry import Registry, RegistryError
 
 __all__ = [
     "DEPRECATED_KEYS",

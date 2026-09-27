@@ -863,15 +863,16 @@ def test_upgrade_strips_a_key_the_schema_no_longer_declares(project):
     data = yaml.safe_load(config.read_text())
     data.setdefault("distributor", {})["gates_path"] = ".dk/gates.yaml"
     data["distributor"]["last_bootstrapped"] = None
-    config.write_text(yaml.dump(data, sort_keys=False))
+    data["distributor"]["venv_path"] = ".dk/distributor/.venv"
+    config.write_text("# preserve this migration comment\n" + yaml.dump(data, sort_keys=False))
 
     assert runner.invoke(app, ["upgrade"]).exit_code == 0
 
     block = yaml.safe_load(config.read_text())["distributor"]
     assert "gates_path" not in block
     assert "last_bootstrapped" not in block
-    # the four that are actually read survive
-    assert block["venv_path"] == ".dk/distributor/.venv"
+    assert "# preserve this migration comment" in config.read_text()
+    assert "venv_path" not in block
 
 
 def test_a_stripped_config_then_validates(project):

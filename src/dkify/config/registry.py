@@ -207,7 +207,7 @@ AUTO_SCHEMA = Mapping({
 #: `.dk/config.yaml`. Every key here is one `scaffold/init.py` writes or
 #: `config.py` reads. US-2's worked example of `dkify config explain` is written
 #: against `distributor.gates_path` in the spec; T042 deleted that key as unread, so
-#: the example is `distributor.venv_path` now — a sibling the distributor resolves.
+#: the example is `distributor.config_path` now — a sibling the distributor resolves.
 MESH_MODES = ("off", "on-local", "on-git", "on-http", "on-sqlite", "on-gh-default", "on-gh-custom")
 
 _MESH = Mapping({
@@ -238,10 +238,9 @@ _DISTRIBUTOR = Mapping({
     "config_path": Field(PathField(), default=".dk/distributor.yaml"),
     "prices_path": Field(PathField(), default=".dk/prices.yaml"),
     "telemetry_dir": Field(PathField(), default=".dk/telemetry"),
-    "venv_path": Field(PathField(), default=".dk/distributor/.venv"),
 })
 # `gates_path` and `last_bootstrapped` were declared here until T042's gate found
-# them unread. Their four siblings are all live — `distributor_config(root)["venv_path"]`
+# them unread. Their four siblings are all live — `distributor_config(root)["config_path"]`
 # and friends are how the distributor locates each file — which is what made these two
 # worth deleting rather than wiring: `gates_path` is a vestige of the era when
 # `gates.yaml` was a distributor-only file, and it stopped being one when `dkify

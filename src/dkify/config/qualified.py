@@ -10,7 +10,7 @@ THE RULE. A key is config.yaml's unless its prefix names another file:
     anything else                       -> .dk/config.yaml, exactly as before
 
 `distributor.` is the one shared prefix: config.yaml has its own `distributor:` block
-(`mode`, `config_path`, `venv_path`, ...), so for that prefix the SECOND segment decides.
+(`mode`, `config_path`, `prices_path`, ...), so for that prefix the SECOND segment decides.
 The two sets of names are disjoint and a test pins that, so `distributor.mode` can only
 ever mean config.yaml's switch. config.yaml has no `gates` key at all.
 

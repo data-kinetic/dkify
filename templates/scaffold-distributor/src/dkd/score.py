@@ -16,8 +16,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from dkd.tasks import kind_for_task_id
-from dkd.telemetry.report import (
+from .tasks import kind_for_task_id
+from .telemetry.report import (
     PriceRow,
     estimate_cost,
     load_prices,
@@ -97,7 +97,7 @@ def build_table(
         alias = (r.get("model") or {}).get("alias") or "(unknown)"
         kind = r.get("task_kind") or kind_for_task_id(str(r.get("task_id", "")), specs_dir / str(r.get("feature", "")))
         if kind == "unknown" and r.get("feature"):
-            from dkd.tasks import load_tasks_md
+            from .tasks import load_tasks_md
             try:
                 kind = next(t.kind for t in load_tasks_md(specs_dir / r["feature"] / "tasks.md", feature=r["feature"]) if t.task_id == r.get("task_id"))
             except (OSError, StopIteration, ValueError):

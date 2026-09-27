@@ -401,7 +401,7 @@ def check_command(
                 for env_var in optional_env_vars(project_root):
                     console.print(f"  [dim]INFO[/dim]  {env_var}: optional, not configured")
                 if not venv.exists():
-                    console.print("  [yellow]WARN[/yellow]  distributor venv not bootstrapped at .dk/distributor/.venv")
+                    console.print("  [yellow]WARN[/yellow]  central distributor runtime not ready; run dkify distributor bootstrap")
                     console.print("        [dim]run `bash .dk/scripts/bash/distributor-bootstrap.sh`[/dim]")
                 if providers and aliases and not missing and venv.exists():
                     console.print(
