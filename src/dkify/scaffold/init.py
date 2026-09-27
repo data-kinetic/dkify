@@ -8,7 +8,6 @@ from pathlib import Path
 from dkify.template_paths import find_templates_dir as _find_templates_dir
 
 import typer
-from rich.console import Console
 
 from dkify import commands
 from dkify.agents import INTEGRATIONS
@@ -19,7 +18,7 @@ from dkify.config.registry import (
 )
 from dkify.mesh import DEFAULT_GH_REMOTE, DEFAULT_HANDOFF_EXPIRY_DAYS
 
-console = Console()
+from dkify.output import console
 
 # Command template metadata: (name, description)
 

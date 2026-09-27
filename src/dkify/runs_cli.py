@@ -4,7 +4,6 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 import typer
-from rich.console import Console
 
 from dkify.command_names import normalize_command
 from dkify.credential_store import CredentialStoreError
@@ -12,7 +11,7 @@ from dkify.enrollment import call, destination, load_binding
 from dkify.output import emit_json
 
 runs_app = typer.Typer(help='Submit and inspect Carbon runs.', no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 
 def _uuid(value):

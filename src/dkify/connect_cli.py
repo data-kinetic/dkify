@@ -20,12 +20,11 @@ import urllib.error
 import urllib.request
 
 import typer
-from rich.console import Console
 
 from dkify import auth, harnesses
 
 connect_app = typer.Typer(help="Connect this machine to a Data Kinetic service.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 GLADYS_BASE = "https://gladys.datakinetic.com"
 TIMEOUT_S = 20

@@ -19,7 +19,6 @@ import sys
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.markup import escape
 
 from dkify.namespace import (
@@ -39,7 +38,8 @@ namespace_app = typer.Typer(
     help="Agent session names: derive one, check the registry, read the lineage ledger.",
     no_args_is_help=True,
 )
-console = Console()
+from dkify.output import console
+from dkify import output
 
 
 def _interactive() -> bool:
@@ -69,7 +69,7 @@ def _load() -> Registry:
     try:
         return Registry.load()
     except RegistryError as e:
-        console.print(f"[red]{e}[/red]")
+        output.error(e, console=console)
         raise typer.Exit(1) from e
 
 
@@ -147,7 +147,7 @@ def name_command(
     try:
         coords = derive(path, registry)
     except UnknownRepo as e:
-        console.print(f"[red]{e}[/red]", style=None)
+        output.error(e, console=console)
         console.print(
             "\n[dim]Not guessing. A guessed project is a name that claims one repo while "
             "the session touches three.[/dim]"
@@ -177,7 +177,7 @@ def name_command(
     name = compose(coords, focus, role=role, instance=instance)
     problems = name.violations()
     if problems:
-        console.print(f"[red]{name}[/red]")
+        output.error(name, console=console)
         for problem in problems:
             console.print(f"  [red]·[/red] {problem}")
         raise typer.Exit(1)
@@ -199,7 +199,7 @@ def check_command(
     try:
         parsed = SessionName.parse(name)
     except ValueError as e:
-        console.print(f"[red]{e}[/red]")
+        output.error(e, console=console)
         raise typer.Exit(1) from e
 
     problems = parsed.violations()
@@ -325,7 +325,7 @@ def record_command(
     try:
         entry = record(event, ref=ref, name=name, parent=parent)
     except ValueError as e:
-        console.print(f"[red]{e}[/red]")
+        output.error(e, console=console)
         raise typer.Exit(1) from e
     console.print(
         f"[dim]{entry['ts']} {entry['event']} "

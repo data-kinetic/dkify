@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
 from dkify.config import default_store_block, read_config
@@ -13,7 +12,8 @@ from dkify.store.db import current_version, db_path, init_store, open_store
 from dkify.store.runs import error_rows, remaining_rows, scorecard_rows
 from dkify.store.work import ingest_work
 
-console = Console()
+from dkify.output import console
+from dkify import output
 
 store_app = typer.Typer(help="Local sqlite store (runs, mesh, remaining work, scorecard).")
 models_app = typer.Typer(help="OpenRouter model catalog review and scorecard.")
@@ -50,7 +50,7 @@ def cmd_recover(apply: bool = typer.Option(False, "--apply", help="Import only m
     try:
         report = Ledger(_root()).recover_archive(apply=apply)
     except LedgerError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if as_json:
         print(json.dumps(report))
@@ -260,7 +260,7 @@ def cmd_serve(
             serve_background(bind_port)
             console.print("[green]tailscale serve[/green] background on this port")
         except TailscaleError as exc:
-            console.print(f"[red]{exc}[/red]")
+            output.error(exc, console=console)
             raise typer.Exit(1)
     try:
         server.serve_forever()
@@ -353,7 +353,7 @@ def cmd_reconcile(
     try:
         reconcile_task(root, feature, task_id, done=done, actor=actor, reason=reason)
     except ValueError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(2) from None
     console.print(
         f"[green]recorded[/green] {feature} {task_id} -> "

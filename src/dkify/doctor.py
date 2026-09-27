@@ -65,10 +65,10 @@ from typing import Literal
 
 import typer
 import yaml
-from rich.console import Console
+from rich.markup import escape
 from dkify.config import read_config
 
-console = Console()
+from dkify.output import console
 
 Level = Literal["error", "warn", "info"]
 
@@ -337,16 +337,24 @@ def _agent_credential_findings(project_root: Path, agents: list[str],
     return out
 
 
-from dkify.doctor_checks import CHECKS, SESSION_CHECKS, Check, DoctorCtx  # noqa: F401
+def __getattr__(name: str):
+    """Expose the historic registry names without a cold-import cycle."""
+    if name in {"CHECKS", "SESSION_CHECKS", "Check", "DoctorCtx"}:
+        from dkify import doctor_checks
+        return getattr(doctor_checks, name)
+    raise AttributeError(name)
 
 def collect(project_root: Path) -> list[Finding]:
     """Every problem this checkout has, in the order someone should fix them."""
     from dkify.scaffold import manifest as mf
 
     config = read_config(project_root)
-    ctx = DoctorCtx(project_root, config, mf.load(project_root), None, None)
+    ctx = __getattr__("DoctorCtx")(project_root, config, mf.load(project_root), None, None)
     findings: list[Finding] = []
-    for check in CHECKS:
+    checks = globals().get("CHECKS")
+    if checks is None:
+        checks = __getattr__("CHECKS")
+    for check in checks:
         try:
             findings.extend(check.run(ctx))
         except Exception:
@@ -355,7 +363,7 @@ def collect(project_root: Path) -> list[Finding]:
                 "error", "DK055", f"doctor check {label} failed",
                 "The check could not complete; other checks continued. "
                 "No exception detail is shown because diagnostic inputs can contain credentials.",
-                "run dkify doctor --verbose, then inspect this check or report the failure",
+                "inspect the named check or report the failure; doctor hides the exception to protect credentials",
             ))
     return findings
 
@@ -397,8 +405,16 @@ def doctor_command(
     fix: bool = typer.Option(
         False, "--fix", help="Repair what can be repaired safely (currently: stale absolute paths)."
     ),
+    deprecations: bool = typer.Option(False, "--deprecations", help="List compatibility paths and removal versions."),
 ):
     """Audit this checkout: is it wired up, current, and runnable on this machine?"""
+    if deprecations:
+        from dkify.deprecations import REGISTER
+
+        for entry in REGISTER:
+            console.print(f"[bold]{entry.name}[/bold]  remove in {entry.remove_in}")
+            console.print(f"    {entry.where}: {entry.note}", markup=False)
+        return
     project_root = Path.cwd()
     if not (project_root / ".dk").is_dir():
         console.print("[red]No .dk/ directory found. Run `dkify init <name>` first.[/red]")
@@ -424,7 +440,7 @@ def doctor_command(
             continue
         for f in group:
             style = _LEVEL_STYLE[level]
-            console.print(f"[{style}]{_LEVEL_LABEL[level]}[/{style}]  [bold]{f.title}[/bold] [dim]({f.code})[/dim]")
+            console.print(f"[{style}]{_LEVEL_LABEL[level]}[/{style}]  [bold]{escape(f.title)}[/bold] [dim]({escape(f.code)})[/dim]")
             if verbose or level == "error":
                 # markup=False: a finding's detail is DATA, not markup. DK051/DK053 quote
                 # session refs in the roster's own `[4498c6]` notation, and Rich reads a
@@ -434,7 +450,7 @@ def doctor_command(
                 # value had the same latent bug.
                 console.print("      " + f.detail, style="dim", markup=False)
             if f.remedy:
-                console.print(f"      [cyan]{f.remedy}[/cyan]")
+                console.print("      " + f.remedy, style="cyan", markup=False)
         console.print()
 
     errors = [f for f in findings if f.level == "error"]

@@ -36,9 +36,9 @@ import shutil
 import subprocess
 
 import typer
-from rich.console import Console
 
-console = Console()
+from dkify.output import console
+from dkify import output
 
 #: Below this, the project was scaffolded by `dk-cli` and needs this command. A project
 #: with no `version` at all predates even that and is treated the same way.
@@ -352,7 +352,7 @@ def migrate_command(
         try:
             _migrate_tool_ownership()
         except RuntimeError as exc:
-            console.print(f"[red]{exc}[/red]")
+            output.error(exc, console=console)
             raise typer.Exit(1)
 
     # Written BEFORE the plan is built, because the plan is a function of the profile.

@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
 from dkify.output import emit_json
@@ -26,7 +25,7 @@ from dkify.scaffold.init import _find_templates_dir
 from dkify.config import read_config
 
 app = typer.Typer(help="Evaluate available dkify fixes across repo deployments.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
 
 
 def proposal_source(manifest: str | None = None) -> dict:

@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
@@ -37,7 +36,8 @@ from dkify.model_flags import (
 
 implement_app = typer.Typer(help="Execute tasks with verification gates.", no_args_is_help=True)
 swarm_app = typer.Typer(help="Execute tasks in parallel worktrees.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
+from dkify import output
 
 _MARK = {"done": "[green]✓[/green]", "merged": "[green]✓[/green]",
          "gate_failed": "[yellow]⊘[/yellow]", "gate_unavailable": "[yellow]![/yellow]",
@@ -823,7 +823,7 @@ def cmd_swarm_plan(
     try:
         waves = plan_waves(root, feature=name, max_workers=max_workers, stage_scoped=stage)
     except RuntimeError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if not waves:
         console.print("[dim]Nothing to schedule.[/dim]")
@@ -867,7 +867,7 @@ def cmd_swarm(
             on_event=lambda kind, msg: console.print(f"  [dim]{kind:6}[/dim] {msg}"),
         )
     except RuntimeError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
     console.print()
@@ -930,7 +930,7 @@ def cmd_begin(
         opened = begin_task(root, feature=feature, task_id=task, agent=agent,
                             parent_run_id=parent_run_id)
     except InteractiveError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(f"[green]opened[/green] {opened.task_id}  run [cyan]{opened.run_id}[/cyan]")
     console.print(f"  {opened.description}")
@@ -980,13 +980,13 @@ def cmd_verify(
                               artifacts=list(artifact or []), note=note, reviewer=reviewer,
                               allow_self_review=allow_self_review, no_review=no_review)
     except InteractiveError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     except RefinementRequired as exc:
         # Reached when the task is no longer a pending row — usually because it already
         # completed under a different run, which is exactly the shape an abandoned `begin`
         # leaves behind. A traceback here told the operator nothing and offered no way out.
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         console.print(f"  If this run was abandoned: [bold]dkify implement abandon --run {run}[/bold]")
         raise typer.Exit(1)
     colour = {"done": "green", "deferred": "yellow"}.get(outcome.status, "red")
@@ -1019,7 +1019,7 @@ def cmd_advise(
     try:
         waves = plan_waves(root, feature=name, max_workers=max_workers, stage_scoped=stage)
     except RuntimeError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if not waves:
         console.print("[dim]No pending waves.[/dim]")
@@ -1095,7 +1095,7 @@ def cmd_next(
     try:
         opened = begin_task(root, feature=name, task_id=task, agent=agent)
     except InteractiveError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(f"[green]opened[/green] {opened.task_id}  run [cyan]{opened.run_id}[/cyan]")
     console.print(f"  {opened.description}")
@@ -1131,7 +1131,7 @@ def cmd_abandon(
     try:
         state = abandon_task(root, run, reason=reason)
     except InteractiveError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(f"[yellow]abandoned[/yellow] {state['task_id']}  ({run})")
     console.print("  The working tree was not touched — inspect or discard it yourself.")

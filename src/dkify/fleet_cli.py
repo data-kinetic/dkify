@@ -25,7 +25,6 @@ import subprocess
 from pathlib import Path
 
 import typer
-from rich.console import Console
 
 from dkify import fleet
 from dkify.output import emit_json
@@ -34,7 +33,8 @@ fleet_app = typer.Typer(
     help="The fleet: what every project is doing, and what is worth fixing.",
     no_args_is_help=True,
 )
-console = Console()
+from dkify.output import console
+from dkify import output
 
 _COLOUR = {"high": "red", "medium": "yellow", "low": "cyan", "info": "dim"}
 
@@ -128,7 +128,7 @@ def cmd_watch(
     try:
         findings = fleet.run_detectors(state, names)
     except fleet.FleetError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(2)
 
     book = fleet.Ledger(path)
@@ -274,7 +274,7 @@ def cmd_snapshot(org: str = typer.Option(..., "--org"), profile: str = typer.Opt
     try:
         emit_json(data=snapshot(org_id=org, profile=profile, api_base=api_base, tag=tag, limit=limit, offset=offset))
     except (FleetSessionError, CredentialStoreError) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
 
@@ -302,7 +302,7 @@ def cmd_run(ctx: typer.Context, org: str = typer.Option(..., "--org"),
             session.finish("completed" if result.returncode == 0 else "failed")
         raise typer.Exit(result.returncode)
     except (FleetSessionError, CredentialStoreError, OSError) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
 

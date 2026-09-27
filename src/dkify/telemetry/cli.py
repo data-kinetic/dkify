@@ -36,7 +36,6 @@ from pathlib import Path
 from typing import Any
 
 import typer
-from rich.console import Console
 
 from dkify import auth
 from dkify.config import update_config
@@ -53,7 +52,8 @@ telemetry_app = typer.Typer(
     help="Inspect and manage run telemetry.",
     no_args_is_help=True,
 )
-console = Console()
+from dkify.output import console
+from dkify import output
 
 #: Where the command looks, relative to the working directory. The ledger is the
 #: project's own record of what ran here — the one thing a run leaves behind.
@@ -83,7 +83,7 @@ def preview(
     try:
         record = ledger.load(run_id)
     except LedgerError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if record is None:
         console.print(f"[red]No run '{run_id}' in the authoritative SQLite ledger.[/red]")
@@ -165,7 +165,7 @@ def enable(
     try:
         record = ledger.load(selected)
     except LedgerError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if record is None:
         console.print(f"[red]No run '{selected}' in the authoritative SQLite ledger.[/red]")
@@ -370,7 +370,7 @@ def audit(
     try:
         verdict = journal.audit(root, run_id)
     except ValueError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
     rendered = verdict.rendered_sha[:12]

@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 import typer
-from rich.console import Console
 from rich.markup import escape
 
 from dkify import configure_steps as steps
@@ -40,7 +39,8 @@ from dkify.config.registry import CONFIG_SCHEMA, entry_for
 from dkify.config.resolve import _declared_keys, load, read_raw
 from dkify.config.types import Context
 
-console = Console()
+from dkify.output import console
+from dkify import output
 
 CONFIG_REL = ".dk/config.yaml"
 
@@ -380,7 +380,7 @@ def _interactive(root: Path) -> None:
             try:
                 written = steps.install_github_ci(root, _find_templates_dir(), restore_missing=True)
             except IncompleteSetupError as exc:
-                console.print(f"[red]{exc}[/red]", soft_wrap=True)
+                output.error(exc, console=console, soft_wrap=True)
                 raise typer.Exit(1) from exc
             if written:
                 console.print(f"[green]{written}[/green]  installed")

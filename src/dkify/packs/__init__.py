@@ -27,12 +27,12 @@ from typing import Optional
 
 import typer
 import yaml
-from rich.console import Console
 from rich.table import Table
 
 from dkify.agents import INTEGRATIONS
 
-console = Console()
+from dkify.output import console
+from dkify import output
 
 pack_app = typer.Typer(help="Install and manage domain packs (.dk-<slug>/ harnesses).")
 
@@ -1042,7 +1042,7 @@ def add_pack(
         try:
             created = scaffold_pack(project_root, name, agents)
         except ValueError as e:
-            console.print(f"[red]{e}[/red]")
+            output.error(e, console=console)
             raise typer.Exit(1)
         total += len(created)
         console.print(

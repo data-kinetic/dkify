@@ -100,11 +100,22 @@ def test_a_check_that_raises_becomes_one_finding(monkeypatch, tmp_path):
         def run(self, ctx):
             raise RuntimeError("sensitive payload")
 
-    monkeypatch.setattr(doctor, "CHECKS", (original[0], Broken(), *original[1:]))
+    reached = []
+
+    class AfterBroken:
+        codes = ("DK998",)
+
+        def run(self, ctx):
+            reached.append(True)
+            return [doctor.Finding("info", "DK998", "continued", "", "")]
+
+    monkeypatch.setattr(doctor, "CHECKS", (original[0], Broken(), AfterBroken(), *original[1:]))
     findings = doctor.collect(root)
     crashes = [f for f in findings if f.code == "DK055"]
     assert len(crashes) == 1
     assert crashes[0].level == "error"
     assert "DK999" in crashes[0].title
     assert "sensitive payload" not in str(crashes[0])
-    assert [f.code for f in findings if f.code != "DK055"]
+    assert "--verbose" not in crashes[0].remedy
+    assert "inspect the named check" in crashes[0].remedy
+    assert reached and any(f.code == "DK998" for f in findings)

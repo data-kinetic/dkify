@@ -44,7 +44,6 @@ import json
 from pathlib import Path
 
 import typer
-from rich.console import Console
 
 from dkify.config import (
     ConfigError,
@@ -58,7 +57,8 @@ from dkify.config import (
 from dkify.config import batch, qualified
 from dkify.config.registry import UnknownConfigFile
 
-console = Console()
+from dkify.output import console
+from dkify import output
 app = typer.Typer(help="Inspect and validate `.dk` configuration.", no_args_is_help=True)
 
 #: The file assumed when a key is given without one. It is the only config file
@@ -102,7 +102,7 @@ def _document(rel, root: Path):
             console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
         raise typer.Exit(1) from None
     except ConfigError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1) from None
 
 
@@ -144,7 +144,7 @@ def _fail(exc: ConfigError, code: int = 1):
         if exc.suggestion:
             console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
     else:
-        console.print(f"[red]{exc}[/red]", soft_wrap=True)
+        output.error(exc, console=console, soft_wrap=True)
     raise typer.Exit(code) from None
 
 

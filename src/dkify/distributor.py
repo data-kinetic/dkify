@@ -52,13 +52,13 @@ from typing import Optional
 
 import typer
 import yaml
-from rich.console import Console
 from rich.table import Table
 
 from dkify.model_flags import ESCALATE_TO_HELP, FORCE_HELP, MODEL_HELP, NO_ESCALATE_HELP
 from dkify.output import emit_json
 
-console = Console()
+from dkify.output import console
+from dkify import output
 
 distributor_app = typer.Typer(help="Multi-model task dispatcher (routing, gates, telemetry).")
 
@@ -550,7 +550,7 @@ def ensure_dkd(
         return ensure(bootstrap=bootstrap) / "bin/dkd"
     except (RuntimeUnavailable, subprocess.SubprocessError, OSError) as exc:
         message = str(exc) if isinstance(exc, RuntimeUnavailable) else type(exc).__name__
-        console.print(f"[red]{message}[/red]")
+        output.error(message, console=console)
         return None
 
 
@@ -607,7 +607,7 @@ def _passthrough(
     try:
         validate_runtime_abi(binary.parent.parent)
     except ValueError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         return 1
     # Spawn FIRST, before touching our own SIGINT disposition. POSIX exec() resets any
     # handler that is not SIG_IGN to SIG_DFL in the new image, so as long as *we* haven't

@@ -5,7 +5,6 @@ from pathlib import Path
 
 import typer
 import yaml
-from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
@@ -14,7 +13,7 @@ from dkify.scaffold.init import _find_templates_dir
 from dkify.agents.base import SHARED_SKILLS
 from dkify.config import read_config, resolve_profile
 
-console = Console()
+from dkify.output import console
 
 
 def _skill_syntax_issue(path: Path) -> str | None:

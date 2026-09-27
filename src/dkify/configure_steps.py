@@ -30,9 +30,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import typer
-from rich.console import Console
 
-console = Console()
+from dkify.output import console
 
 
 class Prompter(Protocol):

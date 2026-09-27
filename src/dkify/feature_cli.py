@@ -3,14 +3,14 @@ from pathlib import Path
 import subprocess
 
 import typer
-from rich.console import Console
 
 from dkify import auth, task_sync
 from dkify.credential_store import CredentialStoreError
 from dkify.output import emit_json
 
 feature_app = typer.Typer(help="Publish certified feature task sequences.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
+from dkify import output
 
 
 @feature_app.command("publish")
@@ -38,7 +38,7 @@ def publish(feature: str, repository: str = typer.Option(None, "--repository"),
             console.print("Review the current remote publication and commit a new source revision before publishing again.")
             raise typer.Exit(1)
     except (CredentialStoreError, RefinementRequired, ValueError, subprocess.CalledProcessError) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
 
 
@@ -52,7 +52,7 @@ def sync(org: str = typer.Option(None, "--org"), api_base: str = typer.Option(No
         org, api_base, profile = (bound[k] for k in ("org_id", "api_base", "profile"))
         report = task_sync.sync(Path.cwd(), profile=profile, org_id=org, api_base=api_base)
     except (CredentialStoreError, ValueError) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     emit_json(data=report)
     if report["conflicted"]:

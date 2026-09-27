@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 
 import typer
 import yaml
-from rich.console import Console
 
 from dkify.agents import INTEGRATIONS
 from dkify.config import (
@@ -41,7 +40,7 @@ from dkify.scaffold.init import (
     default_plane_block,
 )
 
-console = Console()
+from dkify.output import console
 
 
 def _merge_settings_json(existing: dict, new: dict) -> tuple[dict, int]:

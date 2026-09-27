@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
 from dkify.ledger import Ledger
@@ -16,7 +15,8 @@ from dkify.pipeline import PipelineError, load_pipeline, run_pipeline
 from dkify.pipeline.auto import adopt_feature, reconcile_phase, verdict_label
 
 auto_app = typer.Typer(help="Run the autonomous spec pipeline.", no_args_is_help=True)
-console = Console()
+from dkify.output import console
+from dkify import output
 
 #: Off a terminal (CI, `| tee`, a background agent) Rich falls back to 80 columns, which
 #: truncated run ids to `2026-09…` — the ids `reconcile` and `adopt` need (#347). A log
@@ -169,7 +169,7 @@ def cmd_run(
             on_phase=_start_line, on_outcome=_phase_line,
         )
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     except BaseException as exc:
         raise _stopped(exc) from exc
@@ -223,7 +223,7 @@ def cmd_resume(
             on_phase=_start_line, on_outcome=_phase_line,
         )
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     except BaseException as exc:
         raise _stopped(exc) from exc
@@ -341,7 +341,7 @@ def cmd_reconcile(
         attempt = reconcile_phase(_root(), run_id, phase, outcome, reason, actor=getpass.getuser(),
                                   attempt=attempt)
     except PipelineError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     console.print(f"[green]reconciled[/green] {attempt} → {outcome}")
 
@@ -363,7 +363,7 @@ def cmd_adopt(
     try:
         result = adopt_feature(_root(), run_id, feature, reason=reason, actor=getpass.getuser())
     except PipelineError as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     if not result and not result.stopped_at:
         console.print("[dim]Nothing new to adopt; the run already records these phases.[/dim]")
@@ -393,7 +393,7 @@ def cmd_show() -> None:
     try:
         pipeline = load_pipeline(root)
     except (PipelineError, UnsupportedInvocation, UnknownAlias) as exc:
-        console.print(f"[red]{exc}[/red]")
+        output.error(exc, console=console)
         raise typer.Exit(1)
     table = Table(show_header=True, header_style="dim")
     table.add_column("#", justify="right")

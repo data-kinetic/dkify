@@ -1,7 +1,6 @@
 """DK — Spec-Driven Development CLI for multi-agent AI workflows."""
 
 import typer
-from rich.console import Console
 
 from dkify import BANNER, __version__
 from dkify.pin import PinGroup, enforce
@@ -12,7 +11,7 @@ app = typer.Typer(
     help="DK — Spec-Driven Development CLI. Initialize and manage spec-driven projects across Claude, Codex, and goose.",
     no_args_is_help=True,
 )
-console = Console()
+from dkify.output import console
 
 
 
