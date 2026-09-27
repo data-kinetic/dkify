@@ -782,6 +782,8 @@ def test_init_vendors_nothing_and_passthrough_uses_the_central_runtime(
 
 ### Task 10: One command-body resolver: wheel first, then `.dk/overrides/commands/`
 
+**Status:** Implemented and independently reviewed through `c9c901a`. One resolver feeds rendering, routing, clarification, execution and command display; fresh projects use wheel bodies and an explicit completion marker. Existing bodies await Task 11 preservation. Review caught and fixed hosted reads before path validation and missing Goose launch-agent flags. Final focused checks: 121 passed, three skipped; scoped independent verification: 14 passed. Task 11 owns migration and projected CHECK; Task 12 owns hosted wheel trust.
+
 **Files:**
 - Create: `src/dkify/commands/resolve.py`.
 - Modify the readers that open `.dk/commands/<name>.md` today: `src/dkify/runtime/invoke.py:125`, `src/dkify/pipeline/implement.py` (the body read for the implement prompt), `src/dkify/clarification.py`, `src/dkify/execution/worker.py:250` (Task 12 changes its trust rule; here it only switches to the resolver), and `src/dkify/agents/base.py` (the renderers read bodies through the resolver, so renders come from the same source as runtime).
