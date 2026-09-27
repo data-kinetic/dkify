@@ -854,6 +854,8 @@ def test_digest_changes_when_a_body_changes(tmp_path):
 
 ### Task 11: Stop writing `.dk/commands/*.md`; migrate existing copies to overrides or delete them
 
+**Status:** Implemented and independently reviewed in `ee8282d`. Historical bodies are safely retired or preserved as overrides before rendering; CHECK uses projected sources and completion waits for required work. Final focused gate: 41 passed plus the strengthened parent-swap check. Pristine-proof reporting is a deferred minor; Group 4 acceptance follows Task 12.
+
 **Files:**
 - Modify: `src/dkify/scaffold/artifacts.py` (the `.dk/commands/<name>.md` artifacts, ~`:400-460`): removed from the core plan. `.dk/commands/reference/` stays (decision: agents read it by path).
 - Modify: `src/dkify/scaffold/upgrade_steps.py`, a new `commands` step after `core_plan`: for each `.dk/commands/<name>.md` in the manifest, if its sha matches the manifest entry (pristine) delete it; else move it to `.dk/overrides/commands/<name>.md` and report "kept your edit as an override". Never touches `reference/`.
