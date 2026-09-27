@@ -55,7 +55,7 @@ def runtime_factory(monkeypatch, tmp_path):
     monkeypatch.setattr(dkd_runtime, '_build', build)
     monkeypatch.setattr(dkd_runtime, '_probe', lambda path: {
         'python': dkd_runtime.python_abi(), 'dkd': str(path / 'dkd/__init__.py'),
-        'dependencies': {'dkd': '0.1.0'}, 'interpreter': str(Path(sys.executable).resolve())})
+        'dependencies': {'dkd': '0.1.0'}, 'interpreter': str(Path(sys._base_executable).resolve())})
     return calls
 
 
@@ -88,7 +88,7 @@ def test_failed_install_preserves_previous_generation(runtime_factory, monkeypat
     assert dkd_runtime.ready() == first
 
 
-@pytest.mark.parametrize('key', ['source_digest', 'package_digest', 'python', 'interpreter', 'recipe'])
+@pytest.mark.parametrize('key', ['source_digest', 'package_digest', 'python', 'interpreter', 'base_interpreter', 'recipe'])
 def test_runtime_rebuilt_on_identity_mismatch(runtime_factory, key):
     first = dkd_runtime.ensure(bootstrap=True)
     marker = first / dkd_runtime.MARKER
@@ -235,7 +235,7 @@ def build(path, expected):
     binary.chmod(0o755)
     return {}
 r._build = build
-r._probe = lambda p: {'python':r.python_abi(), 'interpreter':str(Path(sys.executable).resolve()), 'dkd':str(p / 'dkd/__init__.py')}
+r._probe = lambda p: {'python':r.python_abi(), 'interpreter':str(Path(sys._base_executable).resolve()), 'dkd':str(p / 'dkd/__init__.py')}
 print(r.ensure(bootstrap=True))
 '''
     processes = [subprocess.Popen([sys.executable, '-c', code, str(home), str(log)],
@@ -283,4 +283,59 @@ def test_wrong_interpreter_is_not_ready(runtime_factory, monkeypatch):
     monkeypatch.setattr(dkd_runtime, '_probe', lambda p: {
         'python': dkd_runtime.python_abi(), 'interpreter': '/wrong/python',
         'dkd': str(path / 'dkd/__init__.py')})
+    assert dkd_runtime.ready() is None
+
+
+@pytest.mark.parametrize('selection', ['environment', 'invoking-engine'])
+def test_copied_venv_interpreter_builds_and_reuses_runtime(tmp_path, monkeypatch, selection):
+    """Exercise real copied/base interpreters; replace only pip's offline installation."""
+    import shutil
+    import sysconfig
+    import venv
+
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    selected = tmp_path / 'selected'
+    venv.EnvBuilder(with_pip=False, symlinks=False).create(selected)
+    # uv's macOS executable resolves libpython relative to itself even when copied.
+    library = Path(sys.base_prefix) / 'lib' / (sysconfig.get_config_var('LDLIBRARY') or '')
+    if sys.platform == 'darwin' and library.is_file():
+        (selected / 'lib' / library.name).symlink_to(library)
+    executable = selected / 'bin/python'
+    dependencies = sysconfig.get_path('purelib')
+    if selection == 'environment':
+        monkeypatch.setenv('DKIFY_PYTHON', str(executable))
+    else:
+        monkeypatch.delenv('DKIFY_PYTHON', raising=False)
+        monkeypatch.setattr(sys, 'executable', str(executable))
+    real_run = subprocess.run
+    installs = []
+
+    def offline_install(argv, **kwargs):
+        if argv[1:4] != ['-m', 'pip', 'install']:
+            return real_run(argv, **kwargs)
+        generation = Path(argv[0]).parent.parent
+        installs.append(generation)
+        site = next((generation / 'lib').glob('python*/site-packages'))
+        shutil.copytree(dkd_runtime.source_dir() / 'src/dkd', site / 'dkd')
+        (site / 'test-dependencies.pth').write_text(dependencies + '\n')
+        entry = generation / 'bin/dkd'
+        entry.write_text(f'#!{generation}/bin/python\nimport dkd\n')
+        entry.chmod(0o755)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(subprocess, 'run', offline_install)
+    generation = dkd_runtime.ensure(bootstrap=True)
+    probe = dkd_runtime._probe(generation)
+    marker = json.loads((generation / dkd_runtime.MARKER).read_text())
+    assert marker['interpreter'] == str(executable.resolve())
+    assert marker['interpreter'] != probe['interpreter']
+    assert marker['base_interpreter'] == probe['interpreter']
+    assert dkd_runtime.ensure(bootstrap=False) == generation
+    assert dkd_runtime.ready() == generation
+    assert installs == [generation]
+    # Same underlying base is not permission to reuse a different selected launcher.
+    monkeypatch.setenv('DKIFY_PYTHON', probe['interpreter'])
+    changed = dkd_runtime.identity()
+    assert changed['interpreter'] != marker['interpreter']
+    assert changed['base_interpreter'] == marker['base_interpreter']
     assert dkd_runtime.ready() is None

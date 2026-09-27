@@ -39,13 +39,32 @@ def source_dir() -> Path:
     return _find_templates_dir() / SCAFFOLD_DISTRIBUTOR_DIR
 
 
+def _base_interpreter(selected: Path) -> str:
+    """The interpreter a child venv will use, distinct from a copied launcher."""
+    if selected == Path(sys.executable).resolve():
+        return str(Path(sys._base_executable).resolve())
+    code = "import os,sys; print(os.path.realpath(sys._base_executable))"
+    env = {k: v for k, v in os.environ.items() if k not in {'PYTHONPATH', 'PYTHONHOME'}}
+    try:
+        result = subprocess.run([str(selected), '-I', '-B', '-c', code], env=env,
+                                capture_output=True, text=True, timeout=30, check=True)
+        base = result.stdout.strip()
+        if not base or not Path(base).is_file():
+            raise ValueError("No base interpreter executable reported")
+        return str(Path(base).resolve(strict=True))
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise RuntimeUnavailable('Selected Python failed its base interpreter check') from exc
+
+
 def identity() -> dict:
     from dkify.scaffold.manifest import tree_hash
     src = source_dir()
+    requested = os.environ.get('DKIFY_PYTHON', sys.executable)
+    selected = Path(shutil.which(requested) or requested).resolve()
     # Hash all packaging inputs as well as src; dependency and build metadata count.
     return {'version': __version__, 'source_digest': tree_hash(src / 'src'),
             'package_digest': tree_hash(src), 'python': python_abi(),
-            'interpreter': str(Path(shutil.which(os.environ.get('DKIFY_PYTHON', sys.executable)) or os.environ.get('DKIFY_PYTHON', sys.executable)).resolve()),
+            'interpreter': str(selected), 'base_interpreter': _base_interpreter(selected),
             'recipe': RECIPE}
 
 
@@ -77,7 +96,7 @@ def _ready(path: Path, expected: dict) -> Path | None:
         if str(path / 'bin/python') not in binary.read_text()[:1024]:
             return None
         probe = _probe(path)
-        if (probe['python'] != expected['python'] or probe['interpreter'] != expected['interpreter']
+        if (probe['python'] != expected['python'] or probe['interpreter'] != expected['base_interpreter']
                 or not Path(probe['dkd']).resolve().is_relative_to(path)):
             return None
         return path
@@ -97,7 +116,7 @@ def _build(path: Path, expected: dict) -> dict:
     subprocess.run([str(path / 'bin/python'), '-m', 'pip', 'install', str(source_dir())],
                    env=env, check=True)
     probe = _probe(path)
-    if (probe['python'] != expected['python'] or probe['interpreter'] != expected['interpreter']
+    if (probe['python'] != expected['python'] or probe['interpreter'] != expected['base_interpreter']
                 or not Path(probe['dkd']).resolve().is_relative_to(path)):
         raise RuntimeUnavailable('Distributor Python ABI differs from this engine')
     return probe['dependencies']
