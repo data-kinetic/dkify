@@ -129,7 +129,8 @@ To change a command body or an agent surface, change it in the dkify repo and up
 - `.dk/specs/<feature>/` — spec, plan, tasks, checklist for one feature
 - `.dk/plans/`, `.dk/bugs/` — ad-hoc plans and bug investigations
 - `.dk/scripts/bash/` — helper scripts the commands call
-- `.dk/commands/<name>.md` — canonical command body; the per-agent surface (`.claude/skills/`, goose recipes, …) is rendered FROM it. Edit the canonical copy, then run `dkify upgrade` — never `--adopt` unless you mean to bless the rendered bytes as canonical
+- `.dk/overrides/commands/<name>.md` — optional project command instructions; defaults ship with dkify. `dkify commands show <name> --source` shows the selected body. Run `dkify upgrade` after editing an override to refresh agent surfaces.
+- `.dk/commands/reference/` — shared command reference bundles
 - `.dk/packs/<slug>/` — an installed domain pack (config, runtime, processes); older projects keep theirs at `.dk-<slug>/`
 - `.dk/.venv/` — the ONE interpreter for every pack runtime; `make test` uses it
 
