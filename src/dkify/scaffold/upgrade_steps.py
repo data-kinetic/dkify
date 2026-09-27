@@ -1221,11 +1221,16 @@ def retire_distributor(ctx: UpgradeCtx) -> None:
     ctx.blocked.extend(result.kept)
     if exists:
         verb = "would retire" if ctx.dry else ("retirement incomplete for" if result.kept else "retired")
-        message = f"{verb} {rel}/ ({len(result.deleted) + len(result.backed_up)} files, {len(result.backed_up)} backed up)"
+        backup_label = "planned backups" if result.kept else "backed up"
+        message = f"{verb} {rel}/ ({len(result.deleted) + len(result.backed_up)} files, {len(result.backed_up)} {backup_label})"
         console.print(message, markup=False, highlight=False)
         ctx.added.append(message)
         for path, saved in result.backed_up.items():
-            console.print(f"  {path} → {saved}", markup=False, highlight=False)
+            label = "planned backup (may be unpublished): " if result.kept else ""
+            console.print(f"  {label}{path} → {saved}", markup=False, highlight=False)
+        if result.kept and result.backup_slot:
+            console.print(f"  retained backup slot: {result.backup_slot} (may contain .pending staging)",
+                          markup=False, highlight=False)
     if result.kept:
         return
     from dkify.scaffold.init import retire_distributor_gitignore

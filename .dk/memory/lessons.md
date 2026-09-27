@@ -435,7 +435,7 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Context**: Backing up edited retired scaffold files before removal.
 **What happened**: Review reproduced a write outside the project through a linked `.dk`, despite checks on `.upgrade-backup` and its children.
 **Root cause**: The ancestry check began below the first project-relative component.
-**Lesson**: Validate every component from the project root and resolved containment before creating backup directories or retiring files. Cover linked `.dk`, backup-root and intermediate links, and preexisting backup collisions; byte verification alone does not establish a safe destination.
+**Lesson**: Validate every component from the project root and resolved containment before creating backup directories or retiring files. Cover linked `.dk`, backup-root and intermediate links, and preexisting backup collisions; byte verification alone does not establish a safe destination. Bind verification to the same held parent descriptor used for copy, unlink, rename or rmdir, and compare parent identity: a pathname reopened after a concurrent directory swap can validate one file while the held descriptor deletes another. Exercise that actual rename interleaving, including identical hardlinked files, rather than only symlink swaps.
 **Tags**: scaffold, backup, symlink, retirement, preservation, NOLOG
 
 

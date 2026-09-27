@@ -234,6 +234,10 @@ def test_blocked_retirement_keeps_old_pin(scaffold_260, monkeypatch):
     assert read_config(root)['version'] == old
     assert '.dk/distributor/.venv/' in (root / '.gitignore').read_text()
     assert 'backup refused' in result.output
+    assert 'planned backups' in result.output
+    assert 'planned backup (may be unpublished)' in result.output
+    assert 'retained backup slot:' in result.output
+    assert not list((root / '.dk/.upgrade-backup').glob('*/.dk/distributor/notes'))
     assert (root / '.dk/distributor/notes').read_text() == 'keep'
 
 
@@ -362,3 +366,93 @@ def test_source_directory_swap_to_link_blocks_and_preserves_external(tmp_path, m
     assert retire(tmp_path).kept
     assert (outside / 'a').read_text() == 'external'
     assert (target / 'held/a').read_text() == 'original'
+
+
+@pytest.mark.parametrize("hardlinked", [False, True])
+@pytest.mark.parametrize("operation", ["unlink", "copy"])
+def test_parent_swap_cannot_validate_one_directory_and_unlink_another(tmp_path, monkeypatch, hardlinked, operation):
+    """An opened replacement directory must not borrow the original path's proof."""
+    from contextlib import contextmanager
+    from dkify.scaffold import retirement as module
+
+    target = tree(tmp_path)
+    (target / 'a').write_bytes(b'known')
+    replacement = tmp_path / 'replacement'
+    replacement.mkdir()
+    content = b'known' if hardlinked else b'unbacked user work'
+    if hardlinked:
+        os.link(target / 'a', replacement / 'a')
+    else:
+        (replacement / 'a').write_bytes(content)
+    held = tmp_path / 'held'
+    original_parent = module._parent
+    original_unlink = module._unlink
+    original_copy = module._copy
+    swapped = False
+
+    @contextmanager
+    def swapping_parent(root, rel, **kwargs):
+        nonlocal swapped
+        if rel != '.dk/distributor/a' or swapped:
+            with original_parent(root, rel, **kwargs) as entry:
+                yield entry
+            return
+        swapped = True
+        target.rename(held)
+        replacement.rename(target)
+        with original_parent(root, rel, **kwargs) as entry:
+            # The held descriptor now refers to replacement, but a path reopen
+            # would see the original file and incorrectly authorize deletion.
+            target.rename(replacement)
+            held.rename(target)
+            yield entry
+
+    def raced_unlink(root, rel, expected):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, '_parent', swapping_parent)
+            original_unlink(root, rel, expected)
+
+    def raced_copy(root, rel, saved, expected):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, '_parent', swapping_parent)
+            original_copy(root, rel, saved, expected)
+
+    if operation == 'unlink':
+        monkeypatch.setattr(module, '_unlink', raced_unlink)
+        register = {'a': {hashlib.sha256(b'known').hexdigest()}}
+    else:
+        monkeypatch.setattr(module, '_copy', raced_copy)
+        register = {}
+    result = retire(tmp_path, register=register)
+    assert swapped
+    assert result.kept
+    assert (target / 'a').read_bytes() == b'known'
+    assert (replacement / 'a').read_bytes() == content
+
+
+def test_directory_removal_validates_the_held_parent(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from dkify.scaffold import retirement as module
+
+    target = tree(tmp_path)
+    (target / 'nested').mkdir()
+    replacement = tmp_path / 'replacement'
+    (replacement / 'nested').mkdir(parents=True)
+    held = tmp_path / 'held'
+    expected = module._state(tmp_path, '.dk/distributor/nested')[0][:2]
+    original_parent = module._parent
+
+    @contextmanager
+    def swapping_parent(root, rel, **kwargs):
+        target.rename(held)
+        replacement.rename(target)
+        with original_parent(root, rel, **kwargs) as entry:
+            target.rename(replacement)
+            held.rename(target)
+            yield entry
+
+    monkeypatch.setattr(module, '_parent', swapping_parent)
+    with pytest.raises(OSError, match='directory changed before removal'):
+        module._rmdir(tmp_path, '.dk/distributor/nested', expected)
+    assert (target / 'nested').is_dir()
+    assert (replacement / 'nested').is_dir()
