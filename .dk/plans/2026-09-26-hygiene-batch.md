@@ -998,6 +998,8 @@ def test_diff_from_packaged_is_minimal(scaffold_factory):
 
 ### Task 14: Migrate full copies to sparse overrides
 
+**Status:** Implemented and independently reviewed through `289390a`. Original ownership and values are captured before transformations; fresh seeds use explicit sparse markers, while existing choices use conservative replacement where necessary. Final initial verification: 170 passed, plus immutable historical behavior audits. Review found native lanes introduced from partial maps; the fix preserves distributor entries and references instead, with genuine two-failure RED, 39 scoped passes, four direct checks, and four error-detail checks. Scoped re-review passed. CHECK remains pure, custom price sources are preserved, and required failures retain the pin. Full Group 5 CI and installed-wheel acceptance follow Task 15.
+
 **Files:**
 - Modify: `src/dkify/scaffold/upgrade_steps.py`, a `sparse_config` step: for each of the three files, if the file is a full copy (every packaged key present), rewrite it to `diff_from_packaged` through `config/yaml_write.py` (comment-preserving: keep comments attached to surviving keys; drop comments on removed keys but mention the count). An empty diff leaves a two-line file (`# overrides on dkify's packaged <name>; see docs`). `--check` reports "would reduce <name>.yaml: N keys → M overrides".
 - Modify: `src/dkify/scaffold/artifacts.py`: the seeded artifacts for the three files seed the two-line form on init.
