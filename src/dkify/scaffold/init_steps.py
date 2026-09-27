@@ -412,7 +412,9 @@ def core_plan(ctx: InitCtx) -> None:
     )
     if ctx.stack.name != "python":
         from dataclasses import replace
-        ctx.core_artifacts = [replace(a, render=lambda: ctx.stack_gates.encode())
+        from dkify.config.sparse_migrate import convert
+        stack_seed = convert("gates", ctx.project_root / ".dk/gates.yaml", ctx.stack_gates, pristine=False)
+        ctx.core_artifacts = [replace(a, render=lambda: stack_seed.encode())
                               if a.rel == ".dk/gates.yaml" else a for a in ctx.core_artifacts]
     ctx.init_manifest = load(ctx.project_root)
     console.print("[dim]Installing scripts...[/dim]")

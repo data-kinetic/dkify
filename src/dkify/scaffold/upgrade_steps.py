@@ -605,6 +605,7 @@ class UpgradeCtx:
     config_changed: bool = False
     target_config_changed: bool = False
     clear_disabled_reviewer: bool = False
+    sparse_sources: dict = field(default_factory=dict)
     added: list[str] = field(default_factory=list)
     blocked: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
@@ -1044,6 +1045,31 @@ def core_plan(ctx: UpgradeCtx) -> None:
                 "anything you need outside them (your notes there are kept).",
                 highlight=False, soft_wrap=True,
             )
+    # Snapshot ORIGINAL ownership before lanes or seed refresh can change bytes.
+    from dkify.config.registry import entry_for
+    from dkify.config.sparse_migrate import NAMES, safe_path
+    from dkify.scaffold.artifacts import REFRESH_UNTOUCHED_SEEDS
+    from dataclasses import replace
+
+    for name in NAMES:
+        path = entry_for(f".dk/{name}.yaml").path(project_root)
+        if not path.exists() and not path.is_symlink():
+            continue  # Missing is meaningful, especially gates and dkd model rosters.
+        if not safe_path(project_root, path):
+            console.print(f"sparse config: skipped {path} (external or symlink source; read-only)", markup=False, soft_wrap=True)
+            continue
+        original = path.read_text(encoding="utf-8")
+        rel = path.relative_to(project_root).as_posix()
+        digest = mf.sha256_bytes(original.encode())
+        entry = manifest_obj.entries.get(rel)
+        pristine = bool(entry and entry.sha256 == digest and
+                        digest in REFRESH_UNTOUCHED_SEEDS.get(rel, ()))
+        ctx.sparse_sources[name] = (path, original, pristine)
+    # Existing project payloads are migrated from their own bytes, never refreshed
+    # or expanded by the old alias transform. Missing sources remain missing.
+    protected = {f".dk/{name}.yaml" for name in NAMES}
+    core_plan = [replace(a, refresh_untouched=False) if a.rel == ".dk/distributor.yaml" else a
+                 for a in core_plan if a.rel not in protected]
     ctx.core_plan = core_plan
     ctx.pack_plan = pack_plan
     ctx.backup_dir = backup_dir
@@ -1060,13 +1086,9 @@ def lane_migration(ctx: UpgradeCtx) -> None:
     core_plan = ctx.core_plan
     manifest_obj = ctx.manifest
     from dkify.scaffold.refresh import Status
-    # #414: one model-lane vocabulary. Pre-3.0 aliases (`impl-mid`, `sonnet`, …) in
-    # models.yaml, distributor.yaml, prices.yaml, routing.yaml and the config's escalation
-    # chains become lanes; tasks.md is never touched. It runs BEFORE the refresh below: a
-    # pristine distributor.yaml the refresh replaces must first give up its provider blocks
-    # to models.yaml, or they are gone. A seed the refresh will replace is migrated from
-    # the bytes the refresh writes (`pending`), so `--check` and the real run compute the
-    # same thing from the same inputs.
+    # Project payloads were excluded from seed refresh above. Project their original
+    # lane renames/transplants first, then validate sparse conversion before either
+    # migration writes. The projected texts are identical under CHECK and apply.
     from rich.markup import escape as _escape
 
     from dkify.config.lane_migrate import LANE_FILES, migrate_lanes
@@ -1083,12 +1105,55 @@ def lane_migration(ctx: UpgradeCtx) -> None:
             if proposed is not None and (status in (Status.ADD, Status.UPDATE) or (
                     force and status in (Status.CONFLICT, Status.UNTRACKED))):
                 pending[art.rel] = proposed
-    lanes_done = migrate_lanes(project_root, config, apply=not dry, pending=pending,
-                               hold_distributor=bool(held_for_dkd))
+    from dkify.config.registry import entry_for
+    from dkify.config.sparse_migrate import safe_path
+    selected_price = entry_for(".dk/prices.yaml").path(project_root)
+    prices_rel = (selected_price.relative_to(project_root).as_posix()
+                  if safe_path(project_root, selected_price) else None)
+    skip = {rel for rel in LANE_FILES if (project_root / rel).exists()
+            and not safe_path(project_root, project_root / rel)}
+    lanes_done = migrate_lanes(project_root, config, apply=False, pending=pending,
+                               hold_distributor=bool(held_for_dkd),
+                               prices_rel=prices_rel, skip=skip)
     added.extend(lanes_done.files)
     ctx.core_plan = core_plan
     ctx.held_for_dkd = held_for_dkd
     ctx.lanes_done = lanes_done
+
+
+def sparse_config(ctx: UpgradeCtx) -> None:
+    """Validate all projected documents before publishing lane and format writes."""
+    from dkify.config.sparse_migrate import convert, counts, publish, removed_comments, safe_path
+
+    if ctx.adopt:
+        return
+    writes = dict(ctx.lanes_done.texts)
+    for name, (path, original, pristine) in ctx.sparse_sources.items():
+        rel = path.relative_to(ctx.project_root).as_posix()
+        projected = writes.get(rel, original)
+        try:
+            candidate = convert(name, path, projected, pristine=pristine and projected == original)
+        except (ValueError, OSError, yaml.YAMLError) as exc:
+            ctx.blocked.append(f"sparse config {rel}: {exc}")
+            continue
+        if candidate != projected:
+            count, overrides, inheritance = counts(projected, candidate)
+            message = f"{'would reduce' if ctx.dry else 'reduced'} {rel}: {count} keys → {overrides} overrides ({inheritance})"
+            dropped_comments = removed_comments(projected, candidate)
+            if dropped_comments:
+                message += f"; removed {dropped_comments} comment line(s) on removed keys"
+            ctx.added.append(message)
+            console.print(message, markup=False)
+            writes[rel] = candidate
+    # Unsafe custom sources never reach here; also guard every earlier lane write.
+    for rel in writes:
+        path = ctx.project_root / rel
+        if not safe_path(ctx.project_root, path):
+            ctx.blocked.append(f"lane migration {rel}: unsafe source; retained")
+    if ctx.blocked or ctx.dry:
+        return
+    for rel, text in writes.items():
+        publish(ctx.project_root / rel, text)
 
 
 def apply_plan(ctx: UpgradeCtx) -> None:
@@ -1240,6 +1305,19 @@ def retire_distributor(ctx: UpgradeCtx) -> None:
     from dkify.scaffold.retirement import retire_tree
     from dkify.scaffold.makefiles import retire_vendored_suite
 
+    # A configured price source is live project data even inside an obsolete
+    # runtime tree. Moving it to a backup would silently change effective prices.
+    from dkify.config.registry import entry_for
+
+    selected = entry_for(".dk/prices.yaml").path(ctx.project_root)
+    retired = ctx.project_root / ".dk/distributor"
+    if (selected.is_relative_to(retired) or selected.resolve().is_relative_to(retired.resolve())) and (selected.exists() or selected.is_symlink()):
+        reason = (f"selected prices source {selected} is inside .dk/distributor/; retained. "
+                  "Move the price file outside that retired runtime directory and update "
+                  "distributor.prices_path before upgrading.")
+        ctx.blocked.append(reason)
+        console.print(reason, markup=False, soft_wrap=True)
+        return
     rel = ".dk/distributor"
     register = dict(RETIRED_VENDORED_FILES["distributor"])
     for path, entry in ctx.manifest.entries.items():
@@ -1923,6 +2001,7 @@ UPGRADE_STEPS: tuple[Step, ...] = (
     Step("retire_distributor", retire_distributor),
     Step("core_plan", core_plan),
     Step("lane_migration", lane_migration),
+    Step("sparse_config", sparse_config),
     Step("apply_plan", apply_plan),
     Step("reconcile_dropped", reconcile_dropped),
     Step("retire_agent_targets", retire_agent_targets),

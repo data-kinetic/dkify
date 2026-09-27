@@ -17,6 +17,7 @@ import yaml
 from typer.testing import CliRunner
 
 from dkify.cli import app
+from dkify.config import layered
 from dkify.jev import JEV_GATE_COMMAND, MIGRATED_NOTE
 from tests.conftest import make_fake_venv
 
@@ -70,7 +71,8 @@ def test_upgrade_hints_once_when_an_edited_gates_yaml_lacks_jev(project):
     assert result.exit_code == 0, result.output
     assert result.output.count(HINT) == 1
     assert JEV_GATE_COMMAND in result.output
-    assert (project / ".dk" / "gates.yaml").read_bytes() == mine, "never edited"
+    assert layered.inputs("gates", project / ".dk/gates.yaml", yaml.safe_load((project / ".dk/gates.yaml").read_text()), {})[0] == yaml.safe_load(mine)
+    assert "# my own gates" in (project / ".dk/gates.yaml").read_text()
 
 
 def test_upgrade_check_hints_too(project):
@@ -116,7 +118,7 @@ def test_upgrade_hints_once_about_a_direct_dk_jev_gate_and_keeps_the_file(projec
     assert result.output.count(DIRECT) == 1
     assert "python3 .dk/scripts/typesafe/jev_gate.py" in result.output
     assert HINT not in result.output
-    assert (project / ".dk" / "gates.yaml").read_bytes() == mine
+    assert layered.inputs("gates", project / ".dk/gates.yaml", yaml.safe_load((project / ".dk/gates.yaml").read_text()), {})[0] == yaml.safe_load(mine)
 
 
 def test_check_hints_once_about_a_direct_dk_jev_gate(project):
@@ -150,20 +152,19 @@ def _plant_pristine_old_gates(root) -> bytes:
     return old
 
 
-def test_upgrade_refreshes_an_untouched_gates_yaml_to_carry_jev(project):
+def test_upgrade_preserves_missing_jev_in_an_untouched_old_gate_file(project):
     _plant_pristine_old_gates(project)
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    shipped = Path(__file__).resolve().parents[1] / "templates" / "scaffold" / "gates.yaml"
-    assert (project / ".dk" / "gates.yaml").read_bytes() == shipped.read_bytes()
-    assert HINT not in result.output
+    assert layered.inputs("gates", project / ".dk/gates.yaml", yaml.safe_load((project / ".dk/gates.yaml").read_text()), {})[0] == yaml.safe_load(OLD_GATES.read_text())
+    assert HINT in result.output
 
 
-def test_upgrade_check_does_not_hint_for_a_gates_yaml_it_will_refresh(project):
+def test_upgrade_check_hints_for_preserved_legacy_gates(project):
     old = _plant_pristine_old_gates(project)
     result = runner.invoke(app, ["upgrade", "--check", "-v"])
     assert result.exit_code == 1, result.output
-    assert HINT not in result.output
+    assert HINT in result.output
     assert (project / ".dk" / "gates.yaml").read_bytes() == old
 
 
@@ -173,7 +174,8 @@ def test_an_edited_old_gates_yaml_is_kept_and_hinted(project):
     gates.write_bytes(gates.read_bytes() + b"# mine\n")
     mine = gates.read_bytes()
     result = runner.invoke(app, ["upgrade"])
-    assert gates.read_bytes() == mine
+    assert layered.inputs("gates", gates, yaml.safe_load(gates.read_text()), {})[0] == yaml.safe_load(mine)
+    assert "# mine" in gates.read_text()
     assert result.output.count(HINT) == 1
 
 

@@ -156,6 +156,8 @@ SEEDED_DISTRIBUTOR_ROOT = ("distributor.yaml", "prices.yaml")
 #: aspirational. This PR (DK-OS `feat/dkos-openrouter-roster`, the OpenRouter-only five-alias
 #: roster) added the hashes below, computed via `shasum -a 256` on the files it ships and on
 #: `render_models_yaml()`'s output as of this PR's tip.
+# Sparse migration also uses this registry as independent legacy seed evidence.
+# Marked documents are resolved by the layered readers, never refreshed by hash.
 REFRESH_UNTOUCHED_SEEDS: dict[str, frozenset[str]] = {
     ".dk/distributor.yaml": frozenset(
         {
@@ -347,7 +349,7 @@ def build_core_plan(
     from dkify import commands as _cmds
     from dkify.commands import strip_frontmatter
     from dkify.agents import INTEGRATIONS
-    from dkify.agents.models import MODELS_REL, render_models_yaml, ensure_model_aliases
+    from dkify.agents.models import MODELS_REL, ensure_model_aliases
     from dkify.scaffold.owned import preview_writer
     from dkify.config import resolve_profile
     from dkify.scaffold.init import (
@@ -409,10 +411,14 @@ def build_core_plan(
     root_files = list(SEEDED_DK_ROOT)
     if install_distributor:
         root_files += list(SEEDED_DISTRIBUTOR_ROOT)
+    from dkify.config.sparse_migrate import seed
+
     for fname in root_files:
         src = scaffold / fname
         if src.exists():
             art = _file_artifact(f".dk/{fname}", src, "seeded", templates_dir=templates_dir)
+            if fname in ("gates.yaml", "prices.yaml"):
+                art = replace(art, render=lambda name=fname[:-5]: seed(name).encode())
             if art.rel in REFRESH_UNTOUCHED_SEEDS:
                 art = replace(art, refresh_untouched=True)
             plan.append(art)
@@ -516,7 +522,7 @@ def build_core_plan(
         Artifact(
             rel=MODELS_REL,
             kind="seeded",
-            render=lambda: render_models_yaml().encode(),
+            render=lambda: seed("models").encode(),
             source="dkify.agents.models:DEFAULT_MODELS",
             refresh_untouched=MODELS_REL in REFRESH_UNTOUCHED_SEEDS,
             transform=lambda current: preview_writer(MODELS_REL, ensure_model_aliases, current),

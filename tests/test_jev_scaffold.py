@@ -84,8 +84,9 @@ def test_init_installs_runtime_modules_and_records_them_as_generated(project):
 
 
 def test_init_gates_yaml_runs_jev_last(project):
-    gates = yaml.safe_load((project / ".dk" / "gates.yaml").read_text())["gates"]
-    assert gates[-1] == {
+    from dkify.config import layered
+    gates = layered.effective("gates", project)["gates"]
+    assert {key: gates[-1][key] for key in ("name", "command", "must_exit", "timeout_s")} == {
         "name": "jev", "command": JEV_GATE_COMMAND, "must_exit": 0, "timeout_s": 90,
     }
     assert JEV_GATE_COMMAND == "python3 .dk/scripts/typesafe/jev_gate.py"

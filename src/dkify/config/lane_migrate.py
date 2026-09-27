@@ -67,6 +67,8 @@ class LaneMigration:
     notes: list[str] = field(default_factory=list)
     #: The caller's config dict was changed (`execution.escalation_chain`).
     config_changed: bool = False
+    #: Exact projected writes, including under apply=False for composed migrations.
+    texts: dict[str, str] = field(default_factory=dict)
 
 
 def _rename(name: Any) -> Any:
@@ -245,7 +247,9 @@ def _drop_entries(dist_text: str, keys: set[str]) -> str:
 
 def migrate_lanes(project_root: Path, config: dict | None = None, *,
                   apply: bool = True, pending: dict[str, bytes] | None = None,
-                  hold_distributor: bool = False) -> LaneMigration:
+                  hold_distributor: bool = False,
+                  prices_rel: str | None = PRICES_REL,
+                  skip: set[str] | None = None) -> LaneMigration:
     """Rename every pre-3.0 model alias in project config to its lane (see module doc).
 
     `config` is the caller's in-memory `.dk/config.yaml` (upgrade writes it once, with
@@ -263,12 +267,17 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
     distributor.yaml's `models:` and prices.yaml by their old names. Both files are then
     left exactly as they are; models.yaml still gains the `dkd` columns (a copy — the old
     dkd never reads that file), so the next upgrade, with dkd refreshed, only strips."""
+    # prices_rel selects only the configured, contained price source; None means
+    # leave prices alone. skip guards unsafe sources while other files proceed.
     L = _lanes()
     root = Path(project_root)
     out = LaneMigration()
     pending = pending or {}
+    skip = skip or set()
 
-    def current(rel: str) -> tuple[str | None, Any]:
+    def current(rel: str | None) -> tuple[str | None, Any]:
+        if rel is None or rel in skip:
+            return None, None
         if rel in pending:
             text = pending[rel].decode("utf-8")
             try:
@@ -278,6 +287,7 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
         return _load(root / rel)
 
     def write(rel: str, text: str) -> None:
+        out.texts[rel] = text
         if rel in pending and text.encode("utf-8") == pending[rel]:
             return  # exactly what the refresh writes: leave it to the refresh
         if rel in pending:
@@ -308,7 +318,7 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
     models_text, models_doc = current(MODELS_REL)
     # The provider blocks to move come from the distributor.yaml ON DISK, even when the
     # refresh is about to replace it: that is the only place they still exist.
-    src_text, src_doc = _load(root / DISTRIBUTOR_REL)
+    src_text, src_doc = ((None, None) if DISTRIBUTOR_REL in skip else _load(root / DISTRIBUTOR_REL))
     dist_text, dist_doc = current(DISTRIBUTOR_REL)
     models_rows = (models_doc.get("models") if isinstance(models_doc, dict) else None)
     models_rows = models_rows if isinstance(models_rows, dict) else None
@@ -434,16 +444,16 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
                 write(DISTRIBUTOR_REL, render_yaml(new_dist, base))
 
     # prices.yaml: top-level row keys.
-    prices_text, prices_doc = current(PRICES_REL)
+    prices_text, prices_doc = current(prices_rel)
     if isinstance(prices_doc, dict) and not hold_distributor:
         renames = {k: _rename(k) for k in prices_doc
                    if _rename(k) != k and _rename(k) not in prices_doc}
         if renames:
             for old, new in renames.items():
-                out.changes.append(f"{PRICES_REL}: {old} -> {new}")
-            out.files.append(f"{PRICES_REL} (lanes)")
+                out.changes.append(f"{prices_rel}: {old} -> {new}")
+            out.files.append(f"{prices_rel} (lanes)")
             if prices_text is not None:
-                write(PRICES_REL, _rename_keys(prices_text, None, renames))
+                write(prices_rel, _rename_keys(prices_text, None, renames))
 
     # routing.yaml: candidate / default / reviewer aliases.
     routing_text, routing_doc = current(ROUTING_REL)
