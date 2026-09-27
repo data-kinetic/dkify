@@ -1,5 +1,10 @@
 [
   [
+    "DK009",
+    "info",
+    "legacy .dk/commands/ bodies present; run dkify upgrade"
+  ],
+  [
     "DK008",
     "warn",
     "a dkify-owned file is not in the manifest"
@@ -7,7 +12,7 @@
   [
     "DK003",
     "warn",
-    "12 core file(s) are behind the current templates"
+    "5 core file(s) are behind the current templates"
   ],
   [
     "DK006",

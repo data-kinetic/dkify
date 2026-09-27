@@ -272,7 +272,8 @@ def test_the_shell_script_is_now_a_shim_that_cannot_truncate(tmp_path, monkeypat
 @pytest.mark.parametrize("cmd", ["dk-plan", "dk-tag", "dk-constitution", "dk-auto"])
 def test_no_command_still_tells_an_agent_to_run_the_old_script(tmp_path, monkeypatch, cmd):
     root = _project(tmp_path, monkeypatch, ai="claude")
-    body = (root / ".dk" / "commands" / f"{cmd}.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(root, cmd).text
     assert "update-agent-context.sh" not in body, f"{cmd} still calls the deprecated script"
 
 
@@ -286,7 +287,8 @@ def test_the_commands_that_edit_memory_refresh_the_context(tmp_path, monkeypatch
     step its phases already perform is how the copies got there in the first place.
     """
     root = _project(tmp_path, monkeypatch, ai="claude")
-    body = (root / ".dk" / "commands" / f"{cmd}.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(root, cmd).text
     assert "dkify context refresh" in body
 
 

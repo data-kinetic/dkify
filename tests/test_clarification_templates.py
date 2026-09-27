@@ -18,7 +18,8 @@ def test_scaffold_delivers_clarification_policy_to_goose(tmp_path, monkeypatch):
         "--no-interactive", "--distributor", "off",
     ])
     assert result.exit_code == 0, result.output
-    canonical = (tmp_path / ".dk/commands/dk-clarify.md").read_text()
+    from dkify.command_bodies import body as command_body
+    canonical = command_body(tmp_path, "dk-clarify").text
     recipe = yaml.safe_load((tmp_path / ".goose/recipes/dk-clarify.yaml").read_text())
     surface = json.dumps(recipe)
     for policy in (
@@ -53,8 +54,9 @@ def test_new_feature_memory_has_real_lines_and_no_inherited_answers(tmp_path, mo
     assert "\n## Session " in changelog
     assert "\n- Feature created: fresh\n" in changelog
     assert r"\n" not in changelog
-    specify = (tmp_path / ".dk/commands/dk-specify.md").read_text()
-    plan = (tmp_path / ".dk/commands/dk-plan.md").read_text()
+    from dkify.command_bodies import body as command_body
+    specify = command_body(tmp_path, "dk-specify").text
+    plan = command_body(tmp_path, "dk-plan").text
     assert "Do not copy another feature's Q&A" in specify
     assert "Never replace the entire file" in plan
     assert "Current Stage" in plan and "run ledger" in plan

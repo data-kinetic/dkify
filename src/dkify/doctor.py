@@ -38,7 +38,7 @@ different thing. Verifying an agent-native id means invoking that CLI, which doc
 not do. `dkify distributor drift` verifies the OpenRouter-backed ids against the live
 catalogue instead; the header now says so.
 
-CODE RANGES. DK008 known scaffold inventory absent from the manifest · DK001–DK005 portability and manifest · DK006 typed config fields that do
+CODE RANGES. DK008 known scaffold inventory absent from the manifest · DK009 legacy command bodies pending migration · DK001–DK005 portability and manifest · DK006 typed config fields that do
 not resolve, generated from the registry · DK007 a configured agent's model alias
 naming a provider whose credential is absent · DK010–DK018 packs and their suites ·
 DK020–DK028 agents, their context files, the session brief, runtimes and MCP ·

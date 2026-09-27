@@ -149,7 +149,8 @@ def test_it_migrates_a_dk_cli_project(tmp_path, monkeypatch):
     assert config["profile"] == "full"
     assert config["profile_overrides"] == {}
     assert not config["version"].startswith("0."), config["version"]
-    assert (root / ".dk" / "commands" / "dk-plan.md").is_file()
+    from dkify.command_bodies import body as command_body
+    assert command_body(root, "dk-plan").source == "wheel"
     assert (root / ".dk" / "pipelines" / "auto.yaml").is_file()
     assert (root / ".dk" / "models.yaml").is_file()
 

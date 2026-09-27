@@ -53,7 +53,7 @@ def test_init_reports_invalid_settings_and_records_successful_writes(tmp_path, m
     assert path.read_bytes() == content
     m = mf.load(tmp_path)
     assert m.entries[SETTINGS].sha256 is None
-    assert m.entries['.dk/commands/dk-plan.md'].sha256
+    assert m.entries['.claude/skills/dk-plan/SKILL.md'].sha256
     path.unlink()
     retry = runner.invoke(app, ['init', 'demo', '--ai', 'claude', '--force', '--no-git', '--no-runtime', '--no-interactive'])
     assert retry.exit_code == 0, retry.output
@@ -73,7 +73,10 @@ def test_init_reports_refused_mcp(tmp_path, monkeypatch, agent, rel, content):
     assert result.exit_code == 1, result.output
     assert rel in result.output and 'incomplete' in result.output.lower()
     assert path.read_bytes() == content
-    assert mf.load(tmp_path).entries['.dk/commands/dk-plan.md'].sha256
+    surface = {'claude': '.claude/skills/dk-plan/SKILL.md',
+               'codex': '.codex/skills/dk-plan/SKILL.md',
+               'goose': '.goose/recipes/dk-plan.yaml'}[agent]
+    assert mf.load(tmp_path).entries[surface].sha256
     if agent == 'goose':
         assert '.goose/recipes/dk-status.yaml' in mf.load(tmp_path).entries
 
@@ -132,7 +135,7 @@ def test_init_with_pack_reports_required_server_refusal(tmp_path, monkeypatch):
     m = mf.load(root)
     assert m.entries['.mcp.json'].sha256 is None
     assert m.entries['.dk/packs/demo/pack.yaml'].sha256
-    assert m.entries['.dk/commands/dk-plan.md'].sha256
+    assert m.entries['.claude/skills/dk-plan/SKILL.md'].sha256
 
 
 def test_init_reports_blocked_opt_in_ci(tmp_path, monkeypatch):
@@ -148,7 +151,7 @@ def test_init_reports_blocked_opt_in_ci(tmp_path, monkeypatch):
     assert '.github/workflows/ci.yml' in result.output
     assert 'incomplete' in result.output.lower()
     assert not list(outside.iterdir())
-    assert mf.load(root).entries['.dk/commands/dk-plan.md'].sha256
+    assert mf.load(root).entries['.claude/skills/dk-plan/SKILL.md'].sha256
 
 
 def test_pack_reports_blocked_build_registration(scaffold_factory, tmp_path, monkeypatch):

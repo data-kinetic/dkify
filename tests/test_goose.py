@@ -425,7 +425,7 @@ def test_actual_goose_dynamic_review_render_preserves_context_and_schema(tmp_pat
     assert rendered['extensions'][0]['name'] == 'developer'
 
 
-def test_canonical_goose_invocation_preserves_installed_recipe(tmp_path):
+def test_canonical_goose_invocation_uses_selected_body_over_stale_recipe(tmp_path):
     from dkify.runtime.invoke import build as build_invocation
     canonical = tmp_path / '.dk/commands/dk-plan.md'
     canonical.parent.mkdir(parents=True)
@@ -434,9 +434,10 @@ def test_canonical_goose_invocation_preserves_installed_recipe(tmp_path):
     recipe.parent.mkdir(parents=True)
     recipe.write_text('custom recipe extension configuration')
     spec, argv, _ = build_invocation('goose', 'dk-plan', project_root=tmp_path)
-    assert not spec.body_override
-    assert argv.argv[argv.argv.index('--recipe') + 1] == str(recipe)
-    assert str(recipe) not in argv.prewrite
+    assert spec.body_override
+    selected_recipe = argv.argv[argv.argv.index('--recipe') + 1]
+    assert selected_recipe != str(recipe)
+    assert 'Canonical body' in argv.prewrite[selected_recipe]
     assert recipe.read_text() == 'custom recipe extension configuration'
 
 

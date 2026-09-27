@@ -365,7 +365,8 @@ def _command_text(root: Path, name: str) -> str:
     a command "mentions" a template still wants to know the project has that instruction
     somewhere the command names — which is this, not just the spine.
     """
-    parts = [(root / ".dk" / "commands" / f"{name}.md").read_text()]
+    from dkify.command_bodies import body as command_body
+    parts = [command_body(root, name).text]
     bundle = root / ".dk" / "commands" / "reference" / name
     if bundle.is_dir():
         parts.extend(p.read_text() for p in sorted(bundle.glob("*.md")))

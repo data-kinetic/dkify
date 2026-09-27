@@ -48,7 +48,8 @@ def test_explicit_alias_preserved_no_credential_copy(project, monkeypatch):
     (project / ".dk/models.yaml").write_text("models:\n  selected:\n    goose:\n      provider: openrouter\n      model: openai/gpt-5.6-luna\n")
     _, argv, run = build("goose", "dk-clarify", project_root=project, model="selected")
     assert run.model_id == "openai/gpt-5.6-luna"
-    assert not argv.prewrite
+    assert len(argv.prewrite) == 1
+    assert "Clarify." in next(iter(argv.prewrite.values()))
     assert "secret-anthropic" not in repr(argv)
 
 def test_plan_never_allocates_run_or_store(project, monkeypatch):

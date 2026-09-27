@@ -408,7 +408,8 @@ def test_changed_files_sees_a_brand_new_file(project):
 # ---------- the command bodies ----------
 
 def test_dk_implement_delegates_and_keeps_its_stage_awareness(project):
-    body = (project / ".dk" / "commands" / "dk-implement.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(project, "dk-implement").text
     assert "dkify implement run" in body
     assert "stage-status.md" in body
     assert "/dk-stage close" in body
@@ -416,7 +417,8 @@ def test_dk_implement_delegates_and_keeps_its_stage_awareness(project):
 
 
 def test_dk_swarm_no_longer_tells_the_agent_to_commit_the_users_tree(project):
-    body = (project / ".dk" / "commands" / "dk-swarm.md").read_text()
+    from dkify.command_bodies import body as command_body
+    body = command_body(project, "dk-swarm").text
     assert "dkify swarm run" in body
     assert "stash" in body.lower()
     # Checked against the IMPERATIVE lines, not the whole body: the rules section quotes
