@@ -170,7 +170,10 @@ def load_models(project_root: Path | None = None) -> dict[str, dict]:
         return _default_models()
     try:
         data = config_load(MODELS_REL, project_root, collect=True).data
-    except ConfigError:
+    except ConfigError as exc:
+        from dkify.config.layered import LayeredConfigError
+        if isinstance(exc, LayeredConfigError):
+            raise
         return _default_models()
     models = data.get("models")
     return models if isinstance(models, dict) and models else _default_models()
@@ -223,7 +226,10 @@ def ensure_model_aliases(project_root: Path) -> list[str]:
     path = project_root / MODELS_REL
     if not path.is_file():
         return []
+    from dkify.config import read_raw
     try:
+        if "_dk" in read_raw(MODELS_REL, project_root):
+            return []  # Explicit inheritance/replacement is never materialized by upgrade.
         data = config_load(MODELS_REL, project_root).data
     except ConfigError:
         return []  # a file we cannot parse is a doctor finding, not ours to rewrite
@@ -282,7 +288,10 @@ def dkd_roster(project_root: Path) -> tuple[dict[str, dict], list[str]]:
             return {}
         try:
             data = config_load(rel, project_root, collect=True).data
-        except ConfigError:
+        except ConfigError as exc:
+            from dkify.config.layered import LayeredConfigError
+            if isinstance(exc, LayeredConfigError):
+                raise
             return {}  # unreadable: a doctor finding; this roster just lacks its rows
         models = data.get("models") if isinstance(data, dict) else None
         return models if isinstance(models, dict) else {}

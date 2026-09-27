@@ -190,7 +190,16 @@ def load_default_prices(repo_root: Path) -> dict[str, PriceRow]:
     Matches `dkify.distributor.prices_path`, deliberately: two readers disagreeing about
     which file wins is how this started.
     """
-    configured = repo_root / ".dk" / "prices.yaml"
-    if configured.is_file():
-        return load_prices(configured)
-    return load_prices(repo_root / ".dk" / "distributor" / "prices.yaml")
+    import os
+    import yaml
+
+    config_path = repo_root / ".dk/config.yaml"
+    try:
+        raw = yaml.safe_load(config_path.read_text()) or {} if config_path.is_file() else {}
+    except yaml.YAMLError:
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    block = raw.get("distributor")
+    configured = os.environ.get("DK_DISTRIBUTOR_PRICES_PATH") or (block.get("prices_path") if isinstance(block, dict) else None) or ".dk/prices.yaml"
+    return load_prices(repo_root / configured)

@@ -50,7 +50,7 @@ def packaged_dkd_module(stem: str) -> ModuleType:
     """
     import importlib
 
-    allowed = _STDLIB_ONLY | {"config", "registry", "router", "score", "telemetry.report"}
+    allowed = _STDLIB_ONLY | {"layered", "layered_io", "config", "registry", "router", "score", "telemetry.report"}
     if stem not in allowed:
         raise ValueError(f"dkd.{stem} is not a lightweight packaged module")
     with _LOAD_LOCK:

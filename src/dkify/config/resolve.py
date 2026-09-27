@@ -76,6 +76,9 @@ class Resolved:
             return f"${env_name(self.key)}"
         if self.layer == "flag":
             return "--flag"
+        if self.source:
+            location = f"{self.source}:{self.line}" if self.line else self.source
+            return f"packaged default ({location})"
         return "packaged default"
 
 
@@ -338,6 +341,11 @@ def load(
                 what=str(path),
             )
 
+    origins = {}
+    if entry.layered:
+        from dkify.config.layered import inputs
+        raw, origins = inputs(entry.layered, path, raw, env)
+
     where = Where(entry.rel, "", path if exists else None)
     problems: list[FieldError] = []
     if entry.schema is None:
@@ -352,10 +360,23 @@ def load(
     declared = _declared_keys(entry.schema)
     present = flatten(raw)
     resolved: dict[str, Resolved] = {}
+    source_texts = {path: text}
+
+    def source_line(origin_path, origin_key):
+        if origin_path is None or origin_path.suffix != ".yaml":
+            return None
+        if origin_path not in source_texts:
+            source_texts[origin_path] = origin_path.read_text()
+        return line_of(source_texts[origin_path], origin_key)
 
     for key, value in flatten(data).items():
         spec = declared.get(key)
-        if key in present:
+        if key in origins:
+            origin_layer, origin_path, origin_key = origins[key]
+            resolved[key] = Resolved(key, value, origin_layer, entry.scope,
+                                     str(origin_path) if origin_path else None,
+                                     source_line(origin_path, origin_key))
+        elif key in present:
             resolved[key] = Resolved(
                 key, value, layer, entry.scope, str(path), line_of(text, key)
             )
@@ -389,6 +410,29 @@ def load(
             # `mesh:` block said the file "declares no key 'mesh.mode'" — false, and
             # the opposite of the docstring above: absence resolves to the defaults.
             resolved[key] = Resolved(key, spec.default, "default", entry.scope)
+
+    # Existing supported environment/flag overrides must reach runtime data too.
+    if entry.layered:
+        for key, winning in resolved.items():
+            if winning.layer not in ("env", "flag") or "[]" in key:
+                continue
+            cursor = data
+            parts = key.split(".")
+            for part in parts[:-1]:
+                if not isinstance(cursor.get(part), dict):
+                    cursor[part] = {}
+                cursor = cursor[part]
+            cursor[parts[-1]] = winning.value
+
+    # Gate provenance uses stable names and original source indices.
+    if entry.layered == "gates" and origins:
+        values = {f"gates.{row['name']}.{k}": v for row in data.get("gates", []) for k, v in row.items()}
+        for key, (origin_layer, origin_path, origin_key) in origins.items():
+            if not key.startswith("gates."):
+                continue
+            value = values.get(key, False if key.endswith(".enabled") else None)
+            resolved[key] = Resolved(key, value, origin_layer, entry.scope, str(origin_path) if origin_path else None,
+                                     source_line(origin_path, origin_key))
 
     return Document(entry, path, exists, data, resolved, list(ctx.deprecations), problems)
 

@@ -107,6 +107,7 @@ from dkify.config.types import (
     Str,
 )
 from dkify.config.versioning import Migration
+from dkify.config.price_schema import PriceTable
 
 Scope = Literal["project", "machine"]
 
@@ -126,6 +127,7 @@ class ConfigFile:
     owner: str
     scope: Scope = "project"
     schema: Mapping | None = None
+    layered: str | None = None
     seeded: bool = False
     generated: bool = False
     #: The env var that relocates the whole file, where one already exists
@@ -166,6 +168,14 @@ class ConfigFile:
         if self.scope == "machine":
             return Path.home() / self.rel
         root = Path(project_root) if project_root is not None else Path.cwd()
+        if self.layered == "prices":
+            from dkify.config.resolve import load
+            from dkify.config.types import ConfigError
+            try:
+                configured = load(".dk/config.yaml", root, env=env, collect=True).get("distributor.prices_path", ".dk/prices.yaml")
+            except ConfigError:
+                configured = env.get("DK_DISTRIBUTOR_PRICES_PATH", ".dk/prices.yaml")
+            return root / configured
         return root / self.rel
 
 
@@ -639,7 +649,7 @@ REGISTRY: tuple[ConfigFile, ...] = (
         note="the 2026-09-19 break happened here; `command` is a command-id",
     ),
     ConfigFile(
-        rel=".dk/gates.yaml",
+        rel=".dk/gates.yaml", layered="gates",
         owner="dkify.pipeline.gates",
         schema=GATES_SCHEMA,
         seeded=True,
@@ -648,7 +658,7 @@ REGISTRY: tuple[ConfigFile, ...] = (
     ),
     # --- project scope, registered but not yet typed (Phase 2 owns these) ---
     ConfigFile(
-        rel=".dk/models.yaml", owner="dkify.agents.models", seeded=True,
+        rel=".dk/models.yaml", layered="models", owner="dkify.agents.models", seeded=True,
         schema=MODELS_SCHEMA,
         note="read COLLECTING, never fail-fast. The whole-file fallback to "
              "DEFAULT_MODELS was what made typing this unsafe until `validate` "
@@ -664,7 +674,7 @@ REGISTRY: tuple[ConfigFile, ...] = (
              "state.",
     ),
     ConfigFile(".dk/routing.yaml", "dkify.routing"),
-    ConfigFile(".dk/prices.yaml", "dkify.distributor", seeded=True),
+    ConfigFile(".dk/prices.yaml", "dkify.distributor", seeded=True, layered="prices", schema=PriceTable()),
     ConfigFile(
         rel=".dk/secrets.yaml",
         owner="dkify.secrets",

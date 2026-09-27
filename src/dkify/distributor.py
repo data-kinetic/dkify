@@ -112,7 +112,7 @@ def _registered(rel: str, project_root: Path) -> dict:
     from dkify.config import ConfigError, load as config_load
 
     try:
-        return config_load(rel, project_root).data or {}
+        return config_load(rel, project_root, collect=rel == ".dk/prices.yaml").data or {}
     except ConfigError:
         return {}
 
@@ -331,7 +331,8 @@ class PricesStamp:
 def prices_path(project_root: Optional[Path] = None) -> Optional[Path]:
     """The configured project price table; legacy vendored files are unused."""
     root = project_root or Path.cwd()
-    configured = root / distributor_config(root)["prices_path"]
+    from dkify.config.registry import entry_for
+    configured = entry_for(".dk/prices.yaml").path(root)
     if configured.is_file():
         return configured
     return None
@@ -354,11 +355,20 @@ def prices_stamp(project_root: Optional[Path] = None) -> PricesStamp:
     if path is None:
         return PricesStamp(None, None, "missing")
     try:
-        raw = yaml.safe_load(path.read_text()) or {}
+        from dkify.config.layered import effective
+        raw = effective("prices", project_root, collect=True)
     except (yaml.YAMLError, OSError):
         return PricesStamp(path, None, "missing")
     if not isinstance(raw, dict):
         return PricesStamp(path, None, "missing")
+
+    # A layered table can contain rows verified by several sources. Its aggregate
+    # freshness is the oldest effective row; one fresh source cannot certify others.
+    selected_raw = yaml.safe_load(path.read_text()) or {}
+    if isinstance(selected_raw, dict) and "_dk" in selected_raw:
+        dates = [d for row in raw.values() if isinstance(row, dict)
+                 for d in [_as_date(row.get("last_verified"))] if d is not None]
+        return PricesStamp(path, min(dates) if dates else None, "last_verified" if dates else "missing")
 
     meta = raw.get("_meta")
     synced = _as_date(meta.get("last_synced")) if isinstance(meta, dict) else None
@@ -833,7 +843,8 @@ def estimate_run(
         tasks = [replace(t, model_marker=model) for t in tasks]
 
     prices_file = prices_path(project_root)
-    prices = dkd.report.load_prices(prices_file) if prices_file else {}
+    from dkify.config.layered import effective
+    prices = dkd.report.load_prices(effective("prices", project_root, collect=True)) if prices_file else {}
 
     rows: list[TaskEstimate] = []
     unpriced: list[str] = []

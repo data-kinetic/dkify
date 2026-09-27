@@ -123,6 +123,13 @@ def _readers() -> tuple[set[str], set[str]]:
         tree = ast.parse(path.read_text())
         positions |= _read_positions(tree)
         literals |= _string_constants(tree)
+    # The registry's path selector is now a real consumer of configured source
+    # paths. Scan only that method, never the schema declarations beside it.
+    registry = ast.parse((SRC / "config/registry.py").read_text())
+    config_file = next(n for n in registry.body if isinstance(n, ast.ClassDef) and n.name == "ConfigFile")
+    path_reader = next(n for n in config_file.body if isinstance(n, ast.FunctionDef) and n.name == "path")
+    positions |= _read_positions(path_reader)
+    literals |= _string_constants(path_reader)
     return positions, literals
 
 

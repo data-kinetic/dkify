@@ -140,6 +140,10 @@ def stage_typed(entry: ConfigFile, raw: dict, key: str, text: str, root: Path) -
     if entry.rel == CONFIG_REL and key == "ai" and isinstance(raw.get("distributor"), dict):
         validation = deepcopy(raw)
         validation["distributor"].pop("venv_path", None)
+    if entry.layered:
+        import os
+        from dkify.config.layered import inputs
+        validation, _ = inputs(entry.layered, entry.path(root), raw, dict(os.environ))
     try:
         coerced = entry.schema.coerce(validation, where, ctx)
     except FieldError as exc:
@@ -151,7 +155,9 @@ def stage_typed(entry: ConfigFile, raw: dict, key: str, text: str, root: Path) -
         if exc.where.key != key or isinstance(parsed, str) or not isinstance(text, str):
             raise
         cursor[parts[-1]] = text
-        if validation is not raw:
+        if entry.layered:
+            validation, _ = inputs(entry.layered, entry.path(root), raw, dict(os.environ))
+        elif validation is not raw:
             validation["ai"] = text
         coerced = entry.schema.coerce(validation, where, ctx)
         parsed = text
