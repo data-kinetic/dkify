@@ -42,7 +42,7 @@ def packaged_source(name):
     return _find_templates_dir() / "scaffold/gates.yaml"
 
 
-def inputs(name, path, raw, env, project_root=None):
+def inputs(name, path, raw, env, project_root=None, *, flags=None, cache=True):
     """Return merged raw data and (layer, path, original-key) field origins.
 
     Identity-bound cache projections sit immediately after packaged defaults.
@@ -59,13 +59,11 @@ def inputs(name, path, raw, env, project_root=None):
         paths = [packaged_source(name)]
         layers = [packaged(name)]
         kinds = ["default"]
-        if selected == "defaults" and name in ("models", "prices"):
-            cache = packaged_dkd_module("layered_io").cache_projection(
-                name, path, raw, home=env.get("HOME"), project_root=project_root
-            )
-            if cache:
+        if cache and selected == "defaults" and name in ("models", "prices"):
+            cached = cache_projection(name, path, raw, env, flags, project_root)
+            if cached:
                 paths.append(packaged_dkd_module("openrouter_cache").cache_path(env.get("HOME")))
-                layers.append(cache)
+                layers.append(cached)
                 kinds.append("cache")
         home = Path(env.get("HOME", str(Path.home()))) / ".dk" / f"{name}.yaml"
         if selected == "defaults" and home.is_file():
@@ -86,6 +84,42 @@ def inputs(name, path, raw, env, project_root=None):
         )
         for key, (index, original) in origins.items()
     }
+
+
+def cache_projection(name, path, raw, env, flags, project_root):
+    """Bind cache to the final typed selection, without consulting cache recursively."""
+    from copy import deepcopy
+    from dataclasses import replace
+
+    from dkify.config.registry import entry_for
+    from dkify.config.resolve import load
+
+    cache = packaged_dkd_module("openrouter_cache")
+    if cache.read_snapshot(env.get("HOME")) is None:
+        return {}
+    root = Path(project_root) if project_root is not None else path.parent.parent
+    options = {"env": env, "flags": flags, "collect": True, "_cache": False}
+    models = load(".dk/models.yaml", root, _raw=raw if name == "models" else None,
+                  **options).data
+    config = load(".dk/config.yaml", root, **options)
+    selected = config.get("distributor.config_path", ".dk/distributor.yaml")
+    entry = replace(entry_for(".dk/distributor.yaml"), rel=str(selected))
+    distributor = load(entry, root, **options)
+    # Non-layered documents expose overrides through their resolved view; data
+    # intentionally stays the validated file payload for existing callers.
+    effective = deepcopy(distributor.data)
+    for key, value in distributor.resolved.items():
+        if value.layer not in ("env", "flag"):
+            continue
+        cursor = effective
+        parts = key.split(".")
+        for part in parts[:-1]:
+            if not isinstance(cursor.get(part), dict):
+                cursor[part] = {}
+            cursor = cursor[part]
+        cursor[parts[-1]] = value.value
+    return cache.projection(name, models, effective.get("providers"), home=env.get("HOME"),
+                            distributor_models=effective.get("models"))
 
 
 def effective(name, project_root=None, **kwargs):

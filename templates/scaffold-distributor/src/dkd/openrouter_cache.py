@@ -63,12 +63,20 @@ def read_snapshot(home=None):
         return None
 
 
-def projection(name, models, providers=None, home=None):
+def projection(name, models, providers=None, home=None, *, distributor_models=None):
     """Only enrich exact non-cache identities. Never project an id or provider."""
     snapshot = read_snapshot(home)
     if snapshot is None:
         return {}
     catalogue = validate_catalogue(snapshot["catalogue"])
+    if name == "prices":
+        from .lanes import merge_rosters
+
+        roster, _ = merge_rosters(models.get("models"), distributor_models)
+        rows = dict(models.get("models", {}))
+        for alias, body in roster.items():
+            rows[alias] = {**rows.get(alias, {}), "dkd": body}
+        models = {"models": rows}
     providers = providers or {}
     rows = {}
     for alias, body in models.get("models", {}).items():

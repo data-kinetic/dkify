@@ -613,3 +613,153 @@ def test_store_id_discovery_no_key_and_failure_remain_empty(isolated, monkeypatc
     monkeypatch.setattr(refresh.urllib.request, "urlopen", fail)
     assert fetch_openrouter_ids("fake") == []
     assert not refresh.cache_path().parent.exists()
+
+
+@pytest.mark.parametrize("override", ["env", "flag"])
+def test_cache_binds_final_typed_model_identity(isolated, monkeypatch, override):
+    import os
+
+    from dkify.config import load, refresh
+
+    root = project(isolated / "p")
+    response(monkeypatch)
+    refresh.fetch()
+    env = dict(os.environ)
+    flags = {}
+    if override == "env":
+        env["DK_MODELS_FAST_DKD_ID"] = "vendor/b"
+    else:
+        flags["models.fast.dkd.id"] = "vendor/b"
+    models = load(".dk/models.yaml", root, env=env, flags=flags)
+    prices = load(".dk/prices.yaml", root, env=env, flags=flags)
+    assert models.data["models"]["fast"]["dkd"]["id"] == "vendor/b"
+    assert models.data["models"]["fast"]["dkd"]["ctx"] == 999
+    assert models.explain("models.fast.dkd.ctx").layer == "cache"
+    assert prices.data["fast"]["prompt_per_mtok"] == 0
+    assert prices.data["fast"]["completion_per_mtok"] == 3
+
+
+@pytest.mark.parametrize("override", ["env", "flag"])
+def test_cache_respects_final_provider_override(isolated, monkeypatch, override):
+    import os
+
+    from dkify.config import load, refresh
+
+    root = project(isolated / "p")
+    response(monkeypatch)
+    refresh.fetch()
+    env = dict(os.environ)
+    flags = {}
+    if override == "env":
+        env["DK_MODELS_FAST_DKD_PROVIDER"] = "elsewhere"
+    else:
+        flags["models.fast.dkd.provider"] = "elsewhere"
+    models = load(".dk/models.yaml", root, env=env, flags=flags).data
+    prices = load(".dk/prices.yaml", root, env=env, flags=flags).data
+    assert models["models"]["fast"]["dkd"]["provider"] == "elsewhere"
+    assert models["models"]["fast"]["dkd"]["ctx"] != 12345
+    assert (
+        prices["fast"]["prompt_per_mtok"]
+        == layered.packaged("prices")["fast"]["prompt_per_mtok"]
+    )
+
+
+@pytest.mark.parametrize("override", ["env", "flag"])
+def test_cache_respects_selected_distributor_and_provider_settings(
+    isolated, monkeypatch, override
+):
+    import os
+
+    from dkify.config import load, refresh
+
+    root = project(isolated / "p")
+    response(monkeypatch)
+    refresh.fetch()
+    selected = root / "selected.yaml"
+    selected.write_text(
+        "providers:\n  selected:\n    base_url: https://other.example/v1\nmodels:\n  extra:\n    provider: selected\n    id: vendor/b\n"
+    )
+    env = dict(os.environ)
+    flags = {}
+    if override == "env":
+        env.update(
+            DK_DISTRIBUTOR_CONFIG_PATH="selected.yaml",
+            DK_PROVIDERS_SELECTED_BASE_URL="https://openrouter.ai/api/v1",
+            DK_MODELS_FAST_DKD_PROVIDER="selected",
+        )
+    else:
+        flags.update(
+            {
+                "distributor.config_path": "selected.yaml",
+                "providers.selected.base_url": "https://openrouter.ai/api/v1",
+                "models.fast.dkd.provider": "selected",
+            }
+        )
+    models = load(".dk/models.yaml", root, env=env, flags=flags).data
+    prices = load(".dk/prices.yaml", root, env=env, flags=flags).data
+    assert models["models"]["fast"]["dkd"]["ctx"] == 12345
+    assert prices["fast"]["prompt_per_mtok"] == 2
+    assert prices["extra"]["completion_per_mtok"] == 3
+
+
+def test_cache_binding_flags_win_env_and_field_overrides_win_cache(
+    isolated, monkeypatch
+):
+    import os
+
+    from dkify.config import load, refresh
+
+    root = project(isolated / "p")
+    response(monkeypatch)
+    refresh.fetch()
+    env = {**os.environ, "DK_MODELS_FAST_DKD_ID": "vendor/a"}
+    flags = {
+        "models.fast.dkd.id": "vendor/b",
+        "models.fast.dkd.ctx": 314,
+        "fast.prompt_per_mtok": 45,
+    }
+    models = load(".dk/models.yaml", root, env=env, flags=flags)
+    prices = load(".dk/prices.yaml", root, env=env, flags=flags)
+    assert models.data["models"]["fast"]["dkd"]["id"] == "vendor/b"
+    assert models.data["models"]["fast"]["dkd"]["ctx"] == 314
+    assert models.explain("models.fast.dkd.ctx").layer == "flag"
+    assert prices.data["fast"]["prompt_per_mtok"] == 45
+    assert prices.data["fast"]["completion_per_mtok"] == 3
+    assert prices.explain("fast.completion_per_mtok").layer == "cache"
+
+
+def test_candidate_raw_model_identity_is_used_without_recursive_cache(
+    isolated, monkeypatch
+):
+    import os
+
+    from dkify.config import refresh
+
+    root = project(isolated / "p")
+    response(monkeypatch)
+    refresh.fetch()
+    path = root / ".dk/models.yaml"
+    raw = yaml.safe_load(path.read_text())
+    raw["models"]["fast"]["dkd"]["id"] = "vendor/b"
+    merged, origins = layered.inputs("models", path, raw, dict(os.environ), root)
+    assert merged["models"]["fast"]["dkd"]["ctx"] == 999
+    assert origins["models.fast.dkd.ctx"][0] == "cache"
+    assert yaml.safe_load(path.read_text())["models"]["fast"]["dkd"]["id"] == "vendor/a"
+
+
+def test_standalone_retains_its_own_override_contract(isolated, monkeypatch):
+    from dkify.config import refresh
+    from dkify.pipeline.retry_policy import packaged_dkd_module
+
+    root = project(isolated / "p")
+    response(monkeypatch)
+    refresh.fetch()
+    monkeypatch.setenv("DK_MODELS_FAST_DKD_ID", "vendor/b")
+    assert layered.effective("models", root)["models"]["fast"]["dkd"]["ctx"] == 999
+    assert layered.effective("prices", root)["fast"]["prompt_per_mtok"] == 0
+    # Standalone dkd has never interpreted the typed resolver's DK_MODELS_* keys.
+    # Bind its cache to the ID its actual file loader selects, not native-only env.
+    io = packaged_dkd_module("layered_io")
+    model = io.read("models", root / ".dk/models.yaml")["models"]["fast"]["dkd"]
+    assert model["id"] == "vendor/a" and model["ctx"] == 12345
+    assert io.read("prices", root / ".dk/prices.yaml")["fast"]["prompt_per_mtok"] == 2

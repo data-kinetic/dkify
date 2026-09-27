@@ -35,7 +35,6 @@ def read(name, path, *, home=None, project_root=None, cache=True):
 
 def cache_projection(name, path, raw, *, home=None, project_root=None):
     from .openrouter_cache import projection, read_snapshot
-    from .lanes import merge_rosters
 
     if read_snapshot(home) is None:
         return {}
@@ -52,10 +51,5 @@ def cache_projection(name, path, raw, *, home=None, project_root=None):
     block = config.get("distributor") or {}
     dist_path = root / block.get("config_path", ".dk/distributor.yaml")
     dist = yaml.safe_load(dist_path.read_text()) or {} if dist_path.is_file() else {}
-    if name == "prices":
-        roster, _ = merge_rosters(models.get("models"), dist.get("models"))
-        rows = dict(models.get("models", {}))
-        for alias, body in roster.items():
-            rows[alias] = {**rows.get(alias, {}), "dkd": body}
-        models = {"models": rows}
-    return projection(name, models, dist.get("providers"), home=home)
+    return projection(name, models, dist.get("providers"), home=home,
+                      distributor_models=dist.get("models"))

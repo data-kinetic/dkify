@@ -309,6 +309,8 @@ def load(
     env: dict[str, str] | None = None,
     ctx: Context | None = None,
     collect: bool = False,
+    _cache: bool = True,
+    _raw: dict | None = None,
 ) -> Document:
     """Read, version-gate, validate and resolve one declared config file.
 
@@ -341,10 +343,16 @@ def load(
                 what=str(path),
             )
 
+    # Internal dependency reads for cache binding use this same resolver with
+    # cache disabled. Candidate migration documents may supply their own raw map.
+    if _raw is not None:
+        from copy import deepcopy
+        raw = deepcopy(_raw)
     origins = {}
     if entry.layered:
         from dkify.config.layered import inputs
-        raw, origins = inputs(entry.layered, path, raw, env, project_root=project_root or Path.cwd())
+        raw, origins = inputs(entry.layered, path, raw, env, project_root=project_root or Path.cwd(),
+                              flags=flags, cache=_cache)
 
     where = Where(entry.rel, "", path if exists else None)
     problems: list[FieldError] = []
