@@ -9,12 +9,14 @@ from dkify.cli import app
 from dkify.config import read_config, write_config
 from dkify.scaffold import makefiles
 from dkify.scaffold.manifest import tree_hash
+from dkify.dkd_runtime import source_dir
 
 
 def test_fresh_distributor_has_runtime_without_test_baggage(scaffold_factory):
     root = scaffold_factory(distributor="on")
     d = root / ".dk/distributor"
-    assert (d / "src/dkd/cli.py").is_file()
+    assert not d.exists()
+    assert (source_dir() / "src/dkd/cli.py").is_file()
     for rel in ("tests", "README.md", "uv.lock"):
         assert not (d / rel).exists(), rel
     assert "distributor" not in makefiles.registered_suites(root)
@@ -68,9 +70,11 @@ def test_disabled_distributor_retires_only_known_baggage(rc1_project, monkeypatc
     assert tree_hash(rc1_project) == before
     result = CliRunner().invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert runtime.exists() and unknown.read_text() == "my note\n"
-    assert source.read_text().endswith("# local runtime edit\n")
-    assert not (runtime / "tests").exists()
+    assert not runtime.exists()
+    backups = list((rc1_project / ".dk/.upgrade-backup").rglob("my-note.txt"))
+    assert len(backups) == 1 and backups[0].read_text() == "my note\n"
+    edited = list((rc1_project / ".dk/.upgrade-backup").rglob("cli.py"))
+    assert any(path.read_text().endswith("# local runtime edit\n") for path in edited)
     assert not (rc1_project / ".dk/make/distributor.mk").exists()
     settled = CliRunner().invoke(app, ["upgrade", "--check"])
     assert settled.exit_code == 0, settled.output

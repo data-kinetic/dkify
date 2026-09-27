@@ -40,6 +40,7 @@ def test_legacy_ai_has_a_working_comment_preserving_repair(rc1_project):
     assert result.exit_code == 0, result.output
     assert "# project choice" in path.read_text()
     assert "- claude" in path.read_text()
+    assert "venv_path" in path.read_text()
     assert "gemini" not in path.read_text().split("ai:", 1)[1].split("\n\n", 1)[0]
 
 
@@ -49,6 +50,22 @@ def test_noninteractive_configure_repairs_legacy_ai(rc1_project):
     from dkify.config import read_config
 
     assert read_config(rc1_project)["ai"] == ["claude", "codex", "goose"]
+    assert "venv_path" in (rc1_project / ".dk/config.yaml").read_text()
+
+
+@pytest.mark.parametrize("command", [
+    ["config", "set", "ai", "[claude,codex,goose]"],
+    ["configure", "--non-interactive", "ai=[claude,codex,goose]"],
+])
+def test_legacy_ai_repair_keeps_unrelated_schema_validation_atomic(rc1_project, command):
+    path = rc1_project / ".dk/config.yaml"
+    before = path.read_text().replace("branch_numbering: sequential",
+                                      "branch_numbering: invalid-choice")
+    path.write_text(before)
+    result = runner.invoke(app, command)
+    assert result.exit_code != 0, result.output
+    assert "branch_numbering" in result.output
+    assert path.read_text() == before
 
 
 def test_interactive_configure_shows_legacy_names_and_requires_a_new_choice(rc1_project):

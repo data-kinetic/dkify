@@ -157,11 +157,6 @@ def _cmd_route_task(
     json_out: bool,
     allow_self_review: bool,
 ) -> None:
-    budget = None
-    if not dry_run:
-        from dkd.budget import Budget
-        from dkd.score import load_default_prices
-        budget = Budget(config.policy.budget_usd_per_run, load_default_prices(repo_root))
     tasks_path, resolved_feature = _find_tasks_file(repo_root, feature)
     tasks = load_tasks_md(tasks_path, feature=resolved_feature)
     matches = [t for t in tasks if t.task_id == task_id]

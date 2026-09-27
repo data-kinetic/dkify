@@ -7,7 +7,7 @@
   [
     "DK003",
     "warn",
-    "11 core file(s) are behind the current templates"
+    "12 core file(s) are behind the current templates"
   ],
   [
     "DK006",
@@ -65,6 +65,11 @@
     "the session brief is pushed to 2 of 3 configured agent(s)"
   ],
   [
+    "DK036",
+    "warn",
+    "Legacy .dk/distributor/ is present"
+  ],
+  [
     "DK033",
     "warn",
     "distributor: 1 provider key(s) unset"
@@ -72,6 +77,6 @@
   [
     "DK034",
     "warn",
-    "distributor: the dkd venv is not bootstrapped"
+    "Central dkd runtime is not ready"
   ]
 ]

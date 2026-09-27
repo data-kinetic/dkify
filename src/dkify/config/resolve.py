@@ -126,7 +126,7 @@ def line_of(text: str, key: str) -> int | None:
     return node.start_mark.line + 1
 
 
-def _parse(path: Path) -> dict:
+def _parse(path: Path, *, reject_empty: bool = False) -> dict:
     """Read and decode one config file, or raise `ConfigError` naming it.
 
     A file that will not parse is a `ConfigError` like any other problem with
@@ -136,11 +136,13 @@ def _parse(path: Path) -> dict:
     from that exception, the path, is exactly what it does not carry.
     """
     text = path.read_text()
+    if reject_empty and not text.strip():
+        raise ConfigError(f"{path} is empty")
     try:
         if path.suffix == ".json":
             data = json.loads(text) if text.strip() else {}
         else:
-            data = yaml.safe_load(text) or {}
+            data = yaml.safe_load(text) if text.strip() else {}
     except (yaml.YAMLError, json.JSONDecodeError) as exc:
         raise ConfigError(f"{path}: {exc}") from exc
     if not isinstance(data, dict):
@@ -256,7 +258,7 @@ class Document:
 
 
 def read_raw(rel: str | ConfigFile, project_root: Path | None = None,
-             env: dict[str, str] | None = None) -> dict:
+             env: dict[str, str] | None = None, *, reject_empty: bool = False) -> dict:
     """The file exactly as written, with no schema applied.
 
     `load()` returns a *validated and defaulted* document, which is what every
@@ -270,7 +272,9 @@ def read_raw(rel: str | ConfigFile, project_root: Path | None = None,
     """
     entry = entry_for(rel) if isinstance(rel, str) else rel
     path = entry.path(project_root, dict(os.environ if env is None else env))
-    return _parse(path) if path.is_file() else {}
+    if not path.is_file():
+        return {}
+    return _parse(path, reject_empty=reject_empty)
 
 
 def write_raw(rel: str | ConfigFile, project_root: Path | None, data: dict,

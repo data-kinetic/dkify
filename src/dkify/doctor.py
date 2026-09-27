@@ -42,7 +42,7 @@ CODE RANGES. DK008 known scaffold inventory absent from the manifest · DK001–
 not resolve, generated from the registry · DK007 a configured agent's model alias
 naming a provider whose credential is absent · DK010–DK018 packs and their suites ·
 DK020–DK028 agents, their context files, the session brief, runtimes and MCP ·
-DK030–DK035 the distributor ·
+DK030–DK036 the distributor ·
 DK040–DK044 the mesh ·
 DK045 telemetry state (beside DK027) ·
 DK046 local sqlite store · DK047 launcher ownership · DK048 shared venv behind the project's declared dependencies ·

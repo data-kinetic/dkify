@@ -23,6 +23,7 @@ swap, the two-render insert-then-delete `qualified.write_preset` does.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -132,18 +133,27 @@ def stage_typed(entry: ConfigFile, raw: dict, key: str, text: str, root: Path) -
     ctx = Context(project_root=root)
     # Check the whole file as it would be on disk, not just the one field: a value can be
     # individually valid and still contradict the rest.
+    # The rc1 scaffold can still carry distributor.venv_path until upgrade removes
+    # it. An ai repair must be possible before that migration; validate the edited
+    # document against current fields while retaining that historical byte in raw.
+    validation = raw
+    if entry.rel == CONFIG_REL and key == "ai" and isinstance(raw.get("distributor"), dict):
+        validation = deepcopy(raw)
+        validation["distributor"].pop("venv_path", None)
     try:
-        coerced = entry.schema.coerce(raw, where, ctx)
-    except FieldError:
+        coerced = entry.schema.coerce(validation, where, ctx)
+    except FieldError as exc:
         # YAML 1.1 reads `off`/`on`/`yes`/`no` as booleans, so `config set jev.mode off`
         # parsed to False and was refused by the very enum that lists `off`. When the
         # parsed value is rejected but the literal text is what the user typed, try it as
         # the string it looks like; `write_raw` quotes it on disk.
         # (A refused batch is discarded whole, so `raw` needs no restoring here.)
-        if isinstance(parsed, str) or not isinstance(text, str):
+        if exc.where.key != key or isinstance(parsed, str) or not isinstance(text, str):
             raise
         cursor[parts[-1]] = text
-        coerced = entry.schema.coerce(raw, where, ctx)
+        if validation is not raw:
+            validation["ai"] = text
+        coerced = entry.schema.coerce(validation, where, ctx)
         parsed = text
 
     # A field that reads a YAML boolean as one of its strings (`jev.mode: off` is False to

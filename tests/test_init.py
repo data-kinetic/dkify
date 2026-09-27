@@ -252,15 +252,14 @@ def test_force_backup_numbering_increments(tmp_path, monkeypatch):
 
 
 def test_force_backs_up_user_file_inside_vendored_tree(tmp_path, monkeypatch):
-    """SC-002's deletion half: re-init rmtree's `.dk/distributor/` to re-vendor it, so a
-    user file inside that tree must be backed up before the delete — the exact failure the
-    guarded upgrade path (`VendoredTreeDivergence`) exists for."""
+    """Force init keeps a preexisting legacy tree and backs up its user file."""
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
 
     runner.invoke(app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git"])
-    # A file the shipped template does not carry — what `vendored_orphans` would flag.
-    (tmp_path / ".dk" / "distributor" / "local-patch.md").write_text("my local changes\n")
+    legacy = tmp_path / ".dk" / "distributor" / "local-patch.md"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("my local changes\n")
 
     result = runner.invoke(
         app, ["init", "test-project", "--ai", "claude", "--profile", "full", "--no-git", "--force"]
@@ -268,10 +267,10 @@ def test_force_backs_up_user_file_inside_vendored_tree(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert ".dk/distributor/local-patch.md" in result.output
 
-    # Backed up BEFORE the re-vendor deleted it from the live tree.
+    # The legacy tree is retained until upgrade can verify its provenance.
     backups = tmp_path / ".dk" / ".upgrade-backup" / "000"
     assert (backups / ".dk" / "distributor" / "local-patch.md").read_text() == "my local changes\n"
-    assert not (tmp_path / ".dk" / "distributor" / "local-patch.md").exists()
+    assert legacy.read_text() == "my local changes\n"
 
 
 def test_force_reinit_of_own_project_backs_up_only_unrecorded(tmp_path, monkeypatch):

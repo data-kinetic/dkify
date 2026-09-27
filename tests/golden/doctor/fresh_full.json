@@ -32,6 +32,6 @@
   [
     "DK034",
     "warn",
-    "distributor: the dkd venv is not bootstrapped"
+    "Central dkd runtime is not ready"
   ]
 ]

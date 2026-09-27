@@ -263,7 +263,7 @@ def test_dkd_run_refuses_a_lane_awaiting_merge_and_names_the_remedy(project, mon
 
     _write_tasks(project, TASKS3)
     _worker(project, "T001", "done", commit_sha=_unmerged_commit(project))
-    config_path = next(Path(dkd_cli.__file__).resolve().parents[2].glob("tests/fixtures/registry.yaml"))
+    config_path = Path(__file__).parent / "dkd/fixtures/registry.yaml"
     config = DistributorConfig.load(config_path)
     tasks_path = project / ".dk/specs/001-x/tasks.md"
     monkeypatch.setattr(dkd_cli, "_repo_root", lambda: project)

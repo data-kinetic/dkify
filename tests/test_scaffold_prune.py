@@ -124,7 +124,7 @@ def test_released_pristine_retirement_check_apply_check(rc1_project, state):
         assert rel in check.output, rel
     assert _state(rc1_project) == before
     apply = runner.invoke(app, ["upgrade"])
-    assert apply.exit_code == 0, apply.output
+    assert apply.exit_code == (0 if state == "intact" else 1), apply.output
     for rel in (".dk/dk-blk.png", ".claude/dk-blk.png", ".dk/github-ci.yml"):
         assert not (rc1_project / rel).exists(), rel
     clean = runner.invoke(app, ["upgrade", "--check"])
@@ -133,9 +133,15 @@ def test_released_pristine_retirement_check_apply_check(rc1_project, state):
     else:
         # Other locally present command bodies cannot be adopted from an absent
         # manifest; they are outside the exact retirement provenance table.
+        assert clean.exit_code == 1, clean.output
         assert not any(rel in clean.output for rel in (
             ".dk/dk-blk.png", ".claude/dk-blk.png", ".dk/github-ci.yml",
         ))
+        adopt = runner.invoke(app, ["upgrade", "--adopt"])
+        assert adopt.exit_code == 0, adopt.output
+        upgrade = runner.invoke(app, ["upgrade"])
+        assert upgrade.exit_code == 0, upgrade.output
+        assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
 
 
 def test_edited_untracked_and_symlink_are_preserved(rc1_project, tmp_path):

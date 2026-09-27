@@ -57,6 +57,17 @@ def test_malformed_pin_is_named_safe_refusal(tmp_path, text):
     assert "uvx" not in verdict.message
 
 
+@pytest.mark.parametrize("kind", ["directory", "dangling-link"])
+def test_existing_nonfile_config_refuses_instead_of_appearing_unpinned(tmp_path, kind):
+    config = tmp_path / ".dk/config.yaml"
+    config.parent.mkdir()
+    if kind == "directory":
+        config.mkdir()
+    else:
+        config.symlink_to(tmp_path / "missing.yaml")
+    assert pin.evaluate(tmp_path, EDITABLE).kind == "refuse"
+
+
 def test_missing_project_or_historical_pin(tmp_path):
     assert pin.evaluate(tmp_path, WHEEL).kind == "none"
     project(tmp_path, "name: historical\n")

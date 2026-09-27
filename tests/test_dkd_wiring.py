@@ -112,10 +112,10 @@ def _dkd_in_process(monkeypatch) -> list[list[str]]:
     # `subprocess.run` stays patched for anything else that shells out to dkd.
     monkeypatch.setattr(dist.subprocess, "run", run)
     monkeypatch.setattr(dist.subprocess, "Popen", popen)
-    binary = Path.cwd() / ".dk" / "distributor" / ".venv" / "bin" / "dkd"
-    binary.parent.mkdir(parents=True, exist_ok=True)
-    binary.write_text("#!/bin/sh\n")
-    binary.chmod(0o755)
+    # The wrapper resolves a central generation now. Keep that boundary inert while
+    # exercising the real packaged dkd CLI and its task scheduling in process.
+    monkeypatch.setattr(dist, "ensure_dkd", lambda *args, **kwargs:
+                        Path("/tmp/dkify-test-generation/bin/dkd"))
     return seen
 
 

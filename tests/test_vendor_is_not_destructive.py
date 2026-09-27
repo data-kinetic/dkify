@@ -162,17 +162,9 @@ def test_the_vendored_tree_table_agrees_with_the_constants_init_vendors_from():
     assert VENDORED_TREES["plane"][0] == SCAFFOLD_ORCHESTRATE_DIR
 
 
-@pytest.mark.parametrize("tree", ["distributor", "plane"])
+@pytest.mark.parametrize("tree", ["plane"])
 def test_a_bootstrapped_venv_survives_a_re_vendor(project, tree):
-    """The hazard that only exists for the two trees the guard did not cover.
-
-    `distributor-bootstrap.sh` builds `.dk/distributor/.venv` and `plane-bootstrap.sh` builds
-    `.dk/plane/.venv` — INSIDE the tree being vendored. `.dk/plane/`'s vendor was
-    `rmtree(dst)` then `copytree`, unconditionally, on every `dkify upgrade`. So an upgrade
-    un-bootstrapped the Plane client every time it ran, and the symptom (`plane: command not
-    found`, or an import error out of `dkd`) arrives days later pointing at anything but the
-    upgrade that caused it.
-    """
+    """Plane's active vendored tree preserves its bootstrapped interpreter."""
     from dkify.packs import VENDORED_TREES, vendor_tree
 
     vendor_tree(tree, project)
@@ -185,10 +177,9 @@ def test_a_bootstrapped_venv_survives_a_re_vendor(project, tree):
     assert venv_marker.is_file(), "the bootstrapped venv was deleted by a re-vendor"
 
 
-@pytest.mark.parametrize("tree", ["distributor", "plane"])
+@pytest.mark.parametrize("tree", ["plane"])
 def test_a_file_the_template_does_not_carry_stops_any_vendored_tree(project, tree):
-    """The B001 mechanism, checked on the two trees that never had the check. `.dk/plane/` was
-    rmtree'd with no orphan test at all, so a locally added sync module went silently."""
+    """Plane's active vendor refuses an orphan instead of deleting user work."""
     from dkify.packs import VENDORED_TREES, VendoredTreeDivergence, vendor_tree
 
     vendor_tree(tree, project)

@@ -9,7 +9,7 @@ from typing import Literal
 import typer
 from packaging.version import InvalidVersion, Version
 from typer.core import TyperGroup
-import yaml
+from dkify.config.resolve import read_raw
 
 from dkify.release_baseline import installed_identity
 
@@ -42,9 +42,11 @@ def project_config(root: Path) -> Path | None:
 
 
 def _read_pin(path: Path) -> str | None:
+    if not path.is_file():
+        raise PinRefusal("Invalid .dk/config.yaml; repair it and run dkify doctor.")
     try:
-        data = yaml.safe_load(path.read_text())
-    except (OSError, UnicodeError, yaml.YAMLError):
+        data = read_raw(".dk/config.yaml", path.parent.parent, reject_empty=True)
+    except (OSError, UnicodeError, ValueError):
         raise PinRefusal("Invalid .dk/config.yaml; repair it and run dkify doctor.") from None
     if not isinstance(data, dict):
         raise PinRefusal("Invalid .dk/config.yaml: expected a mapping; repair it and run dkify doctor.")
