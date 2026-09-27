@@ -44,6 +44,7 @@ import json
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 
 from dkify.config import (
     ConfigError,
@@ -97,9 +98,9 @@ def _document(rel, root: Path):
         where = exc.where
         name = rel if isinstance(rel, str) else rel.rel
         at = f"{name}:{where.line}" if where.line else name
-        console.print(f"[red]{at}: {where.key}: {exc.message}[/red]")
+        output.error(f"{at}: {where.key}: {exc.message}", console=console)
         if exc.suggestion:
-            console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
+            output.info(f"did you mean {exc.suggestion!r}?", console=console)
         raise typer.Exit(1) from None
     except ConfigError as exc:
         output.error(exc, console=console)
@@ -120,7 +121,7 @@ def get_command(
     _refuse_secret(file, "get")
     found = _document(file, _root()).explain(key)
     if found is None:
-        console.print(f"[red]{file} declares no key {key!r}.[/red]")
+        output.error(f"{file} declares no key {key!r}.", console=console)
         raise typer.Exit(1)
     _print_value(found.value)
 
@@ -140,9 +141,9 @@ def _fail(exc: ConfigError, code: int = 1):
     if isinstance(exc, FieldError):
         where = exc.where
         at = f"{where.rel}:{where.line}" if where.line else where.rel
-        console.print(f"[red]{at}: {where.key}: {exc.message}[/red]", soft_wrap=True)
+        output.error(f"{at}: {where.key}: {exc.message}", console=console, soft_wrap=True)
         if exc.suggestion:
-            console.print(f"[cyan]did you mean {exc.suggestion!r}?[/cyan]")
+            output.info(f"did you mean {exc.suggestion!r}?", console=console)
     else:
         output.error(exc, console=console, soft_wrap=True)
     raise typer.Exit(code) from None
@@ -177,7 +178,7 @@ def explain_command(
     _refuse_secret(file, "explain")
     found = _document(file, _root()).explain(key)
     if found is None:
-        console.print(f"[red]{file} declares no key {key!r}.[/red]")
+        output.error(f"{file} declares no key {key!r}.", console=console)
         raise typer.Exit(1)
 
     # Plain lines, not a `Table`. A table sized this to the terminal and
@@ -220,18 +221,18 @@ def validate_command(
             rel, error, warnings = verdict
             if error:
                 problems += 1
-                console.print(f"[red]FAIL[/red]  {rel}: {error}", soft_wrap=True)
+                console.print(f"[red]FAIL[/red]  {escape(str(rel))}: {escape(str(error))}", soft_wrap=True)
             else:
                 for warning in warnings:
-                    console.print(f"[yellow]WARN[/yellow]  {rel}: {warning}", soft_wrap=True)
-                console.print(f"[green]ok[/green]    {rel}")
+                    console.print(f"[yellow]WARN[/yellow]  {escape(str(rel))}: {escape(str(warning))}", soft_wrap=True)
+                console.print(f"[green]ok[/green]    {escape(str(rel))}")
     for entry in targets:
         try:
             path = entry.path(root)
         except (ConfigError, ImportError) as exc:
             checked += 1
             problems += 1
-            console.print(f"[red]FAIL[/red]  {entry.rel}: {exc}")
+            console.print(f"[red]FAIL[/red]  {escape(str(entry.rel))}: {escape(str(exc))}")
             continue
         if not path.is_file():
             if file:
@@ -250,7 +251,7 @@ def validate_command(
             document = config_load(entry, root, collect=True)
         except (ConfigError, ImportError) as exc:
             problems += 1
-            console.print(f"[red]FAIL[/red]  {entry.rel if redact else exc}")
+            console.print(f"[red]FAIL[/red]  {escape(str(entry.rel if redact else exc))}")
             continue
 
         if document.problems:
@@ -259,9 +260,9 @@ def validate_command(
                 where = problem.where
                 at = f"{entry.rel}:{where.line}" if where.line else entry.rel
                 detail = "is not valid" if redact else problem.message
-                console.print(f"[red]FAIL[/red]  {at}: {where.key}: {detail}")
+                console.print(f"[red]FAIL[/red]  {escape(str(at))}: {escape(str(where.key))}: {escape(str(detail))}")
                 if problem.suggestion and not redact:
-                    console.print(f"      [cyan]did you mean {problem.suggestion!r}?[/cyan]")
+                    console.print(f"      [cyan]did you mean {escape(repr(problem.suggestion))}?[/cyan]")
             continue
         for note in document.deprecations:
             console.print(

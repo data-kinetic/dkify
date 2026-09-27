@@ -86,13 +86,13 @@ def preview(
         output.error(exc, console=console)
         raise typer.Exit(1)
     if record is None:
-        console.print(f"[red]No run '{run_id}' in the authoritative SQLite ledger.[/red]")
+        output.error(f"No run '{run_id}' in the authoritative SQLite ledger.", console=console)
         raise typer.Exit(1)
 
     try:
         payload = _preview_payload(root, record)
     except ValueError as exc:
-        console.print(f"[red]This run does not project to a valid outbound payload: {exc}[/red]")
+        output.error(f"This run does not project to a valid outbound payload: {exc}", console=console)
         raise typer.Exit(1)
 
     emit_json(data=payload)
@@ -168,13 +168,13 @@ def enable(
         output.error(exc, console=console)
         raise typer.Exit(1)
     if record is None:
-        console.print(f"[red]No run '{selected}' in the authoritative SQLite ledger.[/red]")
+        output.error(f"No run '{selected}' in the authoritative SQLite ledger.", console=console)
         raise typer.Exit(1)
 
     try:
         payload = _preview_payload(root, record, org_id=org_id, profile=profile, endpoint=credential.api_base)
     except ValueError as exc:
-        console.print(f"[red]This run does not project to a valid outbound payload: {exc}[/red]")
+        output.error(f"This run does not project to a valid outbound payload: {exc}", console=console)
         raise typer.Exit(1)
 
     # 3. Show exactly what would egress if the user consents.

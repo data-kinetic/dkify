@@ -52,6 +52,7 @@ from typing import Optional
 
 import typer
 import yaml
+from rich.markup import escape
 from rich.table import Table
 
 from dkify.model_flags import ESCALATE_TO_HELP, FORCE_HELP, MODEL_HELP, NO_ESCALATE_HELP
@@ -1326,7 +1327,7 @@ def cmd_run(
                 ),
             )
         except EstimateUnavailable as e:
-            console.print(f"[red]cannot estimate:[/red] {e}")
+            console.print("[red]cannot estimate:[/red] " + escape(str(e)))
             raise typer.Exit(2 if isinstance(e, EstimateFlagError) else 1) from e
         render_estimate(result, project_root)
         raise typer.Exit(0)

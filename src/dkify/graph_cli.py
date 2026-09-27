@@ -273,7 +273,7 @@ def cmd_declarations(
         try:
             text = tasks.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            console.print(f"[red]Cannot read {tasks}: {exc}[/red]")
+            output.error(f"Cannot read {tasks}: {exc}", console=console)
             raise typer.Exit(1)
         findings = check_declarations(text, feature=feature or tasks.parent.name, root=root)
     else:
