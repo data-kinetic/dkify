@@ -940,6 +940,8 @@ def test_layout_text_no_longer_says_edit_the_canonical_copy(scaffold_factory):
 
 ### Task 13: Layered loading for prices, models and gates
 
+**Status:** Implemented and independently reviewed through `e63f2b0`. Explicit markers, shared standalone merge, typed origins and sparse edits preserve unmarked behavior. Actual pre-layering baseline and an independent supplement replay identically. Final affected checks: 98 passed; real PTY: four passed. Review caught malformed legacy price freshness escaping as ConfigError; five RED cases and 48 GREEN checks cover the fix, with unsupported markers still refused. Sparse migration and cache refresh remain Tasks 14 and 15.
+
 **Files:**
 - Create: `src/dkify/config/layered.py`.
 - Modify: `src/dkify/config/registry.py` (the `packaged < ~/.dk/<file> < .dk/<file> < DK_<PATH> < --flag` chain documented at the module top): register `prices.yaml`, `models.yaml` and `gates.yaml` as layered files with merge rules.
