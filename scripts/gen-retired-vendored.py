@@ -51,7 +51,8 @@ def main() -> None:
             paths.update(line for line in lines if line.startswith(prefix))
         retired: dict[str, list[str]] = {}
         for path in sorted(paths):
-            if (ROOT / path).is_file():
+            # Distributor source remains package data, but no longer ships as a vendor tree.
+            if tree != "distributor" and (ROOT / path).is_file():
                 continue
             hashes: set[str] = set()
             for release in RELEASES:

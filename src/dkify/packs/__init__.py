@@ -566,6 +566,12 @@ def vendor_tree(
     only the ignored paths (venvs, caches) standing. `force=True` keeps the rmtree, because
     force's whole job is to remove the orphans the guard found.
     """
+    if tree == "distributor":
+        from dkify.scaffold.retirement import retire_tree
+        result = retire_tree(project_root, ".dk/distributor", RETIRED_VENDORED_FILES[tree], False)
+        if result.kept:
+            raise VendoredTreeDivergence("; ".join(result.kept))
+        return bool(result.deleted or result.backed_up)
     src, dst, _ = vendored_paths(tree, project_root, templates_dir)
     if not src.is_dir():
         return False

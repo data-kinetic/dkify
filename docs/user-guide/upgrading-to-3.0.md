@@ -708,3 +708,25 @@ Related follow-ups tracked in the `3.x backlog` milestone include pruning saved 
 refs and preserved worktrees (#333, #296), and showing dkd load warnings in
 `dkify check` (#274). They also include the ledger's text-ordered timestamps (#329) and
 the direct OpenAI `max_tokens` issue (#282).
+
+## 3.0.x: the distributor now runs from the installed dkify
+
+`dkify upgrade` retires the legacy `.dk/distributor/` directory, whether the
+feature is enabled or disabled. Distributor code comes from the installed dkify
+package; `dkify distributor bootstrap` prepares its shared runtime. Estimates and
+`run --dry-run` work before bootstrap.
+
+Unmodified released files are removed. Local edits, added files, old `.venv`
+contents and symbolic links are saved under
+`.dk/.upgrade-backup/<UTC-stamp>/.dk/distributor/` before removal. Links are saved
+as links; their targets are never traversed. Upgrade reports every backup path
+and ignores backups in Git. Review these backups before removing them yourself.
+If a backup cannot be verified or a source changes during retirement, upgrade
+reports the blocked path and keeps the old version pin. Resolve the reported
+problem and rerun; prior backups are never overwritten.
+
+The obsolete distributor make registration and exact generated cache-ignore
+rules are removed. Custom make targets, other ignore patterns, and the project's
+`.dk/distributor.yaml`, prices and model settings are retained. `upgrade --check`
+previews retirement and backup filenames without writing files or changing the
+Git index.

@@ -507,37 +507,6 @@ def _gates_nag_applies(path: Path, project_root: Path) -> bool:
         return False
 
 
-def _old_dkd_stays(project_root: Path, templates_dir: Path, install_distributor: bool,
-                   *, dry: bool) -> str | None:
-    """Why a vendored dkd that predates lanes (#414) is still `.dk/distributor/` after this
-    upgrade's vendoring, or None when there is none or it was (would be) refreshed.
-
-    Decided from the OUTCOME, never from a flag: a real run vendors `.dk/distributor/`
-    first (`_vendor_guarded`) and this reads what is on disk afterwards — whatever blocked
-    it (a file, a directory, a symlink), the answer is right. `--check` cannot vendor, so it
-    predicts from the orphans that would block (and `--check` never takes `--force`)."""
-    from dkify.packs import VENDORED_TREES, vendored_orphans
-
-    template_rel, dst_rel = VENDORED_TREES["distributor"]
-    dst = project_root / dst_rel
-    if not (dst / "src" / "dkd").is_dir() or (dst / "src" / "dkd" / "lanes.py").exists():
-        return None
-    if not (templates_dir / template_rel / "src" / "dkd" / "lanes.py").exists():
-        return None
-    if not install_distributor:
-        return (f"the distributor is off, so {dst_rel}/ is not refreshed; "
-                "`dkify upgrade --distributor on` refreshes it.")
-    orphans = vendored_orphans("distributor", project_root, templates_dir)
-    if dry and not orphans:
-        return None
-    return (f"{dst_rel}/ could not be refreshed: it holds "
-            + (f"path(s) the new dkd does not carry ({', '.join(orphans)}). "
-               if orphans else "content the refresh could not replace. ")
-            + f"Upstream them into templates/{template_rel}/, or run `dkify upgrade "
-            "--force` (it backs them up to .dk/.upgrade-backup/ first); a directory or a "
-            "symlink there has to be moved by hand.")
-
-
 def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
     """Where to point someone at dkify's newer version of a kept seed, or `None` to say
     nothing rather than point somewhere wrong.
@@ -625,7 +594,6 @@ class UpgradeCtx:
     backup_dir: Path | None = None
     report: Report | None = None
     dropped: list[Orphan] = field(default_factory=list)
-    dkd_vendored_early: bool = False
     held_for_dkd: str | None = None
     lanes_done: LaneMigration | None = None
     jev_migrated: list[str] | None = None
@@ -1074,22 +1042,9 @@ def lane_migration(ctx: UpgradeCtx) -> None:
     from dkify.config.lane_migrate import LANE_FILES, migrate_lanes
     from dkify.scaffold.refresh import classify as _classify
 
-    # The migration and the dkd vendoring are one unit (#414 round 2): a vendored dkd that
-    # predates lanes reads distributor.yaml's `models:` and its old names, and nothing else.
-    # When that dkd will still be on disk after this upgrade — the refresh of
-    # `.dk/distributor/` is blocked, or the distributor is not being refreshed — its files
-    # keep their pre-3.0 shape (no rename, no move, no template refresh) until it is.
-    # Vendor `.dk/distributor/` FIRST, then decide from what is actually on disk (#414
-    # round 3): a flag is not proof the old dkd is gone — an orphan directory or symlink
-    # still blocks a forced refresh.
-    dkd_vendored_early = False
-    if install_distributor:
-        ctx.vendor_guarded("distributor")
-        dkd_vendored_early = True
-    held_for_dkd = _old_dkd_stays(project_root, templates_dir, install_distributor, dry=dry)
-    if held_for_dkd:
-        core_plan = [a for a in core_plan
-                     if a.rel not in (".dk/distributor.yaml", ".dk/prices.yaml")]
+    # The installed package is the runtime authority; legacy code is retired below.
+    # No lane migration may re-vendor or consult that obsolete tree.
+    held_for_dkd = None
 
     pending: dict[str, bytes] = {}
     for art in core_plan:
@@ -1102,7 +1057,6 @@ def lane_migration(ctx: UpgradeCtx) -> None:
                                hold_distributor=bool(held_for_dkd))
     added.extend(lanes_done.files)
     ctx.core_plan = core_plan
-    ctx.dkd_vendored_early = dkd_vendored_early
     ctx.held_for_dkd = held_for_dkd
     ctx.lanes_done = lanes_done
 
@@ -1246,40 +1200,46 @@ def retire_agent_targets(ctx: UpgradeCtx) -> None:
 
 
 def distributor(ctx: UpgradeCtx) -> None:
-    install_distributor = ctx.install_distributor
-    dry = ctx.dry
-    dkd_vendored_early = ctx.dkd_vendored_early
-    project_root = ctx.project_root
-    added = ctx.added
-    scaffold_src = ctx.templates_dir / "scaffold"
-    dk_dir = ctx.project_root / ".dk"
-    # 3a. Distributor configs (only if --distributor=on was passed OR distributor
-    # was already on in config). Skipped silently otherwise.
-    if install_distributor:
-        # Vendor the runtime tree into .dk/distributor/, refreshing it rather than only
-        # installing it. `distributor.yaml`, `prices.yaml` and `gates.yaml` are NOT touched:
-        # they live at `.dk/` root, are classified SEEDED in `artifacts.py`, and hold a
-        # project's own routes and budgets. Only the code tree refreshes.
-        if not dkd_vendored_early:
-            ctx.vendor_guarded("distributor")
-        if not dry:
-            (dk_dir / "telemetry" / "runs").mkdir(parents=True, exist_ok=True)
+    if ctx.install_distributor and not ctx.dry:
+        (ctx.project_root / ".dk/telemetry/runs").mkdir(parents=True, exist_ok=True)
 
 
 def retire_distributor(ctx: UpgradeCtx) -> None:
-    """Remove test baggage and its make registration, even for a disabled runtime."""
-    from dkify.packs import retire_vendored_files
+    """Retire all legacy runtime entries regardless of the feature's enabled state."""
+    from dkify.packs import RETIRED_VENDORED_FILES
+    from dkify.scaffold.retirement import retire_tree
     from dkify.scaffold.makefiles import retire_vendored_suite
 
-    if not ctx.install_distributor:
-        untouched, edited = retire_vendored_files(
-            "distributor", ctx.project_root, ctx.templates_dir,
-            dry_run=ctx.dry, backup_dir=ctx.backup_dir,
-        )
-        for rel in untouched:
-            ctx.added.append(f".dk/distributor/{rel} (retired)")
-        for rel in edited:
-            ctx.added.append(f".dk/distributor/{rel} (edited retired file backed up)")
+    rel = ".dk/distributor"
+    register = dict(RETIRED_VENDORED_FILES["distributor"])
+    for path, entry in ctx.manifest.entries.items():
+        if path.startswith(rel + "/") and not entry.tree:
+            key = path[len(rel) + 1:]
+            register[key] = frozenset(register.get(key, ())) | {entry.sha256}
+    exists = (ctx.project_root / rel).exists() or (ctx.project_root / rel).is_symlink()
+    result = retire_tree(ctx.project_root, rel, register, ctx.dry)
+    ctx.blocked.extend(result.kept)
+    if exists:
+        verb = "would retire" if ctx.dry else ("retirement incomplete for" if result.kept else "retired")
+        message = f"{verb} {rel}/ ({len(result.deleted) + len(result.backed_up)} files, {len(result.backed_up)} backed up)"
+        console.print(message, markup=False, highlight=False)
+        ctx.added.append(message)
+        for path, saved in result.backed_up.items():
+            console.print(f"  {path} → {saved}", markup=False, highlight=False)
+    if result.kept:
+        return
+    from dkify.scaffold.init import retire_distributor_gitignore
+    try:
+        if retire_distributor_gitignore(ctx.project_root, ctx.dry):
+            ctx.added.append(".gitignore (retired distributor cache rules)")
+    except OSError as exc:
+        ctx.blocked.append(f".gitignore: {exc}")
+
+    for path in list(ctx.manifest.entries):
+        if path == rel or path.startswith(rel + "/"):
+            if not ctx.dry:
+                ctx.manifest.entries.pop(path)
+            ctx.added.append(f"{path} (retired manifest entry)")
 
     rel = ".dk/make/distributor.mk"
     action = retire_vendored_suite(ctx.project_root, "distributor", ctx.dry)
@@ -1919,11 +1879,11 @@ class Step:
 
 UPGRADE_STEPS: tuple[Step, ...] = (
     Step("preflight", preflight),
+    Step("retire_distributor", retire_distributor),
     Step("core_plan", core_plan),
     Step("lane_migration", lane_migration),
     Step("apply_plan", apply_plan),
     Step("reconcile_dropped", reconcile_dropped),
-    Step("retire_distributor", retire_distributor),
     Step("retire_agent_targets", retire_agent_targets),
     Step("distributor", distributor),
     Step("plane", plane),

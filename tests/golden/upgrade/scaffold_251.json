@@ -4,8 +4,8 @@
   "post_check_exit": 0,
   "post_check_writes_nothing": true,
   "snapshot": {
-    "config_sha256": "aae742d2992f61a960d54b6f378ad6cdc5a42d878a5cf345788b617f0c825a58",
-    "distributor_tree": "merkle:0d7fa718b794d3c653ea5915306d788aa53286f23f6f8a96b5b966b389efcf63",
+    "config_sha256": "ac1a455a72d46974c2adffd49edabaa0b9d26de86e7e899b9c2711887def032a",
+    "distributor_tree": null,
     "entries": {
       ".claude/hooks/cross-repo-edit.sh": "6e78f088a556302467a8ae0a225474b3e77e51dd14a51b88988d9006820ddd03",
       ".claude/hooks/plan-before-edit.sh": "8b002bffda21a5eaf2fa0cb6e84cd5a8466885e72e81e66fa9062a6752b40cce",
@@ -109,7 +109,7 @@
       ".dk/scripts/bash/check-prerequisites.sh": "b8974b43092e467192b14f453ed9afaca934b289292eaf30bd85ee02235a3fcf",
       ".dk/scripts/bash/common.sh": "4a79c08282dc700ab7cfbd40c936e3376420fefafe03f992807392ef31782549",
       ".dk/scripts/bash/create-new-feature.sh": "1d2962c17c766335b4183260d03216f146a6c7fa1abf9110a0bbc56c064ad84f",
-      ".dk/scripts/bash/distributor-bootstrap.sh": "e24cdb947ffcaf42531cd9457cde1274dbd53a8336bfe80ba6f986ecdf6092df",
+      ".dk/scripts/bash/distributor-bootstrap.sh": "edff55d95df90ed33f7d7426d788c993ec113c7c6a033d6c20f76fbb64373f2d",
       ".dk/scripts/bash/distributor-status-brief.sh": "dac6a09959a7d58b73177dee6071aa8bb08008f168a41e332d64d9edf2ba0599",
       ".dk/scripts/bash/gate-changed.sh": "6ab97c7bd4c2f561fbc578fa2bccfc1a120418aba3ee209009999becb3524271",
       ".dk/scripts/bash/read-stage-status.sh": "1870af5627fb402e5c91dc20ec6df50eda43e2bb5160d1db1f65a6f6780d2c3f",
@@ -139,7 +139,7 @@
       ".env.example": "contrib:6b5ec280607611f05c7d60eaa1e915c558ab3a50ac5edb9656225b5ca80d0df7",
       ".gitattributes": "contrib:e18a9303e32ba79c3330ab7c817f9d12c0292248a779f0636fd378cd4291bf99",
       ".github/workflows/ci.yml": null,
-      ".gitignore": "contrib:e0a261b0292e1bf9b6be1b921abf91243b9781a6ea57045e35d592798ee05bbc",
+      ".gitignore": "contrib:5b1da31c14aa085a6dd7c0aad1642dcdd4113d41fa107ea7cdb5656149feed94",
       ".goose/env.sh": "4dc905cd25046acc9e32efe376a1c3f148141a749be326a94c6736498cd241af",
       ".goose/extensions.yaml": "contrib:c56460c0c2c8f3f613a1e20e0bf883ddd8dd2cc117e4fd92b21a4f6eb7b9fddb",
       ".goose/recipes/dk-allocate.yaml": "109582003610317ed47c644c235dab1ade45c269dac62932a4cdaea442e3aa75",

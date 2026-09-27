@@ -161,21 +161,10 @@ def _templates_copy(tmp_path, monkeypatch):
     return dest
 
 
-def test_upgrade_refreshes_the_vendored_distributor_tree(tmp_path, monkeypatch):
-    """The 3.1 defect, pinned: a fix to the provider layer must reach an existing project."""
-    templates = _templates_copy(tmp_path, monkeypatch)
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _init_with_distributor_on(proj, monkeypatch)
-
-    router = templates / "scaffold-distributor" / "src" / "dkd" / "router.py"
-    router.write_text(router.read_text() + "\n# MARKER-provider-fix\n")
-
+def test_upgrade_retires_the_vendored_distributor_tree(rc1_project):
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert "MARKER-provider-fix" in (
-        proj / ".dk" / "distributor" / "src" / "dkd" / "router.py"
-    ).read_text(), "the vendored tree is still frozen at the version the project was born at"
+    assert not (rc1_project / ".dk/distributor").exists()
 
 
 def test_upgrade_never_reseeds_the_projects_own_distributor_config(tmp_path, monkeypatch):
@@ -194,38 +183,25 @@ def test_upgrade_never_reseeds_the_projects_own_distributor_config(tmp_path, mon
     assert (proj / ".dk" / "distributor.yaml").read_text() == mine
 
 
-def test_a_diverged_distributor_blocks_the_vendor_without_ending_the_upgrade(tmp_path, monkeypatch):
-    """Divergence is an expected state for any project that patched the vendored tree and has
-    not upstreamed it. Raising would end the whole upgrade in a traceback, so the project could
-    not pick up any of the other changes until it was resolved — it is one finding among many."""
-    _templates_copy(tmp_path, monkeypatch)
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _init_with_distributor_on(proj, monkeypatch)
-    orphan = proj / ".dk" / "distributor" / "src" / "dkd" / "providers" / "local_patch.py"
+def test_upgrade_backs_up_a_diverged_distributor_file(rc1_project):
+    orphan = rc1_project / ".dk/distributor/src/dkd/providers/local_patch.py"
     orphan.write_text("# never upstreamed\n")
-
     result = runner.invoke(app, ["upgrade"])
     assert result.exit_code == 0, result.output
-    assert "Blocked" in result.output
     assert "local_patch.py" in result.output
-    assert orphan.is_file(), "the upgrade deleted the file it was reporting"
+    assert not orphan.exists()
+    saved = list((rc1_project / ".dk/.upgrade-backup").glob("*/.dk/distributor/src/dkd/providers/local_patch.py"))
+    assert len(saved) == 1 and saved[0].read_text() == "# never upstreamed\n"
 
 
-def test_upgrade_does_not_delete_the_bootstrapped_distributor_venv(tmp_path, monkeypatch):
-    """`distributor-bootstrap.sh` builds `.dk/distributor/.venv` INSIDE the tree being vendored.
-    Re-vendoring with rmtree would un-bootstrap it on every upgrade, and the symptom — an
-    import error out of `dkd` days later — points at anything but the upgrade that caused it."""
-    _templates_copy(tmp_path, monkeypatch)
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _init_with_distributor_on(proj, monkeypatch)
-    marker = proj / ".dk" / "distributor" / ".venv" / "bin" / "dkd"
+def test_upgrade_preserves_legacy_venv_in_backup(rc1_project):
+    marker = rc1_project / ".dk/distributor/.venv/bin/dkd"
     marker.parent.mkdir(parents=True)
     marker.write_text("#!/bin/sh\n")
-
-    runner.invoke(app, ["upgrade"])
-    assert marker.is_file()
+    result = runner.invoke(app, ["upgrade"])
+    assert result.exit_code == 0, result.output
+    saved = list((rc1_project / ".dk/.upgrade-backup").glob("*/.dk/distributor/.venv/bin/dkd"))
+    assert len(saved) == 1 and saved[0].read_text() == "#!/bin/sh\n"
 
 
 # ---------- init: distributor=off ----------
@@ -435,7 +411,7 @@ def test_upgrade_distributor_on_installs_files(tmp_path, monkeypatch):
     assert (tmp_path / ".dk" / "distributor.yaml").is_file()
     assert (tmp_path / ".dk" / "prices.yaml").is_file()
     assert (tmp_path / ".dk" / "gates.yaml").is_file()
-    assert (tmp_path / ".dk" / "distributor" / "pyproject.toml").is_file()
+    assert not (tmp_path / ".dk" / "distributor").exists()
 
     config = yaml.safe_load((tmp_path / ".dk" / "config.yaml").read_text())
     assert config["distributor"]["mode"] == "on"

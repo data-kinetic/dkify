@@ -217,7 +217,7 @@ def retire_vendored_suite(project_root: Path, slug: str, dry: bool = False) -> s
     registration = f"$(call dk-pack,{slug},.dk/distributor)".encode()
     # Only the exact line dkify contributed is ours to remove. Other suite
     # registrations, comments and recipe text are the project's own content.
-    retained = [line for line in lines if line.strip() not in (registration, b"# " + registration)]
+    retained = [line for line in lines if line.rstrip(b"\r\n") not in (registration, b"# " + registration)]
     if retained == lines:
         return None
     if not dry:

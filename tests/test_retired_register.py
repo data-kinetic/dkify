@@ -21,7 +21,8 @@ def test_committed_register_has_safe_schema_and_covers_release_fixtures():
         for rel, hashes in files.items():
             path = Path(rel)
             assert not path.is_absolute() and ".." not in path.parts
-            assert not (template / rel).exists()
+            if tree != "distributor":
+                assert not (template / rel).exists()
             assert hashes == sorted(set(hashes))
             assert all(len(h) == 64 and set(h) <= set("0123456789abcdef") for h in hashes)
             assert set(hashes) <= RETIRED_VENDORED_FILES[tree][rel]
@@ -34,7 +35,6 @@ def test_committed_register_has_safe_schema_and_covers_release_fixtures():
                 if not member.name.startswith(prefix) or not member.isfile():
                     continue
                 rel = member.name.removeprefix(prefix)
-                if rel not in RETIRED_VENDORED_FILES.get("distributor", {}):
-                    continue
+                assert rel in RETIRED_VENDORED_FILES["distributor"], (version, rel)
                 blob = tar.extractfile(member).read()
                 assert hashlib.sha256(blob).hexdigest() in RETIRED_VENDORED_FILES["distributor"][rel], (version, rel)

@@ -61,14 +61,9 @@ def _as_pre_task_3(root: Path) -> None:
 
 
 @pytest.fixture
-def old_project(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    subprocess.run(["git", "init", str(tmp_path)], capture_output=True)
-    result = runner.invoke(app, ["init", "x", "--ai", "claude", "--no-git", "--no-interactive"])
-    assert result.exit_code == 0, result.output
-    assert _dist(tmp_path).is_dir()
-    _as_pre_task_3(tmp_path)
-    return tmp_path
+def old_project(rc1_project):
+    _as_pre_task_3(rc1_project)
+    return rc1_project
 
 
 def _flat(output: str) -> str:
@@ -93,7 +88,9 @@ def test_every_retired_file_is_absent_from_the_current_template():
         assert tree in VENDORED_TREES, tree
         template_rel, _ = VENDORED_TREES[tree]
         for rel, hashes in files.items():
-            assert not (TEMPLATES / template_rel / rel).exists(), f"{tree}: {rel} is back"
+            # Distributor source is now package data, never a vendored template.
+            if tree != "distributor":
+                assert not (TEMPLATES / template_rel / rel).exists(), f"{tree}: {rel} is back"
             assert hashes, f"{tree}: {rel} has no shipped hash"
             assert all(len(h) == 64 for h in hashes), rel
 
@@ -108,13 +105,9 @@ def test_upgrade_refreshes_a_pre_task_3_distributor_and_removes_the_retired_file
     assert "Blocked" not in result.output, result.output
     for rel in RETIRED:
         assert not (_dist(old_project) / rel).exists(), rel
-    # The point of the fix: the vendored dkd is current again.
-    src = TEMPLATES / "scaffold-distributor"
-    assert (_dist(old_project) / STALE).read_bytes() == (src / STALE).read_bytes()
-    assert not _tree_differs(src, _dist(old_project))
-    assert vendored_orphans("distributor", old_project) == []
-    # verify/ still holds template modules, so it stays.
-    assert (_dist(old_project) / "src/dkd/verify/__init__.py").is_file()
+    assert not _dist(old_project).exists()
+    saved = next((old_project / ".dk/.upgrade-backup").glob("*/.dk/distributor/src/dkd/cli.py"))
+    assert b"pre-task-3 dkd" in saved.read_bytes()
 
 
 def test_check_reports_the_refresh_not_blocked_and_writes_nothing(old_project):
@@ -124,7 +117,7 @@ def test_check_reports_the_refresh_not_blocked_and_writes_nothing(old_project):
 
     assert result.exit_code != 0, result.output
     assert "Blocked" not in result.output, result.output
-    assert ".dk/distributor/ (refreshed)" in result.output, result.output
+    assert "would retire .dk/distributor/" in result.output, result.output
     for rel in RETIRED:
         assert (_dist(old_project) / rel).is_file(), rel
     assert (_dist(old_project) / STALE).read_bytes() == stale
@@ -145,7 +138,7 @@ def test_check_reports_a_refresh_when_only_retired_files_remain(tmp_path, monkey
     result = runner.invoke(app, ["upgrade", "--check", "-v"])
 
     assert result.exit_code != 0, result.output
-    assert ".dk/distributor/ (refreshed)" in result.output, result.output
+    assert "would retire .dk/distributor/" in result.output, result.output
     assert (_dist(tmp_path) / RETIRED[0]).is_file()
 
 
@@ -162,22 +155,18 @@ def test_an_edited_retired_file_is_backed_up_before_refresh(old_project):
     assert len(backups) == 1 and backups[0].read_bytes() == edited
     for rel in RETIRED:
         assert not (_dist(old_project) / rel).exists(), rel
-    assert (_dist(old_project) / STALE).read_bytes() == (TEMPLATES / "scaffold-distributor" / STALE).read_bytes()
+    assert not _dist(old_project).exists()
 
 
-def test_a_user_added_file_is_still_blocked(old_project):
+def test_a_user_added_file_is_backed_up(old_project):
     mine = _dist(old_project) / "src/dkd/verify/my_gate.py"
     mine.write_text("# mine\n")
-
     result = runner.invoke(app, ["upgrade"])
-
-    flat = _flat(result.output)
-    assert "Blocked:" in flat
-    assert "src/dkd/verify/my_gate.py" in flat
-    assert "src/dkd/verify/gates.py" not in flat
-    assert mine.is_file()
-    for rel in RETIRED:
-        assert (_dist(old_project) / rel).is_file(), rel
+    assert result.exit_code == 0, result.output
+    assert "src/dkd/verify/my_gate.py" in _flat(result.output)
+    saved = next((old_project / ".dk/.upgrade-backup").glob("*/.dk/distributor/src/dkd/verify/my_gate.py"))
+    assert saved.read_text() == "# mine\n"
+    assert not _dist(old_project).exists()
 
 
 # ---- vendor_tree, generically -------------------------------------------------------------

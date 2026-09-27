@@ -25,7 +25,7 @@ from dkify.scaffold.upgrade_steps import (
     _merge_settings_json, _record_extra, _preview_extras,
     _ensure_mesh_block, _ensure_distributor_block, _ensure_telemetry_block,
     _ensure_execution_block, _ensure_store_block, _ensure_plane_block,
-    _migrate_legacy_goose_max_turns, _gates_nag_applies, _old_dkd_stays,
+    _migrate_legacy_goose_max_turns, _gates_nag_applies,
     _seed_update_pointer, _adopt_summary, DEFAULT_MESH_BLOCK,
 )
 

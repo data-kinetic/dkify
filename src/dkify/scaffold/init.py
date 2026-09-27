@@ -227,15 +227,11 @@ GITIGNORE_ENTRIES: list[str] = [
     ".dk/debug-sweep-config.json",
     ".dk/specs/*/swarm-state.json",
     ".dk/specs/*/auto-decisions.json",
-    ".dk/distributor/.venv/",
-    ".dk/distributor/.mypy_cache/",
-    ".dk/distributor/.pytest_cache/",
-    ".dk/distributor/.ruff_cache/",
-    ".dk/distributor/**/__pycache__/",
     # `.dk/telemetry/` — the exporter's local artifacts: the outbox queue
     # (`.dk/telemetry/outbox/`), the append-only sent journal (`sent.jsonl`) and the
     # per-run records. All are local-only and must never be staged (FR-015's sibling:
     # the *artifacts* are local-only, just like the credentials they never contain).
+    ".dk/.upgrade-backup/",
     ".dk/telemetry/",
     # The run ledger. Records are per-machine and per-invocation, transcripts hold
     # captured tool output, and the directory grows without bound — none of which belongs
@@ -340,13 +336,30 @@ def _record_initial_manifest(
         pass
 
 
-def ensure_gitignore(project_root: Path) -> list[str]:
-    """Append any missing `GITIGNORE_ENTRIES` to the project's .gitignore. Returns what it added.
+def retire_distributor_gitignore(project_root: Path, dry: bool) -> bool:
+    """Remove only exact legacy rules after distributor retirement succeeds."""
+    from dkify.scaffold.safe_paths import safe_project_path
 
-    Idempotent, append-only, and never reorders or removes what is already there — a
-    .gitignore is user-owned, and the one thing worse than a missing rule is a tool that
-    drops the rule somebody added by hand.
-    """
+    target = project_root / ".gitignore"
+    if not safe_project_path(project_root, target):
+        raise OSError("unsafe .gitignore path")
+    if not target.exists():
+        return False
+    current = target.read_bytes()
+    legacy = {b".dk/distributor/.venv/", b".dk/distributor/.mypy_cache/",
+              b".dk/distributor/.pytest_cache/", b".dk/distributor/.ruff_cache/",
+              b".dk/distributor/**/__pycache__/"}
+    retained = b"".join(line for line in current.splitlines(keepends=True)
+                        if line.rstrip(b"\r\n") not in legacy)
+    if current == retained:
+        return False
+    if not dry:
+        target.write_bytes(retained)
+    return True
+
+
+def ensure_gitignore(project_root: Path) -> list[str]:
+    """Append missing rules, preserving existing patterns, comments and ordering."""
     gitignore = project_root / ".gitignore"
     existing = gitignore.read_text() if gitignore.exists() else ""
     # Match on whitespace-split TOKENS, not substrings. The old check was `entry not in text`,
@@ -370,7 +383,7 @@ def ensure_gitignore(project_root: Path) -> list[str]:
         added.append(stripped)
 
     if not out:
-        return []
+        return added
     with open(gitignore, "a") as f:
         f.write("\n".join(out) + "\n")
     return added

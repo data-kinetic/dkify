@@ -285,7 +285,7 @@ def test_force_snapshots_diverged_vendored_trees(tmp_path, monkeypatch):
     first = RUNNER.invoke(app, flags)
     assert first.exit_code == 0, first.output
     changed = root / ".dk/distributor/pyproject.toml"
-    original = changed.read_bytes()
+    changed.parent.mkdir(parents=True)
     changed.write_bytes(b"locally edited\n")
     orphan = root / ".dk/plane/notes.txt"
     orphan.write_text("local note\n")
@@ -294,5 +294,5 @@ def test_force_snapshots_diverged_vendored_trees(tmp_path, monkeypatch):
     backup = root / ".dk/.upgrade-backup/000/.dk"
     assert (backup / "distributor/pyproject.toml").read_bytes() == b"locally edited\n"
     assert (backup / "plane/notes.txt").read_text() == "local note\n"
-    assert changed.read_bytes() == original
+    assert changed.read_bytes() == b"locally edited\n"
     assert not orphan.exists()
