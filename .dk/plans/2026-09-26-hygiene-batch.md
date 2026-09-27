@@ -550,7 +550,7 @@ def test_upgrade_removes_shipped_dkd_tests_and_backs_up_an_edited_one(rc1_projec
 
 ### Task 7: Enforce `config.yaml: version` (DK054) and bump the dogfood pin
 
-**Status:** Implemented in `a0d3568` and independently approved. Pin boundary tests: 56 passed; affected coverage: 194 passed. Exact installed wheel verified refusal, MCP framing, pure upgrade checks, downgrade refusal, and convergence; standalone acceptance passed with zero network attempts. Dogfood migrated in `f4610e9`, then version-only pin commit `79e3e5f`; explicit dogfood test passed and upgrade CHECK reports Up to date. Doctor has no DK054 finding; a separate pre-existing mesh check failure (DK055) remains. The existing project-vendored loader lifetime defect is assigned to Task 8, with full Group 3 CI after Task 9.
+**Status:** Implemented in `a0d3568` and independently approved. Pin boundary tests: 56 passed; affected coverage: 194 passed. Exact installed wheel verified refusal, MCP framing, pure upgrade checks, downgrade refusal, and convergence; standalone acceptance passed with zero network attempts. Dogfood migrated in `f4610e9`, then version-only pin commit `79e3e5f`; explicit dogfood test passed and upgrade CHECK reports Up to date. Doctor has no DK054 finding; a separate pre-existing mesh check failure (DK055) remains. Task 8 resolved the project-vendored loader lifetime defect; final Group 3 acceptance is recorded under Task 9.
 
 **Files:**
 - Create: `src/dkify/pin.py`.
@@ -650,7 +650,7 @@ def test_dogfood_repo_is_pinned_to_the_source_version():
 
 ### Task 8: dkd runs from the installed wheel, with its runtime under `~/.dk/runtimes/dkd-<ver>/`
 
-**Status:** Implemented and independently reviewed through `1df3aa6`. Central runtimes use locked immutable generations and packaged dkd; preview paths need no install, and old-project loader leakage is resolved. Focused caller coverage: 394 passed, plus real PTY and package tests. Independent review found copied-venv interpreter identity mismatch; actual wheel acceptance also caught a symlinked-home path mismatch. Both have real-process RED/GREEN regressions; final focused check: 179 passed. Exact clean-wheel standalone and central runtime acceptance passed with zero network attempts, including an actual direct child budget halt. Legacy tree retirement and Group 3 CI remain Task 9 gates.
+**Status:** Implemented and independently reviewed through `1df3aa6`. Central runtimes use locked immutable generations and packaged dkd; preview paths need no install, and old-project loader leakage is resolved. Focused caller coverage: 394 passed, plus real PTY and package tests. Independent review found copied-venv interpreter identity mismatch; actual wheel acceptance also caught a symlinked-home path mismatch. Both have real-process RED/GREEN regressions; final focused check: 179 passed. Exact clean-wheel standalone and central runtime acceptance passed with zero network attempts, including an actual direct child budget halt. Task 9 completed legacy tree retirement; its status below records final Group 3 acceptance.
 
 **Files:**
 - Create: `src/dkify/dkd_runtime.py`.
