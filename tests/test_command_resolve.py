@@ -117,3 +117,44 @@ def test_clarification_uses_override(tmp_path):
     p.write_text('selected clarification')
     assert human_body(tmp_path, None, '').startswith('selected clarification')
     assert autonomous_body(tmp_path, None, '').startswith('selected clarification')
+
+
+@pytest.mark.parametrize('command,verb', [('dk-auto', 'auto run'), ('dk-implement', 'implement run'), ('dk-swarm', 'swarm run')])
+@pytest.mark.parametrize('source', ['wheel', 'override'])
+def test_goose_managed_recipe_keeps_launch_agent(scaffold_factory, command, verb, source):
+    import yaml
+    from dkify.runtime.invoke import build
+    root = scaffold_factory(agents=('goose',))
+    (root / f'.goose/recipes/{command}.yaml').write_text('STALE-INSTRUCTION')
+    if source == 'override':
+        path = root / f'.dk/overrides/commands/{command}.md'
+        path.parent.mkdir(parents=True)
+        path.write_text(f'dkify {verb} $ARGUMENTS\n')
+    spec, argv, _ = build('goose', command, project_root=root, arguments='test-feature')
+    recipe, text = next(iter(argv.prewrite.items()))
+    assert recipe in argv.argv
+    instructions = yaml.safe_load(text)['instructions']
+    assert f'dkify {verb} --agent goose ' in instructions
+    assert 'STALE-INSTRUCTION' not in instructions
+    assert '--agent goose --agent goose' not in instructions
+    assert str(spec.result_path) in instructions
+
+
+def test_goose_literal_internal_body_keeps_exact_launch_text(scaffold_factory):
+    import yaml
+    from dkify.runtime.invoke import build
+    root = scaffold_factory(agents=('goose',))
+    literal = 'dkify auto run --agent claude fixture\n'
+    _, argv, _ = build('goose', 'dk-auto', project_root=root, body=literal)
+    instructions = yaml.safe_load(next(iter(argv.prewrite.values())))['instructions']
+    assert literal in instructions
+    assert '--agent goose' not in instructions
+
+
+def test_managed_launch_transformation_does_not_duplicate_agent():
+    from dkify.agents.goose import GooseIntegration
+    agent = GooseIntegration()
+    for name, text in [('dk-auto', 'dkify auto run --agent goose x'),
+                       ('dk-implement', 'dkify implement next x --agent goose'),
+                       ('dk-swarm', 'dkify swarm run --agent codex x')]:
+        assert agent.launch_agent_body(name, text) == text

@@ -213,19 +213,29 @@ class AgentIntegration(ABC):
 
     def render_installed_command(self, command_name: str, description: str, body: str) -> str:
         """Render an adapter-owned command, including its explicit launch agent."""
+        return self.render_command(command_name, description, self.launch_agent_body(command_name, body))
+
+    def launch_agent_body(self, command_name: str, body: str) -> str:
+        """Pure managed-body transformation shared by installed and dynamic renders. [NOLOG]"""
+        import re
+
+        def inject(prefix: str, text: str) -> str:
+            return re.sub(re.escape(prefix) + r"(?![^\n`]*--agent(?:[ =]))",
+                          prefix + f"--agent {self.key} ", text)
+
         if command_name == "dk-auto":
-            body = body.replace("dkify auto run ", f"dkify auto run --agent {self.key} ")
-            body = body.replace("dkify auto resume ", f"dkify auto resume --agent {self.key} ")
+            body = inject("dkify auto run ", body)
+            body = inject("dkify auto resume ", body)
         if command_name == "dk-implement":
-            body = body.replace("dkify implement run ", f"dkify implement run --agent {self.key} ")
+            body = inject("dkify implement run ", body)
             # The interactive verbs spawn nothing, but `--agent` is still what the ledger
             # records. Omitted, a codex session running /dk-implement was logged as Claude
             # (#233). `verify` needs no flag: it reads the agent `begin` recorded.
-            body = body.replace("dkify implement next ", f"dkify implement next --agent {self.key} ")
-            body = body.replace("dkify implement begin ", f"dkify implement begin --agent {self.key} ")
+            body = inject("dkify implement next ", body)
+            body = inject("dkify implement begin ", body)
         if command_name == "dk-swarm":
-            body = body.replace("dkify swarm run ", f"dkify swarm run --agent {self.key} ")
-        return self.render_command(command_name, description, body)
+            body = inject("dkify swarm run ", body)
+        return body
 
     @abstractmethod
     def context_file_path(self, project_root: Path) -> Path:

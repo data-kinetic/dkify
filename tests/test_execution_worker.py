@@ -673,3 +673,42 @@ def test_selected_override_requires_tracking(execution_project, tracked):
     else:
         with pytest.raises(ValueError, match='tracked'):
             verify_checkout(request, root)
+
+
+@pytest.mark.parametrize('source', ['legacy', 'override'])
+@pytest.mark.parametrize('linked_parent', [False, True])
+def test_hosted_rejects_link_before_reading_body(execution_project, tmp_path, monkeypatch, source, linked_parent):
+    from pathlib import Path
+    root, request = execution_project
+    relative = '.dk/overrides/commands/dk-implement.md' if source == 'override' else '.dk/commands/dk-implement.md'
+    selected = root / relative
+    selected.parent.mkdir(parents=True, exist_ok=True)
+    if selected.exists():
+        selected.unlink()
+    target = tmp_path / 'outside-instructions.md'
+    target.write_text('outside sentinel')
+    if linked_parent:
+        selected.parent.rmdir()
+        target_dir = tmp_path / 'outside-commands'
+        target_dir.mkdir()
+        target = target_dir / selected.name
+        target.write_text('outside sentinel')
+        selected.parent.symlink_to(target_dir)
+        git(root, 'add', '-A')
+    else:
+        selected.symlink_to(target)
+        git(root, 'add', str(selected))
+    git(root, 'commit', '-m', 'linked body')
+    request['sourceRevision'] = git(root, 'rev-parse', 'HEAD')
+    request['taskSequence']['source_revision'] = request['sourceRevision']
+    original = Path.read_bytes
+    reads = []
+    def guarded_read(path):
+        if path == selected or path == target:
+            reads.append(path)
+            raise AssertionError('unsafe body was read before validation')
+        return original(path)
+    monkeypatch.setattr(Path, 'read_bytes', guarded_read)
+    with pytest.raises(ValueError, match='tracked'):
+        verify_checkout(request, root)
+    assert reads == []

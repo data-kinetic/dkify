@@ -123,6 +123,7 @@ def build(
 
     # Every selected body must reach the adapter, even with stale installed recipes.
     body_override = True
+    managed_body = body is None
     if body is None:
         from dkify.command_bodies import body as resolve_body
         from dkify.commands import load_catalog, resolve, strip_frontmatter, canonical_name
@@ -158,6 +159,8 @@ def build(
         if budget_usd is not None and (type(budget_usd) not in (int, float) or not math.isfinite(budget_usd) or budget_usd < 0):
             raise UnsupportedInvocation("Direct provider budget must be finite and nonnegative")
     integration = integration_for(agent)
+    if managed_body and agent == "goose":
+        body = integration.launch_agent_body(command, body)
     rid = run_id or make_run_id(command, agent)
     ledger = Ledger(project_root)
     scope = _budget_scope(Path(project_root), parent_run_id) if parent_run_id else rid

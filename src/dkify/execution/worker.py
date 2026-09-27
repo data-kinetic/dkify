@@ -250,8 +250,8 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
         )
     if git(root, "config", "--get", "remote.origin.url") != request["repositoryUrl"]:
         raise ValueError("Checkout repository does not match request")
-    from dkify.command_bodies import body as resolve_body
-    selected_body = resolve_body(root, request['command'])
+    from dkify.command_bodies import select
+    selected_body = select(root, request['command'])
     paths = [root / '.dk/gates.yaml']
     if selected_body.source != 'wheel':
         paths.append(selected_body.path)

@@ -20,8 +20,26 @@ class Resolved:
     sha256: str
 
 
+@dataclass(frozen=True)
+class Selected:
+    source: Literal['override', 'wheel', 'legacy']
+    path: Path
+
+
 def body(project_root: Path, name: str, *, templates_dir: Path | None = None) -> Resolved:
-    """Resolve exact source bytes, retaining pre-migration checkout provenance."""
+    """Resolve exact bytes after selecting the shared instruction source."""
+    selected = select(project_root, name, templates_dir=templates_dir)
+    raw = selected.path.read_bytes()
+    return Resolved(raw.decode('utf-8'), selected.source, selected.path,
+                    hashlib.sha256(raw).hexdigest())
+
+
+def select(project_root: Path, name: str, *, templates_dir: Path | None = None) -> Selected:
+    """Select provenance/path without reading selected project instruction bytes.
+
+    Hosted execution validates this path before allowing body reads. Catalog and
+    manifest metadata are still read; selection does not establish execution trust.
+    """
     from dkify.scaffold.init import _find_templates_dir
     if not isinstance(name, str) or '/' in name or '\\' in name or '..' in name:
         raise ValueError(f'Invalid command name: {name!r}')
@@ -40,8 +58,7 @@ def body(project_root: Path, name: str, *, templates_dir: Path | None = None) ->
     candidates.append((templates_dir / 'commands' / f'{name}.md', 'wheel'))
     for path, source in candidates:
         if path.exists() or path.is_symlink():
-            raw = path.read_bytes()
-            return Resolved(raw.decode('utf-8'), source, path, hashlib.sha256(raw).hexdigest())
+            return Selected(source, path)
     raise FileNotFoundError(f'No command body for {name}')
 
 
