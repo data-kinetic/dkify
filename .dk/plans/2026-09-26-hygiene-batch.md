@@ -1209,6 +1209,8 @@ def test_only_one_dkd_loader_exists():
 
 ### Task 20: Backlog hygiene (issue operations only)
 
+**Status:** Complete as a proposal and independently reviewed in `dba8596`. The durable [backlog proposal](2026-09-27-backlog-hygiene-proposal.md) covers all 31 selected issues: three edits and 28 explicit no-ops, with zero proposed closures or external mutations. Distinct acceptance requirements are retained. Group 6 accepted at that commit: 5,971 passed, 59 skipped, six baseline warnings and only the permitted DK048 exception (477.47s); all four installed-wheel gates, release checksums/digest, historical migrations and an actual runner-image build pass. Python 3.11.14 installed-wheel standalone acceptance also passes with zero network attempts. Dogfood is already up to date. Final whole-branch review remains before delivery.
+
 From `01-backlog.md`, executed with `gh` and recorded in the PR body:
 - Close: #245 (fixed by #339), #319 (tuning, fold a note into routing docs), #386 (grep confirms no `pnpm -s <bin>` remains).
 - Merge (close with "merged into"): #272, #281, #283 → #406; #280 → #282; #274 → #279; #296 → #333; #361 → #231; #390 → #311; #224 → #225; #183, #67 → #370/#372.
