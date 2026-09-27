@@ -53,3 +53,7 @@ gates:
     must_exit: 0
     timeout_s: 1200
     forbid_output: ["no tests ran"]
+_dk:
+  schema: dk.layered.v1
+  mode: sparse
+  inherit: none

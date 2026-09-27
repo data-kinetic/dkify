@@ -78,3 +78,7 @@ models:
       - reasoning
       - long
       - family:openai
+_dk:
+  schema: dk.layered.v1
+  mode: sparse
+  inherit: none
