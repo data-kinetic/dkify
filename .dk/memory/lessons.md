@@ -478,3 +478,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: The prior lazy loader obtained its template path through the full scaffold module, which imports helper consumers before declaring its constants.
 **Lesson**: Keep package location independent of scaffold/CLI imports. Extract the existing resolver unchanged, retain its compatibility alias, and test override/editable/wheel lookup plus cold concurrent imports. Preserve wrapper keyword signatures when replacing implementations with aliases.
 **Tags**: imports, circular-import, loader, standalone, compatibility, testing, NOLOG
+
+## 2026-09-27 — Sanitize diagnostics before building an exception chain
+
+**Context**: Sharing reviewer validation while retaining redacted public contract errors.
+**What happened**: The outer error hid a synthetic secret, but its newly chained ValueError exposed the value in formatted tracebacks and cause inspection.
+**Root cause**: Validation built an unredacted diagnostic before the adapter sanitized its own message; tests inspected only the outer exception text.
+**Lesson**: Sanitize secret-bearing diagnostic values before constructing exceptions. Test the public message, formatted traceback and retained cause/context with both synthetic token shapes and secret-named environment values; preserve nonsecret messages and exception types.
+**Tags**: redaction, exceptions, traceback, reviewer, shared-helpers, testing, NOLOG
