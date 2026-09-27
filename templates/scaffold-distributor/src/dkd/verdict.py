@@ -1,6 +1,8 @@
 """Pure reviewer field validation with explicit consumer strictness. [NOLOG]"""
 from __future__ import annotations
 
+from .redaction import redact_text
+
 _REQUIRED = ("score", "approved", "blockers", "nits")
 
 
@@ -21,7 +23,9 @@ def validate_fields(data: object, *, strict: bool = True) -> dict:
     if type(score) is not int or not 1 <= score <= 5:
         if strict:
             raise ValueError("reviewer score must be an integer from 1 to 5")
-        raise ValueError(f"reviewer score must be an integer 1..5, got {score!r}")
+        # This exception may become a retained cause or formatted traceback. Scrub
+        # at its source, before any consumer translates it to a contract error.
+        raise ValueError(redact_text(f"reviewer score must be an integer 1..5, got {score!r}"))
     if type(data["approved"]) is not bool:
         raise ValueError("reviewer approved must be a boolean")
     for key in ("blockers", "nits"):

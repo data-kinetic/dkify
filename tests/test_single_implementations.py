@@ -354,3 +354,36 @@ def test_held_dependency_cycle_is_safe_and_preserves_both_rows():
     expected = {'T2': ['T1'], 'T3': ['T1']}
     assert held_back(parse_rows(text)) == expected
     assert tasks.held_back(tasks.parse_tasks_md(text, feature='x')) == expected
+
+
+@pytest.mark.parametrize('secret_kind', ['shape', 'environment'])
+def test_reviewer_diagnostics_redact_the_entire_exception_chain(monkeypatch, secret_kind):
+    """[NOLOG] Translating validation errors must not retain a raw secret cause."""
+    import traceback
+    source = Path(__file__).resolve().parents[1] / 'templates/scaffold-distributor/src'
+    monkeypatch.syspath_prepend(str(source))
+    from dkd.verify.reviewer import ReviewerContractError, validate_verdict
+    from dkify.pipeline.reviewer import validate_verdict as engine_validate
+    token = 'sk-' + 'synthetic' * 4 if secret_kind == 'shape' else 'synthetic-review-diagnostic-value'
+    if secret_kind == 'environment':
+        monkeypatch.setenv('TASK17_REVIEW_TOKEN', token)
+    value = {'score': token, 'approved': False, 'blockers': [], 'nits': []}
+    validators = [
+        (lambda: validate_verdict(value, 'alias', 'raw'), ReviewerContractError),
+        (lambda: packaged_dkd_module('verdict').validate_fields(value, strict=False), ValueError),
+        (lambda: engine_validate(value), ValueError),
+    ]
+    for validate, exception_type in validators:
+        with pytest.raises(exception_type) as captured:
+            validate()
+        error = captured.value
+        assert token not in str(error)
+        assert token not in ''.join(traceback.format_exception(error))
+        pending, seen = [error], set()
+        while pending:
+            current = pending.pop()
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            assert token not in str(current)
+            pending.extend(item for item in (current.__cause__, current.__context__) if item is not None)
