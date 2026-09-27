@@ -100,7 +100,15 @@ def test_an_edited_retired_file_is_backed_up_before_lane_migration(project):
     _legacy_roster_is_preserved(project)
     from dkify.config.layered import effective
     models = effective("models", project)["models"]
-    assert set(models) == {"premium", "mid", "docs"}
+    legacy = yaml.safe_load((FIXTURES / "scaffold-2.6.0/models.yaml").read_text())["models"]
+    renamed = {"premium": "impl-premium", "mid": "impl-mid", "docs": "docs-cheap"}
+    assert set(models) == set(renamed)
+    for lane, old in renamed.items():
+        # The immutable native rows have no dkd selection. Keep that exact
+        # absence and every explicit native field; distributor providers stay
+        # in distributor.yaml, checked by _legacy_roster_is_preserved above.
+        assert models[lane] == legacy[old]
+        assert ("dkd" in models[lane]) == ("dkd" in legacy[old])
     assert "fast" not in models and "judge" not in models
     assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
 
