@@ -569,13 +569,19 @@ def test_no_terminal_export_precedes_gates_and_final_artifacts(
 
 
 @requires_delegated_execution
+@pytest.mark.parametrize('command_source', ['legacy', 'wheel'])
 def test_arc_protocol_executes_real_pinned_checkout_and_replays_result(
-    execution_project, tmp_path, monkeypatch
+    execution_project, tmp_path, monkeypatch, command_source
 ):
     import base64
     import time
 
     root, request = execution_project
+    if command_source == 'wheel':
+        from dkify.command_bodies import digest
+        from dkify.scaffold.init import _find_templates_dir
+        wheel_execution_project(root, request)
+        monkeypatch.setenv('DK_TRUSTED_COMMANDS_DIGEST', digest(_find_templates_dir()))
     remote = tmp_path / "arc-source.git"
     subprocess.run(
         ["git", "init", "--bare", str(remote)], check=True, capture_output=True
@@ -658,8 +664,12 @@ def test_gate_glyph_rows_are_read_by_the_same_parser_as_publication(execution_pr
 
 
 @pytest.mark.parametrize('tracked', [False, True])
-def test_selected_override_requires_tracking(execution_project, tracked):
+@pytest.mark.parametrize('trusted_digest', [None, '0' * 64])
+def test_selected_override_requires_tracking(execution_project, tracked, trusted_digest, monkeypatch):
     """Hosted provenance follows the selected override, not the legacy path. [NOLOG]"""
+    monkeypatch.delenv('DK_TRUSTED_COMMANDS_DIGEST', raising=False)
+    if trusted_digest is not None:
+        monkeypatch.setenv('DK_TRUSTED_COMMANDS_DIGEST', trusted_digest)
     root, request = execution_project
     path = root / '.dk/overrides/commands/dk-implement.md'
     path.parent.mkdir(parents=True)
@@ -712,3 +722,113 @@ def test_hosted_rejects_link_before_reading_body(execution_project, tmp_path, mo
     with pytest.raises(ValueError, match='tracked'):
         verify_checkout(request, root)
     assert reads == []
+
+
+def wheel_execution_project(root, request):
+    """Switch the controlled fixture to the installed command source. [NOLOG]"""
+    git(root, 'rm', '.dk/commands/dk-implement.md')
+    git(root, 'commit', '-m', 'Use wheel commands')
+    request['sourceRevision'] = git(root, 'rev-parse', 'HEAD')
+    request['taskSequence']['source_revision'] = request['sourceRevision']
+
+
+@pytest.mark.parametrize('trust', ['matching', 'mismatch', 'missing'])
+def test_wheel_body_runs_only_with_matching_digest(execution_project, monkeypatch, trust):
+    from dkify.command_bodies import digest
+    from dkify.scaffold.init import _find_templates_dir
+    root, request = execution_project
+    wheel_execution_project(root, request)
+    monkeypatch.delenv('DK_TRUSTED_COMMANDS_DIGEST', raising=False)
+    if trust != 'missing':
+        monkeypatch.setenv('DK_TRUSTED_COMMANDS_DIGEST', digest(_find_templates_dir()) if trust == 'matching' else '0' * 64)
+    if trust == 'matching':
+        verify_checkout(request, root)
+    else:
+        with pytest.raises(ValueError, match='commands digest mismatch' if trust == 'mismatch' else 'DK_TRUSTED_COMMANDS_DIGEST'):
+            verify_checkout(request, root)
+
+
+def test_credentials_cannot_override_image_trust(tmp_path, monkeypatch, execution_project):
+    from dkify.execution.resources import child_environment
+    monkeypatch.setenv('DK_TRUSTED_COMMANDS_DIGEST', 'a' * 64)
+    monkeypatch.setenv('DK_EXECUTION_RUNNER_PIN', 'image-pin')
+    for key in ['DK_TRUSTED_COMMANDS_DIGEST', 'DK_EXECUTION_RUNNER_PIN']:
+        with pytest.raises(ValueError, match='trust'):
+            child_environment(tmp_path, {key: 'request-controlled'})
+        store = ExecutionStore(tmp_path / key)
+        with pytest.raises(ValueError, match='credentials'):
+            store.dispatch(execution_project[1], {key: 'request-controlled'})
+    env = child_environment(tmp_path, {})
+    assert env['DK_TRUSTED_COMMANDS_DIGEST'] == 'a' * 64
+
+
+def test_image_digest_file_wins_and_is_projected(tmp_path, monkeypatch):
+    from dkify.execution import resources
+    image_digest = tmp_path / 'commands-digest.txt'
+    image_digest.write_text('a' * 64 + '\n')
+    monkeypatch.setattr(resources, 'COMMANDS_DIGEST_FILE', image_digest)
+    monkeypatch.setenv('DK_TRUSTED_COMMANDS_DIGEST', 'b' * 64)
+    assert resources.child_environment(tmp_path, {})['DK_TRUSTED_COMMANDS_DIGEST'] == 'a' * 64
+
+
+@pytest.mark.parametrize('trust', ['matching', 'mismatch', 'missing'])
+def test_server_projects_image_trust_to_real_worker(execution_project, tmp_path, monkeypatch, trust):
+    """Run real worker/agent children through server env without a Linux guard. [NOLOG]"""
+    from dkify.execution import server, resources
+    from dkify.command_bodies import digest
+    from dkify.scaffold.init import _find_templates_dir
+    root, request = execution_project
+    wheel_execution_project(root, request)
+    image_file = tmp_path / 'image-digest.txt'
+    monkeypatch.setattr(resources, 'COMMANDS_DIGEST_FILE', image_file)
+    monkeypatch.delenv('DK_TRUSTED_COMMANDS_DIGEST', raising=False)
+    if trust != 'missing':
+        image_file.write_text(digest(_find_templates_dir()) if trust == 'matching' else '0' * 64)
+    store = ExecutionStore(tmp_path / 'server')
+    key = store.key(request)
+    with store.connect() as conn:
+        conn.execute('INSERT INTO jobs (key,digest,request,state) VALUES (?,?,?,?)',
+                     (key, 'fixture', json.dumps(request), 'queued'))
+    popen = subprocess.Popen
+    environments = []
+
+    def controlled_child(argv, **kwargs):
+        # Placement/ownership is Linux-only. Replace only that boundary; keep
+        # the server environment, real worker admission and fake Goose process.
+        environments.append(kwargs['env'].copy())
+        if 'prepare' in argv:
+            command = [sys.executable, '-c', 'pass']
+        else:
+            command = [sys.executable, '-m', 'dkify.execution', 'run', '--request',
+                       argv[argv.index('--request') + 1], '--root', str(root)]
+        return popen(command, **kwargs)
+
+    monkeypatch.setattr(server.subprocess, 'Popen', controlled_child)
+    store.run(request, {})
+    result = store.status(key, 0)['result']
+    if trust == 'matching':
+        assert result['outcome'] == 'done', result
+        assert result['gates'] == [{'name': 'greeting', 'exitCode': 0}]
+        assert all(env['DK_TRUSTED_COMMANDS_DIGEST'] == image_file.read_text() for env in environments)
+    else:
+        assert result['outcome'] == 'failed'
+        assert ('DK_TRUSTED_COMMANDS_DIGEST' if trust == 'missing' else 'commands digest mismatch') in result['errorMessage']
+        assert not (root / 'greeting.txt').exists()
+
+
+def test_installed_acceptance_wheel_trust_extension(tmp_path, monkeypatch):
+    """Exercise acceptance assertions locally; controller repeats on the exact wheel. [NOLOG]"""
+    import runpy
+    import socket
+    from pathlib import Path
+    from dkify.execution.worker import execute
+
+    def denied(*args, **kwargs):
+        pytest.fail('Wheel trust acceptance attempted network access')
+    monkeypatch.setattr(socket.socket, 'connect', denied)
+    monkeypatch.setattr(socket.socket, 'connect_ex', denied)
+    monkeypatch.setattr(socket, 'create_connection', denied)
+    script = Path(__file__).resolve().parents[1] / 'scripts/verify-installed-standalone.py'
+    namespace = runpy.run_path(str(script))
+    result = namespace['verify_wheel_commands'](tmp_path, monkeypatch, sys.modules[__name__], execute)
+    assert set(result) == {'matching', 'mismatch', 'missing'}

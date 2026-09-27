@@ -96,12 +96,37 @@ def promote_v230(receipt, runner=None):
     return evidence
 
 
+def wheel_commands_digest(wheel_path):
+    """Hash command bytes from the built artifact using command_bodies.digest framing."""
+    prefix = 'dkify/templates/'
+    with zipfile.ZipFile(wheel_path) as wheel:
+        names = sorted(name for name in wheel.namelist()
+                       if name.startswith(prefix + 'commands/')
+                       and name.endswith('.md')
+                       and '/' not in name[len(prefix + 'commands/'):])
+        if not names or len(names) != len(set(names)):
+            raise ValueError('Wheel must contain unique core command bodies')
+        result = hashlib.sha256()
+        for name in names:
+            result.update(name[len(prefix):].encode())
+            result.update(b'\0')
+            result.update(hashlib.sha256(wheel.read(name)).hexdigest().encode())
+            result.update(b'\0')
+        return result.hexdigest()
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--commands-digest-wheel', type=Path)
     parser.add_argument('--promote-v230', action='store_true')
     parser.add_argument('--receipt', type=Path)
     args=parser.parse_args()
+    if args.commands_digest_wheel:
+        if args.output or args.promote_v230 or args.receipt:
+            parser.error('--commands-digest-wheel cannot be combined with release operations')
+        print(wheel_commands_digest(args.commands_digest_wheel))
+        return
     if args.promote_v230:
         if args.output or not args.receipt:
             parser.error('--promote-v230 requires --receipt and cannot build artifacts')
@@ -124,6 +149,7 @@ def main():
         for required in ['dkify/templates/commands/dk-specify.md','dkify/store/schema.sql',
                          'dkify/schemas/exported/dk.execution.v1.json','dkify/local_worker.py']:
             archive.getinfo(required)
+    (output/'commands-digest.txt').write_text(wheel_commands_digest(wheels[0]) + '\n')
     artifacts=[{'name':p.name,'sha256':'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()}
                for p in sorted(output.iterdir()) if p.is_file()]
     manifest={'schema':'dk.package-release.v1','status':'candidate',

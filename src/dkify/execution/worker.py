@@ -253,7 +253,16 @@ def verify_checkout(request: dict, root: Path) -> list[gates.GateSpec]:
     from dkify.command_bodies import select
     selected_body = select(root, request['command'])
     paths = [root / '.dk/gates.yaml']
-    if selected_body.source != 'wheel':
+    if selected_body.source == 'wheel':
+        from dkify.command_bodies import digest
+        from dkify.execution.resources import trusted_commands_digest
+        trusted = trusted_commands_digest()
+        if not trusted:
+            raise ValueError('Missing DK_TRUSTED_COMMANDS_DIGEST in trusted worker configuration')
+        if digest(selected_body.path.parent.parent) != trusted:
+            raise ValueError('Installed commands digest mismatch')
+    else:
+        # Both explicit overrides and pre-migration legacy bodies are checkout bytes.
         paths.append(selected_body.path)
     for selected_path in paths:
         relative = str(selected_path.relative_to(root))
