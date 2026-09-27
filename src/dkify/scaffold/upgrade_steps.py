@@ -599,6 +599,8 @@ class UpgradeCtx:
     jev_migrated: list[str] | None = None
     pin_blocked: bool = False
     target_version: str = ""
+    command_projection: dict[str, str] | None = None
+    command_migration_ready: bool = False
     migrated_commands: list = field(default_factory=list)
     config_changed: bool = False
     target_config_changed: bool = False
@@ -936,6 +938,33 @@ def preflight(ctx: UpgradeCtx) -> None:
     ctx.manifest = manifest_obj
 
 
+def commands(ctx: UpgradeCtx) -> None:
+    from dkify.scaffold.command_migration import plan_migration, apply_migration
+    from dkify.command_bodies import MIGRATION
+    plan = plan_migration(ctx.project_root, ctx.manifest, ctx.templates_dir)
+    if plan.blocked:
+        for reason in plan.blocked:
+            console.print(reason, markup=False)
+        # Refuse the batch before rendering or any body mutations, even under force.
+        raise typer.Exit(1)
+    ctx.command_projection = plan.projected
+    for action in plan.actions:
+        note = (f"{action.rel}: kept your edit as an override at {action.destination}; "
+                "commit this override before hosted execution" if action.destination else
+                f"{action.rel}: remove legacy command body")
+        ctx.added.append(note)
+        console.print(('would migrate ' if ctx.dry else 'migrate ') + note, markup=False)
+    if MIGRATION not in ctx.manifest.migrations:
+        ctx.added.append('command-bodies-v1 migration completion')
+    if not ctx.dry:
+        try:
+            apply_migration(ctx.project_root, plan, ctx.manifest)
+        except OSError as exc:
+            console.print(f'Command migration blocked: {exc}', markup=False)
+            raise typer.Exit(1) from exc
+    ctx.command_migration_ready = True
+
+
 def core_plan(ctx: UpgradeCtx) -> None:
     project_root = ctx.project_root
     config = ctx.config
@@ -966,6 +995,7 @@ def core_plan(ctx: UpgradeCtx) -> None:
         install_distributor=install_distributor,
         install_mesh=(config.get("mesh") or {}).get("mode", "off") != "off",
         install_plane=install_plane,
+        projected_bodies=ctx.command_projection,
     )
 
     pack_plan = []
@@ -1471,6 +1501,11 @@ def pin(ctx: UpgradeCtx) -> None:
         console.print("Version pin retained: required migrations remain blocked; resolve the reported conflicts and rerun dkify upgrade.")
         ctx.pin_blocked = True
         return
+    if ctx.command_migration_ready and not ctx.dry:
+        from dkify.command_bodies import MIGRATION
+        if MIGRATION not in ctx.manifest.migrations:
+            ctx.manifest.migrations.append(MIGRATION)
+            mf.save(ctx.project_root, ctx.manifest, dkify_version=__version__)
     old = ctx.config.get("version")
     if old != ctx.target_version:
         console.print(f"version: {old or '(missing)'} → {ctx.target_version}", markup=False)
@@ -1884,6 +1919,7 @@ class Step:
 
 UPGRADE_STEPS: tuple[Step, ...] = (
     Step("preflight", preflight),
+    Step("commands", commands),
     Step("retire_distributor", retire_distributor),
     Step("core_plan", core_plan),
     Step("lane_migration", lane_migration),

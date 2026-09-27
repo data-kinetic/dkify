@@ -85,7 +85,7 @@ def manifest(ctx: "DoctorCtx") -> list[Finding]:
     if MIGRATION not in ctx.manifest.migrations:
         legacy = sorted((project_root / '.dk/commands').glob('*.md'))
         if legacy:
-            findings.append(Finding('warn', 'DK009', 'legacy command bodies remain active',
+            findings.append(Finding('info', 'DK009', 'legacy .dk/commands/ bodies present; run dkify upgrade',
                                     ', '.join(str(p.relative_to(project_root)) for p in legacy),
                                     'dkify upgrade'))
     # ---- DK002-004 manifest ------------------------------------------------

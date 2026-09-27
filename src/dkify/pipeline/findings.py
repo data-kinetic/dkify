@@ -169,8 +169,10 @@ class LoopVerdict:
 _MISSING = (
     "dk-analyze reported no payload.findings, so `loop_until: no_high` cannot be evaluated "
     "and does not pass. The result must carry a dk.findings.v1 list — [] when there are no "
-    "findings. If .dk/overrides/commands/dk-analyze.md is locally modified, run `dkify upgrade` or add "
-    "its 'Findings report' section."
+    "findings. If .dk/overrides/commands/dk-analyze.md is locally modified, add "
+    "the installed command's 'Findings report' section. Move the override aside, then run "
+    "`dkify commands show dk-analyze` to inspect the installed body; keep it aside to use "
+    "the installed command."
 )
 
 

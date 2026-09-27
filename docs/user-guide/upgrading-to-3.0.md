@@ -730,3 +730,23 @@ rules are removed. Custom make targets, other ignore patterns, and the project's
 `.dk/distributor.yaml`, prices and model settings are retained. `upgrade --check`
 previews retirement and backup filenames without writing files or changing the
 Git index.
+
+### Command bodies and local overrides
+
+Core command instructions now live in the installed dkify package. Fresh projects
+keep `.dk/commands/reference/` and their Claude, Codex, and Goose surfaces, but no
+longer receive `.dk/commands/*.md` copies. Inspect effective instructions with
+`dkify commands show dk-plan --source`.
+
+Upgrade removes legacy copies only when their bytes match recorded generated output
+or known shipped bytes. Edited and unrecorded copies become
+`.dk/overrides/commands/<command>.md`, preserving their exact bytes before any source
+is removed. Overrides are project-owned: upgrade renders agent surfaces from them
+without rewriting them. Commit these overrides before hosted execution.
+
+If an override and a legacy copy differ, upgrade reports both paths and stops the
+command migration, including under `--force`. Reconcile the two copies explicitly
+and rerun upgrade. Unknown command names and unsafe paths also require manual
+resolution. `--check` previews the same preserved instructions without writing;
+`--adopt` writes only manifest bookkeeping and does not complete this migration.
+Migration completion is recorded only after required upgrade work succeeds.

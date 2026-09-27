@@ -83,7 +83,7 @@ def test_override_render_and_raw_cli(scaffold_factory, monkeypatch):
     assert '# mine [[literal]]' in (root / '.claude/skills/dk-plan/SKILL.md').read_text()
 
 
-def test_upgrade_does_not_migrate_existing_bodies(scaffold_factory, monkeypatch):
+def test_upgrade_migrates_pristine_existing_bodies(scaffold_factory, monkeypatch):
     from typer.testing import CliRunner
     from dkify.cli import app
     root = scaffold_factory(agents=('claude',))
@@ -96,9 +96,9 @@ def test_upgrade_does_not_migrate_existing_bodies(scaffold_factory, monkeypatch)
     mf.save(root, m)
     out = CliRunner().invoke(app, ['upgrade'])
     assert out.exit_code == 0, out.output
-    assert p.read_text() == 'legacy project instructions'
-    assert resolve.MIGRATION not in mf.load(root).migrations
-    assert 'legacy project instructions' in (root / '.claude/skills/dk-plan/SKILL.md').read_text()
+    assert not p.exists()
+    assert resolve.MIGRATION in mf.load(root).migrations
+    assert 'legacy project instructions' not in (root / '.claude/skills/dk-plan/SKILL.md').read_text()
 
 
 def test_body_does_not_expand_profile(scaffold_factory):

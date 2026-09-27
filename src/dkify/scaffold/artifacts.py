@@ -341,9 +341,11 @@ def build_core_plan(
     install_distributor: bool = False,
     install_mesh: bool = False,
     install_plane: bool = False,
+    projected_bodies: dict[str, str] | None = None,
 ) -> list[Artifact]:
     """Every managed core (non-pack) file, in write order."""
     from dkify import commands as _cmds
+    from dkify.commands import strip_frontmatter
     from dkify.agents import INTEGRATIONS
     from dkify.agents.models import MODELS_REL, render_models_yaml, ensure_model_aliases
     from dkify.scaffold.owned import preview_writer
@@ -557,7 +559,9 @@ def build_core_plan(
                     kind="generated",
                     render=(
                         lambda i=integration, s=spec: i.render_installed_command(
-                            s.name, s.summary, _resolved_body(project_root, s.name, templates_dir)
+                            s.name, s.summary, (strip_frontmatter(projected_bodies[s.name])[1]
+                                                if projected_bodies is not None else
+                                                _resolved_body(project_root, s.name, templates_dir))
                         ).encode()
                     ),
                     source=f"templates/commands/{spec.name}.md",

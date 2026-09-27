@@ -167,9 +167,9 @@ def test_force_plan_replaces_managed_files_and_keeps_live_seeds(tmp_path, monkey
     overwritten = {
         script_rel: b"custom script\n",
         ".dk/memory/lessons.md": b"custom lesson\n",
-        ".dk/commands/dk-plan.md": b"custom command\n",
     }
     preserved = {
+        ".dk/commands/dk-plan.md": b"custom command\n",
         ".dk/models.yaml": b"custom models\n",
         ".dk/pipelines/auto.yaml": b"custom pipeline\n",
         ".dk/debug-sweep-config.json": b"custom debug\n",
@@ -205,9 +205,6 @@ def test_force_plan_replaces_managed_files_and_keeps_live_seeds(tmp_path, monkey
     assert (root / script_rel).read_bytes() == script_src.read_bytes()
     assert (root / ".dk/memory/lessons.md").read_bytes() != overwritten[
         ".dk/memory/lessons.md"
-    ]
-    assert (root / ".dk/commands/dk-plan.md").read_bytes() != overwritten[
-        ".dk/commands/dk-plan.md"
     ]
     for rel, original in preserved.items():
         assert (root / rel).read_bytes() == original
