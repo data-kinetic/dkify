@@ -1195,6 +1195,8 @@ def test_only_one_dkd_loader_exists():
 
 ### Task 19: Small consumer-reported fixes (#460, #464)
 
+**Status:** Complete and independently reviewed in `6a02f91`. Worktree imports project canonical SQLite records into physical JSONL without replaying telemetry; conflict, repeat and repair behavior are covered. Graph adoption reuses feature inference and preserves explicit overrides. Twenty focused tests pass. Cursor remains retired. Final worker/child-loop integration coverage is a deferred minor for final branch review; full Group 6 gates follow Task 20.
+
 **Files:**
 - `src/dkify/ledger/store.py:209-247` and `pipeline/implement.py:1680-1691`: when worktree task runs are imported into SQLite, also append them to `index.jsonl` (#460); `store repair` remains the recovery path.
 - `src/dkify/graph_cli.py`: `graph adopt` infers the feature the way implement's `_feature()` does; `--feature` stays as an override (#464).
