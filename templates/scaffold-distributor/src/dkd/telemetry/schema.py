@@ -138,18 +138,7 @@ def utc_now() -> datetime:
     return datetime.now(tz=UTC)
 
 
-def make_run_id(task_id: str, alias: str, *, when: datetime | None = None) -> str:
-    """Build a slash-safe run_id like '2026-04-29T20-00-11Z-T012-7f3a2c1b'.
-
-    Encodes the alias as a short SHA-256 hash so [NOMDL] holds even when the
-    run_id appears in commit messages / filenames. The full alias still lives
-    in the `model` field of the run record.
-    """
-    import hashlib
-
-    ts = (when or utc_now()).strftime("%Y-%m-%dT%H-%M-%SZ")
-    alias_hash = hashlib.sha256(alias.encode("utf-8")).hexdigest()[:8]
-    return f"{ts}-{task_id}-{alias_hash}"
+from ..run_ids import distributor_run_id as make_run_id
 
 
 # --- 003-cheap-success additions ---

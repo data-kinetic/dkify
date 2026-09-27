@@ -29,12 +29,13 @@ from __future__ import annotations
 import json
 import hashlib
 import os
-import tempfile
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from dkify.dkd_loader import packaged_dkd_module
 
 #: Total delivery attempts per item (FR-009): the initial attempt plus seven
 #: retries. `record_failure` returns None the moment attempts would exceed this
@@ -138,22 +139,8 @@ class OutboxItem:
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    """Write via tmp + `os.replace` — the ledger's durability posture, so a
-    crash mid-write can never leave a half sidecar or payload."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w", dir=path.parent, delete=False, encoding="utf-8", suffix=".tmp"
-    ) as fh:
-        tmp = Path(fh.name)
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
-    directory = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    """Preserve the text= keyword while sharing durable publication policy."""
+    packaged_dkd_module("fsutil").atomic_write(path, text)
 
 
 class Outbox:

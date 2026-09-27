@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from dkd.tasks import Task
+from ..tasks import Task
 
 
 @dataclass(frozen=True)

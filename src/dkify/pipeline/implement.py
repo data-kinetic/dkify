@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from dkify.dkd_loader import packaged_dkd_module
+
 from dkify import attribution
 from dkify.ledger import Ledger, Run, make_run_id, utc_now
 from dkify.pipeline import gates as gates_mod
@@ -820,30 +822,7 @@ def _task_number(task_id: str) -> tuple[int, str]:
     return (int(digits) if digits.isdigit() else 0, task_id)
 
 
-def unmet_dependencies(
-    task_id: str, needs: dict[str, list[str]], not_landed: Callable[[str], str | None],
-) -> list[tuple[str, str]]:
-    """`(dependency, why)` for each of `task_id`'s declared dependencies, transitively,
-    that has not landed. `not_landed(dep)` returns None when `dep` landed, or the reason it
-    has not. Cycle-safe; sorted by task number.
-
-    The walk stops at a landed dependency: its work is on HEAD, so it satisfies what needs
-    it whatever its own dependencies look like now (a deferred T001 under a landed T002
-    does not hold back T003, which needs only T002)."""
-    seen: set[str] = {task_id}
-    stack = list(needs.get(task_id, ()))
-    unmet: list[tuple[str, str]] = []
-    while stack:
-        dep = stack.pop()
-        if dep in seen:
-            continue
-        seen.add(dep)
-        why = not_landed(dep)
-        if why is None:
-            continue
-        unmet.append((dep, why))
-        stack.extend(needs.get(dep, ()))
-    return sorted(unmet, key=lambda item: _task_number(item[0]))
+unmet_dependencies = packaged_dkd_module("tasks").walk_unmet_dependencies
 
 
 def named_task_unmet(
@@ -1673,8 +1652,6 @@ def implement_task(
                        detail=(outputs.warning(task_id, untouched_declared)
                                if untouched_declared else ""),
                        untouched_declared=untouched_declared)
-
-
 
 
 def _mirror_attempt(root: Path, worktree: Path, record: dict) -> None:

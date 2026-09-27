@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -587,24 +589,14 @@ def _needs_waiting(tasks: list[Task]) -> dict[str, list[str]]:
 
 def unmet_dependencies(tasks: list[Task], task_id: str, *, landed: set[str],
                        latest: dict[str, str]) -> list[tuple[str, str]]:
-    """`(dependency, why)` for each declared dependency of `task_id`, transitively, that
-    has not landed. Mirrors `dkify.pipeline.implement.named_task_unmet` (dkify #335),
-    stdlib only: a ticked row or an id in `landed` has landed (the walk stops there); a
-    deferred or blocked one has not. `why` is its latest outcome, else "not landed"."""
+    """Standalone policy: done/landed rows satisfy; unknown IDs are skipped."""
     by_id = {t.task_id: t for t in tasks}
-    seen = {task_id}
-    stack = list(by_id[task_id].needs) if task_id in by_id else []
-    unmet: list[tuple[str, str]] = []
-    while stack:
-        dep = stack.pop()
-        if dep in seen or dep not in by_id:
-            continue
-        seen.add(dep)
-        if by_id[dep].done or dep in landed:
-            continue
-        unmet.append((dep, latest.get(dep) or "not landed"))
-        stack.extend(by_id[dep].needs)
-    return sorted(unmet, key=lambda item: _id_number(item[0]))
+    def not_landed(dep: str) -> str | None:
+        row = by_id.get(dep)
+        if row is None or row.done or dep in landed:
+            return None
+        return latest.get(dep) or "not landed"
+    return walk_unmet_dependencies(task_id, {t.task_id: t.needs for t in tasks}, not_landed)
 
 
 @dataclass
@@ -639,3 +631,29 @@ def kind_for_task_id(task_id: str, specs_dir: Path) -> str:
             if t.task_id == task_id:
                 return t.kind
     return "unknown"
+
+
+def walk_unmet_dependencies(
+    task_id: str, needs: dict[str, list[str]], not_landed: Callable[[str], str | None],
+) -> list[tuple[str, str]]:
+    """`(dependency, why)` for each of `task_id`'s declared dependencies, transitively,
+    that has not landed. `not_landed(dep)` returns None when `dep` landed, or the reason it
+    has not. Cycle-safe; sorted by task number.
+
+    The walk stops at a landed dependency: its work is on HEAD, so it satisfies what needs
+    it whatever its own dependencies look like now (a deferred T001 under a landed T002
+    does not hold back T003, which needs only T002)."""
+    seen: set[str] = {task_id}
+    stack = list(needs.get(task_id, ()))
+    unmet: list[tuple[str, str]] = []
+    while stack:
+        dep = stack.pop()
+        if dep in seen:
+            continue
+        seen.add(dep)
+        why = not_landed(dep)
+        if why is None:
+            continue
+        unmet.append((dep, why))
+        stack.extend(needs.get(dep, ()))
+    return sorted(unmet, key=lambda item: _id_number(item[0]))

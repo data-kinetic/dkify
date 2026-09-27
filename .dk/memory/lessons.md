@@ -470,3 +470,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Cache binding preceded typed environment/flag overrides and selected provider-source resolution.
 **Lesson**: Resolve identity-bearing dependencies through the authoritative resolver with cache disabled, then project only matching metadata. Test environment and flag overrides for IDs, providers and configuration paths, explicit field precedence, and each runtime's actual supported override semantics.
 **Tags**: config, cache, identity, precedence, overrides, provenance, testing, NOLOG
+
+## 2026-09-27 — Shared eager helpers need a lightweight package locator
+
+**Context**: Task 17 moved ledger and mesh helpers to standalone packaged dkd modules.
+**What happened**: Eager helper aliases exposed loader -> scaffold.init -> mesh -> loader during module initialization; the first post-edit test run failed collection.
+**Root cause**: The prior lazy loader obtained its template path through the full scaffold module, which imports helper consumers before declaring its constants.
+**Lesson**: Keep package location independent of scaffold/CLI imports. Extract the existing resolver unchanged, retain its compatibility alias, and test override/editable/wheel lookup plus cold concurrent imports. Preserve wrapper keyword signatures when replacing implementations with aliases.
+**Tags**: imports, circular-import, loader, standalone, compatibility, testing, NOLOG

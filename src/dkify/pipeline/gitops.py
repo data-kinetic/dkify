@@ -56,8 +56,9 @@ def _git(
 
 
 def head_sha(root: Path) -> str | None:
-    proc = _git(root, "rev-parse", "HEAD", check=False)
-    return proc.stdout.strip() if proc.returncode == 0 else None
+    from dkify.dkd_loader import packaged_dkd_module
+    return packaged_dkd_module("git_primitives").head_from_result(
+        _git(root, "rev-parse", "HEAD", check=False))
 
 
 def git_identity_ok(root: Path) -> str | None:
@@ -446,19 +447,14 @@ def refs_under(root: Path, prefix: str) -> dict[str, str]:
 
 
 def rollback_to(root: Path, sha: str | None) -> None:
-    """DO NOT USE — see `rollback_scoped`.
+    """Deprecated: None is a no-op; unscoped recovery always refuses without mutation.
 
-    Blanket `git clean -fd`: deletes EVERY untracked file in the tree, whether or not the
-    task created it. That is the SEV-1 of the feature-002 rollout and, in a different
-    project, of #55. It is unreachable from `dkify implement` (all three of its rollback
-    sites call `rollback_scoped`) and is kept only so an external importer does not break.
-
-    Any new caller wants `rollback_scoped(root, sha, keep=..., preexisting_untracked=...)`.
+    Use rollback_scoped with the task's pre-dispatch ownership snapshot instead.
     """
     if sha is None:
         return
-    _git(root, "reset", "--hard", sha, check=False)
-    _git(root, "clean", "-fd", check=False)
+    from dkify.dkd_loader import packaged_dkd_module
+    packaged_dkd_module("git_primitives").refuse_unscoped_rollback()
 
 
 #: D022 defaults. A rollback that would remove more than this refuses instead, because this
