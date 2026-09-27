@@ -12,8 +12,9 @@ WHAT THIS REWRITES, all of it project config and none of it a tasks.md:
   * `.dk/models.yaml` — each pre-3.0 row key renamed to its lane (the line is edited, so
     the row's comments and layout survive); a lane with no `dkd` column gets the provider
     block dkd used for it in distributor.yaml; a lane the file lacks but distributor.yaml
-    defined (`judge`) is added.
-  * `.dk/distributor.yaml` — every `models:` entry that names a lane moves to that lane's
+    defined stays in distributor.yaml; adding even a dkd-only row would change native
+    missing-lane behavior.
+  * `.dk/distributor.yaml` — a `models:` entry naming an existing native row moves to its
     `dkd` column; routes, allocator rules and `escalation_chain` are renamed. A provider
     block that differs from one the models file already set by hand is NOT moved: it is
     reported, and dkd reads the models file's.
@@ -168,8 +169,8 @@ def _entry(lines: list[str], start: int, end: int, indent: int, key: str,
 def _transplant(models_text: str, dist_text: str, moves: list[tuple[str, str, str]]) -> str:
     """`models_text` with each `(distributor key, lane, mode)` block moved in AS TEXT —
     its leading, inline and inner comments kept — under the lane's row as `dkd:`.
-    `mode` is `add` (the row has no dkd column), `replace` (it has the shipped one) or
-    `row` (the lane has no row: a full shipped row is appended with this dkd column)."""
+    `mode` is `add` (the existing row has no dkd column) or `replace` (it has the
+    shipped one). Missing native rows are never synthesized."""
     L = _lanes()
     mlines = models_text.splitlines(keepends=True)
     dlines = dist_text.splitlines(keepends=True)
@@ -199,17 +200,7 @@ def _transplant(models_text: str, dist_text: str, moves: list[tuple[str, str, st
         block = [*lead, " " * (2 * ci) + f"{L.DKD_COLUMN}:{inline}\n",
                  *[moved(x) for x in body]]
         msec = _section(mlines, "models")
-        row = _entry(mlines, msec[0], msec[1], ci, lane) if mode != "row" else None
-        if mode == "row":
-            shipped = copy.deepcopy(L.DEFAULT_LANES.get(lane) or {"tier": L.LANE_TIERS[lane]})
-            shipped.pop(L.DKD_COLUMN, None)
-            dumped = yaml.dump({lane: shipped}, default_flow_style=False, sort_keys=False)
-            head = [" " * ci + x + "\n" for x in dumped.rstrip("\n").split("\n")]
-            last = max((i for i in range(msec[0], msec[1]) if mlines[i].strip()
-                        and not mlines[i].lstrip().startswith("#")), default=msec[0] - 1)
-            insert = last + 1
-            mlines[insert:insert] = [*head, *block]
-            continue
+        row = _entry(mlines, msec[0], msec[1], ci, lane)
         if row is None:
             raise ValueError(f"no {lane} row")
         _, rat, rend = row
@@ -343,7 +334,8 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
         for old, new in key_renames.items():
             out.changes.append(f"{MODELS_REL}: {old} -> {new}")
 
-    # distributor.yaml models: every entry naming a lane moves to that lane's `dkd` column.
+    # Move provider blocks only into native rows the project already has.
+    # An omitted row is meaningful, including an explicitly empty native map.
     moved: set[str] = set()
     moves: list[tuple[str, str, str]] = []
     if new_rows is not None:
@@ -354,12 +346,10 @@ def migrate_lanes(project_root: Path, config: dict | None = None, *,
             row = new_rows.get(lane)
             shipped = L.DEFAULT_LANES.get(lane, {}).get(L.DKD_COLUMN)
             if row is None:
-                full = copy.deepcopy(L.DEFAULT_LANES.get(lane) or {"tier": L.LANE_TIERS[lane]})
-                full[L.DKD_COLUMN] = copy.deepcopy(body)
-                new_rows[lane] = full
-                moves.append((name, lane, "row"))
-                out.changes.append(f"{DISTRIBUTOR_REL}: models.{name} -> {MODELS_REL} "
-                                   f"{lane} (new lane row, `dkd` column)")
+                # Retain both the provider block and its references in distributor.yaml.
+                # DEFAULT_LANES would introduce native selections; a dkd-only row
+                # would change the native missing-lane diagnostic.
+                continue
             elif not isinstance(row, dict):
                 continue
             elif L.DKD_COLUMN not in row or row[L.DKD_COLUMN] == shipped:

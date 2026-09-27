@@ -719,17 +719,18 @@ def test_the_upgrade_migration_maps_old_names_and_keeps_comments(tmp_path):
     assert "# my models, with a comment worth keeping" in models_text
     assert "premium:   # the good one" in models_text
     models = yaml.safe_load(models_text)["models"]
-    assert set(models) == {"premium", "mid", "docs", "fast", "judge"}
+    assert set(models) == {"premium", "mid", "docs", "fast"}
     assert models["mid"]["claude"] == "my-sonnet"
     assert models["mid"]["dkd"]["id"] == "my/custom-sonnet"       # the project's own id moved
-    assert models["judge"]["dkd"]["id"] == "openai/gpt-6-sol"
+    assert "judge" not in models  # Preserve the omitted native lane.
 
     assert "mid:\n    tier: mid\n    claude: my-sonnet\n    dkd:            # my implementer" \
         in models_text  # the moved block keeps its comments (#414 review, minor 5)
     dist_text = (tmp_path / ".dk/distributor.yaml").read_text()
     assert "# keep this comment" in dist_text
     dist = yaml.safe_load(dist_text)
-    assert set(dist["models"]) == {"extra"}                       # a project's own alias stays
+    assert set(dist["models"]) == {"extra", "judge"}  # Own aliases and absent native lanes stay.
+    assert dist["models"]["judge"]["id"] == "openai/gpt-6-sol"
     assert dist["routes"] == {"default": "mid", "by_task_kind": {
         "code": "mid", "setup": "fast", "review": "judge"}}
     assert dist["escalation_chain"] == {"code": ["mid", "premium"], "setup": ["fast", "mid"]}
@@ -749,6 +750,7 @@ def test_the_upgrade_migration_maps_old_names_and_keeps_comments(tmp_path):
     loaded = DistributorConfig.load(tmp_path / ".dk/distributor.yaml")
     assert loaded.load_warnings == ()
     assert loaded.registry.get("sonnet").id == "my/custom-sonnet"
+    assert loaded.registry.get("judge").id == "openai/gpt-6-sol"
     assert resolve("impl-mid", "claude", tmp_path) == "my-sonnet"
 
 

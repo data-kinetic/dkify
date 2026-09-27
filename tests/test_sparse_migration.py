@@ -320,3 +320,80 @@ def test_comment_count_uses_yaml_tokens():
     assert (
         removed_comments('a: "# text" # removed\nb: 2 # kept\n', "b: 2 # kept\n") == 1
     )
+
+
+@pytest.mark.parametrize("models", ["partial", "empty-map", "empty-file", "missing"])
+def test_recognized_distributor_alias_does_not_create_native_lane(
+    rc1_project, monkeypatch, models
+):
+    from typer.testing import CliRunner
+
+    from dkify.agents.models import UnknownAlias, dkd_roster, resolve
+    from dkify.cli import app
+    from dkify.pipeline.retry_policy import packaged_dkd_module
+
+    root = rc1_project
+    model_path = root / ".dk/models.yaml"
+    if models == "partial":
+        model_path.write_text(
+            "models:\n  premium:\n    claude: custom-premium\n    codex: custom-codex\n    goose: {provider: openrouter, model: custom/goose}\n"
+        )
+    elif models == "empty-map":
+        model_path.write_text("models: {}\n")
+    elif models == "empty-file":
+        model_path.write_text("")
+    else:
+        model_path.unlink()
+    dist_path = root / ".dk/distributor.yaml"
+    dist = yaml.safe_load(dist_path.read_text())
+    dist["models"] = {
+        "impl-mid": {
+            "provider": "openrouter",
+            "id": "custom/id",
+            "ctx": 1000,
+            "tags": ["code", "family:custom"],
+        }
+    }
+    dist["routes"] = {"default": "impl-mid", "by_task_kind": {"code": "impl-mid"}}
+    dist["escalation_chain"] = {"code": ["impl-mid"]}
+    dist["allocator"] = {"rules": [{"alias": "impl-mid", "when": {"kind": "code"}}]}
+    dist_path.write_text(yaml.safe_dump(dist, sort_keys=False))
+
+    def behavior():
+        native = {}
+        for lane in ("mid", "premium", "impl-mid"):
+            for agent in ("claude", "codex", "goose"):
+                try:
+                    native[lane, agent] = resolve(lane, agent, root)
+                except UnknownAlias as exc:
+                    native[lane, agent] = (type(exc).__name__, exc.args)
+        standalone = packaged_dkd_module("config").DistributorConfig.load(dist_path)
+        return (
+            native,
+            dkd_roster(root),
+            standalone.registry.get("impl-mid").id,
+            standalone.load_warnings,
+            standalone.routes,
+            standalone.escalation_chain,
+            standalone.allocator,
+        )
+
+    before = behavior()
+    if models == "partial":
+        assert all(
+            before[0]["mid", agent][0] == "UnknownAlias"
+            for agent in ("claude", "codex", "goose")
+        )
+    monkeypatch.chdir(root)
+    tree = _tree(root)
+    runner = CliRunner()
+    checked = runner.invoke(app, ["upgrade", "--check"])
+    assert checked.exit_code == 1, checked.output
+    assert _tree(root) == tree
+    applied = runner.invoke(app, ["upgrade"])
+    assert applied.exit_code == 0, applied.output
+    assert behavior() == before
+    assert (
+        yaml.safe_load(dist_path.read_text())["models"]["impl-mid"]["id"] == "custom/id"
+    )
+    assert runner.invoke(app, ["upgrade", "--check"]).exit_code == 0
