@@ -914,6 +914,8 @@ def test_layout_text_no_longer_says_edit_the_canonical_copy(scaffold_factory):
 
 ### Task 12: Hosted worker trusts the installed commands digest
 
+**Status:** Implemented and independently reviewed through `f36ce71`. Image-owned trust reaches real worker children; request credentials cannot override it. Release digest derives from built-wheel bytes. Review caught an excluded Docker build helper; the allowlist and sealed provenance inventory are fixed with filtered-context execution and tamper regressions. Focused checks: 53 passed, three Linux-only skips, then eight new/expanded cases; build correction: 16 plus two focused passes. Actual Docker image build remains unverified. Exact-wheel standalone/trust, central-runtime, and all three historical migration gates pass with zero network attempts. First Group 4 CI: 5,776 passed, 59 skipped, six baseline warnings, 33 unexpected failures plus the permitted DK048 exception. Integration fixes are in progress.
+
 **Files:**
 - Modify: `src/dkify/execution/worker.py:230-270`: the "body must be tracked in the pinned checkout" rule becomes: resolve the body; if `source == "wheel"`, require `resolve.digest(templates_dir) == os.environ["DK_TRUSTED_COMMANDS_DIGEST"]` (baked into the runner image at build time, next to `runner-pin`); if `source == "override"`, keep today's rule (the override file must be tracked at the pinned checkout SHA). A missing `DK_TRUSTED_COMMANDS_DIGEST` refuses with a named error; it never falls back to trust.
 - Modify: `scripts/build-release.py`: writes `commands-digest.txt` beside the wheel and includes it in `SHA256SUMS`, so an image can bake it in.
