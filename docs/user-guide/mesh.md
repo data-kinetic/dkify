@@ -39,7 +39,34 @@ it is unless you pass `--read-only` or `--no-read-only`.
 
 A checkout enrolled with Carbon has no DK-OS org slug in its enrollment. Each run
 prints that it is not registered with DK-OS and continues locally, and `dkify doctor`
-reports it as DK056. Run `dkify mesh enroll` again to register it.
+reports it as DK056. Its finished runs stay queued: `dkify runs sync` sends nothing and
+names the fix. Run `dkify mesh enroll` again to register it, and the queue drains.
+
+Finished runs of an enrolled checkout go to DK-OS `POST /v1/run-sync` as
+`dk.run.sync.v2`, under the enrollment's org slug, which DK-OS confirms before the first
+send. Each run's `Idempotency-Key` is its `mutation_id`, so a re-send after an outage or
+a lost answer is replayed (`replayed: true`), not stored twice. Runs queued before this
+release, including v1 envelopes queued for Carbon, drain the same way under the key they
+were first queued with. The key covers the run and its feature snapshot, so a run
+saved again after its tasks.md changed is a new write, not a conflict.
+
+`dkify runs sync` exits 1 while anything is pending or held, and says what clears it:
+
+| held as | why | clear it |
+|---|---|---|
+| `conflicted` | DK-OS holds other bytes under the run's key (409) | `dkify runs sync --discard conflicted` |
+| `rejected` | DK-OS refused the bytes (400) | `dkify runs sync --retry rejected` once dkify or DK-OS is fixed, or `--discard rejected` |
+| `unconfirmed` | DK-OS answered 200, but dkify could not match its receipt | `dkify runs sync --retry unconfirmed` (the same bytes; DK-OS replays them), or `--discard unconfirmed` |
+| `stranded` | queued for a different org or endpoint than this checkout's completed enrollment | enroll with that org again, or `dkify runs sync --discard stranded` |
+
+With no completed enrollment — never enrolled here, moved since, or an enrollment that
+did not finish — nothing is stranded: queued runs wait, the remedy is `dkify mesh
+enroll`, and `--discard stranded` refuses. `--retry` keeps the bytes; the next
+`dkify runs sync` sends them.
+
+A 401 or 403 leaves runs pending and names the fix: run sync needs the
+`dkos:runs:write` scope, so `dkify auth login`, or use an org API key that carries it.
+`fixtures/contracts/dkos-run-sync/v1.json` pins this wire.
 
 `dkify mesh enroll` registers the checkout with DK-OS. It finds your repository
 through `GET /v1/projects` and `GET /v1/projects/:id/repositories`, then publishes the

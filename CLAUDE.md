@@ -54,7 +54,9 @@ A project reaches carbon only if it has been authenticated:
   org as an `X-DKOS-Org: <slug>` header rather than `/orgs/:orgId/` in the path. The
   slug is not the Clerk org id. `dkify mesh init --mode on-http` stores it as
   `mesh.org_slug`, and `DK_ORG_SLUG` overrides it.
-  `fixtures/contracts/dkos-mesh-client/v1.json` pins the client's wire.
+  `fixtures/contracts/dkos-mesh-client/v1.json` pins the client's wire. Operational
+  run sync (`dkify runs sync`) posts `dk.run.sync.v2` to `/v1/run-sync` the same way
+  (#480); `fixtures/contracts/dkos-run-sync/v1.json` pins it.
 - **Not connected is the normal state.** Every `/dk-*` command works offline; the
   mesh and distributor ship off. Nothing here requires a control plane.
 

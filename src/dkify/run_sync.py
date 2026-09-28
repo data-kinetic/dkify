@@ -212,11 +212,19 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
 
 def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None,
              version: int = 1, feature: dict | None = None) -> dict:
-    """`feature` (#400) is v2-only and sits beside `run`, never inside it: the digest and
-    the mutation id are still those of `run` alone. Build it with
-    `dkify.feature_sync.feature_section`; None omits the key."""
+    """`feature` (#400) is v2-only and sits beside `run`, never inside it. Build it with
+    `dkify.feature_sync.feature_section`; None omits the key.
+
+    `content_hash` is the RFC 8785 digest of `run` alone. The derived `mutation_id` covers
+    BOTH (#480): the same run with another feature snapshot (tasks.md ticked since, or a
+    section that failed to build the first time) is another envelope, and one key must
+    never name two envelopes — DK-OS answers that with 409 `idempotency_key_reused`. It
+    is a new write instead, which DK-OS's upsert converges on. Without a section the key
+    is derived exactly as before, from `run` alone, so featureless keys do not change.
+    """
     digest = content_hash(run)
-    result = {"schema": _WIRE[version]["sync"], "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + digest)),
+    keyed = digest if feature is None else content_hash([run, feature])
+    result = {"schema": _WIRE[version]["sync"], "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + keyed)),
               "content_hash": digest, "run": run}
     if feature is not None:
         if version < 2:
@@ -241,3 +249,22 @@ def valid_receipt(body: Any, submitted: Mapping[str, Any]) -> bool:
     except (ValueError, TypeError, AttributeError):
         return False
     return matches
+
+
+def as_v2(payload: Mapping[str, Any]) -> dict:
+    """A queued envelope as `dk.run.sync.v2`, keeping its `mutation_id` (#480).
+
+    DK-OS's `POST /v1/run-sync` accepts only v2. A row queued as v1 (for a destination
+    that did not advertise the feature section) is re-expressed here: the run's `schema`
+    becomes `dk.run.v2` and its command the canonical dashed spelling — the ONLY two
+    differences between the versions — and `content_hash` is recomputed over that run.
+    The `mutation_id`, which is the `Idempotency-Key`, is kept: it names this mutation,
+    and DK-OS never stored the v1 bytes, so there is nothing for the new bytes to collide
+    with there. A v2 envelope is returned unchanged.
+    """
+    if payload.get("schema") == _WIRE[2]["sync"]:
+        return dict(payload)
+    if payload.get("schema") != _WIRE[1]["sync"]:
+        raise ValueError("as_v2: not a dk.run.sync envelope")
+    run = dict(payload["run"], schema=_WIRE[2]["run"], command=canonical_name(payload["run"]["command"]))
+    return envelope(run, mutation_id=payload["mutation_id"], version=2)   # validates, or raises
