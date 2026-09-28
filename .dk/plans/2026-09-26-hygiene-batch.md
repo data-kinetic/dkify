@@ -10,6 +10,8 @@
 - split init/upgrade/doctor into step and check tables;
 - retire the duplicate code paths that 3.1 and 3.2 would otherwise have to edit twice.
 
+**Final local status (2026-09-27):** All 20 tasks are complete under the approved amendments, with six accepted local groups and accepted final review fixes. Final CI at `3bb435d`: 5,982 passed, 59 skipped, six baseline warnings, only the permitted local DK048 failure. Exact wheel/image gates passed at runtime-equivalent `4574217`; final dogfood `e93046e` is up to date. See [verification](2026-09-27-hygiene-verification.md) and [root release assessment](../../notes.md). No external publication or issue edits were performed. Older step examples and intermediate status paragraphs below are historical; approved amendments and final evidence govern.
+
 ## Approved code-review amendments (2026-09-26)
 
 These amendments take precedence over conflicting examples below. Approved by the
@@ -1209,7 +1211,7 @@ def test_only_one_dkd_loader_exists():
 
 ### Task 20: Backlog hygiene (issue operations only)
 
-**Status:** Complete as a proposal and independently reviewed in `dba8596`. The durable [backlog proposal](2026-09-27-backlog-hygiene-proposal.md) covers all 31 selected issues: three edits and 28 explicit no-ops, with zero proposed closures or external mutations. Distinct acceptance requirements are retained. Group 6 accepted at that commit: 5,971 passed, 59 skipped, six baseline warnings and only the permitted DK048 exception (477.47s); all four installed-wheel gates, release checksums/digest, historical migrations and an actual runner-image build pass. Python 3.11.14 installed-wheel standalone acceptance also passes with zero network attempts. Dogfood is already up to date. Final whole-branch review remains before delivery.
+**Status:** Complete as a proposal and independently reviewed in `dba8596`. The durable [backlog proposal](2026-09-27-backlog-hygiene-proposal.md) covers all 31 selected issues: three edits and 28 explicit no-ops, with zero proposed closures or external mutations. Distinct acceptance requirements are retained. Group 6 accepted at that commit: 5,971 passed, 59 skipped, six baseline warnings and only the permitted DK048 exception (477.47s); all four installed-wheel gates, release checksums/digest, historical migrations and an actual runner-image build pass. Python 3.11.14 installed-wheel standalone acceptance also passes with zero network attempts. Dogfood is already up to date. Final whole-branch review and scoped fixes are now accepted; final CI/dogfood evidence is recorded at the top of this plan and in the verification record.
 
 From `01-backlog.md`, executed with `gh` and recorded in the PR body:
 - Close: #245 (fixed by #339), #319 (tuning, fold a note into routing docs), #386 (grep confirms no `pnpm -s <bin>` remains).

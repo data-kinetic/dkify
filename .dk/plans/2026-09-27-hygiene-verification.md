@@ -1,6 +1,6 @@
 # Hygiene batch acceptance record
 
-Branch: `feat/hygiene-batch`. Original base: `a040bfd`. All 20 tasks passed independent task review. Final whole-branch review is pending. No branch push, merge, release publication or GitHub issue mutation was performed.
+Branch: `feat/hygiene-batch`. Original base: `a040bfd`. All 20 tasks passed independent task review. Final whole-branch review, its scoped fix rereview, test-only acceptance addendum and renewed final acceptance passed. See [the release-readiness assessment](../../notes.md) for remaining packaging/publication gates. No branch push, merge, release publication or GitHub issue mutation was performed.
 
 Only Claude, Codex and Goose are supported project targets. Remote MCP retains Claude Code and Claude Desktop as separate target IDs. Unsupported generated surfaces are retired with preservation guards; historical fixtures retain their original inputs.
 
@@ -17,7 +17,7 @@ Every CI row below has only the explicitly permitted local DK048 test failure (`
 | 5 | `d024b9a` | 5,931 | 59 | 511.53 | Four gates passed, including 16 immutable legacy behavior cases |
 | 6 | `dba8596` | 5,971 | 59 | 477.47 | Four gates passed; Python 3.11.14 standalone also passed |
 
-## Final candidate verification
+## Group 6 candidate verification
 
 At `dba85965d2a29ff41b45ce4e549da3853be5700a`, a real offline wheel/sdist release build passed. Installed provenance is packaged-build, exact SHA, clean. Every release inventory hash and SHA256SUMS entry matches. Installed command digest matches the built release: `57357bbcd388dea7014cb1f829670c5a42041e0a68d232567072ea533cab2098`.
 
@@ -41,7 +41,43 @@ Task 1's measured serial improvement is 3.9% (552.75s to 531.05s), short of the 
 
 The backlog proposal contains three edits and 28 no-ops over 31 issues; it proposes zero closures and zero backlog reduction. No issue operation is authorized by this record. Recompare live metadata and obtain separate authorization before applying the exact proposed edits.
 
-Final broad branch review and its deferred-finding triage remain pending at this record's creation. Any final fixes and renewed verification must be appended before delivery.
+Final broad review completed, followed by one combined fix wave and one scoped rereview. The three nonblocking follow-ups below remain explicitly deferred.
+
+## Final fix acceptance
+
+Final reviewed runtime/scaffold candidate: `457421722a415682a9673d57347358be0b9b9213`. Offline wheel/sdist construction, all artifact hashes, SHA256SUMS and installed provenance passed. Installed command digest: `26e387d9e3be27b63e146eb72552a8755a71f5db2cc49e9119c7718dbd26d094`. All four wheel gates and Python 3.11.14 standalone passed with zero network attempts. Frozen contracts are unchanged. Actual image `dkify-hygiene:4574217` passed its build checks; manifest `sha256:dc35f32aaf9dfff2989452e4924c4c1b0ef9185549a53bc622bd1c9da1835de0`.
+
+Initial final CI at that candidate reported 13 failed, 5,970 passed, 59 skipped and six baseline warnings (481.74s). Twelve were stale expectations from the reviewed prose/reporting changes, plus the permitted DK048 failure. Test-only `3bb435d` updates eleven goldens and one obsolete wording assertion. Independent audit verified exactly 60 debug-output hash changes, 2,382 unchanged leaves, no path/config/index/exit/count drift and no weakened behavior assertions. All 27 affected tests passed without capture mode; independent review approved the test-only change. The final CI rerun at `3bb435d26a9fd0507069284a545fc8b0efa64f6e` passed the agreed gate: **5,982 passed, 59 skipped, six baseline warnings and only the permitted DK048 failure**, in **481.59s**. The initial failed run is not an accepted gate. No runtime or build-input changes occur between `4574217` and the later test/scaffold commits, so their exact wheel/image evidence remains applicable to the product behavior without relabeling artifact provenance.
+
+Final dogfood commit `e93046e` contains only the four regenerated debug surfaces and their manifest hashes. All ten pre/post behavior fingerprints match; `upgrade --check` exits 0 and reports Up to date. Doctor reports no DK054. The pre-existing mesh DK055, unset OpenRouter key warning and stale dependency graph warning remain operational findings, not a clean doctor claim. Owner deletions and the unrelated DK-OS plan are untouched.
+
+## Final review scope disposition
+
+The whole-branch review covered `a040bfd..f75095f`. It found one Important pin/recovery interaction and five bounded Minor fixes. The single fix wave was committed as product `0f0cd6d` plus scaffold-only gate `4574217`. Independent scoped rereview of `f75095f..4574217` judged all six findings ADDRESSED, with spec and quality PASS and no new breakage. Frozen regression replay failed 11 tests against the old code (64 passed), then passed all 75 against the fixes; 107 adjacent tests also passed.
+
+| Finding | Accepted fix |
+|---|---|
+| I1: root `--no-refresh` hid pin recovery/help exemptions | Parse root options before command discovery; preserve ordinary pin refusal and secret-safe remedies. |
+| M1: debug seed could skip introspection | Fresh/template configs explicitly continue through introspection and confirmation. |
+| M2: duplicate distributor gate run | One recursive `pytest tests` invocation includes `tests/dkd`. |
+| M3: CHECK claimed a completed backup | Preview says “would back up”; apply reports the completed action. |
+| M4: obsolete vendored-price fallback documentation | Describe actual environment/config/default selected-source policy. |
+| M5: replacement migration counted as addition/reduction | Report explicit replacement and deduplicated update counts; CHECK stays pure. |
+
+Three nonblocking follow-ups remain explicitly deferred: the full changed-contribution and null-seed delete/off-on/re-init sequence; exposing the pristine proof category on command-migration actions; and an actual final worker/child-loop regression reading the physical index. Existing focused tests and source inspection support the implemented boundaries, but do not establish those additional cases.
+
+The controller accepts the review's eight stated scope limits:
+
+| Review declined to judge | Controller disposition |
+|---|---|
+| Completion of research kits 009–012 | Not part of this hygiene batch; no implementation claim. |
+| Forced deletion of remote `harnesses.py` | Superseded by approved amendment 7 and recorded contract-preservation ruling. |
+| Removal of all wrappers/direct-child ordinary imports | Approved compatibility and runtime identity boundaries remain intentional. |
+| Restoration of unscoped rollback | Contrary to the recorded controlled-refusal decision; no reset/clean restoration. |
+| Further optimization to reach 40% | Accepted measured shortfall remains disclosed; no new performance scope. |
+| PR publication, merge, release, Carbon deployment or issue mutations | Outside authorized local delivery; none performed. |
+| Restoration of owner deletions or incorporation of DK-OS plan | Unrelated owner work remains untouched and unstaged. |
+| Exhaustive filesystem/platform/provider combinations | No exhaustive claim; evidence is the named tests, inspected boundaries and recorded gates. |
 
 ## Chronological rulings
 
@@ -122,3 +158,5 @@ The following preserves every controller ruling and its stated cost from the exe
 37. Task18 Ruling: formalize unspecified compatibility-removal deadlines at4.0.0 alongside explicit pack-add4.0, with since3.0.0rc1 meaning registry announcement rather than claiming historical introduction — preserves a full major-version migration window without premature removal; no existing source deadline found — cost if wrong: compatibility remains longer and #443 proposal timing must align with this declared schedule or be explicitly revised later.
 
 38. Task20 Ruling: retain all11 proposed duplicate-source issues independently and propose zero closures — issue bodies contain distinct acceptance requirements, while245/319/386 stillhaveunresolvedasks; forcing umbrella merges would obscure ownership rather than prove duplication — cost if wrong: backlogcountdoesnotdecrease and laterowners mayconsolidate with explicitrequirementtransfer. Exactnarrowedits245/246/443 plus28explicitnoops remainreviewable; noGitHubmutations.
+
+39. Final acceptance Ruling: complete test-fixture synchronization for the already reviewed M1/M5 edits after the scoped review, with no second product fix wave — required CI exposed 11 stale generated-output goldens and one obsolete reporting assertion omitted from focused coverage; accepting them as failures would violate the binding CI gate — cost if wrong: extra scoped validation and a risk of blessing unintended bytes, mitigated by an exact changed-path/hash audit and independent test-only review. No production changes authorized by this correction.

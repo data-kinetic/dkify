@@ -486,3 +486,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Validation built an unredacted diagnostic before the adapter sanitized its own message; tests inspected only the outer exception text.
 **Lesson**: Sanitize secret-bearing diagnostic values before constructing exceptions. Test the public message, formatted traceback and retained cause/context with both synthetic token shapes and secret-named environment values; preserve nonsecret messages and exception types.
 **Tags**: redaction, exceptions, traceback, reviewer, shared-helpers, testing, NOLOG
+
+## 2026-09-27 — Root options must not hide pin recovery commands
+
+**Context**: Adding a global no-refresh option alongside version-pin enforcement.
+**What happened**: A mismatched installed wheel refused upgrade, diagnosis and nested help when the root flag preceded the command.
+**Root cause**: Exemption matching and safe command discovery used raw argv prefixes, assuming the command was first.
+**Lesson**: Discover commands from the parsed root context and remaining tail, retaining raw argv only for consumers that need it. Test global flags with recovery, nested help and ordinary refusal; never reconstruct diagnostics from arbitrary argument values.
+**Tags**: cli, pin, click, recovery, argv, testing, NOLOG
