@@ -47,6 +47,14 @@ class Resolution:
         return self.owner is not None
 
 
+@dataclass(frozen=True)
+class Refusal:
+    """An owner `build` could not register, and why (the message names both owners)."""
+
+    owner: str
+    message: str
+
+
 class RegistryConflict(ValueError):
     """A registration would make a namespace or command ID ambiguous. Names both owners.
 
@@ -64,10 +72,11 @@ class Registry:
         self._ids: dict[str, Owner] = {}
         self._aliases: dict[str, str] = {}
         self._core_verbs: frozenset[str] = frozenset()
-        #: Harnesses `build` could not register, as `HarnessError`s naming both owners.
-        #: Readers may ignore them (an unregistered ID reads back verbatim); anything that
-        #: writes renders must refuse on them, which `app_harness.collisions` does.
-        self.refusals: tuple = ()
+        #: Packs and harnesses `core_and_packs`/`build` could not register. Building never
+        #: raises over an installed owner, because ledger readers build a registry and must
+        #: not fail: a refused owner stays unregistered and its IDs read back verbatim.
+        #: Anything that writes renders refuses on its own check (`app_harness.collisions`).
+        self.refusals: tuple[Refusal, ...] = ()
 
     def copy(self) -> "Registry":
         """An independent registry with the same registrations (for trial registration)."""
@@ -200,7 +209,11 @@ class Registry:
     @classmethod
     def core_and_packs(cls, project_root: Path, templates_dir: Path | None = None) -> "Registry":
         """The core catalog (namespace `dk`) plus every installed pack, each command with
-        its legacy dotted alias (`cap.setup` -> `cap-setup`)."""
+        its legacy dotted alias (`cap.setup` -> `cap-setup`).
+
+        A pack the registry refuses (a core-verb slug, an overlap with another pack) is
+        left unregistered and recorded in `refusals`; this never raises over it.
+        """
         from dkify.commands import load_catalog
         from dkify.scaffold.init import _find_templates_dir
 
@@ -209,7 +222,11 @@ class Registry:
         registry.register(CORE, (s.name for s in load_catalog(templates_dir)))
         for slug, manifest in sorted(_installed_packs(Path(project_root), templates_dir).items()):
             ids, aliases = pack_command_ids(slug, manifest)
-            registry.register(Owner("pack", slug), ids, aliases)
+            owner = Owner("pack", slug)
+            try:
+                registry.register(owner, ids, aliases)
+            except RegistryConflict as exc:
+                registry.refusals += tuple(Refusal(str(owner), p) for p in exc.problems)
         return registry
 
     @classmethod
@@ -224,7 +241,8 @@ class Registry:
 
         registry = cls.core_and_packs(project_root, templates_dir)
         harnesses, _errors = discover(Path(project_root), core_verbs=registry.core_verbs)
-        registry.refusals = tuple(register(registry, harnesses))
+        registry.refusals += tuple(Refusal(f"app:{e.harness}", e.message)
+                                   for e in register(registry, harnesses))
         return registry
 
 

@@ -180,6 +180,41 @@ def test_core_and_packs_registers_the_catalog_and_installed_packs(tmp_path):
         assert res.owner == cap and "." not in res.id
 
 
+def _install(root, slug, commands):
+    """An installed pack the wheel does not ship: `.dk/packs/<slug>/pack.yaml`."""
+    config = root / ".dk/config.yaml"
+    cfg = yaml.safe_load(config.read_text()) if config.exists() else {"name": "demo"}
+    cfg["packs"] = [*(cfg.get("packs") or []), slug]
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(yaml.safe_dump(cfg))
+    pack = root / ".dk/packs" / slug / "pack.yaml"
+    pack.parent.mkdir(parents=True)
+    pack.write_text(yaml.safe_dump({"slug": slug, "commands": [{"name": c} for c in commands]}))
+
+
+def test_a_core_verb_pack_is_a_refusal_not_a_raise(tmp_path):
+    """The graph probe: ledger readers build a registry and must never raise."""
+    _install(tmp_path, "graph", ["graph.run"])
+    for build in (Registry.core_and_packs, Registry.build):
+        r = build(tmp_path)
+        assert [(x.owner, "core verb" in x.message) for x in r.refusals] == [("pack:graph", True)]
+        assert Owner("pack", "graph") not in r.owners()
+        assert r.resolve("graph-run").owner is None
+        assert command_id("graph.run", r, strict=False) == "graph.run"
+        assert r.resolve("dk-graph").owner == CORE
+
+
+def test_overlapping_installed_packs_are_a_refusal_not_a_raise(tmp_path):
+    _install(tmp_path, "zeta", ["zeta.run"])
+    _install(tmp_path, "zeta-x", ["zeta-x.run"])
+    r = Registry.build(tmp_path)
+    assert Owner("pack", "zeta") in r.owners()
+    assert Owner("pack", "zeta-x") not in r.owners()
+    assert {x.owner for x in r.refusals} == {"pack:zeta-x"}
+    assert all("pack:zeta" in x.message for x in r.refusals)
+    assert r.resolve("zeta-x-run").owner is None
+
+
 def test_pack_command_ids_accepts_both_spellings():
     ids, aliases = pack_command_ids("cap", {"commands": ["cap.setup", {"name": "cap-run"}, "other.x"]})
     assert ids == {"cap-setup", "cap-run"}

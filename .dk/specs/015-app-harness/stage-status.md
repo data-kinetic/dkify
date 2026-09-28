@@ -24,7 +24,7 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 **Task range**: T001, T002, T003, T004, T005, T006, T007, T008, T029
 **Delegated via**: /dk-implement
 **PR**: not opened
-**Evidence** (rebased on 8ef9a50): editable suite 6146 passed, 0 failed. Wheel suite 6137 passed / 8 failed, the same 8 that fail on a wheel of the base (install-mode tests fixed on main by abe6507, #474). `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]; `upgrade --check` output byte-identical to 8ef9a50 (its only drift is the gitignored `.env.example`, absent in a fresh worktree).
+**Evidence** (on 8ef9a50, after both review rounds): editable suite 6176 passed, 0 failed. Wheel suite: only the 8 install-mode failures that also fail on a wheel of the base (fixed on main by abe6507, #474; last run before the review fixes). `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]; `upgrade --check` output byte-identical to 8ef9a50 (its only drift is the gitignored `.env.example`, absent in a fresh worktree). Review amendment: A003.
 
 - ✅ T001 — Add the make_harness(root, name, skills=..., cli=..., rules=..., extra=...) fixture helper
 - ✅ T002 — Pin the four frozen wire contracts (dk.execution.v2, dk.run.sync.v2, dk.run.v2, dk.routing.v1) by sha256, taki…

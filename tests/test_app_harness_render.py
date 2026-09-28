@@ -309,12 +309,12 @@ def test_build_keeps_refusals_instead_of_discarding_them(tmp_path):
     registry = Registry.build(tmp_path)
     assert registry.resolve("data-set-x").owner == Owner("app", "data")
     assert registry.resolve("data-set-y").owner is None
-    assert {(e.harness, e.where) for e in registry.refusals} == {("data-set", "collision")}
-    assert all(e.message.endswith("of app:data") and "app:data-set" in e.message
-               for e in registry.refusals)
+    assert {r.owner for r in registry.refusals} == {"app:data-set"}
+    assert all(r.message.endswith("of app:data") and "app:data-set" in r.message
+               for r in registry.refusals)
     harnesses, _ = discover(tmp_path)
     found = collisions([], mf.Manifest(), Registry.core_and_packs(tmp_path), {}, harnesses=harnesses)
-    assert set(registry.refusals) <= set(found)
+    assert {r.message for r in registry.refusals} <= {e.message for e in found}
 
 
 def test_collisions_trial_registers_on_a_copy(tmp_path):
