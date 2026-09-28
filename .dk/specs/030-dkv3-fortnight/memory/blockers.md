@@ -9,3 +9,4 @@
 **Status**: Active
 **Affects**: T002–T013
 **Resume**: after 13:50Z, re-run the stage alone; never run two gate suites at once on this machine.
+- T002-B001 — no orchestrate venv in the task worktree; built a CI-equivalent uv venv (Resolved)
