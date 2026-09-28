@@ -461,7 +461,7 @@ def log_markdown(data: dict) -> str:
     out.append(f"{data['tasks']} tasks, {data['attempts']} attempts, first-pass {_pct(data['first_pass_rate'])}, "
                f"Jev agreement {_pct(data['jev_agreement'])}, {len(data['escalations'])} escalations, "
                f"{data['nudges_sent']} nudges.")
-    out += ["", "| task | attempts | outcome | lane | time | commit |", "|---|---|---|---|---|---|"]
+    out += ["", "| task | attempts | outcome | lane | wall (begin→verify) | commit |", "|---|---|---|---|---|---|"]
     out += [f"| {t['task']} | {t['attempts']} | {t['last_outcome']} | {t['lane'] or '—'} | {_ms(t['ms'])} | "
             f"{(t['commit'] or '')[:7] or '—'} |" for t in data["per_task"]] or ["| — | | | | | |"]
     if data["failures"]:

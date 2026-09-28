@@ -397,3 +397,19 @@ def test_undeclared_sync_managed_change_is_not_absorbed_by_an_open_task(tmp_path
     repo.dk("task", "verify", "T001", "--feature", FEATURE, expect=0)
     assert "AGENTS.md" not in repo.git("show", "--stat", "--format=", "HEAD")
     assert repo.git("status", "--porcelain").strip() == "M AGENTS.md"  # left for its owner
+
+
+def test_spec_edits_made_during_a_task_land_with_its_code(tmp_path):
+    """tilly-tally: contracts amended mid-task stayed ` M` with no owner. Doc changes the task
+    makes in its own feature dir are committed with it; pre-existing ones are not swept in."""
+    repo = make_repo(tmp_path, "- [ ] T001 Add the importer — `src/importer.py`\n", config=GREEN,
+                     files={f".dk/specs/{FEATURE}/contracts/csv.md": "reject: bad row\n",
+                            f".dk/specs/{FEATURE}/analysis.json": "[]\n"})
+    (repo.root / f".dk/specs/{FEATURE}/analysis.json").write_text('[{"id": "A1"}]\n')  # dirty before begin
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("src/importer.py", "x = 1\n")
+    repo.write(f".dk/specs/{FEATURE}/contracts/csv.md", "reject: bad row, with the column name\n")
+    repo.dk("task", "verify", "T001", "--feature", FEATURE, expect=0)
+    shown = repo.git("show", "--stat", "--format=", "HEAD")
+    assert "contracts/csv.md" in shown and "src/importer.py" in shown
+    assert "analysis.json" not in shown  # dirty before the task began: not this task's

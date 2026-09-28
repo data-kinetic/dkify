@@ -460,9 +460,10 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
                         + (f" (`dkify task begin {first}`)" if first else ""))
     pre = head(project)
     dirty: dict[str, str | None] = {}
+    feature_rel = f".dk/specs/{feature_name}/"
     for rel in _z(str(git(project, "diff", "--name-only", "-z", "--no-renames", "HEAD"))):
-        if is_pipeline(rel):
-            continue
+        if is_pipeline(rel) and not rel.startswith(feature_rel):
+            continue  # the feature's own docs are snapshotted too: verify commits what the task changes there
         path = project / rel
         dirty[rel] = str(git(project, "hash-object", "-w", "--", rel)).strip() if path.is_file() else None
     run_id = runlog.new_run_id()
@@ -723,7 +724,11 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     kept = [r for r in ch.files if is_protected(r, protected)]
     if kept:
         emit.warn(f"{len(kept)} changed file(s) under protected paths are left uncommitted: {', '.join(kept[:5])}")
-    commit_paths = sorted({r for r in ch.files if r not in kept} | ({tasks_rel} if ticked else set()))
+    # The feature's own docs the task changed (a contract amended to match the code, the
+    # changelog, blockers) land in the same commit as the code that follows them.
+    feature_rel = f".dk/specs/{snap['feature']}/"
+    spec_changes = {r for r in ch.touched if r.startswith(feature_rel)}
+    commit_paths = sorted({r for r in ch.files if r not in kept} | spec_changes | ({tasks_rel} if ticked else set()))
     attrib = attribution(project, cfg)
     message = commit_message(task_id, row.description, run_id, attrib)
     try:
