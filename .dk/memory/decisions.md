@@ -622,4 +622,70 @@ script by subprocess.
 stays offline and honest, and one command is responsible for FR-012's error on a fresh clone.
 **Tags**: `[NOLOG]`
 
-<!-- Next ID: D039 -->
+## D039 — New stage and run-sync schemas are generated through `dkify.schemas` EXPORTS (2026-09-28)
+
+**Context**: 030's brief named `scripts/generate_v2_contracts.py` as the generator for
+`dk.stage-status.v2` and `dk.run.sync.v3`. That script only rewrites `*.v1` names to `*.v2`. It
+does not build schemas, and `dk.stage-status.v1` already comes from `EXPORTS`.
+**Decision**: register both in `src/dkify/schemas/__init__.py` `EXPORTS`, built by
+`feature_sync.stage_status_schema(2)` and `run_sync.sync_schema(3)`.
+**Rationale**: one generation path, covered by the existing drift gate (`[NODUP]`).
+**Tags**: `[FROZN]` `[VERSN]`
+
+## D040 — The attribution finalizer parses trailers in Python, pinned to git by a parity test (2026-09-28)
+
+**Context**: FR-040 requires git's trailer-block semantics. `gitops.commit` is on every
+task's hot path.
+**Decision**: `attribution.finalize_message` is a pure function implementing git's
+trailer-block rule. A test runs it and `git interpret-trailers --parse` on shared fixtures and
+requires identical blocks.
+**Rationale**: git's semantics with no subprocess per commit, and no new failure mode at six
+commit sites.
+**Tags**: `[ATTRB]`
+
+## D041 — Agent-neutral git hooks live in `scaffold/hooks.py`, not the Claude adapter (2026-09-28)
+
+**Context**: the `commit-msg` hook (030 Stage 5) covers every agent's commits.
+`agents/claude.py` `CLAUDE_HOOK_SCRIPTS` holds Claude PreToolUse hooks.
+**Decision**: new `src/dkify/scaffold/hooks.py` holds `COMMIT_MSG_HOOK` and the shim
+installer. The hook is rendered to `.dk/hooks/commit-msg` and is manifest-tracked. The shim is
+installed at `git rev-parse --git-path hooks` only when there is no hook manager.
+**Rationale**: the adapter stays per-agent, and the hook still follows the rendered-and-manifested
+pattern.
+**Tags**: `[ATTRB]`
+
+## D042 — `dkify attribution check --ci` derives the CI range from the GitHub event (2026-09-28)
+
+**Context**: FR-044 needs different ranges on `pull_request` (base..HEAD + PR body) and on
+`push` (before..after), and exit 2 when the range cannot be resolved. A tag's `run:` is one
+shell string.
+**Decision**: the ATTRB tag runs `dkify attribution check --ci`. The verb reads
+`GITHUB_EVENT_NAME`/`GITHUB_EVENT_PATH`. Outside CI it falls back to
+`${DK_BASE_REF:-origin/main}..HEAD`.
+**Rationale**: the event logic is testable in Python, and the tag stays one line.
+**Tags**: `[ATTRB]`
+
+## D043 — The Plane Done guard sits in the client's one write gate, resolved by state group (2026-09-28)
+
+**Context**: DKOSPLAT-60. Push, populate, move, handover and lifecycle all write through
+`PlaneClient._guarded_write`. Only the validator (DKOSPLAT-57) may set Done.
+**Decision**: the schema cache carries `completed_ids`: states in group `completed`, falling
+back to the `done` name candidates when no state has a group. `_guarded_write` raises
+`DoneStateRefused` before any HTTP call. Merged, closed or ticked work maps to Verifying, or
+to the `dk:verifying` label.
+**Rationale**: one check covers every path. A planner-only guard would miss the verbs that do
+not plan.
+**Tags**: —
+
+## D044 — No catalog tag activated by 030's plan; ATTRB is added and activated by Stage 5 (2026-09-28)
+
+**Context**: `/dk-plan` activates the tags that apply. A `kind: command` tag whose command does
+not exist yet fails `dkify tag check` for every contributor (the NOLEAK and NOHRN precedent).
+**Decision**: no Available tag is activated now. Stage 5 adds `ATTRB` (`dkify attribution
+check --ci`) to `.dk/tags.yaml` as active, and to the scaffold catalog as inactive, in the PR
+that ships the verb. `TESTD` stays inactive, because CI already runs the suite. No other
+catalog tag matches dkify's stack.
+**Rationale**: a tag is only real once the check it runs exists.
+**Tags**: `[ATTRB]` `[FROZN]` `[NOLOG]`
+
+<!-- Next ID: D045 -->
