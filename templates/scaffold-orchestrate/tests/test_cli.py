@@ -53,3 +53,25 @@ def test_hydrate_is_project_level_verb():
     assert args.verb == "hydrate"
     assert args.entity == "data-kinetic"
     assert args.domain == "product"
+
+
+def test_link_and_ref_take_positional_targets():
+    args = cli._build_parser().parse_args(["link", "stage:demo/2", "DKOSPLAT-61"])
+    assert (args.verb, args.targets) == ("link", ["stage:demo/2", "DKOSPLAT-61"])
+    args = cli._build_parser().parse_args(["ref", "w61", "--subject", "fix: x"])
+    assert (args.verb, args.targets, args.subject) == ("ref", ["w61"], "fix: x")
+
+
+def test_reconcile_merged_is_repeatable_with_the_in_flight_default():
+    args = cli._build_parser().parse_args(
+        ["reconcile", "--merged", "DKOSPLAT-61", "--merged", "w62"])
+    assert args.merged == ["DKOSPLAT-61", "w62"]
+    assert args.in_flight_label == "dk:in-flight"
+    assert cli._build_parser().parse_args(["reconcile"]).merged == []
+
+
+def test_parse_ref_splits_project_identifier_and_sequence_id():
+    from plane.client import parse_ref
+    assert parse_ref("DKOSPLAT-61") == ("DKOSPLAT", "61")
+    assert parse_ref("dkosplat-61") == ("DKOSPLAT", "61")
+    assert parse_ref("61") is None and parse_ref("stage:demo/2") is None

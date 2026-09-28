@@ -1,6 +1,7 @@
 """CLI — verb contract for the /dk-plane, /dk-business, /dk-bind skills.
 
-Verbs: bind | pull | push | sync | status | reconcile | schema | doctor | hydrate
+Verbs: bind | pull | push | sync | status | reconcile | schema | doctor | hydrate |
+       link | ref
 Every verb supports --json and --dry-run; failures emit the JSON error envelope and
 return a contract exit code (see errors.py).
 
@@ -12,19 +13,24 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 
 from . import endpoints as ep
+from . import schema as schema_mod
 from .auth import Authenticator
-from .client import PlaneClient
+from .client import PlaneClient, parse_ref
 from .config import Config, DEFAULT_BASE_URL
-from .errors import PlaneError, BadArgsError, ConfigError, NotFoundError, EXIT_OK
+from .errors import (PlaneError, BadArgsError, ConfigError, ConflictError, NotFoundError,
+                     UnknownRefError, EXIT_OK)
 from .http import HttpClient
 from .jsonout import emit_ok, emit_error
 from .local.artifacts import load_feature, load_stage_view
 from .local.maptable import MapTable
 from .ratelimit import RateLimiter
 from .retry import RetryPolicy
-from .sync import reconcile
+from .sync import diff, reconcile
+
+STAGE_REF = re.compile(r"^stage:[^/\s]+/[^/\s]+$")
 
 
 def main(argv=None):
@@ -68,6 +74,10 @@ def _dispatch(args, cfg):
         return _populate(args, cfg)
     if verb == "scaffold":
         return _scaffold(args, cfg)
+    if verb == "link":
+        return _link(args, cfg)
+    if verb == "ref":
+        return _ref(args, cfg)
 
     # all other verbs need a feature + map
     if not cfg.feature:
@@ -196,6 +206,7 @@ def _bind(args, cfg, feature, maptable, client):
 
 
 def _reconcile_map(args, cfg, feature, maptable, client):
+    delivered = _deliver_merged(args, cfg, maptable, client) if args.merged else []
     remote_index, drift = reconcile.pull(client, feature, maptable,
                                          stage_items=args.stage_items)
     pruned = []
@@ -206,9 +217,139 @@ def _reconcile_map(args, cfg, feature, maptable, client):
                 maptable.prune(link["local_ref"])
                 pruned.append(link["local_ref"])
         maptable.save()
+    wrote = bool(args.prune) or bool(args.merged and not cfg.dry_run)
     return emit_ok("reconcile", {"drift": drift, "pruned": pruned,
-                                 "prune_applied": bool(args.prune)},
-                   feature=cfg.feature, dry_run=not args.prune)
+                                 "prune_applied": bool(args.prune),
+                                 "delivered": delivered},
+                   feature=cfg.feature, dry_run=not wrote)
+
+
+def _deliver_merged(args, cfg, maptable, client):
+    """Move each merged item to Verifying and drop the in-flight label (FR-015).
+
+    `/dk-plane reconcile` decides which PRs merged and names their items with
+    `--merged`. Never Done: the patch goes through the client's Done guard, and only
+    the validator (DKOSPLAT-57) closes work. A project with no Verifying state gets the
+    `dk:verifying` label instead, as a push would give it.
+    """
+    cache = maptable.schema_cache or reconcile.refresh_schema(client, maptable)
+    schema_mod.require_writable(cache)
+    state_id, verifying_label = diff.resolve_status("verifying", cache)
+    wanted = args.in_flight_label.strip().lower()
+    in_flight = {l.get("id") for l in client.list_labels()
+                 if str(l.get("name", "")).strip().lower() == wanted}
+    delivered = []
+    for target in args.merged:
+        wid = _work_item_id(client, maptable, target)
+        item = client.get_work_item(wid, fields=["id", "state", "labels"])
+        patch = _merged_patch(item, state_id, verifying_label, in_flight)
+        if patch and not cfg.dry_run:
+            client.patch_work_item(wid, patch)
+        delivered.append({"target": target, "plane_id": wid, "patch": patch,
+                          "applied": bool(patch) and not cfg.dry_run})
+    return delivered
+
+
+def _merged_patch(item, state_id, verifying_label, in_flight):
+    """The PATCH that lands a merged item in Verifying; `{}` once it is there."""
+    patch = {}
+    state = item.get("state")
+    if isinstance(state, dict):
+        state = state.get("id")
+    if state_id and state != state_id:
+        patch["state"] = state_id
+    labels = [l.get("id") if isinstance(l, dict) else l for l in item.get("labels") or []]
+    kept = [l for l in labels if l not in in_flight]
+    if verifying_label and verifying_label not in kept:
+        kept.append(verifying_label)
+    if kept != labels:
+        # Plane replaces the label set on PATCH: send the whole set.
+        patch["labels"] = kept
+    return patch
+
+
+# --------------------------------------------------------------------------- #
+def _link(args, cfg):
+    """Adopt a hand-seeded work item for a stage: `link stage:F/<n> <PROJECT>-<seq>`.
+
+    The item is found by the bound project's identifier and its sequence id, and the
+    map gains `stage:F/<n> -> <id>`, so the next push updates it rather than creating a
+    second one (FR-016). Exit 1: unknown reference. Exit 2: no binding.
+    """
+    if len(args.targets) != 2:
+        raise BadArgsError("usage: link stage:<feature>/<n> <PROJECT>-<seq>")
+    local_ref, ref = args.targets
+    if not STAGE_REF.match(local_ref):
+        raise BadArgsError(f"link adopts a stage item: expected stage:<feature>/<n>, "
+                           f"got {local_ref!r}")
+    if parse_ref(ref) is None:
+        raise BadArgsError(f"expected a work-item reference like DKOSPLAT-61, got {ref!r}")
+    maptable = MapTable.load(cfg.map_path)
+    client = _bound_client(args, cfg, maptable)
+    item = client.find_work_item_by_ref(ref)
+    if item is None:
+        raise UnknownRefError(f"{ref} is not a work item in the bound project "
+                              f"{cfg.project_id}", local_ref=local_ref)
+    holder = next((l["local_ref"] for l in maptable.links()
+                   if l.get("plane_id") == item["id"] and l["local_ref"] != local_ref), None)
+    if holder:
+        raise ConflictError(f"{ref} is already linked to {holder}; one work item is one "
+                            "local ref", local_ref=local_ref, plane_id=item["id"])
+    previous = (maptable.get(local_ref) or {}).get("plane_id")
+    if not cfg.dry_run:
+        maptable.upsert(local_ref, plane_type="work_item", plane_id=item["id"])
+        maptable.save()
+    return emit_ok("link", {"local_ref": local_ref, "ref": ref.upper(),
+                            "plane_id": item["id"], "previous_plane_id": previous},
+                   feature=cfg.feature, dry_run=cfg.dry_run)
+
+
+def _ref(args, cfg):
+    """Print an item's `<PROJECT>-<sequence_id>` from the API (FR-015).
+
+    The target is a work-item id or a mapped local ref. With `--subject`, the result
+    also carries the title `/dk-plane run` gives the PR: `[<ref>] <subject>`.
+    """
+    if len(args.targets) != 1:
+        raise BadArgsError("usage: ref <work-item-id | local-ref> [--subject <text>]")
+    maptable = MapTable.load(cfg.map_path)
+    client = _bound_client(args, cfg, maptable)
+    target = args.targets[0]
+    wid = _work_item_id(client, maptable, target)
+    try:
+        ref = client.work_item_ref(wid)
+    except NotFoundError:
+        raise UnknownRefError(f"{target} is not a work item in the bound project "
+                              f"{cfg.project_id}", plane_id=wid) from None
+    result = {"ref": ref, "plane_id": wid}
+    if args.subject:
+        result["pr_title"] = f"[{ref}] {args.subject.strip()}"
+    return emit_ok("ref", result, feature=cfg.feature, dry_run=True)
+
+
+def _bound_client(args, cfg, maptable):
+    """A client for the bound project: flags win, the map's binding fills the gaps."""
+    binding = maptable.data.get("binding") or {}
+    cfg.workspace_slug = cfg.workspace_slug or binding.get("workspace_slug")
+    cfg.project_id = cfg.project_id or binding.get("project_id")
+    if not cfg.workspace_slug or not cfg.project_id:
+        raise BadArgsError(f"{args.verb} needs a binding: pass --workspace and --project, "
+                           "or run `plane-cli bind` first")
+    cfg.resolve_secret()
+    return _build_client(cfg, writes_confirmed=maptable.writes_confirmed)
+
+
+def _work_item_id(client, maptable, target):
+    """A work-item id from an id, a mapped local ref, or a `<PROJECT>-<seq>` reference."""
+    link = maptable.get(target)
+    if link and link.get("plane_id"):
+        return link["plane_id"]
+    if parse_ref(target):
+        item = client.find_work_item_by_ref(target)
+        if item is None:
+            raise UnknownRefError(f"{target} is not a work item in the bound project")
+        return item["id"]
+    return target
 
 
 # --------------------------------------------------------------------------- #
@@ -536,7 +677,17 @@ def _build_parser():
     p.add_argument("verb", nargs="?",
                    choices=["bind", "pull", "push", "sync", "status", "reconcile",
                             "schema", "doctor", "seed", "enrich", "move", "handover",
-                            "overview", "lifecycle", "hydrate", "populate", "scaffold"])
+                            "overview", "lifecycle", "hydrate", "populate", "scaffold",
+                            "link", "ref"])
+    p.add_argument("targets", nargs="*",
+                   help="(link) stage:<feature>/<n> <PROJECT>-<seq>; "
+                        "(ref) <work-item-id | local-ref>")
+    p.add_argument("--subject", help="(ref) PR subject; the result adds `[<ref>] <subject>`")
+    p.add_argument("--merged", action="append", default=[],
+                   help="(reconcile) a merged item (id, local ref or <PROJECT>-<seq>) to "
+                        "move to Verifying and drop the in-flight label; repeatable")
+    p.add_argument("--in-flight-label", dest="in_flight_label", default="dk:in-flight",
+                   help="(reconcile) the plane.labels.in_flight label name")
     p.add_argument("--profile", help="named profile from plane-bindings.yaml "
                    "(pre-fills base_url/workspace/api_key_env; flags still override)")
     p.add_argument("--allow-delete", dest="allow_delete", action="store_true",

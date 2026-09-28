@@ -4,6 +4,7 @@ Exit codes are part of the contract with the calling skill (mirrors the dk.linea
 shell scripts): the skill can branch on pass/fail without parsing JSON.
 
     0  ok
+    1  unknown work-item reference (`link`, `ref`)
     2  bad args
     3  config / binding problem
     4  auth failure
@@ -15,6 +16,7 @@ shell scripts): the skill can branch on pass/fail without parsing JSON.
 from __future__ import annotations
 
 EXIT_OK = 0
+EXIT_UNKNOWN_REF = 1
 EXIT_BAD_ARGS = 2
 EXIT_CONFIG = 3
 EXIT_AUTH = 4
@@ -77,6 +79,13 @@ class BadRequestError(PlaneError):
 class NotFoundError(PlaneError):
     kind = "not_found"
     exit_code = EXIT_REMOTE
+
+
+class UnknownRefError(PlaneError):
+    """A `<PROJECT>-<seq>` or work-item id the bound project does not have."""
+
+    kind = "unknown_ref"
+    exit_code = EXIT_UNKNOWN_REF
 
 
 class RateLimitError(PlaneError):

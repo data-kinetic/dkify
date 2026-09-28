@@ -14,10 +14,20 @@ map: a mis-mapped cache is exactly what the guard exists for.
 
 from __future__ import annotations
 
+import re
+
 from . import endpoints as ep
 from .errors import ConfigError, DoneStateRefused
 from .pagination import collect, paginate
 from .schema import completed_state_ids
+
+REF_PATTERN = re.compile(r"^([A-Za-z][A-Za-z0-9]*)-(\d+)$")
+
+
+def parse_ref(ref):
+    """Split `DKOSPLAT-61` into `("DKOSPLAT", "61")`; None when it is not a reference."""
+    m = REF_PATTERN.match(str(ref).strip())
+    return (m.group(1).upper(), m.group(2)) if m else None
 
 
 class PlaneClient:
@@ -45,15 +55,48 @@ class PlaneClient:
         return ep.fill(template, ws=self.config.workspace_slug,
                        proj=self.config.project_id, **kw)
 
+    # `sequence_id` is the number in an item's human reference, `<PROJECT>-<seq>`.
+    WORK_ITEM_FIELDS = ["id", "name", "state", "labels", "sequence_id", "updated_at"]
+
     def list_work_items(self, *, fields=None, expand=None):
-        fields = fields or ["id", "name", "state", "labels", "updated_at"]
+        fields = fields or self.WORK_ITEM_FIELDS
         return collect(self.http, self._proj(ep.WORK_ITEMS),
                        fields=fields, expand=expand, per_page=self.config.per_page)
 
     def iter_work_items(self, *, fields=None, expand=None):
-        fields = fields or ["id", "name", "state", "labels", "updated_at"]
+        fields = fields or self.WORK_ITEM_FIELDS
         return paginate(self.http, self._proj(ep.WORK_ITEMS),
                         fields=fields, expand=expand, per_page=self.config.per_page)
+
+    def get_work_item(self, work_item_id, *, fields=None):
+        return self.http.get(self._proj(ep.WORK_ITEM, id=work_item_id),
+                             fields=fields or self.WORK_ITEM_FIELDS)
+
+    def find_work_item_by_ref(self, ref):
+        """The work item `<PROJECT>-<seq>` names in the bound project, or None.
+
+        Both halves come from the API: the bound project's `identifier` must match, and
+        the item is found by `sequence_id`. A reference into another project is None —
+        the binding is one project, and adopting a foreign item would link it silently.
+        """
+        parsed = parse_ref(ref)
+        if parsed is None:
+            return None
+        identifier, seq = parsed
+        if identifier != str(self.get_project().get("identifier", "")).upper():
+            return None
+        return next((wi for wi in self.iter_work_items(fields=["id", "name", "sequence_id"])
+                     if str(wi.get("sequence_id")) == seq), None)
+
+    def work_item_ref(self, work_item_id):
+        """`<PROJECT>-<sequence_id>` for an item, e.g. `DKOSPLAT-61` (FR-015)."""
+        item = self.get_work_item(work_item_id, fields=["id", "sequence_id"])
+        identifier = self.get_project().get("identifier")
+        if not identifier or item.get("sequence_id") is None:
+            raise ConfigError(
+                f"Plane returned no project identifier or sequence id for {work_item_id}; "
+                "cannot form its reference")
+        return f"{identifier}-{item['sequence_id']}"
 
     def list_states(self):
         return collect(self.http, self._proj(ep.STATES), per_page=self.config.per_page)

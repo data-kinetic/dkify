@@ -31,3 +31,6 @@
 - T008-B001 — no orchestrate venv in the worktree; built /tmp/t008_orch (Resolved)
 - T008-B002 — link exit 1 needed UnknownRefError in errors.py (outside the row's file list) (Resolved)
 - T008-B003 — run/reconcile were prose only; code half is `ref --subject` and `reconcile --merged`, T011 rewrites dk-plane.md to call them (Resolved)
+- T008-B001 — no orchestrate venv in the task worktree; built a CI-equivalent uv venv at /tmp/t008_orch (Resolved)
+- T008-B002 — the contract's `link` exit 1 (unknown reference) had no error class: added `UnknownRefError` (exit 1) to `errors.py`, outside the row's file list, and the exit code to the orchestrate README (Resolved)
+- T008-B003 — `/dk-plane run` and `reconcile` are skill prose, with no code behind "merged → Verifying". The code half landed here: `ref --subject` returns the `[<ref>] <subject>` PR title, and `reconcile --merged <item>` (repeatable; id, local ref or `<PROJECT>-<seq>`) moves an item to Verifying (or adds `dk:verifying`), drops `--in-flight-label` (default `dk:in-flight`), and goes through the Done guard. T011 rewrites the `dk-plane.md` run/reconcile prose to call them (Resolved)

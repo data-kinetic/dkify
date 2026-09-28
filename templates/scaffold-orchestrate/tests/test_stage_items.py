@@ -7,7 +7,10 @@ source it used (R5, FR-012). A fake `dkify` on PATH stands in for each dkify.
 What the planner does with them: `build_plan` emits one `stage:F/<n>` work item per
 stage under the epic, parents each task to its stage's item, is a no-op on re-run, and
 under `stage_items: link-only` reports unlinked stages as `unmapped` (FR-011, FR-016).
-No network, no creds.
+
+The verbs around them: `link` adopts a hand-seeded item by `<PROJECT>-<seq>`, `ref`
+prints that reference from the API, and `reconcile --merged` lands a merged item in
+Verifying without `dk:in-flight` (FR-015, FR-016). No network, no creds.
 """
 
 import json
@@ -464,3 +467,198 @@ def test_cli_dry_run_push_plans_stage_items(feat, tmp_path, monkeypatch, capsys,
     assert report["stage_source"] == "dkify"
     assert {a["local_ref"]: a["parent_ref"] for a in planned}["specs/demo/tasks.md#T003"] == (
         "stage:demo/2" if stage_items == "create" else "specs/demo/")
+
+
+# -- the verbs: link, ref, reconcile --merged (FR-015, FR-016) ------------------------
+
+PLANE_STATES = [{"id": "s-todo", "name": "Todo", "group": "unstarted"},
+                {"id": "s-doing", "name": "In Progress", "group": "started"},
+                {"id": "s-ver", "name": "Verifying", "group": "started"},
+                {"id": "s-done", "name": "Done", "group": "completed"}]
+PLANE_LABELS = [{"id": "l-fly", "name": "dk:in-flight"}, {"id": "l-ver", "name": "dk:verifying"},
+                {"id": "l-x", "name": "customer"}]
+
+
+class _PlaneHTTP:
+    """A bound Plane project, DKOSPLAT: serves GETs, records PATCHes, refuses the rest."""
+
+    limiter = _DryRunHTTP._L()
+
+    def __init__(self, items, identifier="DKOSPLAT"):
+        self.items = {i["id"]: dict(i) for i in items}
+        self.identifier = identifier
+        self.gets = []
+        self.patches = []
+
+    def get(self, path, *, fields=None, expand=None):
+        from plane.errors import NotFoundError
+        self.gets.append((path, fields))
+        base = path.split("?")[0]
+        if base.endswith("/projects/p1/"):
+            return {"id": "p1", "identifier": self.identifier}
+        if base.endswith("/work-items/"):
+            return [dict(i) for i in self.items.values()]
+        if "/work-items/" in base:
+            wid = base.rstrip("/").rsplit("/", 1)[1]
+            if wid not in self.items:
+                raise NotFoundError(f"no work item {wid}", http_status=404)
+            return dict(self.items[wid])
+        if base.endswith("/labels/"):
+            return PLANE_LABELS
+        if base.endswith("/states/"):
+            return PLANE_STATES
+        raise AssertionError(f"unexpected GET {path}")
+
+    def patch(self, path, body):
+        wid = path.rstrip("/").rsplit("/", 1)[1]
+        self.patches.append((wid, dict(body)))
+        self.items[wid].update(body)
+        return {"id": wid, "updated_at": "t1"}
+
+    def post(self, *a):
+        raise AssertionError("unexpected POST")
+
+    delete = post
+
+
+ITEMS = [{"id": "w60", "name": "Stage one", "sequence_id": 60},
+         {"id": "w61", "name": "DKOSPLAT-61 hand-written", "sequence_id": 61}]
+
+
+@pytest.fixture
+def plane(tmp_path, monkeypatch, capsys):
+    """Run the CLI against a `_PlaneHTTP`; returns (rc, envelope, http, map path)."""
+    import yaml
+    from plane import cli
+
+    monkeypatch.setenv("PLANE_API_KEY", "test-key")
+    map_path = tmp_path / "map.yaml"
+
+    def run(argv, *, items=ITEMS, links=(), cache=STATES, bound=True, identifier="DKOSPLAT"):
+        http = _PlaneHTTP(items, identifier)
+        monkeypatch.setattr(cli, "HttpClient", lambda *a, **k: http)
+        if not map_path.exists():
+            map_path.write_text(yaml.safe_dump({
+                "version": 1, "writes_confirmed": True,
+                "binding": {"workspace_slug": "dkc", "project_id": "p1"} if bound else {},
+                "links": [{"local_ref": r, "plane_type": "work_item", "plane_id": pid}
+                          for r, pid in links],
+                "schema_cache": cache}))
+        rc = cli.main(argv + ["--json", "--map", str(map_path),
+                              "--specs-root", str(tmp_path / "specs")])
+        return rc, json.loads(capsys.readouterr().out), http, map_path
+
+    return run
+
+
+def test_link_adopts_a_hand_seeded_item_by_identifier_and_sequence_id(feat, tmp_path, plane):
+    rc, out, http, map_path = plane(["link", "stage:demo/2", "DKOSPLAT-61"])
+    assert rc == 0, out
+    assert out["result"] == {"local_ref": "stage:demo/2", "ref": "DKOSPLAT-61",
+                             "plane_id": "w61", "previous_plane_id": None}
+    # the listing asks Plane for the sequence id it matches on
+    assert any(p.split("?")[0].endswith("/work-items/") and "sequence_id" in f
+               for p, f in http.gets)
+    mt = MapTable.load(str(map_path))
+    assert mt.get("stage:demo/2")["plane_id"] == "w61"
+
+    # The next push updates the adopted item rather than creating a second stage 2.
+    mt.upsert("specs/demo/", plane_type="epic", plane_id="e1")
+    remote = {"w61": {"id": "w61", "state": {"id": "s-todo"}, "parent": None}}
+    actions, _, _ = planner.build_plan(feat, remote, mt, stage_view=_view())
+    s2 = [a for a in actions if a.local_ref == "stage:demo/2"]
+    assert [(a.op, a.plane_id) for a in s2] == [("patch_work_item", "w61")]
+
+
+@pytest.mark.parametrize("ref,identifier", [("DKOSPLAT-99", "DKOSPLAT"),   # no such seq
+                                            ("DKOSPLAT-61", "OTHER")])     # other project
+def test_link_an_unknown_reference_exits_1_and_writes_nothing(plane, ref, identifier):
+    rc, out, _, map_path = plane(["link", "stage:demo/2", ref], identifier=identifier)
+    assert rc == 1 and out["error"]["kind"] == "unknown_ref"
+    assert MapTable.load(str(map_path)).get("stage:demo/2") is None
+
+
+def test_link_without_a_binding_exits_2(plane):
+    rc, out, _, _ = plane(["link", "stage:demo/2", "DKOSPLAT-61"], bound=False)
+    assert rc == 2 and "binding" in out["error"]["message"]
+
+
+@pytest.mark.parametrize("argv", [["link", "specs/demo/tasks.md#T001", "DKOSPLAT-61"],
+                                  ["link", "stage:demo/2", "61"],
+                                  ["link", "stage:demo/2"]])
+def test_link_refuses_malformed_arguments(plane, argv):
+    rc, out, _, _ = plane(argv)
+    assert rc == 2 and out["error"]["kind"] == "bad_args"
+
+
+def test_link_refuses_an_item_already_linked_to_another_ref(plane):
+    rc, out, _, map_path = plane(["link", "stage:demo/2", "DKOSPLAT-61"],
+                                 links=[("stage:demo/1", "w61")])
+    assert rc == 7 and "stage:demo/1" in out["error"]["message"]
+    assert MapTable.load(str(map_path)).get("stage:demo/2") is None
+
+
+def test_link_dry_run_leaves_the_map_alone(plane):
+    rc, out, _, map_path = plane(["link", "stage:demo/2", "DKOSPLAT-61", "--dry-run"])
+    assert rc == 0 and out["dry_run"] is True and out["result"]["plane_id"] == "w61"
+    assert MapTable.load(str(map_path)).get("stage:demo/2") is None
+
+
+@pytest.mark.parametrize("target", ["w61", "stage:demo/2"])
+def test_ref_prints_the_reference_from_the_api(plane, target):
+    rc, out, http, _ = plane(["ref", target, "--subject", "feat(plane): stage items"],
+                             links=[("stage:demo/2", "w61")])
+    assert rc == 0, out
+    assert out["result"] == {"ref": "DKOSPLAT-61", "plane_id": "w61",
+                             "pr_title": "[DKOSPLAT-61] feat(plane): stage items"}
+    assert http.patches == []
+
+
+def test_ref_of_an_unknown_item_exits_1(plane):
+    rc, out, _, _ = plane(["ref", "w404"])
+    assert rc == 1 and out["error"]["kind"] == "unknown_ref"
+
+
+# reconcile, like push, takes the binding from the skill's flags
+BOUND = ["--workspace", "dkc", "--project", "p1"]
+MERGED = [{"id": "w61", "sequence_id": 61, "state": "s-doing", "labels": ["l-fly", "l-x"]}]
+
+
+@pytest.mark.parametrize("cache,expected", [
+    (STATES, {"state": "s-ver", "labels": ["l-x"]}),
+    # no Verifying state: the item keeps its state and carries dk:verifying (FR-013)
+    (LABEL_ONLY, {"labels": ["l-x", "l-ver"]}),
+])
+def test_reconcile_moves_a_merged_item_to_verifying_and_drops_in_flight(
+        feat, plane, cache, expected):
+    rc, out, http, map_path = plane(
+        ["reconcile", *BOUND, "--feature", "demo", "--merged", "DKOSPLAT-61"],
+        items=MERGED, cache=cache)
+    assert rc == 0, out
+    assert http.patches == [("w61", expected)]
+    assert out["result"]["delivered"] == [{"target": "DKOSPLAT-61", "plane_id": "w61",
+                                           "patch": expected, "applied": True}]
+    assert out["dry_run"] is False
+
+    # Idempotent: an item already in Verifying without dk:in-flight is left alone.
+    rc, out, http, _ = plane(["reconcile", *BOUND, "--feature", "demo", "--merged", "w61"],
+                             items=[{**MERGED[0], **expected}], cache=cache)
+    assert rc == 0 and http.patches == []
+    assert out["result"]["delivered"][0]["patch"] == {}
+
+
+def test_reconcile_merged_dry_run_patches_nothing(feat, plane):
+    rc, out, http, _ = plane(["reconcile", *BOUND, "--feature", "demo", "--merged", "w61",
+                              "--dry-run"], items=MERGED)
+    assert rc == 0 and http.patches == []
+    assert out["result"]["delivered"][0]["applied"] is False
+    assert out["dry_run"] is True
+
+
+def test_reconcile_never_moves_a_merged_item_to_done(feat, plane):
+    """A cache that maps Verifying onto a completed state is refused by the Done guard."""
+    wrong = {**STATES, "states": {**STATES["states"], "verifying": "s-done"}}
+    rc, out, http, _ = plane(["reconcile", *BOUND, "--feature", "demo", "--merged", "w61"],
+                             items=MERGED, cache=wrong)
+    assert out["error"]["kind"] == "done_state_refused"
+    assert http.patches == []

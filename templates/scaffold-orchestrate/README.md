@@ -43,6 +43,12 @@ launcher shim; the importable package is `plane`.)
   a repo (auto-detects `.dk/specs` / `.dk-*` harnesses + `outputs/` / generic). Read-only,
   never touches Plane, copies titles/structure only (not file contents). Review/curate the
   output before `populate`.
+- `link stage:<feature>/<n> <PROJECT>-<seq>` adopts a hand-seeded work item for a stage:
+  it is found by the bound project's identifier and its sequence id, and the next `push`
+  updates it instead of creating another. `ref <work-item-id | local-ref> [--subject s]`
+  prints `<PROJECT>-<seq>` from the API, and `[<ref>] s` as the PR title.
+  `reconcile --merged <item>` (repeatable) moves a merged item to Verifying (or labels it
+  `dk:verifying`) and drops `dk:in-flight` — never Done.
 
 ## Contract
 
@@ -50,7 +56,7 @@ launcher shim; the importable package is `plane`.)
 - **`--dry-run` is a hard read-only mode** — the HTTP layer refuses any non-GET.
 - **Idempotent** — every write is keyed by the link table `.dk/integrations/plane/map.yaml`.
 - **Fail closed** — missing binding/auth/schema/state terminates before any write.
-- **Exit codes:** 0 ok · 2 bad args · 3 config/binding · 4 auth · 5 rate-limited ·
+- **Exit codes:** 0 ok · 1 unknown work-item reference · 2 bad args · 3 config/binding · 4 auth · 5 rate-limited ·
   6 remote error · 7 conflict-needs-human.
 
 `hydrate` is the scheduled, repo-first project refresh path. It writes a local bundle
