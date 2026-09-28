@@ -109,8 +109,11 @@ tree at `ddc1d5d`.
 ## R6 — Version ranges and semver
 
 - **Decision**: `requires.dkify` is a PEP 440 specifier set (`>=3.2,<4`) checked with
-  `packaging.specifiers.SpecifierSet` against `dkify.__version__`, with `prereleases=True`
-  so an `rc` build satisfies `>=3.2` once it is `3.2.0rc1`. Entry and plugin `version` fields
+  `packaging.specifiers.SpecifierSet` against `dkify.__version__`, through 015's
+  `app_harness.validate.requires_error` (DEP-5). **Corrected at T001:** that function uses
+  packaging's *default* pre-release handling, not `prereleases=True`, so `3.2.0rc1` fails
+  `>=3.2` and passes `>=3.2.0rc1`. 016 does not change it. Whether an rc should satisfy the
+  final range is an open question for 015's T026 guide. Entry and plugin `version` fields
   are strict semver `MAJOR.MINOR.PATCH` with optional `-prerelease` (regex, no dependency).
   `packaging` is already a runtime dependency (`pyproject.toml:24`).
 - **Rationale**: packs already write `dkify: '>=1.0'`, a PEP 440 shape; keeping one syntax

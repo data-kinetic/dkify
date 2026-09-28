@@ -38,7 +38,7 @@ and `doctor` through the registry (`config/registry.py`).
 | `visibility` | `public \| private` | yes | |
 | `scope` | `customer:<slug>` | no | allowed only when `visibility: private` (FR-003) |
 | `entries` | list of Entry | yes | may be empty (the live repos today) |
-| `description` | str | no | accepted so the live READMEs' indexes validate unchanged (FR-001); confirm against the live files in the first task |
+| `description` | str | no | optional; the live indexes carry none (T001, 2026-09-28) |
 
 `additionalProperties: false`. An unknown top-level key is invalid.
 
@@ -147,7 +147,7 @@ New, once per owner (research R10):
 `visibility` and `scope` are copied from the fetched index at the rendered SHA (FR-010). They
 are what lets the leak rule decide provenance offline ([contracts/leak-rule.md](contracts/leak-rule.md)).
 `requires_env` and `requires_mcp_servers` are copied from `plugin.yaml` at the rendered SHA
-(names only, never values). `dkify check` and `dkify doctor` (DK059, DK060) read them here, so
+(names only, never values). `dkify check` and `dkify doctor` (DK060, DK061) read them here, so
 they report missing names offline, on a cold cache and in CI (FR-025).
 
 `schema` is `2` when `sources` is non-empty, else `1`.
@@ -177,7 +177,7 @@ Emitted by `dkify.marketplace.leak.classify` at send time (see
 | `record_id` | str | the record's own ID (a run ID, a task ID, a journal line ID) |
 | `plugin` | str | the owning plugin name, or, for a command ID the owner registry does not resolve, the ID itself |
 | `source_kind` | `private \| customer \| unknown \| public` | `unknown` = fail closed (FR-027); `public` only for the wire-contract refusal (D035) |
-| `reason` | const text | `private source` / `customer-scoped source` / `source unknown` / `plugin-command-local-only` (the constant `command_registry.PLUGIN_COMMAND_LOCAL_ONLY`, D-016-20) |
+| `reason` | const text | `private source` / `customer-scoped source` / `source unknown` / `plugin-command-local-only` (the table entry `command_registry.LOCAL_ONLY["plugin"]`, D-016-20) |
 
 It never carries content, config values or secrets. Human output is one line per refusal.
 `--json` output adds a `refused: [...]` array to the command's existing JSON.

@@ -38,6 +38,8 @@ rule as `manifest.json`, `scaffold/manifest.py:_serialize`).
 | `sources.<owner>.content_hash` | string | content hash rendered from |
 | `sources.<owner>.visibility` | `public \| private` | from the index at that SHA |
 | `sources.<owner>.scope` | string \| null | from the index at that SHA |
+| `sources.<owner>.requires_env` | string[] | env-var names from `plugin.yaml` at that SHA (names only) |
+| `sources.<owner>.requires_mcp_servers` | string[] | MCP server names from `plugin.yaml` at that SHA |
 
 `manifest.json` `schema` is `2` when `sources` is non-empty, else `1` (research R10).
 
