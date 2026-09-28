@@ -1,4 +1,5 @@
 """Command source contracts. [NOLOG]"""
+import hashlib
 from pathlib import Path
 import pytest
 from dkify import command_bodies as resolve
@@ -158,3 +159,63 @@ def test_managed_launch_transformation_does_not_duplicate_agent():
                        ('dk-implement', 'dkify implement next x --agent goose'),
                        ('dk-swarm', 'dkify swarm run --agent codex x')]:
         assert agent.launch_agent_body(name, text) == text
+
+
+# ---------- spec 015: the app source (FR-009, FR-012) ----------
+
+
+def _app(tmp_path):
+    from dkify.app_harness import validate_harness
+    from dkify.app_harness.validate import core_verbs
+    from dkify.command_registry import Owner, Registry
+    from tests.app_harness_fixtures import make_harness
+
+    hdir = make_harness(tmp_path, 'dataset', skills={
+        'onboard': {'body': 'Onboard {{ it }} with $ARGUMENTS.\n', 'frontmatter': {'model': 'x'}}})
+    harness, errors = validate_harness(hdir, core_verbs=core_verbs())
+    assert errors == []
+    registry = Registry.core_and_packs(tmp_path)
+    registry.register(Owner('app', 'dataset'), {s.command_id for s in harness.skills})
+    return harness.skills[0], registry
+
+
+def test_app_body_is_the_skill_md_bytes_with_app_provenance(tmp_path):
+    skill, _ = _app(tmp_path)
+    r = resolve.app_body(tmp_path, skill)
+    path = tmp_path / 'harness/dataset/skills/onboard/SKILL.md'
+    assert (r.source, r.path) == ('app', path)
+    assert r.text == path.read_text()
+    assert r.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_an_app_override_file_is_not_a_candidate(tmp_path):
+    skill, _ = _app(tmp_path)
+    ov = tmp_path / '.dk/overrides/commands/dataset-onboard.md'
+    ov.parent.mkdir(parents=True)
+    ov.write_text('OVERRIDE')
+    assert resolve.app_body(tmp_path, skill).source == 'app'
+    assert 'OVERRIDE' not in resolve.app_body(tmp_path, skill).text
+
+
+def test_core_ids_resolve_exactly_as_before_with_a_registry(tmp_path):
+    _, registry = _app(tmp_path)
+    for name in ('dk-plan', 'dk.plan', 'plan'):
+        assert resolve.body(tmp_path, name, registry=registry) == resolve.body(tmp_path, name)
+    with pytest.raises(ValueError, match='Unknown core command'):
+        resolve.body(tmp_path, 'dk-no-such', registry=registry)
+
+
+def test_select_and_body_refuse_an_app_id_before_normalize_command(tmp_path, monkeypatch):
+    _, registry = _app(tmp_path)
+    seen = []
+
+    def spy(value):
+        seen.append(value)
+        raise AssertionError(f'normalize_command saw {value!r}')
+
+    monkeypatch.setattr('dkify.command_bodies.canonical_name', spy)
+    monkeypatch.setattr('dkify.command_registry.normalize_command', spy)
+    for call in (resolve.select, resolve.body):
+        with pytest.raises(ValueError, match='app command: resolve with app_body'):
+            call(tmp_path, 'dataset-onboard', registry=registry)
+    assert seen == []
