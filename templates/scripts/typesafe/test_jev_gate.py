@@ -299,17 +299,23 @@ def test_the_deadline_kills_the_whole_group_and_applies_on_error(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(jev_gate, "config_root", lambda: tmp_path)
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("DK_JEV_TIMEOUT_S", "1")
+    # 3 s, not 1: the fake uv must start and record both pids before the deadline kills its
+    # group. A freshly written script's first exec is slow on a loaded macOS host, and at 1 s
+    # the group was killed before `pids` existed (FileNotFoundError) — ~1 run in 4 at load 40.
+    monkeypatch.setenv("DK_JEV_TIMEOUT_S", "3")
     monkeypatch.setenv("DK_JEV_ON_ERROR", on_error)
     monkeypatch.delenv("DK_JEV_MODE", raising=False)
 
     started = time.monotonic()
     assert jev_gate.main([]) == code
-    assert time.monotonic() - started < 6
-    assert "jev: timed out after 1s" in capsys.readouterr().out
+    assert time.monotonic() - started < 8
+    assert "jev: timed out after 3s" in capsys.readouterr().out
     (row,) = _rows(tmp_path)
     assert row["decision"] == "error" and row["reason"] == "timeout"
-    for pid in map(int, pids.read_text().split()):
+    assert pids.is_file(), "the fake uv never started before the deadline; nothing was tested"
+    recorded = list(map(int, pids.read_text().split()))
+    assert len(recorded) == 2, f"uv and its child should both be recorded, got {recorded}"
+    for pid in recorded:
         assert _gone(pid), f"pid {pid} (uv or its child) survived the deadline"
 
 
