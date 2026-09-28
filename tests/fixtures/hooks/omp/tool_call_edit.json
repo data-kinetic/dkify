@@ -1,0 +1,7 @@
+{
+  "cwd": "{cwd}",
+  "tool_name": "edit",
+  "tool_input": {
+    "file_path": "{file}"
+  }
+}

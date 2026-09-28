@@ -1,0 +1,144 @@
+"""Override conformance: one resolved body per command, written to every agent surface.
+
+project .dk/overrides > machine ~/.dk/overrides > central ~/.dk/share > packaged.
+"""
+
+from __future__ import annotations
+
+import json
+
+SKILL = "commands/dk-specify.md"
+SURFACES = (".claude/skills/dk-specify/SKILL.md", ".agents/skills/dk-specify/SKILL.md")
+
+
+def body(marker: str) -> str:
+    return f"---\nname: dk-specify\ndescription: {marker} description\n---\n\n{marker} BODY\n"
+
+
+def surfaces(repo):
+    return {rel: (repo / rel).read_text() for rel in SURFACES}
+
+
+def put(root, rel, text):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_project_override_reaches_every_surface(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    put(repo / ".dk" / "overrides", SKILL, body("PROJECT"))
+    dk.ok("sync", cwd=repo)
+    for rel, text in surfaces(repo).items():
+        assert "PROJECT BODY" in text, rel
+        assert "specification writer" not in text, rel
+    record = json.loads((repo / ".dk" / ".sync.json").read_text())["files"]
+    assert all(record[rel]["source"].startswith("project:") for rel in SURFACES)
+    res = dk.ok("path", SKILL, cwd=repo)
+    assert ".dk/overrides/commands/dk-specify.md" in res.stdout
+
+
+def test_machine_override_loses_to_project(dk, make_repo):
+    repo = make_repo("node")
+    dk.init(repo)
+    put(dk.home / "overrides", SKILL, body("MACHINE"))
+    dk.ok("sync", cwd=repo)
+    assert all("MACHINE BODY" in t for t in surfaces(repo).values())
+
+    put(repo / ".dk" / "overrides", SKILL, body("PROJECT"))
+    dk.ok("sync", cwd=repo)
+    assert all("PROJECT BODY" in t and "MACHINE" not in t for t in surfaces(repo).values())
+
+
+def test_central_share_beats_packaged(dk, make_repo):
+    repo = make_repo("go")
+    dk.init(repo)
+    put(dk.home / "share", SKILL, body("CENTRAL"))
+    dk.ok("sync", cwd=repo)
+    assert all("CENTRAL BODY" in t for t in surfaces(repo).values())
+
+
+def test_removing_overrides_restores_central(dk, make_repo):
+    repo = make_repo("empty")
+    dk.init(repo)
+    central = surfaces(repo)
+    machine = put(dk.home / "overrides", SKILL, body("MACHINE"))
+    project = put(repo / ".dk" / "overrides", SKILL, body("PROJECT"))
+    dk.ok("sync", cwd=repo)
+
+    project.unlink()
+    dk.ok("sync", cwd=repo)
+    assert all("MACHINE BODY" in t for t in surfaces(repo).values())
+
+    machine.unlink()
+    dk.ok("sync", cwd=repo)
+    assert surfaces(repo) == central
+    assert dk("sync", "--check", cwd=repo).returncode == 0
+
+
+def test_edited_render_is_kept_with_a_warning(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    target = repo / SURFACES[0]
+    target.write_text(target.read_text() + "\nmy local tweak\n")
+    edited = target.read_text()
+    put(repo / ".dk" / "overrides", SKILL, body("PROJECT"))
+    res = dk.ok("sync", cwd=repo)
+    assert "edited" in res.stderr and SURFACES[0] in res.stderr
+    assert target.read_text() == edited, "an edited render must never be overwritten without --force"
+    assert "PROJECT BODY" in (repo / SURFACES[1]).read_text(), "the untouched surface still updates"
+    # and it stays kept on the next sync, too
+    dk.ok("sync", cwd=repo)
+    assert target.read_text() == edited
+
+
+def test_sync_force_backs_up_the_edited_render(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    target = repo / SURFACES[0]
+    original = target.read_text()
+    target.write_text("hand edited\n")
+    dk.ok("sync", "--force", cwd=repo)
+    assert target.read_text() == original
+    backups = list((repo / ".dk" / "runs" / "backup").rglob("*"))
+    saved = [p for p in backups if p.is_file()]
+    assert len(saved) == 1 and saved[0].read_text() == "hand edited\n"
+    assert saved[0].name == SURFACES[0].replace("/", "__")
+    assert dk("sync", "--check", cwd=repo).returncode == 0
+
+
+def test_hand_made_file_at_render_path_is_never_adopted(dk, make_repo):
+    repo = make_repo("node")
+    mine = put(repo, SURFACES[0], "---\nname: dk-specify\ndescription: mine\n---\n\nMy own skill.\n")
+    dk.setup()
+    res = dk.ok("init", "--agents", "claude,codex,omp", cwd=repo)
+    assert "not written by dkify" in res.stderr
+    assert mine.read_text().endswith("My own skill.\n")
+    record = json.loads((repo / ".dk" / ".sync.json").read_text())["files"]
+    assert SURFACES[0] not in record
+    put(repo / ".dk" / "overrides", SKILL, body("PROJECT"))
+    dk.ok("sync", cwd=repo)
+    assert mine.read_text().endswith("My own skill.\n")
+    assert SURFACES[0] not in json.loads((repo / ".dk" / ".sync.json").read_text())["files"]
+    assert "PROJECT BODY" in (repo / SURFACES[1]).read_text()
+    # dropping the agent never deletes a file dkify did not write
+    (repo / ".dk" / "overrides" / SKILL).unlink()
+    (repo / ".dk" / "config.toml").write_text('agents = ["codex"]\n')
+    dk.ok("sync", cwd=repo)
+    assert mine.is_file() and mine.read_text().endswith("My own skill.\n")
+
+
+def test_setup_sync_all_reaches_every_registered_project(dk, make_repo):
+    first, second = make_repo("python"), make_repo("go")
+    dk.init(first)
+    dk.init(second)
+    put(dk.home / "overrides", SKILL, body("MACHINE"))
+    dk.ok("setup", "--sync-all", cwd=dk.user_home)
+    for repo in (first, second):
+        assert all("MACHINE BODY" in t for t in surfaces(repo).values()), repo
+    # a project that stopped being one is skipped, not an error
+    (second / ".dk" / "config.toml").unlink()
+    res = dk.ok("sync", "--all", cwd=dk.user_home)
+    assert "skip" in res.stdout
