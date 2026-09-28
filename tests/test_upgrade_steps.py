@@ -57,10 +57,16 @@ def _snapshot(root: Path) -> dict:
     }
 
 
-def test_every_step_writes_nothing_when_dry(rc1_project, monkeypatch):
+@pytest.mark.parametrize("with_harness", [False, True], ids=["no-harness", "harness"])
+def test_every_step_writes_nothing_when_dry(rc1_project, monkeypatch, with_harness):
     from dkify.scaffold.upgrade_steps import UPGRADE_STEPS, UpgradeCtx
 
     monkeypatch.chdir(rc1_project)
+    if with_harness:
+        # The `app_harnesses` step plans renders under --check; it must still write nothing.
+        from tests.app_harness_fixtures import make_harness
+
+        make_harness(rc1_project, "dataset", skills={"onboard": "Onboard.\n"})
     ctx = UpgradeCtx.from_flags(rc1_project, check_only=True)
     for step in UPGRADE_STEPS:
         before_tree, before_index = _tree_hash(rc1_project), _index_hash(rc1_project)

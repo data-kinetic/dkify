@@ -58,7 +58,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 *The MVP. After this phase, `dkify init` and `dkify upgrade` render a harness and record it.*
 
-- [ ] T009 [US1] [needs:T008] Add the upgrade step `app_harnesses`, directly after `preflight`:
+- [x] T009 [US1] [needs:T008] Add the upgrade step `app_harnesses`, directly after `preflight`:
   - It discovers and validates every harness, checks `requires`, builds the app plan, and checks collisions against manifest rows and the planned core paths (`command_path(root, name)` for the catalog × agents).
   - On any error it prints every error and raises `typer.Exit(1)`, under `--check` too.
   - It prints the override warnings (FR-012), under `--check` too, and stores `ctx.app_plan`, `ctx.registry` and `ctx.vanished` (the vanished owners plus the owners of zero-skill harnesses).

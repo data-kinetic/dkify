@@ -8,7 +8,7 @@ import json
 import shutil
 import stat
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import typer
 import yaml
@@ -609,6 +609,11 @@ class UpgradeCtx:
     blocked: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     extras_updated: list[str] = field(default_factory=list)
+    #: Spec 015: the app render plan, the command registry it was checked against, and the
+    #: `app:` owners to reconcile although they plan no files (FR-019).
+    app_plan: list[Artifact] = field(default_factory=list)
+    registry: Any = None
+    vanished: frozenset[str] = frozenset()
 
     @classmethod
     def from_flags(cls, root: Path, **flags) -> "UpgradeCtx":
@@ -939,6 +944,121 @@ def preflight(ctx: UpgradeCtx) -> None:
     ctx.manifest = manifest_obj
 
 
+#: Amendment A003, stated with every collision refusal so the user can see why a name
+#: that is not an exact duplicate is still refused.
+NAMESPACE_OVERLAP_RULE = (
+    "Command namespaces may not overlap on a dash prefix, in either order: a harness "
+    "`ci-tools` is refused while pack `ci` is installed, exactly as a pack `ci` would be "
+    "refused while harness `ci-tools` exists, and harnesses `data` and `data-set` cannot "
+    "coexist (spec 015 amendment A003)."
+)
+
+
+@dataclass(frozen=True)
+class AppHarnessGate:
+    """What the `app_harnesses` step hands on once every harness has passed."""
+
+    plan: list
+    registry: Any
+    vanished: frozenset[str]
+
+
+def core_command_paths(project_root: Path, templates_dir: Path, agents: list[str]) -> dict[str, str]:
+    """Every core command render path (catalog x agents, plus shared skills) -> `core`.
+
+    A pure function of the catalog and the agents, so the pre-write step can check app
+    paths against core without building the core plan (research R3).
+    """
+    from dkify.agents.base import SHARED_SKILLS
+    from dkify.commands import load_catalog
+
+    names = [s.name for s in load_catalog(templates_dir)] + [n for n, _, _ in SHARED_SKILLS]
+    paths: dict[str, str] = {}
+    for agent in agents:
+        if agent not in INTEGRATIONS:
+            continue
+        integration = INTEGRATIONS[agent]()
+        for name in names:
+            rel = integration.command_path(project_root, name).relative_to(project_root)
+            paths[rel.as_posix()] = "core"
+    return paths
+
+
+def refuse_app_errors(errors: list[str], *, collision: bool) -> None:
+    """Print every error, then refuse the whole run before it writes anything (FR-020)."""
+    console.print(f"[red]harness/: {len(errors)} error(s); refusing before any write.[/red]")
+    for error in errors:
+        console.print(f"  {error}", markup=False, highlight=False, soft_wrap=True)
+    if collision:
+        console.print(NAMESPACE_OVERLAP_RULE, markup=False, highlight=False, soft_wrap=True)
+    raise typer.Exit(1)
+
+
+def app_harness_gate(project_root: Path, templates_dir: Path, agents: list[str],
+                     manifest: mf.Manifest, *, extra_packs: dict[str, dict] | None = None
+                     ) -> AppHarnessGate:
+    """Discover, validate, check `requires`, plan and check collisions; refuse on any error.
+
+    Shared by init and upgrade (T009, T010). It only reads. Any error of any harness
+    refuses the whole run with every error printed (FR-020), under `--check` too, and
+    before the caller writes anything. The registry decides every namespace refusal
+    (`collisions(..., harnesses=...)` trial-registers each harness on a copy of it), so no
+    harness the registry refuses can reach the plan that is applied. `extra_packs` are
+    packs init is about to install, which are not in `.dk/config.yaml` yet.
+    """
+    from dkify.app_harness import (
+        build_app_plan,
+        collisions,
+        discover,
+        override_warnings,
+        requires_error,
+        vanished_owners,
+    )
+    from dkify.command_registry import Owner, Registry, RegistryConflict, pack_command_ids
+
+    vanished = vanished_owners(manifest, project_root)
+    if not (project_root / "harness").is_dir() and not vanished:
+        # No harness and no app rows: nothing to plan, and nothing printed (SC-006).
+        return AppHarnessGate([], None, frozenset())
+
+    registry = Registry.build(project_root, templates_dir)
+    harnesses, found = discover(project_root, core_verbs=registry.core_verbs)
+    errors = [str(e) for e in found]
+    errors += [str(e) for h in harnesses
+               if (e := requires_error(h.name, h.requires_dkify)) is not None]
+    collided = False
+    for slug, pack in sorted((extra_packs or {}).items()):
+        ids, aliases = pack_command_ids(slug, pack)
+        try:
+            registry.register(Owner("pack", slug), ids, aliases)
+        except RegistryConflict as exc:
+            collided = True
+            errors += [f"pack {slug}: {p}" for p in exc.problems]
+    plan = build_app_plan(project_root, harnesses, agents)
+    clashes = collisions(plan, manifest, registry,
+                         core_command_paths(project_root, templates_dir, agents),
+                         harnesses=harnesses)
+    errors += [str(e) for e in clashes]
+    if errors:
+        refuse_app_errors(errors, collision=collided or bool(clashes))
+    for rel in override_warnings(project_root, harnesses):
+        console.print(
+            f"[yellow]warning: {rel} is ignored: app commands have no override layer; "
+            "the render comes from the harness SKILL.md (FR-012)[/yellow]",
+            highlight=False, soft_wrap=True,
+        )
+    empty = frozenset(h.owner for h in harnesses if not h.skills)
+    return AppHarnessGate(plan, registry, vanished | empty)
+
+
+def app_harnesses(ctx: UpgradeCtx) -> None:
+    """Spec 015: block on any harness error before the first write (`commands`)."""
+    gate = app_harness_gate(ctx.project_root, ctx.templates_dir, ctx.agents, ctx.manifest)
+    ctx.app_plan = gate.plan
+    ctx.registry = gate.registry
+    ctx.vanished = gate.vanished
+
+
 def commands(ctx: UpgradeCtx) -> None:
     from dkify.scaffold.command_migration import plan_migration, apply_migration
     from dkify.command_bodies import MIGRATION
@@ -1081,6 +1201,17 @@ def core_plan(ctx: UpgradeCtx) -> None:
         protected.remove(".dk/prices.yaml")
     core_plan = [replace(a, refresh_untouched=False) if a.rel == ".dk/distributor.yaml" else a
                  for a in core_plan if a.rel not in protected]
+    if ctx.app_plan:
+        # App renders ride with the core plan whatever `--packs` says (FR-010), so an app
+        # owner is never mistaken for an omitted one. The pack plan exists only now, so its
+        # paths are checked here, still before `apply_plan` writes any render.
+        from dkify.app_harness import collisions
+
+        clashes = collisions(ctx.app_plan, manifest_obj, ctx.registry,
+                             {a.rel: a.owner for a in pack_plan})
+        if clashes:
+            refuse_app_errors([str(e) for e in clashes], collision=True)
+        core_plan = [*core_plan, *ctx.app_plan]
     ctx.core_plan = core_plan
     ctx.pack_plan = pack_plan
     ctx.backup_dir = backup_dir
@@ -1296,6 +1427,7 @@ def reconcile_dropped(ctx: UpgradeCtx) -> None:
         prefixes=command_prefixes,
         retired=retired,
         mode=Mode.CHECK if dry else Mode.UPGRADE,
+        reconcile_owners=ctx.vanished,
     )
     ctx.dropped = dropped
 
@@ -2018,6 +2150,7 @@ class Step:
 
 UPGRADE_STEPS: tuple[Step, ...] = (
     Step("preflight", preflight),
+    Step("app_harnesses", app_harnesses),
     Step("commands", commands),
     Step("retire_distributor", retire_distributor),
     Step("core_plan", core_plan),
