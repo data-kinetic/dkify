@@ -136,7 +136,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 ## Phase 8 — US-6: Enforce the dkify version a harness requires (P2)
 
-- [ ] T018 [US6] [needs:T015,T017] [kind:test] Monkeypatch `dkify.__version__` to `3.0.2` with `requires.dkify: ">=3.1,<4"`. `upgrade`, `upgrade --check` and `harness verify` each exit non-zero (`init` is covered in T010), name the harness, its range and the running version, and write, prune and re-record nothing. `3.1.0rc1` fails `>=3.1` and passes `>=3.1.0rc1` (FR-021). — `tests/test_app_harness_upgrade.py`, `tests/test_app_harness_verify.py`
+- [x] T018 [US6] [needs:T015,T017] [kind:test] Monkeypatch `dkify.__version__` to `3.0.2` with `requires.dkify: ">=3.1,<4"`. `upgrade`, `upgrade --check` and `harness verify` each exit non-zero (`init` is covered in T010), name the harness, its range and the running version, and write, prune and re-record nothing. `3.1.0rc1` fails `>=3.1` and passes `>=3.1.0rc1` (FR-021). — `tests/test_app_harness_upgrade.py`, `tests/test_app_harness_verify.py`
 
 ## Phase 9 — US-7: Record app command runs in the local ledger (P2)
 

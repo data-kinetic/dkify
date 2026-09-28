@@ -647,3 +647,56 @@ def test_a_hand_made_file_at_a_render_path_is_untracked_kept_and_drift(scaffold_
     assert [b.read_bytes() for b in backups] == [b"MY OWN SKILL\n"]
     assert b"MY OWN SKILL" not in mine.read_bytes()
     assert mf.load(root).entries[rel].owner == "app:dataset"
+
+
+# ---------- T018: US-6, `requires.dkify` is enforced (FR-021) ----------
+
+
+def _require(root, dkify_range: str) -> None:
+    path = root / "harness/dataset/harness.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["requires"]["dkify"] = dkify_range
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+
+
+def test_an_unmet_requires_writes_prunes_and_records_nothing(scaffold_factory, monkeypatch):
+    """With a pending render, a would-be prune and pending core work, nothing moves."""
+    import dkify
+
+    root = _rendered_pilot(scaffold_factory)
+    source = root / "harness/dataset/skills/onboard/SKILL.md"
+    source.write_text(source.read_text() + "A pending change.\n")
+    make_harness(root, "dataset", skills={v: b for v, b in PILOT.items() if v != "retire"})
+    (root / ".claude/skills/dk-plan/SKILL.md").unlink()
+    _require(root, ">=3.1,<4")
+    monkeypatch.setattr(dkify, "__version__", "3.0.2")
+    before = _state(root)
+    for argv in (["upgrade", "--check"], ["upgrade"], ["upgrade", "--packs"]):
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 1, result.output
+        flat = " ".join(result.output.split())
+        assert "harness dataset" in flat and ">=3.1,<4" in flat and "3.0.2" in flat
+        assert _state(root) == before
+
+
+@pytest.mark.parametrize("dkify_range, ok", [(">=3.1", False), (">=3.1.0rc1", True),
+                                             (">=3.1.0rc1,<4", True)])
+def test_a_prerelease_satisfies_only_a_range_that_admits_it(scaffold_factory, monkeypatch,
+                                                            dkify_range, ok):
+    import dkify
+
+    root = _pilot(scaffold_factory)
+    _require(root, dkify_range)
+    monkeypatch.setattr(dkify, "__version__", "3.1.0rc1")
+    before = _state(root)
+    check = runner.invoke(app, ["upgrade", "--check"])
+    if ok:
+        assert "requires dkify" not in check.output
+        result = runner.invoke(app, ["upgrade"])
+        assert result.exit_code == 0, result.output
+        assert len(_app_rows(root)) == 12
+    else:
+        assert check.exit_code == 1, check.output
+        assert "requires dkify >=3.1, but this is dkify 3.1.0rc1" in " ".join(check.output.split())
+        assert runner.invoke(app, ["upgrade"]).exit_code == 1
+        assert _state(root) == before

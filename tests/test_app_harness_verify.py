@@ -419,3 +419,43 @@ def test_a_project_without_harnesses_verifies_nothing_and_exits_0(scaffold_facto
     assert result.exit_code == 0, result.output
     assert "No harness" in result.output
     assert _tree(root) == before
+
+
+# ---------- T018: US-6, `harness verify` enforces `requires.dkify` (FR-021) ----------
+
+
+def _require(root, dkify_range: str) -> None:
+    import yaml
+
+    path = root / "harness/dataset/harness.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["requires"]["dkify"] = dkify_range
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+
+
+def test_verify_fails_an_unmet_requires_and_writes_nothing(scaffold_factory, monkeypatch):
+    import dkify
+
+    root = scaffold_factory(agents=AGENTS)
+    make_harness(root, "dataset")
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    _require(root, ">=3.1,<4")
+    monkeypatch.setattr(dkify, "__version__", "3.0.2")
+    before = _tree(root)
+    result = _cli(["dataset"])
+    assert result.exit_code == 1, result.output
+    assert ("  ✗ b requires: harness dataset: requires.dkify: requires dkify >=3.1,<4, "
+            "but this is dkify 3.0.2") in result.output
+    assert "dataset: 1 of 5 checks failed" in result.output
+    assert _tree(root) == before
+
+
+@pytest.mark.parametrize("dkify_range, status", [(">=3.1", "fail"), (">=3.1.0rc1", "pass")])
+def test_verify_applies_prerelease_semantics(scaffold_factory, monkeypatch, dkify_range, status):
+    import dkify
+
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    _require(root, dkify_range)
+    monkeypatch.setattr(dkify, "__version__", "3.1.0rc1")
+    assert _one(root)["b"].status == status
