@@ -1,0 +1,860 @@
+"""The coordinated swarm's deterministic half: `dkify swarm prepare|report|merge|status|abort`.
+
+The lead (the `dk-swarm` skill, in the user's own agent session) dispatches one `dk-worker`
+per task; dkify does what must not be left to a model:
+
+    prepare  the next runnable wave (graph + state, `--stage` scopes it), capped at
+             min(swarm.max_workers, --max-workers). Stash the user's tree — never commit
+             it. Worktrees are created ONE AT A TIME (`git worktree add` races on .git
+             metadata) at .dk/runs/<run>/worktrees/<task> on dkify/wt/<run>-<task>, then
+             `[execution] worktree_setup` runs in each: a failure, a timeout or ANY change
+             to tracked state is an environment blocker and that lane gets no worker.
+             Each lane gets a brief; the board (.dk/runs/<run>/board.jsonl) gets a line.
+    report   the lead appends a worker's final JSON line to the board.
+    merge    serially, in wave order, every lane whose own attempt log says `done`:
+             `git merge --no-ff`, keeping the target's tasks.md (lanes branch from one tip,
+             so their ticks would conflict). Any other conflict → `git merge --abort`, keep
+             the branch, report the paths — never resolved automatically. The ticks go in
+             ONE tasks.md-only commit; the stash is restored in a `finally`.
+    abort    remove unmerged lanes (branches with commits are kept unless --force).
+
+Workers record attempts in their worktree's `.dk/runs/`; that content is mirrored into the
+lead's tree before a worktree is removed, so the review and the dashboard see every lane.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import time
+from pathlib import Path
+
+from dkify import emit, paths, runlog
+
+LANES = ("fast", "mid", "premium")
+OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandoned")
+MERGE_STATES = ("merged", "conflict", "merge_failed", "aborted", "kept")
+REQ_ID = re.compile(r"\b(?:FR|SC|NFR)-\d+\b")
+ACCEPTANCE_LINES, ACCEPTANCE_BYTES = 20, 4096
+
+
+class SwarmError(Exception):
+    """A precondition failed: exit 2 with the message, which names the remedy."""
+
+
+# ----------------------------------------------------------------------------- git, files
+
+
+def git(cwd: Path, *args: str, check: bool = True, input: str | None = None,
+        env: dict | None = None) -> subprocess.CompletedProcess:
+    out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, input=input,
+                         env={**os.environ, **(env or {})}, timeout=600)
+    if check and out.returncode != 0:
+        raise SwarmError(f"git {' '.join(args[:3])} failed: {out.stderr.strip() or out.stdout.strip()}")
+    return out
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _rel(project: Path, path: Path) -> str:
+    try:
+        return str(path.relative_to(project))
+    except ValueError:
+        return str(path)
+
+
+@contextlib.contextmanager
+def _lock(project: Path):
+    """One swarm mutation at a time per project (prepare, merge and abort all move HEAD)."""
+    path = runlog.runs_dir(project) / "swarm.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as fh:
+        try:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        except ImportError:  # no flock on this platform: the serial loops still hold
+            pass
+        yield
+
+
+def lane_for(row) -> str:
+    """The row's [model:] marker when it names a worker lane, else the kind default.
+    Workers write code, so docs work goes to `fast` and `judge` is never a worker lane."""
+    from dkify.taskrun import KIND_LANE
+
+    for candidate in (row.model, KIND_LANE.get(row.kind)):
+        candidate = "fast" if candidate == "docs" else candidate
+        if candidate in LANES:
+            return candidate
+    return "mid"
+
+
+# ----------------------------------------------------------------------------- run manifest, board
+
+
+def manifest_path(project: Path, run: str) -> Path:
+    return runlog.runs_dir(project) / run / "swarm.json"
+
+
+def manifests(project: Path) -> list[dict]:
+    base = runlog.runs_dir(project)
+    found = []
+    if base.is_dir():
+        for path in base.glob("*/swarm.json"):
+            try:
+                found.append(json.loads(path.read_text()))
+            except ValueError:
+                continue
+    return sorted(found, key=lambda m: (m.get("created", 0), m["run"]))
+
+
+def pick_run(project: Path, run: str | None = None, wave: str | None = None) -> dict:
+    runs = manifests(project)
+    if run:
+        runs = [m for m in runs if m["run"] == run]
+    if wave is not None:
+        runs = [m for m in runs if str(m.get("wave")) == str(wave)]
+    if not runs:
+        what = f"run {run}" if run else (f"a run for wave {wave}" if wave is not None else "a swarm run")
+        raise SwarmError(f"no {what} under .dk/runs/; `dkify swarm prepare` starts one")
+    return runs[-1]
+
+
+def save_manifest(project: Path, m: dict) -> None:
+    _write_json(manifest_path(project, m["run"]), m)
+
+
+def board_path(project: Path, run: str) -> Path:
+    return runlog.runs_dir(project) / run / "board.jsonl"
+
+
+def board_append(project: Path, run: str, **fields: object) -> dict:
+    line = {"ts": _now(), **fields}
+    path = board_path(project, run)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(line, default=str) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    return line
+
+
+def board(project: Path, run: str) -> list[dict]:
+    path = board_path(project, run)
+    if not path.is_file():
+        return []
+    lines = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        with contextlib.suppress(ValueError):
+            lines.append(json.loads(raw))
+    return lines
+
+
+def lanes(project: Path, m: dict) -> dict[str, dict]:
+    """Per task: the board folded (later lines win) plus the lane's own attempt log. A lane is
+    `finished` once its worker reported, setup failed, or its log says done."""
+    folded: dict[str, dict] = {t: {"task": t} for t in m["tasks"]}
+    for line in board(project, m["run"]):
+        if line.get("task") in folded:
+            entry = folded[line["task"]]
+            entry.update({k: v for k, v in line.items() if v is not None})
+            if line.get("source") == "worker":
+                entry["reported"] = line.get("outcome")
+    for tid, entry in folded.items():
+        wt = Path(entry.get("worktree") or "")
+        attempt = runlog.latest_by_task(wt, m["feature"]).get(tid) if entry.get("worktree") and wt.is_dir() else None
+        entry["attempt"] = attempt
+        entry["verified"] = (attempt or {}).get("outcome")
+        entry["outcome"] = entry["verified"] if entry["verified"] == "done" else (
+            entry.get("reported") or entry["verified"] or ("env_failed" if entry.get("status") == "env_failed" else None))
+        entry["commit"] = (attempt or {}).get("commit") if entry["verified"] == "done" else entry.get("commit")
+        entry["finished"] = bool(entry.get("reported") or entry["verified"] == "done"
+                                 or entry.get("status") in ("env_failed", *MERGE_STATES))
+        entry["agent"] = f"dk-worker-{entry.get('lane', 'mid')}"
+        failed = next((g for g in (attempt or {}).get("gates") or [] if not g.get("passed")), None)
+        entry["log"] = (failed or {}).get("log") or entry.get("setup_log")
+    return folded
+
+
+# ----------------------------------------------------------------------------- stash
+
+
+def _dirty(project: Path) -> bool:
+    return bool(git(project, "status", "--porcelain", "--untracked-files=all").stdout.strip())
+
+
+def stash_save(project: Path, run: str) -> dict | None:
+    """Stash (never commit) the user's uncommitted work, untracked files included."""
+    if not _dirty(project):
+        return None
+    message = f"dkify swarm pre-flight {run}"
+    git(project, "stash", "push", "--include-untracked", "-m", message)
+    sha = git(project, "rev-parse", "stash@{0}").stdout.strip()
+    emit.event("swarm.stash", f"stashed your uncommitted work as '{message}' ({sha[:12]}); "
+               "merge or abort restores it", run=run, stash=sha)
+    return {"sha": sha, "message": message}
+
+
+def stash_restore(project: Path, m: dict) -> bool:
+    st = m.get("stash")
+    if not st or m.get("stash_restored"):
+        return True
+    listing = git(project, "stash", "list", "--format=%H").stdout.split()
+    if st["sha"] not in listing:
+        emit.warn(f"stash {st['sha'][:12]} ('{st['message']}') is no longer in `git stash list`; nothing restored")
+        m["stash_restored"] = "missing"
+        return False
+    ref = f"stash@{{{listing.index(st['sha'])}}}"
+    applied = git(project, "stash", "apply", "--index", st["sha"], check=False)
+    if applied.returncode != 0:
+        applied = git(project, "stash", "apply", st["sha"], check=False)
+    if applied.returncode != 0:
+        emit.warn(f"could not restore your stashed work cleanly: {applied.stderr.strip()}. It is safe in {ref} "
+                  f"('{st['message']}'): `git stash apply {st['sha'][:12]}` once the tree allows it", stash=st["sha"])
+        return False
+    git(project, "stash", "drop", ref)
+    m["stash_restored"] = True
+    emit.event("swarm.stash.restore", f"restored your uncommitted work ({st['sha'][:12]})", run=m["run"])
+    return True
+
+
+# ----------------------------------------------------------------------------- worktree setup
+
+
+def setup_commands(cfg: dict) -> tuple[list[str], int]:
+    from dkify import config
+
+    raw = config.get(cfg, "execution.worktree_setup")
+    timeout = int(config.get(cfg, "execution.worktree_setup_timeout_s") or 600)
+    if raw in (None, "", []):
+        return [], timeout
+    if isinstance(raw, str):
+        return [raw], timeout
+    if isinstance(raw, list) and raw and all(isinstance(c, str) and c.strip() for c in raw):
+        return list(raw), timeout
+    raise SwarmError("[execution] worktree_setup must be a command string or a list of command strings")
+
+
+def tracked_state(wt: Path) -> dict:
+    """HEAD plus every path `git status` reports, with its content hash."""
+    found: dict[str, list] = {}
+    out = git(wt, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames").stdout
+    for entry in (e for e in out.split("\0") if e):
+        rel = entry[3:]
+        digest = git(wt, "hash-object", "--", rel, check=False).stdout.strip() if (wt / rel).is_file() else None
+        found[rel] = [entry[:2], digest]
+    return {"head": git(wt, "rev-parse", "HEAD").stdout.strip(), "paths": found}
+
+
+def _shell(command: str, cwd: Path, env: dict, timeout: float, log) -> int | None:
+    """Run one shell command in its own process group; None on timeout (the group is killed)."""
+    proc = subprocess.Popen(command, shell=True, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    try:
+        return proc.wait(timeout=max(timeout, 0.1))
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        return None
+
+
+def run_setup(wt: Path, commands: list[str], timeout: int, env: dict, log_path: Path) -> str | None:
+    """None when the worktree is ready; else why it is an environment failure."""
+    before = tracked_state(wt)
+    deadline = time.monotonic() + timeout
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("w", encoding="utf-8") as log:
+        for command in commands:
+            log.write(f"$ {command}\n")
+            log.flush()
+            code = _shell(command, wt, env, deadline - time.monotonic(), log)
+            if code is None:
+                return f"`{command}` timed out after {timeout}s"
+            if code != 0:
+                return f"`{command}` exited {code}"
+    after = tracked_state(wt)
+    if after != before:
+        moved = ["HEAD"] if after["head"] != before["head"] else []
+        changed = sorted(p for p in set(before["paths"]) | set(after["paths"])
+                         if before["paths"].get(p) != after["paths"].get(p))
+        return (f"changed tracked state ({', '.join((moved + changed)[:5])}); setup outputs must be gitignored")
+    return None
+
+
+# ----------------------------------------------------------------------------- brief
+
+
+def acceptance(feature_dir: Path, row) -> list[str]:
+    ids = sorted(set(REQ_ID.findall(row.raw)))
+    spec = feature_dir / "spec.md"
+    if not ids or not spec.is_file():
+        return []
+    patterns = [re.compile(re.escape(i) + r"\b") for i in ids]
+    found, size = [], 0
+    for line in spec.read_text(encoding="utf-8").splitlines():
+        if any(p.search(line) for p in patterns):
+            size += len(line.encode())
+            if len(found) >= ACCEPTANCE_LINES or size > ACCEPTANCE_BYTES:
+                break
+            found.append(line.strip())
+    return found
+
+
+def plan_pointer(feature_dir: Path, row) -> str:
+    plan = feature_dir / "plan.md"
+    if not plan.is_file():
+        return "no plan.md for this feature"
+    names = [f.rstrip("/") for f in row.files] + [row.id]
+    hits = [n for n, line in enumerate(plan.read_text(encoding="utf-8").splitlines(), 1)
+            if any(name and name in line for name in names)][:8]
+    return f"`{plan}`" + (f" — your task's files or id appear at line(s) {', '.join(map(str, hits))}" if hits
+                          else " — read the approach section")
+
+
+def brief_text(m: dict, feature_dir: Path, row, lane: str, wt: Path) -> str:
+    feature, run, wave, task = m["feature"], m["run"], m["wave"], row.id
+    lines = acceptance(feature_dir, row)
+    cited = ", ".join(sorted(set(REQ_ID.findall(row.raw)))) or "none"
+    files = ", ".join(f"`{f}`" for f in row.files) or "none declared — touch only what the row describes"
+    worker_json = json.dumps({"task": task, "outcome": "done|gate_failed|blocked|env_failed", "commit": "<sha or null>",
+                              "summary": "<one sentence>", "blocker": "<reason or null>"})
+    return "\n".join([
+        f"# Brief — {task} (swarm {run}, wave {wave})",
+        "",
+        f"- Feature: `{feature}`",
+        f"- Lane: `{lane}` (worker agent `dk-worker-{lane}`)",
+        f"- Worktree: `{wt}` — work ONLY inside this path",
+        f"- Branch: `dkify/wt/{run}-{task}` (dkify merges it; you never do)",
+        "",
+        "## Task",
+        "",
+        row.raw.strip(),
+        "",
+        f"Declared files: {files}",
+        "",
+        f"## Acceptance (spec.md, cited: {cited})",
+        "",
+        *([f"- {line.lstrip('-* ')}" for line in lines] or [f"The row cites no FR/SC ids: read `{feature_dir / 'spec.md'}`."]),
+        "",
+        "## Plan",
+        "",
+        plan_pointer(feature_dir, row),
+        "",
+        "## Commands (exactly these, from the worktree)",
+        "",
+        "```",
+        f"cd {wt}",
+        f"export DKIFY_SWARM_RUN={run} DKIFY_WAVE={wave}",
+        f"dkify task begin {task} --feature {feature}",
+        f"# ... implement {task} only: no commits, no tick, no other task ...",
+        f"dkify task verify {task}",
+        "```",
+        "",
+        f"Red: read the log it names, fix, and `dkify task verify {task}` again (at most twice more). "
+        "Blocked (credentials, a missing tool, an ambiguous requirement): stop and say so.",
+        "",
+        "## Finish",
+        "",
+        "End with exactly one JSON line and nothing after it:",
+        "",
+        "```",
+        worker_json,
+        "```",
+        "",
+    ])
+
+
+# ----------------------------------------------------------------------------- prepare
+
+
+def _attribution(project: Path, cfg: dict):
+    from dkify import taskrun
+
+    attrib = taskrun.attribution(project, cfg)
+    env = {}
+    if attrib.author:
+        name, _, email = attrib.author.rpartition("<")
+        env = {"GIT_AUTHOR_NAME": name.strip(), "GIT_AUTHOR_EMAIL": email.rstrip(">").strip()}
+    return attrib, env
+
+
+def _message(subject: str, run: str, attrib) -> str:
+    body = f"{subject}\n\nRun-Id: {run}\n"
+    return body + (f"\n{attrib.trailer}\n" if attrib.trailer else "")
+
+
+def _blocker(project: Path, m: dict, feature_dir: Path, tid: str, lane: str, reason: str, log: Path, cfg: dict) -> str:
+    """Setup failed: record the blocker in the lead's blockers.md, commit it alone, log env_failed."""
+    from dkify import taskrun
+
+    bid, _ = taskrun.add_blocker(feature_dir, tid, f"worktree setup failed — {reason}",
+                                 detail=f"Swarm run {m['run']}; log `{_rel(project, log)}`. Not dispatched: no model "
+                                        "can fix the environment. Fix `[execution] worktree_setup`, then re-run the task.")
+    rel = _rel(project, taskrun.blockers_file(feature_dir))
+    attrib, env = _attribution(project, cfg)
+    git(project, "add", "--", rel)
+    git(project, "commit", "-q", "-F", "-", "--", rel, input=_message(f"{tid}: blocker {bid} (swarm {m['run']})",
+                                                                      m["run"], attrib), env=env)
+    runlog.record_attempt(project, feature=m["feature"], task=tid, attempt=0, run_id=m["run"], agent="dkify",
+                          lane=lane, outcome="env_failed", gates=[], files=[], commit=None, attempt_ref=None,
+                          blockers=[bid], env_category="worktree_setup", wave=m["wave"], swarm_run=m["run"])
+    return bid
+
+
+def prepare(project: Path, args: argparse.Namespace) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from dkify import config, features, state, taskrun
+    from dkify import stage as stage_mod
+
+    try:
+        feature_dir = features.resolve(project, args.feature)
+    except features.FeatureError as exc:
+        raise SwarmError(str(exc)) from None
+    if not state.tasks_path(feature_dir).is_file():
+        emit.result({"feature": feature_dir.name, "lanes": [], "reason": "no tasks.md"},
+                    f"{feature_dir.name}: no tasks.md yet — /dk-tasks writes one")
+        return 3
+    unmerged = [m for m in manifests(project) if m["feature"] == feature_dir.name and m.get("status") == "prepared"]
+    if unmerged:
+        r = unmerged[-1]["run"]
+        raise SwarmError(f"swarm run {r} (wave {unmerged[-1]['wave']}) is not merged yet: "
+                         f"`dkify swarm merge --run {r}` or `dkify swarm abort --run {r}` first")
+    if taskrun.open_tasks(project):
+        raise SwarmError(f"{', '.join(taskrun.open_tasks(project))} is open in this tree; verify or abandon it first")
+    if git(project, "check-ignore", "-q", ".dk/runs/x", check=False).returncode != 0:
+        raise SwarmError(".dk/runs/ is not gitignored, so the stash would sweep up the worktrees; "
+                         "add `.dk/runs/` to .gitignore (`dkify sync` does)")
+    cfg, _ = config.load(project)
+    cap = int(config.get(cfg, "swarm.max_workers") or 4)
+    if args.max_workers:
+        cap = min(cap, args.max_workers)
+    if cap < 1:
+        raise SwarmError("swarm.max_workers must be at least 1")
+    commands, timeout = setup_commands(cfg)
+    try:
+        view = state.view(project, feature_dir)
+    except state.StateError as exc:
+        raise SwarmError(str(exc)) from None
+    if view.graph.cycles():
+        emit.result({"feature": view.feature, "lanes": [], "cycles": view.graph.cycles()},
+                    "cannot plan waves: dependency cycle (`dkify graph check`)")
+        return 1
+    pending = view.pending
+    if args.stage:
+        sf = stage_mod.load(feature_dir)
+        if sf is None or sf.pointer is None:
+            raise SwarmError(f"--stage: {feature_dir.name} has no stage-status.md with a current stage pointer")
+        current = sf.stage(sf.pointer)
+        pending = {t for t in pending if current.contains(t)}
+    waves, _ = view.graph.waves(cap, landed=view.landed, pending=pending)
+    runnable = set(view.ids(state.RUNNABLE))
+    wave = [t for t in (waves[0] if waves else []) if t in runnable]
+    if not wave:
+        emit.result({"feature": view.feature, "lanes": [], "awaiting_merge": view.ids(state.AWAITING)},
+                    f"{view.feature}: nothing runnable" + (" in the current stage" if args.stage else "")
+                    + " — `dkify tasks` says why")
+        return 3
+    done_runs = [m for m in manifests(project) if m["feature"] == view.feature]
+    label = args.wave if args.wave is not None else (int(done_runs[-1].get("wave") or 0) + 1 if done_runs else 1)
+    branch = git(project, "branch", "--show-current").stdout.strip()
+    if not branch:
+        raise SwarmError("HEAD is detached; check out the branch the lanes should merge into")
+    run = runlog.new_run_id()
+    rdir = runlog.run_dir(project, run)
+    base = git(project, "rev-parse", "HEAD").stdout.strip()
+    m = {"schema": "dk.swarm-run.v1", "run": run, "feature": view.feature, "wave": label, "base": base,
+         "lead_branch": branch, "tasks": wave, "cap": cap, "created": time.time(), "status": "prepared",
+         "stash": None, "stash_restored": False, "stage": bool(args.stage)}
+    save_manifest(project, m)
+    m["stash"] = stash_save(project, run)
+    save_manifest(project, m)
+    emit.event("swarm.prepare", f"swarm {run}: wave {label}: {', '.join(wave)} (at most {cap} per wave)",
+               run=run, feature=view.feature, wave=label, tasks=wave, base=base)
+    out: list[dict] = []
+    for tid in wave:  # SERIAL: `git worktree add` races on .git metadata
+        row = view.tasks[tid].row
+        lane = lane_for(row)
+        wt = rdir / "worktrees" / tid
+        br = f"dkify/wt/{run}-{tid}"
+        started = time.time()
+        git(project, "worktree", "add", "-q", "-b", br, str(wt), base)
+        brief = rdir / tid / "brief.md"
+        _write_text(brief, brief_text(m, feature_dir, row, lane, wt))
+        board_append(project, run, task=tid, lane=lane, worktree=str(wt), branch=br, brief=str(brief),
+                     status="prepared", wave=label, created_start=started, created_end=time.time())
+        emit.event("swarm.worktree", f"  {tid}: worktree {_rel(project, wt)} on {br}", run=run, task=tid,
+                   worktree=str(wt), branch=br)
+        out.append({"task": tid, "lane": lane, "agent": f"dk-worker-{lane}", "worktree": str(wt),
+                    "brief": str(brief), "branch": br, "status": "ready"})
+    if commands:
+        def setup(entry: dict) -> str | None:
+            env = {**os.environ, "DKIFY_SWARM_RUN": run, "DKIFY_WAVE": str(label), "DK_TASK_ID": entry["task"],
+                   "DK_WORKTREE": entry["worktree"]}
+            return run_setup(Path(entry["worktree"]), commands, timeout, env, rdir / entry["task"] / "setup.log")
+        with ThreadPoolExecutor(max_workers=len(out)) as pool:
+            failures = list(pool.map(setup, out))
+        for entry, reason in zip(out, failures):
+            if reason is None:
+                continue
+            log = rdir / entry["task"] / "setup.log"
+            bid = _blocker(project, m, feature_dir, entry["task"], entry["lane"], reason, log, cfg)
+            entry.update(status="env_failed", blocker=bid, reason=reason, setup_log=_rel(project, log))
+            board_append(project, run, task=entry["task"], status="env_failed", outcome="env_failed", blocker=bid,
+                         summary=reason, setup_log=_rel(project, log))
+            emit.event("swarm.blocker", f"  {entry['task']}: setup failed — {reason}; blocker {bid}, no worker",
+                       run=run, task=entry["task"], blocker=bid, log=_rel(project, log))
+    ready = [e for e in out if e["status"] == "ready"]
+    lines = [f"swarm {run} — wave {label} of {view.feature}: {len(ready)} ready, {len(out) - len(ready)} blocked",
+             f"{'TASK':<6} {'LANE':<8} {'AGENT':<18} {'STATUS':<11} WORKTREE / BRIEF"]
+    for e in out:
+        lines.append(f"{e['task']:<6} {e['lane']:<8} {e['agent']:<18} {e['status']:<11} {e['worktree']}")
+        lines.append(f"{'':<46}{e['brief']}" + (f"  ({e['reason']})" if e.get("reason") else ""))
+    lines.append(f"next: dispatch {', '.join(e['agent'] + ' → ' + e['task'] for e in ready)} in ONE message; "
+                 f"then `dkify swarm merge --run {run}`" if ready else
+                 f"next: every lane is blocked; fix the environment, then `dkify swarm abort --run {run}`")
+    emit.result({"run": run, "feature": view.feature, "wave": label, "base": base, "cap": cap,
+                 "stash": m["stash"], "lanes": out, "env": {"DKIFY_SWARM_RUN": run, "DKIFY_WAVE": str(label)}},
+                "\n".join(lines))
+    return 0 if ready else 1
+
+
+# ----------------------------------------------------------------------------- mirror, cleanup
+
+
+def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
+    """Copy the lane's `.dk/runs/` into the lead's: new attempt/event lines are appended (an
+    offset file makes it idempotent), attempt directories are copied."""
+    src = wt / ".dk" / "runs"
+    if not src.is_dir():
+        return
+    dst = runlog.runs_dir(project)
+    marker = dst / m["run"] / tid / "mirror.json"
+    offsets = json.loads(marker.read_text()) if marker.is_file() else {}
+    for name in ("tasks.jsonl", "events.jsonl"):
+        path = src / name
+        if not path.is_file():
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        fresh = lines[offsets.get(name, 0):]
+        if fresh:
+            with (dst / name).open("a", encoding="utf-8") as fh:
+                fh.write("\n".join(fresh) + "\n")
+        offsets[name] = len(lines)
+    for child in src.iterdir():
+        if child.is_dir() and child.name != "current":
+            shutil.copytree(child, dst / child.name, dirs_exist_ok=True)
+    _write_json(marker, offsets)
+
+
+def remove_worktree(project: Path, m: dict, tid: str, wt: Path) -> None:
+    if wt.is_dir():
+        mirror(project, m, tid, wt)
+        git(project, "worktree", "remove", "--force", str(wt), check=False)
+    git(project, "worktree", "prune", check=False)
+
+
+def _ahead(project: Path, base: str, branch: str) -> int | None:
+    out = git(project, "rev-list", "--count", f"{base}..{branch}", check=False)
+    return int(out.stdout.strip()) if out.returncode == 0 else None
+
+
+# ----------------------------------------------------------------------------- merge
+
+
+def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, attrib, env: dict
+               ) -> tuple[str, str | None, list[str]]:
+    """(merged|conflict|merge_failed, merge sha, paths or reason). The target's tasks.md always
+    wins: the tick goes in its own commit afterwards."""
+    attempt = git(project, "merge", "--no-ff", "--no-commit", branch, check=False, env=env)
+    in_merge = git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
+    if not in_merge:
+        return "merge_failed", None, [(attempt.stderr or attempt.stdout).strip() or "git merge made no merge"]
+    conflicted = [p for p in git(project, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if p]
+    other = [p for p in conflicted if p != tasks_rel]
+    if other:
+        git(project, "merge", "--abort", check=False)
+        return "conflict", None, other
+    git(project, "checkout", "HEAD", "--", tasks_rel, check=False)
+    message = _message(f"Swarm: merge {tid} (wave {m['wave']})", m["run"], attrib)
+    done = git(project, "commit", "-q", "-F", "-", check=False, input=message, env=env)
+    if done.returncode != 0:
+        git(project, "merge", "--abort", check=False)
+        return "merge_failed", None, [done.stderr.strip() or done.stdout.strip()]
+    return "merged", git(project, "rev-parse", "HEAD").stdout.strip(), []
+
+
+def merge(project: Path, m: dict) -> int:
+    from dkify import config, tasks
+
+    if m.get("status") != "prepared":
+        emit.result({"run": m["run"], "status": m.get("status"), "lanes": []},
+                    f"swarm {m['run']} is already {m.get('status')}; `dkify swarm status --run {m['run']}`")
+        return 0
+    branch = git(project, "branch", "--show-current").stdout.strip()
+    if branch != m["lead_branch"]:
+        raise SwarmError(f"swarm {m['run']} merges into {m['lead_branch']}, but {branch or 'a detached HEAD'} "
+                         f"is checked out; `git switch {m['lead_branch']}` first")
+    feature_dir = project / ".dk" / "specs" / m["feature"]
+    tasks_md = feature_dir / "tasks.md"
+    tasks_rel = _rel(project, tasks_md)
+    if git(project, "status", "--porcelain", "--", tasks_rel).stdout.strip():
+        raise SwarmError(f"{tasks_rel} has uncommitted changes; dkify ticks it after the merge — commit or revert them")
+    state = lanes(project, m)
+    pending = [t for t in m["tasks"] if not state[t]["finished"]]
+    if pending:
+        raise SwarmError(f"{', '.join(pending)} not finished: wait for the worker, or record its end with "
+                         f"`dkify swarm report --run {m['run']} --task <T> --outcome abandoned`")
+    cfg, _ = config.load(project)
+    attrib, env = _attribution(project, cfg)
+    rows: list[dict] = []
+    ticks: list[str] = []
+    for tid in m["tasks"]:  # every lane's attempts reach the lead's log before anything merges
+        if state[tid].get("worktree") and Path(state[tid]["worktree"]).is_dir():
+            mirror(project, m, tid, Path(state[tid]["worktree"]))
+    try:
+        for tid in m["tasks"]:  # SERIAL, in wave order: reproducible
+            lane = state[tid]
+            wt, br = Path(lane.get("worktree") or ""), lane.get("branch") or f"dkify/wt/{m['run']}-{tid}"
+            row = {"task": tid, "lane": lane.get("lane"), "outcome": lane["outcome"], "sha": None, "paths": []}
+            rows.append(row)
+            if lane["verified"] != "done":
+                row["outcome"] = (lane["outcome"] or "unfinished") + ("" if lane["outcome"] != "done" else " (unverified)")
+                board_append(project, m["run"], task=tid, status="kept", outcome=lane["outcome"],
+                             summary="not merged: its attempt log does not say done")
+                continue
+            ahead = _ahead(project, m["base"], br)
+            if not ahead:
+                outcome, sha, found = "merged", None, []
+            else:
+                outcome, sha, found = merge_lane(project, m, tid, br, tasks_rel, attrib, env)
+            row.update(outcome=outcome, sha=sha, paths=found)
+            if outcome != "merged":
+                board_append(project, m["run"], task=tid, status=outcome, paths=found, branch=br)
+                emit.event(f"swarm.{outcome}", f"merge {tid}: {outcome} {', '.join(found)} — branch {br} kept; "
+                           "never resolved automatically", run=m["run"], task=tid, paths=found, branch=br)
+                continue
+            ticks.append(tid)
+            runlog.record_attempt(project, feature=m["feature"], task=tid, attempt=(lane["attempt"] or {}).get("attempt"),
+                                  run_id=m["run"], agent="dkify", lane=lane.get("lane"), outcome="merged",
+                                  commit=lane.get("commit"), merge_commit=sha, gates=[], files=[], blockers=[],
+                                  wave=m["wave"], swarm_run=m["run"])
+            board_append(project, m["run"], task=tid, status="merged", merge_commit=sha)
+            emit.event("swarm.merged", f"merge {tid}: " + (f"{sha[:12]}" if sha else "nothing to merge"),
+                       run=m["run"], task=tid, commit=sha)
+            remove_worktree(project, m, tid, wt)
+            git(project, "branch", "-d", br, check=False)
+    finally:
+        tick_sha = None
+        ticked = [t for t in ticks if tasks.tick(tasks_md, t)]
+        if ticked:
+            message = _message(f"Swarm: tick {', '.join(ticked)} (wave {m['wave']})", m["run"], attrib)
+            git(project, "add", "--", tasks_rel)
+            git(project, "commit", "-q", "-F", "-", "--", tasks_rel, input=message, env=env)
+            tick_sha = git(project, "rev-parse", "HEAD").stdout.strip()
+            emit.event("swarm.tick", f"ticked {', '.join(ticked)} in {tick_sha[:12]}", run=m["run"], tasks=ticked)
+        m["status"] = "merged"
+        m["tick_commit"] = tick_sha
+        stash_restore(project, m)
+        save_manifest(project, m)
+    kept = [r for r in rows if r["outcome"] != "merged"]
+    lines = [f"swarm {m['run']} — wave {m['wave']}: {len(rows) - len(kept)} merged, {len(kept)} not",
+             f"{'TASK':<6} {'LANE':<8} {'OUTCOME':<22} SHA"]
+    for r in rows:
+        lines.append(f"{r['task']:<6} {r['lane'] or '':<8} {r['outcome']:<22} {(r['sha'] or '')[:12]}"
+                     + (f"  {', '.join(r['paths'])}" if r["paths"] else ""))
+    lines.append("next: " + ("`dkify swarm prepare --next` for the next wave" if not kept else
+                             "stop and report the kept lanes; the user re-runs them with /dk-implement or merges by "
+                             f"hand, then `dkify swarm abort --run {m['run']}` cleans up"))
+    emit.result({"run": m["run"], "wave": m["wave"], "lanes": rows, "tick_commit": tick_sha,
+                 "stash_restored": m.get("stash_restored")}, "\n".join(lines))
+    return 1 if kept else 0
+
+
+# ----------------------------------------------------------------------------- status, abort, report
+
+
+def status(project: Path, m: dict | None) -> int:
+    if m is None:
+        emit.result({"run": None, "lanes": [], "next": "dkify swarm prepare"},
+                    "no swarm runs yet; next: `dkify swarm prepare`")
+        return 0
+    state = lanes(project, m)
+    out = []
+    for tid in m["tasks"]:
+        s = state[tid]
+        out.append({k: s.get(k) for k in ("task", "lane", "agent", "worktree", "branch", "brief", "status", "outcome",
+                                          "reported", "verified", "commit", "summary", "blocker", "log", "finished")}
+                   | {"worktree_exists": bool(s.get("worktree")) and Path(s["worktree"]).is_dir()})
+    if m.get("status") == "prepared":
+        waiting = [o["task"] for o in out if not o["finished"]]
+        nxt = (f"waiting on {', '.join(waiting)} (their workers report with `dkify swarm report`)" if waiting
+               else f"dkify swarm merge --run {m['run']}")
+    else:
+        kept = [o["task"] for o in out if o["worktree_exists"]]
+        nxt = (f"kept lanes {', '.join(kept)}: re-run with /dk-implement or merge by hand, then "
+               f"`dkify swarm abort --run {m['run']}`" if kept else "dkify swarm prepare --next")
+    lines = [f"swarm {m['run']} — {m['feature']} wave {m['wave']} ({m.get('status')})",
+             f"{'TASK':<6} {'LANE':<8} {'STATUS':<12} {'OUTCOME':<12} {'COMMIT':<12} NOTE"]
+    for o in out:
+        note = o.get("summary") or o.get("blocker") or o.get("log") or ""
+        lines.append(f"{o['task']:<6} {o['lane'] or '':<8} {o['status'] or '':<12} {o['outcome'] or '…':<12} "
+                     f"{(o['commit'] or '')[:12]:<12} {note}".rstrip())
+    if m.get("stash") and not m.get("stash_restored"):
+        lines.append(f"your work is stashed as '{m['stash']['message']}' until merge or abort")
+    lines.append(f"next: {nxt}")
+    emit.result({"run": m["run"], "feature": m["feature"], "wave": m["wave"], "status": m.get("status"),
+                 "stash": m.get("stash"), "stash_restored": m.get("stash_restored"), "lanes": out, "next": nxt},
+                "\n".join(lines))
+    return 0
+
+
+def abort(project: Path, m: dict, force: bool) -> int:
+    state = lanes(project, m)
+    rows = []
+    for tid in m["tasks"]:
+        s = state[tid]
+        if s.get("status") == "merged":
+            continue
+        wt, br = Path(s.get("worktree") or ""), s.get("branch") or f"dkify/wt/{m['run']}-{tid}"
+        if s.get("worktree"):
+            remove_worktree(project, m, tid, wt)
+        ahead = _ahead(project, m["base"], br)
+        kept = bool(ahead) and not force
+        if ahead is not None and not kept:
+            git(project, "branch", "-D", br, check=False)
+        rows.append({"task": tid, "branch": br, "kept_branch": kept, "commits": ahead or 0})
+        board_append(project, m["run"], task=tid, status="aborted", branch_kept=kept)
+        emit.event("swarm.abort", f"  {tid}: worktree removed" + (f"; branch {br} kept ({ahead} commit(s); "
+                   "--force deletes it)" if kept else ""), run=m["run"], task=tid, kept_branch=kept)
+    if m.get("status") == "prepared":
+        m["status"] = "aborted"
+    stash_restore(project, m)
+    save_manifest(project, m)
+    emit.result({"run": m["run"], "lanes": rows, "stash_restored": m.get("stash_restored")},
+                f"swarm {m['run']} aborted: {len(rows)} lane(s) cleaned up"
+                + (f"; kept {', '.join(r['branch'] for r in rows if r['kept_branch'])}" if any(r["kept_branch"] for r in rows) else ""))
+    return 0
+
+
+def report(project: Path, args: argparse.Namespace) -> int:
+    fields: dict = {}
+    if args.from_json:
+        try:
+            fields = json.loads(args.from_json.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            raise SwarmError("--from-json needs the worker's final JSON line") from None
+        if not isinstance(fields, dict):
+            raise SwarmError("--from-json needs a JSON object")
+    task = (args.task or fields.get("task") or "").upper()
+    outcome = args.outcome or fields.get("outcome")
+    if not task or outcome not in OUTCOMES:
+        raise SwarmError(f"a report needs --task and --outcome ({'|'.join(OUTCOMES)})")
+    m = pick_run(project, args.run or os.environ.get("DKIFY_SWARM_RUN"))
+    if task not in m["tasks"]:
+        raise SwarmError(f"{task} is not a lane of swarm {m['run']} ({', '.join(m['tasks'])})")
+    null = lambda v: None if v in (None, "", "null") else v  # noqa: E731
+    line = board_append(project, m["run"], task=task, status="reported", outcome=outcome, source="worker",
+                        commit=null(args.commit or fields.get("commit")),
+                        summary=null(args.summary or fields.get("summary")),
+                        blocker=null(args.blocker or fields.get("blocker")))
+    emit.event("swarm.report", f"{task}: {outcome}" + (f" — {line['summary']}" if line.get("summary") else ""),
+               run=m["run"], task=task, outcome=outcome)
+    emit.result({"run": m["run"], **line})
+    return 0
+
+
+# ----------------------------------------------------------------------------- CLI
+
+
+def _handler(action: str):
+    def run(args: argparse.Namespace) -> int:
+        project = paths.find_project()
+        if project is None:
+            emit.event("error", "not inside a dkify project (no .dk/config.toml); run `dkify init`", log=False)
+            return 2
+        try:
+            if action == "report":
+                return report(project, args)
+            if action == "status":
+                runs = manifests(project)
+                return status(project, pick_run(project, args.run) if args.run else (runs[-1] if runs else None))
+            with _lock(project):
+                if action == "prepare":
+                    return prepare(project, args)
+                m = pick_run(project, args.run, getattr(args, "wave", None))
+                return merge(project, m) if action == "merge" else abort(project, m, args.force)
+        except SwarmError as exc:
+            emit.event("error", str(exc), log=False)
+            return 2
+    return run
+
+
+def register(sub) -> None:
+    p = sub.add_parser("swarm", help="coordinated swarm: prepare a wave's worktrees and briefs, record reports, merge")
+    ssub = p.add_subparsers(dest="swarm_action", metavar="<action>", required=True)
+
+    def common(q, run_help: str | None = "swarm run id (default: the latest run)") -> None:
+        if run_help:
+            q.add_argument("--run", help=run_help)
+        q.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="emit NDJSON")
+
+    q = ssub.add_parser("prepare", help="stash your tree, create one worktree per task of the next runnable wave "
+                                        "(one at a time), run worktree_setup, write each worker's brief")
+    q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
+    which = q.add_mutually_exclusive_group()
+    which.add_argument("--wave", type=int, help="number this wave N (the tasks are always the next runnable wave; "
+                                                "waves are recomputed after each merge)")
+    which.add_argument("--next", action="store_true", help="the next runnable wave (the default)")
+    q.add_argument("--max-workers", type=int, metavar="K", help="at most K lanes (can only lower swarm.max_workers)")
+    q.add_argument("--stage", action="store_true", help="only tasks of the current stage in stage-status.md")
+    common(q, None)
+    q.set_defaults(fn=_handler("prepare"))
+
+    q = ssub.add_parser("report", help="append a worker's result to the board (its final JSON line, or the flags)")
+    common(q, "swarm run id (default: $DKIFY_SWARM_RUN, else the latest run)")
+    q.add_argument("--task", help="task id, e.g. T012")
+    q.add_argument("--outcome", choices=OUTCOMES, help="the worker's outcome")
+    q.add_argument("--commit", help="the lane commit sha the worker reported")
+    q.add_argument("--summary", help="one sentence")
+    q.add_argument("--blocker", help="why it is blocked")
+    q.add_argument("--from-json", metavar="LINE", help="the worker's final JSON line; flags override its fields")
+    q.set_defaults(fn=_handler("report"))
+
+    q = ssub.add_parser("merge", help="merge done lanes one at a time in wave order, tick them in one commit, "
+                                      "restore your stash; a conflict aborts that lane and keeps its branch")
+    common(q)
+    q.add_argument("--wave", help="the latest run with this wave number (instead of --run)")
+    q.set_defaults(fn=_handler("merge"))
+
+    q = ssub.add_parser("status", help="the board: every lane, its outcome, logs, and what to do next")
+    common(q)
+    q.set_defaults(fn=_handler("status"))
+
+    q = ssub.add_parser("abort", help="remove unmerged lanes' worktrees and branches, restore your stash")
+    common(q)
+    q.add_argument("--force", action="store_true", help="also delete lane branches that hold commits")
+    q.set_defaults(fn=_handler("abort"))

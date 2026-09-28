@@ -165,10 +165,20 @@ stage = "L6"
 tests = []
 
 [waves]
-status = "planned"
+status = "green"
 stage = "L8"
-tests = []
-notes = "graph waves (L5) and the coordinated swarm (L8)."
+tests = [
+  "tests/acceptance/test_swarm.py::test_two_waves_happy_path",
+  "tests/acceptance/test_swarm.py::test_conflict_aborts_that_lane_and_keeps_its_branch",
+  "tests/acceptance/test_swarm.py::test_setup_that_dirties_tracked_files_is_a_blocker",
+  "tests/acceptance/test_swarm.py::test_merge_waits_for_unfinished_lanes_and_abort_restores_the_stash",
+  "tests/acceptance/test_swarm.py::test_report_rejects_unknown_task_and_outcome",
+  "tests/unit/test_swarm_units.py::test_lane_is_a_worker_lane",
+  "tests/unit/test_swarm_units.py::test_board_fold_prefers_the_verified_log",
+  "tests/unit/test_swarm_units.py::test_setup_ignored_output_passes_tracked_change_fails",
+  "tests/unit/test_swarm_units.py::test_setup_failure_and_timeout_are_reported",
+]
+notes = "graph waves (L5) and the coordinated swarm (L8): swarm prepare|report|merge|status|abort."
 
 [tags]
 status = "planned"

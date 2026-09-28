@@ -1,0 +1,248 @@
+"""Black-box: the coordinated swarm (`dkify swarm prepare|report|merge|status|abort`) in real
+throwaway git repos. No agents: a "worker" is simulated by writing files and running
+`dkify task begin/verify` inside its worktree, exactly as the brief tells a dk-worker to.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+FEATURE = "001-demo"
+TASKS_REL = f".dk/specs/{FEATURE}/tasks.md"
+GATES = '[gates]\npreset = "none"\nextra = [{ name = "ok", run = "true" }]\n'
+
+TWO_WAVES = """# Tasks
+
+## Phase 1 — Core
+
+- [ ] T001 Add a (FR-001) — `a.py`
+- [ ] T002 Add b — `b.py`
+
+## Phase 2 — More
+
+- [ ] T003 Add c — `c.py`
+- [ ] T004 Add d — `d.py`
+"""
+
+SPEC = "# Spec\n\n- **FR-001**: a exists and returns 1.\n- **FR-010**: unrelated.\n"
+
+
+def sh(cwd: Path, *argv: str, check: bool = True) -> subprocess.CompletedProcess:
+    out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True)
+    assert not check or out.returncode == 0, f"{argv}: {out.stderr}"
+    return out
+
+
+class Repo:
+    def __init__(self, root: Path, home: Path):
+        self.root = root
+        self.env = {**os.environ, "DKIFY_HOME": str(home), "DKIFY_AGENT": "test-agent",
+                    "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", ""),
+                    "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+        for key in ("VIRTUAL_ENV", "CLAUDECODE", "PYTHONPATH", "DKIFY_SWARM_RUN", "DKIFY_WAVE"):
+            self.env.pop(key, None)
+
+    def dk(self, *argv: str, expect: int | None = None, cwd: Path | None = None,
+           env: dict | None = None) -> subprocess.CompletedProcess:
+        out = subprocess.run([sys.executable, "-m", "dkify", *argv], cwd=cwd or self.root, env={**self.env, **(env or {})},
+                             capture_output=True, text=True, timeout=120)
+        if expect is not None:
+            assert out.returncode == expect, f"dkify {' '.join(argv)} -> {out.returncode}\n{out.stdout}\n{out.stderr}"
+        return out
+
+    def result(self, *argv: str, expect: int | None = 0, **kw) -> dict:
+        out = self.dk("--json", *argv, expect=expect, **kw)
+        return [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{") and '"result"' in l][-1]
+
+    def write(self, rel: str, text: str, root: Path | None = None) -> None:
+        path = (root or self.root) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def git(self, *argv: str, cwd: Path | None = None) -> str:
+        return sh(cwd or self.root, "git", *argv).stdout
+
+    def lines(self, rel: str) -> list[dict]:
+        path = self.root / rel
+        return [json.loads(l) for l in path.read_text().splitlines()] if path.is_file() else []
+
+    def board(self, run: str) -> list[dict]:
+        return self.lines(f".dk/runs/{run}/board.jsonl")
+
+    def work(self, lane: dict, run: str, wave: int, files: dict[str, str]) -> dict:
+        """One simulated dk-worker: the brief's commands, then its final JSON line to the lead."""
+        wt = Path(lane["worktree"])
+        env = {"DKIFY_SWARM_RUN": run, "DKIFY_WAVE": str(wave)}
+        self.dk("task", "begin", lane["task"], "--feature", FEATURE, cwd=wt, env=env, expect=0)
+        for rel, text in files.items():
+            self.write(rel, text, root=wt)
+        verified = self.result("task", "verify", lane["task"], cwd=wt, env=env, expect=None)
+        line = {"task": lane["task"], "outcome": verified["outcome"], "commit": verified.get("commit"),
+                "summary": f"wrote {', '.join(files)}", "blocker": None}
+        self.dk("swarm", "report", "--run", run, "--from-json", json.dumps(line), expect=0)
+        return verified
+
+
+def make_repo(tmp_path: Path, tasks_md: str, config: str = GATES) -> Repo:
+    root = tmp_path / "proj"
+    root.mkdir()
+    repo = Repo(root, tmp_path / "home")
+    repo.git("init", "-q", "-b", "main")
+    for key, value in (("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
+        repo.git("config", key, value)
+    repo.write("README.md", "# fixture\n")
+    repo.write(".gitignore", "build.out\n")
+    repo.dk("init", ".", "--agents", "claude", expect=0)
+    cfg = root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text() + "\n" + config)
+    repo.write(TASKS_REL, tasks_md)
+    repo.write(f".dk/specs/{FEATURE}/spec.md", SPEC)
+    repo.git("switch", "-q", "-c", FEATURE)
+    repo.git("add", "-A")
+    repo.git("commit", "-q", "-m", "setup")
+    return repo
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Repo:
+    return make_repo(tmp_path, TWO_WAVES)
+
+
+def _user_change(repo: Repo) -> None:
+    repo.write("README.md", "# fixture\n\nmy uncommitted edit\n")
+    repo.write("scratch.txt", "my untracked notes\n")
+
+
+def _assert_user_change(repo: Repo) -> None:
+    assert (repo.root / "README.md").read_text().endswith("my uncommitted edit\n")
+    assert (repo.root / "scratch.txt").read_text() == "my untracked notes\n"
+    assert repo.git("stash", "list").strip() == ""
+
+
+def test_two_waves_happy_path(repo: Repo) -> None:
+    _user_change(repo)
+    base = repo.git("rev-parse", "HEAD").strip()
+    for wave, (first, second) in enumerate([("T001", "T002"), ("T003", "T004")], 1):
+        prepared = repo.result("swarm", "prepare", "--wave", str(wave))
+        run = prepared["run"]
+        assert [l["task"] for l in prepared["lanes"]] == [first, second]
+        assert {l["agent"] for l in prepared["lanes"]} == {"dk-worker-mid"}
+        # the user's work is stashed, never committed
+        assert "my uncommitted edit" not in (repo.root / "README.md").read_text()
+        assert repo.git("log", "--format=%s", f"{base}..HEAD").count("stash") == 0
+        brief = Path(prepared["lanes"][0]["brief"]).read_text()
+        assert f"dkify task begin {first} --feature {FEATURE}" in brief and prepared["lanes"][0]["worktree"] in brief
+        assert f"DKIFY_SWARM_RUN={run}" in brief and '"outcome": "done|gate_failed|blocked|env_failed"' in brief
+        if wave == 1:
+            assert "FR-001**: a exists" in brief and "FR-010" not in brief
+        for lane in prepared["lanes"]:
+            name = "abcd"[int(lane["task"][1:]) - 1]
+            assert repo.work(lane, run, wave, {f"{name}.py": f"{name} = 1\n"})["outcome"] == "done"
+        status = repo.result("swarm", "status")
+        assert status["next"] == f"dkify swarm merge --run {run}"
+        merged = repo.result("swarm", "merge", "--run", run)
+        assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [(first, "merged"), (second, "merged")]
+        _assert_user_change(repo)
+        # one tick commit touching only tasks.md, after the two merges
+        subjects = repo.git("log", "--format=%s", "-3").splitlines()
+        assert subjects == [f"Swarm: tick {first}, {second} (wave {wave})",
+                            f"Swarm: merge {second} (wave {wave})", f"Swarm: merge {first} (wave {wave})"]
+        assert repo.git("show", "--name-only", "--format=", "HEAD").split() == [TASKS_REL]
+        assert repo.git("log", "-1", "--format=%(trailers:key=Run-Id,valueonly)").strip() == run
+        # worktrees and lane branches are gone
+        assert not any((repo.root / ".dk/runs" / run / "worktrees").glob("T*"))
+        assert repo.git("worktree", "list").count("\n") == 1
+        assert "dkify/wt/" not in repo.git("branch", "--list")
+        statuses = [(b["task"], b["status"]) for b in repo.board(run)]
+        assert statuses == [(first, "prepared"), (second, "prepared"), (first, "reported"), (second, "reported"),
+                            (first, "merged"), (second, "merged")]
+        created = [b for b in repo.board(run) if b["status"] == "prepared"]
+        assert created[0]["created_end"] <= created[1]["created_start"]  # worktrees made one at a time
+        # the lanes' attempt logs were mirrored into the lead's tree, then marked merged
+        attempts = [a for a in repo.lines(".dk/runs/tasks.jsonl") if a["task"] in (first, second)]
+        assert [(a["task"], a["outcome"]) for a in attempts] == [(first, "done"), (second, "done"),
+                                                               (first, "merged"), (second, "merged")]
+        assert all(a["swarm_run"] == run and a["wave"] == wave for a in attempts)
+        assert (repo.root / attempts[0]["gates"][0]["log"]).is_file()
+    text = (repo.root / TASKS_REL).read_text()
+    assert all(f"- [x] {t}" in text for t in ("T001", "T002", "T003", "T004"))
+    assert sorted(p.name for p in repo.root.glob("*.py")) == ["a.py", "b.py", "c.py", "d.py"]
+    assert repo.result("tasks")["counts"]["landed"] == 4
+    assert repo.result("swarm", "status")["next"] == "dkify swarm prepare --next"
+    assert repo.dk("swarm", "prepare", expect=3).returncode == 3
+
+
+def test_conflict_aborts_that_lane_and_keeps_its_branch(repo: Repo) -> None:
+    _user_change(repo)
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    repo.work(one, run, 1, {"a.py": "a = 1\n"})
+    # T002 declares b.py but also writes a.py, differently: the graph could not see it coming
+    repo.work(two, run, 1, {"b.py": "b = 1\n", "a.py": "a = 2\n"})
+    merged = repo.result("swarm", "merge", expect=1)
+    assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged"), ("T002", "conflict")]
+    assert merged["lanes"][1]["paths"] == ["a.py"]
+    assert (repo.root / "a.py").read_text() == "a = 1\n" and not (repo.root / "b.py").exists()
+    assert sh(repo.root, "git", "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode != 0
+    assert f"dkify/wt/{run}-T002" in repo.git("branch", "--list")
+    assert Path(two["worktree"]).is_dir() and not Path(one["worktree"]).exists()
+    text = (repo.root / TASKS_REL).read_text()
+    assert "- [x] T001" in text and "- [ ] T002" in text
+    assert [b for b in repo.board(run) if b["status"] == "conflict"][0]["paths"] == ["a.py"]
+    _assert_user_change(repo)
+    assert "kept lanes T002" in repo.result("swarm", "status")["next"]
+    # abort cleans the worktree but keeps a branch that holds commits
+    aborted = repo.result("swarm", "abort", "--run", run)
+    assert aborted["lanes"] == [{"task": "T002", "branch": f"dkify/wt/{run}-T002", "kept_branch": True, "commits": 1}]
+    assert not Path(two["worktree"]).exists() and f"dkify/wt/{run}-T002" in repo.git("branch", "--list")
+
+
+def test_setup_that_dirties_tracked_files_is_a_blocker(tmp_path: Path) -> None:
+    setup = ('[execution]\nworktree_setup = ["touch build.out", '
+             '"if [ \\"$DK_TASK_ID\\" = T002 ]; then echo dirty >> README.md; fi"]\n')
+    repo = make_repo(tmp_path, TWO_WAVES, GATES + setup)
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    assert one["status"] == "ready" and (Path(one["worktree"]) / "build.out").exists()  # ignored output is fine
+    assert two["status"] == "env_failed" and "README.md" in two["reason"] and two["blocker"] == "T002-B001"
+    assert "## T002-B001 — worktree setup failed" in (repo.root / f".dk/specs/{FEATURE}/memory/blockers.md").read_text()
+    assert repo.git("log", "-1", "--format=%s").startswith("T002: blocker T002-B001")
+    env_line = [a for a in repo.lines(".dk/runs/tasks.jsonl") if a["task"] == "T002"][-1]
+    assert env_line["outcome"] == "env_failed" and env_line["env_category"] == "worktree_setup"
+    assert (repo.root / two["setup_log"]).is_file()
+    repo.work(one, run, 1, {"a.py": "a = 1\n"})
+    merged = repo.result("swarm", "merge", expect=1)
+    assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged"), ("T002", "env_failed")]
+    assert "dirty" not in (repo.root / "README.md").read_text()
+    assert "- [ ] T002" in (repo.root / TASKS_REL).read_text()
+    assert not any("merge T002" in s for s in repo.git("log", "--format=%s").splitlines())
+
+
+def test_merge_waits_for_unfinished_lanes_and_abort_restores_the_stash(repo: Repo) -> None:
+    _user_change(repo)
+    prepared = repo.result("swarm", "prepare", "--max-workers", "1")
+    assert [l["task"] for l in prepared["lanes"]] == ["T001"]
+    out = repo.dk("swarm", "merge", expect=2)
+    assert "T001 not finished" in out.stdout + out.stderr
+    assert repo.dk("swarm", "prepare", expect=2).returncode == 2  # one open run per feature
+    repo.result("swarm", "abort", "--run", prepared["run"])
+    assert not Path(prepared["lanes"][0]["worktree"]).exists()
+    assert "dkify/wt/" not in repo.git("branch", "--list")
+    _assert_user_change(repo)
+
+
+def test_report_rejects_unknown_task_and_outcome(repo: Repo) -> None:
+    run = repo.result("swarm", "prepare")["run"]
+    assert repo.dk("swarm", "report", "--run", run, "--task", "T009", "--outcome", "done").returncode == 2
+    assert repo.dk("swarm", "report", "--run", run, "--from-json", '{"task": "T001", "outcome": "great"}').returncode == 2
+    repo.dk("swarm", "report", "--run", run, "--task", "T001", "--outcome", "blocked", "--blocker", "no creds", expect=0)
+    lane = {l["task"]: l for l in repo.result("swarm", "status")["lanes"]}["T001"]
+    assert lane["outcome"] == "blocked" and lane["blocker"] == "no creds" and lane["finished"]

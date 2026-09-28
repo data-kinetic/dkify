@@ -73,6 +73,14 @@ max_workers = 4
 # Use Claude Code agent teams (experimental) instead of plain parallel subagents.
 claude_teams = false
 
+[execution]
+# Run in every fresh swarm worktree before its worker starts: a command string, or a list run in
+# order (e.g. "pnpm install --prefer-offline"). Outputs must be gitignored: a failure, a timeout or
+# ANY change to tracked files makes that task an environment blocker, and it gets no worker.
+worktree_setup = ""
+# Seconds `worktree_setup` may take in one worktree before it is stopped and counted as a failure.
+worktree_setup_timeout_s = 600
+
 [nudge]
 # off | suggest (print and notify) | auto (deliver). /dk-swarm and /dk-auto run in auto.
 mode = "suggest"
