@@ -9,6 +9,7 @@ architecture** (design, protocols, internals).
 |---|---|
 | [install.md](user-guide/install.md) | accepted immutable installation and explicit pilot wheels |
 | [upgrading-to-3.0.md](user-guide/upgrading-to-3.0.md) | coming from dkify 2.x: install, `dkify upgrade`, config changes, opt-outs ([release notes](releases-3.0.md)) |
+| [releases-3.1.md](releases-3.1.md) | 3.1: app harnesses, `harness verify`, `runs list`, dashed command IDs and the pack migration, the pack deprecation, the 3.1.0 rollback floor |
 | [migrating.md](user-guide/migrating.md) | coming from `dk-cli` 0.6.x: `dkify migrate --from dk-cli` |
 | [commands.md](user-guide/commands.md) | the pipeline, profiles, and what each command reads and writes |
 | [harnesses.md](user-guide/harnesses.md) | app harnesses: `harness.yaml`, dashed command IDs, `dkify harness verify` in CI, removal, local runs |
