@@ -468,7 +468,8 @@ class _DryRunHTTP:
 
 @pytest.mark.parametrize("stage_items,expected_stage_creates,unmapped", [
     ("create", 3, []),
-    ("link-only", 0, ["stage:demo/1", "stage:demo/2", "stage:demo/3"]),
+    # nothing is linked: under link-only the epic is not created either
+    ("link-only", 0, ["specs/demo/", "stage:demo/1", "stage:demo/2", "stage:demo/3"]),
 ])
 def test_cli_dry_run_push_plans_stage_items(feat, tmp_path, monkeypatch, capsys,
                                             fake_dkify, stage_items,
@@ -499,7 +500,9 @@ def test_cli_dry_run_push_plans_stage_items(feat, tmp_path, monkeypatch, capsys,
     assert report["unmapped"] == unmapped
     assert report["stage_source"] == "dkify"
     assert {a["local_ref"]: a["parent_ref"] for a in planned}["specs/demo/tasks.md#T003"] == (
-        "stage:demo/2" if stage_items == "create" else "specs/demo/")
+        "stage:demo/2" if stage_items == "create" else None)
+    epic_created = any(a["op"] == "create_epic" for a in planned)
+    assert epic_created == (stage_items == "create")
 
 
 def test_cli_dry_run_push_with_task_items_none(feat, tmp_path, monkeypatch, capsys,
@@ -832,3 +835,86 @@ def test_reconcile_never_moves_a_merged_item_to_done(feat, plane):
                              items=MERGED, cache=wrong)
     assert out["error"]["kind"] == "done_state_refused"
     assert http.patches == []
+
+
+# -- Nick's seeded DKOSPLAT project: no duplicates (PR #501 review) -------------------
+# The project already holds an epic item and one hand-made item per stage group:
+# DKOSPLAT-60, -61, -64, -75 and -77, with S2, S3 and S7 all tracked by -77. With
+# `stage_items: link-only` and `task_items: none`, as this repo configures, a push may
+# update those items but must never create one.
+
+SEEDED = [{"id": "w59", "name": "dkv3 fortnight", "sequence_id": 59},
+          *({"id": f"w{n}", "name": f"DKOSPLAT-{n} hand-written", "sequence_id": n,
+             "state": {"id": "s-todo"}, "labels": [], "parent": "w59"}
+            for n in (60, 61, 64, 75, 77))]
+SEEDED_LINKS = {"1": 60, "2": 77, "3": 77, "4": 61, "5": 64, "6": 75, "7": 77}
+
+
+def _seven_stage_view(tmp_path, fake_dkify):
+    doc = _v2_doc()
+    doc["stages"] = [{"id": n, "title": f"Stage {n}", "state": "open",
+                      "task_ids": [f"T00{n}"] if n <= 5 else [], "deferred_task_ids": [],
+                      "closure": "open"} for n in range(1, 8)]
+    fake_dkify(_emit(tmp_path, doc))
+
+
+def _seed_links(plane, stages):
+    rc, out, _, _ = plane(["link", "specs/demo/", "DKOSPLAT-59"], items=SEEDED)
+    assert rc == 0, out
+    for sid in stages:
+        rc, out, _, _ = plane(["link", f"stage:demo/{sid}", f"DKOSPLAT-{SEEDED_LINKS[sid]}"],
+                              items=SEEDED)
+        assert rc == 0, out
+
+
+def _seeded_dry_run(plane):
+    rc, out, http, _ = plane(["push", "--dry-run", *BOUND, "--feature", "demo",
+                              "--stage-items", "link-only", "--task-items", "none"],
+                             items=SEEDED)
+    assert rc == 0, out
+    return out["result"]
+
+
+def test_seeded_project_fully_linked_plans_zero_new_items(feat, tmp_path, fake_dkify, plane):
+    _seven_stage_view(tmp_path, fake_dkify)
+    _seed_links(plane, SEEDED_LINKS)
+
+    result = _seeded_dry_run(plane)
+
+    creates = [a for a in result["planned"] if a["op"].startswith("create")]
+    assert creates == []
+    # every planned action updates one of the seeded items, each at most once
+    targets = [a["plane_id"] for a in result["planned"]]
+    assert set(targets) <= {"w60", "w61", "w64", "w75", "w77"}
+    assert len(targets) == len(set(targets))
+    assert all("name" not in a["payload"] for a in result["planned"])
+    report = result["report"]
+    assert report["unmapped"] == [] and report["unmapped_remedy"] == []
+    assert report["shared_stage_items"] == {
+        "w77": ["stage:demo/2", "stage:demo/3", "stage:demo/7"]}
+
+
+def test_seeded_project_with_an_unlinked_stage_creates_nothing_and_says_how(
+        feat, tmp_path, fake_dkify, plane):
+    _seven_stage_view(tmp_path, fake_dkify)
+    _seed_links(plane, [s for s in SEEDED_LINKS if s != "5"])
+
+    result = _seeded_dry_run(plane)
+
+    assert [a for a in result["planned"] if a["op"].startswith("create")] == []
+    assert result["report"]["unmapped"] == ["stage:demo/5"]
+    [remedy] = result["report"]["unmapped_remedy"]
+    assert "stage:demo/5" in remedy
+    assert "plane-cli link stage:demo/5 <PROJECT>-<seq>" in remedy
+
+
+def test_link_only_does_not_create_an_unlinked_epic(feat, tmp_path):
+    """Stage items hang on the epic: creating a new one under link-only would move every
+    hand-seeded stage item beneath a duplicate. The epic is reported instead."""
+    mt = _map(tmp_path, links=[("stage:demo/2", "w61")])
+    remote = {"w61": {"id": "w61", "state": {"id": "s-doing"}, "parent": "e-seeded"}}
+    actions, _, report = planner.build_plan(feat, remote, mt, stage_view=_view(),
+                                            stage_items="link-only", task_items="none")
+    assert actions == []
+    assert report["unmapped"] == ["specs/demo/", "stage:demo/1", "stage:demo/3"]
+    assert "plane-cli link specs/demo/ <PROJECT>-<seq>" in report["unmapped_remedy"][0]

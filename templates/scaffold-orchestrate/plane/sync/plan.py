@@ -25,7 +25,11 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
     stage_view   : local.artifacts.StageView; None means the feature's own
                    stage-status.md headings (no task ranges, closure from the mark)
     stage_items  : "create" plans a work item for every unlinked stage; "link-only"
-                   creates none and reports the unlinked ones as `unmapped` (FR-016)
+                   creates none and reports the unlinked ones as `unmapped` (FR-016).
+                   Under "link-only" an unlinked epic is not created either: stage
+                   items are parented to the epic, so creating one would move every
+                   hand-seeded stage item under a duplicate. `report.unmapped_remedy`
+                   names the `plane-cli link` to run for each unmapped ref
     task_items   : "create" gives every task its own work item under its stage;
                    "none" plans no task items at all -- tasks stay in tasks.md, and a
                    stage item carries their progress through its status (a ticked task
@@ -61,9 +65,12 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
     # 1. Epic for the feature
     epic_ref = feature.epic_ref()
     epic_id = _plane_id(maptable, epic_ref)
-    if epic_id is None:
+    if epic_id is None and stage_items == "link-only":
+        unmapped.append(epic_ref)
+        epic_ref = None                 # no epic to parent anything to
+    elif epic_id is None:
         actions.append(Action(
-            op="create_epic", local_ref=epic_ref, plane_type="epic",
+            op="create_epic", local_ref=feature.epic_ref(), plane_type="epic",
             payload={"name": feature.slug}, reason="feature has no epic",
         ))
 
@@ -123,7 +130,11 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
                                         completed),
                     parent_ref, parent_id)
 
-    # 4. remote-only items (mapped ids we know vs everything pulled) -> report
+    # 4. what link-only left unplanned, and the command that plans it
+    remedy = [f"{ref} has no Plane item and stage_items is link-only, so push creates "
+              f"none: run `plane-cli link {ref} <PROJECT>-<seq>`" for ref in unmapped]
+
+    # 5. remote-only items (mapped ids we know vs everything pulled) -> report
     known = {l.get("plane_id") for l in maptable.links()}
     remote_only = [rid for rid in remote_index if rid not in known]
 
@@ -138,6 +149,7 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
         "task_parents_mapped": stage_view.task_parents_mapped,
         "stage_view_reason": stage_view.reason,
         "unmapped": unmapped,
+        "unmapped_remedy": remedy,
         "shared_stage_items": {pid: refs for pid, refs in sharing.items() if len(refs) > 1},
         "done_left_alone": left_alone,
         "remote_only": remote_only,
@@ -196,7 +208,7 @@ def _plan_patch(actions, conflicts, left_alone, maptable, remote_index, ref, pla
         left_alone.append({"local_ref": ref, "plane_id": plane_id, "reason": skip})
     reasons = [reason] if reason else []
     deferred_parent = None
-    if "parent" in remote:
+    if "parent" in remote and (parent_id or parent_ref):  # neither: no parent to set
         if parent_id is None:
             deferred_parent = parent_ref        # the parent is created by this plan
             reasons.append("parent")
