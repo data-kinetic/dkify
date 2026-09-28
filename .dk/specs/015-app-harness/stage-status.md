@@ -25,8 +25,8 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 **Delegated via**: /dk-implement
 **PR**: not opened
 
-- ⏳ T001 — Add the make_harness(root, name, skills=..., cli=..., rules=..., extra=...) fixture helper
-- ⏳ T002 — Pin the four frozen wire contracts (dk.execution.v2, dk.run.sync.v2, dk.run.v2, dk.routing.v1) by sha256, taki…
+- ✅ T001 — Add the make_harness(root, name, skills=..., cli=..., rules=..., extra=...) fixture helper
+- ✅ T002 — Pin the four frozen wire contracts (dk.execution.v2, dk.run.sync.v2, dk.run.v2, dk.routing.v1) by sha256, taki…
 - ⏳ T003 — Add the command registry (research R11)
 - ⏳ T004 — Refresh plumbing
 - ⏳ T005 — Create the read-only app_harness package with model.py and validate.py

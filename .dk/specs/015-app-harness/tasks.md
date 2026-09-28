@@ -18,8 +18,8 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
 
 *Test scaffolding that later rows share. It runs first, and both rows are independent.*
 
-- [ ] T001 [P] [kind:test] Add the `make_harness(root, name, skills=..., cli=..., rules=..., extra=...)` fixture helper. It writes `harness/<name>/harness.yaml` and one `skills/<verb>/SKILL.md` per skill, with a `description` frontmatter by default, and can take extra frontmatter keys, sibling files, a `rules` file, a symlink escape, and a fake CLI script run with `sys.executable`. Every 015 test builds its input through this helper. — `tests/app_harness_fixtures.py`
-- [ ] T002 [P] [kind:test] Pin the four frozen wire contracts (`dk.execution.v2`, `dk.run.sync.v2`, `dk.run.v2`, `dk.routing.v1`) by sha256, taking the digests from `v3.0.0rc2`. Clones without tags still gate SC-007 / FR-029 this way. Annotate the file with `[FROZN]`. — `tests/test_frozen_contracts.py`
+- [x] T001 [P] [kind:test] Add the `make_harness(root, name, skills=..., cli=..., rules=..., extra=...)` fixture helper. It writes `harness/<name>/harness.yaml` and one `skills/<verb>/SKILL.md` per skill, with a `description` frontmatter by default, and can take extra frontmatter keys, sibling files, a `rules` file, a symlink escape, and a fake CLI script run with `sys.executable`. Every 015 test builds its input through this helper. — `tests/app_harness_fixtures.py`
+- [x] T002 [P] [kind:test] Pin the four frozen wire contracts (`dk.execution.v2`, `dk.run.sync.v2`, `dk.run.v2`, `dk.routing.v1`) by sha256, taking the digests from `v3.0.0rc2`. Clones without tags still gate SC-007 / FR-029 this way. Annotate the file with `[FROZN]`. — `tests/test_frozen_contracts.py`
 
 ## Phase 2 — Foundational
 
