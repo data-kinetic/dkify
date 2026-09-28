@@ -398,6 +398,26 @@ def test_usage_errors(scaffold_factory, tmp_path):
         v.verify(root)
 
 
+def test_an_invalid_sources_row_is_a_usage_error_not_an_empty_manifest(scaffold_factory):
+    """Spec 016 review: an untrusted `sources` row used to read as "no app: owner"."""
+    root = scaffold_factory(agents=("claude",))
+    make_harness(root, "dataset")
+    manifest = root / ".dk/manifest.json"
+    raw = json.loads(manifest.read_text())
+    raw["schema"] = 2
+    raw["sources"] = {"plugin:echo": {"ref": "echo--v1.0.0", "sha": "0" * 40,
+                                      "content_hash": "sha256:" + "1" * 64,
+                                      "source": "data-kinetic/dkify-plugins", "visibility": "org"}}
+    manifest.write_text(json.dumps(raw))
+    before = manifest.read_bytes()
+    with pytest.raises(v.VerifyUsageError, match="sources.plugin:echo.visibility"):
+        v.verify(root)
+    result = _cli([])
+    assert result.exit_code == 2, result.output
+    assert "sources.plugin:echo.visibility" in " ".join(result.output.split())
+    assert manifest.read_bytes() == before
+
+
 def test_the_check_ids_match_the_contract():
     assert [c for c, _ in v.CHECKS] == ["a", "b", "c", "d", "e"]
     assert v.DESCRIBE_TIMEOUT == 60

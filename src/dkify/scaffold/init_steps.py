@@ -153,6 +153,12 @@ def existing_dk(ctx: InitCtx) -> None:
     if ctx.dk_dir.exists() and (not ctx.force):
         console.print("[red].dk/ already exists. Use --force to overwrite.[/red]")
         raise typer.Exit(1)
+    if ctx.dk_dir.exists():
+        # `--force` over a manifest no writer may act on (`future`, or an untrusted
+        # `sources` row) refuses here, before the first script, store or backup is written.
+        from dkify.scaffold import manifest as mf
+
+        mf.require_writable(mf.load(ctx.project_root))
     # Resolve through the module at call time. A test or embedding caller may
     # change the template finder before this step first imports; capturing it
     # here would retain that temporary override for the process lifetime.

@@ -706,6 +706,11 @@ def scaffold_pack(
     quiet: bool = False,
 ) -> list[str]:
     """Scaffold a pack into the project. Returns the list of created file paths."""
+    from dkify.scaffold import manifest as mf
+
+    # Before the first write: a pack whose files were copied and rendered and then refused
+    # at the manifest save would be left on disk with nothing recording it.
+    mf.require_writable(mf.load(project_root))
     templates_dir = templates_dir or _find_templates_dir()
     packs = available_packs(templates_dir)
     if name not in packs:
@@ -998,6 +1003,9 @@ def add_pack(
     if not (project_root / ".dk").is_dir():
         console.print("[red]No .dk/ here. Run `dkify init` first.[/red]")
         raise typer.Exit(1)
+    from dkify.scaffold import manifest as mf
+
+    mf.require_writable(mf.load(project_root))  # refuse before the picker, not mid-install
     cfg = _read_project_config(project_root)
     agents = [a.strip().lower() for a in ai.split(",")] if ai else list(cfg.get("ai") or ["claude"])
 

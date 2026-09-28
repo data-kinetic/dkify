@@ -402,12 +402,14 @@ def _serialize(m: Manifest, dkify_version: str) -> str:
 REFUSED_STATES = ("future", "invalid")
 
 
-class ManifestRefused(RuntimeError):
+class ManifestRefused(Exception):
     """A manifest this build must neither interpret nor rewrite.
 
     `dkify.pin.PinGroup.invoke` turns it into the message on stderr and exit 1 for every
-    command, whichever of the many load-then-save paths it came through. Deliberately not
-    a `ValueError`: callers that catch ValueError to report bad input must not swallow it.
+    command, whichever of the many load-then-save paths it came through. A direct
+    `Exception` subclass, so an `except ValueError` or `except RuntimeError` meant for
+    something else does not catch it; a bare `except Exception` still does, and the
+    guard in `save` is what keeps such a caller from writing.
     """
 
 
