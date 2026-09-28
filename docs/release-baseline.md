@@ -42,3 +42,30 @@ Without `--manifest`, proposals compare the current installation's templates and
 are explicitly labelled `unaccepted-current-installation`. JSON includes the
 actual source identity and, when bound, the accepted baseline identity. Including
 installed packs remains the default; application is a separate explicit upgrade.
+
+## Cutting a release: test, then tag
+
+Every dkify tag, prerelease or stable, is cut from a commit `release.yml` has already
+passed. `v3.0.0rc1` and `v3.0.0rc2` were tagged first and tested after; both runs failed
+against the installed wheel, and because a published tag is never moved, each failure
+cost a version number.
+
+1. **Merge** the release PR to `main`, with `pyproject.toml` already declaring the version.
+   PR CI runs the full suite against the exact non-editable wheel (the `wheel` jobs in
+   `ci.yml`), so install-mode failures surface here, not after a tag.
+2. **Run the release workflow on that commit without a tag:**
+   `gh workflow run release.yml --ref main`. It builds the wheel and source archive, runs
+   the suite against the exact installed wheel, the pinned Goose render and the offline
+   standalone acceptance. Nothing is published by a dispatched run.
+3. **Wait for it to pass**, and note its commit: `gh run list --workflow release.yml
+   --event workflow_dispatch --limit 1 --json headSha,conclusion`.
+4. **Tag that exact SHA** and push the tag:
+   `git tag v<version> <sha> && git push origin v<version>`. Do not tag a later `main`.
+5. The tag push reruns `release.yml`. Before building anything it checks that the tag
+   matches `pyproject.toml` and that a successful `workflow_dispatch` run of `release.yml`
+   exists for the same SHA; either missing refuses the tag. An `rc` tag then publishes a
+   GitHub prerelease from the artifacts it tested.
+
+**Never move a published tag.** If a tag's run fails, fix forward on `main`, declare the
+next version, and repeat from step 1. Consumers and caches may already hold the first
+tag's artifacts, and a tag that names two commits over its life cannot be pinned.

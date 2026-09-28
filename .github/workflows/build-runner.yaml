@@ -110,8 +110,9 @@ jobs:
           assert (d / "packs" / "cf" / "pack.yaml").is_file(), "pack templates missing from the wheel"
           print(f"packaged templates OK: {d}")
           PY
+      # Same invocation as release.yml's wheel step: no PYTHONPATH, workers stealing work.
       - name: Test against the installed wheel
-        run: pytest tests/ -q -n auto -p no:cacheprovider
+        run: env -u PYTHONPATH pytest tests/ -q -n auto --dist worksteal -p no:cacheprovider
 
   publish:
     name: publish verified main image

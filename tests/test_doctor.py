@@ -630,9 +630,6 @@ def test_it_flags_an_unbootstrapped_dkd_venv(tmp_path, monkeypatch):
     travels with the repository, so every distributor command stops at 'dkd binary not found'."""
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
-    # The central runtime lives under the real ~/.dk; one bootstrapped on this machine
-    # would make the "never bootstrapped" state impossible to observe.
-    monkeypatch.setattr("dkify.dkd_runtime.ready", lambda: None)
 
     finding = _finding(proj, "DK034")
     assert finding.remedy == "dkify distributor bootstrap"

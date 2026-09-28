@@ -20,7 +20,11 @@ name: ci
 #   wheel     The install mode USERS get. `install.sh` installs non-editable, and two tests
 #             assumed the repo tree was on disk beside the package — true for `pip install -e`,
 #             false for the wheel. They passed for everyone who developed here and would have
-#             failed for anyone who installed it.
+#             failed for anyone who installed it. The job was later moved off PRs, and
+#             v3.0.0rc1 and rc2 were both burned by it: in a wheel a version-pin mismatch
+#             refuses where editable only warns, eight tests failed only there, and the first
+#             run that could see them was release.yml, after the tag. It runs on PRs again,
+#             sharded, as the full suite against the exact release wheel.
 #
 #   scaffold  The generator's actual output, end to end. Three shipped features had never worked
 #             in ANY generated project — the distributor config raised on load, the gtm CLI died
@@ -117,6 +121,67 @@ jobs:
           path: ${{ runner.temp }}/durations-py${{ matrix.python }}-${{ matrix.shard }}.json
           retention-days: 30
           if-no-files-found: warn
+
+  # The release wheel, built once per run exactly as release.yml builds it (stamped
+  # provenance, packaged templates), and shared with the six shards below as an artifact.
+  wheel-build:
+    name: wheel · build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the release wheel
+        run: |
+          python -m pip install build
+          python scripts/build-release.py --output "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-wheel-${{ github.sha }}
+          path: ${{ runner.temp }}/release/*.whl
+          if-no-files-found: error
+          retention-days: 3
+
+  # The whole suite against that wheel, installed non-editable into a fresh venv with no
+  # PYTHONPATH: the "Test the exact installed wheel" step of release.yml, split into the same
+  # duration-balanced shards as `test`. One Python, the one release.yml and the runner image
+  # use; the version spread is `test`'s job. This is what makes a tag a formality rather than
+  # the first time the install mode users get is exercised.
+  wheel:
+    name: wheel · py3.12 · ${{ matrix.shard }}/6
+    needs: wheel-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # tests/test_release_installer.py runs the real install.sh, which requires uv.
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-wheel-${{ github.sha }}
+          path: ${{ runner.temp }}/release
+      - name: Install the exact wheel, non-editable
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-env"
+          "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/release/*.whl pytest pytest-xdist sqlalchemy jsonschema
+          "$RUNNER_TEMP/wheel-env/bin/pip" install -e 'templates/scaffold-distributor[dev]'
+      - name: Test against the installed wheel
+        run: >-
+          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/ -q
+          -n auto --dist worksteal -p no:cacheprovider
+          --shard=${{ matrix.shard }}/6
 
   goose-render:
     name: Goose 1.50.0 recipe rendering

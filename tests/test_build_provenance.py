@@ -144,7 +144,9 @@ def test_pr_image_gate_cannot_publish_and_main_publishes_only_the_scanned_image(
     assert publish["if"] == main_only
     wheel = workflow["jobs"]["wheel"]
     assert wheel["if"] == main_only
-    assert wheel["steps"][-1]["run"].strip() == "pytest tests/ -q -n auto -p no:cacheprovider"
+    assert wheel["steps"][-1]["run"].strip() == (
+        "env -u PYTHONPATH pytest tests/ -q -n auto --dist worksteal -p no:cacheprovider"
+    )
     assert workflow["on"]["push"]["tags"] == ["v*"]
     assert not any("build-push-action" in step.get("uses", "") for step in publish["steps"])
     assert 'docker push "$IMAGE:$SOURCE_SHA"' in publish["steps"][-1]["run"]

@@ -8,6 +8,9 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # the tested-first gate reads this workflow's own run history
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,6 +31,25 @@ jobs:
             echo "::error::tag $RELEASE_TAG does not match pyproject.toml version $declared"
             exit 1
           fi
+      # Test, then tag. v3.0.0rc1 and v3.0.0rc2 were tagged first and tested after: both runs
+      # failed against the wheel, and a published tag is never moved, so each failure burned a
+      # version. A tag is only accepted for a commit this workflow has ALREADY passed on, by
+      # a manual dispatch (docs/release-baseline.md, "Cutting a release"). Checked before the
+      # build so a refused tag fails in seconds rather than after the suite.
+      - name: Tag must name a commit a dispatched release run already passed
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          TAGGED_SHA: ${{ github.sha }}
+        run: |
+          tested="$(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?head_sha=$TAGGED_SHA&event=workflow_dispatch&status=success&per_page=1" --jq '.workflow_runs[0].html_url // empty')"
+          if [ -z "$tested" ]; then
+            echo "::error::$RELEASE_TAG points at $TAGGED_SHA, which no successful workflow_dispatch run of release.yml has tested. Procedure: merge, run 'gh workflow run release.yml --ref main', wait for it to pass, then tag that exact SHA. Never move a published tag: cut the next version instead (docs/release-baseline.md)."
+            exit 1
+          fi
+          echo "$TAGGED_SHA was tested by $tested"
       # install.sh requires uv: it resolves the Python 3.11+ the installer needs rather
       # than depending on whatever the host ships. tests/test_release_installer.py runs
       # the real script, so the runner needs uv on PATH.
@@ -36,12 +58,15 @@ jobs:
         run: |
           python -m pip install build
           python scripts/build-release.py --output "$RUNNER_TEMP/release"
+      # -n auto --dist worksteal: the suite is ~6,000 tests and ran serially here for ~40
+      # minutes. Workers steal queued tests so one long test does not become the tail.
+      # -p no:cacheprovider: workers must not race on a shared .pytest_cache.
       - name: Test the exact installed wheel
         run: |
           python -m venv "$RUNNER_TEMP/wheel-env"
-          "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/release/*.whl pytest sqlalchemy jsonschema
+          "$RUNNER_TEMP/wheel-env/bin/pip" install "$RUNNER_TEMP"/release/*.whl pytest pytest-xdist sqlalchemy jsonschema
           "$RUNNER_TEMP/wheel-env/bin/pip" install -e 'templates/scaffold-distributor[dev]'
-          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/ -q
+          env -u PYTHONPATH "$RUNNER_TEMP/wheel-env/bin/python" -m pytest tests/ -q -n auto --dist worksteal -p no:cacheprovider
       - name: Require pinned Goose rendering against the installed wheel
         env:
           DKIFY_REQUIRE_GOOSE_RENDER: '1'
