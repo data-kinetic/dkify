@@ -216,7 +216,11 @@ def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[
             entry, errs = validate.load_harness(child, core=core)
             problems += [str(e) for e in errs]
             if entry is not None:
-                digest = gitsrc.content_hash(gitsrc.dir_files(child, what=f"harness/{child.name}"))
+                try:
+                    digest = gitsrc.content_hash(gitsrc.dir_files(child, what=f"harness/{child.name}"))
+                except gitsrc.SourceError as exc:
+                    problems.append(str(exc))
+                    continue
                 found.append((f"app:{entry.name}", entry, {"kind": "app", "version": entry.version,
                                                             "content_hash": digest}))
     try:

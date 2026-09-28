@@ -86,6 +86,14 @@ def test_invalid_harness_blocks_sync_before_any_write(project):
     assert tree(project) == before
 
 
+def test_symlink_inside_a_harness_blocks_sync(project):
+    _new(project)
+    (project / "harness/dataset/link").symlink_to("/etc/hosts")
+    before = tree(project)
+    assert scaffold.sync(project) == 1
+    assert tree(project) == before
+
+
 def test_removed_harness_is_reported_then_pruned(project):
     _new(project)
     scaffold.sync(project)
