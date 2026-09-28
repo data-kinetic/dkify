@@ -20,6 +20,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/dkify"]
+# install.sh writes the commit stamp; it is gitignored, so ship it explicitly
+artifacts = ["src/dkify/_build.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
