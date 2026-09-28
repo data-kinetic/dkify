@@ -256,9 +256,9 @@ tests = [
 notes = "task verify writes the author and trailer. Commits the agent makes itself are `attribution-commit-msg`."
 
 [plugins-harness]
-status = "planned"
+status = "green"
 stage = "L11"
-tests = []
+tests = ["tests/acceptance/test_plugins_harness_cli.py::test_author_publish_install_verify","tests/unit/test_gitsrc.py::test_malicious_source_strings_are_refused","tests/unit/test_gitsrc.py::test_good_source_strings","tests/unit/test_harness_plugin.py::test_harness_new_then_verify_is_green","tests/unit/test_harness_plugin.py::test_harness_new_refuses_reserved_names","tests/unit/test_marketplace_leak.py::test_new_private_then_validate_clean","tests/unit/test_marketplace_leak.py::test_new_customer_scope_has_no_catalog"]
 
 [task-log-review-dashboard]
 status = "green"
