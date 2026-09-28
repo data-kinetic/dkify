@@ -91,7 +91,14 @@ def enqueue(root, run, *, detach=True):
     with open_store(Path(root)) as connection:
         _table(connection)
         connection.execute('BEGIN IMMEDIATE')
-        if _already_queued(connection, json.dumps(destination), payload):
+        verdict = _already_queued(connection, json.dumps(destination), payload)
+        if isinstance(verdict, int):
+            # X after an accepted Y (#483): X's own key would be replayed and DK-OS would stay
+            # at Y, so the recurrence goes out under a key of its own, deduped by that key.
+            payload = envelope(projection, binding=bound, version=2, feature=payload.get('feature'),
+                               recurrence=verdict)
+            verdict = _already_queued(connection, json.dumps(destination), payload)
+        if verdict != 'new':
             return True
         connection.execute('INSERT OR IGNORE INTO operational_run_sync(id,binding,payload) VALUES(?,?,?)',
                            (content_hash([destination, payload]), json.dumps(destination), json.dumps(payload)))
@@ -136,7 +143,10 @@ def withheld(root):
 
 
 def _already_queued(connection, destination, payload):
-    """True when this save needs no new row. Supersedes older pending saves of the run.
+    """`'queued'` when this save needs no new row, `'new'` when it does, or the recurrence
+    count `n` (an int) when it must be re-enveloped with `recurrence=n` first. Supersedes
+    older pending saves of the run, except on a recurrence, which is decided again under
+    its own key.
 
     One key must name one envelope, and one run must not wait under two keys. The latest
     save of a run is what should reach DK-OS, so:
@@ -147,19 +157,26 @@ def _already_queued(connection, destination, payload):
       it keeps its first key and is enough;
     - the same key already queued for this destination is this save, and needs no row;
       if that row was `superseded` (a run that went X, Y, then X again), it is revived,
-      so X — the latest save — is what gets sent.
+      so X — the latest save — is what gets sent;
+    - the same key already ACCEPTED is this save only while the latest accepted save of the
+      run says the same thing. When a different state was accepted after it (X, Y, both
+      accepted, then X again: #483), X's key would be replayed and DK-OS would stay at Y, so
+      the answer is the recurrence count — the run's accepted rows for this destination
+      (A-005). An identical re-save with no accepted state in between is still deduplicated.
     """
     rows = connection.execute(
-        "SELECT id, state, payload FROM operational_run_sync WHERE binding=? AND "
+        "SELECT rowid, id, state, payload FROM operational_run_sync WHERE binding=? AND "
         "(json_extract(payload,'$.mutation_id')=? OR "
         "(state IN ('pending','superseded') AND json_extract(payload,'$.run.run_id')=?))",
         (destination, payload['mutation_id'], payload['run']['run_id'])).fetchall()
-    present, revive, stale = False, None, []
+    present, revive, stale, accepted = False, None, [], False
     for row in rows:
         queued = json.loads(row['payload'])
         if queued['mutation_id'] == payload['mutation_id']:
             if row['state'] == 'superseded':
                 revive = row['id']
+            elif row['state'] == 'accepted':
+                accepted = True
             else:
                 present = True
             continue
@@ -173,12 +190,38 @@ def _already_queued(connection, destination, payload):
             present = True
             continue
         stale.append(row['id'])
+    if accepted and not present:
+        recurrence = _recurrence(connection, destination, payload)
+        if recurrence:
+            return recurrence
+        present = True
     for row_id in stale:
         connection.execute("UPDATE operational_run_sync SET state='superseded' WHERE id=? AND state='pending'", (row_id,))
     if revive and not present:
         connection.execute("UPDATE operational_run_sync SET state='pending' WHERE id=? AND state='superseded'", (revive,))
         present = True
-    return present
+    return 'queued' if present else 'new'
+
+
+def _says(queued):
+    """`(run, feature)` of a stored envelope, compared as the v2 it was or will be sent as."""
+    try:
+        queued = as_v2(queued)
+    except ValueError:
+        pass
+    return queued['run'], queued.get('feature')
+
+
+def _recurrence(connection, destination, payload):
+    """The count of the run's accepted rows for this destination when the latest of them
+    says something other than `payload`, else 0: nothing was accepted in between."""
+    accepted = connection.execute(
+        "SELECT payload FROM operational_run_sync WHERE binding=? AND state='accepted' AND "
+        "json_extract(payload,'$.run.run_id')=? ORDER BY rowid DESC",
+        (destination, payload['run']['run_id'])).fetchall()
+    if not accepted or _says(json.loads(accepted[0]['payload'])) == _says(payload):
+        return 0
+    return len(accepted)
 
 
 def _spawn_sync(root):

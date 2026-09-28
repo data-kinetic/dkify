@@ -763,8 +763,6 @@ def test_the_stub_converges_a_feature_on_content_hash_change_as_dkos_does():
     assert dkos_os.feature_hash(FEATURE) == x['content_hash']                # featureless: untouched
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason='#483: X after an accepted Y reuses X\'s accepted key and queues nothing (T041)')
 def test_a_feature_state_that_returns_to_an_accepted_value_reaches_dkos(tmp_path, monkeypatch):
     """#483 (US-11): a task ticked, synced, then unticked. X and Y were both ACCEPTED, so
     the third save (X again) finds X's key accepted and used to queue nothing — DK-OS stayed
@@ -798,6 +796,41 @@ def test_a_feature_state_that_returns_to_an_accepted_value_reaches_dkos(tmp_path
         assert len(rows(tmp_path)) == 3
         assert s.sync(tmp_path) == counts()
 
+
+
+def test_each_recurrence_gets_its_own_key_and_an_unaccepted_state_is_not_one(tmp_path, monkeypatch):
+    """FR-035: a recurrence counts ACCEPTED states only. X, then Y queued but never sent, then
+    X again is no recurrence: Y is superseded and nothing new is queued. X, Y, X, Y, X with
+    each accepted gives every return a fresh key, and DK-OS ends at the last save."""
+    from tests.test_feature_sync import SLUG as FEATURE
+    from tests.test_feature_sync import _feature
+
+    tasks = _feature(tmp_path) / 'tasks.md'
+    x_text = tasks.read_text()
+    y_text = x_text.replace('- [ ] T002', '- [x] T002')
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        run.feature = FEATURE
+        credential(monkeypatch)
+        assert s.enqueue(tmp_path, run, detach=False)                          # X, accepted
+        assert s.sync(tmp_path) == counts(accepted=1)
+        x = json.loads(rows(tmp_path)[0]['payload'])
+        tasks.write_text(y_text)
+        assert s.enqueue(tmp_path, run, detach=False)                          # Y, never sent
+        tasks.write_text(x_text)
+        assert s.enqueue(tmp_path, run, detach=False)                          # X: no recurrence
+        assert sorted(r['state'] for r in rows(tmp_path)) == ['accepted', 'superseded']
+        assert s.sync(tmp_path) == counts()
+        keys = {x['mutation_id']}
+        for text in (y_text, x_text, y_text, x_text):
+            tasks.write_text(text)
+            assert s.enqueue(tmp_path, run, detach=False)
+            assert s.enqueue(tmp_path, run, detach=False)                      # the same save again
+            assert s.sync(tmp_path) == counts(accepted=1)
+            keys.add(json.loads(dkos_os.posts()[-1]['body'])['mutation_id'])
+        assert len(keys) == 5
+        assert dkos_os.feature_hash(FEATURE) == x['feature']['content_hash']
+        assert [r['state'] for r in rows(tmp_path)].count('accepted') == 5
 
 #: A second process that takes the store's write lock and holds it past `busy_timeout` (5 s).
 LOCK_HOLDER = '''
