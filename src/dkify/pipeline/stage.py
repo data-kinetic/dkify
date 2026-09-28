@@ -42,6 +42,41 @@ _EXIT_GATE = re.compile(r"^\*\*(?:Exit gate|Gate)\*\*:\s*(?P<text>.+?)\s*$", re.
 _EXIT_GATE_TYPE = re.compile(r"^\*\*Exit gate type\*\*:\s*(?P<text>.+?)\s*$", re.M)
 _UPDATED = re.compile(r"^\*\*Last updated by\*\*:.*?\bat\s+(?P<ts>\S+)\s*$", re.M)
 _AS_OF = re.compile(r"\(as of\s+(?P<date>\d{4}-\d{2}-\d{2})\)")
+#: A stage's recorded closure evidence (030 FR-021), one line per stage:
+#: `**Closed by**: <sha> · CI <url> · <conclusion> · recorded <RFC 3339>[ · source: manual|actions]`.
+#: `_CLOSED_BY_LINE` finds the first such line; `_CLOSED_BY` is its whole grammar. A line
+#: that does not match the grammar is no evidence — it is never repaired into some.
+_CLOSED_BY_LINE = re.compile(r"^\*\*Closed by\*\*:.*$", re.M)
+_CLOSED_BY = re.compile(
+    r"^\*\*Closed by\*\*:\s*(?P<sha>[0-9a-f]{40})"
+    r"\s*·\s*CI\s+(?P<ci_url>https://\S+)"
+    r"\s*·\s*(?P<ci_conclusion>[a-z_]+)"
+    r"\s*·\s*recorded\s+(?P<recorded_at>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)"
+    r"(?:\s*·\s*source:\s*(?P<source>manual|actions))?\s*$")
+_SECTION_END = re.compile(r"^##\s", re.M)
+#: `StageEvidence.source`, the vocabulary the `dk.stage-status.v2` schema is built from.
+EVIDENCE_SOURCES = ("gh", "actions", "manual")
+
+
+@dataclass(frozen=True)
+class StageEvidence:
+    """What closed a stage: the commit, and the CI run that judged it. `source` is `gh`
+    unless the line says otherwise — `gh` and `actions` are implicit, `manual` is not."""
+
+    sha: str
+    ci_url: str
+    ci_conclusion: str
+    recorded_at: str
+    source: str = "gh"
+
+    @classmethod
+    def parse(cls, line: str) -> StageEvidence | None:
+        m = _CLOSED_BY.match(line.strip())
+        if not m:
+            return None
+        return cls(sha=m.group("sha"), ci_url=m.group("ci_url"),
+                   ci_conclusion=m.group("ci_conclusion"),
+                   recorded_at=m.group("recorded_at"), source=m.group("source") or "gh")
 
 
 @dataclass
@@ -56,9 +91,12 @@ class Stage:
     exit_gate: str = ""
     #: `runtime-green` | `code-only-safe`, verbatim; "" when the stage does not say.
     exit_gate_type: str = ""
+    #: The stage's `**Closed by**:` line, parsed; None when absent or malformed.
+    evidence: StageEvidence | None = None
 
     @property
     def closed(self) -> bool:
+        # The ✅ mark — the claim — and nothing else, whatever the evidence says (FR-024).
         return self.mark == "✅"
 
     def deferred(self) -> list[str]:
@@ -194,6 +232,13 @@ def read_stage_status(feature_dir: Path) -> StageStatus:
             gate = pattern.search(body)
             if gate:
                 setattr(stage, attr, gate.group("text"))
+        # Evidence is read from this stage's own section only: the last stage's body
+        # otherwise runs on into `## Next action`, which is not the stage's.
+        heading_end = body.find("\n") + 1 if "\n" in body else len(body)
+        section_end = _SECTION_END.search(body, heading_end)
+        closed_by = _CLOSED_BY_LINE.search(body[:section_end.start() if section_end else len(body)])
+        if closed_by:
+            stage.evidence = StageEvidence.parse(closed_by.group(0))
         for line in body.splitlines():
             row = _ROW.match(line.strip())
             if row:
