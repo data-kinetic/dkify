@@ -84,7 +84,7 @@ CHECKS: tuple[Check, ...] = (
     Check(("DK028",), context_files),
     Check(("DK023",), session_brief),
     Check(("DK030", "DK031", "DK032", "DK033", "DK034", "DK035", "DK036", "DK037"), distributor),
-    Check(("DK040", "DK041", "DK042", "DK043", "DK044"), mesh),
+    Check(("DK040", "DK041", "DK042", "DK043", "DK044", "DK056"), mesh),
     Check(("DK022",), credentials),
     Check(("DK049",), machine_local),
 )

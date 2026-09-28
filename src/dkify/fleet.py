@@ -122,6 +122,8 @@ class FleetState:
     dkify_install_drift: int | None = 0  # None = could not be compared
     dkify_repo: Path | None = None
     hosted_probe: dict[str, int | str] = field(default_factory=dict)  # path -> status
+    #: Why the hosted probe did not run for want of a DK-OS org slug (#372); "" when it ran.
+    hosted_probe_skipped: str = ""
     credential_has_expiry: bool | None = None
     #: Every writable checkout claiming each mesh project name.
     project_claims: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -278,6 +280,14 @@ def detect_hosted_mesh(state: FleetState) -> Iterator[Finding]:
     credential was perfectly valid. A check that hit one path would have called that
     healthy — fail-closed and broken are the same shape from outside.
     """
+    if state.hosted_probe_skipped:
+        yield Finding(
+            "medium",
+            "dkify",
+            "hosted-mesh-org-slug",
+            "Hosted mesh was not probed: no single DK-OS org slug for the credential's org",
+            state.hosted_probe_skipped,
+        )
     for path, status in sorted(state.hosted_probe.items()):
         if status == 200:
             continue
@@ -287,7 +297,7 @@ def detect_hosted_mesh(state: FleetState) -> Iterator[Finding]:
             "carbon",
             f"hosted-mesh-{path.split('?')[0]}",
             f"Hosted mesh GET mesh/{path.split('?')[0]} returns {status}, expected 200",
-            f"/orgs/<org>/mesh/{path} -> {status}",
+            f"/v1/mesh/{path} (X-DKOS-Org) -> {status}",
         )
 
 
@@ -661,15 +671,43 @@ def installed_package_drift(repo: Path) -> int | None:
     return sum(expected.get(p) != actual.get(p) for p in expected.keys() | actual.keys())
 
 
+def fleet_org_slug(repos: Iterable[Path], org_id: str) -> tuple[str, str]:
+    """`(slug, why_not)` for the fleet's hosted probe (#372).
+
+    `DK_ORG_SLUG`, else the one slug the roster's projects stored for the credential's org
+    (`mesh.org_id`). None, or several that disagree, is `("", reason)`: the probe is
+    skipped — and reported — rather than aimed at an org chosen at random.
+    """
+    from dkify.config import read_config
+    from dkify.dkos import SLUG_ENV
+
+    if os.environ.get(SLUG_ENV):
+        return os.environ[SLUG_ENV], ""
+    slugs = set()
+    for repo in repos:
+        if (repo / ".dk" / "config.yaml").is_file():
+            mesh = read_config(repo).get("mesh") or {}
+            if mesh.get("org_slug") and mesh.get("org_id") == org_id:
+                slugs.add(str(mesh["org_slug"]))
+    if len(slugs) == 1:
+        return slugs.pop(), ""
+    remedy = f"set {SLUG_ENV}, or run `dkify mesh init --mode on-http` in a hosted project"
+    if slugs:
+        return "", f"roster projects store different slugs for {org_id} ({', '.join(sorted(slugs))}) — {remedy}"
+    return "", f"no roster project stores a DK-OS org slug for {org_id or 'the credential'} — {remedy}"
+
+
 def probe_hosted_mesh(
-    api_base: str, org_id: str, token: str, paths: Iterable[str] = ()
+    api_base: str, org_slug: str, token: str, paths: Iterable[str] = ()
 ) -> dict[str, int | str]:
     """HTTP status or an explicit malformed-response/network finding per endpoint."""
+    from dkify.dkos import ORG_HEADER, url as dkos_url
+
     results: dict[str, int | str] = {}
     for path in paths or ("projects?tag=dk", "handoffs?tag=dk", "decisions?tag=dk", "digest?tag=dk"):
-        url = f"{api_base}/orgs/{org_id}/mesh/{path}"
-        request = urllib.request.Request(url)
+        request = urllib.request.Request(dkos_url(api_base, f"mesh/{path}"))
         request.add_unredirected_header("Authorization", f"Bearer {token}")
+        request.add_header(ORG_HEADER, org_slug)
         request.add_header("User-Agent", USER_AGENT)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
@@ -732,9 +770,13 @@ def fetch_enrolled(profile: dict, tag: str = FLEET_TAG) -> frozenset[str]:
     ESCALATE (an `off` repo that peers can still see). Failing open here turns a network
     blip into silence, never into a false accusation that someone's config is wrong.
     """
-    url = f"{profile.get('api_base', '')}/orgs/{profile.get('org_id', '')}/mesh/projects?tag={tag}"
-    request = urllib.request.Request(url)
-    request.add_header("Authorization", f"Bearer {profile.get('token', '')}")
+    from dkify.dkos import ORG_HEADER, url as dkos_url
+
+    if not profile.get("org_slug"):
+        return frozenset()
+    request = urllib.request.Request(dkos_url(profile.get("api_base", ""), f"mesh/projects?tag={tag}"))
+    request.add_unredirected_header("Authorization", f"Bearer {profile.get('token', '')}")
+    request.add_header(ORG_HEADER, profile["org_slug"])
     request.add_header("User-Agent", USER_AGENT)
     try:
         with urllib.request.urlopen(request, timeout=30) as response:

@@ -42,17 +42,10 @@ def store(tmp_path, monkeypatch) -> Path:
     return path
 
 
-class _OkHealth:
-    def __init__(self, **_kw) -> None: ...
-    def health(self) -> str:
-        return "ok"
-
-
 @pytest.fixture()
 def stub_backend(monkeypatch):
-    import dkify.mesh.backends.http as http_mod
-
-    monkeypatch.setattr(http_mod, "HttpBackend", _OkHealth)
+    """The credential probe is DK-OS `GET /v1/session` (#372); never the real network."""
+    monkeypatch.setattr("dkify.dkos.credential_health", lambda *a, **kw: "ok")
 
 
 def _drive_browser(url: str) -> bool:
@@ -194,7 +187,7 @@ def test_the_api_key_path_resolves_the_org_too(store, stub_backend):
 
 def test_an_empty_environment_value_is_not_an_answer(store, browser, stub_backend, monkeypatch):
     # `DK_ORG_ID=` set-but-empty is the shape a misfiring CI script produces. Treating it
-    # as a value would store an empty org, and HttpBackend would then build /orgs//mesh/...
+    # as a value would store an empty org, and a Carbon-era client built /orgs//mesh/...
     # — a malformed URL and a 404 rather than a refusal that says what is wrong.
     monkeypatch.setenv("DK_ORG_ID", "   ")
     _seed(store, STORED)

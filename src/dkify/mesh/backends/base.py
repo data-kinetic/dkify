@@ -66,12 +66,20 @@ class MeshNotFound(MeshError):
     """No such project, handoff, or decision."""
 
 
+class MeshUnsupported(MeshError):
+    """The control plane does not expose this operation at all (#372).
+
+    Distinct from `MeshNotFound` — which is about a record — and from `MeshUnavailable`,
+    which may work later and so is queued. This will not work later; it is refused.
+    """
+
+
 @runtime_checkable
 class MeshBackend(Protocol):
     """Where mesh records live.
 
     Implementations: `LocalBackend` (filesystem, the offline story and the default),
-    `GitBackend` (local + a synced git remote), `HttpBackend` (the Carbon API).
+    `GitBackend` (local + a synced git remote), `HttpBackend` (the DK-OS API).
     """
 
     kind: str

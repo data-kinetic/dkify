@@ -202,28 +202,28 @@ is per-project, in `.dk/config.yaml`. `dkify init` cannot select the hosted back
 `--mesh-mode` covers `off`, `on-local` and the git modes only — so switch it afterwards:
 
 ```bash
-dkify mesh init --mode on-http --org org_...   # --api-base only if not the default
-dkify mesh enroll                              # register this project, clear read-only
-dkify mesh status                              # what every project in the mesh is doing
-dkify mesh check                               # is it healthy, is anything going quiet?
+dkify mesh init --mode on-http --tag dk   # looks up and stores the DK-OS org slug
+dkify mesh enroll                         # register this project, clear read-only
+dkify mesh status                         # what every project in the mesh is doing
+dkify mesh check                          # is it healthy, is anything going quiet?
 ```
 
-`--org` and `--api-base` fall back to the stored credential, so after `auth login` a bare
-`dkify mesh init --mode on-http` is usually enough. Without a credential the backend
-refuses to construct rather than silently doing nothing.
+The hosted mesh is DK-OS `/v1/mesh/*`. It selects the org with an `X-DKOS-Org: <slug>`
+header, not with the Clerk org id. `mesh init` looks the slug up for your credential's
+org and stores it as `mesh.org_slug`. `--org-slug` or `DK_ORG_SLUG` names it
+explicitly. `--org` and `--api-base` fall back to the stored credential. Without a
+credential, or without a slug, the backend refuses to construct and names the fix.
+See [docs/user-guide/mesh.md](docs/user-guide/mesh.md).
 
-**Already on a filesystem or git mesh?** `dkify mesh migrate` copies it into the hosted
-one, so switching backends does not abandon your existing status, handoffs and decisions:
-
-```bash
-dkify mesh migrate
-```
+**Already on a filesystem or git mesh?** `dkify mesh migrate` copied it into the Carbon
+mesh. DK-OS does not expose the import route yet, so `migrate` currently refuses with
+"not available on this control plane".
 
 **Check the project's mesh identity before enrolling.** `name:` in `.dk/config.yaml` is
 what the project registers as. If it has been renamed, enrolling registers a *second*
 project under the new name rather than moving the existing one.
 
-Writes queue when carbon is unreachable — `mesh.offline: queue` is the default, and each
+Writes queue when DK-OS is unreachable — `mesh.offline: queue` is the default, and each
 queued write carries the idempotency key minted on its first attempt, so draining the
 queue with `dkify mesh sync` cannot double-apply.
 

@@ -240,6 +240,9 @@ _MESH = Mapping({
     # to run. Found by upgrading a real project, not by a test.
     "api_base": Field(Str(), default=None),
     "org_id": Field(Str(), default=None),
+    # The DK-OS org slug sent as `X-DKOS-Org` (#372). Resolved from `GET /v1/session` by
+    # `dkify mesh init --mode on-http` (or `--org-slug`); `DK_ORG_SLUG` overrides it.
+    "org_slug": Field(Str(), default=None),
 })
 
 _DISTRIBUTOR = Mapping({

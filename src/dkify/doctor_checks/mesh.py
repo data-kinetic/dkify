@@ -57,10 +57,14 @@ def mesh(ctx: "DoctorCtx") -> list[Finding]:
             backend, health = None, str(exc)
 
         if backend is None or health != "ok":
-            # `on-http` has nothing to initialise — its unreachability is a credential or
-            # a network, so pointing at `mesh init` would send the user to the wrong place.
+            # `on-http` has nothing to initialise once its org slug is stored — its
+            # unreachability is then a credential or a network, and pointing at `mesh init`
+            # would send the user to the wrong place.
             if m["mode"] == "on-http":
-                fix = "dkify auth login   # then: dkify mesh check"
+                # No DK-OS slug (a Carbon-era config), or one bound to another org than the
+                # credential's (#372): the refusal itself names `mesh init`.
+                fix = (f"dkify mesh init --mode on-http --tag {tag}" if "mesh init" in health
+                       else "dkify auth login   # then: dkify mesh check")
             else:
                 fix = f"dkify mesh init --mode {m['mode']}"
                 if m["mode"] == "on-gh-custom" and m["remote"]:
@@ -205,4 +209,21 @@ def mesh(ctx: "DoctorCtx") -> list[Finding]:
                 )
             )
 
+    # DK056 — an enrollment made with Carbon (#372). Its binding has no DK-OS org slug, so
+    # every run's fleet registration is skipped (and says so) until it is enrolled again.
+    from dkify.enrollment import peek_binding
+
+    binding = peek_binding(project_root)
+    if binding and not binding.get("org_slug"):
+        findings.append(
+            Finding(
+                "warn",
+                "DK056",
+                "this checkout was enrolled with Carbon, not DK-OS",
+                "DK-OS superseded Carbon as the control plane. This enrollment has no DK-OS "
+                "org slug, so fleet sessions are not registered for it and its run receipts "
+                "stay pending. Enrolling again registers it with DK-OS.",
+                f"dkify mesh init --mode on-http --tag {binding.get('tag') or 'dk'} && dkify mesh enroll",
+            )
+        )
     return findings
