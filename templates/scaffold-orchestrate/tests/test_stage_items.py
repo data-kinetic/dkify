@@ -550,6 +550,13 @@ class _PlaneHTTP:
         base = path.split("?")[0]
         if base.endswith("/projects/p1/"):
             return {"id": "p1", "identifier": self.identifier}
+        if "/projects/" not in base and "/work-items/" in base:
+            # get work item by identifier: workspaces/<slug>/work-items/<PROJECT>-<seq>/
+            ref = base.rstrip("/").rsplit("/", 1)[1]
+            for i in self.items.values():
+                if ref == f"{self.identifier}-{i.get('sequence_id')}":
+                    return dict(i)
+            raise NotFoundError(f"no work item {ref}", http_status=404)
         if base.endswith("/work-items/"):
             return [dict(i) for i in self.items.values()]
         if "/work-items/" in base:
@@ -610,9 +617,9 @@ def test_link_adopts_a_hand_seeded_item_by_identifier_and_sequence_id(feat, tmp_
     assert rc == 0, out
     assert out["result"] == {"local_ref": "stage:demo/2", "ref": "DKOSPLAT-61",
                              "plane_id": "w61", "previous_plane_id": None}
-    # the listing asks Plane for the sequence id it matches on
-    assert any(p.split("?")[0].endswith("/work-items/") and "sequence_id" in f
-               for p, f in http.gets)
+    # one direct fetch by identifier; the project's work items are never listed
+    assert [p.split("?")[0] for p, _ in http.gets
+            if "/work-items/" in p] == ["api/v1/workspaces/dkc/work-items/DKOSPLAT-61/"]
     mt = MapTable.load(str(map_path))
     assert mt.get("stage:demo/2")["plane_id"] == "w61"
 

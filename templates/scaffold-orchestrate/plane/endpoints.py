@@ -23,6 +23,8 @@ OAUTH_TOKEN_URL = None
 WORKSPACE = "api/v1/workspaces/{ws}/"
 WORKSPACE_MEMBERS = WORKSPACE + "members/"
 PROJECTS = WORKSPACE + "projects/"
+# Plane's "get work item by identifier": `{ref}` is `<PROJECT>-<sequence_id>`.
+WORK_ITEM_BY_REF = WORKSPACE + "work-items/{ref}/"
 CURRENT_USER = "api/v1/users/me/"            # confirm at bind; doctor tolerates 404
 
 

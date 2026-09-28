@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 
 from . import endpoints as ep
-from .errors import ConfigError, DoneStateRefused
+from .errors import ConfigError, DoneStateRefused, NotFoundError
 from .pagination import collect, paginate
 from .schema import completed_state_ids
 
@@ -75,9 +75,11 @@ class PlaneClient:
     def find_work_item_by_ref(self, ref):
         """The work item `<PROJECT>-<seq>` names in the bound project, or None.
 
-        Both halves come from the API: the bound project's `identifier` must match, and
-        the item is found by `sequence_id`. A reference into another project is None —
-        the binding is one project, and adopting a foreign item would link it silently.
+        One direct fetch, Plane's "get work item by identifier"
+        (`GET workspaces/<slug>/work-items/<PROJECT>-<seq>/`); a 404 is None. That path
+        is workspace-scoped, so the bound project's `identifier` is checked first: a
+        reference into another project is None -- the binding is one project, and
+        adopting a foreign item would link it silently.
         """
         parsed = parse_ref(ref)
         if parsed is None:
@@ -85,8 +87,12 @@ class PlaneClient:
         identifier, seq = parsed
         if identifier != str(self.get_project().get("identifier", "")).upper():
             return None
-        return next((wi for wi in self.iter_work_items(fields=["id", "name", "sequence_id"])
-                     if str(wi.get("sequence_id")) == seq), None)
+        path = ep.fill(ep.WORK_ITEM_BY_REF, ws=self.config.workspace_slug,
+                       ref=f"{identifier}-{seq}")
+        try:
+            return self.http.get(path, fields=["id", "name", "sequence_id"])
+        except NotFoundError:
+            return None
 
     def work_item_ref(self, work_item_id):
         """`<PROJECT>-<sequence_id>` for an item, e.g. `DKOSPLAT-61` (FR-015)."""
