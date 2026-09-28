@@ -18,3 +18,4 @@
 **Resume**: after the Claude session limit resets, run the stage alone (never two gate suites at once): `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight`.
 - T039-B001 — .dk/.venv absent in this worktree; ran pytest with the main dkify checkout's .dk/.venv python and PYTHONPATH=src (same as T038-B002) (Resolved)
 - T040-B001 — .dk/.venv absent in worktree; used main checkout's venv with PYTHONPATH=src (Resolved)
+- T040-B001 — .dk/.venv absent in this worktree; ran pytest with the main dkify checkout's .dk/.venv python and PYTHONPATH=src (same as T038-B002) (Resolved)

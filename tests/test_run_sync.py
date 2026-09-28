@@ -4,7 +4,11 @@
 dk.execution.result.v2.json — here and in Carbon — while no file defined it. So the v2
 payload execution/worker.py emitted was never validated against anything. See #181.
 """
+from uuid import NAMESPACE_URL, uuid5
+
 import pytest
+
+from dkify.run_sync import content_hash, envelope, project_sync_run
 
 # ---------- v2 wire (issue #181) ----------
 
@@ -105,3 +109,39 @@ def test_the_v2_schema_itself_refuses_a_dotted_command():
     payload.pop("files_touched")
     errors = _validate(payload, run_projection_schema(2))
     assert any("command" in e for e in errors), errors
+
+
+# ---------- the recurrence key (#483, R8) ----------
+
+def _section(tasks):
+    body = {"slug": "030-dkv3-fortnight", "number": 30, "hashes": {"spec": None, "plan": None, "tasks": tasks},
+            "graph": None, "stage_status": None}
+    return {**body, "content_hash": content_hash(body)}
+
+
+@pytest.mark.parametrize("feature", [None, _section("sha256:" + "0" * 64)])
+def test_recurrence_zero_derives_the_key_exactly_as_before(feature):
+    run = project_sync_run(_run(), version=2)
+    keyed = content_hash(run) if feature is None else content_hash([run, feature])
+    before = str(uuid5(NAMESPACE_URL, "b" + keyed))
+    assert envelope(run, binding="b", version=2, feature=feature)["mutation_id"] == before
+    assert envelope(run, binding="b", version=2, feature=feature, recurrence=0)["mutation_id"] == before
+
+
+@pytest.mark.parametrize("feature", [None, _section("sha256:" + "0" * 64)])
+def test_a_recurrence_gets_its_own_key_and_nothing_else_changes(feature):
+    run = project_sync_run(_run(), version=2)
+    first = envelope(run, binding="b", version=2, feature=feature)
+    again = envelope(run, binding="b", version=2, feature=feature, recurrence=2)
+    assert again["mutation_id"] == str(uuid5(NAMESPACE_URL, "b" + content_hash([run, feature, {"recurrence": 2}])))
+    assert again["mutation_id"] != first["mutation_id"]
+    assert envelope(run, binding="b", version=2, feature=feature, recurrence=3)["mutation_id"] != again["mutation_id"]
+    # The count is in the key only: the bytes DK-OS stores are the first envelope's.
+    assert {k: v for k, v in again.items() if k != "mutation_id"} == {
+        k: v for k, v in first.items() if k != "mutation_id"}
+
+
+@pytest.mark.parametrize("recurrence", [-1, 1.0, True, "1"])
+def test_recurrence_must_be_a_non_negative_int(recurrence):
+    with pytest.raises(ValueError, match="recurrence"):
+        envelope(project_sync_run(_run(), version=2), binding="b", version=2, recurrence=recurrence)

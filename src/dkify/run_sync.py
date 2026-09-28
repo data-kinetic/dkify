@@ -211,7 +211,7 @@ def project_sync_run(run: Run | Mapping[str, Any], *, remote_hash: str | None = 
 
 
 def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None,
-             version: int = 1, feature: dict | None = None) -> dict:
+             version: int = 1, feature: dict | None = None, recurrence: int = 0) -> dict:
     """`feature` (#400) is v2-only and sits beside `run`, never inside it. Build it with
     `dkify.feature_sync.feature_section`; None omits the key.
 
@@ -221,9 +221,19 @@ def envelope(run: dict, *, binding: str = "", mutation_id: str | None = None,
     never name two envelopes — DK-OS answers that with 409 `idempotency_key_reused`. It
     is a new write instead, which DK-OS's upsert converges on. Without a section the key
     is derived exactly as before, from `run` alone, so featureless keys do not change.
+
+    `recurrence` (#483) is the number of accepted rows for this run and destination when
+    a state recurs after a different one was accepted (X→Y→X). X's first key would be
+    replayed, and DK-OS would stay on Y, so the recurrence gets a key of its own. It is
+    folded into the key only, never the bytes, and 0 derives every key exactly as before.
     """
+    if type(recurrence) is not int or recurrence < 0:
+        raise ValueError("envelope: recurrence must be a non-negative int")
     digest = content_hash(run)
-    keyed = digest if feature is None else content_hash([run, feature])
+    if recurrence:
+        keyed = content_hash([run, feature, {"recurrence": recurrence}])
+    else:
+        keyed = digest if feature is None else content_hash([run, feature])
     result = {"schema": _WIRE[version]["sync"], "mutation_id": mutation_id or str(uuid5(NAMESPACE_URL, binding + keyed)),
               "content_hash": digest, "run": run}
     if feature is not None:

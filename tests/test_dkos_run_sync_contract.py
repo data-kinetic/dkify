@@ -26,7 +26,7 @@ import jsonschema
 from dkify import dkos
 from dkify import operational_sync as s
 from dkify.ledger.schema import Run
-from dkify.run_sync import canonical_bytes, content_hash
+from dkify.run_sync import canonical_bytes, content_hash, envelope
 from dkify.store.db import open_store
 from tests.dkos_run_sync_stub import CLERK_ORG, SLUG, TOKEN, DkosRunSync
 
@@ -243,3 +243,42 @@ def test_the_pinned_exchanges_keep_the_replay_and_conflict_semantics():
     assert "dkos:runs:write" in denied["handled"]["remedy"][0] and denied["handled"]["pending"] == 2
     assert by_name["with the scope granted, both drain"]["handled"]["accepted"] == 2
     assert not any("/orgs/" in e["request"]["path"] for i in pinned["interactions"] for e in i["exchanges"])
+
+
+#: Every key the pinned exchanges carry, derived by `envelope` BEFORE `recurrence` existed
+#: (#483), for a fixed binding: the fixture redacts mutation ids (the loopback port is
+#: random), so the key is pinned here, from the recorded bytes, instead. The last row adds
+#: a feature section to run-1's bytes. [FROZN]
+PINNED_BINDING = "http://127.0.0.1:0|dkos-demo|default"
+PINNED_KEYS = {
+    "run-1": "61e8f71c-4b0a-5654-96af-d14f014dde80",
+    "run-2": "cb81d902-8c06-5eb2-9a88-811c73df68a7",
+    "run-3": "aa2adc23-6dca-5f11-a3f3-28304b1c1347",
+    "run-4": "f67ce92d-ea76-5d9a-97ad-5e9695c6c107",
+    "run-7": "9b700971-8d22-59f3-8f38-85b1b426df9a",
+    "run-8": "85049076-36fe-522b-bab1-60ee2076662b",
+    "run-9": "db98ed95-1820-5c6f-b828-7f1ee4941b41",
+    "run-5": "eb7d06db-44c6-597a-b250-0f8be9bf5dfb",
+}
+PINNED_FEATURE_KEY = "b2c217b0-fda7-5d8b-8aec-bfd76928133b"
+
+
+def test_recurrence_zero_keeps_every_pinned_key_byte_for_byte():
+    pinned = json.loads(FIXTURE.read_text())
+    runs = {}
+    for interaction in pinned["interactions"]:
+        for exchange in interaction["exchanges"]:
+            if exchange["request"]["body"]:
+                runs.setdefault(exchange["request"]["body"]["run"]["run_id"], exchange["request"]["body"]["run"])
+    assert set(runs) == set(PINNED_KEYS), "a pinned exchange was added or removed; pin its key too"
+    for run_id, run in runs.items():
+        for derived in (envelope(run, binding=PINNED_BINDING, version=2),
+                        envelope(run, binding=PINNED_BINDING, version=2, recurrence=0)):
+            assert derived["mutation_id"] == PINNED_KEYS[run_id], run_id
+        assert envelope(run, binding=PINNED_BINDING, version=2, recurrence=1)["mutation_id"] != PINNED_KEYS[run_id]
+    body = {"slug": "030-dkv3-fortnight", "number": 30, "graph": None, "stage_status": None,
+            "hashes": {"spec": None, "plan": None, "tasks": "sha256:" + "0" * 64}}
+    section = {**body, "content_hash": content_hash(body)}
+    for recurrence in ({}, {"recurrence": 0}):
+        assert envelope(runs["run-1"], binding=PINNED_BINDING, version=2, feature=section,
+                        **recurrence)["mutation_id"] == PINNED_FEATURE_KEY

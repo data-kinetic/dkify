@@ -111,3 +111,7 @@ B001 — Jev coverage pre-pass skipped: OPENROUTER_API_KEY not set; full manual 
 <!-- dkify:auto:state:end -->
 
 - T039 (2026-09-28): `DkosRunSync.features[slug]` is the feature state the stub shows; `store` upserts it on a `content_hash` change for a newly stored mutation only (replays, 409s, refusals and outages leave it alone). Read it with `dkos_os.feature_hash(slug)`. The #483 xfail now asserts convergence through the stub, not a test-side reconstruction from posts; it still fails for its #483 reason (`2 == 3`) until T041.
+
+## T040 — recurrence key (2026-09-28)
+- `run_sync.envelope(..., recurrence=0)`: n>0 keys on `content_hash([run, feature, {"recurrence": n}])` (feature may be None); 0 is byte-identical to before. Bytes (content_hash, run, feature) never change — only `mutation_id`. Non-int/bool/negative raises ValueError.
+- The fixture redacts mutation ids, so `tests/test_dkos_run_sync_contract.py::PINNED_KEYS` pins each recorded run's key for binding `http://127.0.0.1:0|dkos-demo|default`, computed on pre-T040 code. T044 adding an interaction with a new run id must add its key there.
