@@ -3,12 +3,12 @@
 **Branch**: per-stage worktree branches off `main` (`feat/015-sN-<slug>`), one PR each
 **Feature dir**: .dk/specs/015-app-harness/
 **Pipeline state**: implementing
-**Current stage pointer**: Stage 3 (Stages 1 and 2 closed: PR #486 merged as 8060639, PR #488 merged as 37ed441; all 5 Stage 3 tasks done, PR #496 from `feat/015-s3-verify` in review). Stage 4 runs in parallel.
-**Last updated by**: /dk-implement T014-T018 (Stage 3, with the PR #496 review fixes) at 2026-09-28
+**Current stage pointer**: Stage 5 (Stages 1-4 closed: PR #486 as 8060639, PR #488 as 37ed441, PR #496 as 2262d29, PR #493 as 5937dd3; all 4 Stage 5 tasks done on `feat/015-s5-pack-ids`, PR not opened). Stage 6 is next.
+**Last updated by**: /dk-implement T031-T034 (Stage 5) at 2026-09-28
 
 ## Dashboard
 
-Stage 1 ✅  Stage 2 ✅  Stage 3 ⏳  Stage 4 ⏳  Stage 5 ⏳  Stage 6 ⏳
+Stage 1 ✅  Stage 2 ✅  Stage 3 ✅  Stage 4 ✅  Stage 5 ✅  Stage 6 ⏳
 
 Legend: ✅ closed · ⏳ in progress or next up · ⏸ deferred · ⛔ blocked
 
@@ -68,14 +68,14 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ---
 
-## Stage 3 — Verify, removal, namespaces, requires (US-3..US-6) ⏳
+## Stage 3 — Verify, removal, namespaces, requires (US-3..US-6) ✅
 
 **Entry gate**: Stage 2 merged + post-merge validation passed (met: PR #488 on main 37ed441)
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass in editable and wheel mode + PR merged
 **Task range**: T014, T015, T016, T017, T018
 **Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly 015-app-harness)
-**PR**: #496 from `feat/015-s3-verify` (commits 9af35f2 onward), in review; review fixes committed on top
+**PR**: #496, merged to main as 2262d29 (closed 2026-09-28)
 **Evidence** (on main 37ed441, dkify 3.0.0rc4, with the review fixes, at 1b5eb53): editable suite 6411 passed, 0 failed, 59 skipped. Wheel-mode suite (fresh py3.12 venv, the non-editable wheel from `scripts/build-release.py` at 1b5eb53, `env -u PYTHONPATH … -n auto --dist worksteal`): 6410 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1 and 2). `check-frozen-schemas.py` passes; `dkify tag check` passes [NOLOG] and [FROZN]. `upgrade --check` on this repo (no `harness/`) is byte-identical to main's output and exit code (its only drift is the gitignored `.env.example`). `git diff --quiet 37ed441 -- tests/golden` holds (no golden changed).
 
 - ✅ T014 — Add app_harness.verify with checks a–e
@@ -112,14 +112,14 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ---
 
-## Stage 4 — Ledger and invocation with dashed IDs (US-7) ⏳
+## Stage 4 — Ledger and invocation with dashed IDs (US-7) ✅
 
 **Entry gate**: Stage 1 merged (runs in parallel with Stages 2-3: needs only T003/T007/T008)
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass in editable and wheel mode, frozen schemas byte-identical + PR merged
 **Task range**: T019, T020, T021, T022, T030
 **Delegated via**: /dk-implement
-**PR**: not opened (all 5 tasks done on branch `worktree-agent-aa4be9bbf7ef53c67`, off main 8060639)
+**PR**: #493, merged to main as 5937dd3 (closed 2026-09-28)
 **Evidence** (dkify 3.0.0rc3, Python 3.14, private venvs): editable suite 6317 passed, 0 failed, 59 skipped. Wheel-mode suite (release wheel from `scripts/build-release.py`, non-editable, fresh venv, `env -u PYTHONPATH`) 6316 passed, 0 failed, 60 skipped. `check-frozen-schemas.py` passes and `schemas/` is unchanged against main; `dkify tag check` passes [NOLOG] and [FROZN]; `upgrade --check` output is byte-identical to main's. The contract test (T022) was sabotage-checked: reintroducing `normalize_command` in `index_rows` fails it.
 
 - ✅ T019 — Replace canonical_name and normalize_command with command_id(value, registry) at every ledger and pipeline sit…
@@ -145,22 +145,31 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ---
 
-## Stage 5 — Pack command IDs migrate to dashes (US-10) ⏳
+## Stage 5 — Pack command IDs migrate to dashes (US-10) ✅
 
 **Entry gate**: Stages 2 and 4 merged (needs T009 and T019)
 **Exit gate type**: runtime-green
 **Exit gate**: all tests pass in editable and wheel mode, rc1 fixture migration pure under --check and convergent + PR merged; ships in the same release as Stage 2
 **Task range**: T031, T032, T033, T034
-**Delegated via**: /dk-implement
-**PR**: not opened
+**Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly 015-app-harness)
+**PR**: not opened (branch `feat/015-s5-pack-ids`, off main 2262d29)
+**Evidence** (on main 2262d29, dkify 3.0.0rc4, Python 3.12, private venvs): editable suite 6496 passed, 0 failed, 59 skipped. Wheel-mode suite (the non-editable wheel from `scripts/build-release.py`, fresh venv, `env -u PYTHONPATH … -n auto --dist worksteal`): 6495 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1-3). `check-frozen-schemas.py` passes; `python -m dkify.schemas --check` passes (only `dk.pack.v1`'s `name` description changed); `dkify tag check` passes [NOLOG] and [FROZN]. `upgrade --check` on this repo (no packs, no `harness/`) prints only the known gitignored `.env.example` drift, as on main. US-10 is sabotage-checked: removing the step, the pack.yaml-first ordering or the adopt guard each fails `tests/test_pack_command_migration.py`.
 
-- ⏳ T031 — Capture the pre-rename pack fixture
-- ⏳ T032 — Rename every pack command in the wheel to <slug>-<cmd>
-- ⏳ T033 — Add the upgrade step pack_command_ids, after app_harnesses and before core_plan (research R12)
-- ⏳ T034 — Black-box US-10 and SC-010 on rc1_project_with_cap
+- ✅ T031 — Capture the pre-rename pack fixture
+- ✅ T032 — Rename every pack command in the wheel to <slug>-<cmd>
+- ✅ T033 — Add the upgrade step pack_command_ids, after app_harnesses and before core_plan (research R12)
+- ✅ T034 — Black-box US-10 and SC-010 on rc1_project_with_cap
+
+**Notes for review**:
+- T031: 3.0.0rc2's `pack add` crashes on the rc1 fixture's retired agents (`KeyError: 'cursor'`) and its non-editable pin guard refuses the rc1 pin, so the capture ran an editable rc2 (the pin only warns) with `--ai claude,codex,goose`. The archive holds exactly what that wrote (55 files: 12 dotted renders, the pack tree, `.dk/runtime-base/`, `.dk/config.yaml`, the manifest); it is deterministic (sorted, mtime 0).
+- T032: in pack Python only invocations are renamed (`/gtm-validate`, `ci-target add`); dotted module paths (`python -m cf.sync`, `gtm.validate.canonical_tables()`, `ops.facts`) are left. Undeclared skills the prose invokes (`/gtm-dataroom`, `/gtm-allocate`, `/gtm-sensitivity`, `/gtm-compset`, `ci-serve`) are dashed too. `pack new` scaffolds `<name>-setup`. A dotted name fails with `rename to <slug>-<cmd>`.
+- T033 design: the step decides per row and writes nothing. Without `--packs` it plans the renaming pack's command surface plus its installed `pack.yaml` (so bare and `--packs` rename identically), and `reconcile_dropped`'s generated-render rule executes the removal; the summary reports "renamed"/"kept dotted" instead of profile orphans. A pack this wheel does not ship is left alone. The installed `pack.yaml` is applied before the core plan, or the context block (which reads it) needs a second upgrade to converge.
+- T033: `normalize_command_ids` already resolved pack aliases through the registry (T019), so no code change was needed there; it line-edits the YAML (keeping comments), not `config/yaml_write.py` as the task row says. Tests pin the `auto.yaml` rewrite. `profile_overrides` is not exercised with a pack ID: a pack command there raises `CatalogError` today (Stage 4 note), so no project can hold one.
+- `--adopt` never records an untracked file at a pack command render path (`refresh.post_manifest_render`, shared with app renders), and the summary gives it the app-render advice.
+- Known edge, accepted: a pristine dotted render is removed even if its dashed successor could not be written (for example a hand-made file already sits at the dashed path and `--force` is not given); the upgrade then reports that file as untracked, and the command is rendered once it is moved aside.
 
 **Deferred from Stage 5** (with explicit reason + natural reschedule):
-- (none yet)
+- (none)
 
 ---
 
@@ -210,4 +219,4 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 
 ## Next action
 
-Merge PR #496 (Stage 3, T014–T018) once its review fixes are approved, then `/dk-stage close` Stage 3. Stage 4 (T019–T022, T030) runs in parallel; Stage 5 waits for Stages 2 and 4.
+Open the Stage 5 PR from `feat/015-s5-pack-ids` (T031–T034), run the wheel-mode PR job, review with T033 as the riskiest row, merge, then `/dk-stage close` Stage 5. Stage 6 (T023–T028) follows; it ships in the same release as Stage 2.
