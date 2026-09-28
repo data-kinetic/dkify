@@ -118,17 +118,28 @@ def worker_files(src: Source, agent: str, cfg: dict) -> dict[str, str]:
     return out
 
 
-def render_all(project: Path, cfg: dict) -> dict[str, tuple[str, str]]:
-    """Every dkify-owned agent file: rel path -> (content, source label)."""
+def skill_dirs_for(agents: list[str]) -> list[tuple[str, str]]:
+    """(skills dir, agent flavour) pairs: OMP reads .claude/skills and .agents/skills itself."""
+    dirs = []
+    if "claude" in agents:
+        dirs.append((".claude/skills", "claude"))
+    if "codex" in agents or ("omp" in agents and "claude" not in agents):
+        dirs.append((".agents/skills", "codex" if "codex" in agents else "omp"))
+    return dirs
+
+
+def render_all(project: Path, cfg: dict, *, lock_entries: dict | None = None,
+               owners: dict | None = None) -> dict[str, tuple[str, str]]:
+    """Every dkify-owned agent file: rel path -> (content, source label).
+
+    Harnesses and plugins render too (see the entries section below): `lock_entries`
+    overrides `.dk/dkify.lock` (an install renders its pending lock before writing it),
+    and `owners`, when given, is filled with the per-owner rendered-from record."""
     agents = [a for a in cfg.get("agents", []) if a in AGENTS]
     files: dict[str, tuple[str, str]] = {}
     commands = load_sources("commands", project)
     workers = load_sources("agents", project)
-    skill_dirs = []
-    if "claude" in agents:
-        skill_dirs.append((".claude/skills", "claude"))
-    if "codex" in agents or ("omp" in agents and "claude" not in agents):
-        skill_dirs.append((".agents/skills", "codex" if "codex" in agents else "omp"))
+    skill_dirs = skill_dirs_for(agents)
     for base, agent in skill_dirs:
         for src in commands:
             files[f"{base}/{src.name}/SKILL.md"] = (skill(src, agent), src.label)
@@ -136,6 +147,10 @@ def render_all(project: Path, cfg: dict) -> dict[str, tuple[str, str]]:
         for src in workers:
             for rel, content in worker_files(src, agent, cfg).items():
                 files[rel] = (content, src.label)
+    entry_files, entry_owners = render_entries(project, skill_dirs, lock_entries)
+    files.update(entry_files)
+    if owners is not None:
+        owners.update(entry_owners)
     if "omp" in agents:
         ext = paths.resolve("hooks/omp-dkify.ts", project)
         if ext:
@@ -156,3 +171,178 @@ def owned_globs(cfg: dict) -> list[str]:
     if "omp" in agents:
         globs += [".omp/agents/dk-*.md", ".omp/extensions/dkify.ts"]
     return globs
+
+
+# ----------------------------------------------------------------------------- entries
+# Harnesses and plugins (plan §4.10). One skill layout for all three owner kinds:
+#     app:<name>      harness/<name>/ in this repo (dkify renders FROM it, never writes under it)
+#     harness:<name>  a marketplace harness, from the cache at its locked sha
+#     plugin:<name>   a marketplace plugin, from the cache at its locked sha
+# Each skill renders to every configured agent as `<name>-<verb>`, beside the core skills.
+# A marketplace harness's RULES.md renders to .dk/harnesses/<name>/RULES.md, so the
+# context block can point at a repo path. Labels are `<owner>:<relpath>`, so the owner of
+# every rendered file is recoverable from `.dk/.sync.json`.
+
+ENTRY_OWNER_KINDS = ("app", "harness", "plugin")
+
+
+class BlockedError(ValueError):
+    """Invalid harness/plugin input: blocks sync before any write, for every owner."""
+
+    def __init__(self, problems: list[str]):
+        self.problems = problems
+        super().__init__("; ".join(problems))
+
+
+def owner_of(label: str) -> str:
+    kind, _, rest = label.partition(":")
+    return f"{kind}:{rest.partition(':')[0]}" if kind in ENTRY_OWNER_KINDS else "core"
+
+
+def load_entries(project: Path, lock_entries: dict | None = None) -> list[tuple[str, object, dict]]:
+    """[(owner, validate.Entry, rendered-from record)] for every harness and installed entry.
+    Raises BlockedError listing every problem. A locked entry missing from the cache is
+    carried forward from the last record (offline; reported), with Entry None."""
+    from dkify import emit, gitsrc, lock, validate
+
+    core = validate.core_names(project)
+    problems: list[str] = []
+    found: list[tuple[str, object, dict]] = []
+    base = project / "harness"
+    if base.is_dir():
+        for child in sorted(base.iterdir()):
+            if not (child.is_dir() and (child / validate.HARNESS_FILE).is_file()):
+                continue
+            entry, errs = validate.load_harness(child, core=core)
+            problems += [str(e) for e in errs]
+            if entry is not None:
+                try:
+                    digest = gitsrc.content_hash(gitsrc.dir_files(child, what=f"harness/{child.name}"))
+                except gitsrc.SourceError as exc:
+                    problems.append(str(exc))
+                    continue
+                found.append((f"app:{entry.name}", entry, {"kind": "app", "version": entry.version,
+                                                            "content_hash": digest}))
+    try:
+        locked = lock.load(project) if lock_entries is None else lock_entries
+    except lock.LockError as exc:
+        raise BlockedError([str(exc)]) from None
+    previous = lock.owners_record(project)
+    for name, row in sorted(locked.items()):
+        owner = f"{row['kind']}:{name}"
+        try:
+            cache = gitsrc.cached(name, row["sha"], row["content_hash"])
+        except gitsrc.SourceError as exc:
+            problems.append(f"{owner}: {exc}")
+            continue
+        if cache is None:
+            emit.warn(f"{owner} is not in this machine's cache, so its renders were not refreshed; "
+                      f"run `dkify {row['kind']} update {name}`")
+            if owner in previous:
+                found.append((owner, None, previous[owner]))
+            continue
+        entry, errs = validate.load_entry(row["kind"], cache, core=core, name=name, file_prefix=owner)
+        problems += [str(e) for e in errs]
+        if entry is None:
+            continue
+        meta = gitsrc.cache_meta(name, row["sha"])
+        found.append((owner, entry, {
+            "kind": row["kind"], "version": row["version"], "ref": row["ref"], "sha": row["sha"],
+            "content_hash": row["content_hash"], "source": row["source"],
+            "visibility": meta.get("visibility", "unknown"), "scope": meta.get("scope"),
+            "requires_env": list(entry.requires_env), "requires_mcp_servers": list(entry.requires_mcp_servers),
+        }))
+    plugins = {n for n, r in locked.items() if r["kind"] == "plugin"}
+    for owner, entry, _ in found:
+        if entry is None:
+            continue
+        if why := validate.requires_problem(entry.requires_dkify):
+            problems.append(f"{owner}: {why}")
+        for needed in entry.requires_plugins:
+            if needed not in plugins:
+                problems.append(f"{owner}: requires plugin {needed}, which is not installed; "
+                                f"run `dkify plugin add {needed}`")
+    spaces = {owner: (owner.split(":", 1)[1], (e.command_ids if e is not None else set(rec.get("commands", {}))))
+              for owner, e, rec in found}
+    problems += validate.namespace_problems(spaces, core)
+    if problems:
+        raise BlockedError(problems)
+    return found
+
+
+def render_entries(project: Path, skill_dirs: list[tuple[str, str]],
+                   lock_entries: dict | None = None) -> tuple[dict[str, tuple[str, str]], dict[str, dict]]:
+    import hashlib
+    import json as _json
+
+    files: dict[str, tuple[str, str]] = {}
+    owners: dict[str, dict] = {}
+    previous = None
+    for owner, entry, record in load_entries(project, lock_entries):
+        if entry is None:  # cold cache: keep what is on disk, exactly as recorded
+            if previous is None:
+                try:
+                    previous = _json.loads((project / ".dk" / ".sync.json").read_text()).get("files", {})
+                except (OSError, ValueError):
+                    previous = {}
+            for rel, rec in previous.items():
+                path = project / rel
+                if owner_of(rec.get("source", "")) == owner and path.is_file():
+                    data = path.read_bytes()
+                    if hashlib.sha256(data).hexdigest() == rec.get("sha256"):
+                        files[rel] = (data.decode(), rec["source"])
+            owners[owner] = record
+            continue
+        files.update(entry_files(owner, entry, skill_dirs))
+        commands = {s.command_id: s.description for s in entry.skills}
+        rules = rules_path(owner, entry)
+        owners[owner] = {**record, "commands": commands, **({"rules": rules} if rules else {})}
+    return files, owners
+
+
+def rules_path(owner: str, entry) -> str | None:
+    if not entry.rules:
+        return None
+    return f"harness/{entry.name}/{entry.rules}" if owner.startswith("app:") else f".dk/harnesses/{entry.name}/RULES.md"
+
+
+def entry_files(owner: str, entry, skill_dirs: list[tuple[str, str]]) -> dict[str, tuple[str, str]]:
+    """One owner's renders: each skill for each agent, plus a marketplace harness's RULES.md."""
+    files: dict[str, tuple[str, str]] = {}
+    for s in entry.skills:
+        src = Source(s.command_id, owner, entry.root / s.source, {"description": s.description}, s.body)
+        for base, agent in skill_dirs:
+            files[f"{base}/{s.command_id}/SKILL.md"] = (skill(src, agent), f"{owner}:{s.source}")
+    rules = rules_path(owner, entry)
+    if rules and not owner.startswith("app:"):
+        files[rules] = ((entry.root / entry.rules).read_text(), f"{owner}:{entry.rules}")
+    return files
+
+
+def entry_globs(files: dict[str, tuple[str, str]]) -> list[str]:
+    """Gitignore patterns for harness/plugin renders (when renders are not committed)."""
+    globs = set()
+    for rel, (_, label) in files.items():
+        if owner_of(label) != "core":
+            globs.add(rel[: -len("SKILL.md")] if rel.endswith("/SKILL.md") else rel)
+    return sorted(globs)
+
+
+def entries_context(owners: dict[str, dict]) -> str:
+    """The AGENTS.md section listing every harness and plugin command."""
+    from dkify.validate import escape_markers
+
+    if not owners:
+        return ""
+    lines = ["### Harnesses and plugins", ""]
+    for owner in sorted(owners):
+        rec = owners[owner]
+        kind, name = owner.split(":", 1)
+        title = {"app": "harness (this repo)", "harness": "harness", "plugin": "plugin"}[kind]
+        head = f"**{name}** — {title} {rec.get('version', '')}".rstrip()
+        if rec.get("rules"):
+            head += f". Read `{escape_markers(rec['rules'])}` before using its commands."
+        lines.append(head)
+        lines += [f"- `/{cid}` — {escape_markers(desc)}" for cid, desc in sorted(rec.get("commands", {}).items())]
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"

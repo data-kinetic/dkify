@@ -24,7 +24,7 @@ def replace_block(existing: str, block: str, start: str, end: str) -> str:
     return f"{existing}{sep}{wrapped}\n"
 
 
-def agents_block(project: Path, cfg: dict, stack: str) -> str:
+def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = None) -> str:
     layer, template = paths.resolve("templates/agents-block.md", project)
     agents = [a for a in cfg.get("agents", []) if a in render.AGENTS]
     commands = render.load_sources("commands", project)
@@ -59,7 +59,7 @@ def agents_block(project: Path, cfg: dict, stack: str) -> str:
         .replace("@@TAGS@@", tag_lines)
         .replace("@@ENFORCEMENT@@", enforcement)
         .replace("@@ATTRIBUTION@@", attribution_line)
-    )
+    ) + ("\n" + render.entries_context(owners) if owners else "")
 
 
 def claude_md(existing: str) -> str:

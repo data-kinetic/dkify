@@ -1,0 +1,106 @@
+"""The leak rule: content from a private marketplace source (any scope) never goes to an
+outbound destination other than that same source.
+
+Every outbound path asks `allowed(record_source, destination)` at SEND time, with the
+record's provenance taken from the current rendered-from record (`classify`). A refusal
+is a withheld record with a named reason (`withheld(...)`), reported once, counted as
+handled, never silently dropped and never redacted into something that looks complete.
+Unknown provenance fails closed.
+
+`NETWORK_MODULES` inventories every module under src/dkify that can reach the network.
+A test fails when a module imports a network library without being listed here, so a new
+outbound path cannot appear without someone deciding whether the leak rule applies to it.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+#: module -> (direction, what it reaches, whether the leak rule applies)
+NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
+    "gitsrc": ("inbound", "git fetch/ls-remote against configured marketplace sources, and a "
+                          "marketplace repo's origin", "n/a: reads only; sends no project content"),
+    "jev": ("outbound", "OpenRouter System One: the task row and its diff (capped at 40k chars)",
+            "project content leaves the machine: only when [jev] mode is shadow/enforce and "
+            "OPENROUTER_API_KEY is set; rendered private-source files are excluded from the diff"),
+    "nudge": ("outbound", "the configured agent CLI or OpenRouter: the state packet (stage, next action, "
+                          "failure excerpts, blockers)", "project content leaves the machine only in "
+                          "[nudge] mode suggest/auto; via = claude|codex uses the user's own agent"),
+    "report": ("outbound", "gh issue search with an error signature (report issue --dedupe)",
+               "sends a hash, never content; issue drafts are printed, never filed"),
+}
+#: Imports that mean "this module can talk to the network" (urllib.parse is parsing only).
+NETWORK_IMPORTS = ("socket", "ssl", "http", "http.client", "http.server", "urllib", "urllib.request",
+                   "urllib3", "requests", "httpx", "aiohttp", "ftplib", "smtplib", "xmlrpc", "websockets")
+
+
+@dataclass(frozen=True)
+class Verdict:
+    allowed: bool
+    reason: str = ""
+
+
+def allowed(record_source: object, destination: str) -> Verdict:
+    """May a record whose provenance is `record_source` go to `destination`?
+
+    `record_source` is `"core"`, an owner record from `.dk/.sync.json` "owners" (with
+    kind, visibility, source), or None for unknown provenance (refused)."""
+    from dkify import gitsrc
+
+    if record_source == "core":
+        return Verdict(True)
+    if not isinstance(record_source, dict):
+        return Verdict(False, "source unknown")
+    kind = record_source.get("kind")
+    if kind == "app":
+        return Verdict(True)  # the repo's own harness: its content already lives with the repo
+    visibility = record_source.get("visibility")
+    if visibility == "public":
+        return Verdict(True)
+    if visibility != "private":
+        return Verdict(False, "source unknown")
+    source = record_source.get("source")
+    scope = record_source.get("scope")
+    why = f"{scope} scope" if scope else "private source"
+    if not isinstance(source, str) or gitsrc.location_problem(destination) or gitsrc.location_problem(source):
+        return Verdict(False, why)
+    same = gitsrc.identity(gitsrc.fetch_url(destination)) == gitsrc.identity(gitsrc.fetch_url(source))
+    return Verdict(True) if same else Verdict(False, why)
+
+
+def classify(project: Path, *, command_id: str | None = None, rel: str | None = None) -> object:
+    """The provenance of a record, decided now from the rendered-from record: "core", an
+    owner record, or None (unknown, fails closed)."""
+    from dkify import render, validate
+
+    try:
+        sync = json.loads((project / ".dk" / ".sync.json").read_text())
+    except (OSError, ValueError):
+        sync = {}
+    owners = sync.get("owners", {})
+    if command_id is not None:
+        if command_id in validate.core_names(project):
+            return "core"
+        for owner, rec in owners.items():
+            if command_id in rec.get("commands", {}):
+                return {**rec, "owner": owner}
+        return None
+    if rel is not None:
+        parts = rel.split("/")
+        if parts[:2] == [".dk", "plugins"] and len(parts) > 2:
+            rec = owners.get(f"plugin:{parts[2]}")
+            return {**rec, "owner": f"plugin:{parts[2]}"} if rec else None
+        row = sync.get("files", {}).get(rel)
+        if row is not None:
+            owner = render.owner_of(row.get("source", ""))
+            return "core" if owner == "core" else ({**owners[owner], "owner": owner} if owner in owners else None)
+        return "core"  # a project file no plugin owns
+    return None
+
+
+def withheld(record_id: str, destination: str, record_source: object, verdict: Verdict) -> str:
+    """The one refusal line: names the owner and the source kind, never content."""
+    owner = record_source.get("owner", record_source.get("kind", "?")) if isinstance(record_source, dict) else "unowned"
+    return f"withheld {record_id} from {destination}: {owner} ({verdict.reason})"

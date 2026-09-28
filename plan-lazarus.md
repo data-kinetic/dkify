@@ -522,7 +522,7 @@ brief ─▶ specify ─▶ clarify(auto-answer, recorded) ─▶ plan ─▶ ta
 2. **Budgets:**
    - init < 1 s, hook p95 < 80 ms, `--version` < 60 ms
    - `tasks` < 0.5 s at 300 rows
-   - core ≤ 8k lines, tests < 3 min
+   - core ≤ 10.5k lines (plugins and harness building included), tests < 3 min
    - AGENTS block < 8 KiB
    - dashboard HTML < 200 KB
 3. **Contract fixtures:**
