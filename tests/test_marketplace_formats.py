@@ -5,11 +5,12 @@ No git and no network here; everything is bytes and parsed YAML. [NOLOG] [VERSN]
 from __future__ import annotations
 
 import hashlib
+import json
 import pathlib
 
 import pytest
 
-from dkify.marketplace import index, plugin
+from dkify.marketplace import index, lock, plugin
 from dkify.marketplace.hashing import CONTENT_HASH, content_hash
 
 
@@ -310,3 +311,78 @@ def test_a_secret_nested_in_a_config_example_is_found_by_key_path():
 def test_a_config_example_without_secrets_is_clean_and_bad_yaml_is_named():
     assert plugin.scan_config_example("portal_id: 123\ntoken: ${HUBSPOT_SERVICE_KEY}\n", "x.example.yaml") == []
     assert [p.message for p in plugin.scan_config_example("a: [", "x.example.yaml")] == ["is not valid YAML"]
+
+
+# ---------- lock (T005, dk.lock.v1, FR-021) ----------
+
+def _lock_entry(name="hubspot", **kw) -> lock.LockEntry:
+    base = dict(kind="plugin", source="data-kinetic/dkify-marketplace-private",
+                ref=f"{name}--v1.0.0", version="1.0.0", sha="0123456789abcdef" * 2 + "01234567",
+                content_hash="sha256:" + "ab" * 32)
+    base.update(kw)
+    return lock.LockEntry(**base)
+
+
+def test_the_lock_is_written_sorted_with_no_timestamp_and_rewrites_as_a_no_op(tmp_path):
+    pins = lock.Lock({"hubspot": _lock_entry(), "echo": _lock_entry("echo", source="/srv/public")})
+    assert lock.save(tmp_path, pins) is True
+    text = lock.lock_path(tmp_path).read_text()
+    assert text == lock.serialize(pins) and text.endswith("}\n")
+    assert text.index('"echo"') < text.index('"hubspot"')
+    assert list(json.loads(text)) == ["entries", "schema"]
+    assert "time" not in text and "date" not in text
+    assert lock.save(tmp_path, lock.load(tmp_path)) is False
+    assert lock.load(tmp_path) == pins
+
+
+def test_insertion_order_does_not_change_the_bytes():
+    a = lock.Lock({"a": _lock_entry("a"), "b": _lock_entry("b")})
+    b = lock.Lock({"b": _lock_entry("b"), "a": _lock_entry("a")})
+    assert lock.serialize(a) == lock.serialize(b)
+
+
+def test_no_plugins_means_no_lock_file(tmp_path):
+    assert lock.load(tmp_path) == lock.Lock()
+    assert lock.save(tmp_path, lock.Lock()) is False
+    assert not lock.lock_path(tmp_path).exists()
+    lock.save(tmp_path, lock.Lock({"echo": _lock_entry("echo")}))
+    assert lock.save(tmp_path, lock.Lock()) is True
+    assert not lock.lock_path(tmp_path).exists()
+
+
+def test_a_sha256_repo_commit_id_is_accepted():
+    doc = lock.Lock({"echo": _lock_entry("echo", sha="a" * 64)}).to_dict()
+    assert lock.parse(doc).entries["echo"].sha == "a" * 64
+
+
+@pytest.mark.parametrize("patch, message", [
+    ({"kind": "harness"}, "entries.echo.kind: must be plugin"),
+    ({"ref": "echo--v2.0.0"}, "entries.echo.ref: must be <name>--v<version>"),
+    ({"version": "1.0"}, "entries.echo.version: must be semver MAJOR.MINOR.PATCH[-pre]"),
+    ({"sha": "ABC"}, "entries.echo.sha: must be a full lowercase commit ID"),
+    ({"sha": "a" * 41}, "entries.echo.sha: must be a full lowercase commit ID"),
+    ({"content_hash": "md5:00"}, "entries.echo.content_hash: must be sha256:<64 hex>"),
+    ({"source": ""}, "entries.echo.source: must be a source location"),
+    ({"pinned_at": "2026-09-28"}, "entries.echo.pinned_at: is not a known key"),
+])
+def test_each_lock_row_rule_is_named(patch, message):
+    doc = lock.Lock({"echo": _lock_entry("echo")}).to_dict()
+    doc["entries"]["echo"].update(patch)
+    assert [f"{p.key}: {p.message}" for p in lock.check_document(doc)] == [message]
+
+
+def test_a_lock_with_the_wrong_schema_or_shape_is_refused():
+    assert [p.key for p in lock.check_document({"schema": "dk.lock.v0", "entries": {}})] == ["schema"]
+    assert [p.key for p in lock.check_document({"schema": "dk.lock.v1", "entries": []})] == ["entries"]
+    assert [p.key for p in lock.check_document({"entries": {"dk": {}}})][:2] == ["schema", "entries.dk"]
+
+
+def test_an_unreadable_lock_raises_rather_than_reading_as_empty(tmp_path):
+    path = lock.lock_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{not json")
+    with pytest.raises(index.InvalidDocument, match="is not valid JSON"):
+        lock.load(tmp_path)
+    path.write_text(json.dumps({"schema": "dk.lock.v1", "entries": {"echo": {"kind": "plugin"}}}))
+    with pytest.raises(index.InvalidDocument, match="entries.echo.sha: is required"):
+        lock.load(tmp_path)

@@ -66,7 +66,8 @@ rule as `manifest.json`, `scaffold/manifest.py:_serialize`).
 ## Migration Notes
 
 - New file. A project with no plugins has no `.dk/dkify.lock`. `init` does not create one, and
-  `upgrade` does not either.
+  `upgrade` does not either. Saving a lock with no entries (the last `plugin remove`)
+  deletes the file rather than writing `entries: {}` (T005).
 - `.dk/dkify.lock` is added to the scaffold's list of committed dkify files (not `.gitignore`d).
 
 ## Tags
