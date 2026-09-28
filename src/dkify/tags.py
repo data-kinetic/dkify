@@ -179,12 +179,15 @@ def changed_files(root: Path, pathspecs: tuple[str, ...] = ()) -> list[str]:
     branch = paths.default_branch(root)
     base = (paths.git(root, "merge-base", "HEAD", branch) or "").strip() if branch else ""
     spec = ["--", *pathspecs] if pathspecs else []
-    for args in ((["diff", "--name-only", "-z", base] if base else None),
-                 ["diff", "--name-only", "-z", "HEAD"],
-                 ["diff", "--name-only", "-z", "--cached"],
-                 ["ls-files", "-z", "--others", "--exclude-standard"]):
-        if args:
-            names.update(n for n in (paths.git(root, *args, *spec) or "").split("\0") if n)
+    if base:
+        names.update(n for n in (paths.git(root, "diff", "--name-only", "-z", base, *spec) or "").split("\0") if n)
+    # one call for staged, unstaged and untracked (hook budget); a rename's second path is its source
+    entries = iter((paths.git(root, "status", "--porcelain", "-z", "--untracked-files=all", *spec) or "").split("\0"))
+    for entry in entries:
+        if len(entry) > 3:
+            names.add(entry[3:])
+            if entry[0] in "RC":
+                next(entries, None)
     return sorted(n for n in names if _walkable(n) and (root / n).is_file())
 
 

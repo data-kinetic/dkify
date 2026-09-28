@@ -158,7 +158,7 @@ tests = [
   "tests/acceptance/test_hooks.py::test_spec_edit_is_allowed_before_plan",
   "tests/acceptance/test_hooks.py::test_code_edit_allowed_once_plan_exists",
   "tests/acceptance/test_hooks.py::test_outside_a_dkify_project_is_allowed",
-  "tests/acceptance/test_hooks.py::test_main_branch_is_not_gated",
+  "tests/acceptance/test_hooks.py::test_main_branch_needs_a_plan_in_progress",
   "tests/acceptance/test_hooks.py::test_codex_relative_paths_resolve_against_cwd",
   "tests/acceptance/test_hooks.py::test_plan_gate_off",
   "tests/acceptance/test_hooks.py::test_garbage_payload_never_blocks",

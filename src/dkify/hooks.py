@@ -53,7 +53,33 @@ def active_feature(root: Path) -> str | None:
     return features.active(root)
 
 
-def plan_gate_reason(root: Path, rel: str) -> str | None:
+_NOTED = False
+
+
+def branch_plan_reason(root: Path, rel: str) -> str | None:
+    """Off a feature branch, a code edit needs a plan written for THIS branch: a .dk/plans/*.md
+    (not README) or .dk/bugs/*/report.md changed since the merge-base, or untracked (DKOSPLAT-77)."""
+    global _NOTED
+    from dkify import tags
+
+    branch = paths.current_branch(root)
+    if branch is None or paths.default_branch(root) is None:
+        if not _NOTED:
+            print("dkify plan-gate: no branch or default branch to compare with here, so only feature "
+                  "branches are gated", file=sys.stderr)
+            _NOTED = True
+        return None
+    for p in tags.changed_files(root, (".dk/plans", ".dk/bugs")):
+        if (p.startswith(".dk/plans/") and p.endswith(".md") and not p.endswith("README.md")) \
+                or (p.startswith(".dk/bugs/") and p.endswith("/report.md")):
+            return None
+    import time
+
+    return (f"{rel}: no plan for this branch ({branch}). Add .dk/plans/{time.strftime('%Y-%m-%d')}-<slug>.md "
+            "describing this change (or start a feature with /dk-specify), then edit again.")
+
+
+def plan_gate_reason(root: Path, rel: str, mode: str = "feature") -> str | None:
     parts = Path(rel).parts
     if len(parts) >= 3 and parts[:2] == (".dk", "specs"):
         feature = parts[2]
@@ -70,13 +96,13 @@ def plan_gate_reason(root: Path, rel: str) -> str | None:
     if feature and not (root / ".dk" / "specs" / feature / "plan.md").is_file():
         return (f"{rel}: branch {feature} is a dkify feature with no plan.md. Write the plan first "
                 f"(/dk-plan), or switch branch for an unrelated fix.")
-    return None
+    return branch_plan_reason(root, rel) if mode == "branch" and not feature else None
 
 
 def plan_gate(root: Path, payload: dict) -> int:
     from dkify import config  # tomllib only
 
-    mode = config.get(config.load(root)[0], "guards.plan_gate", "feature")
+    mode = config.get(config.load(root)[0], "guards.plan_gate", "branch")
     if mode == "off":
         return 0
     cwd = Path(payload.get("cwd") or ".")
@@ -89,7 +115,7 @@ def plan_gate(root: Path, payload: dict) -> int:
             rel = str(path.relative_to(owner))
         except ValueError:
             continue  # outside the project: not this gate's business
-        reason = plan_gate_reason(owner, rel)
+        reason = plan_gate_reason(owner, rel, mode)
         if reason:
             print(f"BLOCKED by dkify plan-gate: {reason}", file=sys.stderr)
             return BLOCK
