@@ -163,7 +163,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   - Core runs sync unchanged.
 
   (FR-029) — `src/dkify/command_registry.py`, `src/dkify/operational_sync.py`, `src/dkify/telemetry/exporter.py`, `tests/test_command_registry.py`, `tests/test_operational_sync.py`, `tests/test_telemetry_exporter.py`
-- [ ] T021 [US7] [needs:T019,T020] Complete the hosted surface:
+- [x] T021 [US7] [needs:T019,T020] Complete the hosted surface:
   - Add `dkify runs list [--command ID] [--json]` over `Ledger.index()`. It lists stored IDs verbatim, and `--command` matches the resolved ID and its registry aliases, never rewriting what is stored (SC-009, D029).
   - `runs submit` refuses an app ID before `normalize_command` and before any network call, exiting 2 with the named refusal `app-command-local-only`. The test asserts that no HTTP call is made.
   - `runs sync` prints `withheld: N (app-command-local-only)` when N > 0.

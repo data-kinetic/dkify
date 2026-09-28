@@ -103,6 +103,9 @@ def validate(request: object) -> dict:
     # schema's "command: not one of [...]" — so the schema gets to speak first.
     raw = candidate.get("command")
     if isinstance(raw, str):
+        # App runs stay local (spec 015 FR-029): refused by name, before `canonical_name`
+        # could rewrite `dataset-onboard` into a `dk-` ID the enum then misses.
+        _refuse_local_only(raw)
         try:
             candidate["command"] = canonical_name(raw)
         except ValueError:
@@ -198,9 +201,25 @@ def validate(request: object) -> dict:
     return request
 
 
+def _refuse_local_only(command: str) -> None:
+    """Raise the named refusal for a command whose runs stay local (an app command).
+
+    Ownership comes from the command registry of the checkout being executed, the
+    working directory, like the rest of the worker's reads."""
+    from pathlib import Path
+
+    from dkify.command_registry import local_only, reader_registry
+
+    refusal = local_only(command, reader_registry(Path.cwd()))
+    if refusal is not None:
+        raise ValueError(f"Unsupported execution command: {command} is refused: {refusal}")
+
+
 def _admit(command: str, admitted: frozenset[str] | None = None) -> None:
     """Refuse a command the executor may not run, saying which kind of refusal it is."""
     admitted = commands() if admitted is None else admitted
+    if command not in admitted:
+        _refuse_local_only(command)
     if command in admitted:
         return
     from dkify.commands import available

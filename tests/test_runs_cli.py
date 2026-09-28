@@ -117,3 +117,86 @@ def test_retry_refuses_ineligible_identity_and_source_changes(monkeypatch):
             '--feature',ids['feature'],'--parent-run',ids['run'],'--source-revision','a'*40])
         assert result.exit_code==1,result.output
         assert len(calls)==1
+
+
+# ---------- spec 015: app runs are local; `runs list` is the local listing (D029) ----------
+
+def _app_project(tmp_path, monkeypatch):
+    from tests.app_harness_fixtures import make_harness
+
+    make_harness(tmp_path, 'dataset')
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_submit_refuses_an_app_id_before_normalizing_or_any_network_call(tmp_path, monkeypatch):
+    from dkify.command_registry import APP_COMMAND_LOCAL_ONLY
+
+    ids = setup(monkeypatch)
+    _app_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(r, 'call', lambda *a, **k: (_ for _ in ()).throw(AssertionError('HTTP call made')))
+    monkeypatch.setattr(r, 'destination', lambda *a, **k: (_ for _ in ()).throw(AssertionError('destination read')))
+    monkeypatch.setattr(r, 'normalize_command', lambda v: (_ for _ in ()).throw(AssertionError(f'normalized {v}')))
+    result = CliRunner().invoke(r.runs_app, ['submit', 'dataset-onboard', '--work-item', ids['work']])
+    assert result.exit_code == 2, result.output
+    assert APP_COMMAND_LOCAL_ONLY in result.output
+
+
+def _ledger(root):
+    from dkify.ledger import Ledger, Run, utc_now
+
+    ledger = Ledger(root)
+    for rid, command in (('r1', 'dk-plan'), ('r2', 'dataset-onboard'), ('r3', 'cap.setup')):
+        ledger.save(Run(rid, command, outcome='done', ended_at=utc_now()), export=False)
+    return ledger
+
+
+def test_runs_list_shows_stored_ids_verbatim(tmp_path, monkeypatch):
+    import json
+
+    _ledger(_app_project(tmp_path, monkeypatch))
+    result = CliRunner().invoke(r.runs_app, ['list', '--json'])
+    assert result.exit_code == 0, result.output
+    assert [row['command'] for row in json.loads(result.stdout)] == ['dk-plan', 'dataset-onboard', 'cap.setup']
+    table = CliRunner().invoke(r.runs_app, ['list'])
+    assert table.exit_code == 0, table.output
+    assert 'dataset-onboard' in table.output and 'dk-dataset-onboard' not in table.output
+
+
+def test_runs_list_filters_by_resolved_id_and_registry_aliases(tmp_path, monkeypatch):
+    import json
+
+    import yaml
+
+    root = _app_project(tmp_path, monkeypatch)
+    (root / '.dk').mkdir(exist_ok=True)
+    (root / '.dk/config.yaml').write_text(yaml.safe_dump({'name': 'demo', 'packs': ['cap']}))
+    pack = root / '.dk/packs/cap/pack.yaml'
+    pack.parent.mkdir(parents=True)
+    pack.write_text(yaml.safe_dump({'slug': 'cap', 'commands': [{'name': 'cap.setup'}]}))
+    _ledger(root)
+
+    def ids(command):
+        result = CliRunner().invoke(r.runs_app, ['list', '--command', command, '--json'])
+        assert result.exit_code == 0, result.output
+        return [(row['run_id'], row['command']) for row in json.loads(result.stdout)]
+
+    assert ids('dataset-onboard') == [('r2', 'dataset-onboard')]
+    assert ids('cap-setup') == ids('cap.setup') == [('r3', 'cap.setup')]
+    assert ids('dk.plan') == ids('plan') == [('r1', 'dk-plan')]
+    assert ids('nope-x') == []
+
+
+def test_runs_sync_prints_the_withheld_count(tmp_path, monkeypatch):
+    from dkify import operational_sync
+    from dkify.command_registry import APP_COMMAND_LOCAL_ONLY
+
+    monkeypatch.chdir(tmp_path)
+    report = {'accepted': 0, 'pending': 0, 'stranded': 0, 'conflicted': 0, 'rejected': 0,
+              'unconfirmed': 0, 'withheld': 2, 'withheld_by': {APP_COMMAND_LOCAL_ONLY: 2}}
+    monkeypatch.setattr(operational_sync, 'sync', lambda root: report)
+    result = CliRunner().invoke(r.runs_app, ['sync'])
+    assert result.exit_code == 0, result.output
+    assert f'withheld: 2 ({APP_COMMAND_LOCAL_ONLY})' in result.output
+    del report['withheld'], report['withheld_by']
+    assert 'withheld' not in CliRunner().invoke(r.runs_app, ['sync']).output

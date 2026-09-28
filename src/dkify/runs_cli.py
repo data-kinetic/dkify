@@ -10,7 +10,7 @@ from dkify.credential_store import CredentialStoreError
 from dkify.enrollment import call, destination, load_binding
 from dkify.output import emit_json
 
-runs_app = typer.Typer(help='Submit and inspect Carbon runs.', no_args_is_help=True)
+runs_app = typer.Typer(help='List local runs; submit, inspect and sync hosted runs.', no_args_is_help=True)
 from dkify.output import console
 
 
@@ -29,6 +29,13 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
            arguments: str = typer.Option('', '--arguments'), source_revision: str = typer.Option(None, '--source-revision'),
            execution_profile: str = typer.Option(None, '--execution-profile')):
     """Submit an explicit stage; consume Carbon's authoritative continuation eligibility."""
+    # App runs stay local (spec 015 FR-029, A002): refused before `normalize_command` and
+    # before anything is read from the network, under the named refusal.
+    from dkify.command_registry import local_only, reader_registry
+    refusal = local_only(command, reader_registry(Path.cwd()))
+    if refusal is not None:
+        console.print(f'{command} cannot be submitted: {refusal}')
+        raise typer.Exit(2)
     try:
         command = normalize_command(command)
         if target not in ('hosted', 'local'):
@@ -89,6 +96,35 @@ def submit(command: str, work_item: str = typer.Option(..., '--work-item'),
         raise typer.Exit(1)
 
 
+@runs_app.command('list')
+def list_runs(command: str = typer.Option(None, '--command',
+                                          help='Only runs of this command: its ID or any legacy alias of it.'),
+              as_json: bool = typer.Option(False, '--json', help='Print the rows as JSON.')):
+    """List this checkout's local runs, oldest first, from the ledger.
+
+    Stored command IDs are shown exactly as stored. `--command` matches the resolved ID
+    and every legacy alias the command registry maps to it, so `cap.setup` and
+    `cap-setup` both find a pre-migration `cap.setup` run (spec 015 SC-009, D029)."""
+    from dkify.ledger import Ledger
+    from dkify.ledger.store import LedgerError
+    ledger = Ledger(Path.cwd())
+    try:
+        rows = ledger.index()
+    except LedgerError as exc:
+        console.print(str(exc))
+        raise typer.Exit(1)
+    if command:
+        rows = ledger.matching(rows, command)
+    if as_json:
+        emit_json(data=rows)
+        return
+    from rich.table import Table
+    table = Table('run', 'command', 'agent', 'outcome', 'when')
+    for row in rows:
+        table.add_row(*(str(row.get(key) or '') for key in ('run_id', 'command', 'agent', 'outcome', 'ts')))
+    console.print(table)
+
+
 @runs_app.command('status')
 def status(run_id: str, org: str = typer.Option(None, '--org'), profile: str = typer.Option(None, '--profile'),
            api_base: str = typer.Option(None, '--api-base')):
@@ -146,5 +182,7 @@ def sync(quiet: bool = typer.Option(False, '--quiet'),
     report = operational_sync.sync(Path.cwd())
     if not quiet:
         emit_json(data=report)
+        for refusal, count in (report.get('withheld_by') or {}).items():
+            typer.echo(f'withheld: {count} ({refusal})', err=True)
     if any(report[key] for key in ('pending', 'stranded', 'conflicted', 'rejected', 'unconfirmed')):
         raise typer.Exit(1)

@@ -344,3 +344,30 @@ def test_the_allow_list_being_generated_did_not_open_the_credential_set(executio
     with pytest.raises(ValueError):
         store.dispatch(request, {"TOTALLY_NEW_CREDENTIAL": "x"})
     assert _jobs(store) == 0
+
+
+# ---------- spec 015: an app ID is refused by name, never as a generic enum miss ----------
+
+
+def test_an_app_id_is_refused_with_the_named_refusal(execution_project, monkeypatch):  # noqa: F811
+    from dkify.command_registry import APP_COMMAND_LOCAL_ONLY
+    from dkify.execution.contract import _admit
+    from tests.app_harness_fixtures import make_harness
+
+    root, base = execution_project
+    make_harness(root, "dataset")
+    monkeypatch.chdir(root)
+
+    def refuse(value):
+        raise AssertionError(f"normalize_command saw {value!r}")
+
+    monkeypatch.setattr("dkify.command_names.normalize_command", refuse)
+    for schema in ("dk.execution.v1", "dk.execution.v2"):
+        request = copy.deepcopy(base)
+        request.update(schema=schema, command="dataset-onboard")
+        if schema == "dk.execution.v2":
+            request["taskSequence"]["schema"] = "dk.task-sequence.v2"
+        with pytest.raises(ValueError, match=APP_COMMAND_LOCAL_ONLY):
+            validate(request)
+    with pytest.raises(ValueError, match=APP_COMMAND_LOCAL_ONLY):
+        _admit("dataset-onboard")
