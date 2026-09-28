@@ -51,3 +51,6 @@
 - T011-B003 — The rendered dk-plane surface is hashed in 4 `full` golden fixtures (tests/golden/init/full-*.json, outside the row's file list). Recaptured with DKIFY_CAPTURE_GOLDEN=1; only the dk-plane SKILL.md and goose recipe hashes moved (Resolved)
 - T011-B004 — The SC-003 grep matches only under templates/scaffold-orchestrate/tests/: test_generate.py asserts that DEFAULT_CYCLE and the synthetic cycle are absent. Those are the negative tests, not stage-to-cycle wording, so the grep excludes tests/. The remaining `cycle` hits in templates/ and src/ are the doctor/upgrade migration code for the retired value, declared-cycle support (plane.cycles, example-populate.yaml) and unrelated 'lifecycle' uses (Resolved)
 - T012-B001 — v3.0.0rc4 is already tagged, so the entry cannot go under the rc4 heading; opened a 'Since 3.0.0rc4' section above it that later stage entries (T025, T036, T047, T058, T068, T073) append to (Resolved)
+- T013-B001 — no orchestrate/.dk venv in worktree; built CI-equivalent uv venvs (Resolved)
+- T013-B002 — upgrade --check flags gitignored .env.example absent in fresh worktree; clean once materialized (Resolved)
+- T013-B003 — existing dry-run test did not assert stage parents or Done-group states; added SC-004 test (Resolved)
