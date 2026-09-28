@@ -465,3 +465,125 @@ def test_sigterm_during_a_result_retry_after_wait_exits_within_the_bound(
     assert took < 6.0
     # The 429, then exactly one immediate attempt after the signal.
     assert len(ingest.of("/result")) == 2
+
+
+# -- #487: a URL without DK_EVENTS_TOKEN starts no poster ---------------------------------
+
+#: Sits in the URLs' userinfo and query string; must never reach a diagnostic.
+URL_SECRET = "qs" + "S3cr3tQu3ry" * 3
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    """Record (and refuse) every use of the poster's transport; reset the warn-once flag."""
+    calls: list = []
+
+    def urlopen(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("no HTTP request may be made without DK_EVENTS_TOKEN")
+
+    monkeypatch.setattr(poster_module, "urlopen", urlopen)
+    monkeypatch.setattr(poster_module, "_warned_no_token", False, raising=False)
+    return calls
+
+
+def ingest_env(monkeypatch, ingest, *, events=True, result=True, token=None) -> dict:
+    """Set exactly the chosen ingest variables; return them as a mapping."""
+    env = {}
+    secret = f"http://user:{URL_SECRET}@"
+    if events:
+        env["DK_EVENTS_URL"] = ingest.base.replace("http://", secret) + f"/events?k={URL_SECRET}"
+    if result:
+        env["DK_RESULT_URL"] = ingest.base.replace("http://", secret) + f"/result?k={URL_SECRET}"
+    if token is not None:
+        env["DK_EVENTS_TOKEN"] = token
+    for name in ("DK_EVENTS_URL", "DK_RESULT_URL", "DK_EVENTS_TOKEN"):
+        if name in env:
+            monkeypatch.setenv(name, env[name])
+        else:
+            monkeypatch.delenv(name, raising=False)
+    return env
+
+
+@pytest.mark.parametrize(
+    ("events", "result", "token"),
+    [
+        (True, False, None),  # DK_EVENTS_URL only
+        (False, True, None),  # DK_RESULT_URL without a token
+        (True, True, None),  # both URLs, no token
+        (True, True, ""),  # an empty-string token
+        (True, True, "   "),  # a blank token is no token either
+    ],
+    ids=["events-url-only", "result-url-only", "both-urls-no-token", "empty-token", "blank-token"],
+)
+def test_a_url_without_a_token_sends_nothing_and_says_so_once(
+    tmp_path, capsys, monkeypatch, ingest, no_network, events, result, token
+):
+    stub_execute(monkeypatch, 5)
+    ingest_env(monkeypatch, ingest, events=events, result=result, token=token)
+
+    status, rows, captured = run(tmp_path, capsys)
+    # A second run in the same process: still nothing sent, and no second diagnostic.
+    status_again, _, captured_again = run(tmp_path, capsys)
+
+    assert ingest.requests == [] and no_network == []
+    diagnostics = [line for line in captured.err.splitlines() if "DK_EVENTS_TOKEN" in line]
+    assert len(diagnostics) == 1, captured.err
+    assert "DK_EVENTS_TOKEN" not in captured_again.err
+    for stream in (captured.out, captured.err, captured_again.out, captured_again.err):
+        assert URL_SECRET not in stream and "user:" not in stream
+        assert "127.0.0.1" not in stream  # names the variables, never their values
+    # Disabled delivery is not a delivery failure: outcome, exit status and stdout are
+    # those of a run with no ingest variables at all.
+    assert status == status_again == 1
+    assert rows[-1]["outcome"] == "blocked"
+    assert "deliveryError" not in rows[-1]
+    assert len(rows) == 6
+
+
+def test_from_env_returns_no_poster_without_a_token(monkeypatch, ingest, no_network):
+    logged: list[str] = []
+    env = ingest_env(monkeypatch, ingest, token="")
+    assert poster_module.IngestPoster.from_env(env, log=logged.append) is None
+    assert poster_module.IngestPoster.from_env(env, log=logged.append) is None
+    assert len(logged) == 1
+    assert "DK_EVENTS_TOKEN" in logged[0] and URL_SECRET not in logged[0]
+
+
+def test_a_token_without_a_url_does_nothing_and_says_nothing(
+    tmp_path, capsys, monkeypatch, ingest, no_network
+):
+    stub_execute(monkeypatch, 5)
+    env = ingest_env(monkeypatch, ingest, events=False, result=False, token=TOKEN)
+
+    assert poster_module.IngestPoster.from_env(env) is None
+    status, rows, captured = run(tmp_path, capsys)
+    assert ingest.requests == [] and no_network == []
+    assert captured.err == "" and status == 1 and len(rows) == 6
+    assert "deliveryError" not in rows[-1]
+
+
+def test_neither_url_nor_token_does_nothing_and_says_nothing(
+    tmp_path, capsys, monkeypatch, ingest, no_network
+):
+    stub_execute(monkeypatch, 5)
+    env = ingest_env(monkeypatch, ingest, events=False, result=False)
+
+    assert poster_module.IngestPoster.from_env(env) is None
+    _, rows, captured = run(tmp_path, capsys)
+    assert ingest.requests == [] and no_network == []
+    assert captured.err == "" and len(rows) == 6
+
+
+def test_both_urls_and_a_token_still_post_and_do_not_warn(
+    tmp_path, capsys, monkeypatch, ingest, fast
+):
+    monkeypatch.setattr(poster_module, "_warned_no_token", False, raising=False)
+    stub_execute(monkeypatch, 5)
+    connect(monkeypatch, ingest)
+    _, rows, captured = run(tmp_path, capsys)
+
+    assert len(ingest.of("/events")) == 1 and len(ingest.of("/result")) == 1
+    assert all(r["headers"]["Authorization"] == f"Bearer {TOKEN}" for r in ingest.requests)
+    assert "DK_EVENTS_TOKEN" not in captured.err
+    assert "deliveryError" not in rows[-1]

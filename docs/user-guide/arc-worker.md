@@ -82,7 +82,11 @@ DK-OS sets these three variables:
 | `DK_EVENTS_TOKEN` | Sent as `Authorization: Bearer <token>` on both. It is never logged or printed. |
 
 Either URL may be set alone. With neither set, the worker behaves exactly as before and
-contacts nothing. Stdout is the same either way, so a wrapper that reads it keeps
+contacts nothing. A URL without `DK_EVENTS_TOKEN` (unset, empty or blank) is the same:
+nothing is posted, since every request would be refused 401, and the worker prints one
+stderr line per process naming `DK_EVENTS_TOKEN` (never a value). That is not a delivery
+failure: the result carries no `deliveryError` and the outcome and exit status are those
+of a run with no ingest variables. Stdout is the same either way, so a wrapper that reads it keeps
 working, and switching from the DK-OS in-template shim is a change of start command only.
 
 Delivery retries 5xx responses and connection errors with exponential backoff (five

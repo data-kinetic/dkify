@@ -9,7 +9,10 @@ names in three environment variables:
 - `DK_RESULT_URL`   — POST the result document itself, once.
 - `DK_EVENTS_TOKEN` — sent as `Authorization: Bearer <token>` on both. Never logged.
 
-With neither URL set, nothing here runs and the worker behaves exactly as before.
+With neither URL set, nothing here runs and the worker behaves exactly as before. A URL
+without a non-blank token is treated the same way (#487): nothing is posted, and one
+stderr line per process names `DK_EVENTS_TOKEN`. Delivery that never started is not a
+delivery failure, so the result carries no `deliveryError` and the outcome is untouched.
 
 Delivery is best effort and bounded. 5xx and connection errors are retried with
 exponential backoff; 429 waits for `Retry-After`; any other 4xx is reported and not
@@ -69,6 +72,28 @@ def _where(url: str) -> str:
     return f"{parts.scheme}://{parts.hostname or ''}{parts.path}"
 
 
+_warned_no_token = False
+_warn_lock = threading.Lock()
+
+
+def _warn_no_token(names: list[str], log: Callable[[str], None] | None) -> None:
+    """Report, once per process, that ingest is off for want of DK_EVENTS_TOKEN.
+
+    Names the variables only: their values (URLs with possible query-string
+    credentials, and the token) are never printed. [NOLOG]
+    """
+    global _warned_no_token
+    with _warn_lock:
+        if _warned_no_token:
+            return
+        _warned_no_token = True
+    message = (
+        f"dkify.execution: {' and '.join(names)} set but DK_EVENTS_TOKEN is missing or "
+        "empty; ingest delivery is disabled and nothing is posted"
+    )
+    (log or (lambda text: print(text, file=sys.stderr, flush=True)))(message)
+
+
 def _retry_after(value: str | None) -> float | None:
     if not value:
         return None
@@ -123,10 +148,23 @@ class IngestPoster:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str], **kwargs) -> IngestPoster | None:
+        """The poster the environment asks for, or None when nothing may be sent.
+
+        A URL without a non-blank `DK_EVENTS_TOKEN` is a misconfiguration (#487): every
+        post would be refused 401. No poster is made, so nothing is sent unauthenticated,
+        and one diagnostic per process names the missing variable — never a value.
+        """
         events, result = env.get("DK_EVENTS_URL"), env.get("DK_RESULT_URL")
         if not events and not result:
             return None
-        return cls(events, result, env.get("DK_EVENTS_TOKEN"), **kwargs)
+        token = (env.get("DK_EVENTS_TOKEN") or "").strip()
+        if not token:
+            _warn_no_token(
+                [name for name, url in (("DK_EVENTS_URL", events), ("DK_RESULT_URL", result)) if url],
+                kwargs.get("log"),
+            )
+            return None
+        return cls(events, result, token, **kwargs)
 
     # -- events -----------------------------------------------------------------
 
