@@ -109,6 +109,7 @@ def test_the_app_harness_schema_is_built_from_the_validator_constants():
     ({"contract": "dk.app-harness-cli.v1", "commands": [{"description": "no name"}]}, False),
     ({"contract": "dk.app-harness-cli.v1", "commands": [{"name": "Catalog"}]}, False),
     ({"contract": "dk.app-harness-cli.v1", "commands": [{"name": "catalog  lint"}]}, False),
+    ({"contract": "dk.app-harness-cli.v1", "commands": [{"name": "catalog lint\n"}]}, False),
     ({"contract": "dk.app-harness-cli.v1", "commands": [{"name": "onboard", "description": 3}]}, False),
 ])
 def test_the_describe_schema_states_the_cli_contract(document, valid):

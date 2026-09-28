@@ -22,7 +22,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$",
+            "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$(?!\\n)",
             "description": "Space-separated words, e.g. 'catalog lint'."
           },
           "description": {

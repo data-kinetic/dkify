@@ -350,6 +350,10 @@ SHAPE_CASES = [
     ("gates not a list", _doc(gates="make"), False),
     ("empty rules", _doc(rules=""), False),
     ("empty source", _doc(skills=[{**_SKILL, "source": ""}]), False),
+    # `$` in the schema must not match before a final newline (re.search semantics).
+    ("version with trailing newline", _doc(version="0.1.0\n"), False),
+    ("verb with trailing newline", _doc(skills=[{**_SKILL, "verb": "onboard\n"}]), False),
+    ("name with trailing newline", _doc(name="dataset\n"), False),
 ]
 
 

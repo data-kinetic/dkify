@@ -18,12 +18,12 @@
     },
     "name": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
       "description": "Must equal the harness directory name. Not dk, dk-*, a core verb, or a reserved plugin name."
     },
     "version": {
       "type": "string",
-      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$(?!\\n)"
     },
     "requires": {
       "type": "object",
@@ -80,7 +80,7 @@
         "properties": {
           "verb": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
             "description": "Unique in the harness; the command ID is <name>-<verb>."
           },
           "source": {

@@ -35,10 +35,16 @@ SCHEMA = "dk.app-harness.v1"
 CLI_CONTRACT = "dk.app-harness-cli.v1"
 MANIFEST = "harness.yaml"
 
+#: End of input, exactly. The exported schema carries these patterns, and Python's
+#: `re.search` (which `jsonschema` uses) lets a bare `$` match before a final newline, so
+#: `"0.1.0\n"` would be schema-valid but hand-invalid. `(?!\n)` refuses that in Python and
+#: is a no-op in ECMA-262, where `$` already means end of input.
+_END = r"$(?!\n)"
+
 #: Name and verb grammar (amendment A001): no trailing '-', no '--', no dot.
-NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*" + _END)
 SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
-                    r"(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
+                    r"(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?" + _END)
 MAX_COMMAND_ID = 64
 
 TOP_KEYS = frozenset({"$schema", "name", "version", "requires", "cli", "skills", "rules",
@@ -57,8 +63,8 @@ RESERVED_KEYS = frozenset({"lane", "worktree_setup"})
 RESERVED_PLUGIN_NAMES = frozenset({"plane", "hubspot", "google", "slack", "plaid"})
 
 #: A `--describe --json` command name: space-separated words (FR-002, `dk.app-harness-cli.v1`).
-CLI_COMMAND_WORD = re.compile(r"^[a-z][a-z0-9-]*$")
-CLI_COMMAND_NAME = re.compile(r"^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$")
+CLI_COMMAND_WORD = re.compile(r"^[a-z][a-z0-9-]*" + _END)
+CLI_COMMAND_NAME = re.compile(r"^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*" + _END)
 CLI_DESCRIBE_REQUIRED = frozenset({"contract", "commands"})
 
 #: CI-skip markers a render must never carry (FR-025). Matched case-insensitively.
