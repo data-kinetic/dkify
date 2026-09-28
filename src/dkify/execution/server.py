@@ -458,3 +458,35 @@ def make_server(
     except BaseException:
         ownership.close()
         raise
+
+
+def run_until_terminated(server):
+    """Serve until SIGTERM or SIGINT, then close the store and release ownership.
+
+    The SIGTERM handler must not raise. Python runs it at the next bytecode
+    boundary in the main thread, which can be inside a weakref callback or a
+    `__del__` (for instance `threading._dangling` dropping a finished handler
+    thread). An exception raised there is reported as "ignored" and discarded,
+    so a handler that raised `KeyboardInterrupt` lost the signal and the server
+    never stopped. Setting an event cannot be swallowed; a waiter thread turns
+    it into `shutdown()`, which must not be called from the serving thread.
+    """
+    import signal
+
+    stop = threading.Event()
+
+    def stopper():
+        stop.wait()
+        server.shutdown()
+
+    threading.Thread(target=stopper, name="arc-sigterm", daemon=True).start()
+    previous = signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass  # SIGINT from an interactive terminal.
+    finally:
+        try:
+            server.server_close()
+        finally:
+            signal.signal(signal.SIGTERM, previous)
