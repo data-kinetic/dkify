@@ -132,3 +132,20 @@ Run `/dk-stage exec` to start Stage 1.
    (e.g. 503 on missing credentials) and a follow-up enables it.
    Default to `runtime-green` unless the task list is
    "code + tests + docs" without runtime configuration.
+
+7. **A closed stage carries one `**Closed by**:` line** — the proof
+   behind its ✅. `/dk-stage close` writes it with
+   `dkify feature evidence <feature> --stage <N> --pr <PR>` (or
+   `--sha <S>`), directly under the stage's `**Exit gate**:` line, and
+   refuses to write ✅ when that command exits non-zero:
+
+   ```markdown
+   **Exit gate**: all tests pass + PR merged
+   **Closed by**: <40-hex sha> · CI <run url> · <conclusion> · recorded <RFC 3339 UTC>[ · source: manual|actions]
+   ```
+
+   `source: manual` marks values the operator typed (`--ci-url`,
+   `--ci-conclusion`); `gh` is implicit. Never write or edit the line
+   by hand — a line the parser cannot read is no evidence. A ✅ without
+   one (`/dk-stage close --no-evidence`) is reported `claimed` by
+   `dkify feature verify`, and `--strict` fails on it.

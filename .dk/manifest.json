@@ -165,9 +165,9 @@
       "agent": "claude",
       "class": "generated",
       "owner": "core",
-      "sha256": "47fdf5e3b258fe6a787ccfd0cbc3f41d262c4f7bceac3603caddb9d067827733",
+      "sha256": "cf651d8651f11dd99640945a7aa4c691961c0c14c74877b1215d5530a3c2dc24",
       "source": "templates/commands/dk-stage.md",
-      "version": "2.4.0"
+      "version": "3.0.0rc4"
     },
     ".claude/skills/dk-swarm/SKILL.md": {
       "agent": "claude",
@@ -333,9 +333,9 @@
       "agent": "codex",
       "class": "generated",
       "owner": "core",
-      "sha256": "47fdf5e3b258fe6a787ccfd0cbc3f41d262c4f7bceac3603caddb9d067827733",
+      "sha256": "cf651d8651f11dd99640945a7aa4c691961c0c14c74877b1215d5530a3c2dc24",
       "source": "templates/commands/dk-stage.md",
-      "version": "2.4.0"
+      "version": "3.0.0rc4"
     },
     ".codex/skills/dk-swarm/SKILL.md": {
       "agent": "codex",
@@ -457,16 +457,16 @@
     ".dk/commands/reference/dk-stage/example.md": {
       "class": "generated",
       "owner": "core",
-      "sha256": "fbece5a7cfca075f7d720038f9ae39e49cf6750c9f029c59eac64eac4e271d29",
+      "sha256": "8f837e1dc9a9e8b048bf839d55329d15db3f8c6cd4155cfdc143d15a7eb6b40c",
       "source": "templates/commands/reference/dk-stage/example.md",
-      "version": "2.4.0"
+      "version": "3.0.0rc4"
     },
     ".dk/commands/reference/dk-stage/modes.md": {
       "class": "generated",
       "owner": "core",
-      "sha256": "5a57e0ee77a7cb397533ea3eca6d4347791dc497fe6d8b1dc133aef32b3c370b",
+      "sha256": "c813e6c933e15949fb2ba146184026ef8f010a9b880a426a62aa8328fd26d014",
       "source": "templates/commands/reference/dk-stage/modes.md",
-      "version": "3.0.0rc1"
+      "version": "3.0.0rc4"
     },
     ".dk/conductor-status.md": {
       "class": "seeded",
@@ -772,9 +772,9 @@
     ".dk/templates/example-stage-status.md": {
       "class": "generated",
       "owner": "core",
-      "sha256": "df2961f42503fbd9db5559c8dc905d7da830aa930d2e3af55e03e3faf43668f3",
+      "sha256": "dc1278e8d35cc12e27c35c88721d4fd0f788d777a68aeb5451a7d6c41c3c41ad",
       "source": "templates/scaffold/example-stage-status.md",
-      "version": "2.4.0"
+      "version": "3.0.0rc4"
     },
     ".dk/templates/gate-vocabulary.md": {
       "class": "generated",
@@ -807,9 +807,9 @@
     ".dk/templates/stage-status-template.md": {
       "class": "generated",
       "owner": "core",
-      "sha256": "5ab69f3e2580d331b8aae81781dade1a6f24cf1f0ec7a85f8074c85079f5defa",
+      "sha256": "5ddc26694739e52d2817bdabfe9362ef3b8fba5e6b4a222da8678b98c4f05b48",
       "source": "templates/scaffold/stage-status-template.md",
-      "version": "2.4.0"
+      "version": "3.0.0rc4"
     },
     ".dk/templates/tasks-template.md": {
       "class": "generated",
@@ -977,9 +977,9 @@
       "agent": "goose",
       "class": "generated",
       "owner": "core",
-      "sha256": "0821c4849cb0e0060f622cb6c93c184472f4b95b3da482bbe371e8ebe149e6d0",
+      "sha256": "64c7ffe77467b3ed45a5398d2bc80530a6deb5c1e0a92b863374bdb3ed50ab1c",
       "source": "templates/commands/dk-stage.md",
-      "version": "2.4.0"
+      "version": "3.0.0rc4"
     },
     ".goose/recipes/dk-status.yaml": {
       "agent": "goose",

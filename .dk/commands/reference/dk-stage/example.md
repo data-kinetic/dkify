@@ -19,7 +19,9 @@ $ /dk-implement
 # prints: Next: run /dk-stage close
 
 $ /dk-stage close
-# asks for exit-gate confirmation + cumulative prod rows + new D-entries
+# asks for exit-gate confirmation
+# runs: dkify feature evidence 005-demo --stage 1 --pr 42   (exit 0 → **Closed by**: line)
+# asks for cumulative prod rows + new D-entries, marks Stage 1 ✅
 # advances to Stage 2
 # Next action: run /dk-stage exec (Stage 2 — Auth + platform-api)
 
@@ -35,7 +37,9 @@ $ /dk-swarm
 # prints: Next: run /dk-stage close
 
 $ /dk-stage close
-# ...
+# runs: dkify feature evidence 005-demo --stage 2 --pr 51
+# exit 2: "CI still running for <sha> — record it once it ends" → refuses; Stage 2 stays ⏳
+# (/dk-stage close --no-evidence would write ✅; `dkify feature verify` reports it claimed)
 ```
 
 ---

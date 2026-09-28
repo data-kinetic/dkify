@@ -211,6 +211,61 @@ def test_the_shipped_stage_status_files_read_into_valid_documents(tmp_path, name
     assert not list(_validator("dk.stage-status.v1").iter_errors(doc))
 
 
+@pytest.mark.parametrize("name", ["example-stage-status.md", "stage-status-template.md"])
+def test_the_shipped_stage_status_files_validate_as_v2(tmp_path, name):
+    (tmp_path / "stage-status.md").write_text((TEMPLATES / name).read_text())
+    doc = read_stage_status(tmp_path).to_dict_v2(SLUG, root=tmp_path)
+    assert not list(_validator("dk.stage-status.v2").iter_errors(doc))
+
+
+# ---------- the templates show `**Closed by**:` as dkify writes it (030 FR-026) ----------
+
+def test_the_example_closes_its_stages_with_evidence_except_the_claimed_one(tmp_path):
+    (tmp_path / "stage-status.md").write_text((TEMPLATES / "example-stage-status.md").read_text())
+    stages = {s.number: s for s in read_stage_status(tmp_path).stages}
+    assert {n for n, s in stages.items() if s.evidence} == {1, 2, 5}
+    assert stages[3].closed and stages[3].evidence is None  # closed with --no-evidence
+    assert [stages[n].evidence.source for n in (1, 2, 5)] == ["gh", "gh", "manual"]
+    assert all(stages[n].evidence.ci_conclusion == "success" for n in (1, 2, 5))
+
+
+def test_the_examples_closed_by_lines_are_the_ones_the_writer_puts_there(tmp_path):
+    """Strip every `**Closed by**:` line from the example and record the same evidence with
+    `write_evidence`: the file comes back byte for byte, so the example shows the line in
+    the format and the place `dkify feature evidence` writes it."""
+    from dkify.pipeline.stage import write_evidence
+
+    shipped = (TEMPLATES / "example-stage-status.md").read_text()
+    (tmp_path / "stage-status.md").write_text(shipped)
+    recorded = {s.number: s.evidence for s in read_stage_status(tmp_path).stages if s.evidence}
+    (tmp_path / "stage-status.md").write_text(
+        re.sub(r"(?m)^\*\*Closed by\*\*:.*\n", "", shipped))
+    for n, evidence in recorded.items():
+        assert write_evidence(tmp_path, n, evidence) == "recorded"
+    assert (tmp_path / "stage-status.md").read_text() == shipped
+
+
+def test_the_template_shows_the_line_without_recording_any(tmp_path):
+    text = (TEMPLATES / "stage-status-template.md").read_text()
+    assert "**Closed by**: <40-hex sha> · CI <run url> · <conclusion> · recorded" in text
+    assert "dkify feature evidence" in text and "--no-evidence" in text
+    (tmp_path / "stage-status.md").write_text(text)
+    assert all(s.evidence is None for s in read_stage_status(tmp_path).stages)
+
+
+COMMANDS = Path(__file__).resolve().parents[1] / "templates/commands"
+
+
+def test_stage_close_records_evidence_before_it_writes_the_mark():
+    body = (COMMANDS / "dk-stage.md").read_text()
+    assert "dkify feature evidence" in body and "--no-evidence" in body
+    modes = (COMMANDS / "reference/dk-stage/modes.md").read_text()
+    close = modes[modes.index("### `close"):modes.index("### `replan`")]
+    record = close.index("dkify feature evidence <feature> --stage <N> --pr <PR>")
+    assert record < close.index("Mark the current stage `✅`")
+    assert "Do **not** write ✅" in close and "`--no-evidence`" in close and "claimed" in close
+
+
 def test_an_undated_stage_status_falls_back_to_its_title_date(tmp_path):
     d = _feature(tmp_path)
     (d / "stage-status.md").write_text(STAGES.replace("**Last updated by**", "**Updated**"))
