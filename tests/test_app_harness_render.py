@@ -420,3 +420,92 @@ def test_init_refuses_a_harness_overlapping_a_selected_pack(tmp_path, monkeypatc
     flat = " ".join(result.output.split())
     assert "pack:ci" in flat and "app:ci-tools" in flat and "in either order" in flat
     assert not (tmp_path / ".dk").exists()
+
+
+# ---------- T011: black-box US-1 through `dkify upgrade` ----------
+
+
+def _upgrade(*argv):
+    from typer.testing import CliRunner
+
+    from dkify.cli import app
+
+    return CliRunner().invoke(app, ["upgrade", *argv])
+
+
+def _render_paths(cid, agents=AGENTS):
+    paths = {"claude": f".claude/skills/{cid}/SKILL.md", "codex": f".codex/skills/{cid}/SKILL.md",
+             "goose": f".goose/recipes/{cid}.yaml"}
+    return [paths[a] for a in agents]
+
+
+def _tree(root):
+    return mf.tree_hash(root, ignore=mf.TREE_IGNORE + (".git",))
+
+
+def _frontmatter(text):
+    assert text.startswith("---\n")
+    return yaml.safe_load(text.split("---\n", 2)[1])
+
+
+def test_us1_one_upgrade_renders_twelve_and_a_second_changes_nothing(scaffold_factory):
+    root = scaffold_factory(agents=AGENTS)
+    make_harness(root, "dataset", skills=PILOT)
+    harness_before = mf.tree_hash(root / "harness")
+    result = _upgrade()
+    assert result.exit_code == 0, result.output
+
+    rows = {rel: e for rel, e in mf.load(root).entries.items() if e.owner == "app:dataset"}
+    expected = {p for v in PILOT for p in _render_paths(f"dataset-{v}")}
+    assert set(rows) == expected and len(rows) == 12
+    for rel, entry in rows.items():
+        verb = rel.split("dataset-", 1)[1].split("/")[0].removesuffix(".yaml")
+        assert entry.source == f"harness/dataset/skills/{verb}/SKILL.md"
+        assert entry.source_sha256 == hashlib.sha256(
+            (root / entry.source).read_bytes()).hexdigest()
+        assert entry.sha256 == mf.sha256_file(root / rel)
+    # No dotted command ID in any render path or frontmatter `name` (A001).
+    assert not [rel for rel in rows if "dataset." in rel]
+    for verb in PILOT:
+        cid = f"dataset-{verb}"
+        for rel in _render_paths(cid, ("claude", "codex")):
+            front = _frontmatter((root / rel).read_text())
+            assert front == {"name": cid, "description": f"The {verb} command."}
+        assert "dataset." not in (root / f".goose/recipes/{cid}.yaml").read_text()
+    assert mf.tree_hash(root / "harness") == harness_before
+
+    after_first = _tree(root)
+    again = _upgrade()
+    assert again.exit_code == 0, again.output
+    assert _tree(root) == after_first
+    check = _upgrade("--check")
+    assert check.exit_code == 0, check.output
+    assert _tree(root) == after_first
+
+
+def test_us1_a_single_agent_project_gets_only_its_own_renders(scaffold_factory):
+    root = scaffold_factory(agents=("codex",))
+    make_harness(root, "dataset", skills=PILOT)
+    assert _upgrade().exit_code == 0
+    rows = sorted(rel for rel, e in mf.load(root).entries.items() if e.owner == "app:dataset")
+    assert rows == sorted(p for v in PILOT for p in _render_paths(f"dataset-{v}", ("codex",)))
+    assert not (root / ".claude/skills/dataset-onboard").exists()
+    assert not (root / ".goose/recipes/dataset-onboard.yaml").exists()
+
+
+def test_us1_render_bytes_are_identical_across_two_fresh_projects(scaffold_factory):
+    renders = []
+    for _ in range(2):
+        root = scaffold_factory(agents=AGENTS)
+        make_harness(root, "dataset", skills=PILOT)
+        assert _upgrade().exit_code == 0
+        renders.append({p: (root / p).read_bytes()
+                        for v in PILOT for p in _render_paths(f"dataset-{v}")})
+    assert renders[0] == renders[1]
+
+
+def test_us1_init_then_check_is_clean(tmp_path, monkeypatch):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    assert _init(tmp_path, monkeypatch).exit_code == 0
+    check = _upgrade("--check")
+    assert check.exit_code == 0, check.output
