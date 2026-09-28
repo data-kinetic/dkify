@@ -494,3 +494,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: Exemption matching and safe command discovery used raw argv prefixes, assuming the command was first.
 **Lesson**: Discover commands from the parsed root context and remaining tail, retaining raw argv only for consumers that need it. Test global flags with recovery, nested help and ordinary refusal; never reconstruct diagnostics from arbitrary argument values.
 **Tags**: cli, pin, click, recovery, argv, testing, NOLOG
+
+## 2026-09-27 — A probe's silence is not a pass
+
+**Context**: Closing out the hygiene batch; the one "permitted local failure" (DK048) had been carried through six CI gates.
+**What happened**: The doctor probe ran `.dk/.venv/bin/python -c PROBE <dists>` and read stdout only. On macOS a copied uv-managed CPython launcher died in dyld before printing a byte, so an unusable venv was reported as healthy, and the test that should have caught it was written off as a machine artifact.
+**Root cause**: A subprocess that did not run was indistinguishable from one that found nothing. The exit code and stderr were never read, and the standing exception stopped anyone asking why the test failed here and nowhere else.
+**Lesson**: Every probe checks its return code before trusting its output, and reports "did not run" as its own finding. A test that fails on exactly one platform is a bug report about that platform until someone reads the traceback; do not carry an exception across gates without a root cause. Build fixture venvs with `symlinks=True` on macOS.
+**Tags**: doctor, subprocess, venv, macOS, uv, testing, NOLOG

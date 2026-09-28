@@ -69,11 +69,38 @@ def declared_dependencies(ctx: "DoctorCtx") -> list[Finding]:
         probe = shared_venv / "bin" / "python"
         declared = _declared_distributions(project_pyproject)
         if probe.is_file() and declared:
-            result = subprocess.run(
-                [str(probe), "-c", _DEPENDENCY_PROBE, *declared],
-                capture_output=True,
-                text=True,
-            )
+            try:
+                result = subprocess.run(
+                    [str(probe), "-c", _DEPENDENCY_PROBE, *declared],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                result = None
+                reason = f"{type(exc).__name__}: {exc}"
+            else:
+                reason = (result.stderr.strip().splitlines() or ["no output"])[-1]
+            # A probe that did not RUN is not a probe that found nothing. The venv's own
+            # interpreter failing to start is the same failure class DK048 exists for —
+            # every path resolves, nothing imports — so its silence must not read as a
+            # pass. Seen on macOS: a copied uv-managed CPython launcher dies in dyld
+            # before printing a byte, and the earlier stdout-only read called that healthy.
+            if result is None or result.returncode != 0:
+                findings.append(
+                    Finding(
+                        "warn",
+                        "DK048",
+                        ".dk/.venv's interpreter does not run",
+                        f"{probe} exited without answering the dependency probe "
+                        f"({reason}). The venv exists and its binaries resolve, so "
+                        "DK016 passes — but nothing in it can import. Usually the venv "
+                        "was copied or its base interpreter moved; rebuild it.",
+                        'rm -rf .dk/.venv && uv venv .dk/.venv && '
+                        'VIRTUAL_ENV=.dk/.venv uv pip install -e ".[dev]"',
+                    )
+                )
+                return findings
             absent = result.stdout.strip()
             if absent:
                 findings.append(

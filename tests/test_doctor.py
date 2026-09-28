@@ -1012,13 +1012,59 @@ def test_a_venv_behind_the_declared_dependencies_is_reported(tmp_path, monkeypat
         '[project]\nname = "x"\nversion = "0.1.0"\n'
         'dependencies = ["rfc8785>=0.1.4,<0.2", "packaging>=24"]\n'
     )
-    venv_module.EnvBuilder(with_pip=False).create(proj / ".dk" / ".venv")
+    # symlinks=True: a COPIED uv-managed CPython launcher on macOS cannot find its
+    # libpython and dies in dyld, which is the interpreter-does-not-run case below, not
+    # the behind-the-declaration case this test is about.
+    venv_module.EnvBuilder(with_pip=False, symlinks=True).create(proj / ".dk" / ".venv")
 
     dk048 = [f for f in collect(proj) if f.code == "DK048"]
     assert dk048, [(f.code, f.title) for f in collect(proj)]
     assert "rfc8785" in dk048[0].detail and "packaging" in dk048[0].detail
     assert dk048[0].level == "warn"           # one command fixes it; not a hard failure
     assert "uv pip install" in dk048[0].remedy
+
+
+def test_a_venv_whose_interpreter_does_not_run_is_reported(tmp_path, monkeypatch):
+    """A probe that never ran found nothing — and 'nothing missing' is the wrong reading.
+
+    Every path resolves (DK016 passes), the interpreter starts and dies before printing a
+    byte, and the stdout-only read called that a current venv. Seen on macOS with a copied
+    uv-managed CPython launcher. The finding must name the failure, not go quiet.
+    """
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "0.1.0"\ndependencies = ["packaging>=24"]\n'
+    )
+    bin_dir = proj / ".dk" / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    probe = bin_dir / "python"
+    probe.write_text("#!/bin/sh\necho 'dyld: Library not loaded: libpython' >&2\nexit 127\n")
+    probe.chmod(0o755)
+
+    dk048 = [f for f in collect(proj) if f.code == "DK048"]
+    assert dk048, [(f.code, f.title) for f in collect(proj)]
+    assert "does not run" in dk048[0].title
+    assert "Library not loaded" in dk048[0].detail
+    assert dk048[0].level == "warn"
+    assert "uv venv" in dk048[0].remedy
+
+
+def test_a_venv_interpreter_that_cannot_be_executed_is_reported(tmp_path, monkeypatch):
+    """OSError from exec (a non-executable file) is the same class, not a doctor crash."""
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    (proj / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "0.1.0"\ndependencies = ["packaging>=24"]\n'
+    )
+    bin_dir = proj / ".dk" / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "python").write_text("not a binary\n")   # mode 0644: exec fails with EACCES
+
+    dk048 = [f for f in collect(proj) if f.code == "DK048"]
+    assert dk048, [(f.code, f.title) for f in collect(proj)]
+    assert "does not run" in dk048[0].title
+    assert "PermissionError" in dk048[0].detail or "OSError" in dk048[0].detail
 
 
 def test_a_current_venv_is_not_reported(tmp_path, monkeypatch):
