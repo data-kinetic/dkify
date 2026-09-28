@@ -720,3 +720,107 @@ def test_a_failed_registry_build_withholds_an_app_run_but_still_sends_core(tmp_p
     assert s._withheld(tmp_path, 'dataset-onboard').name == UNOWNED_COMMAND_LOCAL_ONLY
     assert s.enqueue(tmp_path, core, detach=False) is True
     assert [json.loads(r['payload'])['run']['command'] for r in _queued(tmp_path)] == ['dk-plan']
+
+
+# ---------- Follow-ups (DKOSPLAT-75): #483 recurrence, #484 recovery ----------
+#
+# REPRODUCTION THEN REGRESSION. Both arrive (030 T038) carrying `xfail(strict=True)`,
+# failing on origin/main b44744d as quoted in plan-480 "Follow-ups (DKOSPLAT-75)". The task
+# that makes one pass turns the strict marker into a red suite and takes the marker off:
+# T041 for #483, T042 + T043 for #484.
+
+def converged_feature(dkos_os):
+    """The feature content hash DK-OS converges on: its upsert follows the last write it
+    stored (a replay stores nothing), so the latest non-replayed 200 is the state it shows."""
+    stored = [json.loads(p['body']) for p in dkos_os.posts()
+              if p['response']['status'] == 200 and p['response']['body'].get('replayed') is False]
+    return stored[-1]['feature']['content_hash'] if stored else None
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason='#483: X after an accepted Y reuses X\'s accepted key and queues nothing (T041)')
+def test_a_feature_state_that_returns_to_an_accepted_value_reaches_dkos(tmp_path, monkeypatch):
+    """#483 (US-11): a task ticked, synced, then unticked. X and Y were both ACCEPTED, so
+    the third save (X again) finds X's key accepted and used to queue nothing — DK-OS stayed
+    at Y. The recurrence needs a new key, so DK-OS converges on X; an identical re-save
+    after that queues nothing."""
+    from tests.test_feature_sync import SLUG as FEATURE
+    from tests.test_feature_sync import _feature
+
+    tasks = _feature(tmp_path) / 'tasks.md'
+    x_text = tasks.read_text()
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        run.feature = FEATURE
+        credential(monkeypatch)
+        assert s.enqueue(tmp_path, run, detach=False)                          # X
+        assert s.sync(tmp_path) == counts(accepted=1)
+        x = json.loads(rows(tmp_path)[0]['payload'])
+        tasks.write_text(x_text.replace('- [ ] T002', '- [x] T002'))          # Y: ticked
+        assert s.enqueue(tmp_path, run, detach=False)
+        assert s.sync(tmp_path) == counts(accepted=1)
+        assert converged_feature(dkos_os) != x['feature']['content_hash']
+        tasks.write_text(x_text)                                              # X again: unticked
+        assert s.enqueue(tmp_path, run, detach=False)
+        assert len(rows(tmp_path)) == 3, 'X after an accepted Y queued nothing, so DK-OS stays at Y'
+        assert s.sync(tmp_path) == counts(accepted=1)
+        latest = json.loads(dkos_os.posts()[-1]['body'])
+        assert latest['mutation_id'] != x['mutation_id']
+        assert latest['feature'] == x['feature']
+        assert converged_feature(dkos_os) == x['feature']['content_hash']
+        assert s.enqueue(tmp_path, run, detach=False)                          # identical re-save
+        assert len(rows(tmp_path)) == 3
+        assert s.sync(tmp_path) == counts()
+
+
+#: A second process that takes the store's write lock and holds it past `busy_timeout` (5 s).
+LOCK_HOLDER = '''
+import sqlite3, sys, time
+connection = sqlite3.connect(sys.argv[1], timeout=30, isolation_level=None)
+connection.execute('BEGIN IMMEDIATE')
+print('locked', flush=True)
+time.sleep(float(sys.argv[2]))
+connection.execute('COMMIT')
+'''
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason='#484: a locked enqueue loses the run; nothing recovers it (T042, T043)')
+def test_a_run_saved_while_another_process_holds_the_store_reaches_dkos_once(tmp_path, monkeypatch, capsys):
+    """#484 (US-12): the run commits to the ledger, then another process holds `BEGIN
+    IMMEDIATE` for longer than `busy_timeout` while `save` enqueues it. The local run is
+    kept, stderr names the remedy (the exception class only, [NOLOG]), and the next
+    `dkify runs sync` recovers it — sent exactly once, `recovered: 1`, then `recovered: 0`."""
+    import subprocess
+    import sys
+
+    from dkify.ledger import Ledger
+    from dkify.store.db import db_path
+    from dkify.store.runs import load_run
+
+    with DkosRunSync() as dkos_os:
+        _, run = setup(monkeypatch, api_base=dkos_os.base)
+        credential(monkeypatch)
+        ledger = Ledger(tmp_path)
+        monkeypatch.setattr(ledger, '_export_telemetry', lambda run: None)
+        project, holders = ledger._project_saved_run, []
+
+        def then_lock(run_id):                 # after the ledger commit, before the enqueue
+            project(run_id)
+            holder = subprocess.Popen([sys.executable, '-c', LOCK_HOLDER, str(db_path(tmp_path)), '7'],
+                                      stdout=subprocess.PIPE, text=True)
+            holders.append(holder)
+            assert holder.stdout.readline().strip() == 'locked'
+
+        monkeypatch.setattr(ledger, '_project_saved_run', then_lock)
+        ledger.save(run)
+        err = capsys.readouterr().err
+        assert holders[0].wait(30) == 0
+        assert load_run(tmp_path, run.run_id) is not None                      # the local run is kept
+        assert ('fleet: operational export is pending (OperationalError); local run retained '
+                '— run `dkify runs sync` to send it') in err
+        assert 'database is locked' not in err
+        assert s.sync(tmp_path) == {**counts(accepted=1), 'recovered': 1}
+        assert len(dkos_os.posts()) == 1
+        assert s.sync(tmp_path) == {**counts(), 'recovered': 0}
+        assert len(dkos_os.posts()) == 1

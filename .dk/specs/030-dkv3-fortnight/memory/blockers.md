@@ -11,8 +11,8 @@
 **Unblocks when**: someone with a DK-OS staging enrollment holding `dkos:runs:write` runs `scripts/record-dkos-run-sync-live.py` and commits the redacted recording. Staging `/v1/capabilities` returned 404 unauthenticated on 2026-09-28 — re-check with auth first.
 
 ## T038-B003 — First attempt failed the gate on an unrelated, load-sensitive test; its plan edit was not preserved (2026-09-28)
-**Workaround**: none yet — T038 is re-run, not adopted.
-**Status**: Active
+**Workaround**: re-run (2026-09-28): the two reproductions from `bf43572` re-applied to the end of `tests/test_operational_sync.py` and the Follow-ups section written; the suite gate was left to the engine alone.
+**Status**: Resolved
 **Affects**: T038 (and therefore T039–T048)
 **Detail**: the gate failed only `tests/test_updater.py::test_real_wheel_install_promote_and_restore` (6278 passed) while two gate suites ran concurrently; the same test failed in S1's concurrent run and passes alone and in 8 parallel copies. The retained attempt (`bf43572`) holds the two xfail(strict) reproductions but NOT the "Follow-ups (DKOSPLAT-75)" section in `.dk/plans/2026-09-28-480-dkos-run-sync.md`: `implement.PIPELINE_PATHS` lists `.dk/plans/`, so a gate_failed preserve drops a task's declared plan output. Adopting it would record T038 done with half its deliverable.
 **Resume**: after the Claude session limit resets, run the stage alone (never two gate suites at once): `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight`.
