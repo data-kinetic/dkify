@@ -72,6 +72,7 @@ class _StubClient(PlaneClient):
     def __init__(self):
         self.http = _StubHTTP()
         self.writes_confirmed = True
+        self._completed = {}            # no completed states in this project
         self._n = 0
         self.remote = {}
 
@@ -306,10 +307,10 @@ def test_ticked_task_without_verifying_state_gets_the_label():
 
 def test_label_patch_keeps_the_items_other_labels():
     remote = {"name": "T001: x", "state": {"id": "s1"}, "labels": [{"id": "l-managed"}]}
-    patch, reason = diff.work_item_diff(_task(True), remote, _LABEL_ONLY)
-    assert patch == {"labels": ["l-managed", "lv"]} and reason == "labels"
+    patch, reason, skip = diff.work_item_diff(_task(True), remote, _LABEL_ONLY)
+    assert patch == {"labels": ["l-managed", "lv"]} and reason == "labels" and skip is None
     remote["labels"] = ["l-managed", "lv"]          # already labelled: no drift
-    assert diff.work_item_diff(_task(True), remote, _LABEL_ONLY) == ({}, "")
+    assert diff.work_item_diff(_task(True), remote, _LABEL_ONLY) == ({}, "", None)
 
 
 @pytest.mark.parametrize("closed,ticked,expected", [

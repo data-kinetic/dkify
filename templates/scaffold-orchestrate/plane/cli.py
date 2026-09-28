@@ -262,11 +262,12 @@ def _deliver_merged(args, cfg, maptable, client):
     `/dk-plane reconcile` decides which PRs merged and names their items with
     `--merged`. Never Done: the patch goes through the client's Done guard, and only
     the validator (DKOSPLAT-57) closes work. A project with no Verifying state gets the
-    `dk:verifying` label instead, as a push would give it.
+    `dk:verifying` label instead, as a push would give it. An item the validator has
+    already closed is left alone and reported `skipped` (`diff.status_patch`).
     """
     cache = maptable.schema_cache or reconcile.refresh_schema(client, maptable)
     schema_mod.require_writable(cache)
-    state_id, verifying_label = diff.resolve_status("verifying", cache)
+    completed = set(client.completed_states()) | set(cache.get("completed_ids") or ())
     wanted = args.in_flight_label.strip().lower()
     in_flight = {l.get("id") for l in client.list_labels()
                  if str(l.get("name", "")).strip().lower() == wanted}
@@ -274,30 +275,16 @@ def _deliver_merged(args, cfg, maptable, client):
     for target in args.merged:
         wid = _work_item_id(client, maptable, target)
         item = client.get_work_item(wid, fields=["id", "state", "labels"])
-        patch = _merged_patch(item, state_id, verifying_label, in_flight)
+        patch, _, skip = diff.status_patch("verifying", item, cache, completed=completed,
+                                           drop_labels=in_flight)
         if patch and not cfg.dry_run:
             client.patch_work_item(wid, patch)
-        delivered.append({"target": target, "plane_id": wid, "patch": patch,
-                          "applied": bool(patch) and not cfg.dry_run})
+        entry = {"target": target, "plane_id": wid, "patch": patch,
+                 "applied": bool(patch) and not cfg.dry_run}
+        if skip:
+            entry["skipped"] = skip
+        delivered.append(entry)
     return delivered
-
-
-def _merged_patch(item, state_id, verifying_label, in_flight):
-    """The PATCH that lands a merged item in Verifying; `{}` once it is there."""
-    patch = {}
-    state = item.get("state")
-    if isinstance(state, dict):
-        state = state.get("id")
-    if state_id and state != state_id:
-        patch["state"] = state_id
-    labels = [l.get("id") if isinstance(l, dict) else l for l in item.get("labels") or []]
-    kept = [l for l in labels if l not in in_flight]
-    if verifying_label and verifying_label not in kept:
-        kept.append(verifying_label)
-    if kept != labels:
-        # Plane replaces the label set on PATCH: send the whole set.
-        patch["labels"] = kept
-    return patch
 
 
 # --------------------------------------------------------------------------- #

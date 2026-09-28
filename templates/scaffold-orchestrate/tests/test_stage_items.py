@@ -323,6 +323,9 @@ class _RecordingClient:
         assert "parent" in kw["fields"]
         return iter(dict(v) for v in self.remote.values())
 
+    def completed_states(self):
+        return {}
+
     def _made(self, kind, body):
         self.n += 1
         pid = f"{kind}{self.n}"
@@ -410,6 +413,19 @@ def test_link_only_creates_no_stage_item_and_reports_unmapped(feat, tmp_path):
     assert by["specs/demo/tasks.md#T003"].payload["parent"] == "w61"
     assert by["specs/demo/tasks.md#T001"].payload["parent"] == "e1"
     assert by["specs/demo/tasks.md#T005"].payload["parent"] == "e1"
+
+
+def test_cached_completed_ids_alone_leave_a_done_item_alone(feat, tmp_path):
+    """The planner also honours the schema cache's `completed_ids` when no live set is
+    passed: an item in Done gets no status patch, and the report names it."""
+    mt = _map(tmp_path, dict(STATES, completed_ids=["s-done"]),
+              links=[("specs/demo/", "e1"), ("stage:demo/1", "w1")])
+    remote = {"w1": {"id": "w1", "state": {"id": "s-done"}, "labels": [], "parent": "e1"}}
+    actions, _, report = planner.build_plan(feat, remote, mt, stage_view=_view())
+    assert [a for a in actions if a.plane_id == "w1"] == []
+    assert report["done_left_alone"] == [{
+        "local_ref": "stage:demo/1", "plane_id": "w1",
+        "reason": "already Done (validator-owned); state left alone"}]
 
 
 def test_unknown_stage_items_value_is_refused(feat, tmp_path):

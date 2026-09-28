@@ -27,8 +27,17 @@ def work_item_create_payload(task, schema_cache, parent_epic_id=None):
     return payload
 
 
-def work_item_diff(task, remote, schema_cache):
-    """Return (patch_payload, reason) for an existing work item."""
+# Why a status patch was not planned for an item. Surfaced in the push report and the
+# reconcile `--merged` result, so the operator sees it rather than a silent no-op.
+DONE_LEFT_ALONE = "already Done (validator-owned); state left alone"
+
+
+def work_item_diff(task, remote, schema_cache, completed=()):
+    """Return (patch_payload, reason, skip) for an existing work item.
+
+    `skip` is `DONE_LEFT_ALONE` when the item is already in a completed-group state; its
+    status is then left alone (see `status_patch`), but a local rename still lands.
+    """
     patch = {}
     reasons = []
 
@@ -38,43 +47,70 @@ def work_item_diff(task, remote, schema_cache):
         patch["name"] = desired_title
         reasons.append("name")
 
-    status_patch, status_reasons = _status_drift(
-        "verifying" if task.done else "todo", remote, schema_cache)
-    patch.update(status_patch)
+    status, status_reasons, skip = status_patch(
+        "verifying" if task.done else "todo", remote, schema_cache, completed=completed)
+    patch.update(status)
     reasons.extend(status_reasons)
 
-    return patch, ",".join(reasons)
+    return patch, ",".join(reasons), skip
 
 
-def stage_diff(canon, remote, schema_cache):
-    """Return (patch_payload, reason) for a stage work item.
+def stage_diff(canon, remote, schema_cache, completed=()):
+    """Return (patch_payload, reason, skip) for a stage work item.
 
     Only status drifts: the name is written on create and a linked item keeps its own
     (a hand-seeded DKOSPLAT-61 is not renamed).
     """
-    patch, reasons = _status_drift(canon, remote, schema_cache)
-    return patch, ",".join(reasons)
+    patch, reasons, skip = status_patch(canon, remote, schema_cache, completed=completed)
+    return patch, ",".join(reasons), skip
 
 
-def _status_drift(canon, remote, schema_cache):
-    """The state and `dk:verifying` label a remote item lacks for status `canon`."""
+def status_patch(canon, remote, schema_cache, *, completed=(), drop_labels=()):
+    """The one place a remote item's status is reconciled: `(patch, reasons, skip)`.
+
+    canon       : the canonical status to land in (`todo`, `doing`, `verifying`)
+    remote      : the item as Plane returned it (`state` an id or `{id}`; `labels` ids
+                  or `{id}`s)
+    completed   : ids of the project's completed-group states (the Done guard's set)
+    drop_labels : label ids to remove while at it (`reconcile --merged` drops
+                  `dk:in-flight`)
+
+    An item already in a completed-group state belongs to the validator (DKOSPLAT-57):
+    it returns no patch and `skip = DONE_LEFT_ALONE`. The Done guard only refuses writes
+    TO Done; without this, the next push would move a validated item back to Verifying.
+    Labels are left alone too, deliberately: every label dkify manages (`dk:verifying`,
+    `dk:in-flight`) describes work in flight, and adding or dropping one on a closed item
+    would either misstate it or be a write the validator did not ask for. An item the
+    validator closed gets no status write from dkify at all.
+
+    Otherwise the patch carries the state `canon` resolves to, when it differs, and the
+    whole label set when it changes: Plane replaces the label set on PATCH, so the
+    labels the item already carries are kept, `drop_labels` removed, and `dk:verifying`
+    added when the project has no Verifying state (FR-013).
+    """
+    remote_state = _id(remote.get("state"))
+    if remote_state and remote_state in completed:
+        return {}, [], DONE_LEFT_ALONE
+
     patch = {}
     reasons = []
     desired_state, label_id = resolve_status(canon, schema_cache)
-    remote_state = remote.get("state")
-    if isinstance(remote_state, dict):
-        remote_state = remote_state.get("id")
-    if desired_state and remote_state and desired_state != remote_state:
+    if desired_state and desired_state != remote_state:
         patch["state"] = desired_state
         reasons.append("state")
 
-    remote_labels = [l.get("id") if isinstance(l, dict) else l
-                     for l in remote.get("labels") or []]
-    if label_id and label_id not in remote_labels:
-        # Plane replaces the label set on PATCH: keep what the item already carries.
-        patch["labels"] = remote_labels + [label_id]
+    labels = [_id(l) for l in remote.get("labels") or []]
+    kept = [l for l in labels if l not in drop_labels]
+    if label_id and label_id not in kept:
+        kept.append(label_id)
+    if kept != labels:
+        patch["labels"] = kept
         reasons.append("labels")
-    return patch, reasons
+    return patch, reasons, None
+
+
+def _id(value):
+    return value.get("id") if isinstance(value, dict) else value
 
 
 def _title(task):

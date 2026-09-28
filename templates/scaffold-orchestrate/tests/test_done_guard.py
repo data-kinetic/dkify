@@ -68,8 +68,10 @@ LIVE_STATE = "st-doing"
 class FakePlane:
     """Stands in for `HttpClient`: serves reads from one small project, records every call."""
 
-    def __init__(self, states):
+    def __init__(self, states, items=None):
         self.states = states
+        self.items = items or [{"id": "w1", "name": "T001: Ship it",
+                                "state": {"id": LIVE_STATE}, "updated_at": "u1"}]
         self.calls = []
         self.limiter = RateLimiter()
 
@@ -81,8 +83,12 @@ class FakePlane:
         if route.endswith("/epics/"):
             return [{"id": "e1", "name": "Build"}]
         if route.endswith("/work-items/"):
-            return [{"id": "w1", "name": "T001: Ship it", "state": {"id": LIVE_STATE},
-                     "updated_at": "u1"}]
+            return [dict(i) for i in self.items]
+        if "/work-items/" in route:
+            wid = route.rstrip("/").rsplit("/", 1)[1]
+            return next(dict(i) for i in self.items if i["id"] == wid)
+        if route.endswith("/labels/"):
+            return [{"id": "l-fly", "name": "dk:in-flight"}]
         if route.endswith("/projects/"):
             return [{"id": "p1", "name": "Alpha", "identifier": "ALPHA"}]
         return []
@@ -119,8 +125,8 @@ def plane(monkeypatch, tmp_path):
     monkeypatch.setenv("PLANE_API_KEY", "test-key")
     holder = {}
 
-    def install(variant):
-        fake = FakePlane(variant.states)
+    def install(variant, items=None):
+        fake = FakePlane(variant.states, items)
         monkeypatch.setattr(cli, "HttpClient", lambda *a, **k: fake)
         holder["fake"] = fake
         return fake
@@ -323,3 +329,98 @@ def test_push_of_a_ticked_task_never_writes_done(plane, tmp_path, capsys, varian
     errors = [e["error"] for e in out["result"].get("errors", [])]
     assert any("validator" in e.lower() for e in errors), errors
     assert fake.writes_with_state(variant.done_id) == []
+
+
+# -- an item the validator already closed is left alone (PR #501 review) --------------
+# The guard refuses writes TO Done, but nothing stopped a push or a `reconcile --merged`
+# from moving an item that is already Done back to Verifying. A Done item is the
+# validator's: dkify plans no state (and no label) change for it and says so.
+
+DONE_LEFT_ALONE = "already Done (validator-owned); state left alone"
+
+# A correct cache: every status maps to a live state. No `completed_ids`, as in every
+# test here -- the client has to find the completed states itself, as the guard does.
+GOOD_CACHE = {"states": {"todo": "st-todo", "doing": "st-doing", "verifying": "st-ver"},
+              "states_available": ["Todo", "In Progress", "Verifying"]}
+
+
+def _done_fixture(tmp_path, *, tasks, stage_status=None, links):
+    feat = tmp_path / "specs" / "demo"
+    feat.mkdir(parents=True)
+    (feat / "tasks.md").write_text("# Tasks\n" + tasks)
+    if stage_status:
+        (feat / "stage-status.md").write_text(stage_status)
+    map_path = _yaml(tmp_path / "map.yaml", {
+        "version": 1,
+        "writes_confirmed": True,
+        "binding": {"workspace_slug": "dkc", "project_id": "p1"},
+        "links": [{"local_ref": "specs/demo/", "plane_type": "epic", "plane_id": "e1"},
+                  *({"local_ref": ref, "plane_type": "work_item", "plane_id": pid,
+                     "etag": "u1"} for ref, pid in links)],
+        "schema_cache": GOOD_CACHE,
+    })
+    return ["--feature", "demo", "--workspace", "dkc", "--project", "p1",
+            "--map", map_path, "--specs-root", str(tmp_path / "specs")]
+
+
+def _done_item(pid, variant, name):
+    return {"id": pid, "name": name, "state": {"id": variant.done_id},
+            "labels": ["l-fly"], "updated_at": "u1"}
+
+
+def _push_twice(capsys, args):
+    """Dry run, then the real push; return both envelopes."""
+    cli.main(["push", "--dry-run", *args])
+    dry = json.loads(capsys.readouterr().out)
+    cli.main(["push", *args])
+    real = json.loads(capsys.readouterr().out)
+    return dry, real
+
+
+def _assert_left_alone(fake, dry, real, local_ref, pid):
+    assert [c for c in fake.writes if c[2] and ("state" in c[2] or "labels" in c[2])] == []
+    for out in (dry, real):
+        assert out["ok"] is True, out
+        planned = [a for a in out["result"]["planned"] if a["plane_id"] == pid]
+        assert [a for a in planned if "state" in a["payload"] or "labels" in a["payload"]] == []
+        assert out["result"]["report"]["done_left_alone"] == [
+            {"local_ref": local_ref, "plane_id": pid, "reason": DONE_LEFT_ALONE}]
+
+
+@VARIANTS
+def test_push_leaves_a_done_ticked_task_alone(plane, tmp_path, capsys, monkeypatch, variant):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    fake = plane(variant, [_done_item("w1", variant, "T001: Ship it")])
+    args = _done_fixture(tmp_path, tasks="- [x] T001 Ship it\n",
+                         links=[("specs/demo/tasks.md#T001", "w1")])
+
+    dry, real = _push_twice(capsys, args)
+
+    _assert_left_alone(fake, dry, real, "specs/demo/tasks.md#T001", "w1")
+
+
+@VARIANTS
+def test_push_leaves_a_done_closed_stage_alone(plane, tmp_path, capsys, monkeypatch, variant):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))        # the headings: ✅ = closed
+    fake = plane(variant, [_done_item("w2", variant, "Stage one")])
+    args = _done_fixture(tmp_path, tasks="", links=[("stage:demo/1", "w2")],
+                         stage_status="# Stage Status\n\n## Stage 1 — Foundation ✅\n")
+
+    dry, real = _push_twice(capsys, args)
+
+    _assert_left_alone(fake, dry, real, "stage:demo/1", "w2")
+
+
+@VARIANTS
+def test_reconcile_merged_leaves_a_done_item_alone(plane, tmp_path, capsys, variant):
+    fake = plane(variant, [_done_item("w1", variant, "T001: Ship it")])
+    args = _done_fixture(tmp_path, tasks="- [x] T001 Ship it\n",
+                         links=[("specs/demo/tasks.md#T001", "w1")])
+
+    rc = cli.main(["reconcile", "--merged", "w1", *args])
+
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0, out
+    assert out["result"]["delivered"] == [{"target": "w1", "plane_id": "w1", "patch": {},
+                                           "applied": False, "skipped": DONE_LEFT_ALONE}]
+    assert fake.writes == []

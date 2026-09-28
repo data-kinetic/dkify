@@ -23,7 +23,8 @@ def pull(client, feature, maptable, *, stage_view=None, stage_items="create"):
     remote_index = {wi.get("id"): wi for wi in client.iter_work_items(
         fields=REMOTE_FIELDS, expand=["state"])}
     actions, conflicts, report = planner.build_plan(
-        feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items)
+        feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items,
+        completed=client.completed_states())
     drift = {
         "would_create": [a.to_dict() for a in actions if a.op.startswith("create")],
         "would_update": [a.to_dict() for a in actions if a.op.startswith("patch")],
@@ -52,8 +53,12 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True,
 
     remote_index = {wi.get("id"): wi for wi in client.iter_work_items(
         fields=REMOTE_FIELDS, expand=["state"])}
+    # The completed states come from the same live read the Done guard uses, so an item
+    # the validator closed is recognised even when the schema cache predates the state.
+    completed = client.completed_states()
     actions, conflicts, report = planner.build_plan(
-        feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items)
+        feature, remote_index, maptable, stage_view=stage_view, stage_items=stage_items,
+        completed=completed)
 
     result = {
         "planned": [a.to_dict() for a in actions],
@@ -64,7 +69,7 @@ def sync(client, feature, maptable, *, dry_run, require_schema=True,
         "skipped": [],
     }
     if dry_run:
-        planner.validate_plan(actions, client.completed_states())
+        planner.validate_plan(actions, completed)
         result["skipped"] = [a.local_ref for a in actions]
         return result
 

@@ -14,7 +14,8 @@ from .actions import Action, Conflict
 STAGE_ITEMS = ("create", "link-only")
 
 
-def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items="create"):
+def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items="create",
+               completed=None):
     """Return (actions, conflicts, report).
 
     feature      : local.artifacts.Feature
@@ -24,6 +25,10 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
                    stage-status.md headings (no task ranges, closure from the mark)
     stage_items  : "create" plans a work item for every unlinked stage; "link-only"
                    creates none and reports the unlinked ones as `unmapped` (FR-016)
+    completed    : ids of the project's completed-group states, as the Done guard
+                   resolves them (`PlaneClient.completed_states()`); the schema cache's
+                   `completed_ids` are added. An item already in one is the validator's:
+                   no status patch is planned for it, and `report.done_left_alone` says so
 
     Actions come out in execution order: epic, stages, tasks. An item whose parent is
     created by this same plan carries `parent_ref`, and the reconciler fills in the
@@ -38,7 +43,9 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
     actions = []
     conflicts = []
     unmapped = []
+    left_alone = []
     schema_cache = maptable.schema_cache
+    completed = set(completed or ()) | set(schema_cache.get("completed_ids") or ())
 
     # 1. Epic for the feature
     epic_ref = feature.epic_ref()
@@ -68,8 +75,9 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
             payload.update(_status_payload(canon, schema_cache))
             _plan_create(actions, ref, payload, epic_ref, epic_id, "new stage")
             continue
-        _plan_patch(actions, conflicts, maptable, remote_index, ref, plane_id,
-                    diff.stage_diff(canon, remote_index.get(plane_id) or {}, schema_cache),
+        _plan_patch(actions, conflicts, left_alone, maptable, remote_index, ref, plane_id,
+                    diff.stage_diff(canon, remote_index.get(plane_id) or {}, schema_cache,
+                                    completed),
                     epic_ref, epic_id)
 
     # 3. Work items for tasks, parented to their stage's item (else the epic)
@@ -86,8 +94,9 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
                          diff.work_item_create_payload(task, schema_cache),
                          parent_ref, parent_id, "new task")
             continue
-        _plan_patch(actions, conflicts, maptable, remote_index, ref, plane_id,
-                    diff.work_item_diff(task, remote_index.get(plane_id) or {}, schema_cache),
+        _plan_patch(actions, conflicts, left_alone, maptable, remote_index, ref, plane_id,
+                    diff.work_item_diff(task, remote_index.get(plane_id) or {}, schema_cache,
+                                        completed),
                     parent_ref, parent_id)
 
     # 4. remote-only items (mapped ids we know vs everything pulled) -> report
@@ -104,6 +113,7 @@ def build_plan(feature, remote_index, maptable, *, stage_view=None, stage_items=
         "task_parents_mapped": stage_view.task_parents_mapped,
         "stage_view_reason": stage_view.reason,
         "unmapped": unmapped,
+        "done_left_alone": left_alone,
         "remote_only": remote_only,
     }
     return actions, conflicts, report
@@ -142,23 +152,29 @@ def _plan_create(actions, ref, payload, parent_ref, parent_id, reason):
         parent_ref=None if parent_id else parent_ref, reason=reason))
 
 
-def _plan_patch(actions, conflicts, maptable, remote_index, ref, plane_id, drift,
-                parent_ref, parent_id):
-    """Patch a linked item's drift, including its parent once Plane reports one."""
+def _plan_patch(actions, conflicts, left_alone, maptable, remote_index, ref, plane_id,
+                drift, parent_ref, parent_id):
+    """Patch a linked item's drift, including its parent once Plane reports one.
+
+    A drift that says the item is already Done (`skip`) lands in `left_alone`: its
+    status is the validator's, so only a rename or a re-parent may still be planned.
+    """
     remote = remote_index.get(plane_id)
     if remote is None:
         conflicts.append(Conflict(
             local_ref=ref, plane_id=plane_id,
             detail="mapped work item missing remotely (deleted in Plane?)"))
         return
-    patch, reason = drift
+    patch, reason, skip = drift
+    if skip:
+        left_alone.append({"local_ref": ref, "plane_id": plane_id, "reason": skip})
     reasons = [reason] if reason else []
     deferred_parent = None
     if "parent" in remote:
         if parent_id is None:
             deferred_parent = parent_ref        # the parent is created by this plan
             reasons.append("parent")
-        elif _id(remote["parent"]) != parent_id:
+        elif diff._id(remote["parent"]) != parent_id:
             patch["parent"] = parent_id
             reasons.append("parent")
     if not reasons:
@@ -173,10 +189,6 @@ def _plan_patch(actions, conflicts, maptable, remote_index, ref, plane_id, drift
     actions.append(Action(
         op="patch_work_item", local_ref=ref, plane_type="work_item",
         plane_id=plane_id, payload=patch, parent_ref=deferred_parent, reason=reason))
-
-
-def _id(value):
-    return value.get("id") if isinstance(value, dict) else value
 
 
 def validate_plan(actions, completed):
