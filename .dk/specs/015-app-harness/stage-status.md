@@ -32,7 +32,7 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 - ✅ T005 — Create the read-only app_harness package with model.py and validate.py
 - ✅ T006 — Export app_harness_schema() and app_harness_cli_schema(), built from validate.py's constants, and register the…
 - ✅ T007 — Add command_bodies.app_body(project_root, skill) -> Resolved with source="app", and widen Resolved.source to i…
-- ⏳ T008 — Add app_harness.discover and app_harness.plan
+- ✅ T008 — Add app_harness.discover and app_harness.plan
 - ✅ T029 — Add the keyword escape_body_braces
 
 **Deferred from Stage 1** (with explicit reason + natural reschedule):

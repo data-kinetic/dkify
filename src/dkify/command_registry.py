@@ -174,6 +174,20 @@ class Registry:
             registry.register(Owner("pack", slug), ids, aliases)
         return registry
 
+    @classmethod
+    def build(cls, project_root: Path, templates_dir: Path | None = None) -> "Registry":
+        """Core and packs, plus every valid harness under `harness/` as `app:<name>`.
+
+        An invalid harness, or one whose names another owner already holds, is not
+        registered; `app_harness.collisions` reports the latter with both owners named.
+        """
+        from dkify.app_harness import discover, register
+
+        registry = cls.core_and_packs(project_root, templates_dir)
+        harnesses, _errors = discover(Path(project_root), core_verbs=registry.core_verbs)
+        register(registry, harnesses)
+        return registry
+
 
 def pack_command_ids(slug: str, manifest: dict) -> tuple[frozenset[str], dict[str, str]]:
     """A pack's dashed IDs and their legacy dotted aliases.
