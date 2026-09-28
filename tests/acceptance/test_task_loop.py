@@ -149,11 +149,27 @@ def test_red_rolls_back_keeps_attempt_untracked_and_protected(pyrepo: Repo) -> N
     saved = pyrepo.git("show", f"{ref}:calc.py")
     assert "a - b" in saved
     assert "evidence/corpus.bin" not in pyrepo.git("ls-tree", "-r", "--name-only", ref)
+    # the capture bundle (runlog's layout), written by verify and read back by `report issue`
+    bundle = pyrepo.root / ".dk/runs" / line["run_id"]
+    invocation = json.loads((bundle / "invocation.json").read_text())
+    assert invocation["argv"][-2:] == ["verify", "T001"] and invocation["task"] == "T001"
+    assert invocation["dkify"]["version"].startswith("3.")
+    assert invocation["config_diff"]["rollback.protected_paths"] == {"value": ["evidence/"], "layer": "project"}
+    assert line["diff"] == f".dk/runs/{line['run_id']}/diff-at-failure.patch"
+    patch = (bundle / "diff-at-failure.patch").read_text()
+    assert "ORIGINAL = 2" in patch and "#   calc.py" in patch
+    phases = [json.loads(l)["phase"] for l in (bundle / "spans.jsonl").read_text().splitlines()]
+    assert phases == ["work", "changes", "gates", "rollback"]
+    issue = pyrepo.dk("report", "issue", line["run_id"], expect=0).stdout
+    assert "task verify T001" in issue and "`existing.py`" in issue and "rollback.protected_paths" in issue
+    assert "gates" in issue and "Timings:" in issue
     # the task stays open; a fixed second attempt goes green as attempt 2
     pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
     pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
     pyrepo.dk("task", "verify", "T001", expect=0)
     assert pyrepo.attempts()[-1]["attempt"] == 2
+    green = pyrepo.root / ".dk/runs" / pyrepo.attempts()[-1]["run_id"]
+    assert (green / "gates").is_dir() and not (green / "invocation.json").exists()  # [capture] mode = failures
     assert "evidence/corpus.bin" not in pyrepo.git("show", "--name-only", "--format=", "HEAD")
     assert (pyrepo.root / "evidence/corpus.bin").exists()
 
@@ -162,9 +178,20 @@ def test_begin_refuses_held_and_unmet_needs(pyrepo: Repo) -> None:
     out = pyrepo.dk("task", "begin", "T003", "--feature", FEATURE, expect=2)
     assert "deferred" in out.stdout + out.stderr
     out = pyrepo.dk("task", "begin", "T002", "--feature", FEATURE, expect=2)
-    assert "T001 (not landed)" in out.stdout + out.stderr
+    assert "needs T001" in out.stdout + out.stderr
     out = pyrepo.dk("task", "verify", "T001", expect=2)
     assert "task begin T001" in out.stdout + out.stderr
+
+
+def test_begin_waits_while_a_dependency_awaits_merge(pyrepo: Repo) -> None:
+    runs = pyrepo.root / ".dk/runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    (runs / "tasks.jsonl").write_text(json.dumps({"schema": "dk.task-attempt.v1", "feature": FEATURE, "task": "T001",
+                                                  "attempt": 1, "outcome": "done", "commit": "ab" * 20}) + "\n")
+    out = pyrepo.dk("task", "begin", "T002", "--feature", FEATURE, expect=2)
+    assert "needs T001 (awaiting merge)" in out.stdout and "task begin T001" not in out.stdout
+    out = pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=2)
+    assert "awaiting merge" in out.stdout
 
 
 def test_empty_done_and_untouched_declared_outputs_rejected(pyrepo: Repo) -> None:

@@ -189,7 +189,6 @@ def register(sub) -> None:
         q = ssub.add_parser(name, help=text)
         q.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
         q.add_argument("--stage", type=int, help="stage number (default: the current stage pointer)")
-        q.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="emit NDJSON instead of human lines")
         q.set_defaults(fn=fn)
         if name == "close":
             q.add_argument("--next-action", help="required: the new Next action line (never empty)")

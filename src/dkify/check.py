@@ -138,8 +138,6 @@ def run(project: Path) -> list[dict]:
 
 def cmd_check(args: argparse.Namespace) -> int:
     project = paths.find_project()
-    if getattr(args, "sub_json", False):
-        emit.configure(json_mode=True, project=project)
     if project is None:
         emit.event("error", "not inside a dkify project (no .dk/config.toml)", log=False)
         return 2
@@ -166,7 +164,6 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("check", help="CI entry: config, render drift, tags, graph and harness legs (fails closed)")
-    p.add_argument("--json", dest="sub_json", action="store_true", help="emit NDJSON")
     p.add_argument("--format", choices=["text", "github"], default="text",
                    help="github also prints ::error workflow annotations")
     p.set_defaults(fn=cmd_check)

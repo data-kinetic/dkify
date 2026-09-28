@@ -1,9 +1,30 @@
-"""The local record of work: `.dk/runs/tasks.jsonl` (one line per task attempt, success or
-failure) and `.dk/runs/<run_id>/` (logs and the capture bundle).
+"""The local record of work, defined once. Writers and readers both import these names.
 
-Two readers: `dkify report review` (what failed, vs what Jev said) and the dashboard.
-dkify-ops syncs the same lines to DK-OS. The line shape is `dk.task-attempt.v1`, pinned
-by tests/fixtures/task-attempt.v1.json — add fields, never rename or remove them.
+    .dk/runs/
+      tasks.jsonl            one `dk.task-attempt.v1` line per task attempt, success or failure
+                             (pinned by tests/fixtures/task-attempt.v1.json — add fields, never
+                             rename or remove them)
+      events.jsonl           every state change `emit.event` reports
+      jev.jsonl              every Jev run, skips included: {ts, kind, feature, task, run_id,
+                             mode, verdict, reasons, notes, flags, scores, model, …}
+      nudges.jsonl           every generated nudge and what became of it
+      <run_id>/              one task attempt's bundle (`task verify` rotates the id per attempt)
+        snapshot.json        `task begin`: pre_sha, untracked set, dirty blobs, lane, agent
+        gates/<name>.log     each gate's full output, secrets redacted, capped head + tail
+        invocation.json      {argv, cwd, feature, task, lane, dkify: {version, sha},
+                             config_diff: {dotted.key: {value, layer}}}   (capture)
+        diff-at-failure.patch  the task's diff when verify was not green   (capture)
+        spans.jsonl          {phase, ts, ms} per phase: work, changes, gates, jev,
+                             commit | rollback                            (capture)
+        board.jsonl          swarm runs: one line per worker state change
+      watch/<key>.jsonl      `dkify watch` events
+      dashboard/             `dkify dashboard` output
+
+Capture (`[capture] mode`): `failures` (default) writes invocation, diff and spans for a
+non-green attempt only; `all` for every attempt; `off` writes no capture and no gate logs.
+Every captured file is capped at `[capture] max_mb`, keeping head and tail.
+
+Readers: `dkify report`, the dashboard, `nudge`, `watch`; dkify-ops syncs the jsonl lines.
 """
 
 from __future__ import annotations
@@ -11,11 +32,15 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import sys
 import time
 from pathlib import Path
 
 SCHEMA = "dk.task-attempt.v1"
 OUTCOMES = ("done", "gate_failed", "blocked", "env_failed", "timeout", "abandoned", "awaiting_merge", "merged")
+SNAPSHOT, INVOCATION, DIFF, SPANS, BOARD = (
+    "snapshot.json", "invocation.json", "diff-at-failure.patch", "spans.jsonl", "board.jsonl")
+CAPTURE_MODES = ("failures", "all", "off")
 
 
 def runs_dir(project: Path) -> Path:
@@ -30,6 +55,21 @@ def run_dir(project: Path, run_id: str) -> Path:
     path = runs_dir(project) / run_id
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    """Every dict line of a jsonl file; a torn line after a crash is skipped, never fatal."""
+    if not path.is_file():
+        return []
+    rows = []
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
 
 
 def record_attempt(project: Path, **fields: object) -> dict:
@@ -50,18 +90,8 @@ def record_attempt(project: Path, **fields: object) -> dict:
 
 
 def attempts(project: Path, feature: str | None = None) -> list[dict]:
-    path = runs_dir(project) / "tasks.jsonl"
-    if not path.is_file():
-        return []
-    found = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        try:
-            line = json.loads(raw)
-        except ValueError:
-            continue  # a torn last line after a crash; never fatal
-        if feature is None or line.get("feature") == feature:
-            found.append(line)
-    return found
+    return [line for line in read_jsonl(runs_dir(project) / "tasks.jsonl")
+            if feature is None or line.get("feature") == feature]
 
 
 def latest_by_task(project: Path, feature: str) -> dict[str, dict]:
@@ -69,3 +99,60 @@ def latest_by_task(project: Path, feature: str) -> dict[str, dict]:
     for line in attempts(project, feature):
         latest[line["task"]] = line
     return latest
+
+
+# ----------------------------------------------------------------------------- capture
+
+
+def capture_settings(cfg: dict) -> tuple[str, int]:
+    """(mode, max bytes per captured file)."""
+    capture = cfg.get("capture", {}) if isinstance(cfg.get("capture"), dict) else {}
+    mode = capture.get("mode", "failures")
+    return (mode if mode in CAPTURE_MODES else "failures"), int(float(capture.get("max_mb", 20)) * 1024 * 1024)
+
+
+class Spans:
+    """Per-phase timings of one attempt: `with spans("gates"): …`, or `add(phase, started)`."""
+
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+
+    def add(self, phase: str, started: float) -> None:
+        self.rows.append({"phase": phase, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
+                          "ms": int((time.time() - started) * 1000)})
+
+    def __call__(self, phase: str) -> "_Span":
+        return _Span(self, phase)
+
+
+class _Span:
+    def __init__(self, spans: Spans, phase: str) -> None:
+        self.spans, self.phase, self.started = spans, phase, 0.0
+
+    def __enter__(self) -> None:
+        self.started = time.time()
+
+    def __exit__(self, *exc: object) -> None:
+        self.spans.add(self.phase, self.started)
+
+
+def capture(project: Path, run_id: str, *, invocation: dict, spans: Spans, diff: str | None,
+            max_bytes: int) -> dict[str, str]:
+    """Write the capture bundle (invocation.json, spans.jsonl, diff-at-failure.patch) into
+    `.dk/runs/<run_id>/`. Returns {file name: project-relative path} of what was written."""
+    from dkify import __version__, build_sha, gates
+
+    base = run_dir(project, run_id)
+    invocation = {"argv": sys.argv, "cwd": os.getcwd(), **invocation,
+                  "dkify": {"version": __version__, "sha": build_sha()}}
+    files = {INVOCATION: json.dumps(invocation, indent=2, default=str) + "\n",
+             SPANS: "".join(json.dumps(row) + "\n" for row in spans.rows)}
+    if diff and diff.strip():
+        files[DIFF] = gates.cap(gates.redact(diff), max_bytes)
+    written = {}
+    for name, text in files.items():
+        tmp = base / f".{name}.tmp"
+        tmp.write_text(gates.cap(text, max_bytes), encoding="utf-8")
+        os.replace(tmp, base / name)
+        written[name] = str((base / name).relative_to(project))
+    return written

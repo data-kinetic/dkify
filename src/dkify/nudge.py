@@ -41,14 +41,11 @@ from datetime import timedelta
 from pathlib import Path
 
 from dkify import emit, paths
+from dkify.runlog import runs_dir as runs
 
 NUDGE, HANDOFF, USAGE, NOTHING = 0, 1, 2, 3
 MAX_WORDS = 80
 EXCERPT = 2048
-
-
-def runs(project: Path) -> Path:
-    return project / ".dk" / "runs"
 
 
 # ----------------------------------------------------------------------------- state
@@ -60,14 +57,6 @@ def _git(project: Path, *args: str) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout.strip() if out.returncode == 0 else None
-
-
-def runnable_tasks(project: Path, fdir: Path | None) -> list[dict]:
-    """The rows an agent could pick up now. One function on purpose: swap in dkify.state
-    (the single task view another module owns) here when it lands."""
-    from dkify import report
-
-    return [t for t in report.task_states(project, fdir) if t["status"] in ("runnable", "failed")]
 
 
 def build_packet(project: Path, fdir: Path | None) -> dict:

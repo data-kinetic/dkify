@@ -14,7 +14,6 @@ from dkify import emit
 
 def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
-    p.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="emit NDJSON instead of human lines")
 
 
 def register(sub) -> None:

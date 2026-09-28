@@ -6,15 +6,14 @@
     dkify report prune  [--check]
     dkify dashboard     [--feature F] [--serve [--port 8765]] [--open]
 
-Readers only: every number comes from `.dk/runs/tasks.jsonl` (dk.task-attempt.v1),
-`.dk/runs/jev.jsonl`, `.dk/runs/nudges.jsonl`, `.dk/runs/events.jsonl`, the swarm
-boards (`.dk/runs/*/board.jsonl`), and the feature's tasks.md, stage-status.md and
+Readers only: every number comes from the run record `dkify.runlog` defines
+(tasks.jsonl, jev.jsonl, nudges.jsonl, events.jsonl, run bundles, swarm boards), the
+task states `dkify.state` folds, and the feature's stage-status.md (`dkify.stage`) and
 memory/blockers.md. `report prune` is the one writer, and only deletes what the
 `[retention]` config says has expired.
 
 The small readers here (durations, stage-status, blockers, task states) are shared
-with `watch` and `nudge`. `task_states` is a deliberately simple stand-in for the task
-view that `dkify.state` will own; swap the one function when that lands.
+with `watch` and `nudge`.
 """
 
 from __future__ import annotations
@@ -29,7 +28,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from dkify import emit, paths
+from dkify import emit, paths, runlog
+from dkify.runlog import read_jsonl, runs_dir
 
 SUCCESS = {"done", "awaiting_merge", "merged"}
 LIFECYCLE = {"awaiting_merge", "merged"}  # may restate an attempt already recorded as done
@@ -80,24 +80,6 @@ def since_cutoff(since: str | None) -> datetime | None:
     return now() - timedelta(seconds=seconds) if seconds else None
 
 
-def read_jsonl(path: Path) -> list[dict]:
-    if not path.is_file():
-        return []
-    rows = []
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            row = json.loads(raw)
-        except ValueError:
-            continue  # a torn line after a crash is never fatal
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows
-
-
-def runs_dir(project: Path) -> Path:
-    return project / ".dk" / "runs"
-
-
 def tail_text(path: Path, limit: int = 2048) -> str:
     """The last `limit` bytes of a log, starting on a line boundary."""
     try:
@@ -125,63 +107,32 @@ def feature_dir(project: Path, name: str | None) -> Path | None:
         return None
 
 
-# --- stage-status.md
-
-_POINTER = re.compile(r"^\*\*Current stage pointer\*\*:\s*Stage\s*(\d+)", re.M)
-_STATE = re.compile(r"^\*\*Pipeline state\*\*:\s*(.+)$", re.M)
-_STAGE_HEAD = re.compile(r"^##\s+Stage\s+(\d+)\s*[—\-–]\s*(.*?)\s*([✅⏳⏸⛔])?\s*$")
-_STAGE_ROW = re.compile(r"^-\s*([✅⏳⏸⛔])\s*(T\d+)\s*(.*)$")
+# --- stage-status.md (parsed by dkify.stage)
 
 
 def stage_status(fdir: Path | None) -> dict:
     """Pipeline state, current stage, its rows and exit gate, and the Next action line."""
+    from dkify import stage as stages
+
     out: dict = {"exists": False, "pipeline_state": None, "current_stage": None, "stage_title": None,
                  "exit_gate_type": None, "next_action": None, "rows": [], "signoff_pending": []}
-    if fdir is None or not (fdir / "stage-status.md").is_file():
+    sf = stages.load(fdir) if fdir is not None else None
+    if sf is None:
         return out
-    text = (fdir / "stage-status.md").read_text(encoding="utf-8", errors="replace")
-    out["exists"] = True
-    if m := _STATE.search(text):
-        out["pipeline_state"] = m.group(1).strip()
-    if m := _POINTER.search(text):
-        out["current_stage"] = int(m.group(1))
-    lines = text.splitlines()
-    section: int | None = None
-    in_next = False
-    for line in lines:
-        if line.startswith("**Next action**"):
-            out["next_action"] = line.split(":", 1)[-1].strip().strip("*").strip() or out["next_action"]
+    out.update(exists=True, pipeline_state=sf.pipeline_state, current_stage=sf.pointer,
+               next_action=sf.next_action or None)
+    current = next((st for st in sf.stages if st.number == sf.pointer), None)
+    if current is None:
+        return out
+    out.update(stage_title=current.title, exit_gate_type=current.fields.get("exit_gate_type"))
+    for line in sf.lines[current.start + 1:current.end]:
+        row = stages.STAGE_ROW.match(line.strip())
+        if not row:
             continue
-        if re.match(r"^##\s+Next action\s*$", line):
-            in_next, section = True, None
-            continue
-        if in_next:
-            if line.startswith("#"):
-                in_next = False
-            elif line.strip() and not out["next_action"]:
-                out["next_action"] = line.strip()
-            continue
-        head = _STAGE_HEAD.match(line)
-        if head:
-            section = int(head.group(1))
-            if section == out["current_stage"]:
-                out["stage_title"] = head.group(2).strip()
-            continue
-        if line.startswith("## "):
-            section = None
-            continue
-        if section is None or section != out["current_stage"]:
-            continue
-        if line.startswith("**Exit gate type**"):
-            out["exit_gate_type"] = line.split(":", 1)[-1].strip()
-        row = _STAGE_ROW.match(line.strip())
-        if row:
-            out["rows"].append({"glyph": row.group(1), "task": row.group(2), "text": row.group(3).strip(" —-")})
-            if row.group(1) == "⏸" and "operator-sign-off" in row.group(3):
-                proof = fdir / "verification" / f"{row.group(2)}.md"
-                signed = proof.is_file() and re.search(r"^\*\*Signed-off-by\*\*:\s*\S", proof.read_text(), re.M)
-                if not signed:
-                    out["signoff_pending"].append(row.group(2))
+        text = line.strip()[row.end():].strip(" —-–")
+        out["rows"].append({"glyph": row.group("glyph"), "task": row.group("id"), "text": text})
+        if row.group("glyph") == "⏸" and "operator-sign-off" in text and not stages.signed_off(fdir, row.group("id")):
+            out["signoff_pending"].append(row.group("id"))
     return out
 
 
@@ -226,48 +177,33 @@ def blockers(fdir: Path | None) -> list[dict]:
     return list(by_id.values())
 
 
-# --- task states (simple local view; dkify.state owns the real one)
+# --- task states (folded by dkify.state, THE task-state reader)
 
 
 def task_states(project: Path, fdir: Path | None) -> list[dict]:
-    """Every tasks.md row with a status: landed, awaiting-merge, failed, held, waiting, runnable.
-
-    Latest attempt wins. Ticked or merged/done = landed; awaiting_merge = awaiting-merge;
-    gate/env failure or timeout = failed (still re-runnable); ⏸/⛔ rows or a `blocked`
-    outcome = held; a row whose [needs:] are not all landed = waiting; else runnable.
-    """
+    """Every tasks.md row with its display status: the `dkify.state` state (landed,
+    awaiting_merge, held, waiting, runnable), except that a runnable or waiting row whose
+    latest attempt failed shows as `failed` (it is still re-runnable)."""
     if fdir is None or not (fdir / "tasks.md").is_file():
         return []
-    from dkify import runlog, tasks
+    from dkify import state
 
-    parsed = tasks.parse(fdir / "tasks.md")
-    latest = runlog.latest_by_task(project, fdir.name)
+    view = state.view(project, fdir)
     counts: dict[str, int] = {}
     for line in attempt_lines(runlog.attempts(project, fdir.name)):
         counts[line["task"]] = counts.get(line["task"], 0) + 1
-    status: dict[str, str] = {}
-    for row in parsed.rows:
-        outcome = (latest.get(row.id) or {}).get("outcome")
-        if row.done or outcome in ("done", "merged"):
-            status[row.id] = "landed"
-        elif outcome == "awaiting_merge":
-            status[row.id] = "awaiting-merge"
-        elif row.held or outcome == "blocked":
-            status[row.id] = "held"
-        elif outcome in FAILED:
-            status[row.id] = "failed"
-    waves = _waves(parsed.rows, latest)
+    latest = {tid: s.attempt or {} for tid, s in view.tasks.items()}
+    waves = _waves([s.row for s in view.tasks.values()], latest)
     out = []
-    for row in parsed.rows:
-        state = status.get(row.id)
-        if state is None:
-            unmet = [d for d in row.needs if status.get(d) != "landed"]
-            state = "waiting" if unmet else "runnable"
-        attempt = latest.get(row.id) or {}
-        out.append({"id": row.id, "description": row.description, "files": row.files, "needs": row.needs,
-                    "status": state, "wave": waves.get(row.id, 1), "phase": row.phase,
+    for tid, s in view.tasks.items():
+        row, attempt = s.row, latest[tid]
+        status = s.state
+        if status in (state.RUNNABLE, state.WAITING) and attempt.get("outcome") in FAILED:
+            status = "failed"
+        out.append({"id": tid, "description": row.description, "files": row.files, "needs": row.needs,
+                    "status": status, "reasons": s.reasons, "wave": waves.get(tid, 1), "phase": row.phase,
                     "lane": attempt.get("lane") or row.model, "outcome": attempt.get("outcome"),
-                    "attempts": counts.get(row.id, 0), "done": row.done})
+                    "attempts": counts.get(tid, 0), "done": row.done})
     return out
 
 
@@ -326,31 +262,21 @@ def _gates_green(line: dict) -> bool:
 
 
 def _verdict(value: object) -> str | None:
-    if not isinstance(value, str):
-        return None
-    value = value.lower()
-    if value in ("pass", "passed", "ok", "implemented", "yes"):
-        return "pass"
-    if value in ("fail", "failed", "reject", "rejected", "no"):
-        return "fail"
-    return "uncertain"
+    """A Jev judgement (pass | fail | uncertain). skipped, error and skipped_too_large are not."""
+    return value if value in ("pass", "fail", "uncertain") else None
 
 
 def jev_pairs(attempts: list[dict], jev_rows: list[dict]) -> list[dict]:
     """(verdict, gates_green) per attempt. The attempt's own `jev` field wins; else the
-    jev.jsonl row with the same run_id (+ task), else same feature/task/attempt."""
-    index: dict[tuple, dict] = {}
-    for row in jev_rows:
-        for key in ((row.get("run_id"), row.get("task")), (row.get("run_id"), None),
-                    (row.get("feature"), row.get("task"), row.get("attempt"))):
-            if key[0] is not None:
-                index[key] = row
+    `kind: gate` jev.jsonl row with the same run_id and task (a `dkify jev gate` run as a
+    configured gate gets DK_RUN_ID from the gate runner)."""
+    index = {(row.get("run_id"), row.get("task")): row for row in jev_rows
+             if row.get("run_id") and row.get("kind", "gate") == "gate"}
     pairs = []
     for line in attempt_lines(attempts):
         jev = line.get("jev") if isinstance(line.get("jev"), dict) else None
         if jev is None:
-            jev = (index.get((line.get("run_id"), line.get("task"))) or index.get((line.get("run_id"), None))
-                   if line.get("run_id") else None) or index.get((line.get("feature"), line.get("task"), line.get("attempt")))
+            jev = index.get((line.get("run_id"), line.get("task")))
         verdict = _verdict((jev or {}).get("verdict"))
         if verdict:
             pairs.append({"feature": line.get("feature"), "task": line.get("task"), "attempt": line.get("attempt"),
@@ -546,33 +472,17 @@ def log_markdown(data: dict) -> str:
 # ----------------------------------------------------------------------------- issue draft
 
 
-def _bundle_file(bundle: Path, *names: str) -> Path | None:
-    for name in names:
-        for candidate in (bundle / name, bundle / "capture" / name):
-            if candidate.is_file():
-                return candidate
-    return None
-
-
 def _invocation(bundle: Path) -> dict:
-    path = _bundle_file(bundle, "invocation.json", "argv.json")
-    if path is None:
-        return {}
     try:
-        data = json.loads(path.read_text())
-    except ValueError:
+        data = json.loads((bundle / runlog.INVOCATION).read_text())
+    except (OSError, ValueError):
         return {}
-    return {"argv": data} if isinstance(data, list) else data if isinstance(data, dict) else {}
+    return data if isinstance(data, dict) else {}
 
 
 def _gate_logs(bundle: Path) -> dict[str, Path]:
-    logs: dict[str, Path] = {}
-    for base in (bundle / "gates", bundle / "capture" / "gates"):
-        if base.is_dir():
-            for path in sorted(base.iterdir()):
-                if path.is_file():
-                    logs.setdefault(path.name.split(".", 1)[0], path)
-    return logs
+    base = bundle / "gates"
+    return {p.name.removesuffix(".log"): p for p in sorted(base.glob("*.log"))} if base.is_dir() else {}
 
 
 def normalise_error(text: str) -> str:
@@ -640,10 +550,11 @@ def issue_draft(project: Path, run_id: str) -> dict:
     outcome = last.get("outcome") or "unknown"
     command = _command_of(argv)
     sig = signature(command, outcome, error, gate_name)
-    patch_path = _bundle_file(bundle, "diff-at-failure.patch", "diff.patch")
+    patch_path = bundle / runlog.DIFF if (bundle / runlog.DIFF).is_file() else None
     stat = diff_stat(patch_path.read_text(errors="replace")) if patch_path else []
-    config_diff = _bundle_file(bundle, "config.diff.json", "config.snapshot.json", "config-diff.json")
-    sha = build_sha()
+    config_diff = invocation.get("config_diff") or {}
+    recorded = invocation.get("dkify") or {}
+    version, sha = recorded.get("version") or __version__, recorded.get("sha") or build_sha()
     feature, task = last.get("feature"), last.get("task")
     title = f"{command}: {task or run_id} {outcome}" + (f" at gate {gate_name}" if gate_name else "")
     rel = lambda p: os.path.relpath(p, project)  # noqa: E731
@@ -651,12 +562,17 @@ def issue_draft(project: Path, run_id: str) -> dict:
             "### From", "",
             f"- Project: `{project.name}` · feature `{feature or '—'}` · task `{task or '—'}` · run `{run_id}`",
             f"- Agent: {last.get('agent') or '—'} · lane {last.get('lane') or '—'} · model {last.get('model') or '—'}", "",
-            "### Version", "", f"- dkify {__version__}" + (f" ({sha[:12]})" if sha else " (unstamped checkout)"), "",
+            "### Version", "", f"- dkify {version}" + (f" ({sha[:12]})" if sha else " (unstamped checkout)"), "",
             "### Repro", "", "```", " ".join(map(str, argv)) or "(argv not captured)", "```"]
     if invocation.get("cwd"):
         body.append(f"cwd: `{invocation['cwd']}`")
+    spans = read_jsonl(bundle / runlog.SPANS)
+    if spans:
+        body.append("Timings: " + ", ".join(f"{sp.get('phase')} {(sp.get('ms') or 0) / 1000:.1f}s" for sp in spans))
     if config_diff:
-        body.append(f"Config difference from defaults: `{rel(config_diff)}`")
+        body.append("Config difference from defaults: " + ", ".join(
+            f"`{k} = {json.dumps(v.get('value') if isinstance(v, dict) else v, default=str)}`"
+            + (f" ({v['layer']})" if isinstance(v, dict) and v.get("layer") else "") for k, v in sorted(config_diff.items())))
     body += ["", "### Expected / Actual", "",
              f"- **Expected**: {task or 'the command'} passes its gates.",
              f"- **Actual**: outcome `{outcome}`" + (f", gate `{gate_name}` failed" if gate_name else "")
@@ -791,7 +707,7 @@ def build_dashboard_data(project: Path, feature: str | None = None) -> dict:
       "project": str,                    # directory name
       "feature": str | null,
       "pipeline": {"state", "current_stage", "stage_title", "exit_gate_type", "next_action"},
-      "counts": {status: n},             # landed | awaiting-merge | runnable | waiting | held | failed
+      "counts": {status: n},             # dkify.state states + failed (a re-runnable failed row)
       "waves": [{"wave": n, "tasks": [{"id", "description", "status", "lane", "attempts", "outcome", "needs"}]}],
       "board": [{"run": str, "rows": [board.jsonl rows, latest per task]}],
       "failures": [{"ts", "feature", "task", "attempt", "outcome", "run_id",
@@ -1035,9 +951,7 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
 
 
 def _format_flags(p: argparse.ArgumentParser) -> None:
-    fmt = p.add_mutually_exclusive_group()
-    fmt.add_argument("--md", action="store_true", help="markdown (the default human output)")
-    fmt.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON result line")
+    p.add_argument("--md", action="store_true", help="markdown, the default human output (--json: one JSON result line)")
 
 
 def register(sub: argparse._SubParsersAction) -> None:

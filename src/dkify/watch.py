@@ -383,7 +383,6 @@ def cmd_watch(args: argparse.Namespace) -> int:
 def _common(p: argparse.ArgumentParser, interval: int = 30) -> None:
     p.add_argument("--interval", type=float, default=interval, help=f"seconds between polls (default {interval}; backs off to 4x)")
     p.add_argument("--timeout", default="45m", help="give up after this long (e.g. 45m, 2h; 0 = never); exit 4")
-    p.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="NDJSON events")
     p.add_argument("--nudge", action="store_true", help="on idle/stall, send a nudge (dkify nudge --send)")
     p.set_defaults(fn=cmd_watch)
 

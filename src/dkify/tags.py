@@ -348,18 +348,12 @@ def _project() -> Path | None:
     return project
 
 
-def _json(args: argparse.Namespace, project: Path | None) -> None:
-    if getattr(args, "sub_json", False):
-        emit.configure(json_mode=True, project=project)
-
-
 def cmd_check(args: argparse.Namespace) -> int:
     from dkify import config
 
     project = _project()
     if project is None:
         return 2
-    _json(args, project)
     try:
         cfg = config.load(project)[0]
         results = run(project, cfg, files=changed_files(project) if args.changed else None,
@@ -391,7 +385,6 @@ def cmd_list(args: argparse.Namespace) -> int:
     project = _project()
     if project is None:
         return 2
-    _json(args, project)
     try:
         cfg = config.load(project)[0]
     except config.ConfigError as exc:
@@ -415,7 +408,6 @@ def cmd_add(args: argparse.Namespace) -> int:
     project = _project()
     if project is None:
         return 2
-    _json(args, project)
     tag_id = args.id.strip("[]")
     rule: dict = {}
     if args.grep:
@@ -463,13 +455,11 @@ def register(sub: argparse._SubParsersAction) -> None:
                    help="only files changed vs the merge-base with the default branch, plus the working tree")
     c.add_argument("--severity", choices=SEVERITIES, help="only tags at or above this severity")
     c.add_argument("--tag", action="append", metavar="ID", help="only this tag (repeatable)")
-    c.add_argument("--json", dest="sub_json", action="store_true", help="emit NDJSON")
     c.add_argument("--format", choices=["text", "github"], default="text",
                    help="github prints ::error workflow annotations")
     c.set_defaults(fn=cmd_check)
 
     ls = tsub.add_parser("list", help="list tags (exit 1 if any tag is refused, e.g. has no enforce)")
-    ls.add_argument("--json", dest="sub_json", action="store_true", help="emit NDJSON")
     ls.set_defaults(fn=cmd_list)
 
     a = tsub.add_parser("add", help="write a new [tags.<ID>] table to .dk/config.toml")
@@ -486,5 +476,4 @@ def register(sub: argparse._SubParsersAction) -> None:
     a.add_argument("--fix", help="how to fix a violation (shown in annotations)")
     a.add_argument("--include", action="append", metavar="GLOB", help="scope include glob (repeatable)")
     a.add_argument("--exclude", action="append", metavar="GLOB", help="scope exclude glob (repeatable)")
-    a.add_argument("--json", dest="sub_json", action="store_true", help="emit NDJSON")
     a.set_defaults(fn=cmd_add)

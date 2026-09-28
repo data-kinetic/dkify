@@ -12,7 +12,7 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
-from obs_fixtures import FEATURE, attempt, project  # noqa: F401
+from obs_fixtures import FEATURE, attempt, git, project  # noqa: F401
 
 from dkify import cli, report
 
@@ -114,7 +114,7 @@ def test_dashboard_data_schema(project: Path) -> None:
     assert data["pipeline"]["current_stage"] == 1
     assert data["pipeline"]["next_action"] == "Run `/dk-swarm` for wave 2 (T002, T003)."
     status = {t["id"]: t["status"] for w in data["waves"] for t in w["tasks"]}
-    assert status == {"T001": "landed", "T002": "failed", "T003": "awaiting-merge", "T004": "waiting",
+    assert status == {"T001": "landed", "T002": "failed", "T003": "awaiting_merge", "T004": "waiting",
                       "T005": "held", "T006": "waiting"}
     waves = {t["id"]: w["wave"] for w in data["waves"] for t in w["tasks"]}
     assert waves["T001"] == 1 and waves["T002"] == 2 and waves["T004"] == 3
@@ -162,7 +162,7 @@ def test_dashboard_serve_refreshes_data(project: Path) -> None:
             except OSError:
                 time.sleep(0.1)
         assert body and body["schema"] == "dk.dashboard.v1"
-        attempt(project, task="T006", attempt=1, lane="fast", outcome="done")
+        attempt(project, task="T006", attempt=1, lane="fast", outcome="done", commit=git(project, "rev-parse", "HEAD"))
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/dashboard/data.json", timeout=2) as resp:
             fresh = json.loads(resp.read())
         assert {t["id"]: t["status"] for w in fresh["waves"] for t in w["tasks"]}["T006"] == "landed"
