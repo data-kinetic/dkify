@@ -529,7 +529,8 @@ def _seed_update_pointer(art: Artifact, templates_dir: Path) -> str | None:
 
 
 def _print_app_untracked(outcome) -> None:
-    """A hand-made file where a harness renders: never adopted, never a pre-manifest file."""
+    """A hand-made file where a harness or a pack command renders: never adopted, never a
+    pre-manifest file (`refresh.post_manifest_render`)."""
     console.print(
         f"\n[yellow]?[/yellow] {outcome.artifact.rel}: a file dkify did not write sits where "
         f"{outcome.artifact.owner} renders: move it aside and rerun `dkify upgrade`, or "
@@ -575,6 +576,19 @@ from dkify.scaffold import manifest as mf
 from dkify.scaffold.refresh import Artifact, Orphan, Report
 from dkify.config.lane_migrate import LaneMigration
 from dkify import __version__
+
+
+@dataclass(frozen=True)
+class PackRename:
+    """A pack render at its dotted command path (`cap.setup`), and its dashed successor.
+
+    `action` is `removed` when the dotted file is still what dkify wrote (or is gone), so
+    it and its row go; `kept` when it was edited, so it and its row stay (FR-034).
+    """
+
+    old: str
+    new: str
+    action: str
 
 
 @dataclass
@@ -628,6 +642,10 @@ class UpgradeCtx:
     registry: Any = None
     vanished: frozenset[str] = frozenset()
     handover: dict = field(default_factory=dict)
+    #: Spec 015 FR-034: each dotted pack render and what `upgrade` does with it, and the
+    #: pack command plans that write the dashed renders when `--packs` is not given.
+    pack_renames: list[PackRename] = field(default_factory=list)
+    pack_rename_plan: list[Artifact] = field(default_factory=list)
 
     @classmethod
     def from_flags(cls, root: Path, **flags) -> "UpgradeCtx":
@@ -1062,6 +1080,13 @@ def record_handover(manifest: mf.Manifest, report: Report, handover: dict,
             _record(manifest, art, entry.sha256, version)
 
 
+def _shipped_pack(registry: dict[str, dict], slug: str) -> dict | None:
+    """The manifest this wheel ships for an installed pack slug, or None."""
+    return registry.get(slug) or next(
+        (m for m in registry.values() if m.get("slug") == slug), None
+    )
+
+
 def _pack_plan(ctx: UpgradeCtx) -> tuple[list, list[str]]:
     """The installed packs' refresh plan (`--packs`), and a message per pack it lacks."""
     from dkify.packs import available_packs
@@ -1071,9 +1096,7 @@ def _pack_plan(ctx: UpgradeCtx) -> tuple[list, list[str]]:
     blocked: list[str] = []
     registry = available_packs(ctx.templates_dir)
     for slug in ctx.config.get("packs") or []:
-        entry = registry.get(slug) or next(
-            (m for m in registry.values() if m.get("slug") == slug), None
-        )
+        entry = _shipped_pack(registry, slug)
         if entry is None:
             blocked.append(
                 f"pack '{slug}' is installed but this dkify ships no template for it, "
@@ -1108,6 +1131,63 @@ def app_harnesses(ctx: UpgradeCtx) -> None:
             ctx.added.append(note)
             console.print(f"{'would hand over' if ctx.dry else 'handing over'} {note}",
                           markup=False, highlight=False)
+
+
+def pack_command_ids(ctx: UpgradeCtx) -> None:
+    """Spec 015 FR-034: move an installed pack's dotted command renders to dashed IDs.
+
+    Decided per manifest row, whatever `--packs` says: a generated row owned by
+    `pack:<slug>` at the render path of one of the pack's legacy dotted IDs
+    (`.claude/skills/cap.setup/SKILL.md`, `.goose/recipes/cap.setup.yaml`) is a rename.
+    A pristine one (or one already gone) is scheduled for removal with its row; an edited
+    one is reported and kept with its row. Nothing is written here.
+
+    The dashed renders come from the ordinary pack plan. Without `--packs` only the pack's
+    command surface and its installed `pack.yaml` are planned, so a bare upgrade renames
+    exactly as `upgrade --packs` does, and the context block names the dashed IDs. With
+    those files planned, `reconcile_dropped` removes the pristine dotted renders by the
+    rule it applies to every generated render, so it removes exactly what is scheduled.
+
+    A pack this wheel ships no template for is left alone: its dashed renders cannot be
+    written, so its dotted ones are all it has.
+    """
+    from dkify.command_registry import pack_command_ids as _pack_ids
+    from dkify.packs import available_packs
+    from dkify.scaffold.artifacts import build_pack_plan
+
+    root, manifest = ctx.project_root, ctx.manifest
+    shipped = available_packs(ctx.templates_dir)
+    for slug in ctx.config.get("packs") or []:
+        pack = _shipped_pack(shipped, slug) if isinstance(slug, str) else None
+        if pack is None:
+            continue
+        owner = f"pack:{slug}"
+        _, aliases = _pack_ids(slug, pack)
+        moves: dict[str, str] = {}
+        for agent in ctx.agents:
+            integration_cls = INTEGRATIONS.get(agent)
+            if integration_cls is None:
+                continue
+            integration = integration_cls()
+            for dotted, dashed in aliases.items():
+                old = integration.command_path(root, dotted).relative_to(root).as_posix()
+                entry = manifest.entries.get(old)
+                if entry is not None and entry.owner == owner and entry.cls == "generated":
+                    new = integration.command_path(root, dashed).relative_to(root).as_posix()
+                    moves[old] = new
+        if not moves:
+            continue
+        for old, new in sorted(moves.items()):
+            on_disk = mf.sha256_file(root / old)
+            pristine = on_disk is None or on_disk == manifest.entries[old].sha256
+            ctx.pack_renames.append(PackRename(old, new, "removed" if pristine else "kept"))
+        if not ctx.refresh_packs:
+            source = f"templates/packs/{pack.get('name', slug)}/pack.yaml"
+            ctx.pack_rename_plan.extend(
+                a for a in build_pack_plan(root, slug, pack, ctx.templates_dir,
+                                           agents=ctx.agents)
+                if a.agent is not None or a.source == source
+            )
 
 
 def commands(ctx: UpgradeCtx) -> None:
@@ -1173,7 +1253,9 @@ def core_plan(ctx: UpgradeCtx) -> None:
         projected_bodies=ctx.command_projection,
     )
 
-    pack_plan = []
+    # A bare upgrade plans only the command surface of a pack with a pending rename
+    # (`pack_command_ids`); `--packs` plans every installed pack in full.
+    pack_plan = list(ctx.pack_rename_plan)
     if refresh_packs:
         pack_plan, missing = _pack_plan(ctx)
         blocked.extend(missing)
@@ -1365,8 +1447,13 @@ def apply_plan(ctx: UpgradeCtx) -> None:
                 jev_key_pending = not any(
                     line.startswith(f"{JEV_ENV_VAR}=") for line in env_before.splitlines()
                 )
+    # An installed `pack.yaml` is applied before the core plan: the context block lists a
+    # pack's commands from that file, so it must read the new one for one upgrade to
+    # converge (spec 015 FR-034, where the file is what renames the listed IDs).
+    manifests = [a for a in pack_plan if a.source.startswith("templates/packs/")
+                 and a.source.endswith("/pack.yaml")]
     report = apply(
-        [*core_plan, *pack_plan],
+        [*manifests, *core_plan, *(a for a in pack_plan if a not in manifests)],
         manifest_obj,
         project_root,
         mode=Mode.CHECK if check_only else Mode.UPGRADE,
@@ -1461,7 +1548,10 @@ def reconcile_dropped(ctx: UpgradeCtx) -> None:
         mode=Mode.CHECK if dry else Mode.UPGRADE,
         reconcile_owners=ctx.vanished,
     )
-    ctx.dropped = dropped
+    # A dotted pack render left the plan because it was renamed, not because it left the
+    # profile: `summary` reports it under its rename (FR-034), so it is not listed twice.
+    renamed = {r.old for r in ctx.pack_renames}
+    ctx.dropped = [o for o in dropped if o.rel not in renamed]
 
 
 def retire_agent_targets(ctx: UpgradeCtx) -> None:
@@ -1983,6 +2073,24 @@ def summary(ctx: UpgradeCtx) -> None:
         console.print(f"  [yellow]orphans[/yellow]:   {len(kept)}  [dim](left this profile but edited — kept)[/dim]")
         for o in kept:
             console.print(f"      [dim]{o.rel}[/dim]")
+    # Spec 015 FR-034: every dotted pack render, renamed or kept, by path.
+    renames = [r for r in ctx.pack_renames if r.action == "removed"]
+    kept_renames = [r for r in ctx.pack_renames if r.action == "kept"]
+    if renames:
+        console.print(f"  [cyan]{'would rename' if dry else 'renamed'}[/cyan]:  {len(renames)}  "
+                      "[dim](dotted pack command IDs -> dashed)[/dim]")
+        for r in renames:
+            console.print(f"      {r.old} -> {r.new}", style="dim", markup=False,
+                          highlight=False, soft_wrap=True)
+    if kept_renames:
+        console.print(f"  [yellow]kept dotted[/yellow]: {len(kept_renames)}  "
+                      "[dim](edited by hand; the dashed render is written beside it)[/dim]")
+        for r in kept_renames:
+            console.print(f"      {r.old} (edited; the dashed render is {r.new})",
+                          style="dim", markup=False, highlight=False, soft_wrap=True)
+        console.print("      Move your edits into the dashed render, then delete the dotted "
+                      "file: the next `dkify upgrade` drops its row.",
+                      style="dim", markup=False, highlight=False, soft_wrap=True)
     # Spec 015 US-2: a hand-edited app render is kept and said so. Its SKILL.md is the
     # source of truth, so the edit is worth naming; it is still not drift (Q1). Scoped to
     # `app:` owners, so core and pack output is unchanged (SC-006).
@@ -2004,12 +2112,15 @@ def summary(ctx: UpgradeCtx) -> None:
         for p in (skipped if verbose else []):
             console.print(f"    [dim]·[/dim] {p}")
 
-    # A hand-made file where a harness renders is not a pre-manifest dkify file, and
-    # `--adopt` never records one (refresh.apply), so it gets its own advice (spec 015 Q2).
+    # A hand-made file where a harness or a pack command renders is not a pre-manifest
+    # dkify file, and `--adopt` never records one (refresh.apply), so it gets its own
+    # advice (spec 015 Q2, FR-034).
+    from dkify.scaffold.refresh import post_manifest_render
+
     app_untracked = [] if force else [o for o in untracked
-                                      if o.artifact.owner.startswith("app:")]
+                                      if post_manifest_render(o.artifact)]
     if app_untracked:
-        untracked = [o for o in untracked if not o.artifact.owner.startswith("app:")]
+        untracked = [o for o in untracked if not post_manifest_render(o.artifact)]
     for o in app_untracked:
         _print_app_untracked(o)
 
@@ -2178,7 +2289,7 @@ def summary(ctx: UpgradeCtx) -> None:
         # land here without going through `report.has_drift` (#285). `extras_updated`
         # is the same for scaffold_extras whose recorded hash moved.
         if (ctx.pin_blocked or report.has_drift or blocked or config_changed or stale_paths or added or removed
-                or extras_updated):
+                or extras_updated or renames):
             console.print(f"\n[yellow]Drift found.[/yellow] Run `{fix_hint}` to apply.")
             raise typer.Exit(1)
         console.print("\n[green]Up to date.[/green]")
@@ -2202,6 +2313,7 @@ class Step:
 UPGRADE_STEPS: tuple[Step, ...] = (
     Step("preflight", preflight),
     Step("app_harnesses", app_harnesses),
+    Step("pack_command_ids", pack_command_ids),
     Step("commands", commands),
     Step("retire_distributor", retire_distributor),
     Step("core_plan", core_plan),

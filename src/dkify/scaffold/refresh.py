@@ -132,6 +132,16 @@ class Artifact:
     source_sha256: str | None = None
 
 
+def post_manifest_render(art: Artifact) -> bool:
+    """A render no dkify wrote before `.dk/manifest.json` existed, so none is ever adopted.
+
+    App renders (spec 015) and pack command renders: those are dashed since FR-033, and
+    every earlier pack rendered its commands at dotted paths.
+    """
+    return art.owner.startswith("app:") or (art.owner.startswith("pack:")
+                                             and art.agent is not None)
+
+
 @dataclass
 class Outcome:
     artifact: Artifact
@@ -374,10 +384,11 @@ def apply(
             # CHECK exits above without changing even this in-memory provenance.
             _record(m, art, None, dkify_version, merge_verified=False)
 
-        # An untracked file at an app render path is not a pre-manifest dkify file: app
-        # renders did not exist before the manifest recorded them. Adopting it would label
-        # hand-made bytes as the harness's render, so it stays untracked (spec 015 Q2).
-        if adopt and status is Status.UNTRACKED and art.owner.startswith("app:"):
+        # An untracked file at an app render path, or at a pack command's dashed render
+        # path, is not a pre-manifest dkify file: neither existed before the manifest
+        # recorded them. Adopting it would label hand-made bytes as dkify's render, so it
+        # stays untracked (spec 015 Q2, FR-034).
+        if adopt and status is Status.UNTRACKED and post_manifest_render(art):
             report.outcomes.append(Outcome(art, status, diff, note="not adopted"))
             continue
         # --adopt records what dkify WOULD write, then leaves the file alone. See the module
