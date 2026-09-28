@@ -40,19 +40,26 @@ Every mode accepts `--dry-run` (read-only). Default mode = `status` / `doctor`.
 |-------|-------|
 | a feature (`.dk/specs/<feature>/`) | Epic |
 | a stage in `stage-status.md` | Work Item under the Epic — `<feature> · Stage <n> — <title>` |
-| a `tasks.md` row | Work Item under its stage's item |
+| a `tasks.md` row | Work Item under its stage's item (unless `plane.task_items: none`) |
 
 - `plane.stage_maps_to: work_item` — `plane-cli doctor` reports anything else (the
   retired `cycle` included) as an error; `dkify upgrade` migrates the old default.
 - `plane.stage_items: create | link-only` — whether `push` may create stage items.
-  Adopt a hand-seeded item with `plane-cli link stage:<feature>/<n> <PROJECT>-<seq>`.
+  `link-only` creates nothing, not even the epic, and reports each unlinked ref with
+  the `plane-cli link` command to run.
+  Adopt a hand-seeded item with `plane-cli link stage:<feature>/<n> <PROJECT>-<seq>`
+  (or `link specs/<feature>/ …` for the epic). Several stages may share one item: it is
+  planned once, never renamed, and Verifying only when every stage on it is closed.
+- `plane.task_items: create | none` — whether each task gets its own work item. With
+  `none`, tasks stay in `tasks.md` and each stage item carries their progress.
 - Cycles are optional planning buckets, emitted only when `plane.cycles` declares them.
 
 **States.** A PR is titled `[<ref>] <subject>` (`plane-cli ref <id> --subject …`, where
 the ref is `<PROJECT>-<sequence_id>`). When it merges, `/dk-plane reconcile` moves the
 item to **Verifying** (`plane-cli reconcile --merged <item>`, or the `dk:verifying` label
 where that state is absent) and drops `dk:in-flight`. **Done is the validator's alone**:
-the client refuses every write to a completed-group state, and nothing is sent.
+the client refuses every write to a completed-group state, and nothing is sent. An item
+already in Done is left alone by `push` and `reconcile`, which report it.
 
 ## The writes gate (important)
 

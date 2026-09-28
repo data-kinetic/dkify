@@ -14,17 +14,28 @@ The plan (`sync/plan.py` `build_plan`) now emits, per feature F:
 | `create_work_item` / `patch_work_item` | task ref | as today, plus `parent: <stage item id>` when mapped; ticked means `verifying` |
 
 - There is never a `create_cycle` action (`generate.py`'s `DEFAULT_CYCLE` is removed).
-- With `stage_items: link-only`, no stage item is created, and `report.unmapped` lists
-  `stage:F/<n>`.
+- With `stage_items: link-only`, no stage item and no epic is created. `report.unmapped`
+  lists each unlinked `stage:F/<n>` (and `specs/F/`), and `report.unmapped_remedy`
+  gives the `plane-cli link <ref> <PROJECT>-<seq>` to run for each.
 - The report adds `stage_source: dkify|headings`, `closure_source: evidence|mark`,
   `task_parents_mapped: bool`, and a reason when they are false or `mark`.
 - A second identical run produces zero actions.
+- With `task_items: none` (`--task-items none`), no task item is planned; each stage
+  item's status carries its tasks' progress.
+- An item already in a completed-group state is left alone: no `state` or `labels` in
+  its payload, and `report.done_left_alone` lists `{local_ref, plane_id, reason:
+  "already Done (validator-owned); state left alone"}`. `reconcile --merged` marks such
+  an item `skipped` with the same reason.
+- Several stages linked to one item produce one patch, never a rename. Its status is
+  `verifying` when every sharing stage is, `todo` while none has started, else `doing`;
+  `report.shared_stage_items` lists them.
 
-## `plane-cli link stage:F/<n> <PROJECT>-<seq>`
+## `plane-cli link <stage:F/<n> | specs/F/> <PROJECT>-<seq>`
 
-Resolves the work item by project `identifier` and `sequence_id`, then writes `maptable.upsert(
-"stage:F/<n>", plane_type="work_item", plane_id=<id>)`. It exits 1 when the reference is
-unknown and 2 when there is no binding.
+Checks the bound project's `identifier`, fetches the item with `GET workspaces/<slug>/
+work-items/<PROJECT>-<seq>/`, then writes `maptable.upsert(<local ref>, plane_type=
+"work_item" | "epic", plane_id=<id>)`. Several stage refs may share one item; any other
+sharing exits 7. It exits 1 when the reference is unknown and 2 when there is no binding.
 
 ## `plane-cli ref <work-item-id>`
 

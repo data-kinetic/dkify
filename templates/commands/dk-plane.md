@@ -54,7 +54,9 @@ adapters live in `/dk-business`.
 - **dkify never writes Done.** A merged PR moves its item to **Verifying**; only the
   validator (DKOSPLAT-57) moves work to a state in Plane's completed group. The client
   refuses any such write (`DoneStateRefused`, nothing sent), and a manifest or plan
-  asking for Done fails its dry run.
+  asking for Done fails its dry run. An item already in Done is the validator's: `push`
+  and `reconcile --merged` leave its state and labels alone and report it as "already
+  Done (validator-owned); state left alone".
 - **Autonomy = branch-pr**: delivery agents implement + commit only; PR creation is the
   only state write; **never merge, never push from the agent**.
 - Resolution **fails closed**: unresolved entity/domain/project ⇒ no spawn, no write —
@@ -73,14 +75,26 @@ Cycles are a planning tool, not a stage: the client emits one only when
 `plane.cycles` declares it, and assigns no work item to it.
 
 `plane.stage_items` decides who creates stage items: `create` (default) lets `push`
-create one per unlinked stage; `link-only` updates only linked stages and reports the
-rest as `unmapped`. Adopt a hand-seeded item for a stage with
-`plane-cli link stage:<feature>/<n> <PROJECT>-<seq>`.
+create one per unlinked stage; `link-only` updates only linked items and creates none,
+not even the epic, and reports each unlinked stage or epic as `unmapped`, with the
+`plane-cli link` command to run (`report.unmapped_remedy`). Adopt a hand-seeded item for a stage with
+`plane-cli link stage:<feature>/<n> <PROJECT>-<seq>`, and one for the feature's epic
+with `plane-cli link specs/<feature>/ <PROJECT>-<seq>`.
+
+Several stages may share one item (link each of them to it). `push` plans that item
+once and never renames it; it is Verifying only when every stage sharing it is closed,
+Todo only while none has started, and In Progress otherwise. Any other sharing (a stage
+onto a task's or the epic's item) is refused.
+
+`plane.task_items` decides whether tasks get items: `create` (default) gives each
+`tasks.md` row a work item under its stage's item; `none` plans no task items, tasks
+stay in `tasks.md`, and each stage item carries their progress (a ticked task puts its
+stage In Progress).
 
 ## Load configuration
 
 1. Read the `plane:` block of `.dk/config.yaml` (base_url, api_key_env, labels,
-   state_map, stage_maps_to, stage_items, cycles, driver.agent, driver.model,
+   state_map, stage_maps_to, stage_items, task_items, cycles, driver.agent, driver.model,
    max_budget_usd, max_concurrent, distribute, poll_interval_s, client_path, map_path).
    If `plane.enabled` is not true, stop.
 2. Read `plane.bindings_path` (default `.dk/plane-bindings.yaml`). Parse the
@@ -99,7 +113,8 @@ rest as `unmapped`. Adopt a hand-seeded item for a stage with
   `conflicts`, `remote_only`). Make no Plane writes.
 - **populate `<domain>`** — mirror a bound repo's features/stages/tasks into the domain's
   Plane project as Epics, stage Work Items under them and task Work Items under those
-  (`plane-cli push --stage-items <plane.stage_items>`). Strictly idempotent (keyed by
+  (`plane-cli push --stage-items <plane.stage_items> --task-items <plane.task_items>`;
+  pass the same two flags to `pull` and `reconcile`). Strictly idempotent (keyed by
   the link table, never by title). `--dry-run` first; stop if writes are gated.
   Generic, manifest-driven population (Cloud or self-hosted Community) runs via
   `plane-cli populate --profile <name> --manifest <path>` — every object is stamped
@@ -107,9 +122,11 @@ rest as `unmapped`. Adopt a hand-seeded item for a stage with
   Bootstrap a manifest from a repo with `plane-cli scaffold --repo <path> --out <m>.yaml`
   (read-only; review before applying). A starter manifest ships at
   `.dk/integrations/plane/example-populate.yaml`.
-- **link `stage:<feature>/<n> <PROJECT>-<seq>`** — adopt an existing Plane work item
-  as a stage's item (`plane-cli link`), so `push` updates it instead of creating one.
-  Required for every stage when `plane.stage_items` is `link-only`.
+- **link `<stage:<feature>/<n> | specs/<feature>/> <PROJECT>-<seq>`** — adopt an
+  existing Plane work item as a stage's item or as the feature's epic (`plane-cli
+  link`), so `push` updates it instead of creating one. Required for every stage when
+  `plane.stage_items` is `link-only`, and so is the epic. Several stages may be linked
+  to the same item.
 - **overview `[client]`** — populate a project's Overview properly: set lead/cover/icon +
   a plaintext `description` and upsert the brief **Page** + **Milestones** via
   `plane-cli overview` (idempotent by `external_id`). The Overview rich-text body is

@@ -43,12 +43,22 @@ launcher shim; the importable package is `plane`.)
   a repo (auto-detects `.dk/specs` / `.dk-*` harnesses + `outputs/` / generic). Read-only,
   never touches Plane, copies titles/structure only (not file contents). Review/curate the
   output before `populate`.
-- `link stage:<feature>/<n> <PROJECT>-<seq>` adopts a hand-seeded work item for a stage:
-  it is found by the bound project's identifier and its sequence id, and the next `push`
-  updates it instead of creating another. `ref <work-item-id | local-ref> [--subject s]`
-  prints `<PROJECT>-<seq>` from the API, and `[<ref>] s` as the PR title.
+- `link <stage:<feature>/<n> | specs/<feature>/> <PROJECT>-<seq>` adopts a hand-seeded
+  work item for a stage or for the feature's epic: it is fetched by its reference
+  (Plane's get-by-identifier) after the bound project's identifier is checked, and the
+  next `push` updates it instead of creating another. Several stages may share one item;
+  `push` plans it once, never renames it, and moves it to Verifying only when every stage
+  on it is closed. Any other sharing exits 7. `ref <work-item-id | local-ref>
+  [--subject s]` prints `<PROJECT>-<seq>` from the API, and `[<ref>] s` as the PR title.
   `reconcile --merged <item>` (repeatable) moves a merged item to Verifying (or labels it
   `dk:verifying`) and drops `dk:in-flight` — never Done.
+- `push`/`pull`/`reconcile` take `--stage-items create|link-only` and `--task-items
+  create|none`. `link-only` creates no stage item and no epic; each unlinked ref is in
+  `report.unmapped`, with the `plane-cli link` to run in `report.unmapped_remedy`. With `none`, no task gets a work item and each stage item carries its
+  tasks' progress. An item already in a completed-group state is the validator's: no
+  state or label write is planned for it, and the report's `done_left_alone` (or the
+  `reconcile --merged` entry's `skipped`) says "already Done (validator-owned); state
+  left alone".
 
 ## Contract
 

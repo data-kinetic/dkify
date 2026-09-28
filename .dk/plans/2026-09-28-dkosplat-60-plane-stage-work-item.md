@@ -65,3 +65,30 @@ Verified 2026-09-28 against `45806d1` + T013, orchestrate suite in a CI-equivale
       every checkout (T010-B002), so it is not drift in the tree.
 - [ ] `[DKOSPLAT-60]` PR merged, and DKOSPLAT-60 moved to Verifying. Not a runtime check;
       it is open until the merge.
+
+### Review fixes (PR #501)
+
+- **Done items stay Done.** The guard only refused writes *to* Done; push and
+  `reconcile --merged` would move an item already in Done back to Verifying. Both now go
+  through `diff.status_patch`, one helper (NODUP), which leaves a completed-group item's
+  state and labels alone. The completed set is the guard's live read plus the cache's
+  `completed_ids`. The item is reported as "already Done (validator-owned); state left
+  alone" (`report.done_left_alone`, or `skipped` on the `--merged` entry).
+  - Red first: the three new `tests/test_done_guard.py` cases (push of a ticked task,
+    push of a closed stage, `reconcile --merged`, in both group variants) gave **6
+    failed, 61 passed**. Push wrote `('PATCH', '…/work-items/w1/', {'state':
+    'st-ver'})` (`w2` for the stage) onto the Done item, and reconcile applied `{'state':
+    'st-ver', 'labels': []}`.
+  - Green after: `tests/test_done_guard.py` **67 passed**.
+- **`link` protects hand-seeded items.** It also adopts the feature's epic
+  (`specs/F/`). Several stages may share one item: it is planned once, never renamed,
+  and Verifying only when every stage on it is. Other sharing exits 7.
+  `plane.task_items: create | none` is new, with a default of `create`. This repo sets
+  `stage_items: link-only` and `task_items: none`. Under `link-only`, an unlinked epic
+  is not created either, and each unmapped ref names its `plane-cli link` command. A
+  fixture mirroring the seeded DKOSPLAT project (epic item, -60/-61/-64/-75/-77, with
+  S2, S3 and S7 on -77) plans zero creates, and with one stage unlinked it plans zero
+  creates and names that stage.
+- `find_work_item_by_ref` makes one direct fetch (`GET workspaces/<slug>/work-items/
+  <PROJECT>-<seq>/`) instead of paging through every item.
+- Full orchestrate suite: 260 passed, 3 skipped.
