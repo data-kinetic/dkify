@@ -103,3 +103,11 @@ class DryRunViolation(PlaneError):
 
     kind = "dry_run_violation"
     exit_code = EXIT_CONFIG
+
+
+class DoneStateRefused(ConfigError):
+    """A write asked for a state in Plane's completed group. Only the validator
+    (DKOSPLAT-57) moves work to Done; dkify writes Verifying. Raised before the
+    request, so nothing is written."""
+
+    kind = "done_state_refused"

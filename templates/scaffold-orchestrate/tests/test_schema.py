@@ -61,3 +61,32 @@ def test_maps_custom_property_options():
     c = FakeClient(states=STATES, props=props)
     sc = schema_mod.fetch_schema(c)
     assert sc["properties"]["risk"]["options"]["high"] == "o1"
+
+
+# -- completed_ids: the states the Done guard refuses (FR-014, R3, A-001) --------------
+
+GROUPED = [{"name": "Todo", "id": "s1", "group": "unstarted"},
+           {"name": "In Progress", "id": "s2", "group": "started"},
+           {"name": "Shipped", "id": "s3", "group": "completed"},
+           {"name": "Released", "id": "s4", "group": "completed"},
+           {"name": "Closed", "id": "s5", "group": "cancelled"}]
+
+
+def test_completed_ids_resolve_by_group():
+    sc = schema_mod.fetch_schema(FakeClient(states=GROUPED))
+    assert sc["completed_ids"] == ["s3", "s4"]
+
+
+def test_completed_ids_ignore_a_done_name_outside_the_completed_group():
+    """"Closed" is a `done` name candidate, but cancelled here: not Done."""
+    assert "s5" not in schema_mod.completed_state_ids(GROUPED)
+
+
+def test_completed_ids_fall_back_to_name_without_groups():
+    states = STATES + [{"name": "Closed", "id": "s4"}, {"name": "Shipped", "id": "s5"}]
+    sc = schema_mod.fetch_schema(FakeClient(states=states))
+    assert sc["completed_ids"] == ["s3", "s4"]
+
+
+def test_completed_state_ids_carry_the_state_name():
+    assert schema_mod.completed_state_ids(GROUPED) == {"s3": "Shipped", "s4": "Released"}

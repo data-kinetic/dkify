@@ -2,7 +2,8 @@
 
 Because work items are typed and carry custom properties whose names/allowed values
 are runtime-defined (discovery docs 01/02), this runs FIRST on any push: it resolves
-state ids for todo/doing/done, the work-item type schema, and custom-property option
+state ids for todo/doing/done (and `completed_ids`, every state in the completed group,
+which the Done guard refuses), the work-item type schema, and custom-property option
 ids, caching them into the link table's schema_cache. Writes resolve marker/property
 names through this cache; an unknown property/option is a terminal bad_request, never
 silently dropped.
@@ -24,7 +25,7 @@ def fetch_schema(client):
     """Return a schema_cache dict; raise ConfigError (fail-closed) on a gap that
     would make writes unsafe."""
     states = client.list_states()
-    state_map = _map_states(states)
+    state_map, completed = _map_states(states)
 
     # Work-item types and custom properties are optional features — not every
     # project/plan tier exposes them (the endpoints 404 when unavailable). Treat a
@@ -40,6 +41,7 @@ def fetch_schema(client):
     return {
         "states": state_map,
         "states_available": [s.get("name") for s in states],
+        "completed_ids": completed,
         "work_item_type_id": type_id,
         "work_item_type_name": (type_schema or {}).get("name") if type_schema else None,
         "custom_properties_available": bool(props),
@@ -68,6 +70,8 @@ def require_writable(schema_cache):
 
 
 def _map_states(states):
+    """Resolve the canonical states. Returns `(resolved, completed_ids)`, the second a
+    list of the ids `completed_state_ids` finds."""
     by_name = {str(s.get("name", "")).strip().lower(): s.get("id") for s in states}
     resolved = {}
     for canon, candidates in STATE_CANDIDATES.items():
@@ -75,7 +79,22 @@ def _map_states(states):
             if cand in by_name:
                 resolved[canon] = by_name[cand]
                 break
-    return resolved
+    return resolved, list(completed_state_ids(states))
+
+
+def completed_state_ids(states):
+    """Map the id of every state in Plane's `completed` group to its name.
+
+    Resolved by `group` (R3, FR-014). A project where no state carries a group (an older
+    Community build, A-001) falls back to the `done` name candidates. With groups
+    present the name is ignored: a "Closed" state in the cancelled group is not Done.
+    """
+    if any(s.get("group") for s in states):
+        return {s.get("id"): s.get("name") for s in states
+                if str(s.get("group")).strip().lower() == "completed"}
+    done_names = STATE_CANDIDATES["done"]
+    return {s.get("id"): s.get("name") for s in states
+            if str(s.get("name", "")).strip().lower() in done_names}
 
 
 def _map_properties(props):

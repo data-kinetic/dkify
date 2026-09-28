@@ -4,13 +4,20 @@ Read methods are trusted. Write methods (create_*/patch_*/attach_*) route throug
 _guarded_write(), which refuses to execute unless writes are confirmed for the binding
 (endpoints confirmed at `bind`). This keeps the Epic/work-item write path gated until
 the open API questions are resolved (see .dk/memory/plane-schema-mapping.md).
+
+The same gate is the Done guard (FR-014): a payload whose `state` is in Plane's
+completed group raises DoneStateRefused before any request. Only the validator
+(DKOSPLAT-57) moves work to Done. The client resolves the completed states itself, with
+one `GET states/` on the first write that names a state, rather than trusting a cached
+map: a mis-mapped cache is exactly what the guard exists for.
 """
 
 from __future__ import annotations
 
 from . import endpoints as ep
-from .errors import ConfigError
+from .errors import ConfigError, DoneStateRefused
 from .pagination import collect, paginate
+from .schema import completed_state_ids
 
 
 class PlaneClient:
@@ -18,6 +25,7 @@ class PlaneClient:
         self.http = http
         self.config = config
         self.writes_confirmed = writes_confirmed
+        self._completed = None
 
     # -- workspace reads ------------------------------------------------------
     def current_user(self):
@@ -75,30 +83,48 @@ class PlaneClient:
                        per_page=self.config.per_page)
 
     # -- guarded writes -------------------------------------------------------
-    def _guarded_write(self, fn):
+    def _guarded_write(self, fn, body=None, *, plane_id=None):
         if not self.writes_confirmed:
             raise ConfigError(
                 "Plane writes are gated for this binding: run `plane bind` to confirm "
                 "the Epic/work-item endpoints against live Plane (open API questions). "
                 "Until confirmed, only read-only verbs (pull/status/schema) are trusted."
             )
+        self._refuse_done(body, plane_id)
         return fn()
+
+    def _refuse_done(self, body, plane_id):
+        state = body.get("state") if isinstance(body, dict) else None
+        if not state:
+            return
+        if self._completed is None:
+            self._completed = completed_state_ids(self.list_states())
+        if state not in self._completed:
+            return
+        ref = plane_id or body.get("name") or "a new item"
+        raise DoneStateRefused(
+            f'refusing to set {ref} to "{self._completed[state]}" (Plane group: '
+            "completed): only the validator (DKOSPLAT-57) moves work to Done. "
+            "dkify writes Verifying.",
+            plane_id=plane_id)
 
     def create_work_item(self, body):
         return self._guarded_write(
-            lambda: self.http.post(self._proj(ep.WORK_ITEMS), body))
+            lambda: self.http.post(self._proj(ep.WORK_ITEMS), body), body)
 
     def patch_work_item(self, work_item_id, body):
         return self._guarded_write(
-            lambda: self.http.patch(self._proj(ep.WORK_ITEM, id=work_item_id), body))
+            lambda: self.http.patch(self._proj(ep.WORK_ITEM, id=work_item_id), body),
+            body, plane_id=work_item_id)
 
     def create_epic(self, body):
         return self._guarded_write(
-            lambda: self.http.post(self._proj(ep.EPICS), body))
+            lambda: self.http.post(self._proj(ep.EPICS), body), body)
 
     def patch_epic(self, epic_id, body):
         return self._guarded_write(
-            lambda: self.http.patch(self._proj(ep.EPIC, id=epic_id), body))
+            lambda: self.http.patch(self._proj(ep.EPIC, id=epic_id), body),
+            body, plane_id=epic_id)
 
     def add_comment(self, work_item_id, body):
         return self._guarded_write(

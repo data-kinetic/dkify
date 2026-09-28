@@ -17,10 +17,9 @@ The project's states come in two variants (A-001):
 No test hands the client a schema cache. A client must resolve the completed states
 itself, and the only HTTP call a refused write may cost is that `GET states/`.
 
-Red first (030 T002): the refusal tests carry `xfail(strict=True)`, and T003 lands the
-guard and removes the marker. The positive controls are unmarked and pass today. They
-show that a write with a live state reaches HTTP through the same fake, so a refusal is
-the guard and not a broken fixture.
+Red first: 030 T002 landed the refusal tests as `xfail(strict=True)`; T003 landed the
+guard and removed the marker. The positive controls show that a write with a live state
+reaches HTTP through the same fake, so a refusal is the guard and not a broken fixture.
 """
 
 import json
@@ -38,8 +37,6 @@ from plane.sync import move as move_mod
 from plane.sync import populate as populate_mod
 from plane.sync import reconcile
 
-RED = pytest.mark.xfail(
-    strict=True, reason="030 T003 adds DoneStateRefused to PlaneClient._guarded_write")
 
 Variant = namedtuple("Variant", "states done_id done_name")
 
@@ -244,7 +241,6 @@ def _assert_refusal(exc):
     assert "validator" in str(exc).lower()
 
 
-@RED
 @VARIANTS
 @VERB_CLIENTS
 @WRITES
@@ -290,7 +286,6 @@ def test_control_a_cancelled_state_is_not_done(plane, monkeypatch, tmp_path, ver
 
 # -- whole verbs, where the input itself asks for Done -----------------------------
 
-@RED
 @VARIANTS
 def test_handover_asking_for_done_fails_and_writes_nothing_done(
         plane, tmp_path, capsys, variant):
@@ -305,7 +300,6 @@ def test_handover_asking_for_done_fails_and_writes_nothing_done(
     assert fake.writes_with_state(variant.done_id) == []
 
 
-@RED
 @VARIANTS
 def test_populate_asking_for_done_is_refused_and_writes_nothing_done(
         plane, tmp_path, capsys, variant):
@@ -319,7 +313,6 @@ def test_populate_asking_for_done_is_refused_and_writes_nothing_done(
     assert fake.writes_with_state(variant.done_id) == []
 
 
-@RED
 @VARIANTS
 def test_push_of_a_ticked_task_never_writes_done(plane, tmp_path, capsys, variant):
     fake = plane(variant)
