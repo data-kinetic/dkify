@@ -72,6 +72,11 @@ CI_SKIP_TOKENS = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actio
                   "***NO_CI***")
 CI_SKIP_LINE = re.compile(r"^\s*skip-checks:\s*true\s*$", re.MULTILINE | re.IGNORECASE)
 
+#: The generated context block's begin and end markers (`scaffold/context.py`). A
+#: description is copied into that block, and one carrying a marker would split it: the
+#: next splice ends the block early and the file grows on every refresh.
+CONTEXT_MARKER = re.compile(r"<!--\s*dk:generated:(begin|end)\b", re.IGNORECASE)
+
 
 def core_verbs(templates_dir: Path | None = None) -> frozenset[str]:
     """Every `<verb>` of a `dk-<verb>` in the catalog: the core bare aliases."""
@@ -288,6 +293,12 @@ def validate_harness(harness_dir: Path, *, core_verbs: Iterable[str]) -> tuple[A
         if description is None:
             errors.append(HarnessError(name, f"{where}.source",
                                        f"{source!r} has no non-empty frontmatter description"))
+            continue
+        if CONTEXT_MARKER.search(description):
+            errors.append(HarnessError(name, f"{where}.source",
+                                       f"{source!r}: the description contains a "
+                                       "dk:generated context marker, which would break the "
+                                       "generated context block; remove it"))
             continue
         if verb_ok:
             source_rel = f"harness/{name}/{PurePosixPath(source).as_posix()}"
