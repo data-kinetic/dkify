@@ -61,7 +61,7 @@ def serve(
     max_files: int = 100000,
 ):
     """Serve behind an authenticated HTTPS ingress; data directory must be persistent."""
-    from dkify.execution.server import make_server
+    from dkify.execution.server import make_server, run_until_terminated
 
     from dkify.execution.resources import Limits
 
@@ -74,21 +74,12 @@ def serve(
         max_runtime_seconds,
         max_files,
     )
-    server = make_server(
-        directory, os.environ.get("ARC_EXECUTION_TOKEN", ""), host, port, limits=limits
+    run_until_terminated(
+        make_server(
+            directory,
+            os.environ.get("ARC_EXECUTION_TOKEN", ""),
+            host,
+            port,
+            limits=limits,
+        )
     )
-    import signal
-
-    def terminate(*_):
-        raise KeyboardInterrupt
-
-    previous = signal.signal(signal.SIGTERM, terminate)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        try:
-            server.server_close()
-        finally:
-            signal.signal(signal.SIGTERM, previous)

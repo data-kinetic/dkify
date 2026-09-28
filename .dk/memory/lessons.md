@@ -510,3 +510,11 @@ Tags: CLI, contracts, output, testing, NOLOG
 **Root cause**: The gate that exercised the shipped artifact ran after the irreversible step (a published tag is never moved). Machine state was isolated per symptom instead of per cause.
 **Lesson**: Run the suite against the exact non-editable wheel on every PR, dispatch `release.yml` on the merged SHA, and tag only that SHA after it passes; the tag run enforces this. Give every test an empty HOME (conftest `_hermetic_home`) rather than stubbing each reader of `~/.dk`, and prove a removed stub is redundant by running with a populated real HOME and the fixture disabled.
 **Tags**: release, wheel, install-mode, editable, tags, ci, hermetic, home, testing, NOLOG
+
+## 2026-09-28 — A signal handler that raises can lose the signal [NOLOG]
+
+**Context**: The release run failed `test_serve_sigterm_closes_cleanly` once (TimeoutExpired). It passed in every PR shard and is skipped on macOS.
+**What happened**: `dkify.execution serve` stopped by raising `KeyboardInterrupt` from its SIGTERM handler. Under CPU contention it sometimes never exited (2/100 at 8x oversubscription). A faulthandler dump showed the handler had run inside `WeakSet._remove`, a weakref callback, while a finished request thread was collected. The exception was "ignored", and `serve_forever` kept polling.
+**Root cause**: Python runs a signal handler at the next bytecode boundary in the main thread, which can be inside a weakref callback, `__del__` or GC. Exceptions raised there are discarded, and the signal is consumed.
+**Lesson**: A signal handler only records the request (set an Event or flag). Something that owns the loop acts on it: here, a waiter thread calls `server.shutdown()`. Never raise from a handler to unwind a server. When a shutdown test times out only under load, dump the stacks (`-X faulthandler` + SIGABRT) before calling it starvation. A regression test can make the lossy interleaving deterministic with `signal.raise_signal` inside a weakref callback.
+**Tags**: signals, sigterm, shutdown, threading, weakref, execution, arc, flaky, NOLOG

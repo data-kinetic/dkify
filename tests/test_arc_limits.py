@@ -310,7 +310,10 @@ def test_serve_sigterm_closes_cleanly(tmp_path):
         stderr=subprocess.PIPE,
     )
     try:
-        deadline = time.monotonic() + 5
+        # Startup only: under -n auto on a 2-core runner, importing the CLI and
+        # the check_support() probe took up to 7.7 s here. The SIGTERM wait
+        # below stays at 10 s; a clean exit took at most 2.9 s at that load.
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
                 urlopen(f"http://127.0.0.1:{port}/executions/check/1", timeout=0.5)
@@ -330,6 +333,65 @@ def test_serve_sigterm_closes_cleanly(tmp_path):
             process.kill()
             process.wait(timeout=5)
 
+
+
+def test_sigterm_is_not_lost_when_delivered_inside_a_swallowing_callback():
+    """SIGTERM must stop the server wherever the main thread happens to be.
+
+    Python runs a signal handler at the next bytecode boundary in the main
+    thread, and that can be inside a weakref callback or a `__del__` — the
+    release-run hang caught it in `WeakSet._remove` for `threading._dangling`,
+    as a finished handler thread was collected. An exception raised there is
+    printed as "Exception ignored in ..." and discarded. A handler that stops
+    the server by raising `KeyboardInterrupt` therefore loses the signal, and
+    `serve_forever` polls on indefinitely.
+
+    This delivers a real SIGTERM, in the main thread, from inside a weakref
+    callback on the serve loop. It does not depend on timing or load.
+    """
+    import signal
+    import weakref
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    closed = threading.Event()
+    delivered = threading.Event()
+
+    class Tracked:
+        pass
+
+    class Probe(ThreadingHTTPServer):
+        def service_actions(self):
+            if not delivered.is_set():
+                delivered.set()
+                doomed = Tracked()
+                # Keep the ref alive: a callback only fires if its ref outlives the referent.
+                ref = weakref.ref(doomed, lambda _: signal.raise_signal(signal.SIGTERM))
+                del doomed
+                assert ref() is None
+
+        def server_close(self):
+            super().server_close()
+            closed.set()
+
+    probe = Probe(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    previous = signal.getsignal(signal.SIGTERM)
+
+    def safety_net():
+        # Before the fix the signal is swallowed; do not hang the suite on it.
+        if not closed.wait(10):
+            probe.shutdown()
+
+    net = threading.Thread(target=safety_net, daemon=True)
+    started = time.monotonic()
+    net.start()
+    server.run_until_terminated(probe)
+    elapsed = time.monotonic() - started
+    net.join(timeout=15)
+
+    assert delivered.is_set()
+    assert closed.is_set()
+    assert elapsed < 5, f"SIGTERM was lost; stopped only by the safety net after {elapsed:.1f}s"
+    assert signal.getsignal(signal.SIGTERM) is previous
 
 def test_limited_launcher_leaves_no_truncated_bytecode(tmp_path):
     """The file limit must not reach the interpreter's bytecode cache.
