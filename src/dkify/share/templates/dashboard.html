@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dkify dashboard</title>
+<!-- dk.dashboard template v1. Self-contained: inline CSS, vanilla JS, inline SVG, no network.
+     Override per project at .dk/overrides/templates/dashboard.html. -->
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
+  --series-1: #2a78d6; --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+  --good-ink: #006300; --critical-ink: #b02a2a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+    --series-1: #3987e5; --good-ink: #0ca30c; --critical-ink: #e66767;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+  --series-1: #3987e5; --good-ink: #0ca30c; --critical-ink: #e66767;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 20px 16px 8px; max-width: 1200px; margin: 0 auto; }
+header h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+header .sub { color: var(--ink-2); font-size: 13px; }
+main { max-width: 1200px; margin: 0 auto; padding: 8px 16px 40px;
+  display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+section { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+section.wide { grid-column: 1 / -1; }
+h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.next { font-size: 16px; font-weight: 500; }
+.kv { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink-2); margin-top: 8px; }
+.kv b { color: var(--ink); font-weight: 600; }
+.wave { margin-bottom: 10px; }
+.wave-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.tasks { display: flex; flex-wrap: wrap; gap: 6px; }
+.task { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px;
+  border: 1px solid var(--ring); font-size: 12px; font-variant-numeric: tabular-nums; cursor: default; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.s-landed .dot { background: var(--good); }
+.s-awaiting-merge .dot { background: var(--series-1); }
+.s-runnable .dot { background: transparent; border: 2px solid var(--ink-2); }
+.s-waiting .dot { background: var(--axis); }
+.s-held .dot { background: var(--warning); }
+.s-failed .dot { background: var(--critical); }
+.s-failed { border-color: var(--critical); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); margin-bottom: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; }
+td.num { font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+a { color: var(--series-1); }
+.empty { color: var(--muted); font-size: 13px; }
+.hero { font-size: 32px; font-weight: 600; line-height: 1.1; }
+.hero small { font-size: 13px; color: var(--ink-2); font-weight: 400; }
+.tiles { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 10px; }
+svg text { fill: var(--muted); font-size: 10px; font-family: inherit; }
+.bar { fill: var(--series-1); }
+.bar:hover { opacity: .8; }
+.tl { list-style: none; margin: 0; padding: 0; }
+.tl li { padding: 6px 0; border-bottom: 1px solid var(--grid); }
+.tl .meta { color: var(--muted); font-size: 12px; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--ring); color: var(--ink-2); }
+.tag.good { color: var(--good-ink); } .tag.bad { color: var(--critical-ink); }
+footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">dkify</h1>
+  <div class="sub" id="sub"></div>
+</header>
+<main>
+  <section class="wide" id="pipeline"><h2>Pipeline</h2><div id="pipeline-body"></div></section>
+  <section class="wide"><h2>Tasks by wave</h2><div class="legend" id="legend"></div><div id="waves"></div></section>
+  <section><h2>First-pass rate</h2><div id="fpr"></div></section>
+  <section><h2>Jev vs gates</h2><div id="jev"></div></section>
+  <section class="wide"><h2>Swarm board</h2><div id="board" class="scroll"></div></section>
+  <section class="wide"><h2>Recent failures</h2><div id="failures" class="scroll"></div></section>
+  <section><h2>Nudges</h2><div id="nudges"></div></section>
+  <section><h2>Blockers</h2><div id="blockers"></div></section>
+</main>
+<footer id="foot"></footer>
+<script id="dk-data" type="application/json">/*DK_DATA*/null</script>
+<script>
+(function () {
+  "use strict";
+  var STATUSES = ["landed", "awaiting-merge", "runnable", "waiting", "held", "failed"];
+  function esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
+    });
+  }
+  function pct(v) { return v == null ? "—" : Math.round(v * 100) + "%"; }
+  function $(id) { return document.getElementById(id); }
+  function empty(text) { return '<div class="empty">' + esc(text) + "</div>"; }
+
+  function pipeline(d) {
+    var p = d.pipeline || {};
+    var c = d.counts || {};
+    var html = '<div class="next">' + esc(p.next_action || "No Next action recorded (stage-status.md).") + "</div>";
+    html += '<div class="kv"><span>state <b>' + esc(p.pipeline_state || "—") + "</b></span>";
+    html += "<span>stage <b>" + esc(p.current_stage != null ? "Stage " + p.current_stage : "—") +
+      (p.stage_title ? " — " + esc(p.stage_title) : "") + "</b></span>";
+    if (p.exit_gate_type) html += "<span>exit gate <b>" + esc(p.exit_gate_type) + "</b></span>";
+    STATUSES.forEach(function (s) { if (c[s]) html += "<span>" + esc(s) + " <b>" + c[s] + "</b></span>"; });
+    return html + "</div>";
+  }
+
+  function waves(d) {
+    if (!d.waves || !d.waves.length) return empty("No tasks.md for this feature.");
+    return d.waves.map(function (w) {
+      return '<div class="wave"><div class="wave-label">Wave ' + esc(w.wave) + " · " + w.tasks.length + " tasks</div>" +
+        '<div class="tasks">' + w.tasks.map(function (t) {
+          var tip = t.id + " — " + t.status + (t.lane ? " · " + t.lane : "") + (t.attempts ? " · " + t.attempts + " attempt(s)" : "") +
+            (t.needs && t.needs.length ? " · needs " + t.needs.join(",") : "") + "\n" + (t.description || "");
+          return '<span class="task s-' + esc(t.status) + '" title="' + esc(tip) + '"><span class="dot"></span>' +
+            esc(t.id) + "</span>";
+        }).join("") + "</div></div>";
+    }).join("");
+  }
+
+  function legend() {
+    return STATUSES.map(function (s) {
+      return '<span class="s-' + s + '"><span class="dot"></span>' + s + "</span>";
+    }).join("");
+  }
+
+  function fpr(d) {
+    var m = d.metrics || {};
+    var series = m.first_pass_by_day || [];
+    var html = '<div class="tiles"><div class="hero">' + pct(m.first_pass_rate) +
+      " <small>" + esc(m.tasks || 0) + " tasks · " + esc(m.attempts || 0) + " attempts</small></div></div>";
+    if (!series.length) return html + empty("No attempts yet.");
+    var W = 320, H = 110, pad = 22, bw = Math.max(6, Math.min(28, (W - pad) / series.length - 4));
+    var svg = '<svg viewBox="0 0 ' + W + " " + (H + 18) + '" width="100%" role="img" aria-label="first-pass rate by day">';
+    [0, 0.5, 1].forEach(function (g) {
+      var y = H - g * (H - 10);
+      svg += '<line x1="' + pad + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--grid)" stroke-width="1"/>' +
+        '<text x="0" y="' + (y + 3) + '">' + g * 100 + "%</text>";
+    });
+    series.forEach(function (s, i) {
+      var h = Math.max(2, (s.rate || 0) * (H - 10)), x = pad + 4 + i * (bw + 4);
+      svg += '<rect class="bar" rx="3" x="' + x + '" y="' + (H - h) + '" width="' + bw + '" height="' + h + '"><title>' +
+        esc(s.day + ": " + pct(s.rate) + " of " + s.tasks + " task(s)") + "</title></rect>";
+      if (i === 0 || i === series.length - 1) svg += '<text x="' + x + '" y="' + (H + 14) + '">' + esc(s.day.slice(5)) + "</text>";
+    });
+    return html + svg + "</svg>";
+  }
+
+  function jev(d) {
+    var m = d.metrics || {}, mx = m.jev_matrix || {};
+    var total = 0;
+    ["pass", "fail", "uncertain"].forEach(function (v) { total += ((mx[v] || {}).green || 0) + ((mx[v] || {}).red || 0); });
+    var html = '<div class="tiles"><div class="hero">' + pct(m.jev_agreement) + " <small>agreement over " + total +
+      " judged attempts</small></div></div>";
+    if (!total) return html + empty("No Jev verdicts recorded.");
+    var max = 1;
+    ["pass", "fail", "uncertain"].forEach(function (v) { max = Math.max(max, (mx[v] || {}).green || 0, (mx[v] || {}).red || 0); });
+    html += '<table><tr><th>Jev \\ gates</th><th>green</th><th>red</th></tr>';
+    ["pass", "fail", "uncertain"].forEach(function (v) {
+      var r = mx[v] || {green: 0, red: 0};
+      function cell(n, agree) {
+        var w = Math.round(60 * n / max);
+        return '<td class="num"><svg width="64" height="10" aria-hidden="true"><rect rx="2" height="10" width="' + Math.max(n ? 2 : 0, w) +
+          '" fill="var(--series-1)" opacity="' + (agree ? 1 : 0.45) + '"/></svg> ' + n + (agree ? "" : " ⚑") + "</td>";
+      }
+      html += "<tr><td>" + v + "</td>" + cell(r.green, v === "pass") + cell(r.red, v !== "pass") + "</tr>";
+    });
+    return html + '</table><div class="empty">⚑ = Jev and the gates disagree.</div>';
+  }
+
+  function board(d) {
+    if (!d.board || !d.board.length) return empty("No swarm running (no .dk/runs/*/board.jsonl).");
+    return d.board.slice(0, 3).map(function (b) {
+      var rows = b.rows || [];
+      var cols = ["task", "worker", "lane", "status", "outcome", "ts"].filter(function (k) {
+        return rows.some(function (r) { return r[k] != null; });
+      });
+      return '<div class="wave-label">run ' + esc(b.run) + "</div><table><tr>" + cols.map(function (k) { return "<th>" + k + "</th>"; }).join("") +
+        "</tr>" + rows.map(function (r) {
+          return "<tr>" + cols.map(function (k) { return "<td>" + esc(r[k]) + "</td>"; }).join("") + "</tr>";
+        }).join("") + "</table>";
+    }).join("");
+  }
+
+  function failures(d) {
+    if (!d.failures || !d.failures.length) return empty("No failures recorded.");
+    return "<table><tr><th>when</th><th>task</th><th>#</th><th>outcome</th><th>gates (logs)</th></tr>" +
+      d.failures.map(function (f) {
+        var gates = (f.gates || []).map(function (g) {
+          return g.href ? '<a href="' + esc(g.href) + '">' + esc(g.name) + "</a>" : esc(g.name);
+        }).join(", ");
+        return "<tr><td>" + esc((f.ts || "").replace("T", " ").slice(0, 16)) + "</td><td>" + esc(f.task) + '</td><td class="num">' +
+          esc(f.attempt) + '</td><td><span class="tag bad">' + esc(f.outcome) + "</span></td><td>" + (gates || "—") + "</td></tr>";
+      }).join("") + "</table>";
+  }
+
+  function nudges(d) {
+    if (!d.nudges || !d.nudges.length) return empty("No nudges sent.");
+    return '<ul class="tl">' + d.nudges.slice().reverse().slice(0, 12).map(function (n) {
+      var prog = n.progress === true ? '<span class="tag good">progress</span>' :
+        n.progress === false ? '<span class="tag bad">no progress</span>' : '<span class="tag">pending</span>';
+      return '<li><div class="meta">' + esc((n.ts || "").replace("T", " ").slice(0, 16)) + " · " + esc(n.via || "") + " · " +
+        esc(n.mode || "") + (n.delivered ? " · delivered " + esc(n.delivered) : "") + " " + prog + "</div>" + esc(n.text) + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  function blockersView(d) {
+    if (!d.blockers || !d.blockers.length) return empty("No open blockers.");
+    return '<ul class="tl">' + d.blockers.map(function (b) {
+      return "<li><b>" + esc(b.id) + "</b> " + esc(b.title) + ' <span class="tag">' + esc(b.status) + "</span>" +
+        (b.needs_human ? ' <span class="tag bad">needs a human</span>' : "") + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  function render(d) {
+    if (!d) return;
+    $("title").textContent = "dkify · " + (d.project || "") + (d.feature ? " · " + d.feature : "");
+    document.title = "dkify · " + (d.feature || d.project || "dashboard");
+    $("sub").textContent = "generated " + (d.generated_at || "");
+    $("pipeline-body").innerHTML = pipeline(d);
+    $("legend").innerHTML = legend();
+    $("waves").innerHTML = waves(d);
+    $("fpr").innerHTML = fpr(d);
+    $("jev").innerHTML = jev(d);
+    $("board").innerHTML = board(d);
+    $("failures").innerHTML = failures(d);
+    $("nudges").innerHTML = nudges(d);
+    $("blockers").innerHTML = blockersView(d);
+    $("foot").textContent = (d.schema || "") + " · " + (d.events || []).length + " recent events";
+  }
+
+  var initial = null;
+  try { initial = JSON.parse($("dk-data").textContent); } catch (e) { initial = null; }
+  render(initial);
+  if (/^https?:$/.test(location.protocol)) {
+    var poll = function () {
+      fetch("data.json", {cache: "no-store"}).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { if (d) render(d); }).catch(function () {});
+    };
+    setInterval(poll, 5000);
+  }
+})();
+</script>
+</body>
+</html>

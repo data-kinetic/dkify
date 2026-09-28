@@ -72,6 +72,10 @@ via = "auto"
 max_consecutive = 3
 # Hard ceiling per hour.
 max_per_hour = 6
+# Model for via = "openrouter" (key from OPENROUTER_API_KEY). claude and codex use the fast lane.
+openrouter_model = "google/gemini-2.5-flash"
+# Seconds to wait for the generator before giving up (the nudge is then skipped, never guessed).
+timeout_s = 90
 
 [capture]
 # What to keep when a task runs: failures (full logs on failure only), all, or off.

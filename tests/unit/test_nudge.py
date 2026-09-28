@@ -1,0 +1,325 @@
+"""dkify nudge: rails, generator selection (fake claude/codex on PATH), on_stop exit codes."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import time
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from obs_fixtures import FEATURE, attempt, bindir, git, project, write_bin  # noqa: F401
+
+from dkify import cli, hooks, nudge, report
+
+FAKE_AGENT = """\
+import json, os, sys
+log = os.environ["FAKE_AGENT_LOG"]
+with open(log, "a") as fh:
+    fh.write(json.dumps({"bin": os.path.basename(sys.argv[0]), "argv": sys.argv[1:], "stdin": sys.stdin.read()}) + "\\n")
+if os.environ.get("FAKE_AGENT_EXIT"):
+    sys.stderr.write("boom"); sys.exit(int(os.environ["FAKE_AGENT_EXIT"]))
+sys.stdout.write(os.environ.get("FAKE_AGENT_OUT", ""))
+"""
+
+
+@pytest.fixture
+def agents(bindir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Fake claude + codex; returns a reader for their call log."""
+    log = tmp_path / "agent-calls.jsonl"
+    monkeypatch.setenv("FAKE_AGENT_LOG", str(log))
+    write_bin(bindir, "claude", FAKE_AGENT)
+    write_bin(bindir, "codex", FAKE_AGENT)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}/usr/bin{os.pathsep}/bin")  # no real agent CLI can leak in
+
+    def calls() -> list[dict]:
+        return [json.loads(l) for l in log.read_text().splitlines()] if log.is_file() else []
+
+    return calls
+
+
+def say(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    monkeypatch.setenv("FAKE_AGENT_OUT", text)
+
+
+def ts(minutes_ago: float) -> str:
+    return (report.now() - timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%S+0000")
+
+
+def history(root: Path, entries: list[dict]) -> None:
+    path = root / ".dk" / "runs" / "nudges.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps({"feature": FEATURE, "text": "x", "delivered": "printed", **e}) + "\n"
+                            for e in entries))
+
+
+def fdir(root: Path) -> Path:
+    return root / ".dk" / "specs" / FEATURE
+
+
+def check(root: Path, cfg_extra: str = "") -> tuple[str, str] | None:
+    from dkify import config
+
+    if cfg_extra:
+        (root / ".dk" / "config.toml").write_text('agents = ["claude"]\n' + cfg_extra)
+    cfg = config.load(root)[0]
+    packet = nudge.build_packet(root, fdir(root))
+    hist = [n for n in nudge.load_history(root, FEATURE) if n.get("text")]
+    return nudge.rails(root, packet, cfg, hist, nudge.current_state(root, fdir(root)))
+
+
+# ----------------------------------------------------------------------------- rails table
+
+
+def _stop(root):
+    (root / ".dk" / "runs").mkdir(exist_ok=True)
+    (root / ".dk" / "runs" / "nudge.stop").write_text("")
+
+
+def _human_blocker(root):
+    (fdir(root) / "memory" / "blockers.md").write_text("## T002-B001 — Doppler token missing\n**Status**: Active\n")
+
+
+def _agent_blocker(root):
+    (fdir(root) / "memory" / "blockers.md").write_text(
+        "## T002-B001 — lint debt\n**Status**: Active\n**Needs**: agent\n\n## T003-B001 — db\n**Status**: Resolved\n")
+
+
+def _signoff(root, signed=False):
+    status = fdir(root) / "stage-status.md"
+    status.write_text(status.read_text().replace(
+        "- ⏳ T003 — Add the refresh endpoint\n",
+        "- ⏳ T003 — Add the refresh endpoint\n- ⏸ T005 — operator-sign-off: Doppler scope — natural reschedule: ops\n"))
+    if signed:
+        (fdir(root) / "verification").mkdir()
+        (fdir(root) / "verification" / "T005.md").write_text("**Signed-off-by**: ops@example.com\n")
+
+
+def _closing(root):
+    status = fdir(root) / "stage-status.md"
+    status.write_text(status.read_text().replace("**Pipeline state**: in-progress", "**Pipeline state**: closing"))
+
+
+def _all_ticked(root):
+    status = fdir(root) / "stage-status.md"
+    status.write_text(status.read_text().replace("- ⏳", "- ✅"))
+
+
+def _stalled(root, n=3):
+    head = git(root, "rev-parse", "HEAD")
+    history(root, [{"ts": ts(30 - i), "head": head, "done_rows": 1} for i in range(n)])
+
+
+def _progress_between(root):
+    head = git(root, "rev-parse", "HEAD")
+    history(root, [{"ts": ts(30), "head": "older", "done_rows": 1},
+                   {"ts": ts(20), "head": head, "done_rows": 1},
+                   {"ts": ts(10), "head": head, "done_rows": 1}])  # 2 stalled after a commit: under the cap
+
+
+def _per_hour(root):
+    history(root, [{"ts": ts(50 - i), "head": f"h{i}", "done_rows": 1} for i in range(6)])  # progress every time
+    history_path = root / ".dk" / "runs" / "nudges.jsonl"
+    lines = history_path.read_text().splitlines()
+    head = git(root, "rev-parse", "HEAD")
+    last = json.loads(lines[-1]) | {"head": head}
+    history_path.write_text("\n".join(lines[:-1] + [json.dumps(last)]) + "\n")
+
+
+def _old_nudges(root):
+    history(root, [{"ts": ts(120 + i), "head": f"h{i}", "done_rows": 1} for i in range(8)])
+
+
+RAILS = [
+    ("clean", lambda r: None, None),
+    ("dk-stop", _stop, ("hold", "/dk-stop")),
+    ("human blocker", _human_blocker, ("hold", "needs a human")),
+    ("agent blocker", _agent_blocker, None),
+    ("sign-off pending", _signoff, ("hold", "sign-off (T005)")),
+    ("sign-off done", lambda r: _signoff(r, signed=True), None),
+    ("stage closing", _closing, ("hold", "close is pending")),
+    ("stage rows all ticked", _all_ticked, ("hold", "close is pending")),
+    ("3 without progress", _stalled, ("handoff", "3 nudges in a row")),
+    ("2 without progress", lambda r: _stalled(r, 2), None),
+    ("progress resets the run", _progress_between, None),
+    ("per hour", _per_hour, ("hold", "max_per_hour=6")),
+    ("old nudges do not count", _old_nudges, None),
+]
+
+
+@pytest.mark.parametrize("name,setup,expected", RAILS, ids=[r[0] for r in RAILS])
+def test_rails(project: Path, name, setup, expected) -> None:
+    setup(project)
+    got = check(project)
+    if expected is None:
+        assert got is None, got
+    else:
+        assert got is not None and got[0] == expected[0] and expected[1] in got[1], got
+
+
+def test_passing_gate_counts_as_progress(project: Path) -> None:
+    _stalled(project)
+    attempt(project, task="T002", attempt=1, outcome="done", ts=ts(1),
+            gates=[{"name": "pytest", "passed": True}])
+    assert check(project) is None
+
+
+# ----------------------------------------------------------------------------- generator
+
+
+def test_choose_via(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = {"agents": ["omp", "codex", "claude"], "nudge": {"via": "auto"}}
+    assert nudge.choose_via(cfg) == "codex"  # first configured agent CLI on PATH (omp cannot generate)
+    assert nudge.choose_via({"agents": ["omp"], "nudge": {"via": "auto"}}) is None
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    assert nudge.choose_via({"agents": ["omp"], "nudge": {"via": "auto"}}) == "openrouter"
+    assert nudge.choose_via({"agents": ["claude"], "nudge": {"via": "codex"}}) == "codex"
+
+
+def test_nudge_with_fake_claude(project: Path, agents, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    say(monkeypatch, "Run `dkify task verify T002` and fix the failing pytest in src/app/tokens.py.\n")
+    assert cli.main(["nudge"]) == 0
+    call = agents()[0]
+    assert call["bin"] == "claude"
+    assert call["argv"] == ["-p", "--bare", "--model", "haiku", "--output-format", "text"]
+    assert "dk.nudge-prompt v1" in call["stdin"] and "NO_NUDGE" in call["stdin"]
+    packet = json.loads(call["stdin"].split("```json\n", 1)[1].split("\n```", 1)[0])
+    assert packet["next_action"] == "Run `/dk-swarm` for wave 2 (T002, T003)."
+    assert [t["id"] for t in packet["runnable"]] == ["T002", "T003"]
+    assert not any(k.startswith("_") for k in packet)
+    log = [json.loads(l) for l in (project / ".dk" / "runs" / "nudges.jsonl").read_text().splitlines()]
+    assert len(log) == 1
+    assert set(log[0]) >= {"ts", "packet_hash", "text", "via", "delivered", "mode"}
+    assert log[0]["via"] == "claude" and log[0]["mode"] == "suggest" and log[0]["delivered"] == "printed"
+    assert "dkify task verify T002" in capsys.readouterr().out
+
+
+def test_nudge_codex_final_message(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    (project / ".dk" / "config.toml").write_text('agents = ["codex"]\n')
+    say(monkeypatch, "\n".join(json.dumps(e) for e in [
+        {"type": "thread.started"},
+        {"type": "item.completed", "item": {"type": "reasoning", "text": "thinking"}},
+        {"type": "item.completed", "item": {"type": "agent_message", "text": "Pick up T003 next."}},
+        {"type": "turn.completed"}]))
+    assert cli.main(["nudge"]) == 0
+    call = agents()[0]
+    assert call["bin"] == "codex" and call["argv"][:2] == ["exec", "--json"] and call["argv"][-1] == "-"
+    assert "--sandbox" in call["argv"] and "read-only" in call["argv"]
+    assert json.loads((project / ".dk" / "runs" / "nudges.jsonl").read_text())["text"] == "Pick up T003 next."
+
+
+def test_no_nudge_and_truncation(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    say(monkeypatch, "NO_NUDGE: the spec is ambiguous about token lifetime")
+    assert cli.main(["nudge"]) == 3
+    row = json.loads((project / ".dk" / "runs" / "nudges.jsonl").read_text())
+    assert row["text"] is None and "ambiguous" in row["no_nudge"]
+    text, reason = nudge.clean_answer(" ".join(["word"] * 200))
+    assert reason is None and len(text.split()) == nudge.MAX_WORDS + 1  # 80 words + ellipsis
+
+
+def test_dry_run_calls_no_model_and_override_prompt(project: Path, agents, capsys) -> None:
+    override = project / ".dk" / "overrides" / "templates" / "nudge-prompt.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("PROJECT PROMPT {{packet}}")
+    assert cli.main(["nudge", "--dry-run"]) == 0
+    assert agents() == []
+    assert "PROJECT PROMPT" in capsys.readouterr().out
+
+
+def test_generator_failure_and_no_generator(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FAKE_AGENT_EXIT", "1")
+    assert cli.main(["nudge"]) == 1
+    (project / ".dk" / "config.toml").write_text('agents = ["omp"]\n')
+    assert cli.main(["nudge"]) == 2
+
+
+def test_held_by_rail_exit_3(project: Path, agents) -> None:
+    _human_blocker(project)
+    assert cli.main(["nudge"]) == 3
+    assert agents() == []
+
+
+def test_handoff_exit_1_and_event(project: Path, agents) -> None:
+    _stalled(project)
+    assert cli.main(["nudge"]) == 1
+    events = (project / ".dk" / "runs" / "events.jsonl").read_text()
+    assert '"event": "nudge.handoff"' in events
+    assert agents() == []
+
+
+def test_send_resumes_last_session(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    say(monkeypatch, "Run /dk-swarm for wave 2.")
+    runs = project / ".dk" / "runs"
+    runs.mkdir(exist_ok=True)
+    (runs / "last-session.json").write_text(json.dumps({"session_id": "sess-123", "agent": "claude"}))
+    assert cli.main(["nudge", "--send"]) == 0
+    for _ in range(50):
+        if len(agents()) >= 2:
+            break
+        time.sleep(0.05)
+    resume = agents()[1]
+    assert resume["argv"] == ["-p", "--resume", "sess-123"] and resume["stdin"] == "Run /dk-swarm for wave 2."
+    assert json.loads((runs / "nudges.jsonl").read_text())["delivered"] == "resume-unverified"
+
+
+# ----------------------------------------------------------------------------- on_stop
+
+
+PAYLOAD = {"session_id": "s-1", "transcript_path": "/tmp/t.jsonl", "hook_event_name": "Stop", "stop_hook_active": False}
+
+
+def test_on_stop_off_unless_auto(project: Path, agents, capsys) -> None:
+    assert nudge.on_stop(project, dict(PAYLOAD, cwd=str(project))) == 0
+    assert agents() == []
+    assert json.loads((project / ".dk" / "runs" / "last-session.json").read_text())["session_id"] == "s-1"
+
+
+def test_on_stop_auto_marker_continues_agent(project: Path, agents, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    say(monkeypatch, "Fix the failing gate in T002, then run dkify task verify T002.")
+    (project / ".dk" / "runs").mkdir(exist_ok=True)
+    (project / ".dk" / "runs" / "nudge.auto").write_text("")
+    assert nudge.on_stop(project, PAYLOAD) == 2
+    assert "dkify task verify T002" in capsys.readouterr().err
+    row = json.loads((project / ".dk" / "runs" / "nudges.jsonl").read_text())
+    assert row["delivered"] == "stop-hook" and row["mode"] == "auto" and row["source"] == "stop-hook"
+
+
+def test_on_stop_config_auto(project: Path, agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    (project / ".dk" / "config.toml").write_text('agents = ["claude"]\n[nudge]\nmode = "auto"\n')
+    say(monkeypatch, "Pick up T003.")
+    assert nudge.on_stop(project, PAYLOAD) == 2
+
+
+@pytest.mark.parametrize("case", ["stop-marker", "no-nudge", "human-blocker", "stalled", "generator-fails", "recursion",
+                                  "stop-hook-active-at-cap"])
+def test_on_stop_returns_0(project: Path, agents, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    (project / ".dk" / "runs").mkdir(exist_ok=True)
+    (project / ".dk" / "runs" / "nudge.auto").write_text("")
+    say(monkeypatch, "Pick up T003.")
+    payload = dict(PAYLOAD)
+    if case == "stop-marker":
+        _stop(project)
+    elif case == "no-nudge":
+        say(monkeypatch, "NO_NUDGE: needs a product decision")
+    elif case == "human-blocker":
+        _human_blocker(project)
+    elif case in ("stalled", "stop-hook-active-at-cap"):
+        _stalled(project)
+        payload["stop_hook_active"] = True
+    elif case == "generator-fails":
+        monkeypatch.setenv("FAKE_AGENT_EXIT", "3")
+    elif case == "recursion":
+        monkeypatch.setenv("DKIFY_NUDGE", "1")
+    assert nudge.on_stop(project, payload) == 0
+
+
+def test_stop_hook_entry_point(project: Path, agents, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    (project / ".dk" / "runs").mkdir(exist_ok=True)
+    (project / ".dk" / "runs" / "nudge.auto").write_text("")
+    say(monkeypatch, "Pick up T003.")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(dict(PAYLOAD, cwd=str(project)))))
+    assert hooks.run("stop") == 2
+    assert "Pick up T003." in capsys.readouterr().err
