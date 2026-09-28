@@ -265,14 +265,15 @@ together.
 
 ## Pinning dkify
 
-Pin `requires.dkify: ">=3.1.0rc1,<4"` while 3.1 is in pre-release. The check uses
-`packaging`'s default pre-release handling, so do not rely on a range that names no
-pre-release to admit one:
+Pin `requires.dkify: ">=3.1.0rc1,<4"` while 3.1 is in pre-release. A pre-release of
+dkify satisfies a range only when some specifier in that range names a pre-release:
 
 - `>=3.1` rejects `3.1.0rc1`, because `3.1.0rc1` sorts before `3.1`.
-- `>=3.0,<4` rejects `3.1.0rc1` with `packaging` 24 and 25, and admits it with
-  `packaging` 26. Which one you get depends on the environment dkify is installed in.
-- `>=3.1.0rc1,<4` admits `3.1.0rc1` with every supported `packaging`.
+- `>=3.0,<4` rejects `3.1.0rc1`, because it names no pre-release.
+- `>=3.1.0rc1,<4` admits `3.1.0rc1`, and every later 3.x release.
+
+dkify applies this rule itself, so the answer is the same whichever version of
+`packaging` is installed.
 
 You can relax the range to `>=3.1,<4` once 3.1.0 is released.
 

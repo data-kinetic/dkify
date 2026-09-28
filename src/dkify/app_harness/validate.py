@@ -321,11 +321,29 @@ def validate_harness(harness_dir: Path, *, core_verbs: Iterable[str]) -> tuple[A
     ), []
 
 
+def names_prerelease(spec: SpecifierSet) -> bool:
+    """Whether any specifier in `spec` names a pre-release version.
+
+    A specifier whose version does not parse as a `Version` (`===foo`, a `==3.*`
+    wildcard) names no pre-release.
+    """
+    for specifier in spec:
+        try:
+            if Version(specifier.version).is_prerelease:
+                return True
+        except InvalidVersion:
+            continue
+    return False
+
+
 def requires_error(name: str, dkify_range: str, version: str | None = None) -> HarnessError | None:
     """`requires.dkify` against the running dkify, or `version` (FR-021).
 
-    Standard specifier semantics: a pre-release satisfies only a range that admits one,
-    so `3.1.0rc1` fails `>=3.1` and passes `>=3.1.0rc1`.
+    A pre-release satisfies a range only when some specifier in that range names a
+    pre-release: `3.1.0rc1` fails `>=3.1` and `>=3.0,<4`, and passes `>=3.1.0rc1,<4`.
+    The rule is applied here rather than left to `packaging`'s default, which changed
+    between releases (`>=3.0,<4` rejects `3.1.0rc1` under packaging 25 and admits it
+    under 26), so the answer never depends on the environment dkify is installed in.
     """
     if version is None:
         from dkify import __version__ as version
@@ -333,7 +351,7 @@ def requires_error(name: str, dkify_range: str, version: str | None = None) -> H
         spec = SpecifierSet(dkify_range)
     except InvalidSpecifier:
         return HarnessError(name, "requires.dkify", f"{dkify_range!r} is not a version range")
-    if spec.contains(Version(version)):
+    if spec.contains(Version(version), prereleases=names_prerelease(spec)):
         return None
     return HarnessError(name, "requires.dkify",
                         f"requires dkify {dkify_range}, but this is dkify {version}")
