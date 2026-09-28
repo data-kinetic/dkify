@@ -105,3 +105,39 @@ def test_check_then_apply_matches_golden(fixture, request, monkeypatch):
     else:
         target = GOLDEN / f"{fixture}.json"
     assert got == json.loads(target.read_text())
+
+
+@pytest.mark.parametrize("fixture", ["rc1_project", "scaffold_251", "scaffold_260"])
+def test_sc006_no_harness_upgrade_is_identical_without_the_app_step(fixture, request,
+                                                                     monkeypatch):
+    """SC-006 (spec 015 T012): with no `harness/`, the `app_harnesses` step changes nothing.
+
+    `upgrade --check` output, exit code and tree are identical with the step and without
+    it, and after the apply `upgrade --check` exits 0 before anything is compared with a
+    golden (lesson 2026-09-26).
+    """
+    from dkify.scaffold import upgrade_steps as steps
+
+    root = request.getfixturevalue(fixture)
+    monkeypatch.chdir(root)
+    assert not (root / "harness").exists()
+    full = steps.UPGRADE_STEPS
+    without = tuple(s for s in full if s.name != "app_harnesses")
+    assert len(without) == len(full) - 1
+
+    def check(step_list):
+        monkeypatch.setattr(steps, "UPGRADE_STEPS", step_list)
+        before = (_tree_hash(root), _index_hash(root))
+        result = runner.invoke(app, ["upgrade", "--check"])
+        assert (_tree_hash(root), _index_hash(root)) == before
+        return result.exit_code, result.output
+
+    assert check(full) == check(without)
+    monkeypatch.setattr(steps, "UPGRADE_STEPS", full)
+    applied = runner.invoke(app, ["upgrade"])
+    assert applied.exit_code == 0, applied.output
+    after = check(full)
+    assert after[0] == 0, after[1]
+    assert after == check(without)
+    assert not (root / "harness").exists()
+    assert not [r for r, e in mf.load(root).entries.items() if e.owner.startswith("app:")]

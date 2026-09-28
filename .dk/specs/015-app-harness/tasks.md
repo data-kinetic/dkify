@@ -77,7 +77,7 @@ A001 applies throughout: the **command ID** is `<name>-<verb>` (`dataset-onboard
   - The render bytes are identical across two fresh projects (FR-016).
 
   — `tests/test_app_harness_render.py`
-- [ ] T012 [US1] [needs:T009,T010] [intent:verify] SC-006 regression gate. For projects with no `harness/`, assert that `upgrade --check` exits 0 **before** any golden comparison (lesson, 2026-09-26). Then re-run the existing init and upgrade goldens and confirm they pass **unchanged**, with no golden file regenerated. Evidence: the pytest output of both step suites and `git diff --quiet -- tests/golden`. — `tests/test_init_steps.py`, `tests/test_upgrade_steps.py`
+- [x] T012 [US1] [needs:T009,T010] [intent:verify] SC-006 regression gate. For projects with no `harness/`, assert that `upgrade --check` exits 0 **before** any golden comparison (lesson, 2026-09-26). Then re-run the existing init and upgrade goldens and confirm they pass **unchanged**, with no golden file regenerated. Evidence: the pytest output of both step suites and `git diff --quiet -- tests/golden`. — `tests/test_init_steps.py`, `tests/test_upgrade_steps.py`
 
 ## Phase 4 — US-2: Detect a stale render in CI (P1)
 

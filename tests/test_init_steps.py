@@ -294,3 +294,23 @@ def test_force_snapshots_diverged_vendored_trees(tmp_path, monkeypatch):
     assert (backup / "plane/notes.txt").read_text() == "local note\n"
     assert changed.read_bytes() == b"locally edited\n"
     assert not orphan.exists()
+
+
+def test_sc006_no_harness_init_is_identical_without_the_app_step(tmp_path, monkeypatch):
+    """SC-006 (spec 015 T012): with no `harness/`, init output and scaffold are unchanged."""
+    from dkify.scaffold import init_steps as steps
+
+    full = steps.INIT_STEPS
+    without = tuple(s for s in full if s.name != "app_harnesses")
+    assert len(without) == len(full) - 1
+    got = []
+    for step_list in (full, without):
+        root = tmp_path / str(len(got)) / "project"
+        root.mkdir(parents=True)
+        monkeypatch.chdir(root)
+        monkeypatch.setattr(steps, "INIT_STEPS", step_list)
+        result = RUNNER.invoke(app, ["init", "project", "--ai", ALL_AGENTS, "--no-git",
+                                     "--no-github-ci", "--no-interactive"])
+        assert result.exit_code == 0, result.output
+        got.append((result.output.replace(str(root), "<ROOT>"), snapshot(root)))
+    assert got[0] == got[1]
