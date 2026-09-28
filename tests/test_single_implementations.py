@@ -335,7 +335,11 @@ def test_template_locator_preserves_override_editable_and_wheel(tmp_path, monkey
     monkeypatch.setenv('DK_TEMPLATES_DIR', str(override))
     assert _find_templates_dir() == override
     monkeypatch.delenv('DK_TEMPLATES_DIR')
-    assert _find_templates_dir() == Path(__file__).resolve().parents[1] / 'templates'
+    # Editable: the module sits inside this checkout, so the repo tree wins. Simulated, because
+    # under a non-editable wheel the real module lives in site-packages.
+    repo = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(template_paths, '__file__', str(repo / 'src' / 'dkify' / 'template_paths.py'))
+    assert _find_templates_dir() == repo / 'templates'
     installed = tmp_path / 'installed' / 'dkify'
     packaged = installed / 'templates'
     packaged.mkdir(parents=True)

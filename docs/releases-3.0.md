@@ -1,6 +1,6 @@
 # dkify 3.0.0
 
-> **Prerelease.** `v3.0.0rc1` is the current pilot tag; `3.0.0rc2` is the next candidate and carries the hygiene batch described in the first section below. The stable `v3.0.0` tag has not been cut and still needs the shared certification gate in [release-baseline.md](release-baseline.md). The latest stable release is 2.6.0.
+> **Prerelease.** `v3.0.0rc1` and `v3.0.0rc2` are tags whose release runs did not complete, so neither has a GitHub prerelease; `3.0.0rc3` is the next candidate and carries the hygiene batch described in the first section below. The stable `v3.0.0` tag has not been cut and still needs the shared certification gate in [release-baseline.md](release-baseline.md). The latest stable release is 2.6.0.
 
 Built from main at `2297b56` (#339): 95 commits since v2.5.1, #166 through #339. The
 default distributor roster, the routing rules, the gate configuration and the vendored
@@ -8,11 +8,11 @@ dkd tree have all changed shape, so this is a major release. Upgrade steps, befo
 after config examples and opt-outs are in
 [Upgrading to 3.0](user-guide/upgrading-to-3.0.md).
 
-## 3.0.0rc2: the hygiene batch
+## 3.0.0rc3: the hygiene batch
 
-rc2 is what rc1 consumers upgrade into. It changes what a project carries and what
+rc3 is what rc1 consumers upgrade into. (`v3.0.0rc2` carried the same code, but its release run failed on install-mode-dependent tests; tags are never moved, so the release is rc3.) It changes what a project carries and what
 `dkify upgrade` writes, deletes and migrates; the steps a live rc1 project takes are in
-[Upgrading to 3.0, "From 3.0.0rc1 to 3.0.0rc2"](user-guide/upgrading-to-3.0.md#from-300rc1-to-300rc2).
+[Upgrading to 3.0, "From 3.0.0rc1 to 3.0.0rc3"](user-guide/upgrading-to-3.0.md#from-300rc1-to-300rc3).
 
 - **Three supported agent families: Claude, Codex and Goose.** Cursor, Gemini, Qwen and
   OpenCode are no longer rendered or offered by `init`, `configure` or `--ai`. Remote MCP
@@ -61,7 +61,7 @@ rc2 is what rc1 consumers upgrade into. It changes what a project carries and wh
 - **Test-suite speed, honestly.** The batch asked for a 40% reduction in suite time from
   a cached pristine scaffold; the measured gain was 3.9% (552.75s to 531.05s). Correctness
   was kept and the target was explicitly not met. Further work is separate.
-- **Not in rc2.** Specs 009 (config authority), 010 (runtime split), 011 (identity and
+- **Not in rc3.** Specs 009 (config authority), 010 (runtime split), 011 (identity and
   attribution) and 012 (one routing decision) remain research kits, not implemented work.
 
 ## Breaking changes
@@ -314,8 +314,8 @@ rc2 is what rc1 consumers upgrade into. It changes what a project carries and wh
 
 ## Release and adoption
 
-`v3.0.0rc1` was tagged as a pilot; `3.0.0rc2` is declared on the hygiene branch and is
-the next candidate. A tag push runs `release.yml`, which now refuses a tag that does not
+`v3.0.0rc1` and `v3.0.0rc2` were tagged but their release runs did not complete;
+`3.0.0rc3` is the next candidate. A tag push runs `release.yml`, which now refuses a tag that does not
 match `pyproject.toml`, builds the wheel and source archive, runs the suite against the
 exact installed wheel, and for an `rc` tag publishes a GitHub prerelease. The stable
 `v3.0.0` tag additionally needs the shared certification in

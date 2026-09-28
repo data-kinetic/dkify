@@ -426,7 +426,7 @@ def _rocksteady_project(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_an_absent_listed_context_file_does_not_fail_the_sequence(tmp_path, monkeypatch):
+def test_an_absent_listed_context_file_does_not_fail_the_sequence(tmp_path, monkeypatch, editable_install):
     """FR-004: the restore path operates only on the files that exist and never fails the
     sequence when one listed file is absent.
 
