@@ -60,3 +60,23 @@ def test_attempt_line_is_one_append(tmp_path, monkeypatch):
     text = (tmp_path / ".dk" / "runs" / "tasks.jsonl").read_text()
     assert len(calls) == 1 and calls[0] == len(text.encode()) > 65536, calls
     assert json.loads(text)["gates"] == big
+
+
+def test_mirror_copies_a_torn_line_once_and_whole(tmp_path):
+    """A lane log whose last line is still being written must not be counted: once it is
+    complete, the next mirror copies it whole, exactly once."""
+    from dkify import swarm
+
+    lead, wt = tmp_path / "lead", tmp_path / "wt"
+    (lead / ".dk" / "runs").mkdir(parents=True)
+    lane = wt / ".dk" / "runs" / "tasks.jsonl"
+    lane.parent.mkdir(parents=True)
+    m = {"run": "r1"}
+    whole = json.dumps({"task": "T001", "outcome": "done"})
+    lane.write_text(json.dumps({"task": "T000"}) + "\n" + whole[:10])  # torn tail
+    swarm.mirror(lead, m, "T001", wt)
+    lane.write_text(json.dumps({"task": "T000"}) + "\n" + whole + "\n")  # the writer finished it
+    swarm.mirror(lead, m, "T001", wt)
+    swarm.mirror(lead, m, "T001", wt)  # idempotent
+    rows = (lead / ".dk" / "runs" / "tasks.jsonl").read_text().splitlines()
+    assert rows == [json.dumps({"task": "T000"}), whole], rows

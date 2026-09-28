@@ -573,7 +573,7 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
         path = src / name
         if not path.is_file():
             continue
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8").split("\n")[:-1]  # complete lines only: a torn tail waits
         fresh = lines[offsets.get(name, 0):]
         if fresh:
             with (dst / name).open("a", encoding="utf-8") as fh:
