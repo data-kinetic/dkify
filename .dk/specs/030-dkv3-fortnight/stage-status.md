@@ -4,7 +4,7 @@
 **Feature dir**: .dk/specs/030-dkv3-fortnight/
 **Pipeline state**: in-progress
 **Current stage pointer**: Stage 4
-**Last updated by**: /dk-implement (stage 4) at 2026-09-28T17:05:00Z
+**Last updated by**: /dk-implement (stage 4) at 2026-09-28T19:05:00Z
 
 ## Dashboard
 
@@ -113,12 +113,12 @@ The pointer is singular: on a stage branch it names that branch's stage.
 - ✅ T040 — Key
 - ✅ T041 — Dedupe
 - ✅ T042 — Recovery
-- ⏳ T043 — Save message
-- ⏳ T044 — Contract fixture
-- ⏳ T045 — Live recorder (opt-in, new)
-- ⏳ T046 — Offline recording test
-- ⏳ T047 — Append-only
-- ⏳ T048 — Exit gate
+- ✅ T043 — Save message
+- ✅ T044 — Contract fixture
+- ✅ T045 — Live recorder (opt-in, new)
+- ✅ T046 — Offline recording test
+- ✅ T047 — Append-only
+- ✅ T048 — Exit gate
 
 **Deferred from Stage 4** (with explicit reason + natural reschedule):
 - ⏸ T075 — Operator, credential-held — `[operator-sign-off]` live DK-OS staging recording needs a human-held enrollment with `dkos:runs:write` — reschedule: when the credential holder runs `scripts/record-dkos-run-sync-live.py` — preconditions doc: verification/T075.md
@@ -220,4 +220,4 @@ The pointer is singular: on a stage branch it names that branch's stage.
 
 ## Next action
 
-Stage 4 paused at a task boundary so #501 could be fixed first (Philipp's priority). T038–T042 landed (T041 adopted after a green re-gate: the agent ended its turn early, `no_result`). **Resume point: T043.** Its interrupted attempt created nothing. Run `dkify implement run --agent claude --stage --headless -f 030-dkv3-fortnight` from this worktree, with no other gate suite running. T075 stays deferred on the staging credential.
+Stage 4 (DKOSPLAT-75) T038–T048 landed; exit gate recorded in `.dk/plans/2026-09-28-480-dkos-run-sync.md` with the live half (T075) an unchecked box. Review the draft `[DKOSPLAT-75]` PR; T075 needs someone holding a DK-OS staging `dkos:runs:write` credential. After merge, `/dk-stage close` for Stage 4 (Stage 7 needs Stage 2 too).
