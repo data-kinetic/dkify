@@ -293,6 +293,33 @@ def test_it_flags_a_missing_command_file(tmp_path, monkeypatch):
     assert "DK020" in _codes(proj)
 
 
+def test_an_app_id_in_profile_overrides_does_not_blind_dk020(tmp_path, monkeypatch):
+    """Spec 015: the project's app IDs are skipped, not fatal, so a missing core render is
+    still reported (re-review of #493)."""
+    from tests.app_harness_fixtures import make_harness
+
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    make_harness(proj, "dataset")
+    cfg = proj / ".dk" / "config.yaml"
+    data = yaml.safe_load(cfg.read_text())
+    data["profile_overrides"] = {"add": ["dataset-onboard"]}
+    cfg.write_text(yaml.dump(data))
+    (proj / ".claude" / "skills" / "dk-plan" / "SKILL.md").unlink()
+    finding = next(f for f in collect(proj) if f.code == "DK020")
+    assert "dk-plan" in str(finding)
+
+
+def test_an_unresolvable_override_is_reported_not_silently_unchecked(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    _init(proj, monkeypatch)
+    cfg = proj / ".dk" / "config.yaml"
+    data = yaml.safe_load(cfg.read_text())
+    data["profile_overrides"] = {"add": ["speciffy"]}
+    cfg.write_text(yaml.dump(data))
+    assert any(f.code == "DK020" and "cannot be resolved" in str(f) for f in collect(proj))
+
+
 def test_it_flags_an_unknown_agent(tmp_path, monkeypatch):
     proj = tmp_path / "proj"
     _init(proj, monkeypatch)
