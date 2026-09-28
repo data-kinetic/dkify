@@ -20,3 +20,5 @@
 - T005-B002 — the `dk:verifying` fallback needed `populate.py` (not in the row's file list): `generate` emits `Verifying`, which `populate` silently dropped on a project without that state. Populate now resolves Verifying by `STATE_CANDIDATES` and falls back to the label; `require_writable` fails closed when neither the state nor the label exists (Resolved)
 - T006-B001 — shared /tmp/t004_orch venv pointed at the removed T004 worktree; built /tmp/t006_orch (Resolved)
 - T006-B002 — headings parser missed the trailing stage mark real stage-status.md uses; now split off so the ✅ fallback works (Resolved)
+- T006-B001 — /tmp/t004_orch was an editable install of the removed T004 worktree (every orchestrate test failed to collect); built a fresh CI-equivalent uv venv at /tmp/t006_orch (Resolved)
+- T006-B002 — real `stage-status.md` puts the mark LAST (`## Stage 1 — … ⏳`), which the headings regex left in the title and so never saw ✅; `_parse_stages` now splits a trailing mark off, so the mark-based closure fallback works on real files (Resolved)
