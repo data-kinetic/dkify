@@ -102,6 +102,7 @@ class InitCtx:
     app_plan: list[Any] = field(default_factory=list, init=False)
     app_inputs: tuple = field(default=(), init=False)
     app_handover: dict = field(default_factory=dict, init=False)
+    app_backup_dir: Path | None = field(default=None, init=False)
 
 
 def _apply_core(ctx: InitCtx, artifacts: list[Any]):
@@ -220,20 +221,21 @@ def _apply_app(ctx: InitCtx, artifacts: list[Any]) -> list[str]:
     from dkify import __version__
     from dkify.scaffold import manifest as mf
     from dkify.scaffold.refresh import IncompleteSetupError, Mode, Status, apply
-    from dkify.scaffold.upgrade_steps import hand_over
+    from dkify.scaffold.upgrade_steps import record_handover
 
     ctx.init_manifest = mf.load(ctx.project_root)
-    mine = {art.rel for art in artifacts}
-    hand_over(ctx.init_manifest, {rel: art for rel, art in ctx.app_handover.items()
-                                  if rel in mine})
     backup_dir = None
     if ctx.force:
-        n = 0
-        while (ctx.project_root / ".dk" / ".upgrade-backup" / f"{n:03d}").exists():
-            n += 1
-        backup_dir = ctx.project_root / ".dk" / ".upgrade-backup" / f"{n:03d}"
+        if ctx.app_backup_dir is None:
+            # One backup folder per init run, however many agents it renders for.
+            n = 0
+            while (ctx.project_root / ".dk" / ".upgrade-backup" / f"{n:03d}").exists():
+                n += 1
+            ctx.app_backup_dir = ctx.project_root / ".dk" / ".upgrade-backup" / f"{n:03d}"
+        backup_dir = ctx.app_backup_dir
     report = apply(artifacts, ctx.init_manifest, ctx.project_root, mode=Mode.UPGRADE,
                    force=ctx.force, backup_dir=backup_dir, dkify_version=__version__)
+    record_handover(ctx.init_manifest, report, ctx.app_handover, __version__)
     mf.save(ctx.project_root, ctx.init_manifest, dkify_version=__version__)
     blocked = report.of(Status.BLOCKED)
     if blocked:
@@ -245,6 +247,11 @@ def _apply_app(ctx: InitCtx, artifacts: list[Any]) -> list[str]:
             saved = backup_dir.relative_to(ctx.project_root) / rel
             console.print(f"[yellow]{rel}: replaced a file dkify did not write; "
                           f"the old bytes are in {saved}[/yellow]", highlight=False)
+        elif o.status is Status.LOCAL:
+            # `--force` keeps a hand-edited render too, so it is not offered as the fix.
+            console.print(f"[yellow]{rel}: kept — the recorded {o.artifact.owner} render "
+                          "was edited by hand; delete it and rerun `dkify upgrade` to get "
+                          "the render back[/yellow]", highlight=False, soft_wrap=True)
         else:
             console.print(f"[yellow]{rel}: kept — this file is not the recorded "
                           f"{o.artifact.owner} render, so it was left as it is; "

@@ -527,6 +527,8 @@ def test_init_keeps_and_reports_a_hand_made_file_at_a_render_path(tmp_path, monk
     assert mine.read_text() == "MY HAND MADE SKILL\n"
     flat = " ".join(result.output.split())
     assert HAND_MADE in flat and "kept" in flat
+    # An untracked file is one `--force` does replace, after a backup.
+    assert "`dkify upgrade --force` replaces it after a backup" in flat
     assert HAND_MADE not in mf.load(tmp_path).entries
     assert not (tmp_path / ".dk/.upgrade-backup").exists()
     # ...and counted as drift, so CI sees it.
@@ -557,7 +559,25 @@ def test_init_force_keeps_an_edited_recorded_render(tmp_path, monkeypatch):
     result = _init(tmp_path, monkeypatch, ("claude",), "--force")
     assert result.exit_code == 0, result.output
     assert render.read_bytes() == edited
-    assert HAND_MADE in " ".join(result.output.split())
+    flat = " ".join(result.output.split())
+    assert HAND_MADE in flat and "edited by hand" in flat
+    # `--force` keeps an edited recorded render, so it is never offered as the fix.
+    assert "--force` replaces" not in flat
+
+
+def test_init_force_backs_up_every_agent_into_one_folder(tmp_path, monkeypatch):
+    make_harness(tmp_path, "dataset", skills=PILOT)
+    mine = {".claude/skills/dataset-onboard/SKILL.md": b"CLAUDE MINE\n",
+            ".codex/skills/dataset-status/SKILL.md": b"CODEX MINE\n"}
+    for rel, data in mine.items():
+        (tmp_path / rel).parent.mkdir(parents=True)
+        (tmp_path / rel).write_bytes(data)
+    result = _init(tmp_path, monkeypatch, ("claude", "codex"), "--force")
+    assert result.exit_code == 0, result.output
+    folders = sorted(p.name for p in (tmp_path / ".dk/.upgrade-backup").iterdir())
+    assert len(folders) == 1, folders
+    for rel, data in mine.items():
+        assert (tmp_path / ".dk/.upgrade-backup" / folders[0] / rel).read_bytes() == data
 
 
 # ---------- review: the interactive walk re-checks before any write ----------

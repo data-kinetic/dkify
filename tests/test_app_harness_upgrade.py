@@ -213,6 +213,21 @@ def test_a_successor_takes_over_a_pristine_render_of_a_removed_harness(scaffold_
     assert again.exit_code == 0, again.output
 
 
+def test_adopt_hands_nothing_over_until_an_upgrade_writes_the_file(scaffold_factory):
+    root, rel = _successor(scaffold_factory, edit=False)
+    old = mf.load(root).entries[rel]
+    adopt = runner.invoke(app, ["upgrade", "--adopt"])
+    assert adopt.exit_code == 0, adopt.output
+    row = mf.load(root).entries[rel]
+    assert (row.owner, row.source, row.source_sha256) == (old.owner, old.source,
+                                                          old.source_sha256)
+    assert runner.invoke(app, ["upgrade"]).exit_code == 0
+    row = mf.load(root).entries[rel]
+    assert row.owner == "app:data-set"
+    assert row.source == "harness/data-set/skills/onboard/SKILL.md"
+    assert row.sha256 == mf.sha256_file(root / rel)
+
+
 def test_a_successor_identical_render_still_changes_owner(scaffold_factory):
     """Same bytes under the new owner: the file stays, but its row moves."""
     import shutil

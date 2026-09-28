@@ -614,6 +614,7 @@ class UpgradeCtx:
     app_plan: list[Artifact] = field(default_factory=list)
     registry: Any = None
     vanished: frozenset[str] = frozenset()
+    handover: dict = field(default_factory=dict)
 
     @classmethod
     def from_flags(cls, root: Path, **flags) -> "UpgradeCtx":
@@ -1094,23 +1095,29 @@ def app_harness_gate(project_root: Path, templates_dir: Path, agents: list[str],
     return AppHarnessGate(plan, registry, vanished | empty, handover)
 
 
-def hand_over(manifest: mf.Manifest, handover: dict) -> list[str]:
-    """Move each handed-over row to its new owner, in memory; return a note per row.
+def handover_notes(manifest: mf.Manifest, handover: dict) -> list[str]:
+    """One line per row a successor harness will take over from a removed owner."""
+    return [f"{rel} (manifest row {manifest.entries[rel].owner} -> {art.owner})"
+            for rel, art in sorted(handover.items()) if rel in manifest.entries]
 
-    The row keeps its recorded hash, so the refresh table still sees the file as the
-    pristine render it is and rewrites or keeps it under the new owner.
+
+def record_handover(manifest: mf.Manifest, report: Report, handover: dict,
+                    version: str) -> None:
+    """Move a handed-over row to its successor once the file is known to be its render.
+
+    Nothing is moved before `apply` runs, so no manifest save in between (`commands`,
+    `--adopt`) can persist a row whose `source_sha256` describes a source the bytes did
+    not come from. A render `apply` wrote was already recorded under the successor. What
+    is left is a render whose bytes were already exactly the successor's (up to date):
+    it is recorded here, with the hash it has.
     """
-    from dataclasses import replace
+    from dkify.scaffold.refresh import Status, _record
 
-    notes = []
-    for rel, art in sorted(handover.items()):
-        old = manifest.entries.get(rel)
-        if old is None:
-            continue
-        manifest.entries[rel] = replace(old, owner=art.owner, source=art.source,
-                                        source_sha256=art.source_sha256, agent=art.agent)
-        notes.append(f"{rel} (manifest row {old.owner} -> {art.owner})")
-    return notes
+    for o in report.of(Status.UPTODATE, Status.CONVERGED):
+        art = handover.get(o.artifact.rel)
+        entry = manifest.entries.get(o.artifact.rel)
+        if art is not None and entry is not None and entry.owner != art.owner:
+            _record(manifest, art, entry.sha256, version)
 
 
 def _pack_plan(ctx: UpgradeCtx) -> tuple[list, list[str]]:
@@ -1151,8 +1158,11 @@ def app_harnesses(ctx: UpgradeCtx) -> None:
     ctx.app_plan = gate.plan
     ctx.registry = gate.registry
     ctx.vanished = gate.vanished
-    if gate.handover:
-        for note in hand_over(ctx.manifest, gate.handover):
+    if gate.handover and not ctx.adopt:
+        # `--adopt` records what is on disk and writes no render, so it hands nothing
+        # over: the row stays with its old owner until an upgrade writes the file.
+        ctx.handover = gate.handover
+        for note in handover_notes(ctx.manifest, gate.handover):
             ctx.added.append(note)
             console.print(f"{'would hand over' if ctx.dry else 'handing over'} {note}",
                           markup=False, highlight=False)
@@ -1424,6 +1434,8 @@ def apply_plan(ctx: UpgradeCtx) -> None:
         dkify_version=__version__,
         backup_dir=backup_dir,
     )
+    if ctx.handover and not check_only and not adopt:
+        record_handover(manifest_obj, report, ctx.handover, __version__)
     for o in report.of(Status.BLOCKED):
         ctx.blocked.append(f"{o.artifact.rel}: preserved unsafe or invalid merge target")
     for o in report.of(Status.ADD, Status.MERGED, Status.RECORDED):
