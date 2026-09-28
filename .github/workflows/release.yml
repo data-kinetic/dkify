@@ -12,13 +12,20 @@ permissions:
 #   build ──┬── test (1/6 … 6/6) ──┬── package ── pilot (rc tags only)
 #           └── gates ─────────────┘
 #
-# Every job after `build` downloads the one candidate artifact `build` uploaded and checks
-# its SHA256SUMS before using it. Nothing after `build` builds anything. A failed shard is
+# `build` publishes the sha256 of the candidate's SHA256SUMS as a job output. Every job
+# that downloads the candidate checks that digest, then SHA256SUMS, before using it, so a
+# same-name artifact uploaded later cannot stand in for the one `build` made; `pilot` does
+# the same with `package`'s sealed SHA256SUMS. Nothing after `build` builds anything.
+# Every job has a timeout, so a hung test fails the run in 30 minutes rather than GitHub's
+# 6-hour default. A failed shard is
 # rerun only with "Re-run failed jobs" on the same run, which reuses that artifact
 # (docs/release-baseline.md).
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      candidate_sums: ${{ steps.candidate.outputs.sums }}
     permissions:
       contents: read
       actions: read   # the tested-first gate reads this workflow's own run history
@@ -67,6 +74,10 @@ jobs:
         run: |
           python -m pip install build
           python scripts/build-release.py --output "$RUNNER_TEMP/release"
+      - name: Record the candidate's digest
+        id: candidate
+        working-directory: ${{ runner.temp }}/release
+        run: echo "sums=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       # The candidate: wheel, sdist, commands-digest.txt, release.json and SHA256SUMS. These
       # are the only bytes the shards, the gates and `pilot` ever see.
       - uses: actions/upload-artifact@v4
@@ -84,6 +95,7 @@ jobs:
     name: test · ${{ matrix.shard }}/6
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +115,12 @@ jobs:
           path: ${{ runner.temp }}/release
       - name: Check the candidate is the bytes build uploaded
         working-directory: ${{ runner.temp }}/release
-        run: sha256sum --check SHA256SUMS
+        env:
+          CANDIDATE_SUMS: ${{ needs.build.outputs.candidate_sums }}
+        run: |
+          test -n "$CANDIDATE_SUMS"
+          echo "$CANDIDATE_SUMS  SHA256SUMS" | sha256sum --check
+          sha256sum --check SHA256SUMS
       - name: Install the exact wheel, non-editable
         run: |
           python -m venv "$RUNNER_TEMP/wheel-env"
@@ -119,6 +136,7 @@ jobs:
   gates:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -133,7 +151,12 @@ jobs:
           path: ${{ runner.temp }}/release
       - name: Check the candidate is the bytes build uploaded
         working-directory: ${{ runner.temp }}/release
-        run: sha256sum --check SHA256SUMS
+        env:
+          CANDIDATE_SUMS: ${{ needs.build.outputs.candidate_sums }}
+        run: |
+          test -n "$CANDIDATE_SUMS"
+          echo "$CANDIDATE_SUMS  SHA256SUMS" | sha256sum --check
+          sha256sum --check SHA256SUMS
       - name: Install the exact wheel, non-editable
         run: |
           python -m venv "$RUNNER_TEMP/wheel-env"
@@ -168,6 +191,9 @@ jobs:
     if: always()
     needs: [build, test, gates]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      package_sums: ${{ steps.seal.outputs.sums }}
     steps:
       - name: Require build, every shard and every gate to have succeeded
         env:
@@ -186,15 +212,21 @@ jobs:
         with:
           name: dkify-acceptance-${{ github.sha }}
           path: release
-      # The candidate's own checksums first, then one SHA256SUMS over everything published,
-      # the acceptance record included.
+      # The candidate's digest and checksums first, then one SHA256SUMS over everything
+      # published, the acceptance record included; its digest is this job's output.
       - name: Seal the tested artifacts
+        id: seal
         working-directory: release
+        env:
+          CANDIDATE_SUMS: ${{ needs.build.outputs.candidate_sums }}
         run: |
+          test -n "$CANDIDATE_SUMS"
+          echo "$CANDIDATE_SUMS  SHA256SUMS" | sha256sum --check
           sha256sum --check SHA256SUMS
           find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs sha256sum > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
           sha256sum --check SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: dkify-package-${{ github.sha }}
@@ -206,6 +238,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, 'rc')
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -218,7 +251,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
+          PACKAGE_SUMS: ${{ needs.package.outputs.package_sums }}
         run: |
           cd release
+          test -n "$PACKAGE_SUMS"
+          echo "$PACKAGE_SUMS  SHA256SUMS" | sha256sum --check
           sha256sum --check SHA256SUMS
           gh release create "$RELEASE_TAG" --verify-tag --prerelease --title "dkify $RELEASE_TAG pilot" --notes 'Pilot artifacts only. Shared Carbon acceptance and stable promotion remain separate gates.' ./*

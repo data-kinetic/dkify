@@ -84,16 +84,31 @@ build ──┬── test · 1/6 … test · 6/6 ──┬── package ──
 
 | Job | What it does |
 |---|---|
-| `build` | Checks the tag matches `pyproject.toml` and, on a tag push, that a dispatched run already passed the SHA. Then `scripts/build-release.py` builds the wheel, sdist, `commands-digest.txt`, candidate `release.json` and `SHA256SUMS`, uploaded as the `dkify-candidate-<sha>` artifact. Nothing else in the run builds anything. |
-| `test · N/6` | Six jobs. Each downloads the candidate, checks its `SHA256SUMS`, installs the exact wheel non-editable into a fresh venv, and runs `--shard=N/6` of the suite under `env -u PYTHONPATH` with `-n auto --dist worksteal`. The shards are the same duration-balanced split `ci.yml`'s `wheel` jobs use (`tests/conftest.py`). |
-| `gates` | Installs the same candidate and runs the pinned Goose 1.50.0 render (`DKIFY_REQUIRE_GOOSE_RENDER=1`) and the offline standalone acceptance, uploading `standalone-acceptance.json`. |
-| `package` | The required check. It always runs, and fails unless `build`, every shard and `gates` concluded `success`: a skipped or cancelled job fails it. It then adds the acceptance record to the candidate, rewrites `SHA256SUMS` over everything, and uploads `dkify-package-<sha>`. |
-| `pilot` | For an `rc` tag only, after `package`: publishes `dkify-package-<sha>`, checksums verified. |
+| `build` | Checks the tag matches `pyproject.toml` and, on a tag push, that a dispatched run already passed the SHA. Then `scripts/build-release.py` builds the wheel, sdist, `commands-digest.txt`, candidate `release.json` and `SHA256SUMS`, uploaded as the `dkify-candidate-<sha>` artifact, and publishes the sha256 of that `SHA256SUMS` as its `candidate_sums` output. Nothing else in the run builds anything. |
+| `test · N/6` | Six jobs. Each downloads the candidate, checks the pinned digest and then `SHA256SUMS`, installs the exact wheel non-editable into a fresh venv, and runs `--shard=N/6` of the suite under `env -u PYTHONPATH` with `-n auto --dist worksteal`. The shards are the same duration-balanced split `ci.yml`'s `wheel` jobs use (`tests/conftest.py`). |
+| `gates` | Checks the pinned digest and `SHA256SUMS`, installs the same candidate, and runs the pinned Goose 1.50.0 render (`DKIFY_REQUIRE_GOOSE_RENDER=1`) and the offline standalone acceptance, uploading `standalone-acceptance.json`. |
+| `package` | The required check. It always runs, and fails unless `build`, every shard and `gates` concluded `success`: a skipped or cancelled job fails it. It then checks the pinned digest and `SHA256SUMS`, adds the acceptance record, rewrites `SHA256SUMS` over everything, publishes that file's sha256 as its `package_sums` output, and uploads `dkify-package-<sha>`. |
+| `pilot` | For an `rc` tag only, after `package`: checks `package_sums` and `SHA256SUMS`, then publishes `dkify-package-<sha>`. |
 
 A run takes about 15 minutes: roughly 2 to build, 10 to 12 for the slowest shard (the
 shards and `gates` run side by side), and a minute to seal. The single-job suite it
-replaced took about 65 minutes on this repository's 2-core runners. Eight jobs run at
-once, so a run can queue behind PR CI when the account's concurrent-job limit is reached.
+replaced took about 65 minutes on this repository's 2-core runners. The run has ten
+jobs in four stages. `build` runs alone; then seven run at once (the six shards and
+`gates`); then `package`; then `pilot`, which is skipped unless the ref is an `rc` tag.
+The stage of seven can queue behind PR CI when the account's concurrent-job limit is
+reached.
+
+**Timeouts.** Every job has one: 20 minutes for `build`, 30 for each shard and for
+`gates`, 10 for `package` and `pilot`. A hung test (a server that ignores SIGTERM, say)
+fails its shard in 30 minutes instead of holding the run for GitHub's 6-hour default. A
+shard that times out has failed; rerun it as below.
+
+**Pinned digest.** An artifact name alone does not identify bytes: a later upload under
+the same name would pass a plain `sha256sum --check`, because it carries its own
+consistent `SHA256SUMS`. So `build` publishes the digest of its `SHA256SUMS` as a job
+output, and every job that downloads the candidate refuses it unless that file matches
+the digest before it checks anything else. `package` does the same for the sealed
+artifact, and `pilot` checks it before publishing.
 
 **Rerunning a failed shard.** Use "Re-run failed jobs" on the same run and nothing else.
 It reruns only the failed jobs and `package`, against the candidate `build` already
