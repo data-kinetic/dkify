@@ -4,11 +4,10 @@
 - T001-B001 — worktree has no .dk/.venv; built a CI-equivalent uv venv in a temp dir to run the related tests (Resolved)
 - T001-B002 — transient PyPI 503 on pytest-cov during install; retry succeeded (Resolved)
 
-## T001-B003 — Claude session limit (429) stopped Stage 1 after T001 (2026-09-28)
+## T001-B003 — Claude session limit (429) stopped Stage 1 after T001; gate red on the updater test (2026-09-28)
 **Workaround**: T001's first attempt failed the gate only on `tests/test_updater.py::test_real_wheel_install_promote_and_restore` while two gate suites ran concurrently (unrelated to its `ci.yml` diff). Its retained commit was re-gated alone — `6279 passed, 60 skipped in 253.42s`, exit 0 — and adopted with `dkify implement recover 2026-09-28T10-43-17Z-dk-implement-c857d0e97716 --adopt-commit T001`. The re-run attempt hit `api_error_status 429: You've hit your session limit · resets 3:50pm (Europe/Paris)` and changed nothing.
-**Status**: Active
+**Status**: Resolved — the session limit cleared, and T002–T013 landed. The updater failure was not load: `dkify implement` prepends the checkout's `src` to every gate's PYTHONPATH, and the test's launcher inherited it (fixed in d1d8c65, also in #492).
 **Affects**: T002–T013
-**Resume**: after 13:50Z, re-run the stage alone; never run two gate suites at once on this machine.
 - T002-B001 — no orchestrate venv in the task worktree; built a CI-equivalent uv venv (Resolved)
 - T003-B001 — no orchestrate venv in the task worktree; built a CI-equivalent uv venv (Resolved)
 - T003-B001 — no orchestrate venv in the task worktree; built a CI-equivalent uv venv at /tmp/t003_orch (Resolved)
