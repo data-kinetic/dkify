@@ -26,3 +26,5 @@
 - T024-B001 — .dk/.venv absent in worktree; ran dkify via the gate's uv run --extra dev install (Resolved)
 - T024-B001 — .dk/.venv absent in worktree; ran `dkify feature verify` through the gate's `uv run --extra dev` install instead (Resolved)
 - T025-B001 — .dk/.venv absent in worktree; checked the verb help through the gate's uv run --extra dev install (Resolved)
+- T026-B001 — .dk/.venv absent in worktree; ran every gate command through the gates.yaml `uv run --extra dev` install (Resolved)
+- T026-B002 — `dkify upgrade --check` reported `+ .env.example` drift on this branch AND on origin/main: `.gitignore` `.env.*` ignored the committed template, so no checkout had it. Added `!.env.example`, committed the value-free file, and dropped the fresh-worktree `.dk/debug-sweep-config.json` tombstone (as T022-B002); check now `Up to date.` (Resolved)
