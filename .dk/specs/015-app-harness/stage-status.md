@@ -182,10 +182,10 @@ Parallelism: after Stage 1, Stages 2→3 and Stage 4 run in parallel (disjoint f
 **Task range**: T023, T024, T025, T026, T027, T028
 **Delegated via**: /dk-implement (gate discipline by hand, feature set explicitly 015-app-harness)
 **PR**: #502 (branch `feat/015-s6-final`, off main b367531), not merged
-**Evidence (T028 final gate)** (dkify 3.0.0rc4, Python 3.12, private venvs, at 6674606, after the #502 review fixes):
-- Editable suite (`pytest -q -p no:cacheprovider -n auto --dist worksteal`): 6823 passed, 0 failed, 59 skipped.
-- Wheel-mode suite (the non-editable wheel from `scripts/build-release.py` at 6674606, fresh venv, `env -u PYTHONPATH … -n auto --dist worksteal`): 6822 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1-5).
-- `dkify tag check --severity error` in a clean tree (`git archive` of 6674606, no `.dk/.venv`, the venv activated on `PATH` as CI's `setup-uv` does) passes [NOLOG], [FROZN] and [NOHRN] (exit 0). **The first pass recorded at 580b745 relied on a local `.dk/.venv/bin` symlink to a private venv**, which hid that NOHRN's `.dk/.venv/bin/pytest` does not exist in CI; PR #502's tag step failed with exit 127 until af0ecba made it `python3 -m pytest`.
+**Evidence (T028 final gate)** (dkify 3.0.0rc4, Python 3.12, private venvs, at 6196118, after the #502 review fixes and the pre-release ruling):
+- Editable suite (`pytest -q -p no:cacheprovider -n auto --dist worksteal`): 6841 passed, 0 failed, 59 skipped.
+- Wheel-mode suite (the non-editable wheel from `scripts/build-release.py` at 6196118, fresh venv, `env -u PYTHONPATH … -n auto --dist worksteal`): 6840 passed, 0 failed, 60 skipped (the one extra skip is editable-only, as in Stages 1-5).
+- `dkify tag check --severity error` in a clean tree (`git archive` of 6196118, no `.dk/.venv`, the venv activated on `PATH` as CI's `setup-uv` does) passes [NOLOG], [FROZN] and [NOHRN] (exit 0). **The first pass recorded at 580b745 relied on a local `.dk/.venv/bin` symlink to a private venv**, which hid that NOHRN's `.dk/.venv/bin/pytest` does not exist in CI; PR #502's tag step failed with exit 127 until af0ecba made it `python3 -m pytest`.
 - `python3 .dk/scripts/check-frozen-schemas.py` exit 0 (sha256 pins); `python -m dkify.schemas --check`: 25 schemas match the source.
 - `dkify upgrade --check` on this repo (no `harness/`) reads "Up to date." once the gitignored `.env.example` exists; before it, that file was the only drift, as on main. The NOHRN activation needed manifest bookkeeping for AGENTS.md and .goosehints, committed with it.
 - No dotted command ID in `templates/packs/` (T032's test), the app renders (T034) or this repo's context block; the goldens under `tests/golden` are unchanged against main.
